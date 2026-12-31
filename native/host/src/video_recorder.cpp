@@ -279,7 +279,10 @@ bool measure(ID3D11Device* device, IMFDXGIDeviceManager* manager, const std::wst
   ComPtr<ID3D11Texture2D> texture;
   const HRESULT made = device->CreateTexture2D(&desc, &initial, &texture);
   if (FAILED(made)) { *why = "The GPU could not make a " + pixels(size) + " encoder surface (" + hex(made) + ")."; return false; }
-  DeleteFileW(probePath.c_str());
+  // CREATE_NEW refuses an occupied name, so cleanup below only ever deletes a file this probe made.
+  HANDLE reserved = CreateFileW(probePath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, nullptr);
+  if (reserved == INVALID_HANDLE_VALUE) { *why = "The probe file name was already in use."; return false; }
+  CloseHandle(reserved);
   Sink sink;
   std::string closeWhy;
   const auto finish = [&](bool ok) {
@@ -400,7 +403,7 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
         for (const Size size : c.candidates) {
           double fps = 0;
           std::string why;
-          const bool ok = measure(c.device.Get(), manager.Get(), c.path + L".probe", size, &fps, &why);
+          const bool ok = measure(c.device.Get(), manager.Get(), c.path + L".probe" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()), size, &fps, &why);
           char text[32];
           snprintf(text, sizeof text, "%.0f", fps);
           measured += (measured.empty() ? "" : "; ") + (ok ? "" + std::string(text) + " frames/s at " + pixels(size) : why);

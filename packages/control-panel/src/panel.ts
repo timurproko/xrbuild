@@ -3397,9 +3397,12 @@ export class Panel {
   /** The one still of both eyes a running headset page is asked for (see headset-eye-capture.ts). */
   readonly headsetEyes = new HeadsetEyeBroker();
   private screenshotFeature?: ScreenshotService;
+  /** Recordings library root; tests set it to a disposable folder so they never read the user's real photos. */
+  recordingsUserRoot?: string;
   get screenshotService(): ScreenshotService {
     return this.screenshotFeature ??= new ScreenshotService({
       workspace: this.workspace,
+      userRoot: this.recordingsUserRoot,
       run: () => this.runner.state(),
       capturePreviewPage: () => this.runner.capturePreviewPage(),
       captureHostPage: target => this.runner.captureHostPage(target),
