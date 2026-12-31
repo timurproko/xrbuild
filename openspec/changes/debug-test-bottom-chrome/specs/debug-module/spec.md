@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Focused diagnostic checks in Debug
-Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on Overlay when none was chosen. Tests SHALL provide a searchable Cases list with folding groups, a Run card with platform then app selection, plain prerequisites, independent step selection and header Start and Stop controls worded as in Apps. A running check SHALL show its instruction and large observation controls until it ends, without a live log, in a dialog that dims the page between the header and status bar.
+Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on Overlay when none was chosen. Tests SHALL provide a searchable Cases list with folding groups, a Run card with platform then app selection, plain prerequisites, independent step selection and header Start and Stop controls worded as in Apps. A running check SHALL show its instruction and large observation controls until it ends, without a live log, in a dialog that hides the page between the header and status bar.
 
 #### Scenario: Built browser app under test
 - **WHEN** a Debug Test opens a built app on Browser
@@ -52,7 +52,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 #### Scenario: Header between runs
 - **WHEN** a test stops, fails or completes
 - **THEN** the header reads Ready, the outcome shows in Results, and no Pause appeared while the test ran
-- **AND** the test's dialog had opened below the header, dimming the page between the header and the status bar while both stayed usable
+- **AND** the test's dialog had opened below the header, hiding the page between the header and the status bar while both stayed usable
 
 #### Scenario: Move the test dialog
 - **WHEN** a person drags the running test's dialog by its header band or its handle and the next step or question appears
@@ -70,8 +70,8 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: The page waits behind a running test
 - **WHEN** a test is running
-- **THEN** the page between the header and the status bar is dimmed with the app's dialog scrim and takes no clicks, its drawn scrollbars included, while the header's Stop, capture and status and the status bar stay undimmed and usable
-- **AND** the dimming ends and the page takes clicks again when the test ends
+- **THEN** the page between the header and the status bar is hidden by an opaque layer in the page's own surface color, so nothing of it shows through in the light or dark theme or wherever the dialog is dragged, and takes no clicks, its drawn scrollbars included, while the header's Stop, capture and status and the status bar stay undimmed and usable
+- **AND** the layer goes and the page takes clicks again when the test ends
 
 #### Scenario: The test dialog stays above the page's scrollbars
 - **WHEN** the running test's dialog overlaps the Cases list's drawn scrollbar
@@ -89,7 +89,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: A drawer beside a running test
 - **WHEN** a person opens Recordings, Jobs or Logs from the status bar while a test runs
-- **THEN** the drawer, its drawn scrollbars included, is undimmed and usable, and the dialog and its dimming end above the drawer's top edge, clear of its controls in a small window too
+- **THEN** the drawer, its drawn scrollbars included, is undimmed and usable, and the dialog and its opaque layer end above the drawer's top edge, clear of its controls in a small window too
 - **AND** closing the drawer returns the dialog to its place, still asking the same question
 
 #### Scenario: Escape beside a running test

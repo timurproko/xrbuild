@@ -2,8 +2,8 @@
 // the header camera photographs the test's app; the status bar and the Recordings drawer opened from it are neither
 // dimmed nor locked, and the dialog stays clear of the drawer's controls in a small window; the new photo shows there
 // without a reload and Copy image puts it on the clipboard; Escape closes the viewer, then the drawer, never the test,
-// whose question waits throughout; the rest of the page stays dimmed and locked; and the photo stays after the test
-// removes its copy of the app.
+// whose question waits throughout; the rest of the page stays locked and hidden behind an opaque layer that nothing
+// shows through, also above the open drawer; and the photo stays after the test removes its copy of the app.
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
@@ -15,6 +15,7 @@ import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { backdropPixels } from './helpers/backdrop-pixels.ts';
 
 // A real PNG stands in for the preview page the browser would have drawn: UI Kit's 512 x 512 icon.
 const PAGE = path.join(REPO, 'embedded/projects/core/ui-kit/icon.png');
@@ -113,6 +114,8 @@ test('while a Debug test asks its question, the header camera takes a photo, the
     assert.ok(Math.abs(box.scrimBottom - box.floor) < 1 && box.dialogBottom <= box.floor, `the scrim and the dialog end at the drawer's top: ${JSON.stringify(box)}`);
     assert.deepEqual(await evaluate(`[!!document.querySelector('${drawer}').closest('[inert]'),${asking}]`), [false, true], 'the drawer is live, and the test still asks its question');
     assert.equal(await reaches(close), true, 'the pointer reaches the drawer\'s Hide button');
+    const seen = await backdropPixels(evaluate, send, dialog);
+    assert.ok(seen.sampled > 50 && !seen.off.length, `nothing of the page shows through above the drawer: ${JSON.stringify({ ...seen, off: seen.off.slice(0, 8), offCount: seen.off.length })}`);
     const shots = await api('screenshots/list') as { screenshots: { id: string; app: string; file: string; width: number; height: number }[] };
     assert.deepEqual(shots.screenshots.map(s => [s.width, s.height]), [size], 'one photo of the running app, at its size');
     await shot('debug-test-photo-2-recordings');

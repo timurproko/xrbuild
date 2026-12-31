@@ -8,8 +8,8 @@ const BOTTOM = '.ds-status-bar, .ds-console';
 
 /**
  * A dialog that floats over a page whose header, status bar and drawer stay in use: it opens with show(), not
- * showModal(), so their controls keep working, and joins the top layer, whose scrim dims and blocks the page between the
- * header and the top of the status bar or the open drawer. It opens centred just under the header, its
+ * showModal(), so their controls keep working, and joins the top layer, whose opaque backdrop hides and blocks the page
+ * between the header and the top of the status bar or the open drawer. It opens centred just under the header, its
  * `.ds-dialog-header` band and drag handle move it (the handle's arrow keys too), and it keeps the place it was dragged
  * to while its content changes, pulled back between the header, the window's sides and the status bar or open drawer when
  * the window, the drawer or the dialog resizes. Confirmations keep the modal dialog.
@@ -25,7 +25,7 @@ export function useFloatingDialog() {
     if (!d.open) d.show();
     // Above the page's drawn scrollbars and sticky parts; menus and notices opened later still go above it.
     raiseFloating(d);
-    // A top-layer scrim lets clicks through, so the dimmed page is made inert instead: every part beside the path from
+    // A top-layer backdrop lets clicks through, so the hidden page is made inert instead: every part beside the path from
     // <body> to the dialog, except the one holding the header, the bottom chrome (with the status bar's More menu) and
     // the notices, which stay in use.
     const header = document.querySelector('.ds-app-bar, .top'), inert: HTMLElement[] = [];
@@ -36,7 +36,7 @@ export function useFloatingDialog() {
       }
     }
     // The page's drawn scrollbars share one layer, the drawer's among them, and bars come and go with their regions: each
-    // bar of the dimmed page, a region around the dialog or inside a part made inert, is made inert as it appears.
+    // bar of the hidden page, a region around the dialog or inside a part made inert, is made inert as it appears.
     const bars = new MutationObserver(() => deaden());
     const deaden = () => {
       for (const layer of document.querySelectorAll<HTMLElement>('body > .ds-scrollbar-layer')) {

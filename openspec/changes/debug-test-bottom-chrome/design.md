@@ -8,8 +8,12 @@ drawer's bars among them.
 
 ## Decisions
 
-- The status bar, the More menu and the drawer are left out of the inert pass. The scrim's bottom edge is set from the
-  top of the status bar or the open drawer (`--ds-dialog-floating-bottom`), so they stay bright.
+- The status bar, the More menu and the drawer are left out of the inert pass. The backdrop's bottom edge is set from
+  the top of the status bar or the open drawer (`--ds-dialog-floating-bottom`), so they stay bright.
+- The floating dialog's backdrop is painted in `--ds-surface-page` instead of the translucent `--ds-surface-scrim`, so
+  the page between the header and the status bar or drawer is hidden in either theme. Only the running test's dialog
+  uses the hook, so other dialogs keep the scrim. Its header band shares the page surface; its border and shadow still
+  set it apart.
 - The page's scrollbar layer is no longer made inert as a whole. Each bar in it whose region is around the dialog or
   inside a part made inert is made inert instead, as it appears; the drawer's bars stay live.
 - The dialog is clamped between the header and the status bar or open drawer, with its height capped to that space. A

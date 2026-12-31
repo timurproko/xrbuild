@@ -7,6 +7,7 @@ import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { backdropPixels } from './helpers/backdrop-pixels.ts';
 
 test('Debug Test: choose a later part and stop in its preparation dialog without launching the package', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+90000}, async t=>{
   const workspace=await temporaryDirectory(t,{prefix:'debug-test-ui'});
@@ -90,7 +91,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     assert.ok(await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>resolve(!!document.querySelector('${modal}[open]'))))`),'Escape must not dismiss a rejoined run');
-    // The captain's asks: while a test runs the page is dimmed and takes no clicks between the header, whose Stop,
+    // The captain's asks: while a test runs the page is hidden and takes no clicks between the header, whose Stop,
     // capture and Running stay usable, and the status bar, and the header reads Stop and Running with no Pause. A modal
     // dialog would block the header too, so the dialog is not modal; it joins the top layer instead, above the page's
     // drawn scrollbars.
@@ -100,14 +101,17 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     assert.ok(opened.top >= bar.bottom,'The test dialog opens below the header, not over it');
     const stop = await rect(stopButton);
     assert.equal(await evaluate(`document.elementFromPoint(${stop.x},${stop.y})?.closest('.ds-run-button')===${stopButton}`),true,'The header Stop is on top and pressable during the test');
-    const scrim = await evaluate(`(()=>{const b=getComputedStyle(${dialog},'::backdrop'),probe=document.createElement('i');probe.style.background='var(--ds-surface-scrim)';document.body.append(probe);const token=getComputedStyle(probe).backgroundColor;probe.remove();return {top:parseFloat(b.top),bottom:innerHeight-parseFloat(b.bottom),statusBar:document.querySelector('footer.ds-status-bar').getBoundingClientRect().top,color:b.backgroundColor,token};})()`) as {top:number;bottom:number;statusBar:number;color:string;token:string};
-    assert.ok(Math.abs(scrim.top-bar.bottom)<1 && Math.abs(scrim.bottom-scrim.statusBar)<1,`The dimming runs from the header's bottom edge to the status bar's top edge: ${JSON.stringify(scrim)}`);
-    assert.equal(scrim.color,scrim.token,'The dimming is the app\'s dialog scrim');
+    const scrim = await evaluate(`(()=>{const b=getComputedStyle(${dialog},'::backdrop');return {top:parseFloat(b.top),bottom:innerHeight-parseFloat(b.bottom),statusBar:document.querySelector('footer.ds-status-bar').getBoundingClientRect().top};})()`) as {top:number;bottom:number;statusBar:number};
+    assert.ok(Math.abs(scrim.top-bar.bottom)<1 && Math.abs(scrim.bottom-scrim.statusBar)<1,`The layer behind the test runs from the header's bottom edge to the status bar's top edge: ${JSON.stringify(scrim)}`);
+    // The captain's ask: the page behind the test is hidden by an opaque layer, in the dark and the light theme, so nothing of
+    // it shows through in what is drawn; wherever the dialog is dragged, below.
+    const hidden = async()=>{for(const theme of ['dark','light']){await evaluate(`window.xrbTheme.set('${theme}');new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);const seen=await backdropPixels(evaluate,send,modal);assert.ok(seen.theme===theme && seen.sampled>100 && !seen.off.length,`Nothing of the page shows through the layer behind the test: ${JSON.stringify({...seen,off:seen.off.slice(0,8),offCount:seen.off.length})}`);}await evaluate(`window.xrbTheme.set('system')`);};
+    await hidden();
     const search = await rect(`document.querySelector('[aria-label="Search cases"]')`);
     assert.deepEqual(await evaluate(`[!!${header}.closest('[inert]'),!!document.querySelector('[aria-label="Case catalog"]').closest('[inert]'),!!document.elementFromPoint(${search.x},${search.y})?.closest('[aria-label="Search cases"]')]`),[false,true,false],'The page below the header is inert while the test runs');
     await send('Input.dispatchMouseEvent',{type:'mousePressed',x:search.x,y:search.y,button:'left',clickCount:1});
     await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:search.x,y:search.y,button:'left',clickCount:1});
-    assert.equal(await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>resolve(!!document.querySelector('[aria-label="Case catalog"] input[type=search]'))))`),false,'A click on the dimmed page does nothing');
+    assert.equal(await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>resolve(!!document.querySelector('[aria-label="Case catalog"] input[type=search]'))))`),false,'A click on the hidden page does nothing');
     // The handle is the debug widgets' six-dot grip, centred on the dialog's top edge above the title, in the header band
     // that runs the dialog's full width on the page's darker surface and never selects text during a drag.
     const band = await evaluate(`(async()=>{const {iconSvg}=await import('/design-system/design-system.js');const d=${dialog},head=d.querySelector('.ds-dialog-header'),handle=head.querySelector(':scope > button.ds-icon-button.ds-drag-handle'),r=e=>e.getBoundingClientRect(),s=getComputedStyle(head);
@@ -126,6 +130,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:from.x-200,y:from.y+20,button:'left',clickCount:1});
     const dragged = await rect(dialog);
     assert.deepEqual([Math.round(dragged.left-opened.left),Math.round(dragged.top-opened.top)],[-200,20]);
+    await hidden();
     // A next step that makes the dialog taller keeps it where it was put. Answering here would end this run: a retried
     // preparation that fails again fails the run. The dialog keeps a margin above the status bar.
     const room = (await rect(`document.querySelector('footer.ds-status-bar')`)).top - 16 - dragged.bottom;
@@ -134,7 +139,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     assert.deepEqual(await rect(dialog).then(r=>[r.left,r.top]),[dragged.left,dragged.top]);
     await evaluate(`document.getElementById('next-step').remove()`);
     // The handle moves it too. Dragged by the handle over the Cases list's drawn scrollbar, the dialog stays above the
-    // bar wherever they overlap. The dimmed page, its scrollbars included, ignores the pointer, so the bar is made live
+    // bar wherever they overlap. The hidden page, its scrollbars included, ignores the pointer, so the bar is made live
     // while the points are sampled: the order they are drawn in is what this checks.
     const casesBar = `[...document.querySelectorAll('.ds-scrollbar-y')].find(b=>!b.hidden&&document.getElementById(b.getAttribute('aria-controls'))?.closest('[aria-label="Case catalog"]'))`;
     await wait(evaluate,`!!(${casesBar})`);
@@ -145,7 +150,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:grip.x+shift,y:grip.y,button:'left',clickCount:1});
     const overBar = await rect(dialog);
     assert.deepEqual([Math.round(overBar.left-dragged.left),Math.round(overBar.top-dragged.top)],[shift,0],'Dragged by its handle, the dialog follows the pointer');
-    assert.equal(await evaluate(`(${casesBar}).inert`),true,'The Cases list\'s scrollbar is part of the dimmed page');
+    assert.equal(await evaluate(`(${casesBar}).inert`),true,'The Cases list\'s scrollbar is part of the hidden page');
     const hits = await evaluate(`(()=>{const bar=${casesBar},b=bar.getBoundingClientRect(),d=${dialog}.getBoundingClientRect(),x=(b.left+b.right)/2,hits=[];
       bar.inert=false;for(let y=Math.max(b.top,d.top)+4;y<=Math.min(b.bottom,d.bottom)-4;y+=8)hits.push(document.elementFromPoint(x,y)?.closest('dialog')===${dialog});bar.inert=true;return hits;})()`) as boolean[];
     assert.ok(hits.length > 4 && hits.every(Boolean),`The dialog, not the Cases scrollbar, lies under every point where they overlap: ${JSON.stringify(hits)}`);
