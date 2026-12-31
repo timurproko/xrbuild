@@ -1781,8 +1781,8 @@ test('the selected cable part does not credit Play with the hand-back caused by 
 
 // XR2-984 found that Hand appearance (handlook) looked up workspace Hands presets named Meta OS, Skeleton and Off, which
 // nothing creates, so it stopped at its first step. It must run the copy with the preset the app's Headset Hands tab shows.
-// XR2-1146: its first question came before the launch, so the wearer saw only the Quest's own hands and no app. Every
-// question must follow its part's launch, and the Quest menu opened over the running app must not fail the step.
+// A headset run then showed its first question before the launch, so the wearer saw only the Quest's own hands and no
+// app. Every question must follow its part's launch, and the Quest menu opened over the running app must not fail the step.
 // `presets`: GET /api/hands/presets as the panel answers it; `chosen`: the source app's saved Headset Hands choice.
 const HANDLOOK_REFERENCE = 'Open the Quest menu and look closely at its hands, then close it.';
 async function handlookCheck(t, { presets, chosen }) {
