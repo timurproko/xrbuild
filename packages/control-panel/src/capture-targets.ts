@@ -3,6 +3,8 @@ import type { RawHandPublicationBroker, RawSourceDescriptor } from './raw-hand-p
 import type { DeliveredAppInputBroker, DeliveredSource } from './delivered-app-input.ts';
 export interface InputCaptureTargetState {
   targetId: string; targetEpoch: string; sessionId: string; headerId: string;
+  /** The platform the run is on, when the run says; a take records it as where it came from. */
+  platform?: 'browser' | 'desktop' | 'station' | 'headset';
   kind: 'app' | 'hands'; running: boolean; paused: boolean; pauseKnown?: boolean; changedAtMs: number; enabledKinds: string[];
 }
 export interface InputCaptureTarget extends InputCaptureTargetState { sources: RawSourceDescriptor[]; deliveredSources?: DeliveredSource[] }

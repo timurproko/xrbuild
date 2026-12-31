@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { libraryRoot } from './library.mjs';
+import { libraryRoot, PLATFORMS } from './library.mjs';
 import { UUID, rawJSON, clipLimit } from './format.mjs';
 import { INPUT_LIMITS, demand, owned, progress, validateTrack, validateEvent, validateInputHeader, integer, label } from './input-format.mjs';
 import { boundedJSONSize } from './input-bounds.mjs';
@@ -14,12 +14,13 @@ export async function createCaptureWriter(home,options) {
   demand(Array.isArray(suppliedTracks)&&suppliedTracks.length>0&&suppliedTracks.length<=INPUT_LIMITS.tracks);
   const tracks=[];for(let i=0;i<suppliedTracks.length;i++){const d=Object.getOwnPropertyDescriptor(suppliedTracks,i);demand(d&&Object.hasOwn(d,'value'));validateTrack(d.value);tracks.push(owned(d.value));}
   demand(typeof id==='string'&&UUID.test(id)&&label(createdUtc)); clipLimit(maxDurationSeconds);
+  demand(options.platform===undefined||PLATFORMS.includes(options.platform),'Unknown capture platform');
   demand(Number.isFinite(latenessMs)&&latenessMs>=0&&latenessMs<=1000);
   tracks.forEach(validateTrack); demand(new Set(tracks.map(t=>t.trackId)).size===tracks.length);
   const cap={...INPUT_LIMITS}; for(const [key,value]of Object.entries(limits)){ demand(['bytes','events','queueBytes','queueRecords'].includes(key)&&integer(value)&&value>0&&value<=cap[key]); cap[key]=value; }
   const root=await ordinaryDirectory(libraryRoot(home),true),dir=path.join(root,'.partial-'+id);
   await fs.mkdir(dir); const generation=randomUUID();
-  const manifest={version:1,id,generation,owner:{pid:process.pid,startedAt:new Date(performance.timeOrigin).toISOString(),host:os.hostname()},released:false,createdUtc,maxDurationSeconds,latenessMs,tracks:tracks.map(owned),checkpoint:{durationMs:0,clipSequence:0,sizes:tracks.map(()=>0)},final:null};
+  const manifest={version:1,id,generation,...(options.platform?{platform:options.platform}:{}),owner:{pid:process.pid,startedAt:new Date(performance.timeOrigin).toISOString(),host:os.hostname()},released:false,createdUtc,maxDurationSeconds,latenessMs,tracks:tracks.map(owned),checkpoint:{durationMs:0,clipSequence:0,sizes:tracks.map(()=>0)},final:null};
   const initialBytes=Buffer.byteLength(rawJSON(manifest))+8192; demand(initialBytes<cap.bytes,'Descriptors exceed take byte budget');
   const handles=[];
   try { await atomicJSON(path.join(dir,'owner.json'),{generation,...manifest.owner},false); await atomicJSON(path.join(dir,'manifest.json'),manifest,false); for(let i=0;i<tracks.length;i++)handles.push(await fs.open(journalPath(dir,i),'wx')); }

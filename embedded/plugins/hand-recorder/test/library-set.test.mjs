@@ -11,8 +11,8 @@ import { track, event, scratch } from './storage-fixtures.mjs';
 
 const candidate = e => { const { clipSequence, ...rest } = e; return rest; };
 
-async function takeAt(place, t) {
-  const h = track(), writer = await createCaptureWriter(place, { tracks: [h] });
+async function takeAt(place, t, platform) {
+  const h = track(), writer = await createCaptureWriter(place, { tracks: [h], platform });
   writer.enqueue(candidate(event(h)), 1);
   await writer.advanceWatermark(100);
   const saved = await writer.finish(1000);
@@ -39,4 +39,11 @@ test('takes the workspace already holds are listed with the new ones and edited 
   assert.equal((await new RecordingLibrary(workspace).entry(older)).name, 'Kept where it was');
   assert.equal(set.paths(older).raw, new RecordingLibrary(workspace).paths(older).raw);
   await assert.rejects(set.entry('00000000-0000-4000-8000-000000000000'), /no longer exists/);
+});
+
+test('a take keeps the platform it was captured on, and an unknown platform is refused', async t => {
+  const userHome = await scratch(t), workspace = await scratch(t);
+  const id = await takeAt(handsPlace(userHome), t, 'station');
+  assert.equal((await new RecordingLibraries({ workspace, userHome }).entry(id)).platform, 'station');
+  await assert.rejects(createCaptureWriter(handsPlace(userHome), { tracks: [track()], platform: 'console' }), /Unknown capture platform/);
 });

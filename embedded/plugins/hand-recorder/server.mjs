@@ -6,6 +6,7 @@ import { RecordingLibraries } from './library-set.mjs';
 import { clipLimit } from './format.mjs';
 import { RecordingPlayback } from './playback.mjs';
 import { createRecorderCapture } from './recorder-capture.mjs';
+import { sampleSkeleton } from './skeleton.mjs';
 
 export async function createPanelExtension(context) {
   const api = await import(pathToFileURL(context.pluginApi).href);
@@ -20,16 +21,27 @@ export async function createPanelExtension(context) {
     const targets = capability?.targets().targets.filter(t => t.running && (t.kind === 'hands' || t.kind === 'managed-app')) ?? [];
     return targets.length === 1 ? targets[0] : null;
   };
-  if (capability?.version === 1) playback = new RecordingPlayback({ api, library, capability, signal: context.signal, currentTarget,
-    async openRecording(file) {
-      if (!readerModule) {
-        const declaration = context.plugin.meta.exports?.['input-recording-reader'];
-        if (!declaration || !context.plugin.sourceRoot) throw Error('Selected recorder reader export is unavailable');
-        const readerFile = await api.containedPath(context.plugin.sourceRoot, declaration);
-        readerModule = await import(pathToFileURL(readerFile).href);
-      }
-      return readerModule.openRecording(file);
-    } });
+  async function openRecording(file) {
+    if (!readerModule) {
+      const declaration = context.plugin.meta.exports?.['input-recording-reader'];
+      if (!declaration || !context.plugin.sourceRoot) throw Error('Selected recorder reader export is unavailable');
+      const readerFile = await api.containedPath(context.plugin.sourceRoot, declaration);
+      readerModule = await import(pathToFileURL(readerFile).href);
+    }
+    return readerModule.openRecording(file);
+  }
+  if (capability?.version === 1) playback = new RecordingPlayback({ api, library, capability, signal: context.signal, currentTarget, openRecording });
+  // A take never changes once saved, so its skeleton is read once per revision and kept for the next look.
+  const skeletons = new Map();
+  async function skeleton(id) {
+    const entry = await library.entry(id), key = `${entry.id}:${entry.revision}`;
+    if (!skeletons.has(key)) {
+      const reader = await openRecording(library.paths(id).raw);
+      try { skeletons.set(key, await sampleSkeleton(reader)); } finally { await reader.close(); }
+      if (skeletons.size > 24) skeletons.delete(skeletons.keys().next().value);
+    }
+    return { id: entry.id, ...skeletons.get(key) };
+  }
   async function settings() {
     const state = await api.readUserPluginConfigState(context.workspace, context.plugin.id, context.plugin.meta.config ?? []);
     try { maxDurationSeconds = clipLimit(state.values.maxClipDurationSeconds); return { maxClipDurationSeconds: maxDurationSeconds }; }
@@ -47,6 +59,7 @@ export async function createPanelExtension(context) {
             playbackAvailable: !capture.busy && !!currentTarget(), playback: state,
             entries: entries.map(entry => state?.selected?.id === entry.id && playback?.rangeDraft ? { ...entry, in: state.selected.in, out: state.selected.out } : entry) };
         }
+        if (action === 'skeleton' && method === 'POST') return await skeleton(body?.id);
         if (action === 'capture-start' && method === 'POST') {
           await settings();
           if (playback?.busy) throw new api.PanelExtensionError('Finish playback before recording', 409);
