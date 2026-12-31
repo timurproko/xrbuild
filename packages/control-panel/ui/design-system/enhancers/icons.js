@@ -2,6 +2,9 @@ import { inReactRoot } from '../../shared/react-root.js';
 import { open } from './dropdown.js';
 
 export const icons=Object.freeze({
+ 'video-camera':'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M2.5 4h6A1.5 1.5 0 0 1 10 5.5v1l3.85-2.15a.6.6 0 0 1 .9.52v6.26a.6.6 0 0 1-.9.52L10 9.5v1A1.5 1.5 0 0 1 8.5 12h-6A1.5 1.5 0 0 1 1 10.5v-5A1.5 1.5 0 0 1 2.5 4Z"/></svg>',
+ 'hand-filled':'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M5.2 8.6V4.4a.85.85 0 0 1 1.7 0v2.8h.4V2.8a.85.85 0 0 1 1.7 0V7h.4V3.5a.85.85 0 0 1 1.7 0v3.8h.4v-2a.8.8 0 0 1 1.6 0v4.4c0 2.8-1.6 4.2-4 4.2H8c-1.4 0-2.25-.65-3-1.65L2.95 9.6c-.7-.95.48-1.95 1.25-1.2l1 .95Z"/></svg>',
+ stereo:'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1" y="4" width="14" height="8" rx="2" fill="none" stroke="currentColor"/><circle cx="5" cy="8" r="1.5" fill="currentColor"/><circle cx="11" cy="8" r="1.5" fill="currentColor"/></svg>',
  transform:'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 9.5v-8m-2 2 2-2 2 2M8 9.5l6 3m-2.5 1 2.5-1-.5-2.5M8 9.5l-6 3m.5-2.5L2 12.5l2.5 1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
  eye:'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M1.5 8s2.5-4.5 6.5-4.5 6.5 4.5 6.5 4.5-2.5 4.5-6.5 4.5S1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
  layers:'<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><path d="M8 1.75 14.25 5 8 8.25 1.75 5Z"/><path d="m1.75 8 6.25 3.25L14.25 8"/><path d="m1.75 11 6.25 3.25L14.25 11"/></g></svg>',

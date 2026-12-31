@@ -44,9 +44,9 @@ test('WebXR gets a globe by publisher identity, not merely a WebXR target', () =
   assert.equal(pluginIconKind({ publisherNames:['webxr'], glyph:'★' }), null);
 });
 
-test('recording reader capability or bundled identity gets the joystick, not its title', () => {
+test('the bundled Recorder gets the video camera; any other recording reader keeps the joystick', () => {
   assert.equal(pluginIconKind({ inputRecordingReader:true, enabled:false }), 'joystick');
-  assert.equal(pluginIconKind({ key:'bundled:hand-recorder', enabled:false }), 'joystick');
-  assert.equal(pluginIconKind({ title:'Input recorder' }), 'puzzle');
+  assert.equal(pluginIconKind({ key:'bundled:hand-recorder', inputRecordingReader:true, enabled:false }), 'video-camera');
+  assert.equal(pluginIconKind({ title:'Recorder' }), 'puzzle');
   assert.equal(pluginIconKind({ inputRecordingReader:true, icon:'/own.svg' }), null);
 });

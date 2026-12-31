@@ -64,7 +64,7 @@ export function mount(host) {
   }
   const report = error => {
     if (disposed || host.signal.aborted || host.session?.closed || host.session?.isUnavailable?.(error)) return;
-    host.ui.notify({ id: 'hand-recorder-error', title: 'Input recorder', message: error.message, tone: 'err' });
+    host.ui.notify({ id: 'hand-recorder-error', title: 'Recorder', message: error.message, tone: 'err' });
   };
   const chosen = () => state?.entries.find(e => e.id === selected) ?? null;
   async function change(action, body) {
@@ -302,7 +302,7 @@ export function mount(host) {
       if (pendingSelection && !selecting && !playback?.busy) void selectBackend();
       if(next.capture?.saveSerial>lastSaveSerial&&next.entries.some(e=>e.id===next.capture.latestSavedId)&&!editing){
         lastSaveSerial=next.capture.saveSerial;rangeDraft=null;select(next.capture.latestSavedId);
-        if(next.capture.latestSavedPartialReason)host.ui.notify({id:'hand-recorder-prefix',title:'Input recorder',message:next.capture.latestSavedPartialReason.endsWith('-prefix')?'Saved the known input prefix; the native stop boundary is unverified.':'Saved a partial input clip; some input was unavailable.',tone:'warn'});
+        if(next.capture.latestSavedPartialReason)host.ui.notify({id:'hand-recorder-prefix',title:'Recorder',message:next.capture.latestSavedPartialReason.endsWith('-prefix')?'Saved the known input prefix; the native stop boundary is unverified.':'Saved a partial input clip; some input was unavailable.',tone:'warn'});
       }
       if(next.capture?.error&&next.capture.error!==lastCaptureError)report(new Error(next.capture.error));
       lastCaptureError=next.capture?.error??'';

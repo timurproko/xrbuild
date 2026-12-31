@@ -6,7 +6,7 @@ import { createRecorderCapture } from './recorder-capture.mjs';
 
 export async function createPanelExtension(context) {
   const api = await import(pathToFileURL(context.pluginApi).href);
-  if (context.version !== 1 || api.PANEL_EXTENSION_VERSION !== 1) throw new Error('Input recorder needs panel extension version 1');
+  if (context.version !== 1 || api.PANEL_EXTENSION_VERSION !== 1) throw new Error('Recorder needs panel extension version 1');
   let playback = null, readerModule = null, closed = false, maxDurationSeconds = 120;
   const capture = createRecorderCapture({ ...context, settings: () => ({ maxDurationSeconds }) });
   const library = new RecordingLibrary(context.workspace, { active: () => capture.activeId ?? playback?.activeId ?? null });
@@ -34,7 +34,7 @@ export async function createPanelExtension(context) {
     version: 1,
     browser: { entry: 'browser.mjs', files: ['browser.mjs', 'recorder.css'], styles: ['recorder.css'] },
     async request(action, method, body) {
-      if (closed) throw new api.PanelExtensionError('Input recorder is closed', 409);
+      if (closed) throw new api.PanelExtensionError('Recorder is closed', 409);
       try {
         if (action === 'state' && method === 'GET') {
           const config = await settings(), captureState = capture.status(), state = playback?.state() ?? null, entries = await library.list();

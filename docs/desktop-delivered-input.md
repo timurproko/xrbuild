@@ -2,7 +2,7 @@
 
 A managed **Desktop** run with enabled mouse or keyboard input provisions a separate authenticated read-only native source. The current main document must match the core launch's exact root/approved-child route. Its source appears in `deliveredAppInputV1.sources()` after the private renderer handshake; valid clock mapping makes it observable even when input is idle. Ordinary browsers, packages, foreign frames/routes and retired documents cannot register it.
 
-This source supplies observation plus applied Pause/Resume, not file or playback authority. The Input recorder's Mouse adapter now writes capture-ready delivered Mouse into separate v3 tracks alongside independently provided Hands. Keyboard/text is still deferred and dropped at the adapter seam, not persisted. A validated kind summary uses the existing recording row detail; no per-kind controls are added.
+This source supplies observation plus applied Pause/Resume, not file or playback authority. The Recorder's Mouse adapter now writes capture-ready delivered Mouse into separate v3 tracks alongside independently provided Hands. Keyboard/text is still deferred and dropped at the adapter seam, not persisted. A validated kind summary uses the existing recording row detail; no per-kind controls are added.
 
 ## Applied Pause and Resume
 
