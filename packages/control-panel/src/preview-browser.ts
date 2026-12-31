@@ -15,22 +15,26 @@ import { openBidiSession } from './webdriver-bidi.ts';
 /** The screen the one window of a browser is on (its current Windows name), or why there is no single answer. */
 export type PreviewWindowPlace = { device: string } | { device: null; reason: 'missing' | 'ambiguous' };
 export interface PreviewLaunch {
-  /** Called as soon as the browser is started, so its owner can end it while its screen is still being checked. */
+  /** Called as soon as the browser is started, so its owner can end it while its screen is still being checked. It throws for a launch that was stopped. */
   started(child: ChildProcess): void;
+  /** False once the launch was stopped: no browser is started for it. */
+  current?: () => boolean;
   monitors(): Promise<Monitor[]>;
   /** The chosen screen's label, for a refusal. */
   label?: string;
-  window?: (pid: number, device: string) => Promise<PreviewWindowPlace>;
+  /** Ends at once when `signal` aborts. An empty `device` accepts the one window wherever it is. */
+  window?: (pid: number, device: string, signal?: AbortSignal) => Promise<PreviewWindowPlace>;
   /** Hears the details of a refused or early-ended launch, for the panel's log (never for the page). */
   log?: (line: string) => void;
   execute?: typeof execFile;
   start?: typeof spawn;
 }
 const WINDOW_DEADLINE_MS = 15_000;
-const END_PROFILE_BROWSERS = 'Get-CimInstance Win32_Process -Filter "Name = \'chrome.exe\'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:XRB_PREVIEW_PROFILE) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }';
+// Any program name: the requesting browser may be Edge, Brave, Vivaldi or a Firefox build, and a relaunched copy keeps the profile.
+const END_PROFILE_BROWSERS = 'Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($env:XRB_PREVIEW_PROFILE) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }';
 /** Finding the requesting browser runs PowerShell; a launch holds the panel's one-preview lock, so that step must end. */
 const LOCATE_DEADLINE_MS = 15_000;
-const misplaced = (label: string, why: string, reason: string, log?: string) => new HttpError(409, `${label}: ${why}, so it was closed. Try again, or choose another monitor.`, { reason, ...(log ? { log } : {}) });
+const misplaced = (label: string, why: string, reason: string, log?: string, advice = 'Try again, or choose another monitor.') => new HttpError(409, `${label}: ${why}, so it was closed. ${advice}`, { reason, ...(log ? { log } : {}) });
 
 /** What a browser that has just started tells about its own end: its last error lines and how long it lived. */
 interface StartedBrowser { startedAt: number; elevated: boolean; errors: string[] }
@@ -40,6 +44,11 @@ const startedBrowsers = new WeakMap<ChildProcess, StartedBrowser>();
 export function scrubbedBrowserLine(line: string, user = os.userInfo().username): string {
   const scrubbed = line.replace(/https?:\/\/\S+/gi, '<url>').replace(/[A-Za-z]:[\\/][^\s'"]*/g, '<path>');
   return user ? scrubbed.split(user).join('<user>') : scrubbed;
+}
+/** The part of the exit detail a person can act on: the code, how long the browser lived and whether it ran as administrator. */
+function shortExit(child: ChildProcess, code: number | null, signal: NodeJS.Signals | null): string {
+  const info = startedBrowsers.get(child);
+  return `exit code ${code ?? `none (${signal ?? 'unknown'})`}${info ? ` after ${((Date.now() - info.startedAt) / 1000).toFixed(1)} s` : ''}${info?.elevated ? ', run as administrator' : ''}`;
 }
 function exitDetail(child: ChildProcess, code: number | null, signal: NodeJS.Signals | null): string {
   const info = startedBrowsers.get(child);
@@ -63,10 +72,10 @@ export async function browserEngine(executable: string): Promise<BrowserEngine> 
   try { await fs.access(path.join(path.dirname(executable), 'xul.dll')); return 'gecko'; } catch { return 'chromium'; }
 }
 
-export function previewWindowPlace(pid: number, device?: string, execute: typeof execFile = execFile): Promise<PreviewWindowPlace> {
+export function previewWindowPlace(pid: number, device?: string, execute: typeof execFile = execFile, signal?: AbortSignal): Promise<PreviewWindowPlace> {
   return new Promise(resolve => {
     execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(PANEL_DIR, 'src/preview-window.ps1'), String(pid), String(WINDOW_DEADLINE_MS), ...(device ? [device] : [])],
-      { windowsHide: true, timeout: WINDOW_DEADLINE_MS + 10_000, encoding: 'utf8' }, (error, stdout) => {
+      { windowsHide: true, timeout: WINDOW_DEADLINE_MS + 10_000, encoding: 'utf8', ...(signal ? { signal } : {}) }, (error, stdout) => {
         try {
           const found = JSON.parse(String(stdout).trim()) as { device?: unknown; reason?: unknown };
           if (!error && typeof found.device === 'string' && found.device.length <= 64) return resolve({ device: found.device });
@@ -76,32 +85,64 @@ export function previewWindowPlace(pid: number, device?: string, execute: typeof
   });
 }
 
+/** How a launch's wait ended: the window was found, the started browser exited, or the launch was stopped. */
+type WindowWait = { kind: 'window'; place: PreviewWindowPlace } | { kind: 'exit' } | { kind: 'stopped' };
+const hasExited = (child: ChildProcess) => !child.pid || child.exitCode != null || child.signalCode != null;
+
+/** Ends the window search the moment the browser exits or the launch is stopped, instead of after the search's own limit. */
+async function waitForWindow(child: ChildProcess, device: string, launch: PreviewLaunch, window: NonNullable<PreviewLaunch['window']>): Promise<WindowWait> {
+  const search = new AbortController();
+  let poll: NodeJS.Timeout | undefined, onExit: (() => void) | undefined;
+  const exited = new Promise<WindowWait>(resolve => { if (hasExited(child)) resolve({ kind: 'exit' }); else { onExit = () => resolve({ kind: 'exit' }); child.once('exit', onExit); } });
+  const stopped = new Promise<WindowWait>(resolve => { if (launch.current) poll = setInterval(() => { if (!launch.current!()) resolve({ kind: 'stopped' }); }, 100); });
+  try {
+    const first = await Promise.race([window(child.pid!, device, search.signal).then((place): WindowWait => ({ kind: 'window', place })), exited, stopped]);
+    // A window seen on a browser that is already gone proves nothing.
+    return first.kind === 'window' && hasExited(child) ? { kind: 'exit' } : first;
+  } finally {
+    search.abort(); if (poll) clearInterval(poll); if (onExit) child.off('exit', onExit);
+  }
+}
+
+/** Ends the browser's whole tree by its process id; the exit handler of openPreviewWindow then ends what is left of its profile. */
+function endBrowser(child: ChildProcess, execute: typeof execFile): void {
+  if (child.pid && child.exitCode === null) execute('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: LOCATE_DEADLINE_MS }, () => {});
+}
+
 /**
- * Starts one panel-owned window of the requesting browser. On the primary screen that is all. A chosen screen is looked up
- * again just before the start, and the result is returned only after the browser's own window was found on it. Any other
- * outcome is the screen's refusal, never another screen; ending the started browser is up to whoever `started` told.
+ * Starts one panel-owned window of the requesting browser and returns it once its window was found; a chosen screen is
+ * looked up again just before the start and the window must be on it. The wait ends with whichever comes first: the
+ * window, the browser's exit, or the launch being stopped. Any other outcome is a refusal, never another screen; ending
+ * a browser that was started is up to whoever `started` told, except when `started` itself refuses it.
  */
 export async function launchPreviewBrowser(url: string, clientPort: number, placement: MonitorPlacement, fullscreen: boolean, launch: PreviewLaunch): Promise<ChildProcess> {
   if (!Number.isInteger(clientPort) || clientPort < 1 || clientPort > 65535) throw new Error('cannot identify the requesting browser');
-  const { execute = execFile, start = spawn, window = previewWindowPlace } = launch;
-  if (placement.kind === 'primary') {
-    const child = await openPreviewWindow(url, clientPort, null, fullscreen, execute, start); launch.started(child);
-    // Nothing on this path waits for a window, so an early end is only visible here; a forced end by Stop gives code 1.
-    child.once('close', (code, signal) => { if (code !== 1 && Date.now() - (startedBrowsers.get(child)?.startedAt ?? 0) < WINDOW_DEADLINE_MS) launch.log?.(`Browser ended before its window could be confirmed: ${exitDetail(child, code, signal)}`); });
-    return child;
-  }
-  const label = launch.label ?? 'Selected monitor';
-  const screen = async () => identifiedMonitors(await launch.monitors()).find(monitor => monitor.targetKey === placement.targetKey)?.device ?? null;
-  const wanted = await screen();
-  if (!wanted) throw monitorUnavailable(label);
-  const child = await openPreviewWindow(url, clientPort, wanted, fullscreen, execute, start, () => monitorUnavailable(label));
-  let exited = !child.pid; child.once('exit', () => { exited = true; });
+  const { execute = execFile, start = spawn } = launch;
+  const window = launch.window ?? ((pid: number, device: string, signal?: AbortSignal) => previewWindowPlace(pid, device, execute, signal));
+  const primary = placement.kind === 'primary';
+  const label = launch.label ?? (primary ? 'The browser preview' : 'Selected monitor');
+  const screen = async () => identifiedMonitors(await launch.monitors()).find(monitor => placement.kind !== 'primary' && monitor.targetKey === placement.targetKey)?.device ?? null;
+  const wanted = primary ? null : await screen();
+  if (!primary && !wanted) throw monitorUnavailable(label);
+  const child = await openPreviewWindow(url, clientPort, wanted, fullscreen, execute, start, () => monitorUnavailable(label), launch);
   // The browser's last words can arrive just after its exit; 'close' follows once its pipes are drained.
   const closed = new Promise<string>(resolve => child.once('close', (code, signal) => resolve(exitDetail(child, code, signal))));
-  launch.started(child);
-  const place = exited ? null : await window(child.pid!, wanted);
-  if (exited) throw misplaced(label, 'the browser exited before its window appeared', 'preview-window-closed', await Promise.race([closed, new Promise<string>(resolve => setTimeout(() => resolve(exitDetail(child, child.exitCode, child.signalCode)), 500).unref())]));
-  if (!place?.device) throw place && 'reason' in place && place.reason === 'ambiguous'
+  // A launch stopped between the browser's start and its registration would otherwise leave a browser nobody owns.
+  try { launch.started(child); } catch (error) { endBrowser(child, execute); throw error; }
+  const waited = await waitForWindow(child, wanted ?? '', launch, window);
+  if (waited.kind === 'stopped' || (waited.kind === 'exit' && launch.current?.() === false)) { endBrowser(child, execute); throw new Error('The preview was stopped'); }
+  if (waited.kind === 'exit') {
+    const detail = await Promise.race([closed, new Promise<string>(resolve => setTimeout(() => resolve(exitDetail(child, child.exitCode, child.signalCode)), 500).unref())]);
+    launch.log?.(`Browser ended before its window appeared: ${detail}`);
+    throw misplaced(label, `the browser exited before its window appeared (${shortExit(child, child.exitCode, child.signalCode)})`, 'preview-window-closed', detail, primary ? 'Try again.' : undefined);
+  }
+  const place = waited.place;
+  if (primary) {
+    // A browser that still runs is kept: a slow start or several windows are no proof that it failed.
+    if (!place.device) launch.log?.(`Browser window not confirmed within ${WINDOW_DEADLINE_MS / 1000} seconds; the browser still runs`);
+    return child;
+  }
+  if (!place.device) throw 'reason' in place && place.reason === 'ambiguous'
     ? misplaced(label, 'the browser showed more than one window', 'preview-window-ambiguous')
     : misplaced(label, `the browser window did not appear within ${WINDOW_DEADLINE_MS / 1000} seconds`, 'preview-window-missing');
   // The window's screen is compared with what that name means now: Windows can give it to another screen meanwhile.
@@ -130,7 +171,7 @@ export function previewScreenBox(screens: readonly ScreenBounds[] | undefined, d
   return { left: Math.trunc(left), top: Math.trunc(top), width: Math.trunc(at.width), height: Math.trunc(at.height) };
 }
 
-function openPreviewWindow(url: string, clientPort: number, device: string | null, fullscreen: boolean, execute: typeof execFile, start: typeof spawn, missing?: () => Error): Promise<ChildProcess> {
+function openPreviewWindow(url: string, clientPort: number, device: string | null, fullscreen: boolean, execute: typeof execFile, start: typeof spawn, missing: (() => Error) | undefined, launch: PreviewLaunch): Promise<ChildProcess> {
   const script = [
     `$p = Get-NetTCPConnection -State Established -LocalPort ${clientPort} -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess;`,
     'if ($p) {',
@@ -148,6 +189,9 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
       const executable = resolved?.executable?.trim(), box = previewScreenBox(resolved?.screens, device);
       if (error?.killed) return reject(new HttpError(409, `Finding the requesting browser took longer than ${LOCATE_DEADLINE_MS / 1000} seconds. Try again.`, { reason: 'preview-browser-timeout' }));
       if (error || !executable || !box) return reject(missing && !error ? missing() : new Error('cannot identify the requesting browser executable or display'));
+      if (launch.current?.() === false) return reject(new Error('The preview was stopped'));
+      // Said once per launch: the apps XR Build starts inherit its rights, and the browser keeps them too.
+      if (resolved?.elevated === true) launch.log?.('XR Build runs as administrator, so the app\'s browser runs as administrator too.');
       try {
         const profile = path.join(os.tmpdir(), `xr-build-preview-${randomUUID()}`);
         const screenLeft = box.left, screenTop = box.top, screenWidth = Math.max(320, box.width || 1520), screenHeight = Math.max(240, box.height || 856);
@@ -160,6 +204,9 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
         const engine = ENGINES[await browserEngine(executable)];
         // Hiding a GUI subprocess leaves Chromium's DWM surface blank even though its WebGL page is running.
         const child = start(executable, engine.args(profile, url, { left, top, width, height }, fullscreen), { detached: true, stdio: engine.stdio, windowsHide: false });
+        // A program that cannot be started reports it as an 'error' event, which nobody hears unless it is awaited here.
+        child.on('error', () => {});
+        if (!child.pid) return child.once('error', cause => reject(new HttpError(409, `The browser could not be started: ${scrubbedBrowserLine(cause.message)}`, { reason: 'preview-browser-start' })));
         const info: StartedBrowser = { startedAt: Date.now(), elevated: resolved?.elevated === true, errors: [] };
         startedBrowsers.set(child, info);
         // Read continuously so the browser never blocks on a full pipe; only the last lines are kept.

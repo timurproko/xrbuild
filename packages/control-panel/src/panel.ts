@@ -2166,14 +2166,14 @@ export class Panel {
     let href = '';
     let checked: ReturnType<Panel['checkHeadsetForRun']> | undefined;
     try {
-      const open = async (address: string, started: (child: ChildProcess) => void) => {
+      const open = async (address: string, started: (child: ChildProcess) => void, launchCurrent: () => boolean) => {
         const monitors = () => this.monitors();
-        if (placement.kind === 'primary') return this.launchBrowser(address, clientPort, placement, fullscreen, { started, monitors, log: line => log(`[panel] ${line}`) });
+        if (placement.kind === 'primary') return this.launchBrowser(address, clientPort, placement, fullscreen, { started, current: launchCurrent, monitors, log: line => log(`[panel] ${line}`) });
         // A chosen screen: the window opens on an empty page and gets the app's address only once it is proven to be there.
         const hold = new URL('/pages/preview-hold.html', this.panelUrl!);
         hold.searchParams.set('token', token);
         hold.searchParams.set('session', session);
-        const child = await this.launchBrowser(hold.href, clientPort, placement, fullscreen, { started, monitors, label: settings.bindings.monitorLabel, log: line => log(`[panel] ${line}`) });
+        const child = await this.launchBrowser(hold.href, clientPort, placement, fullscreen, { started, current: launchCurrent, monitors, label: settings.bindings.monitorLabel, log: line => log(`[panel] ${line}`) });
         const current = this.previewProjection;
         if (current?.token !== token || current.session !== session) throw new Error('The preview was stopped');
         current.release = address;
@@ -2223,14 +2223,14 @@ export class Panel {
         url.searchParams.set('app-preview-route', route);
         href = compatibleLaunchUrl(url).href;
         if (connection) return this.openOnHeadset(connection, href, [Number(new URL(this.panelUrl!).port), ...(devUrl ? [Number(new URL(devUrl).port)] : [])], started, current, timing, checked, warm);
-        if (!devUrl) return open(href, started);
+        if (!devUrl) return open(href, started, current);
         const wrapper = new URL('/pages/fullscreen-preview.html', this.panelUrl!);
         // The dev URL already contains percent-encoded settings. Keep it out of the wrapper's HTTP request line.
         wrapper.hash = href;
         wrapper.searchParams.set('route', route);
         wrapper.searchParams.set('token', token);
         wrapper.searchParams.set('session', session);
-        return open(wrapper.href, started);
+        return open(wrapper.href, started, current);
       });
     } catch (e) {
       if (this.previewProjection?.token === token && this.previewProjection.session === session) this.endRun();
