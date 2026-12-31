@@ -101,7 +101,7 @@ export class HostRunner extends EventEmitter {
   }
   captureState(): InputCaptureTargetState | null {
     const s=this.s,c=s.capture;if(!c||!s.projectId||s.projectId===DEBUG_SESSION_ID)return null;
-    return {targetId:s.projectId,targetEpoch:c.epoch,sessionId:c.epoch,headerId:JSON.stringify([s.projectId,s.startedMs]),kind:'app',running:s.phase==='running'&&(!s.headset||s.headset.frameReady),paused:!!s.paused,pauseKnown:c.pauseKnown!==false,changedAtMs:c.changedAtMs,enabledKinds:[...c.enabledKinds]};
+    return {targetId:s.projectId,targetEpoch:c.epoch,sessionId:c.epoch,headerId:JSON.stringify([s.projectId,s.startedMs]),kind:'app',...(s.platform?{platform:s.platform}:{}),running:s.phase==='running'&&(!s.headset||s.headset.frameReady),paused:!!s.paused,pauseKnown:c.pauseKnown!==false,changedAtMs:c.changedAtMs,enabledKinds:[...c.enabledKinds]};
   }
 
   /** A line from the panel in the run's log, for a run the runner does not itself watch (a headset). */

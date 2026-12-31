@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import http from 'node:http';
 import { test } from 'node:test';
 import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STARTUP_MS, BROWSER_STDERR_BYTES } from './browser-launch.ts';
@@ -136,6 +137,57 @@ test('a fixture page keeps every Resource Timing entry past Chrome\'s 250-entry 
       const counted = `performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname.startsWith('/request/')).length`;
       for (const deadline = Date.now() + 5000; await evaluate(counted) < 300 && Date.now() < deadline;) await sleep(50);
       assert.equal(await evaluate(counted), 300);
+    });
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+// Bug: a panel page's Google Fonts stylesheet that hung held the page's load event, which the page waits for before it
+// shows its content, and navigate failed with 'Page not ready'. The hung host is a local server that never answers,
+// named fonts.localhost: Chrome finds that name on this machine without DNS, so only the fixture's own rule stops it.
+test('a fixture page fails a request to an outside host at once, so a host that never answers cannot hold its load', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
+  let reached = 0;
+  const silent = http.createServer(() => undefined).on('connection', () => { reached++; });
+  const port = (server: http.Server) => (server.address() as { port: number }).port;
+  const server = http.createServer((request, response) => {
+    if (request.url === '/local.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end('window.localServed = true'); return; }
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end(`<!doctype html><title>Outside</title><link rel="stylesheet" href="http://fonts.localhost:${port(silent)}/css2" onerror="window.outsideFailed = true"><script src="http://localhost:${port(server)}/local.js"></script>`);
+  });
+  await Promise.all([silent, server].map(each => new Promise<void>(resolve => each.listen(0, '127.0.0.1', resolve))));
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      await navigate(`http://127.0.0.1:${port(server)}/`, `document.readyState === 'complete'`);
+      assert.equal(await evaluate('window.localServed'), true, 'a test server reached as localhost answers');
+      assert.equal(await evaluate('window.outsideFailed'), true, 'the outside stylesheet failed');
+      assert.equal(reached, 0, 'the outside request never left Chrome');
+    });
+  } finally {
+    silent.closeAllConnections();
+    await Promise.all([silent, server].map(each => new Promise(resolve => each.close(resolve))));
+  }
+});
+
+// Test Chrome blocks the outside host the panel pages load their web fonts from, and layout checks measure text in those
+// fonts: with the system font in their place two of them failed. The fixture serves the vendored fonts instead.
+test('a fixture page draws every font face the panel pages link, with no outside host', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
+  const href = /data-ds-fonts href="([^"]+)"/.exec(await readFile(new URL('../ui/pages/index.html', import.meta.url), 'utf8'))?.[1];
+  assert.ok(href, 'the Apps page links its web fonts');
+  const faces = new URL(href).searchParams.getAll('family').flatMap(family => {
+    const [name, axes] = family.split(':wght@');
+    return axes.split(';').map(weight => `${weight} 16px "${name}"`);
+  });
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end(`<!doctype html><title>Fonts</title><link rel="stylesheet" href="${href}">`);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      await navigate(`http://127.0.0.1:${(server.address() as { port: number }).port}/`, `document.readyState === 'complete'`);
+      const loaded = await evaluate(`Promise.all(${JSON.stringify(faces)}.map(face => document.fonts.load(face).then(found => found.filter(f => f.status === 'loaded').length)))`);
+      assert.deepEqual(Object.fromEntries(faces.map((face, i) => [face, loaded[i]])), Object.fromEntries(faces.map(face => [face, 1])));
     });
   } finally {
     await new Promise(resolve => server.close(resolve));

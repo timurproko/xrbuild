@@ -257,7 +257,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (floating dialog header band and kept page scrollbar layer): scrollbars.js, which the bundled setup view
   // carries, starts a floating dialog's bar below its header band and keeps the page's own bar layer from install on. The
   // setup view opens no floating dialog. 320 bytes added; no visible text, import, URL or marker (still none).
-  'setup.mjs': ['3c8e6b02d378f851701baca962769880a3742ffed534a7194a054619b02021e4', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (video-camera, filled-hand and stereo glyphs): three icon paths are added to the shared icon table that setup
+  // bundles. No identifiers, imports, URLs or visible text change; the marker inventory stays empty.
+  'setup.mjs': ['90717fb5c955aecfacdab24a6c154fcca7fd553059a09096b0a79b59b2c02815', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.

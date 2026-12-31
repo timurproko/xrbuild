@@ -657,7 +657,13 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       events.emit('projects-changed',{});
     }}),
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
-    hold: () => panel.acquireTestCapture(), changed: run => events.emit('debug-test',{run}), log: text => panel.activity.append({ source: 'panel', text }) });
+    hold: () => panel.acquireTestCapture(),
+    endCaptures: async () => {
+      const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { take?: { id: string } | null } } | undefined;
+      const take = state?.capture?.take;
+      if (take) await panel.extensions.invoke('bundled:hand-recorder', 'capture-stop', 'POST', { takeId: take.id });
+    },
+    changed: run => events.emit('debug-test',{run}), log: text => panel.activity.append({ source: 'panel', text }) });
   const debugRoutePort: PanelFeaturePorts['debug'] = {
     tests: ({ req, res, url }) => debugTests.handle(req, res, url.pathname.slice('/api/debug/tests'.length)),
     status: () => debugTools.status(),

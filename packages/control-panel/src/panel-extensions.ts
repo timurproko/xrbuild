@@ -92,6 +92,12 @@ export class PanelExtensions {
   private unavailable(key: string, status = 404) {
     return new HttpError(status, 'Plugin panel extension is unavailable', { code: 'panel-extension-unavailable', recovery: this.needsRestart(key) ? 'restart' : null });
   }
+  /** Calls a loaded extension's own operation from inside the panel, as its browser route would. */
+  async invoke(key: string, action: string, method: string, body?: unknown): Promise<unknown> {
+    const entry = this.loaded.get(key);
+    if (!entry) return undefined;
+    return entry.instance.request(action, method, body);
+  }
   get busy() { return this.pending.size > 0 || [...this.loaded.values()].some(e => e.instance.busy?.()); }
   activities(): object[] { return [...this.pending, ...[...this.loaded.values()].filter(e => e.instance.busy?.()).map(e => e.activity)]; }
   private cleanup(instance?: PanelExtensionInstance): Promise<void> {

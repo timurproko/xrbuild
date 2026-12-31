@@ -87,7 +87,7 @@ export class HandSessions {
   get live() { return this.current && this.busy ? this.current.live ?? null : null; }
   captureState(): InputCaptureTargetState | null {
     const s=this.current;if(!s)return null;
-    return {targetId:s.id,targetEpoch:s.id,sessionId:s.id,headerId:`hands:${s.id}`,kind:'hands',running:s.phase==='running'&&!s.cancelled&&!s.ended,paused:!!s.paused,pauseKnown:s.pauseKnown!==false,changedAtMs:s.captureChangedAtMs??0,enabledKinds:['hands']};
+    return {targetId:s.id,targetEpoch:s.id,sessionId:s.id,headerId:`hands:${s.id}`,kind:'hands',platform:'desktop',running:s.phase==='running'&&!s.cancelled&&!s.ended,paused:!!s.paused,pauseKnown:s.pauseKnown!==false,changedAtMs:s.captureChangedAtMs??0,enabledKinds:['hands']};
   }
   status(owner = '') {
     const s = this.current, owns = !!s && s.owner === owner;

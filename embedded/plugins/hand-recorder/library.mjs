@@ -3,6 +3,8 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { UUID, MAX_CLIP_BYTES } from './format.mjs';
 
+/** The platforms a take can come from; a take without one is shown as Unknown. */
+export const PLATFORMS = Object.freeze(['browser', 'desktop', 'station', 'headset']);
 export class LibraryError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
 const missing = e => { if (e.code === 'ENOENT') return null; throw e; };
 const revision = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -38,11 +40,16 @@ async function metadata(file) {
 function checked(value, id) {
   if (!value || value.version !== 1 || value.id !== id || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 100 || /[\x00-\x1f]/.test(value.name) || !Number.isFinite(value.duration) || value.duration <= 0 || value.duration > 600 || !Number.isFinite(value.in) || !Number.isFinite(value.out) || value.in < 0 || value.in >= value.out || value.out > value.duration) throw new LibraryError('Invalid recording metadata');
   if(value.kinds!==undefined&&(!Array.isArray(value.kinds)||!value.kinds.length||value.kinds.length>16||new Set(value.kinds).size!==value.kinds.length||value.kinds.some(k=>!['hands','mouse','keyboard'].includes(k))))throw new LibraryError('Invalid recording kind summary');
+  if(value.platform!==undefined&&!PLATFORMS.includes(value.platform))throw new LibraryError('Invalid recording platform');
   return value;
 }
+/** Where new Hands takes are kept, under the person's own user folder: `<home>/recordings/hands`. */
+export const handsPlace = home => ({ home, folder: path.join('recordings', 'hands') });
+/** A plain home keeps the older flat `<home>/recordings`; a place from `handsPlace` names its own folder. */
+export const libraryRoot = place => typeof place === 'string' ? path.join(path.resolve(place), 'recordings') : path.join(path.resolve(place.home), place.folder);
 export class RecordingLibrary {
   #sidecarOperations = new Map();
-  constructor(home, { active = () => null } = {}) { this.root = path.join(path.resolve(home), 'recordings'); this.active = active; }
+  constructor(home, { active = () => null } = {}) { this.root = libraryRoot(home); this.active = active; }
   #withSidecar(file, operation) {
     // Windows refuses replacement while our inventory has the destination open. Queue only I/O for that sidecar.
     const work = (this.#sidecarOperations.get(file) ?? Promise.resolve()).then(operation, operation);

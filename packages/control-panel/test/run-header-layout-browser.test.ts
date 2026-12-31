@@ -28,7 +28,7 @@ test('Apps, Hands, Debug and shared active-app headers reserve exactly one capti
         await until(`!!document.querySelector('#projects button[data-id="bundled:launcher"]')`);
         await evaluate(`document.querySelector('#projects button[data-id="bundled:launcher"]').click()`);
       }
-      await until(`(()=>{const h=document.querySelector(${JSON.stringify(selector)});return h&&!h.hidden&&h.getBoundingClientRect().width>0&&(${debug}||!!h.querySelector('.recorder-record'))})()`);
+      await until(`(()=>{const h=document.querySelector(${JSON.stringify(selector)});return h&&!h.hidden&&h.getBoundingClientRect().width>0&&(${debug}||!!h.querySelector('.shot-camera'))})()`);
       if (!active && !debug) {
         assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector(${JSON.stringify(selector)}).querySelector('.ds-run-status');return [s.textContent,s.hidden,getComputedStyle(s).visibility]})()`), ['Ready', false, 'visible']);
       }
@@ -52,7 +52,7 @@ test('Apps, Hands, Debug and shared active-app headers reserve exactly one capti
         }
         return result;
       })()`);
-      assert.equal(states[0].buttons.length, debug ? 2 : 4, `${page}: Start/Stop, Pause, Record where supported, and the Screenshots camera`);
+      assert.equal(states[0].buttons.length, debug ? 2 : 3, `${page}: Start/Stop, Pause and the one capture button`);
       const longest = states.reduce((a: { width: number }, b: { width: number }) => a.width > b.width ? a : b);
       assert.ok(Math.abs(states[0].slot - (longest.width + 2 * states[0].sideSpace)) < .1, `${page}: widest caption with the former Stopped inset on both sides`);
       sharedWidth ??= states[0].slot;
