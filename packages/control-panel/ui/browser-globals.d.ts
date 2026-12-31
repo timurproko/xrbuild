@@ -8,4 +8,5 @@ interface Document {
   xrbConsole?: unknown;
   xrbHandsSwitching?: boolean;
   xrbPanelRestarting?: boolean;
+  xrbStopPanelEvents?: () => void;
 }
