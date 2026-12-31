@@ -77,11 +77,11 @@ const onKeyDown = (event: KeyboardEvent) => {
 };
 const onKeyUp = (event: KeyboardEvent) => { if (event.code === TALK_KEY && keyDown) { keyDown = false; void speech.release(); } };
 window.addEventListener('keydown', onKeyDown); window.addEventListener('keyup', onKeyUp);
-const offAction = mount.app.onControllerAction(event => {
+const offAction = mount.app.runtime.onControllerAction(event => {
   if (event.action !== TALK_ACTION || event.kind !== 'button') return;
   if (event.phase === 'pressed') void speech.press(); else void speech.release();
 });
-const offDebug = publishSpeechDebug(mount.app.debug, speech, () => voice.keepText);
+const offDebug = publishSpeechDebug(mount.app.runtime.debug, speech, () => voice.keepText);
 let stableFrames = 0;
 const off = mount.app.onComponentFrame(() => {
   if (!document.body.classList.contains('ready') && ++stableFrames >= 3) document.body.classList.add('ready');
