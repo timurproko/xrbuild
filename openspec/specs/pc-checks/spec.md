@@ -607,25 +607,6 @@ Debug Tests SHALL offer Headset stereo photos, one step per Cable and Wi-Fi, tha
 - **WHEN** the Quest is not reachable over a link
 - **THEN** the log names the lane and why it was skipped, and the test is not recorded as complete
 
-### Requirement: Headset tests replace the waiting text when the app draws
-
-While a headset Debug Test waits for its app, the dialog SHALL name the panel's start stage in a few plain words, such as "Put on the headset". The moment the panel confirms the app's first drawn frame, the dialog SHALL show the launching test's own short text instead, so no waiting text stays up over a drawing app. A text about a setting SHALL show only the setting's name and value. The log's start stage names SHALL stay as they are.
-
-#### Scenario: Render step draws
-
-- **WHEN** a Headset Render variants step's app draws its first frame
-- **THEN** the dialog shows that step's setting and value, such as "Anti-aliasing: On", in place of the waiting text
-
-#### Scenario: Render change while the app runs
-
-- **WHEN** the Render step that changes settings while the app runs makes a change
-- **THEN** the dialog shows only that setting and its new value, such as "Render scale: 150%"
-
-#### Scenario: Every headset test
-
-- **WHEN** any headset test that waits for its app through the panel's run state sees the first drawn frame
-- **THEN** its own text replaces the waiting text before the test reads, asks or records anything else
-
 ### Requirement: The headset stereo photos test logs whether the Quest syncs each photo to the Meta account
 
 Headset stereo photos SHALL log one `Media sync:` line under each photo the Quest's capture service took, saying what the headset said about media sync and whether an upload followed, with its seconds after the photo and whether it came before or after XR Build removed the headset's file. It SHALL read the window again at the end for late uploads and add a summary. It SHALL log only fixed words and change no headset setting.
@@ -645,3 +626,22 @@ Headset stereo photos SHALL log one `Media sync:` line under each photo the Ques
 #### Scenario: The gallery question
 - **WHEN** an upload was logged
 - **THEN** the test asks once whether the MR photo is still at meta.com/gallery, with Yes, No and Did not look, and asks nothing when no upload was logged
+
+### Requirement: Headset tests replace the waiting text when the app draws
+
+While a headset Debug Test waits for its app, the dialog SHALL name the panel's start stage in a few plain words, such as "Put on the headset". The moment the panel confirms the app's first drawn frame, the dialog SHALL show the launching test's own short text instead, so no waiting text stays up over a drawing app. A text about a setting SHALL show only the setting's name and value. The log's start stage names SHALL stay as they are.
+
+#### Scenario: Render step draws
+
+- **WHEN** a Headset Render variants step's app draws its first frame
+- **THEN** the dialog shows that step's setting and value, such as "Anti-aliasing: On", in place of the waiting text
+
+#### Scenario: Render change while the app runs
+
+- **WHEN** the Render step that changes settings while the app runs makes a change
+- **THEN** the dialog shows only that setting and its new value, such as "Render scale: 150%"
+
+#### Scenario: Every headset test
+
+- **WHEN** any headset test that waits for its app through the panel's run state sees the first drawn frame
+- **THEN** its own text replaces the waiting text before the test reads, asks or records anything else
