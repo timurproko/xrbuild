@@ -247,8 +247,8 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
   To run the native checks by hand, or to repeat an edited or flaky test back to back in one job, dispatch `ci-lanes.yml` (inputs `lane`: `native` or `files`, `files`: space-separated test paths, `rounds`: 1 to 10). The files lane sets `XRB_CORE` and `XRB_PLUGIN_API` to the checkout and runs each round through `pnpm test:focus`, so embedded plugin owner tests run there too; naming a hand-tracking sample test file also installs that sample's own dependencies from the embedded workspace. It publishes no `CI required` check; the pull request's own CI stays the merge gate.
-  A ready pull request that adds an unarchived OpenSpec change plans no test job until the delivery bot archives it. A push to `main` whose tree already passed on its merged pull request skips the heavy jobs (see [CI build gates](ci-build-gates.md)).
-  The hosted control-panel groups set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. The planner (see [CI build gates](ci-build-gates.md)) gives each group the control-panel test files its change reaches, its previous run's failed files and the smoke list. Two guard files also run in the public build job, and the Host build and tests job names some control-panel files of its own.
+  A ready pull request that adds an unarchived OpenSpec change plans no test job until the delivery bot archives it. A qualifying green run of the same tree lets a merge push skip all jobs. A checks-only push runs Name guard (see [CI build gates](ci-build-gates.md)).
+  The hosted control-panel groups set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. The planner gives each group the test files the change reaches and, on fix pushes, its previous run's failed files. Two guard files run in the public build job, and the Host build and tests job names some control-panel files of its own.
   Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive, as is that of the
   Embedded public boundaries job's native compiler and embedded workflow fixtures: the OS drive's slow writes, worst
   while the runner image installs updates early in each job, stalled Chrome past test limits.
@@ -741,7 +741,11 @@ startup reads settle (`page-loading.js`); when the browser supports a same-origi
 frame and **Restarting** status visible until then, without a fade. If the browser skips the transition or the view
 still is not ready after 20 seconds, the replacement shows loading feedback without a dialog. For Update, that
 feedback is the same **Restarting** status, not a Loading card. Without a retained frame, the active view can show its
-normal controls while plugin reads finish. The status clears after the active view's project and platform reads and
+normal controls while plugin reads finish. It draws them from what the page last knew: the last plugin list that carried
+its services (`panel.lastServices` in `ui/features/apps/loading.js`, saved also while a Rebuild is pending) gives the
+platforms, package fields, Build and Publish, and each extension's last console tabs and run controls
+(`panel.lastExtensions` in `ui/features/console/panel-extensions.js`) stand in, disabled, until the extension mounts.
+An extension the new panel no longer serves goes when that answer arrives. The status clears after the active view's project and platform reads and
 console contributions finish, including when the page resumes without a reload. This only applies to reloads
 the panel initiates; it does not intercept the browser’s Refresh command.
 While the product menu is open (or an item is hovered or focused), the panel also loads the sections a click would open (Apps,
