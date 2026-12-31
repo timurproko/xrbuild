@@ -3,9 +3,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { HttpError } from '../src/http.ts';
-import { reviewedCommits } from '../src/features/update/service.ts';
+import type { UpdateFeaturePorts } from '../src/features/update/contracts.ts';
+import { reviewedCommits, UpdateFeature } from '../src/features/update/service.ts';
 import { describeCommit, readIncoming } from '../src/update-incoming.ts';
-import { runUpdate } from '../src/update.ts';
+import { runUpdate, type GitRunner } from '../src/update.ts';
 import { fixture, git, snapshot } from './helpers/update-fixture.ts';
 
 // Source of every test here: the XR2-1012 plan the captain approved. Update lists what it would bring (pull request number,
