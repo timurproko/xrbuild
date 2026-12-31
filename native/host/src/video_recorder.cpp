@@ -39,7 +39,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 constexpr size_t kPoolSize = 6;       // surfaces in flight, plus the one the clip holds for a still page
-constexpr int kFinalizeWaitMs = 10000, kStopWaitMs = 15000, kExitWaitMs = 5000;
+constexpr int kFinalizeWaitMs = 10000, kExitWaitMs = 5000;
 constexpr LONGLONG kFrame100ns = 10000000LL / kFps;
 
 std::string hex(HRESULT hr) {
@@ -308,12 +308,12 @@ struct Recorder::Core {
   std::condition_variable wake;
   struct Job { std::shared_ptr<Pool> pool; int index; double timeMs; ComPtr<ID3D11Query> converted; };
   std::deque<Job> queue;
-  bool closing = false, done = false, eventReady = false;
+  bool closing = false, done = false;
   double stopMs = -1;
-  Event event;
   std::shared_ptr<Pool> pool;
   Size coded;
   std::atomic<bool> admitted{false}, failed{false}, proven{false};  // proven: the encoder accepted a converted page frame
+  std::shared_ptr<Pool> retryPool;  // the size the retry is about: a report about a size already left behind is ignored
   bool retry = false;  // the first frame could not be converted at this size: the worker steps down to the next candidate
   std::atomic<bool> canStepDown{false};
   std::atomic<bool> frameWanted{false};  // a new size is ready: the app loop submits the page again, as a quiet page never repaints
@@ -327,9 +327,10 @@ struct Recorder::Core {
 
 namespace {
 
-// Reports a refusal or failure once, with the reason for the person.
+// Records why the clip cannot go on, once. The outcome itself is reported by poll() after the writer is released.
 void refuse(Recorder::Core& c, const std::string& reason) {
-  { std::lock_guard<std::mutex> hold(c.lock); if (!c.proven) { c.event.kind = Event::Refused; c.event.reason = reason; c.eventReady = true; } if (!c.failed) { c.failure = reason; c.failed = true; } }
+  std::lock_guard<std::mutex> hold(c.lock);
+  if (!c.failed) { c.failure = reason; c.failed = true; }
 }
 
 void runWorker(std::shared_ptr<Recorder::Core> core) {
@@ -400,8 +401,7 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
           stoppedFirst = c.closing;
           c.pool = pool;
           c.coded = chosen;
-          c.event.kind = Event::Started;
-          c.eventReady = true;
+          c.frameWanted = true;
           c.admitted = true;
         }
         LOGI("[host] video %s at %d Mb/s opened, hardware encoder%s", pixels(chosen).c_str(), bitrate / 1000000, stoppedFirst ? " (stopped while opening)" : "");
@@ -413,7 +413,7 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
             {
               std::unique_lock<std::mutex> hold(c.lock);
               c.wake.wait(hold, [&] { return c.closing || c.retry || !c.queue.empty(); });
-              if (c.retry && !c.closing) { retry = true; c.retry = false; }
+              if (c.retry && !c.closing) { retry = c.retryPool == pool && !c.proven; c.retry = false; }
               else if (c.queue.empty()) last = true;
               else { job = c.queue.front(); c.queue.pop_front(); }
             }
@@ -635,36 +635,28 @@ bool Recorder::start(const std::wstring& path, ID3D11Device* device, int pageWid
   return true;
 }
 
-bool Recorder::poll(Event* event) {
+bool Recorder::poll(Result* out) {
   if (!core_) return false;
   Core& c = *core_;
   std::unique_lock<std::mutex> hold(c.lock);
-  if (c.eventReady) { c.eventReady = false; *event = c.event; return true; }
-  if (!stopAsked_) return false;
-  const bool late = Clock::now() - *stopAsked_ > std::chrono::milliseconds(kStopWaitMs);
-  if (!c.done && !late) return false;
-  *event = Event();
-  event->kind = Event::Stopped;
-  Result& result = event->result;
+  if (!c.done) return false;
+  Result result;
   result.width = c.coded.width;
   result.height = c.coded.height;
   result.frames = c.frames;
   result.dropped = c.dropped;
   result.durationMs = c.lastMs >= 0 ? c.lastMs - c.firstMs + 1000.0 / kFps : 0;
-  result.pending = !c.done;
-  if (!c.done) result.reason = "The video encoder is still finishing the file; it is kept and will be recovered.";
-  else if (c.failed) result.reason = c.failure;
+  result.recorded = c.proven;
+  if (c.failed) result.reason = c.failure;
   else if (!c.admitted) result.reason = "The recording stopped before an encoder was ready.";
   else if (c.frames == 0) result.reason = "No frame arrived before the recording stopped.";
   else result.ok = c.finished;
-  const bool done = c.done;
   hold.unlock();
+  if (c.worker.joinable()) c.worker.join();
+  core_.reset();
+  gpu_ = std::make_unique<Gpu>();
   stopAsked_.reset();
-  if (done) {
-    if (c.worker.joinable()) c.worker.join();
-    core_.reset();
-    gpu_ = std::make_unique<Gpu>();
-  }
+  *out = result;
   return true;
 }
 
@@ -710,7 +702,8 @@ bool Recorder::write(const Tap& tap, std::string* reason) {
     pool->drop(slot);
     std::lock_guard<std::mutex> hold(c.lock);
     // Before any frame was accepted the next size gets its chance; the frame is skipped, not failed.
-    if (!c.proven && c.canStepDown && c.pool == pool) { c.retry = true; c.wake.notify_one(); return true; }
+    if (c.pool != pool) return true;  // a size the worker already left says nothing about the current one
+    if (!c.proven && c.canStepDown) { c.retryPool = pool; c.retry = true; c.wake.notify_one(); return true; }
     c.failure = why;
     c.failed = true;
     *reason = why;
@@ -735,12 +728,16 @@ void Recorder::cancel() {
   core_->wake.notify_all();
 }
 
-Result Recorder::stop(double timeMs) {
+Result Recorder::stop(double timeMs, int waitMs) {
   if (!core_) { Result none; none.reason = "The recording was not started."; return none; }
   requestStop(timeMs);
-  Event event;
-  while (!(poll(&event) && event.kind == Event::Stopped)) std::this_thread::sleep_for(std::chrono::milliseconds(2));
-  return event.result;
+  const auto until = Clock::now() + std::chrono::milliseconds(waitMs);
+  Result result;
+  while (!poll(&result)) {
+    if (Clock::now() > until) { result = Result(); result.reason = "The video encoder is still finishing the file."; return result; }
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  return result;
 }
 
 // ---- Offline export of a finished clip --------------------------------------------------------------------------------

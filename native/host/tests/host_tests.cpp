@@ -1980,36 +1980,33 @@ static void testVideoRecorder() {
       const bool began = rec.start(path, device.Get(), w, h, mode.stereo, &reason);
       EXPECT(began);
       if (!began) continue;
-      videorec::Event event;
-      const auto waited = std::chrono::steady_clock::now();
-      while (!rec.poll(&event) && std::chrono::steady_clock::now() - waited < std::chrono::seconds(60)) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-      if (event.kind != videorec::Event::Started) {
-        std::printf("NOT PROVEN (%s): no encoder was opened: %s\n", mode.name, event.reason.c_str());
-        EXPECT(event.kind == videorec::Event::Refused && !event.reason.empty());
-        EXPECT(!std::filesystem::exists(path));  // a refusal leaves no clip
-        continue;
-      }
-      EXPECT(!rec.proven());  // an open encoder proves nothing about the page; the first real frame does
-      bool proven = false;
-      for (int i = 0; i < 150; i++) {
+      videorec::Result refused;
+      bool proven = false, ended = false;
+      for (int i = 0; i < 150 && !ended; i++) {
         EXPECT(rec.write({device.Get(), context.Get(), page.Get(), 1000.0 + i * (1000.0 / 30)}, &reason));
-        if (i == 0) {
-          // The first frame is converted on the GPU and accepted by the writer on the worker: wait for that, or for a refusal.
-          for (const auto first = std::chrono::steady_clock::now(); !proven && std::chrono::steady_clock::now() - first < std::chrono::seconds(20);) {
+        if (!proven) {
+          // The encoder opens on the worker and converts the first frame there; a quiet page is submitted again when a size opens.
+          // Wait for that frame to be accepted, or for the clip to end without one.
+          for (const auto first = std::chrono::steady_clock::now(); !proven && !ended && std::chrono::steady_clock::now() - first < std::chrono::seconds(60);) {
+            if (rec.takeFrameRequest()) EXPECT(rec.write({device.Get(), context.Get(), page.Get(), 1000.0 + i * (1000.0 / 30)}, &reason));
             proven = rec.proven();
-            if (!proven && rec.poll(&event) && event.kind == videorec::Event::Refused) break;
-            if (!proven) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            ended = !proven && rec.poll(&refused);
+            if (!proven && !ended) std::this_thread::sleep_for(std::chrono::milliseconds(10));
           }
-          if (!proven) { std::printf("NOT PROVEN (%s): no size took a first frame: %s\n", mode.name, event.reason.c_str()); break; }
+          if (!proven) { std::printf("NOT PROVEN (%s): no size took a first frame: %s\n", mode.name, refused.reason.c_str()); break; }
           EXPECT(rec.mode().paired == paired && rec.mode().size.height == (paired ? 720 : 360));
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(33));
       }
-      if (!proven) { rec.cancel(); continue; }
+      if (!proven) {
+        if (!ended) rec.cancel();
+        EXPECT(!std::filesystem::exists(path));  // a clip that took no real frame leaves no file
+        continue;
+      }
       const auto stopAt = std::chrono::steady_clock::now();
       const videorec::Result result = rec.stop(6100.0);
       EXPECT(std::chrono::steady_clock::now() - stopAt < std::chrono::seconds(16));
-      EXPECT(result.ok && !result.pending && result.frames >= 100);
+      EXPECT(result.ok && result.recorded && result.frames >= 100);
       // The last picture is held to the stop: the clip runs from its first picture to 6100 ms plus one frame, whatever was dropped.
       EXPECT(std::fabs(result.durationMs - (5100.0 + 1000.0 / 30)) < 1.0);
       Decoded left, right;

@@ -1088,38 +1088,43 @@ int main() {
     if (governorPipe && GetFileType(governorPipe) != FILE_TYPE_PIPE) governorPipe = nullptr;
     std::string governorCommands;
     // A video of the page, started and stopped by the panel ("v<id>,<path>" and "x<id>"). The page tap hands frames to the
-    // recorder on this thread; a recorder that cannot go on (the page changed size, the disk filled) ends the clip at the
-    // next pass and the panel is told why.
-    // The recorder never blocks this loop: start() hands the encoder search to a worker and poll() below reports the outcome;
-    // a stop is requested and its result polled. A recorder whose worker has not finished is kept until exit, still owning its clip.
-    std::unique_ptr<videorec::Recorder> videoRecorder;
-    std::vector<std::unique_ptr<videorec::Recorder>> videoRetired;
-    std::string videoId, videoLostReason;
-    bool videoLost = false, videoStereo = false, videoOpening = false, videoStopping = false, videoAdmitted = false, videoPaired = false;
-    videorec::Size videoSize;
-    int videoBitrate = 0;
-    const auto videoAnswer = [](const nlohmann::json& answer) { printf("@video %s\n", answer.dump().c_str()); fflush(stdout); };
-    const auto videoStopped = [&](const videorec::Result& result, const std::string& why) {
-      LOGI("[host] video %s: %llu frames, %llu dropped, %.0f ms", result.ok ? "saved" : "FAILED", static_cast<unsigned long long>(result.frames), static_cast<unsigned long long>(result.dropped), result.durationMs);
-      videoAnswer({{"id", videoId}, {"event", "stopped"}, {"ok", result.ok}, {"frames", result.frames}, {"dropped", result.dropped}, {"durationMs", result.durationMs}, {"width", result.width}, {"height", result.height}, {"stereo", videoStereo}, {"pending", result.pending}, {"reason", result.ok ? why : (why.empty() ? result.reason : why)}});
-      videoId.clear();
-      videoLost = videoStopping = videoOpening = videoAdmitted = false;
+    // recorder on this thread; a recorder that cannot go on (the page changed size, the disk filled) is asked to close and the
+    // panel is told why. One clip at a time, and exactly one terminal answer per clip, sent once its worker has released the
+    // writer: "started" with ok false when no real frame was ever recorded (no file is left), otherwise "stopped". Nothing here waits.
+    struct VideoClip {
+      std::string id, lostReason;
+      std::unique_ptr<videorec::Recorder> rec;
+      bool stereo = false, opened = false, stopping = false, lost = false;
     };
-    // Ends the clip: a clip still being opened is cancelled, an open one is asked to close and answers from poll().
-    const auto finishVideo = [&](const std::string& why) {
+    std::unique_ptr<VideoClip> video;
+    const auto videoAnswer = [](const nlohmann::json& answer) { printf("@video %s\n", answer.dump().c_str()); fflush(stdout); };
+    const auto videoFinish = [&](const videorec::Result& result) {
       presenter.setPageTap(nullptr);
-      if (videoOpening) {
-        videoRecorder->cancel();
-        videoRetired.push_back(std::move(videoRecorder));
-        videorec::Result none;
-        none.reason = "The recording stopped before an encoder was ready.";
-        none.pending = true;  // the cancelled worker still owns the file until the host exits or reaps it
-        videoStopped(none, why);
-      } else if (videoRecorder && !videoStopping) {
-        videoRecorder->requestStop(channel::hostTimeMs());
-        videoStopping = true;
-        videoLostReason = why;
+      const std::string& why = video->lostReason;
+      const std::string reason = result.ok ? why : (why.empty() ? result.reason : why);
+      LOGI("[host] video %s: %llu frames, %llu dropped, %.0f ms", result.ok ? "saved" : "FAILED", static_cast<unsigned long long>(result.frames), static_cast<unsigned long long>(result.dropped), result.durationMs);
+      if (!result.recorded) videoAnswer({{"id", video->id}, {"event", "started"}, {"ok", false}, {"reason", reason.empty() ? "The page could not be recorded." : reason}});
+      else videoAnswer({{"id", video->id}, {"event", "stopped"}, {"ok", result.ok}, {"frames", result.frames}, {"dropped", result.dropped}, {"durationMs", result.durationMs}, {"width", result.width}, {"height", result.height}, {"stereo", video->stereo}, {"reason", reason}});
+      video.reset();
+    };
+    // Asks the clip to close, whatever state it is in; a repeated request changes nothing.
+    const auto videoStop = [&](const std::string& why) {
+      if (!video || video->stopping) return;
+      video->stopping = true;
+      if (video->lostReason.empty()) video->lostReason = why;
+      video->rec->requestStop(channel::hostTimeMs());
+    };
+    const auto serviceVideo = [&]() {
+      if (!video) return;
+      videorec::Result result;
+      if (video->rec->poll(&result)) { videoFinish(result); return; }
+      if (video->rec->takeFrameRequest()) presenter.retapPage();
+      if (!video->opened && video->rec->proven()) {
+        video->opened = true;
+        const videorec::Mode mode = video->rec->mode();
+        videoAnswer({{"id", video->id}, {"event", "started"}, {"ok", true}, {"width", mode.size.width}, {"height", mode.size.height}, {"stereo", video->stereo}, {"bitrate", mode.bitrate}, {"paired", mode.paired}});
       }
+      if (video->lost) videoStop(video->lostReason);
     };
     bool firstFrameLogged = false;
     ULONGLONG lastPresentMs = 0, nextModeLogMs = 0, nextPageLogMs = 0, nextPaintLogMs = 1, paintLogAtMs = 0;
@@ -1297,21 +1302,27 @@ int main() {
                 if (!plainId) {
                   // A line that names no id gets no answer; the panel's own timeout ends the request.
                 } else if (command == 'x') {
-                  if (!videoId.empty() && videoId == line) finishVideo("");
-                  else videoAnswer({{"id", line}, {"event", "stopped"}, {"ok", false}, {"pending", std::any_of(videoRetired.begin(), videoRetired.end(), [](const auto& r) { return !r->finished(); })}, {"reason", "No video with that id is recording."}});
+                  if (video && video->id == line) videoStop("");
+                  else videoAnswer({{"id", line}, {"event", "stopped"}, {"ok", false}, {"reason", "No video with that id is recording."}});
                 } else {
                   const std::string id = line.substr(0, comma);
                   std::string reason;
-                  if (!videoId.empty()) reason = "A video is already recording.";
-                  else if (std::any_of(videoRetired.begin(), videoRetired.end(), [](const auto& r) { return !r->finished(); })) reason = "The previous video is still being finished.";
+                  auto rec = std::make_unique<videorec::Recorder>();
+                  if (video) reason = "A video is already recording or still being finished.";
                   else if (!presenter.hasFrame()) reason = "The app has not drawn a frame yet.";
                   else if (comma + 1 >= line.size()) reason = "The video path is missing.";
-                  else if (!(videoRecorder = std::make_unique<videorec::Recorder>())->start(widen(line.substr(comma + 1)), presenter.device(), pageW, pageH, stereo, &reason)) videoRecorder.reset();
-                  else {
-                    videoId = id;
-                    videoStereo = stereo;
-                    videoLost = videoStopping = false;
-                    videoOpening = true;
+                  else if (rec->start(widen(line.substr(comma + 1)), presenter.device(), pageW, pageH, stereo, &reason)) {
+                    video = std::make_unique<VideoClip>();
+                    video->id = id;
+                    video->stereo = stereo;
+                    video->rec = std::move(rec);
+                    // Installing the tap submits the page already drawn; the recorder ignores it until an encoder is open.
+                    presenter.setPageTap([&](ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* page, double timeMs) {
+                      std::string why;
+                      if (video && video->rec->write({device, context, page, timeMs}, &why)) return true;
+                      if (video && !video->lost) { video->lost = true; if (video->lostReason.empty()) video->lostReason = why; }
+                      return false;
+                    });
                   }
                   if (!reason.empty()) videoAnswer({{"id", id}, {"event", "started"}, {"ok", false}, {"reason", reason}});
                 }
@@ -1325,58 +1336,7 @@ int main() {
             }
           }
         }
-        if (videoRecorder) {
-          videorec::Event event;
-          while (videoRecorder && videoRecorder->poll(&event)) {
-            if (event.kind == videorec::Event::Started && videoOpening) {
-              videoAdmitted = true;
-              // Installing the tap converts the page already drawn: the start is reported only once that real frame went through.
-              presenter.setPageTap([&](ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* page, double timeMs) {
-                std::string why;
-                if (videoRecorder && videoRecorder->write({device, context, page, timeMs}, &why)) return true;
-                videoLost = true;
-                videoLostReason = why;
-                return false;
-              });
-            } else if (event.kind == videorec::Event::Refused && videoOpening) {
-              videoAnswer({{"id", videoId}, {"event", "started"}, {"ok", false}, {"reason", event.reason}});
-              videoRetired.push_back(std::move(videoRecorder));
-              videoId.clear();
-              videoOpening = false;
-              videoLost = videoAdmitted = false;
-              videoLostReason.clear();
-              presenter.setPageTap(nullptr);
-            } else if (event.kind == videorec::Event::Stopped) {
-              presenter.setPageTap(nullptr);
-              videoStopped(event.result, videoLostReason);
-              videoLostReason.clear();
-              if (event.result.pending) videoRetired.push_back(std::move(videoRecorder)); else videoRecorder.reset();
-            }
-          }
-          if (videoRecorder && videoRecorder->takeFrameRequest()) presenter.retapPage();
-          if (videoOpening && videoAdmitted && videoRecorder) {
-            if (videoLost) {
-              // The first real conversion failed: nothing was recorded, so this is a refusal and the writer leaves no file.
-              videoAnswer({{"id", videoId}, {"event", "started"}, {"ok", false}, {"reason", videoLostReason.empty() ? "The page could not be converted for the video encoder." : videoLostReason}});
-              videoRecorder->cancel();
-              videoRetired.push_back(std::move(videoRecorder));
-              videoId.clear();
-              videoLost = videoOpening = videoAdmitted = false;
-              videoLostReason.clear();
-              presenter.setPageTap(nullptr);
-            } else if (videoRecorder->proven()) {
-              videoOpening = false;
-              const videorec::Mode mode = videoRecorder->mode();
-              videoSize = mode.size;
-              videoBitrate = mode.bitrate;
-              videoPaired = mode.paired;
-              videoAnswer({{"id", videoId}, {"event", "started"}, {"ok", true}, {"width", videoSize.width}, {"height", videoSize.height}, {"stereo", videoStereo}, {"bitrate", videoBitrate}, {"paired", videoPaired}});
-            }
-          }
-          if (videoLost && videoRecorder && !videoStopping && !videoOpening) finishVideo(videoLostReason);
-        }
-        // A retired writer is released once its worker is done; no more than one may still be closing when the next recording starts.
-        videoRetired.erase(std::remove_if(videoRetired.begin(), videoRetired.end(), [](const auto& r) { return r->finished(); }), videoRetired.end());
+        serviceVideo();
         framegov::Change change;
         const double tickAt = channel::hostTimeMs();
         const bool moved = governor.enabled() && governor.tick(tickAt, &change, framegov::Pacing{externalFrames && pacer.following(), externalFrames && pacer.holdsCuts()});
@@ -1522,18 +1482,18 @@ int main() {
     for (auto& input : inputs) if (*input) input->api->stop(input->self);  // releases every input device
     inputsStopped = true;
     if (platform) platform.api->stop(platform.self);
-    if (!videoId.empty()) {
-      if (videoOpening || !videoRecorder) finishVideo("");
-      else {
-        presenter.setPageTap(nullptr);
-        videoStopped(videoRecorder->stop(channel::hostTimeMs()), "");  // a normal stop that finalized is a saved clip; bounded: a worker that overruns keeps its clip
+    if (video) {
+      // One deadline for the writer to close; past it the process ending cuts the fragmented file at its last complete fragment.
+      presenter.setPageTap(nullptr);
+      videoStop("");
+      for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5); video && std::chrono::steady_clock::now() < until;) {
+        videorec::Result result;
+        if (video->rec->poll(&result)) videoFinish(result);
+        else std::this_thread::sleep_for(std::chrono::milliseconds(20));
       }
+      if (video) video->rec->abandon();
+      video.reset();
     }
-    // One shared deadline for every writer still closing, then each is left to the process ending.
-    for (auto& retired : videoRetired) retired->cancel();
-    for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5); std::chrono::steady_clock::now() < until && std::any_of(videoRetired.begin(), videoRetired.end(), [](const auto& r) { return !r->finished(); });) std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    for (auto& retired : videoRetired) retired->abandon();
-    videoRetired.clear();
     recorder.close();
     machineTopic.stop();
     chan.stop();

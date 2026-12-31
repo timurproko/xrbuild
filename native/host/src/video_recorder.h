@@ -41,7 +41,7 @@ int bitrateFor(int width, int height);
 
 struct Result {
   bool ok = false;
-  bool pending = false;  // the worker had not finished in time and still owns the clip
+  bool recorded = false;  // an encoder accepted a first real page frame; otherwise nothing of the clip is left on disk
   std::string reason;
   uint64_t frames = 0, dropped = 0;
   double durationMs = 0;
@@ -50,13 +50,6 @@ struct Result {
 
 // One page frame handed to write(), on the thread that owns the device context.
 struct Tap { ID3D11Device* device; ID3D11DeviceContext* context; ID3D11Texture2D* page; double timeMs; };
-
-// What the worker reports once it has opened an encoder, read with Recorder::poll on the app loop.
-struct Event {
-  enum Kind { None, Started, Refused, Stopped } kind = None;
-  Result result;  // for Stopped
-  std::string reason;
-};
 
 // The size and bitrate a recording uses, and whether it is the 1280 x 720 per eye step-down rather than the page's own size.
 struct Mode {
@@ -74,14 +67,15 @@ class Recorder {
   // the size: one that cannot be converted or encoded is deleted and the paired size is tried.
   // False with a reason when the page cannot be recorded at all.
   bool start(const std::wstring& path, ID3D11Device* device, int pageWidth, int pageHeight, bool stereo, std::string* reason);
-  // Once per outcome: Started when the clip is open and frames are wanted, Refused when no size took a first frame (no file is
-  // left behind), Stopped once a requested stop has finished or ran out of time. App loop; never waits.
-  bool poll(Event* event);
+  // The clip's one terminal outcome, reported once and only after the worker has released its writer (a clip that never took a
+  // first frame has deleted its file by then). App loop; never waits.
+  bool poll(Result* result);
   // True once the encoder accepted a real page frame converted on the GPU: only then is a start worth reporting as done.
   bool proven() const;
-  // The size and bitrate in use now, which differ from the Started event once the first size failed its first frame.
+  // The size and bitrate in use now, the paired size once the page's own size failed its first frame.
   Mode mode() const;
-  // True once after the worker opened a new size: the app loop submits the page again so a quiet page gets its first frame.
+  // True once each time the worker opened a size (the first, and each step-down): the app loop submits the page again so a quiet
+  // page, which never repaints, gets its first frame at that size.
   bool takeFrameRequest();
   // True once the worker has released its writer (or none ever ran).
   bool finished() const;
@@ -92,12 +86,12 @@ class Recorder {
   // size or the writer failed: requestStop next. Render thread.
   bool write(const Tap& tap, std::string* reason);
   // Asks the worker to hold the newest picture to `timeMs` (so a still page records as long as it was watched) and close
-  // the file; poll() reports Stopped. Past 15 s the result says the worker is still finishing and keeps owning the clip.
+  // the file; poll() reports the outcome once the writer is released, however long that takes.
   void requestStop(double timeMs);
   // Stops without a result and without waiting; the destructor then waits a bounded time. For a clip the person never saw.
   void cancel();
-  // requestStop and wait for Stopped, for tests and exit paths.
-  Result stop(double timeMs);
+  // requestStop and wait up to `waitMs` for the outcome, for tests; a worker that overruns leaves ok false and the clip owned.
+  Result stop(double timeMs, int waitMs = 20000);
 
   struct Core;
 
