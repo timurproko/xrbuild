@@ -27,6 +27,10 @@ struct Selection {
   // The app's version for the page (host info appVersion): a package's build version, a panel run's manifest
   // version; empty: none known.
   std::string appVersion;
+  // The app may open the microphone (see microphone_permission.h): `"microphone": true`, which the panel and the packager
+  // write for an app whose componentLibraries declares Voice Assistant. Anything else, a background renderer or an icon
+  // render: false.
+  bool microphone = false;
 };
 
 // Reads a JSON object from `path`. Missing file: false with an empty error.

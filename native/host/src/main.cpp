@@ -561,6 +561,7 @@ int main() {
     HICON pageIconBig = nullptr, pageIconSmall = nullptr;
     CefRefPtr<HostClient> client(new HostClient(pageW, pageH));
     client->fullscreen = fullscreen;
+    client->microphonePermission = new microphone::Permission(sel.microphone, url);
     if (!iconRender && recordedBootstrap.is_object() && recordedBootstrap.at("root").contains("url")
         && recordedBootstrap.at("root").at("url").is_string() && recordedBootstrap.at("root").at("url").get<std::string>() == url) {
       // Compiled per-kind backends: mouse needs a mono bound surface; hands reuse the app's ingress in either view.
@@ -1173,8 +1174,7 @@ int main() {
         LOGI("[host] window resized: page %dx%d", pageW, pageH);
         client->resize(pageW, pageH);
         presenter.setPageSize(pageW, pageH);
-        publishView();
-        publishSystem();
+        publishView(); publishSystem();
       }
       // The governor only moves once the browser exists, so its cap, the log and the Session card are what CEF received.
       // A browser created later (a reload that replaces it) starts at the configured rate and is brought to the cap.

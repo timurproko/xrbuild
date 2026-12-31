@@ -2027,7 +2027,8 @@ test('Headset stereo photos skips Wi-Fi with no Quest answering, names it and le
   const [file] = await panel.run({ instruction: () => {}, reading: () => {} });
   const log = fs.readFileSync(file, 'utf8');
   assert.match(log, /Wi-Fi · XR Build Dev · Dev server: skipped, No Quest answered over Wi-Fi\./);
-  assert.match(log, /Photos: 0 taken, 0 with two distinct eyes and each marker in its own eye, 0 mono system photos\. Skipped, not passed: /);
+  // The summary's wording is owned by eyes-check.test.mjs; this test owns only that no photo was taken and the lane is skipped.
+  assert.match(log, /Photos: 0 taken, [^\n]*\. Skipped, not passed: Wi-Fi · XR Build Dev · Dev server\./);
 });
 
 test('Next in App launch before the app draws marks the step moved on instead of confirming a new run', async t => {

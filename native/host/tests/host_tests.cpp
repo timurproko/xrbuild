@@ -864,6 +864,67 @@ static void testShellPolicy() {
   EXPECT(shell.accepts("page-a", "page-a", "reload"));
 }
 
+#include "microphone_permission.h"
+
+// What the host told CEF about one media request.
+class RecordedMediaAnswer : public CefMediaAccessCallback {
+ public:
+  int answers = 0;
+  bool cancelled = false;
+  uint32_t allowed = 0;
+  void Continue(uint32_t permissions) override { ++answers; allowed = permissions; }
+  void Cancel() override { ++answers; cancelled = true; }
+  IMPLEMENT_REFCOUNTING(RecordedMediaAnswer);
+};
+
+static void testMicrophonePermission() {
+  // Intent (Voice Assistant can listen when it runs on Desktop): the launch config's "microphone": true, written for an
+  // app declaring Voice Assistant, lets the page the host was launched with open the microphone alone; every other
+  // media request is refused.
+  wchar_t exe[] = L"app-host.exe", background[] = L"--background=on";
+  wchar_t* plain[] = {exe};
+  wchar_t* hidden[] = {exe, background};
+  EXPECT(hostcfg::selectRoles({{"microphone", true}}, parseArgs(1, plain)).microphone);
+  EXPECT(!hostcfg::selectRoles(nlohmann::json::object(), parseArgs(1, plain)).microphone);
+  EXPECT(!hostcfg::selectRoles({{"microphone", "true"}}, parseArgs(1, plain)).microphone);
+  EXPECT(!hostcfg::selectRoles({{"microphone", true}}, parseArgs(2, hidden)).microphone);
+
+  // The launch URLs a built run and a dev-server run of XR Build give the host, and the origins Chromium asks from.
+  const std::string built = "https://app.local/index.html?app-panel=http%3A%2F%2F127.0.0.1%3A5181&app-project=voice-assistant&app-mouse=1";
+  const std::string dev = "http://127.0.0.1:5174/?app-panel=http%3A%2F%2F127.0.0.1%3A5181&app-project=voice-assistant";
+  const uint32_t mic = CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE, camera = CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE;
+  const uint32_t screen = CEF_MEDIA_PERMISSION_DESKTOP_VIDEO_CAPTURE, screenSound = CEF_MEDIA_PERMISSION_DESKTOP_AUDIO_CAPTURE;
+  const auto ask = [](bool declared, const std::string& launch, const std::string& from, const std::string& top, uint32_t requested) {
+    CefRefPtr<RecordedMediaAnswer> callback(new RecordedMediaAnswer);
+    CefRefPtr<microphone::Permission> permission(new microphone::Permission(declared, launch));
+    permission->answer(from, top, requested, callback);
+    return callback;
+  };
+  const auto granted = [](const CefRefPtr<RecordedMediaAnswer>& a) { return a->answers == 1 && !a->cancelled && a->allowed == 1u; };
+  const auto refused = [](const CefRefPtr<RecordedMediaAnswer>& a) { return a->answers == 1 && a->cancelled && a->allowed == 0u; };
+
+  EXPECT(granted(ask(true, built, "https://app.local/", built, mic)));
+  EXPECT(granted(ask(true, dev, "http://127.0.0.1:5174/", dev + "#/settings", mic)));
+  // Launcher declares no Voice Assistant.
+  EXPECT(refused(ask(false, built, "https://app.local/", built, mic)));
+  EXPECT(refused(ask(true, built, "https://app.local/", built, camera)));
+  EXPECT(refused(ask(true, built, "https://app.local/", built, mic | camera)));
+  EXPECT(refused(ask(true, built, "https://app.local/", built, screen)));
+  EXPECT(refused(ask(true, built, "https://app.local/", built, screen | screenSound)));
+  EXPECT(refused(ask(true, built, "https://app.local/", built, mic | screenSound)));
+  // A frame from elsewhere inside the app, the panel's own origin beside a dev run, and the app navigated away.
+  EXPECT(refused(ask(true, built, "https://example.com/", built, mic)));
+  EXPECT(refused(ask(true, dev, "http://127.0.0.1:5181/", dev, mic)));
+  EXPECT(refused(ask(true, built, "https://example.com/", "https://example.com/", mic)));
+  // The app's origin framed by another page.
+  EXPECT(refused(ask(true, built, "https://app.local/", "https://example.com/", mic)));
+  // The app's host name over http is another origin.
+  EXPECT(refused(ask(true, built, "http://app.local/", "http://app.local/index.html", mic)));
+  // The host's own test page has no web origin.
+  const std::string testPage = "file:///C:/app/testpages/sbs.html";
+  EXPECT(refused(ask(true, testPage, "file:///", testPage, mic)));
+}
+
 static void testHandProfiles() {
   using nlohmann::json;
   const json p = {{"version", 1}, {"offsetMm", {{"x", 0}, {"y", 0}, {"z", 0}}}, {"sizeFactor", 1}, {"appearance", json::object()}};
@@ -1781,6 +1842,7 @@ int main(int argc, char** argv) {
   testSystemRecord();
   testHandProfiles();
   testShellPolicy();
+  testMicrophonePermission();
   testPluginAbi();
   testPageFrameTurn();
   testRealHostPageFrames();
