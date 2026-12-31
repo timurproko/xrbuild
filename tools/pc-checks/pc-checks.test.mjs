@@ -1905,7 +1905,9 @@ async function questPanel(t, { states, launch, check = 'inputs', part = 'hands',
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => { for (const socket of sockets) socket.destroy(); server.close(resolve); }));
   const out = await temporaryDirectory(t, { prefix: 'pc-quest-wait-log' });
-  const options = parseCommand([check, '--part', part, '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
+  // A Debug Tests-only check is not on the console, so its options are what the panel passes.
+  const port = String(server.address().port), options = check === 'eyes' ? { check, part, app: 'launcher', port: Number(port), out, render: null, tracking: null, step: null, seconds: null }
+    : parseCommand([check, '--part', part, '--app', 'launcher', '--port', port, '--out', out]);
   return { run: io => executeCheck({ ...options, id: 'quest-wait', part, platform: 'headset' }, { ownedOnly: true, ...io }) };
 }
 const QUEST_OPENING = { phase: 'starting', headset: { stage: 'opening', pageLoaded: false, frameReady: false, automatic: true } };
@@ -1998,6 +2000,15 @@ for (const [name, part, device, reason] of [
   assert.match(log, reason);
   assert.match(log, /Lanes measured: 0 of 1 begun\. Skipped, not passed: /);
   assert.deepEqual(readings, [{ label: 'Output', skipped: true, link: part.startsWith('wifi') ? 'wifi' : 'cable', server: part.endsWith('built') ? 'built' : 'dev' }]);
+});
+
+// XR2-980: Headset stereo photos reuses the lane, so a Wi-Fi lane with no Quest is skipped and named, no photo is asked for and the marker meta is removed again.
+test('Headset stereo photos skips Wi-Fi with no Quest answering, names it and leaves the page source as it found it', async t => {
+  const panel = await questPanel(t, { launch: 'immediate', states: [{ phase: 'idle' }], check: 'eyes', part: 'wifi', device: { quest: null, reason: 'No Quest answered over Wi-Fi.' } });
+  const [file] = await panel.run({ instruction: () => {}, reading: () => {} });
+  const log = fs.readFileSync(file, 'utf8');
+  assert.match(log, /Wi-Fi · XR Build Dev · Dev server: skipped, No Quest answered over Wi-Fi\./);
+  assert.match(log, /Photos: 0 taken, 0 with two distinct eyes and each marker in its own eye, 0 mono system photos\. Skipped, not passed: /);
 });
 
 test('Next in App launch before the app draws marks the step moved on instead of confirming a new run', async t => {
