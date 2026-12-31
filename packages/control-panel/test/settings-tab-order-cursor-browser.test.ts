@@ -22,15 +22,15 @@ test('Application follows reordered tabs and settings tabs use a pointing cursor
       for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(50); }
       assert.fail(expression);
     };
-    // Each panel redraw remounts the settings form; the first paint from the preloaded platform previews is followed by
-    // the authoritative one. Keyboard and drag checks start once the form has stayed the same for a while.
+    // Preloaded platform previews can be followed by a redraw that remounts the App tabs. Wait for those tabs to settle
+    // before exercising keyboard and drag behavior.
     const settled = async () => {
       for (let i = 0; i < 20; i++) {
-        await evaluate(`void (window.__settingsForm = document.querySelector('#component-settings'))`);
+        await evaluate(`void (window.__settingsForm = document.querySelector('.app-section-tabs [data-tab="own-sound"]'))`);
         await sleep(500);
-        if (await evaluate(`window.__settingsForm === document.querySelector('#component-settings') && window.__settingsForm.isConnected`)) return;
+        if (await evaluate(`window.__settingsForm === document.querySelector('.app-section-tabs [data-tab="own-sound"]') && window.__settingsForm.isConnected`)) return;
       }
-      assert.fail('the settings form kept remounting');
+      assert.fail('the App tab kept remounting');
     };
     await navigate(`${server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);

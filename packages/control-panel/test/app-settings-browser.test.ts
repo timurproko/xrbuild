@@ -404,7 +404,7 @@ test('an App field focused while the panel is still loading keeps its focus, car
       await evaluate(`document.querySelector('#projects [data-id="launcher"]').click()`);
       await until(`!!${field} && !!window.releasePlugins`, 'the App card is drawn while the plugin read is held');
       assert.equal(await evaluate('document.body.dataset.panelLoaded'), undefined, 'the startup reads have not finished');
-      await evaluate(`window.card = document.querySelector('#component-settings'); ${field}.focus(); ${focus}; window.releasePlugins()`);
+      await evaluate(`window.card = document.querySelector('.app-settings-card'); ${field}.focus(); ${focus}; window.releasePlugins()`);
       await until(`!window.card.isConnected && document.body.dataset.panelLoaded !== undefined`, 'a redraw replaced the cards and the startup reads finished');
     };
     const caption = `document.querySelector('[name="appSettings.caption"]')`;

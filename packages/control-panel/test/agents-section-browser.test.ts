@@ -611,7 +611,7 @@ test('App AI shows the Hands-style Local only status for either packaging cause 
     // finishes loading. A redraw it sends itself shows that the badge keeps keyboard focus and its tooltip through one.
     await wait(`document.body.hasAttribute('data-panel-loaded')`);
     for (let i = 0; i < 100 && !server.hub.size; i++) await sleep(20);
-    await evaluate(`window.__card = document.querySelector('#component-settings'); true`);
+    await evaluate(`window.__card = document.querySelector('.app-settings-card'); true`);
     server.hub.send('hands-in-use', { handsInUse: [] });
     await wait(`!window.__card.isConnected && document.activeElement===${badge} && ${tooltip}?.textContent===${JSON.stringify(relayTip)}`);
     await evaluate(`${badge}.blur()`);
@@ -2194,7 +2194,7 @@ test('Configure hides the gear without moving the arrow; both links reuse one Pl
     const enter = async (target: string) => {
       await wait(`document.body.hasAttribute('data-panel-loaded')`);
       for (let i = 0; i < 100 && !server.hub.size; i++) await sleep(20);
-      await evaluate(`window.__card = document.querySelector('#component-settings'); ${target}.focus()`);
+      await evaluate(`window.__card = document.querySelector('.app-settings-card'); ${target}.focus()`);
       server.hub.send('hands-in-use', { handsInUse: [] });
       await wait(`!window.__card.isConnected && document.activeElement === ${target}`);
       await send('Input.dispatchKeyEvent', {type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
