@@ -859,8 +859,15 @@ test('real CEF mixed writer: interleaved equal-time tracks reach Out with one cl
   assert.equal(handSnapshot(f).pointerDown, false);
   await f.command('hands-live', { handId: 7 }); await drive(f, async () => !(await r.state()).busy, 'Out completes after fresh capture');
   assert.equal((await r.state()).positionMs, 200);
-  await f.command('hands-clear-events'); await f.command('hands-live', { handId: 7, pinch: true, grab: true });
-  await wait(() => handSnapshot(f).pointerDown); await f.command('hands-live', { handId: 7 }); await wait(() => handSnapshot(f).dom.includes('click'));
+  // A single live frame can coast or go stale, and the pointer barrier then never accepts it, so the later live
+  // interaction streams fresh captures and pinches only once the barrier accepted the open pose, as the cleanup matrix does.
+  await liveHandStep(f, { handId: 7 }, () => {
+    const s = handSnapshot(f);
+    assert.notEqual(s.pointerRearmed, 'unreadable', 'the hands page reads the pointer re-arm state');
+    return s.hands[0]?.id === 7 && s.hands[0]?.pinching === false && (s.pointerRearmed === null || s.pointerRearmed.includes(7));
+  }, '/root');
+  await f.command('hands-clear-events'); await liveHandStep(f, { handId: 7, pinch: true, grab: true }, () => handSnapshot(f).pointerDown, '/root');
+  await liveHandStep(f, { handId: 7 }, () => handSnapshot(f).dom.includes('click'), '/root');
 });
 test('real CEF mixed writer: max-duration-finalized empty tail ends both holds at the verified file frontier', { skip: !enabled, timeout: 40000 }, async t => {
   const f = await setup(t, false, false, true, {}); await wait(() => f.snapshots.get('/root')?.painted === true);
