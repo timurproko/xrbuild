@@ -65,7 +65,7 @@ function pageSteps(t: TestContext, server: ReturnType<typeof createServer>, eval
 
 async function openPanel(server: ReturnType<typeof createServer>, { navigate, send }: {
   navigate(url: string, ready: string): Promise<unknown>; send(method: string, params?: object): Promise<unknown>;
-}) {
+}, page = server.url) {
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
     const request = window.fetch;
@@ -73,7 +73,7 @@ async function openPanel(server: ReturnType<typeof createServer>, { navigate, se
       ? Promise.resolve(Response.json({canBuild: true})) : request(url, init);
   }` });
   const button = `document.querySelector('[data-status-item="update"]')`;
-  await navigate(server.url, `${button}?.checkVisibility() && !${button}.disabled`);
+  await navigate(page, `${button}?.checkVisibility() && !${button}.disabled`);
   return { button, press: `(() => { ${button}.click(); void ${PRESS_REVIEW_UPDATE}; return true; })()` };
 }
 
@@ -185,5 +185,45 @@ test('a held Update confirmed before its restart leaves no choice notice for the
     await until(`!${dialog}`, 'Close closes the finished review');
     await evaluate(`import('/features/console/update-notice.js').then(({ showCarriedUpdateNotice }) => { showCarriedUpdateNotice(document, location.origin); })`);
     assert.equal(await evaluate(`!!${notice}`), false, 'the page after the restart does not ask for the confirmed choice again');
+  });
+});
+
+// Suspected defect: a tool page opens its event stream without waiting for its jobs read, and a stream that opens first
+// gets every job from the panel, finished ones included. A page reloaded after the person confirmed the held choice must
+// not ask for it again. The reloaded page holds its jobs read until the stream's catch-up has arrived, so the replay wins.
+test('a page reloaded after a confirmed held Update does not ask for the choice again when its stream replays the jobs first', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120_000 }, async t => {
+  const { target, server } = await heldPanel(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const page = new URL('/calibration/', server.url).href;
+    const { press } = await openPanel(server, { navigate, send }, page);
+    const { until, clickUpdate } = pageSteps(t, server, evaluate);
+    const held = await clickUpdate(press);
+    assert.equal(held.job.state, 'done', held.job.error);
+    assert.deepEqual(held.workspace.held, ['shared.txt']);
+    await until(notice, 'the held result asks for a choice');
+    await until(`${dialog}?.textContent.includes('shared.txt')`, 'the completed held job opens the conflict review');
+    const applied = await clickUpdate(confirmUpdate);
+    assert.equal(applied.job.state, 'done', applied.job.error);
+    assert.equal(applied.workspace.to, target);
+    await until(`${dialog}?.textContent.includes('Updated from remote')`, 'the review shows completion');
+    // The events route writes a connecting page's catch-up before the Debug test hold (server.ts).
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const request = window.fetch, Source = window.EventSource;
+      let caughtUp; const replayed = new Promise(resolve => { caughtUp = resolve; });
+      window.replayedJobs = [];
+      window.EventSource = class extends Source {
+        constructor(url, init) {
+          super(url, init);
+          const listening = new AbortController();
+          this.addEventListener('job', event => { window.replayedJobs.push(JSON.parse(event.data)); }, { signal: listening.signal });
+          this.addEventListener('debug-test-hold', () => { listening.abort(); caughtUp(); }, { once: true });
+        }
+      };
+      window.fetch = (url, init) => new URL(url, location.href).pathname === '/api/jobs' ? replayed.then(() => request(url, init)) : request(url, init);
+    }` });
+    await navigate(page, `document.xrbConsole?.jobsRevision`);
+    assert.deepEqual(await evaluate(`window.replayedJobs.filter(job => job.kind === 'update').map(job => [job.id, job.state])`),
+      [[held.job.id, 'done'], [applied.job.id, 'done']], 'the stream replays both finished Updates before the jobs read answers');
+    assert.equal(await evaluate(`!!${notice}`), false, 'the reloaded page does not ask for the confirmed choice again');
   });
 });
