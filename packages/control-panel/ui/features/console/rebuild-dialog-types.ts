@@ -80,7 +80,6 @@ export interface ReviewView {
   message: string;
   groups: Array<{key: string; label: string; warning?: string; changes: Array<{sha: string; name: string; body: string; pull: number | null; ago: string}>}>;
   update: 'ready' | null;
-  updateTip?: string;
   retry: 'primary' | 'plain' | null;
   close: boolean;
 }

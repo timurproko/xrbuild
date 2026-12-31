@@ -12,6 +12,8 @@ const call = (name, args = {}) => `<start_function_call>call:${name}{${Object.en
 const controls = state => { const found = []; state.app.scene.updateMatrixWorld(true); state.app.scene.traverse(o => { if (o.userData.control === o) found.push(o); }); return found; };
 const titled = (state, title) => controls(state).find(c => c.title?.text === title);
 const titles = state => controls(state).map(c => c.title?.text).filter(Boolean);
+/** The glow the app's summary line says, in percent. */
+const saidGlow = state => { let said; state.app.scene.traverse(o => { const found = typeof o.text === 'string' && /glow (\d+)%/.exec(o.text); if (found) said = Number(found[1]); }); return said; };
 
 const DESIGN = ['Color', 'Size', 'Ribbon', 'Gift wrap', 'Glow', 'Turn', 'Next'];
 const REVIEW = ['Quantity', 'Gift card', 'Back', 'Order', 'Order placed'];
@@ -26,6 +28,9 @@ test('typed commands drive the test app in both of its states through the handle
     const say = async (sentence, output) => { script(sentence, output); let outcome; await state.act(async () => { outcome = await assistant.handle(sentence, 'typed'); }); return outcome.status; };
 
     assert.deepEqual(titles(state).filter(t => DESIGN.includes(t)), DESIGN);
+    // Reported: the summary said glow 50% while the Glow dial stood at 0.
+    assert.equal(saidGlow(state), 50);
+    assert.equal(titled(state, 'Glow').value, 0.5);
     assert.equal(await say('make it gold', call('choose_color', { option: 'Gold' })), 'ran');
     assert.equal(titled(state, 'Color').index, 1);
     assert.equal(await say('size seventy', call('set_size', { value: 70 })), 'ran');
@@ -36,6 +41,7 @@ test('typed commands drive the test app in both of its states through the handle
     assert.equal(titled(state, 'Turn').axis, 'y');
     assert.equal(await say('glow to 20', call('set_glow', { value: 20 })), 'ran');
     assert.equal(Math.round(titled(state, 'Glow').value * 100), 20);
+    assert.equal(saidGlow(state), 20);
 
     // "Next" is the app's own onClick: the second state appears only if the click path ran.
     assert.equal(await say('next', call('press_next')), 'ran');
@@ -57,6 +63,7 @@ test('typed commands drive the test app in both of its states through the handle
     assert.deepEqual(titles(state).filter(t => DESIGN.includes(t)), DESIGN);
     assert.equal(titled(state, 'Color').index, 0);
     assert.equal(titled(state, 'Gift wrap').isOn, false);
+    assert.equal(titled(state, 'Glow').value, 0.5);
 
     assert.equal(await say('go on', call('press_next')), 'ran');
     assert.equal(await say('take that back', call('undo')), 'undone');

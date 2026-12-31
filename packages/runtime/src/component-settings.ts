@@ -51,7 +51,11 @@ export interface ComponentHeading {
 export type ComponentParameter = ComponentChoice | ComponentColor | ComponentToggle | ComponentSeveral | ComponentHeading;
 /** A parameter that holds a value (every kind but a heading). */
 export type ComponentValued = Exclude<ComponentParameter, ComponentHeading>;
-export interface ComponentLibrary { parameters: Record<string, ComponentParameter> }
+export interface ComponentLibrary {
+  parameters: Record<string, ComponentParameter>;
+  /** What a consuming app's App card calls the library's settings (its section and tab); the library app's name when absent. */
+  label?: string;
+}
 export interface ComponentConsumer {
   /**
    * Scene prop names for library parameters (parameter -> prop). Every parameter of the library is exposed to the
@@ -108,7 +112,7 @@ export function componentMetadataErrors(value: ComponentMetadata): { field: stri
   const fail = (field: string) => errors.push({ field, message: 'Invalid component parameter declaration or value' });
   if (value.componentLibrary !== undefined) {
     const library = value.componentLibrary;
-    if (!object(library) || !object(library.parameters)) fail('componentLibrary');
+    if (!object(library) || !object(library.parameters) || library.label !== undefined && !text(library.label)) fail('componentLibrary');
     else for (const [name, p] of Object.entries(library.parameters)) {
       const options = (o: ComponentChoice | ComponentSeveral) => Array.isArray(o.options) && !!o.options.length
         && !o.options.some(x => !object(x) || !text(x.value) || x.value.includes('|') || !text(x.label))
@@ -153,7 +157,7 @@ export function resolveComponentGroups(consumer: ComponentMetadata, libraries: R
       const selected = consumer.componentSettings?.[id]?.[name] ?? reference.defaults?.[name] ?? p.default;
       return [name, componentValueValid(p, selected) ? selected : p.default];
     }));
-    return [{ id, label: library.name, parameters, values }];
+    return [{ id, label: library.componentLibrary.label ?? library.name, parameters, values }];
   });
 }
 

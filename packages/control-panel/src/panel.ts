@@ -217,9 +217,13 @@ async function packageLinksReady(root: string, entries: Awaited<ReturnType<typeo
 async function writePackageGraphStamp(root: string): Promise<void> {
   const file = path.join(root, PACKAGE_GRAPH_STAMP);
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, `${packageGraphFingerprint(await readPackageGraph(root))}\n`, 'utf8');
+  const graph = await readPackageGraph(root);
+  await fs.writeFile(file, `${packageGraphFingerprint(graph)}\n${packageGraphFingerprint(packagerGraph(graph))}\n`, 'utf8');
 }
-export async function packageGraphReady(root: string): Promise<boolean> {
+/** The package files outside app projects (projects/*): all a plugin packager can load. An app's own packages install inside its build job. */
+function packagerGraph(entries: Awaited<ReturnType<typeof readPackageGraph>>) { return entries.filter(({ file }) => file.split(path.sep)[0] !== 'projects'); }
+/** `packagers` compares only what a package request needs; a stamp written before it existed has one line and falls back to the full graph. */
+export async function packageGraphReady(root: string, scope: 'all' | 'packagers' = 'all'): Promise<boolean> {
   if (!await fs.access(path.join(root, 'node_modules')).then(() => true, () => false)) return false;
   const lock = await fs.readFile(path.join(root, 'pnpm-lock.yaml'), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (lock !== null) {
@@ -228,8 +232,9 @@ export async function packageGraphReady(root: string): Promise<boolean> {
   }
   const stamp = await fs.readFile(path.join(root, PACKAGE_GRAPH_STAMP), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (stamp === null) return false;
-  const graph = await readPackageGraph(root);
-  return stamp.trim() === packageGraphFingerprint(graph) && await packageLinksReady(root, graph, lock === null ? undefined : lockImporters(lock));
+  const [all, packagers] = stamp.trim().split(/\r?\n/);
+  const full = await readPackageGraph(root), graph = scope === 'packagers' && packagers ? packagerGraph(full) : full;
+  return (graph === full ? all : packagers) === packageGraphFingerprint(graph) && await packageLinksReady(root, graph, lock === null ? undefined : lockImporters(lock));
 }
 
 /** Temporary run settings by kind; each kind is validated by its own endpoint and read by its own delivery. */
@@ -670,6 +675,7 @@ export class Panel {
       previewScope: () => { const preview = this.previewProjection; return preview ? { token: preview.token, session: preview.session, route: preview.route } : null; },
       nativeRunId: () => this.nativeHandPolicy !== null && this.liveHands ? this.liveHands.envelope.runId : null,
       isHeadsetRun: projectId => !!this.previewProjection?.headset && this.previewProjection.projectId === projectId,
+      log,
       emitRenderingBaseline: (projectId, startedMs, baseline) => this.events.emit('rendering-baseline', { projectId, startedMs, baseline }),
       assertRunSettingsWritable: project => {
         this.refuseIfLaunchBlocked(project, { changingPlugins: this.changingPlugins, maintainingCache: this.maintainingCache, preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview });
@@ -779,7 +785,7 @@ export class Panel {
       runHandsForDiagnostics: () => this.runHandsForDiagnostics(), meshSetupInputs: this.meshSetupInputs,
       meshSetupAbort: () => this.meshSetupAbort, setMeshSetupAbort: value => { this.meshSetupAbort = value; },
       designSetupHelp: async () => this.designSetupHelp?.(), openSetupHelp: url => this.openSetupHelp(url), startJob: (...args) => this.startJob(...args) });
-    this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending,
+    this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending || this.updateFeature.replanning,
       status => events.emit('remote-update', status));
     this.updateFeature = new UpdateFeature({
       repo, workspace, deps: () => this.updateDeps,
@@ -796,9 +802,10 @@ export class Panel {
       refuseCaptureConflict: () => { if (!this.debugTestHeld) this.refuseCaptureConflict(); }, restartPending: () => this.restartPending,
       restartPreparing: () => this.restartPreparing, handsBusy: () => this.handSessions.busy,
       appHoldsHost: () => this.appHoldsHost(), quitPending: () => this.quitPending,
-      desktopSetupBusy: () => this.desktopSetup.isBusy(), fetchSources: () => { void fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git }); },
+      desktopSetupBusy: () => this.desktopSetup.isBusy(), fetchSources: signal => fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git, signal }),
       log: text => log(text), queuedRetryMs: () => QUEUED_UPDATE_RETRY_MS,
     });
+    this.remoteUpdates.prepare = (status, signal) => this.updateFeature.prepareOffer(status, signal);
     this.jobs.beforeStart = () => this.remoteUpdates.pause();
     this.jobs.on('end', (job: Job) => {
       void this.remoteUpdates.checkWhenStarted(job.kind === 'update');
@@ -821,16 +828,19 @@ export class Panel {
       if (j.state === 'running') this.clearHeadsetWarm();
       const finished = j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
       if (finished && j.kind === 'update') {
-        const tips: Partial<Record<'core' | 'workspace', RemoteTip>> = {};
-        for (const repo of (j.result as UpdateResult | undefined)?.repositories ?? []) {
+        const result = j.result as UpdateResult | undefined, tips: Partial<Record<'core' | 'workspace', RemoteTip>> = {};
+        for (const repo of result?.repositories ?? []) {
           if (repo.verifiedTip) for (const role of repo.roles) tips[role] = repo.verifiedTip;
         }
         // Job completion can immediately unlock Start. Publish the proven status before notifying the page.
-        this.remoteUpdates.recordApplied(tips);
+        this.remoteUpdates.recordApplied(tips, this.updateFeature.updateEnded(result));
       }
       events.emit('job', jobSummary(j));
       if (finished && j.kind === 'publication') this.publishing.publicationJobEnded();
-      if (finished) events.emit('projects-changed', { projectId: j.projectId });
+      // An Update that asks for a restart has moved the files under this running panel. Announcing a change would have
+      // pages re-read lists this process checks with its old code against the new files, and show errors the restart ends.
+      const awaitsRestart = j.kind === 'update' && !!(j.result as UpdateResult | undefined)?.restartRequired;
+      if (finished && !awaitsRestart) events.emit('projects-changed', { projectId: j.projectId });
     });
     this.jobs.on('line', (j: Job, text: string) => events.emit('job-line', { id: j.id, instance: j.instance, text }));
     this.runner.on('state', (s) => {
@@ -922,9 +932,9 @@ export class Panel {
     installWorkspace: (ctx: Pick<JobContext, 'run' | 'line' | 'jobId'>) => this.ensurePackageRoot(this.workspace, ctx) };
 
   /** The workspace's installed packages no longer match its lockfile or package manifests, so plugin packagers may not load. */
-  private async workspacePackagesStale(): Promise<boolean> {
+  private async workspacePackagesStale(scope: 'all' | 'packagers' = 'all'): Promise<boolean> {
     if (!await fs.access(path.join(this.workspace, 'package.json')).then(() => true, () => false)) return false;
-    try { return !await packageGraphReady(this.workspace); } catch { return true; }
+    try { return !await packageGraphReady(this.workspace, scope); } catch { return true; }
   }
   private preparingRebuild = false;
   private exclusivePreparationJob: number | undefined;
@@ -955,7 +965,7 @@ export class Panel {
     return new PreparationList<JobContext, DeliveryNeeds>([
       {
         id: 'workspace-packages', label: 'workspace packages', exclusive: true,
-        check: async request => ['notice', 'startup', 'rebuild', 'package'].includes(request.action) && await this.workspacePackagesStale()
+        check: async request => ['notice', 'startup', 'rebuild', 'package'].includes(request.action) && await this.workspacePackagesStale(request.action === 'package' ? 'packagers' : 'all')
           ? { ready: false, reason: 'The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.' } : READY,
         // Rebuild or an explicit isolated startup installs them; startup exits before the serving child loads modules.
         preparedBy: request => request.action === 'rebuild' || request.action === 'startup',
@@ -2131,12 +2141,20 @@ export class Panel {
   setRunSettings(p: Project, run: unknown, body: { componentSettings?: unknown; rendering?: unknown; cursor?: unknown; appSettings?: unknown; headset?: unknown }): Promise<RuntimeSettings> {
     return this.settingsFeature.setRunSettings(p, run, body);
   }
+  /** What the page says of its drawing with each poll; the Output log names it when a choice gets no answer. */
+  headsetOutputLines(since: number): { at: number; line: string }[] { return this.settingsFeature.outputLog.since(since); }
+  headsetPageStatus(frameAge: string | null, hidden: string | null): void {
+    const age = frameAge !== null && /^\d{1,9}$/.test(frameAge) ? Number(frameAge) : null;
+    this.settingsFeature.outputLog.pageStatus(age, hidden === '1');
+  }
   /** What a running headset page reads live (GET /api/headset-pointer): this run's temporary choices over what it was admitted with. */
   headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; controllerRay: boolean; handRay: boolean; pointer: PointerLook; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string }; capture?: { requestId: string } } | null {
     const admitted = this.previewProjection?.headset?.inputs;
     if (!admitted || this.previewProjection?.projectId !== p.id) return null;
     const live = this.runtimeSettings(p.id)?.headset ?? {}, look = resolvePointerLook({ ...admitted.pointer, ...live.pointer });
     const state = this.runner.state(), document = state.phase === 'running' ? state.headset?.frameDocument : undefined;
+    this.settingsFeature.outputLog.observeDocument(document);
+    if (live.mode && live.mode.document === document) this.settingsFeature.outputLog.read(live.mode.requestId, document);
     return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels,
       controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}) };
   }
@@ -2466,6 +2484,7 @@ export class Panel {
     if (!document || !headset) return result;
     if (headset.mode?.document === document && headset.mode.requestId === seen[2] && headset.mode.mode === seen[1]) {
       this.setRuntimeSettings(projectId, { headset: { ...headset, confirmedMode: { requestId: headset.mode.requestId, mode: headset.mode.mode, document } } });
+      this.settingsFeature.outputLog.confirmed(headset.mode.requestId, headset.mode.mode);
     } else if (headset.modeProbe?.document === document && headset.modeProbe.requestId === seen[2]) {
       const { modeProbe, ...rest } = headset;
       this.setRuntimeSettings(projectId, { headset: { ...rest, confirmedMode: { requestId: modeProbe.requestId, document, mode: seen[1] as 'mr' | 'vr' } } });
@@ -3006,8 +3025,11 @@ export class Panel {
     return projectMove(this.repo, this.workspace, this.projects, p, toArchive);
   }
 
-  deleteProject(p: Project): Promise<void> {
-    return projectDelete(p, { core: this.repo, workspace: this.workspace, projects: this.projects, refuseIfBusy: id => this.refuseIfBusy(id) });
+  /** Removing an app takes its package files out of the graph; a workspace that was installed before stays installed, so no Rebuild is asked for. */
+  async deleteProject(p: Project): Promise<void> {
+    const ready = await packageGraphReady(this.workspace).catch(() => false);
+    await projectDelete(p, { core: this.repo, workspace: this.workspace, projects: this.projects, refuseIfBusy: id => this.refuseIfBusy(id) });
+    if (ready && !this.workspaceInstalls.size && !await packageGraphReady(this.workspace).catch(() => false)) await writePackageGraphStamp(this.workspace);
   }
 
   /** Opens a folder in Explorer or a file in its default app, in front of the browser (open-folder.ps1). */
@@ -3204,6 +3226,13 @@ export class Panel {
         if (file) spawn('explorer.exe', [`/select,${file}`], { detached: true, stdio: 'ignore' }).unref();
         else { await fs.mkdir(folder, { recursive: true }); this.openInShell(folder); }
       },
+      // The Recorder owns its library: it answers only for a take it lists, from its own folders.
+      takeFile: async id => {
+        try {
+          const found = await this.extensions.invoke('bundled:hand-recorder', 'file', 'POST', { id }) as { file?: unknown } | undefined;
+          return typeof found?.file === 'string' ? found.file : null;
+        } catch (error) { throw new HttpError((error as { status?: number }).status ?? 409, (error as Error).message); }
+      },
     });
   }
   get screenshots() { return this.screenshotService.store; }
@@ -3231,13 +3260,15 @@ export class Panel {
         const lines: string[] = [];
         const context: JobContext = { line: text => lines.push(text), run: async () => { throw new Error('Review cannot run a build'); } };
         try {
-          const review = await this.readUpdateReview(async () => {
+          const review = await this.readUpdateReview(() => this.updateFeature.replan(() => this.remoteUpdates.pause(), async () => {
             const git = this.updateDeps.git ?? runGit;
             const result = await fastForward(this.workspace, context, { git, role: 'workspace', lfs: 'required', marker: WORKSPACE_MARKER, reviewOnly: true });
             return result.held?.length ? readHeldReview(this.workspace, git) : null;
-          });
+          }));
           sendJson(res, 200, { review, lines });
         } catch { throw new HttpError(409, 'Could not safely replan Update; inspect the workspace and try again'); }
+        // A check the replan held back runs now.
+        finally { void this.remoteUpdates.checkWhenStarted(); }
         return true;
       }
       case 'GET update/conflict/diff': {
@@ -3344,6 +3375,7 @@ export class Panel {
   async dispose(): Promise<void> {
     this.beginDisposal();
     this.updateFeature.disposeActivation();
+    const queuedFetches = this.updateFeature.stopFetches();
     // A passive scan cannot publish after disposal begins. Only a service change already in flight needs draining.
     const serviceChange = this.servicesSync?.serviceChange;
     const discoveryFailure = serviceChange
@@ -3371,7 +3403,7 @@ export class Panel {
     this.runner.handTimelines.close();
     await this.remoteUpdates.close();
     // A disconnected status client releases its HTTP socket before the scan releases its Git processes.
-    await Promise.all([hands, mesh, extensions, recorded, this.updateFeature.waitForReads()]);
+    await Promise.all([hands, mesh, extensions, recorded, queuedFetches, this.updateFeature.waitForReads()]);
     const statusReads = this.publishing.statusReads();
     await within(Promise.allSettled(statusReads), this.statusDrainMs, 'a publication status read');
     const closeFailure = await closeServices([...this.retainedServices.values()], this.serviceCloseMs);

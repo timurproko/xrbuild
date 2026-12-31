@@ -25,11 +25,13 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == github.event.repository.default_branch)
-    # The shared job labels and comments on its draft pull request with this workflow token; GitHub refuses that label
-    # with HTTP 403 unless the token holds pull-requests: write. A called job can only narrow this grant, never widen
-    # it, so the grant must cover everything the shared job asks for.
+    # A called job can only narrow this grant, never widen it, so it must cover what every shared job asks for, or the
+    # run fails at startup. Runner recovery requests a rerun with this workflow token (actions: write) and reads the
+    # run's annotations, which a private repository serves only with checks: read. Triage labels and comments on its
+    # draft pull request, and GitHub refuses that label with HTTP 403 without pull-requests: write.
     permissions:
-      actions: read
+      actions: write
+      checks: read
       contents: read
       issues: write
       pull-requests: write

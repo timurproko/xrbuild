@@ -105,3 +105,12 @@ test('a consuming app gets settings for every kind with a value and none for hea
   assert.deepEqual(group.values, { several: 'off', load: 'a|b', model: 'gpu' });
   assert.ok('understanding' in group.parameters);
 });
+
+test('a library\'s own label names its settings for a consuming app, and its app name does without one', () => {
+  const consumer: ComponentMetadata = { componentLibraries: { 'bundled:voice-assistant': { props: {} } } };
+  const groups = (componentLibrary: ComponentMetadata['componentLibrary']) => resolveComponentGroups(consumer, new Map([['bundled:voice-assistant', { name: 'Voice Assistant', componentLibrary }]]));
+  assert.equal(groups({ ...kinds.componentLibrary!, label: 'Voice' })[0].label, 'Voice');
+  assert.equal(groups(kinds.componentLibrary)[0].label, 'Voice Assistant');
+  assert.deepEqual(componentMetadataErrors({ componentLibrary: { ...kinds.componentLibrary!, label: ' ' } }).map(e => e.field), ['componentLibrary']);
+  assert.deepEqual(groups({ ...kinds.componentLibrary!, label: '' }), [], 'a library with a blank label exposes nothing rather than an unnamed tab');
+});

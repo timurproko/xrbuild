@@ -60,8 +60,9 @@ test('update presentation follows its steps and reports Git refusals and the res
   assert.equal(notStarted.title,'Update needs attention');assert.equal(notStarted.message,'The workspace is not a Git clone.');assert.equal(notStarted.output,'The workspace is not a Git clone.');
 });
 
-// OpenSpec (control-panel): Passive remote updates share maintenance indicators.
-test('the passive update hint and local eligibility remain read-only until the explicit action', async t => {
+// OpenSpec (control-panel): Passive remote updates share maintenance indicators. The owner's later ask: Update shows only
+// once the list it opens is read; that read fetches origin's default branch and moves nothing else.
+test('the passive update hint reads the list Update opens, and it and local eligibility move nothing until the explicit action', async t => {
   const f = await fixture(t), dir = f.workspace.checkout;
   const before = await snapshot(dir), tip = await f.workspace.publish('shared.txt', 'New room defaults\n');
   const server = createServer({ repo: f.core.checkout, workspace: dir, workspaceKind: 'explicit', port: await freePort() });
@@ -74,11 +75,13 @@ test('the passive update hint and local eligibility remain read-only until the e
   const offer = await availability.json();
   assert.equal(offer.workspace.available, true);
   assert.equal(offer.workspace.tip, tip);
+  const listed = await (await fetch(new URL('/api/update/incoming', server.url))).json();
+  assert.deepEqual([listed.ready, listed.repositories.find((repo: {role: string}) => repo.role === 'workspace').changes.map((change: {sha: string}) => change.sha)], [true, [tip]],
+    'the list Update opens is read before Update shows');
+  assert.equal(git(dir, 'rev-parse', 'origin/main'), tip, "the read fetched origin's default branch into its tracking ref");
   const eligibility = await fetch(new URL('/api/update', server.url));
   assert.equal(eligibility.status, 200);
-  assert.equal((await eligibility.json()).workspace.behind, 0, 'local eligibility reads the unfetched tracking ref');
-  assert.equal(git(dir, 'rev-parse', 'origin/main'), before.head);
-  assert.deepEqual(await snapshot(dir), before);
+  assert.deepEqual(await snapshot(dir), before, 'no branch, index or working file moved');
   assert.deepEqual(server.panel.jobs.list(), []);
 });
 
@@ -275,7 +278,7 @@ const core={role:'core',roles:['core'],state:'ok',error:null,defaultBranch:'main
   change('a'.repeat(40),'fix(debug): name each headset wait stage',688,'2026-12-30T14:19:00+01:00','The dialog names each stage.'),
   change('b'.repeat(40),'feat(tools): refuse a push with a personal address',690,'2026-12-30T14:18:00+01:00')]};
 const workspace={role:'workspace',roles:['workspace'],state:'ok',error:null,defaultBranch:'main',tip:'c'.repeat(40),changes:[change('c'.repeat(40),'chore: direct push',null,'2026-12-17T10:00:00+01:00')]};
-const read={checkedMs:NOW-60_000,repositories:[core,workspace]};
+const read={checkedMs:NOW-30_000,repositories:[core,workspace]};
 
 test('the review lists Core then Workspace with one primary Update and no Cancel',()=>{
   const view=reviewPresentation({phase:'result',read},NOW);
@@ -288,6 +291,12 @@ test('a checkout with nothing new is left out, heading included',()=>{
   const view=reviewPresentation({phase:'result',read:{...read,repositories:[{...core,changes:[core.changes[0]!]},{...workspace,changes:[]}]}},NOW);
   assert.deepEqual([view.title,view.message],['1 new change','Checked origin just now.']);
   assert.deepEqual(view.groups.map(group=>group.label),['Core'],'Workspace has no row and no heading');
+});
+
+// Source: the owner's ask that Update's badge show only once its list is read, so a click opens that list at once. That
+// list was read before the dialog opened: the line under the title says when, until the quiet refresh replaces it.
+test('a list read before the dialog opened says how long ago origin was checked',()=>{
+  assert.equal(reviewPresentation({phase:'result',read:{...read,checkedMs:NOW-3*60_000}},NOW).message,'Checked origin 3 min ago.');
 });
 
 test('while checking, only the header shows: no list and no buttons',()=>{

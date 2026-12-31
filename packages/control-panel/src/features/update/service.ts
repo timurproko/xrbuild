@@ -2,6 +2,7 @@ import { fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runG
 import type { Job } from '../../jobs.ts';
 import { HttpError } from '../../http.ts';
 import { readIncoming, type IncomingRead, type PullNumbers } from '../../update-incoming.ts';
+import type { RemoteUpdateStatus } from '../../remote-updates.ts';
 import type { UpdateActivation, UpdateFeaturePorts, UpdateRoutePort } from './contracts.ts';
 
 /** The commit of each checkout the person reviewed; only well-formed object names reach Git. */
@@ -21,6 +22,19 @@ export function reviewedCommits(value: unknown): ReviewedCommits | undefined {
   return out;
 }
 
+/**
+ * Whether `read` lists every checkout `offer` says is behind: read up to the commit the offer names, or after the offer
+ * found it, and after the last Update that moved a checkout the read compared against ended.
+ */
+export function listCovers(read: IncomingRead | null, offer: RemoteUpdateStatus, updateMovedMs = 0): read is IncomingRead {
+  if (!read || read.checkedMs <= updateMovedMs) return false;
+  return (['core', 'workspace'] as const).every(role => {
+    const found = offer[role];
+    return !found?.available || read.repositories.some(repo => repo.roles.includes(role) && repo.state === 'ok'
+      && (repo.tip === found.tip || read.checkedMs >= found.checkedMs));
+  });
+}
+
 export class UpdateFeature implements UpdateRoutePort {
   private readonly ports: UpdateFeaturePorts;
   private startup: Promise<LoadedUpdateRevisions> | null = null;
@@ -32,7 +46,12 @@ export class UpdateFeature implements UpdateRoutePort {
   private queuedHeldReview: string | null = null;
   private queuedRetry: NodeJS.Timeout | null = null;
   private heldReviewReads = new Set<Promise<unknown>>();
+  private readonly queuedFetches = new Set<{ work: Promise<void>; stop: AbortController }>();
   private lastIncoming: IncomingRead | null = null;
+  /** The newest read that covered an offer: a later read that failed does not take the list an offer opens. */
+  private listed: IncomingRead | null = null;
+  private updateMovedMs = 0;
+  private replans = 0;
   private incomingRead: { work: Promise<IncomingRead>; stop: AbortController; waiting: number } | null = null;
   private readonly pullNumbers: PullNumbers = new Map();
   private queuedReviewed: ReviewedCommits | undefined;
@@ -55,8 +74,47 @@ export class UpdateFeature implements UpdateRoutePort {
     return { ...this.lastStatus, updating: this.ports.jobs.active().some(job => job.kind === 'update'), queued: this.queued };
   }
 
-  /** The last read of what an Update brings, or null before the first one. */
-  incoming(): IncomingRead | null { return this.lastIncoming; }
+  /**
+   * The list the offered Update opens at once, marked `ready`; with no offer or no read covering it, the last read (null
+   * before the first one), which the dialog only falls back to while it checks again.
+   */
+  incoming(): (IncomingRead & { ready?: true }) | null {
+    const offer = this.ports.remoteStatus();
+    const ready = offer.available ? [this.lastIncoming, this.listed].find(read => listCovers(read, offer, this.updateMovedMs)) : undefined;
+    return ready ? { ...ready, ready: true } : this.lastIncoming;
+  }
+
+  /**
+   * Reads the list a found offer opens, unless a read already covers it; true once one does. The offer stays unpublished
+   * until then. It joins a dialog's read in progress; a job's start aborts `signal`, which stops a read no dialog waits for.
+   */
+  async prepareOffer(offer: RemoteUpdateStatus, signal: AbortSignal): Promise<boolean> {
+    const covering = [this.lastIncoming, this.listed].find(read => listCovers(read, offer, this.updateMovedMs));
+    if (covering) { this.listed = covering; return true; }
+    if (signal.aborted) return false;
+    try {
+      const read = await this.readUntil(signal);
+      if (read && listCovers(read, offer, this.updateMovedMs)) { this.listed = read; return true; }
+    } catch { /* Offline, or refused while an Update runs: the offer waits for a later read. */ }
+    return false;
+  }
+
+  /**
+   * Joins the shared read as one more reader until `signal` aborts (null then). A read no dialog waits for stops, and its Git
+   * processes end before this resolves, so the job that aborted `signal` never overlaps them; a dialog's read goes on.
+   */
+  private readUntil(signal: AbortSignal): Promise<IncomingRead | null> {
+    let leave = () => {};
+    const work = this.readIncoming(stop => { leave = stop; });
+    // readIncoming joins synchronously: this is the read just joined, unless it refused.
+    const joined = this.incomingRead;
+    const left = new Promise<null>(resolve => signal.addEventListener('abort', () => {
+      leave();
+      if (joined?.stop.signal.aborted) void work.then(() => resolve(null), () => resolve(null));
+      else resolve(null);
+    }, { once: true }));
+    return Promise.race([work, left]);
+  }
 
   /**
    * Reads again from origin, never while an Update job runs. Readers share one read; it stops when the last of them leaves,
@@ -139,8 +197,44 @@ export class UpdateFeature implements UpdateRoutePort {
       // A status read already in flight must drain before this job mutates either clone.
       await this.statusRead?.catch(() => {});
       await Promise.allSettled([...this.heldReviewReads]);
+      // A list read still running (the quiet refresh of the dialog whose Update was pressed) fetches the same ref: it ends
+      // before this job fetches. A new one is refused while the job runs.
+      const listing = this.incomingRead;
+      listing?.stop.abort();
+      await listing?.work.catch(() => {});
+      // The fetch queued with this Update writes the same remote-tracking refs as the job's own fetch: it ends first.
+      await Promise.all([...this.queuedFetches].map(fetch => fetch.work));
       return runUpdate(this.ports.workspace, ctx, { core: this.ports.repo, ...this.ports.deps(), activation: await this.updateActivationOrigin(), heldReviewToken, reviewed });
     });
+  }
+
+  /**
+   * An Update job ended. One that moved either checkout leaves the list read before it out of date, so no read covers an
+   * offer until the list is read anew; one that moved nothing leaves that list as true as it was. True when one moved.
+   */
+  updateEnded(result: UpdateResult | undefined): boolean {
+    // A failed checkout's `to` is its head read again after the failure, so a move before the failure still counts.
+    const moved = !!result?.repositories.some(repo => repo.from !== repo.to);
+    if (moved) { this.updateMovedMs = Date.now(); this.listed = null; }
+    return moved;
+  }
+
+  /** A held review's replan is running: passive discovery waits, as its list read fetches the ref the replan fetches. */
+  get replanning(): boolean { return this.replans > 0; }
+
+  /**
+   * Runs a held review's replan, which fetches the workspace's tracking ref as the list read does, and Git refuses a second
+   * fetch of one ref while the first runs. `pause` stops passive discovery, and the list read no dialog waits for with it; a
+   * dialog's read is waited for. Discovery then waits, through its busy check, until the replan is done. The other held
+   * review reads only read local refs, and an Update click makes one of them, so they leave discovery alone.
+   */
+  async replan<T>(pause: () => Promise<void> | undefined, work: () => Promise<T>): Promise<T> {
+    this.replans++;
+    try {
+      await pause();
+      await this.incomingRead?.work.catch(() => {});
+      return await work();
+    } finally { this.replans--; }
   }
 
   trackHeldRead(reading: Promise<unknown>): void {
@@ -165,8 +259,24 @@ export class UpdateFeature implements UpdateRoutePort {
     this.queuedHeldReview = heldReviewToken ?? null;
     this.queuedReviewed = reviewed;
     this.setUpdateQueued(true);
-    this.ports.fetchSources();
+    this.fetchQueuedSources();
     return { queued: true };
+  }
+
+  /** The fetch writes into both clones' .git while the app runs, so the panel owns it until its Git exits. */
+  private fetchQueuedSources(): void {
+    // Disposal may already have collected the fetches it stops: one started now could outlive the panel's close.
+    if (this.ports.isDisposing()) return;
+    const stop = new AbortController(), fetch = { work: this.ports.fetchSources(stop.signal).catch(() => {}), stop };
+    this.queuedFetches.add(fetch);
+    void fetch.work.finally(() => this.queuedFetches.delete(fetch));
+  }
+
+  /** Stops every queued Update fetch; settles once their Git has exited, so nothing writes the clones after the panel closes. */
+  async stopFetches(): Promise<void> {
+    const fetches = [...this.queuedFetches];
+    for (const fetch of fetches) fetch.stop.abort();
+    await Promise.all(fetches.map(fetch => fetch.work));
   }
 
   startQueuedUpdate(): void {

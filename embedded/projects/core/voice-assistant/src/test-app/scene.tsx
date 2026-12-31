@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
-import { useRuntime } from '@app/runtime/react';
-import { accentThemeFor, COLORS, type Dialog as DialogObject } from '@app/runtime/ui';
+import { useFrame, useRuntime } from '@app/runtime/react';
+import { accentThemeFor, COLORS, type Control, type Dial as DialObject, type Dialog as DialogObject, type Trackball as TrackballObject } from '@app/runtime/ui';
 import { UiKitThemeProvider, Label, type UiKitThemeSelection } from '@app/ui-components';
 import { useVoiceAction, useVoiceScene } from '../react.tsx';
 import { VoiceButton, VoiceDial, VoiceDialog, VoiceSegmented, VoiceSlider, VoiceSwitch, VoiceTrackball } from '../adapters/ui-kit.tsx';
@@ -18,6 +18,18 @@ const keys = (id: string) => spec(design, id).options!.map(option => option.valu
 interface Picked { color: string; size: number; ribbon: string; wrap: boolean; glow: number; turn: string; quantity: number; card: boolean }
 const FIRST: Picked = { color: String(spec(design, 'color').initial), size: Number(spec(design, 'size').initial), ribbon: String(spec(design, 'ribbon').initial), wrap: false, glow: Number(spec(design, 'glow').initial), turn: 'free', quantity: 1, card: false };
 
+/**
+ * The grid, in metres at full size. Each column is as wide as its widest control with a gap between them, and each row's
+ * titles share one line, as UI Kit's own rows do. The summary already says what is picked, so no control shows a status line.
+ * Controls are written in the spec's order, the order they are declared to the assistant in, whatever cell they stand in.
+ */
+const COLUMN = [-0.13, 0.04, 0.17] as const;
+const ROW = { title: 0.127, summary: 0.104, flat: 0.054, round: -0.041, actions: -0.121 } as const;
+const FLAT_TITLE = 0.031, ROUND_TITLE = 0.046;
+/** The grid's half extents with its labels, and the space kept clear at the window's edges. */
+const HALF = { width: 0.211, height: 0.136 }, EDGE = 0.02;
+const quiet = (control: Control) => { control.status.visible = false; };
+
 export interface TestSceneProps { theme?: UiKitThemeSelection; accentColor?: string }
 
 /**
@@ -27,6 +39,21 @@ export interface TestSceneProps { theme?: UiKitThemeSelection; accentColor?: str
 export function TestScene({ theme, accentColor }: TestSceneProps) {
   const selection = theme === 'accent' ? accentThemeFor(accentColor) : theme;
   return <UiKitThemeProvider theme={selection} defaultTheme="accent"><TestContent /></UiKitThemeProvider>;
+}
+
+/**
+ * Shrinks the grid to the part of the panel the window shows: a mono view crops a window wider or narrower than the
+ * display, so a fixed layout would lose its top or its sides there.
+ */
+function FitShown({ children }: { children: ReactNode }) {
+  const app = useRuntime();
+  const group = useRef<THREE.Group>(null);
+  useFrame(() => {
+    const shown = app.runtime.visibleDisplay(), metre = app.runtime.metre;
+    const scale = Math.min(1, (shown.widthM * metre / 2 - EDGE) / HALF.width, (shown.heightM * metre / 2 - EDGE) / HALF.height);
+    group.current?.scale.setScalar(Math.max(0.01, scale));
+  });
+  return <group ref={group}>{children}</group>;
 }
 
 function TestContent() {
@@ -50,26 +77,33 @@ function TestContent() {
   return <>
     <hemisphereLight args={['#dfe8ff', '#1a1e26', 1.6]} />
     <directionalLight color="#ffffff" intensity={2.2} position={[-0.3, 0.5, 0.8]} />
-    <Label text={scene === 'design' ? design.title : review.title} position={[0, 0.16, 0]} />
-    <Label text={summary} position={[0, 0.135, 0]} />
-    {scene === 'design' ? <group key={`design-${round}`}>
-      <VoiceSegmented voiceId="color" voiceAliases={aliases("color")} optionAliases={optionAliases("color")} title="Color" options={names('color')} values={keys('color')} initialIndex={keys('color').indexOf(picked.color)} position={[-0.12, 0.07, 0]}
-        onChange={event => change({ color: keys('color')[event.index as number] })} />
-      <VoiceSlider voiceId="size" voiceAliases={aliases("size")} title="Size" range={spec(design, 'size').range} value={picked.size / 100} length={0.13} position={[0.12, 0.07, 0]}
-        onChange={event => change({ size: Math.round((event.value as number) * 100) })} />
-      <VoiceSegmented voiceId="ribbon" voiceAliases={aliases("ribbon")} optionAliases={optionAliases("ribbon")} title="Ribbon" options={names('ribbon')} values={keys('ribbon')} initialIndex={keys('ribbon').indexOf(picked.ribbon)} position={[-0.12, 0]}
-        onChange={event => change({ ribbon: keys('ribbon')[event.index as number] })} />
-      <VoiceSwitch voiceId="gift-wrap" voiceAliases={aliases("gift-wrap")} title="Gift wrap" position={[0.04, 0, 0]} initialOn={picked.wrap} onChange={event => change({ wrap: event.on as boolean })} />
-      <VoiceDial voiceId="glow" voiceAliases={aliases("glow")} title="Glow" range={spec(design, 'glow').range} position={[0.15, 0, 0]} onChange={event => change({ glow: Math.round((event.value as number) * 100) })} />
-      <VoiceTrackball voiceId="turn" voiceAliases={aliases("turn")} title="Turn" radius={0.04} position={[-0.04, -0.08, 0.02]} onAxis={axis => change({ turn: axis })} />
-      <VoiceButton voiceId="next" voiceAliases={aliases("next")} title="Next" text="Next" shape="pill" position={[0.12, -0.08, 0]} onClick={() => setScene('review')} />
-    </group> : <group key={`review-${round}`}>
-      <VoiceSlider voiceId="quantity" voiceAliases={aliases("quantity")} title="Quantity" range={spec(review, 'quantity').range} steps={5} value={0} length={0.13} position={[-0.1, 0.05, 0]}
-        onChange={event => change({ quantity: (event.step as number) + 1 })} />
-      <VoiceSwitch voiceId="gift-card" voiceAliases={aliases("gift-card")} title="Gift card" position={[0.12, 0.05, 0]} initialOn={picked.card} onChange={event => change({ card: event.on as boolean })} />
-      <VoiceButton voiceId="back" voiceAliases={aliases("back")} title="Back" text="Back" shape="pill" position={[-0.1, -0.05, 0]} onClick={() => setScene('design')} />
-      <VoiceButton voiceId="order" voiceAliases={aliases("order")} title="Order" text="Order" shape="pill" position={[0.1, -0.05, 0]} onClick={event => confirmation.current?.open(event.source as 'hand' | 'mouse')} />
-      <VoiceDialog voiceId="confirmation" voiceAliases={aliases("confirmation")} title="Order placed" text="Thank you. Your gift is on its way." ref={confirmation} />
-    </group>}
+    <FitShown>
+      <Label text={scene === 'design' ? design.title : review.title} size={0.014} weight={700} position={[0, ROW.title, 0]} />
+      <Label text={summary} size={0.0095} tone="muted" position={[0, ROW.summary, 0]} />
+      {scene === 'design' ? <group key={`design-${round}`}>
+        <VoiceSegmented voiceId="color" voiceAliases={aliases('color')} optionAliases={optionAliases('color')} title="Color" options={names('color')} values={keys('color')} initialIndex={keys('color').indexOf(picked.color)}
+          titleOffset={FLAT_TITLE} configure={quiet} position={[COLUMN[0], ROW.flat, 0]} onChange={event => change({ color: keys('color')[event.index as number] })} />
+        <VoiceSlider voiceId="size" voiceAliases={aliases('size')} title="Size" range={spec(design, 'size').range} value={picked.size / 100} length={0.13}
+          titleOffset={ROUND_TITLE} configure={quiet} position={[COLUMN[0], ROW.round, 0]} onChange={event => change({ size: Math.round((event.value as number) * 100) })} />
+        <VoiceSegmented voiceId="ribbon" voiceAliases={aliases('ribbon')} optionAliases={optionAliases('ribbon')} title="Ribbon" options={names('ribbon')} values={keys('ribbon')} initialIndex={keys('ribbon').indexOf(picked.ribbon)}
+          titleOffset={FLAT_TITLE} configure={quiet} position={[COLUMN[1], ROW.flat, 0]} onChange={event => change({ ribbon: keys('ribbon')[event.index as number] })} />
+        <VoiceSwitch voiceId="gift-wrap" voiceAliases={aliases('gift-wrap')} title="Gift wrap" initialOn={picked.wrap}
+          titleOffset={FLAT_TITLE} configure={quiet} position={[COLUMN[2], ROW.flat, 0]} onChange={event => change({ wrap: event.on as boolean })} />
+        <VoiceDial voiceId="glow" voiceAliases={aliases('glow')} title="Glow" range={spec(design, 'glow').range}
+          titleOffset={ROUND_TITLE} configure={(dial: DialObject) => { quiet(dial); dial.value = picked.glow / 100; }} position={[COLUMN[1], ROW.round, 0]}
+          onChange={event => change({ glow: Math.round((event.value as number) * 100) })} />
+        <VoiceTrackball voiceId="turn" voiceAliases={aliases('turn')} title="Turn" radius={0.04} axis={picked.turn as TrackballObject['axis']}
+          titleOffset={ROUND_TITLE} configure={quiet} position={[COLUMN[2], ROW.round, 0]} onAxis={axis => change({ turn: axis })} />
+        <VoiceButton voiceId="next" voiceAliases={aliases('next')} title="Next" text="Next" shape="pill" compact position={[COLUMN[2], ROW.actions, 0]} onClick={() => setScene('review')} />
+      </group> : <group key={`review-${round}`}>
+        <VoiceSlider voiceId="quantity" voiceAliases={aliases('quantity')} title="Quantity" range={spec(review, 'quantity').range} steps={5} value={(picked.quantity - 1) / 4} length={0.13}
+          titleOffset={FLAT_TITLE} configure={quiet} position={[COLUMN[0], ROW.flat, 0]} onChange={event => change({ quantity: (event.step as number) + 1 })} />
+        <VoiceSwitch voiceId="gift-card" voiceAliases={aliases('gift-card')} title="Gift card" initialOn={picked.card}
+          titleOffset={FLAT_TITLE} configure={quiet} position={[COLUMN[2], ROW.flat, 0]} onChange={event => change({ card: event.on as boolean })} />
+        <VoiceButton voiceId="back" voiceAliases={aliases('back')} title="Back" text="Back" shape="pill" compact position={[COLUMN[0], ROW.actions, 0]} onClick={() => setScene('design')} />
+        <VoiceButton voiceId="order" voiceAliases={aliases('order')} title="Order" text="Order" shape="pill" compact position={[COLUMN[2], ROW.actions, 0]} onClick={event => confirmation.current?.open(event.source as 'hand' | 'mouse')} />
+        <VoiceDialog voiceId="confirmation" voiceAliases={aliases('confirmation')} title="Order placed" text="Thank you. Your gift is on its way." ref={confirmation} />
+      </group>}
+    </FitShown>
   </>;
 }

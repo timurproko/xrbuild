@@ -477,7 +477,7 @@ int main() {
     int eyeH = dinfo.eye_height > 0 ? dinfo.eye_height : presenter.clientH();
     if (args.eyeW > 0) eyeW = args.eyeW, eyeH = args.eyeH;
     int pageW = stereo ? eyeW * 2 : eyeW;
-    const int pageH = eyeH;
+    int pageH = eyeH;
     auto shownEyeW = [&] { return channel::shownEyeWidth(presenter.clientW(), eyeW, stereo, dinfo.mono_left_half && !stereo); };
     // Host-driven frames and the next-refresh present need a waitable swap chain, so the choice is made before the device.
     const presentgate::Path presentPath{args.presentNextRefresh, governor.enabled(), !sel.inputs.empty(), args.background, iconRender};
@@ -1167,6 +1167,14 @@ int main() {
           viewSwitching = false;
           LOGI("[host] view switch done: %s", stereo ? "3D" : "2D");
         }
+      }
+      if (channel::EyeSize windowEye{eyeW, eyeH}; !iconRender && !viewSwitching
+          && channel::followWindowEye(presenter.clientW(), presenter.clientH(), dinfo.eye_width > 0 || dinfo.eye_height > 0, args.eyeW > 0, stereo, windowEye)) {
+        pageW = eyeW = windowEye.width, pageH = eyeH = windowEye.height;
+        LOGI("[host] window resized: page %dx%d", pageW, pageH);
+        client->resize(pageW, pageH);
+        presenter.setPageSize(pageW, pageH);
+        publishView(); publishSystem();
       }
       // The governor only moves once the browser exists, so its cap, the log and the Session card are what CEF received.
       // A browser created later (a reload that replaces it) starts at the configured rate and is brought to the cap.

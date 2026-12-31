@@ -1,5 +1,6 @@
 import { defineFeature } from '../../platform/routes.ts';
 import { HttpError, readJson, sendJson } from '../../http.ts';
+import { JobCancelled } from '../../jobs.ts';
 import { reviewedCommits } from './service.ts';
 import type { UpdateRoutePort } from './contracts.ts';
 
@@ -25,11 +26,16 @@ export const update = defineFeature<UpdateRoutePort>('update', (service, route) 
     return { handled: true };
   }),
   route('POST', 'update/incoming', 'independent', false, async ({ res }) => {
-    let leave = () => {};
+    let leave = () => {}, dropped = false;
     // The browser closing the dialog drops the request: that stops the read's Git processes.
-    res.once('close', () => { if (!res.writableFinished) leave(); });
-    const read = await service.readIncoming(stop => { leave = stop; });
-    sendJson(res, 200, read);
+    res.once('close', () => { if (!res.writableFinished) { dropped = true; leave(); } });
+    try {
+      sendJson(res, 200, await service.readIncoming(stop => { leave = stop; }));
+    } catch (error) {
+      // The read stopping for a dropped request is the end that request asked for, not a failure: the panel log stays
+      // clean. Any other error, or a cancellation the browser did not ask for, is still the server error it was.
+      if (!(dropped && error instanceof JobCancelled)) throw error;
+    }
     return { handled: true };
   }),
   route('POST', 'update', 'independent', false, async ({ req, res }) => {
