@@ -8,6 +8,7 @@ import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { checkHandAcquisitionHost, reserveHandAcquisition } from '../src/hand-acquisition.ts';
 import { HostRunner } from '../src/host-runner.ts';
+import { reportsReady } from './host-stand-in.ts';
 
 const helper = process.env.XRB_TEST_ACQUISITION_HELPER, nativeChild = process.env.XRB_TEST_ACQUISITION_CHILD;
 test('native reservation excludes cross-process contenders, hands off once and releases only with the actual owner', { skip: !helper || !nativeChild, timeout: 20000 }, async () => {
@@ -57,7 +58,7 @@ test('missing native helper fails with Rebuild guidance rather than unprotected 
 test('managed Hand reservation is acquired before starting dev/display, keeps ticket out of logs and closes on rejection', async t => {
   const root = await temporaryDirectory(t, { prefix: 'hand-lease-runner' });
   const script = path.join(root, 'fake.mjs'); await fs.writeFile(path.join(root, 'index.html'), 'test');
-  await fs.writeFile(script, `if(process.env.APP_HAND_LEASE_TICKET!=='secret-ticket')process.exitCode=9;`);
+  await fs.writeFile(script, reportsReady(`if(process.env.APP_HAND_LEASE_TICKET!=='secret-ticket')process.exitCode=9;`));
   const runner = new HostRunner(async () => [], async () => {});
   runner.checkAcquisitionHost = async () => {};
   let held = false, transferred = 0, closed = 0;
@@ -77,7 +78,7 @@ test('managed Hand reservation is acquired before starting dev/display, keeps ti
 
 test('Hand-off does not reserve native acquisition and cancellation cannot launch after delayed reservation', async t => {
   const root = await temporaryDirectory(t, { prefix: 'hand-lease-cancel' });
-  await fs.writeFile(path.join(root, 'index.html'), 'test'); const script = path.join(root, 'fake.mjs'); await fs.writeFile(script, '');
+  await fs.writeFile(path.join(root, 'index.html'), 'test'); const script = path.join(root, 'fake.mjs'); await fs.writeFile(script, reportsReady(''));
   const runner = new HostRunner(async () => [], async () => {});
   runner.checkAcquisitionHost = async () => {};
   runner.reserveAcquisition = async () => { throw new Error('must not reserve'); };

@@ -6,6 +6,8 @@ export const RESTARTING_LABEL = 'Restarting';
 export const RELOADING_LABEL = 'Reloading';
 export const panelAwayLabel = doc => (doc.xrbPanelAwayKind ?? doc.documentElement?.dataset.restartHandoff) === 'reload' ? RELOADING_LABEL : RESTARTING_LABEL;
 export const AWAY_TOOLTIP = 'Waiting for the panel to reload';
+/** Whether the page shows that the panel restarts. A new document can carry the restart handoff before the away flag is set. */
+export const panelRestarting = doc => !!doc.xrbPanelRestarting || !!doc.xrbUpdateRestarting || !!doc.documentElement?.hasAttribute('data-restart-handoff');
 
 // Update still needs its status during warm preparation and hydration, when the panel can serve requests.
 export function showUpdateRestart(doc, active) {

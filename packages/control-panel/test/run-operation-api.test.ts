@@ -8,6 +8,7 @@ import { mutatePortableRunLibrary } from '../src/portable-run-store.ts';
 import { hostLaunchArgs } from '../src/host-runner.ts';
 import { saveRunLocalSettings } from '../src/run-local-settings.ts';
 import { barrier, flag, runOperationFixture as fixture } from './run-operation.fixture.ts';
+import { reportsReady } from './host-stand-in.ts';
 import { storeDebugLayouts } from './run-settings.client.ts';
 
 test('an inactive Run platform can be read for paint without changing the slot or issuing a receipt', async t => {
@@ -148,7 +149,7 @@ test('a native Run on a chosen screen succeeds only once its host proves the scr
   assert.equal((await f.client.request('PUT', '/api/projects/desk/portable-run', { action: 'monitor', platform: 'desktop', revision: view.workingRevision, handle })).status, 200);
   const host = path.join(f.workspace, 'host.mjs'), configs: any[] = []; let answer = '';
   f.panel.runner.start = async (request: any) => { configs.push(JSON.parse(await fs.readFile(request.hostArgs.find((arg: string) => arg.startsWith('--config=')).slice(9), 'utf8')));
-    await fs.writeFile(host, `setTimeout(() => console.log('@monitor-placement ' + JSON.stringify({ v: 1, launch: process.env.APP_MONITOR_PLACEMENT, ${answer} })), 100); setInterval(() => {}, 1000);`);
+    await fs.writeFile(host, reportsReady(`setTimeout(() => console.log('@monitor-placement ' + JSON.stringify({ v: 1, launch: process.env.APP_MONITOR_PLACEMENT, ${answer} })), 100); setInterval(() => {}, 1000);`));
     return f.start({ ...request, hostExe: process.execPath, hostArgs: [host], acquisitionHelper: undefined }); };
   answer = `ok: false, code: 'mismatch'`; const refused = await f.client.act('desk', 'run', { mode: 'built' });
   assert.equal(refused.status, 409, JSON.stringify(refused.json)); assert.match(refused.json.error, /^Screen 2 \(not available\)/); assert.ok(!JSON.stringify(refused.json).includes('b'.repeat(64))); assert.equal(f.panel.runner.state().phase, 'idle'); assert.equal(f.panel.activeRun, null);
