@@ -16,7 +16,7 @@ export interface Take { id: string; name: string; duration: number; in: number; 
 export interface PhotoCapture { available: boolean; platform: string | null; busy: boolean }
 export interface HandsCapture {
   busy: boolean; phase: string; error?: string;
-  targets: { headerId: string; targetEpoch: number | string; eligible: boolean; reason: string; platform?: string }[];
+  targets: { headerId: string; targetEpoch: number | string; eligible: boolean; reason: string; platform?: string; /** Per kind group: '' when that group can be recorded on its own, else why not. */ groups?: Record<string, string> }[];
   take: { id: string; headerId: string; elapsedMs: number; maxMs: number } | null;
 }
 export interface Playback { busy: boolean; phase: string; revision: number; selected?: { id: string } | null; positionMs?: number }
@@ -50,7 +50,7 @@ const knownPlatform = (value: string | undefined) => PLATFORMS.includes(value as
 export function itemsOf(state: Pick<RecordingsState, 'photos' | 'takes'>): Item[] {
   const items: Item[] = state.photos.map(photo => ({ key: `photo:${photo.id}`, type: 'photo', title: photo.appName, platform: knownPlatform(photo.platform), at: photo.takenAt, stereo: photo.layout === 'sbs', photo }));
   for (const take of state.takes) {
-    items.push({ key: `take:${take.id}`, type: take.kinds && !take.kinds.includes('hands') ? 'input' : 'hands', title: take.name, platform: knownPlatform(take.platform), at: Date.parse(take.createdUtc ?? '') || 0, stereo: false, take });
+    items.push({ key: `take:${take.id}`, type: take.kinds && !take.kinds.includes('hands') && !take.kinds.includes('webxr-hands') ? 'input' : 'hands', title: take.name, platform: knownPlatform(take.platform), at: Date.parse(take.createdUtc ?? '') || 0, stereo: false, take });
   }
   return items.sort((a, b) => b.at - a.at || (a.key < b.key ? 1 : -1));
 }

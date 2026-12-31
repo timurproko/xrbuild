@@ -12,7 +12,8 @@ type Eye = 'left' | 'right';
 type View = Eye | 'compare';
 // The extension host is a frozen object of functions built in panel-extensions.js; it has no type declaration.
 type Host = any;
-interface Skeleton { durationMs: number; bones: number[][]; frames: { t: number; hands: { handedness: string; k: number[][]; s: number }[] }[]; poster: number | null }
+/** A joint a WebXR page reported as invalid is null; it is neither drawn nor given a position. */
+interface Skeleton { durationMs: number; bones: number[][]; frames: { t: number; hands: { handedness: string; k: (number[] | null)[]; s: number }[] }[]; poster: number | null }
 interface Context { photos: Host; hands: Host; store: Store; refresh(): Promise<void> }
 
 const EYE_KEY = 'panel.screenshotEye';
@@ -49,15 +50,15 @@ function download(blob: Blob, name: string) {
 /** One hand's 21 joints drawn from the saved panel-metre coordinates (x right, y up). */
 function Pose({ skeleton, index }: { skeleton: Skeleton; index: number }) {
   const hands = skeleton.frames[index]?.hands ?? [];
-  const points = hands.flatMap(hand => hand.k);
+  const points = hands.flatMap(hand => hand.k.filter((p): p is number[] => !!p));
   if (!points.length) return <svg className="rec-skeleton" viewBox="0 0 1 1" role="img" aria-label="No hand visible" />;
   const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), size = Math.max(Math.max(...xs) - x0, Math.max(...ys) - y0, 0.05), pad = size * 0.12;
   const at = (p: number[]) => [(p[0] - x0 + pad) / (size + pad * 2), 1 - (p[1] - y0 + pad) / (size + pad * 2)];
   return <svg className="rec-skeleton" viewBox="0 0 1 1" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Hand skeleton">
     {hands.map((hand, h) => <g key={h}>
-      {skeleton.bones.map(([a, b], i) => { const [x1, y1] = at(hand.k[a]), [x2, y2] = at(hand.k[b]); return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} />; })}
-      {hand.k.map((p, i) => { const [cx, cy] = at(p); return <circle key={i} cx={cx} cy={cy} r={0.012} />; })}
+      {skeleton.bones.map(([a, b], i) => { const p = hand.k[a], q = hand.k[b]; if (!p || !q) return null; const [x1, y1] = at(p), [x2, y2] = at(q); return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} />; })}
+      {hand.k.map((p, i) => { if (!p) return null; const [cx, cy] = at(p); return <circle key={i} cx={cx} cy={cy} r={0.012} />; })}
     </g>)}
   </svg>;
 }
@@ -161,6 +162,8 @@ function HandsViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item
     return () => clearInterval(timer);
   }, [playing, frames.length, take.duration]);
   const live = state.playback?.selected?.id === take.id && state.playback.phase !== 'idle';
+  // A WebXR page's joints replay in this viewer only: no running app can take them as input.
+  const webxr = !!take.kinds?.includes('webxr-hands');
   const fail = (error: unknown) => ctx.hands.ui.notify({ id: 'recordings-error', title: 'Recordings', message: (error as Error).message || 'Could not reach the running app', tone: 'warn' });
   const replay = async () => {
     try {
@@ -194,7 +197,8 @@ function HandsViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item
           <label>Out<Slider min={0} max={take.duration} step={0.1} value={span[1]} aria-label="Out" onChange={event => range(1, Number(event.target.value))} /></label>
         </div>
         <div className="rec-replay">
-          <button type="button" className="ds-button" disabled={!state.playbackAvailable || state.handsCapture?.busy} title={state.playbackAvailable ? undefined : 'Start an eligible running app first'} onClick={() => void replay()}>Replay in running app</button>
+          <button type="button" className="ds-button" disabled={webxr || !state.playbackAvailable || state.handsCapture?.busy} title={state.playbackAvailable || webxr ? undefined : 'Start an eligible running app first'} onClick={() => void replay()}>Replay in running app</button>
+          {webxr ? <span className="rec-note">Replay is unavailable: this take is from a Browser or Headset WebXR page, and no running app accepts WebXR hands as input. It plays in this viewer only.</span> : null}
           {live ? <button type="button" className="ds-button" onClick={() => void stop()}>Stop</button> : null}
         </div>
       </div>
@@ -250,7 +254,8 @@ function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: str
   const [taking, setTaking] = useState(false);
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null), held = useRef(false);
   const capture = state.handsCapture, recording = !!capture?.take, saving = capture?.phase === 'saving';
-  const target = capture?.targets.find(t => t.eligible);
+  // Hands is offered on its own: a run that also takes Mouse input still records Hands when only Hands is chosen.
+  const target = capture?.targets.find(t => t.groups ? t.groups.hands === '' : t.eligible);
   // The poll reports elapsed time every 2 s; between polls the clock runs from the last reading so the status counts each second.
   const reading = useRef({ at: Date.now(), ms: 0 }), [, tick] = useState(0);
   useEffect(() => { reading.current = { at: Date.now(), ms: capture?.take?.elapsedMs ?? 0 }; }, [capture?.take?.id, capture?.take?.elapsedMs]);
@@ -265,7 +270,7 @@ function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: str
     try {
       if (recording) { await ctx.hands.request('capture-stop', { method: 'POST', body: { takeId: capture!.take!.id } }); await ctx.refresh(); }
       else if (mode === 'photo') { await ctx.photos.request('capture', { method: 'POST', body: {} }); void noteCapture('photo'); await ctx.refresh(); }
-      else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch } }); void noteCapture('hands'); await ctx.refresh(); }
+      else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch, only: 'hands' } }); void noteCapture('hands'); await ctx.refresh(); }
     } catch (error) { fail(error); } finally { setTaking(false); }
   };
   const openMenu = (x: number, y: number) => { if (!recording) setMenu({ x, y }); };

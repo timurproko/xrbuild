@@ -91,7 +91,7 @@ test('literal baseline: hand track and ordered records across an applied Pause r
 });
 test('literal baseline: eligibility guidance and no-raw capability behavior remain stable',async t=>{
   const f=await fixture(t);
-  assert.deepEqual(f.capture.status().targets,[{targetId:'app',targetEpoch:'run',headerId:'header',eligible:true,reason:''}]);
+  assert.deepEqual(f.capture.status().targets,[{targetId:'app',targetEpoch:'run',headerId:'header',eligible:true,reason:'',groups:{hands:''}}]);
   f.target={...f.target,enabledKinds:['hands','mouse']};
   assert.equal(f.capture.status().targets[0].reason,'Digital clip integration unavailable: this app enables mouse or keyboard input, which recordings cannot hold yet.');
   f.target={...f.target,enabledKinds:['hands'],pauseKnown:false};

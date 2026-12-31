@@ -5,7 +5,7 @@ const mean = values => values.reduce((a, b) => a + b, 0) / values.length;
 const round = v => Math.round(v * 10000) / 10000;
 
 /** A hand is visible when it carries all 21 joints with a positive score each. */
-const visible = hand => hand.k.length === 21 && hand.s > 0;
+const visible = hand => hand.k.length === 21 && hand.s > 0 && hand.k.some(point => point);
 const quality = frame => frame.hands.filter(visible).reduce((sum, hand) => sum + hand.s, 0);
 
 /**
@@ -15,13 +15,19 @@ const quality = frame => frame.hands.filter(visible).reduce((sum, hand) => sum +
  */
 export async function sampleSkeleton(reader, { keep = KEEP } = {}) {
   let frames = [], stride = 1, seen = 0;
-  const trackIds = reader.tracks.filter(track => track.kind === 'hands').map(track => track.trackId);
+  const trackIds = reader.tracks.filter(track => track.kind === 'hands' || track.kind === 'webxr-hands').map(track => track.trackId);
   if (!trackIds.length) return { durationMs: reader.header.durationMs, bones: HAND_BONES, frames: [], poster: null };
   for await (const event of reader.events({ trackIds })) {
-    const frame = event.data?.sample?.frame;
-    if (event.data?.type !== 'publication' || !frame) continue;
-    if (seen++ % stride) continue;
-    frames.push({ t: event.offsetMs, hands: frame.hands.map(hand => ({ handedness: hand.handedness, k: hand.keypoints.map(p => p.map(round)), s: round(mean(hand.scores)) })) });
+    const sample = event.data?.sample, frame = sample?.frame;
+    // A WebXR joint has no confidence, so `s` is the share of its 21 joints the page reported as valid; an invalid joint is null.
+    if (event.data?.type === 'webxr-hands' && sample) {
+      if (seen++ % stride) continue;
+      frames.push({ t: event.offsetMs, hands: sample.hands.map(hand => ({ handedness: hand.handedness, k: hand.joints.map(j => j.valid ? j.position.map(round) : null), s: round(hand.joints.filter(j => j.valid).length / hand.joints.length) })) });
+    } else {
+      if (event.data?.type !== 'publication' || !frame) continue;
+      if (seen++ % stride) continue;
+      frames.push({ t: event.offsetMs, hands: frame.hands.map(hand => ({ handedness: hand.handedness, k: hand.keypoints.map(p => p.map(round)), s: round(mean(hand.scores)) })) });
+    }
     // Halve the sample whenever it doubles, so the read stays bounded for a take of any length.
     if (frames.length >= keep * 2) { frames = frames.filter((_, index) => index % 2 === 0); stride *= 2; }
   }

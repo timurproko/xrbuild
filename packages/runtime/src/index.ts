@@ -81,6 +81,7 @@ import { immersivePreview } from './immersive-preview.ts';
 import { XrOpaqueBackground } from './xr-opaque-background.ts';
 import { XrLiveOutput } from './xr-live-output.ts';
 import { XrFrameTimes } from './xr-frame-times.ts';
+import { WebXrHandStream } from './webxr-hand-stream.ts';
 import { EyeStill } from './xr-eye-still.ts';
 import { classifySource, sessionSources, detectMode, detectXrMode, eyesInPanel, headOf, HeldControllers, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, xrSessionFeatures, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSide, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
@@ -289,6 +290,7 @@ export class Runtime {
   private readonly xrOptions: XrOptions;
   private readonly xrPanel: VirtualPanel;
   private readonly xrHands = new XrHands();
+  private readonly xrHandStream = new WebXrHandStream(globalThis.location?.href ?? ''); // reports hand joints to the panel for a Recorder take; inert without a managed panel
   private readonly xrControllers = new XrControllers();
   private xrControllerStates: XrControllerState[] = [];
   private readonly heldControllers = new HeldControllers();
@@ -895,6 +897,7 @@ export class Runtime {
     this.xrControllers.detach();
     this.xrControllerStates = [];
     this.heldControllers.reset(); this.heldSides = new Set();
+    this.xrHandStream.end();
     this.reportedInputs = '';
     this.controllerFrameList = [];
     this.controllerActions.reset();
@@ -1642,7 +1645,7 @@ export class Runtime {
     if (!this.xrPanel.anchored) return false;
     if (pose) this.currentEyes = eyesInPanel(pose, this.xrPanel);
     const held = this.heldSides = this.heldControllers.update(frame.session, now, !this.disposed && this.xrInputs.hands && this.xrInputs.controllers);
-    if (!this.disposed) this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now, this.xrInputs.hands, held), now);
+    if (!this.disposed) { this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now, this.xrInputs.hands, held), now); this.xrHandStream.sample(frame, space, this.xrPanel, now, this.xrInputs.hands, held); }
     this.xrControllerStates = this.disposed || !this.xrInputs.controllers ? [] : this.xrControllers.read(frame, space, this.xrPanel);
     this.xrHandRayStates = this.disposed || !handsAim(this.xrInputs) ? [] : this.xrHands.readRays(frame, space, this.xrPanel, held);
     return !!pose?.views.length;
@@ -1834,6 +1837,7 @@ export class Runtime {
     if (this.disposed) return;
     this.disposed = true;
     this.immersiveRun?.dispose(); this.immersiveRun = null;
+    this.xrHandStream.dispose();
     this.xrOpaqueBackground.dispose();
     this.nativeRecordedInput?.dispose(); this.nativeMouse?.dispose(); this.nativeHands?.dispose();
     this.offIconControls?.(); this.offIconServing?.();

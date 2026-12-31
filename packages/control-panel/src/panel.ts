@@ -74,6 +74,7 @@ import type { SetupHelpLink } from '../ui/shared/models/setup-help.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { RawHandPublicationBroker, type RawSource } from './raw-hand-publications.ts';
 import { InputCaptureTargets } from './capture-targets.ts';
+import { WebXrHandBroker } from './webxr-hand-publications.ts';
 import { DeliveredAppInputBroker } from './delivered-app-input.ts';
 import { RecordedInputBroker } from './recorded-input.ts';
 import { nativeInputDocumentPolicy, nativeInputKinds } from './recorded-input-policy.ts';
@@ -464,6 +465,8 @@ export class Panel {
   }
   readonly runner = new HostRunner();
   readonly rawHandPublications = new RawHandPublicationBroker();
+  /** A running Browser or Headset page's own WebXR hand joints; its sources end with the run that reported them. */
+  readonly webxrHands = new WebXrHandBroker(() => performance.now(), ({ targetId, sessionId }) => { const t = this.runner.captureState(); return !!t && t.running && t.targetId === targetId && t.sessionId === sessionId; });
   readonly deliveredAppInputs = new DeliveredAppInputBroker();
   readonly recordedInputs = new RecordedInputBroker();
   readonly captureTargets: InputCaptureTargets;
@@ -580,9 +583,9 @@ export class Panel {
     const testRun = process.env.XRB_TEST_RUN && process.env.XRB_TEST_ROOT;
     this.stagingCleanup = { ledger: cleanupLedgerFile(testRun ? path.join(process.env.XRB_TEST_ROOT!, 'xrb-home') : originalXrbuildHome()), keep: process.env.XRB_KEEP_STAGING === '1' };
     this.debugTools = new DebugTools(repo, workspace);
-    this.captureTargets = new InputCaptureTargets(this.rawHandPublications, () => [this.runner.captureState(),this.handSessions?.captureState()].filter((t): t is NonNullable<typeof t> => !!t), () => performance.now(), this.deliveredAppInputs);
+    this.captureTargets = new InputCaptureTargets(this.rawHandPublications, () => [this.runner.captureState(),this.handSessions?.captureState()].filter((t): t is NonNullable<typeof t> => !!t), () => performance.now(), this.deliveredAppInputs, this.webxrHands);
     this.runner.on('state',()=>this.captureTargets.changed());
-    this.extensions = new PanelExtensions(repo, workspace, scope => ({ deliveredAppInputV1: this.deliveredAppInputs.capability(scope), inputCaptureTargetsV1: this.captureTargets.capability(scope), rawHandPublicationsV1: this.rawHandPublications.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope),
+    this.extensions = new PanelExtensions(repo, workspace, scope => ({ deliveredAppInputV1: this.deliveredAppInputs.capability(scope), inputCaptureTargetsV1: this.captureTargets.capability(scope), rawHandPublicationsV1: this.rawHandPublications.capability(scope), webxrHandPublicationsV1: this.webxrHands.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope),
       ...(scope.owner.endsWith(':agents') ? { appAiStorageV1: async (id: string) => {
         try { return (await this.runSettings.appAiSettings(id)).storage; }
         catch (error) { if (error instanceof HttpError && error.status === 404) return undefined; throw error; }
@@ -2046,6 +2049,12 @@ export class Panel {
    */
   appRendering(p: Project): RenderingChoice { return this.settingsFeature.appRendering(p); }
 
+  /** A run's own page reports its WebXR hand joints; only the run that is active for this project may. */
+  reportAppHands(query: URLSearchParams, body: unknown): { record: boolean; panelNowMs: number } {
+    const target = this.runner.captureState();
+    if (!this.componentSettingsScope(query) || !target || target.targetId !== query.get('project') || (target.platform !== 'browser' && target.platform !== 'headset')) throw new HttpError(404, 'App hands scope is not active');
+    return this.webxrHands.report({ targetId: target.targetId, sessionId: target.sessionId, platform: target.platform }, body);
+  }
   reportRenderingBaseline(query: URLSearchParams, body: unknown): void { this.settingsFeature.reportRenderingBaseline(query, body); }
 
   private renderEdit(body: unknown): RenderEdit { return settingsRenderEdit(body); }
@@ -2222,7 +2231,7 @@ export class Panel {
         current.release = address;
         return child;
       };
-      await this.runner.startPreview({ screenshotPlatform: connection ? 'headset' : 'browser', captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: settings.flat,
+      await this.runner.startPreview({ screenshotPlatform: connection ? 'headset' : 'browser', captureInputKinds:[...new Set([...(selection.inputs??[]).filter(n=>n!=='none'),...(selection.handPolicy==='off'?[]:['webxr-hands'])])], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: settings.flat,
         ...(headset ? { headsetTiming: timing, headsetCleanup: () => this.headsetCleanup,
           // Wi-Fi connect can restart adbd on first setup. Only read-only cable checks run ahead of Vite.
           headsetDev: warm?.dev,
@@ -3762,7 +3771,7 @@ export class Panel {
     await within(Promise.all(jobs.map(job => this.jobs.wait(job))), this.serviceCloseMs, 'cancelled jobs').catch(error => log(`[panel] Shutdown: ${(error as Error).message}`));
     // Start both retirements before awaiting optional verification. Input owners stop independently.
     const extensions = this.extensions.close(), recorded = this.recordedInputs.close();
-    this.captureTargets.close(); this.rawHandPublications.close(); this.deliveredAppInputs.close();
+    this.captureTargets.close(); this.webxrHands.close(); this.rawHandPublications.close(); this.deliveredAppInputs.close();
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);
     this.stopPackageWatch();
