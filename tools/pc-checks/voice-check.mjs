@@ -28,3 +28,10 @@ export function voiceResults(rows) {
   for (const row of rows) lines.push(`  ${row.label}: asked in ${row.mode ?? 'an unknown'} session${row.movedOn ? ', moved on by the person, so not an answer' : ''}`);
   return lines;
 }
+
+/** The runner Debug Tests calls: one run of the chosen app on the Quest, the questions, then the log lines. */
+export async function voiceMicrophoneCheck(run, step, io, begin) {
+  begin();
+  step(`starting ${run.label} on the Quest over the cable. Put on the headset, allow the microphone when it asks and answer each question.`);
+  return { phases: [], results: voiceResults(await collectVoice(run, io)) };
+}

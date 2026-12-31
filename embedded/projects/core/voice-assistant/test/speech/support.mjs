@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
@@ -13,7 +12,8 @@ import { CLIPS } from './manifest.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const clipDir = path.join(here, 'clips');
-const cache = path.join(os.tmpdir(), 'xrbuild-voice-assistant-speech');
+// Beside the clips and ignored by Git, so a model file is downloaded once per checkout and never committed.
+const cache = path.join(here, '.models');
 
 const buffer = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');

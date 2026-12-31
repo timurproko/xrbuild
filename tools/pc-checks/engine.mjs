@@ -920,12 +920,7 @@ const RUNNERS = {
     }
     return { phases: [], results: liveResults(rows) };
   },
-  async 'voice-microphone'(run, options, step) {
-    begin(options, 'headset');
-    step(`starting ${run.label} on the Quest over the cable. Put on the headset, allow the microphone when it asks and answer each question.`);
-    const { collectVoice, voiceResults } = await import('./voice-check.mjs');
-    return { phases: [], results: voiceResults(await collectVoice(run, observationIO(run, step))) };
-  },
+  'voice-microphone': async (run, options, step) => (await import('./voice-check.mjs')).voiceMicrophoneCheck(run, step, observationIO(run, step), () => begin(options, 'headset')),
   recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE }),
   eyes: (run, options, step) => eyesCheck(run, options, { step, api, begin, withRelaunch, seconds: secondsOf('eyes', options) }),
   'webxr-hands': async (run, options, step) => (await import('./webxr-hands-check.mjs')).webxrHandsCheck(run, options, { step, api, sleep, begin, withRelaunch, move: MOVE, launchBrowser: () => RUNNERS.launch(run, { ...options, platform: 'browser', part: 'open' }, step) }),

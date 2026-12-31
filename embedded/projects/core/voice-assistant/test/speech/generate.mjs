@@ -3,7 +3,6 @@
 // The texts are the invented sample sentences of the test app, so nothing private reaches the voice service.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLIPS, VOICES } from './manifest.mjs';
@@ -11,7 +10,8 @@ import { CLIPS, VOICES } from './manifest.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, 'clips');
 fs.mkdirSync(out, { recursive: true });
-const work = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-clips-'));
+const work = path.join(here, '.work');
+fs.mkdirSync(work, { recursive: true });
 for (const clip of CLIPS) {
   const wav = path.join(out, clip.file);
   if (fs.existsSync(wav)) continue;
