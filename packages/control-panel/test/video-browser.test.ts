@@ -46,8 +46,8 @@ async function panelWithClip(t: Parameters<typeof temporaryDirectory>[0], source
   const port = await freePort(), panel = createServer({ repo: REPO, workspace, port, recordingsRoot: await temporaryDirectory(t, { prefix: 'video-profile' }) });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  // A host rebuild the viewer journey does not need may still write under the workspace; it ends before the scratch folder goes, never masked by a retry.
-  onTeardown(t, async () => { await panel.panel.jobs.cancelBackground(30000); const left = panel.panel.jobs.active(); await panel.close(); assert.deepEqual(left.map(j => j.kind), [], 'a background job outlived its cancel'); });
+  // The viewer journey does not need the host rebuild a project open starts: close the panel (no new admission), then stop and wait for every job before the scratch folder goes.
+  onTeardown(t, async () => { await panel.close(); await panel.panel.jobs.cancelBackground(30000); assert.deepEqual(panel.panel.jobs.active().map(j => j.kind), [], 'a job still ran after the panel closed'); });
   const store = panel.panel.screenshotService.video.store;
   const record = await store.begin({ app: 'sample', appName: 'Sample', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.now() - 60000 });
   await fs.copyFile(source, store.filePath(record));
