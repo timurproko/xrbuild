@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
+import { onTeardown } from '@xr-build/test-runner/temp';
+import { freePort } from '../src/host-runner.ts';
 import { HttpError } from '../src/http.ts';
+import { JobCancelled } from '../src/jobs.ts';
 import type { UpdateFeaturePorts } from '../src/features/update/contracts.ts';
 import { reviewedCommits, UpdateFeature } from '../src/features/update/service.ts';
 import { describeCommit, readIncoming } from '../src/update-incoming.ts';
+import { createServer } from '../src/server.ts';
 import { runUpdate, type GitRunner } from '../src/update.ts';
 import { fixture, git, snapshot } from './helpers/update-fixture.ts';
 
@@ -118,6 +122,27 @@ test('closing the review while it checks and opening it again reads afresh inste
   await assert.rejects(closed, /cancelled/);
   const [core] = (await reopened).repositories;
   assert.deepEqual([core!.state, core!.changes.map(change => change.pull)], ['ok', [5]]);
+});
+
+// Source: the owner's ask that a list read whose request the browser dropped leave the panel log clean, while a real
+// failure is still logged. A read that ends in an error while its dialog still waits, a cancellation the dialog did not ask
+// for included, stays a logged server error.
+test('a list read that fails while its dialog still waits answers 500 and is logged', async t => {
+  const f = await fixture(t);
+  const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
+  onTeardown(t, () => server.close());
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+  // The panel writes its log through console.log: the test keeps each line and still prints it.
+  const logged: string[] = [], print = console.log;
+  t.mock.method(console, 'log', (...line: unknown[]) => { logged.push(line.join(' ')); print(...line); });
+  for (const failure of [new Error('Could not read the checkout'), new JobCancelled()]) {
+    server.panel.updateFeature.readIncoming = async () => { throw failure; };
+    // A route that swallowed the failure would never answer; the time limit makes that a failure of its own.
+    const response = await fetch(new URL('/api/update/incoming', server.url), { method: 'POST', headers: { origin: new URL(server.url).origin }, signal: AbortSignal.timeout(10_000) });
+    assert.deepEqual([response.status, (await response.json()).error], [500, failure.message]);
+    assert.equal(logged.filter(line => line.includes(`[http] POST /api/update/incoming: Error: ${failure.message}`)).length, 1, `${failure.message}: logged once`);
+  }
 });
 
 test('Update lands exactly the reviewed commit and leaves a later one for the next Update', async t => {
