@@ -4,6 +4,7 @@ Verdict: accepted only when an authorized human directly merges the containing e
 
 The maintainer integration decision accepts these scenarios:
 - Debug Tests lists a step for each of the eight lanes and for the Native VR reference under Headset VR and MR.
+- Cable, XR Build Dev, Dev server also runs once from saved MR (MR to VR to MR).
 - Each lane switches both ways without a setting changed by hand and writes the Run settings back afterwards.
 - A lane the setup cannot run is named with its reason in the log and is not recorded as complete.
 - The manual Meta Browser lane shows the Enter press in the dialog before it waits.
@@ -21,13 +22,14 @@ The maintainer integration decision accepts these scenarios:
   "specBaseSha": "87acca819cad3d1ce817f1e9c7b034ce2aab7c14",
   "acceptanceScenarios": [
     "Debug Tests lists a step for each of the eight lanes and for the Native VR reference under Headset VR and MR.",
+    "Cable, XR Build Dev, Dev server also runs once from saved MR (MR to VR to MR).",
     "Each lane switches both ways without a setting changed by hand and writes the Run settings back afterwards.",
     "A lane the setup cannot run is named with its reason in the log and is not recorded as complete.",
     "The manual Meta Browser lane shows the Enter press in the dialog before it waits.",
     "One log gives each lane's frame-time percentiles, missed frames, refresh rate and difference from native VR."
   ],
-  "archiveDigest": "c574b1d5fef79e1910c4c2535d0eb0efbff823ade108d68a58dea6f828a3b3f5",
-  "specDigest": "af48d748f7706cd4053de06de2609ca5865190ae5104e91bd678dd964afe0813",
+  "archiveDigest": "60be9d545f9ec42d7a726314bdfe396378b7c4431451ad9fe2b2e9287ced40f8",
+  "specDigest": "65afba35eaf1312fc174f6270c274f09d3b230eac445f37978f0951787e580e5",
   "tasksDigest": "7133b09ee63a602a87a687c1fb6a275476c2c3ffca40e5882a2d3739d5197952",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []

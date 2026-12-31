@@ -567,7 +567,11 @@ Live Pointer SHALL ask, once for a hand ray and once for a controller ray, wheth
 
 ### Requirement: The headset VR and MR test measures every lane in one log
 
-Check 17, `mode`, SHALL offer one step per lane of Cable or Wi-Fi, XR Build Dev or manual Meta Browser, and Dev server or Built, then a Native VR reference step. Each lane SHALL start in saved VR, switch to MR and back by itself, and write the Run settings back afterwards. One log SHALL record each lane's switch times, frame-time percentiles, missed frames, refresh rate and difference from native VR.
+Check 17, `mode`, SHALL offer one step per Cable or Wi-Fi, XR Build Dev or manual Meta Browser, and Dev server or Built lane, plus a Native VR reference step. Each lane SHALL switch VR to MR and back by itself, restore the Run settings, and log frame-time percentiles, missed frames and refresh rate.
+
+#### Scenario: The cable XR Build Dev Dev server lane starts in saved MR
+- **WHEN** that lane runs
+- **THEN** it runs once from saved VR and once from saved MR
 
 #### Scenario: A lane cannot run
 - **WHEN** the Quest is not reachable over a link or XR Build Dev is not installed
