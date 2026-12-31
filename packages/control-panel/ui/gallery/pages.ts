@@ -21,7 +21,7 @@ const page = (group: Group, ...names: string[]): PageEntry[] =>
 export const PAGES: readonly PageEntry[] = [
   ...page('Tokens', 'Colors', 'Typography', 'Spacing', 'Radius', 'Shadows', 'Sizes', 'Motion', 'Icons'),
   ...page('Actions', 'Button', 'Icon button', 'Drag handle', 'Toggle', 'Segmented', 'Filter chip'),
-  ...page('Forms', 'Field', 'Input', 'Number', 'Select', 'Checkbox', 'Radio', 'Switch', 'Slider', 'Number slider', 'Color', 'Swatch', 'Search', 'Name editor', 'Setting field'),
+  ...page('Forms', 'Field', 'Input', 'Number', 'Select', 'Checkbox', 'Radio', 'Switch', 'Slider', 'Timeline', 'Number slider', 'Color', 'Swatch', 'Search', 'Name editor', 'Setting field'),
   ...page('Navigation', 'Tabs', 'Secondary tabs', 'Sidebar', 'Menu', 'Preset menu'),
   ...page('Overlays', 'Dialog', 'Progress dialog', 'Popover', 'Tooltip'),
   ...page('Feedback', 'Badge', 'Spinner', 'Alert', 'Toast', 'Empty', 'Recovery'),

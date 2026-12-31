@@ -130,6 +130,7 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | `Switch` | On and Off words (default), `sides` (with `reversed`), `bare` | checked, unchecked, disabled; controlled or uncontrolled |
 | `NumberInput` | `size` md, sm | `invalid`, disabled; steppers named "Increase <label>" |
 | `Slider` | `hue` draws the rainbow track and is never filled | disabled; arrow, Home, End and Page keys natively |
+| `Timeline` | position only, or `range` adds In and Out as two handles on the same track; all times in milliseconds | disabled; each handle drags with the pointer in 100 ms steps and has its own hidden In or Out range input for the keyboard |
 | `NumberSlider` | optional `unit`; controlled with `value` and `onChange(number)` or uncontrolled | disabled, `invalid`; one grid class, `ds-number-slider` |
 | `ColorField` | | disabled, `error` |
 | `CompactFields`, `packFields` | two or three fields to a column; `packFields` groups each run of switches and steppers | wraps the last field when the column is too narrow |

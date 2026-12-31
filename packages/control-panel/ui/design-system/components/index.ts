@@ -34,6 +34,7 @@ export { Item, ItemList, Notice, type ItemProps } from './item.tsx';
 export { Brand, Flex, Grid, Header, Panel, ResizablePanel, ResizeHandle, ScrollArea, Section, Sidebar, Spacer, SplitPane, Stack, Toolbar, type FlexProps, type ResizablePanelProps, type ResizeHandleProps } from './layout.tsx';
 export { FoldingTabControls, SecondaryTabs, Tabs, type SecondaryTabsProps, type TabModel, type TabsProps } from './tabs.tsx';
 export { Text, Help, type TextTone, type TextVariant } from './text.tsx';
+export { Timeline, type TimelineProps, type TimelineRange } from './timeline.tsx';
 export { Tooltip, tip } from './tooltip.tsx';
 export { join } from './types.ts';
 export type { Attrs, Size, Tone, XrbIconName } from './types.ts';
