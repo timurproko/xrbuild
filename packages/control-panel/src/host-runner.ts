@@ -455,7 +455,7 @@ public static class OwnedWindows {
 export async function taskkill(pid: number, force: boolean, hidden = false): Promise<void> {
   if (!force && hidden && await closeWindows(pid)) return;
   const args = force ? ['/PID', String(pid), '/T', '/F'] : ['/PID', String(pid)];
-  await new Promise<void>((resolve) => execFile('taskkill.exe', args, { windowsHide: true }, () => resolve()));
+  await new Promise<void>((resolve) => execFile('taskkill.exe', args, { windowsHide: true, timeout: 15_000 }, () => resolve()));
 }
 
 /**

@@ -74,7 +74,9 @@ of its device path that no page, log, package or command line ever gets. The sta
 (`native/host/src/builtin_placement.cpp`) checks it before it creates, shows and loads anything, and answers with one
 `@monitor-placement` line; `src/host-runner.ts` keeps the run `starting` until that line and gives up after 10 seconds. A
 Browser run (`src/preview-browser.ts`) opens on the empty `ui/pages/preview-hold.html`, which gets the app's address only once
-`src/preview-window.ps1` finds that window on the chosen screen. A host older than this cannot answer: rebuild it.
+`src/preview-window.ps1` finds that window on the chosen screen, moving it there first when the browser opened it on another screen. A host older than this cannot answer: rebuild it.
+A Browser launch that is refused says which step failed (monitor gone, window never appeared, more than one window, window on
+another screen, browser search timed out) and writes `Browser launch of <app> refused (<reason>)` to the panel log.
 
 On the page, `ui/shared/models/run-settings-state.ts` holds the served view with the edits still being saved, writes them one at a time and
 hands out a receipt only when nothing is pending. `project.served` is the app as the panel sent it; `project.manifest` is that

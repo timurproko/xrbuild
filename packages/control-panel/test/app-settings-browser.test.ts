@@ -583,3 +583,32 @@ test('text App inputs commit once on blur or Enter, preserve spaces and reject a
     assert.equal(await evaluate(`${caption}.disabled || ${url}.disabled`), false);
   });
 });
+
+// Source: the captain's report that closing the error of a refused Browser launch showed it again. One Play that the
+// panel refuses is one dialog; closing it ends the matter, and the run bar reads the same before and after.
+test('a refused Browser launch shows its error once and closing it leaves the run bar as it was', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const f = await componentSettingsFixture(t, { launcher: { target: 'webxr', scripts: { dev: 'fixture' }, inputs: ['mouse'] } });
+  let attempts = 0;
+  f.server.panel.preview = async () => { attempts++; throw new HttpError(409, 'Screen 2: the browser window opened on a different monitor, so it was closed. Try again, or choose another monitor.', { reason: 'preview-window-misplaced' }); };
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const button = `document.querySelector('#run-dock button:not([data-run-pause])')`;
+    const until = async (js: string, message: string) => {
+      for (let i = 0; i < 140; i++) { if (await evaluate(js)) return; await sleep(50); }
+      assert.fail(message);
+    };
+    const bar = () => evaluate(`document.querySelector('.ds-run-status')?.textContent.trim()`);
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.shown = 0; const show = HTMLDialogElement.prototype.showModal; HTMLDialogElement.prototype.showModal = function () { if (this.matches('[data-ds-error-dialog]')) window.shown++; return show.call(this); };` });
+    await navigate(f.server.url, `!!document.querySelector('#projects [data-id="launcher"]')`);
+    await evaluate(`document.querySelector('#projects [data-id="launcher"]').click()`);
+    await until(`!${button}.disabled && !!document.querySelector('[data-choice="webxr:"][aria-pressed="true"]')`, 'Browser is chosen and Run is ready');
+    const before = await bar();
+    await evaluate(`${button}.click()`);
+    await until(`!!document.querySelector('dialog[open][data-ds-error-dialog]')?.textContent.includes('different monitor')`, 'the refusal is shown');
+    await evaluate(`document.querySelector('dialog[open][data-ds-error-dialog] [data-error-close]').click()`);
+    await sleep(1500);
+    assert.equal(await evaluate('document.querySelectorAll("dialog[open][data-ds-error-dialog]").length'), 0, 'closing the error ends it');
+    assert.equal(await evaluate('window.shown'), 1, 'one refused launch is one dialog');
+    assert.equal(attempts, 1);
+    assert.equal(await bar(), before);
+  });
+});
