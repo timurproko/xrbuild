@@ -5,22 +5,19 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, renderingLaunchParameters, resolveCursorStyle, type RenderingChoice } from '@app/runtime';
 import { patchRenderIntent, renderDeliveryOptions, renderForRuntime, renderIntent, withRenderIntent, type RenderEdit, type RenderIntent } from '../ui/shared/models/render-settings.ts';
-import { isAppVersion } from '@app/runtime/core';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
 import { HandSessions } from './hand-session.ts';
 import { prepareHandSession } from './hand-session-selection.ts';
 import path from 'node:path';
-import { liveRuntimeFor } from './runtime-mirror.ts';
 import type { RuntimeSettings } from './features/settings/contracts.ts';
 import { SettingsService, renderEdit as settingsRenderEdit, type AppCursor } from './features/settings/service.ts';
 export type { RuntimeSettings } from './features/settings/contracts.ts';
 import { fileURLToPath } from 'node:url';
-import { defaultIcon } from '@xr-build/app-icon';
 import { APP_FAVICON_FILE, finalizeBrowserBuild } from './browser-build.ts';
-import { projectFile, projectPath } from './embedded-projects.ts';
-import { packageIdentityOf } from './features/projects/projects.ts';
+import { projectPath } from './embedded-projects.ts';
+import { packageIdentityOf } from './package-identity.ts';
 export { packageIdentityOf };
 import { checkPublishedAddress, packagePublication, withoutObsoleteEmbed } from './package-embed.ts';
 import { staticSourcesMatchBaseline, trackSourceFinalization } from './embedded-source-refresh.ts';
@@ -46,7 +43,7 @@ import { copyMissingAppAssets } from './app-assets.ts';
 import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, editedCoreCopies, refreshCoreCopies } from './core-copies.ts';
 import type { Piece } from './background-rebuild.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
-import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, withRunSettings } from './project-run-settings.ts';
+import { saveProjectRunSettings } from './project-run-settings.ts';
 import { resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { controllerMappingDocument, controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
@@ -60,8 +57,7 @@ import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGatew
 import { prepareHeadsetDev, type PreparedHeadsetDev } from './headset-dev-prewarm.ts';
 import { HeadsetRuntimeProgress, HeadsetRuntimeTimeout } from './headset-runtime-progress.ts';
 import { HeadsetRunTiming, headsetStep } from './headset-run-timing.ts';
-import { pluginApiPath } from './plugin-api-location.ts';
-import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs } from './host-build.ts';
+import { resolvedHostFreshness, listProviders } from './host-build.ts';
 import { rebuildHostInWorker } from './host-build-worker.ts';
 import { takeExclusiveLock } from './private-storage.ts';
 import { staleContributions } from './plugin-native-rebuild.ts';
@@ -76,11 +72,10 @@ import { InputCaptureTargets } from './capture-targets.ts';
 import { WebXrHandBroker } from './webxr-hand-publications.ts';
 import { DeliveredAppInputBroker } from './delivered-app-input.ts';
 import { RecordedInputBroker } from './recorded-input.ts';
-import { nativeInputDocumentPolicy, nativeInputKinds } from './recorded-input-policy.ts';
-import type { ManagedInputRoute } from './managed-recorded-input.ts';
+import { nativeInputKinds } from './recorded-input-policy.ts';
 import { HostRunner, type HostLaunchOptions, type RunMode, type RunState } from './host-runner.ts';
-import { effectiveSettings, settingInUseText, handStatusText, type PluginSetting } from './plugin-manager.ts';
-import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, scopedProjectFolder, type PluginCatalog } from './extension-catalog.ts';
+import { settingInUseText, handStatusText, type PluginSetting } from './plugin-manager.ts';
+import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, resolvePluginCatalog, discoverProjectCatalog, scopedProjectFolder, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import type { ScreenshotRecord } from './screenshots.ts';
 import { EyeFallbackError, HeadsetEyeBroker } from './headset-eye-capture.ts';
@@ -115,6 +110,7 @@ import { discoverHandProviders, handProviderKey, webxrHandProvider, type HandPro
 import { compatibleLaunchUrl, launchParameters } from './launch-aliases.ts';
 import { isNativeLauncherDocument } from '@app/runtime/core';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
+import { LaunchDescription } from './features/run/launch-description.ts';
 import type { PreviewBuiltDocument, PreviewFilePorts, PreviewScope, RunRoutePorts } from './features/run/contracts.ts';
 import { correctionKey } from './hand-correction-state.ts';
 import { HandCorrectionArtifacts } from './hand-correction-artifacts.ts';
@@ -141,7 +137,7 @@ import { HEADSET_ANDROID_TOOLS, HEADSET_WIFI_OTHER } from '../ui/shared/models/h
 import { launchPreviewBrowser } from './preview-browser.ts';
 import type { MonitorPlacement } from './run-local-bindings.ts';
 import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
-import { projectRunOperation, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunSettingsReceipt } from './run-operation-snapshot.ts';
+import { type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunSettingsReceipt } from './run-operation-snapshot.ts';
 import { projectIconSource } from './project-icons.ts';
 import { assertProjectIdle as projectAssertIdle, deleteProject as projectDelete, editableManifest as projectEditableManifest, entryOf as projectEntryOf, manifestOf as projectManifestOf, migrateRuntime as projectMigrateRuntime, moveProject as projectMove, openInShell as projectOpenInShell, prepareProject as projectPrepare, ProjectWorkingCopyRefresh, reloadPreparedProject as projectReloadPrepared, updateManifest as projectUpdateManifest, writableRoot as projectWritableRootOf } from './features/projects/service.ts';
 import { openJobStage, recoverJobStages, stagingRoot, type JobStage, type StageKind, type StagingCleanup } from './job-staging.ts';
@@ -570,6 +566,7 @@ export class Panel {
   };
   /** The app that runs, as it was admitted: the base of its live values until the run ends. */
   private activeRun: { projectId: string; manifest: Manifest } | null = null;
+  private readonly launchDescription: LaunchDescription;
   private readonly settingsFeature: SettingsService;
   private readonly projectRefreshFeature: ProjectWorkingCopyRefresh;
 
@@ -578,9 +575,28 @@ export class Panel {
     assertUserRoot(repo, projects);
     this.repo = repo;
     this.workspace = workspace;
+    this.launchDescription = new LaunchDescription({
+      repo, workspace, projects, instanceId: this.instanceId,
+      panelUrl: () => this.panelUrl,
+      nativeProviders: (r, w) => this.nativeProviders(r, w),
+      runtimeConfig: (m, selection, desktop) => this.runtimeConfig(m, selection, desktop),
+      packagingOf: m => this.packagingOf(m),
+      packagingChoicesOf: m => this.packagingChoicesOf(m),
+      writableRoot: p => this.writableRoot(p),
+      manifestOf: p => this.manifestOf(p),
+      savedManifest: p => this.runSettings.savedManifest(p),
+      activeRun: () => this.activeRun,
+      runner: this.runner,
+      retryDeferredRefresh: () => this.projectRefreshFeature.retryDeferred(),
+      launchReadings: () => ({
+        restartPending: this.restartPending, changingPlugins: this.changingPlugins, preparingRebuild: this.preparingRebuild, maintainingCache: this.maintainingCache,
+        servicesPending: this.servicesPending, servicesProblem: this.servicesProblem, servicesNeedRestart: this.servicesNeedRestart,
+        preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview,
+      }),
+    });
     this.settingsFeature = new SettingsService({
       core: repo, workspace, projects,
-      runningManifest: project => this.runningManifest(project),
+      runningManifest: project => this.launchDescription.runningManifest(project),
       run: () => { const state = this.runner.state(); return { busy: this.runner.busy, projectId: state.projectId, startedMs: state.startedMs, phase: state.phase, frameDocument: state.headset?.frameReady ? state.headset.frameDocument : undefined }; },
       previewScope: () => { const preview = this.previewProjection; return preview ? { token: preview.token, session: preview.session, route: preview.route } : null; },
       nativeRunId: () => this.nativeHandPolicy !== null && this.liveHands ? this.liveHands.envelope.runId : null,
@@ -890,7 +906,7 @@ export class Panel {
   }
 
   private async actionProjectLock<T>(p: Project, ctx: JobContext | undefined, work: () => Promise<T>): Promise<T> {
-    return ctx ? withEmbeddedProjectLock(this.repo, this.projects, p, work, release => this.holdProjectRun(release)) : work();
+    return ctx ? withEmbeddedProjectLock(this.repo, this.projects, p, work, release => this.launchDescription.holdProjectRun(release)) : work();
   }
 
   private nativeRebuildNeeded(): Promise<boolean> { return this.rebuild.nativeRebuildNeeded(); }
@@ -1500,69 +1516,9 @@ export class Panel {
     try { return await use(inputs.app); } finally { await inputs.dispose(); }
   }
 
-  private async runtimeConfig(m: Manifest, selection: RoleSelection, desktop?: { fullscreen: boolean; monitor?: MonitorPlacement }): Promise<RoleSelection & { plugins: Record<string, unknown>; debugTopics: import('./debug-topic-contract.ts').PluginDebugConfig; inUse?: import('./debug-topic-contract.ts').InputInUseConfig }> {
-    const plugins = structuredClone(m.plugins ?? {}) as Record<string, unknown>;
-    const catalog = await resolvePluginCatalog(this.workspace, this.repo), prefs = catalog.prefs;
-    const providers = await this.nativeProviders(this.repo, this.workspace);
-    const chosen = new Set([selection.input, ...selection.inputs ?? [], selection.display, selection.platform]);
-    for (const provider of providers.providers.filter((p) => !p.builtin && p.path && chosen.has(p.name))) {
-      const plugin = catalog.selected.find(plugin => pluginOwnsPath(plugin, provider.path!));
-      if (!plugin) continue;
-      const fields = plugin.meta.settings ?? [];
-      if (fields.length) plugins[provider.name] = { ...effectiveSettings(fields, pluginPreferenceValues(plugin, prefs)), ...((plugins[provider.name] as Record<string, unknown> | undefined) ?? {}) };
-    }
-    const desktopSettings = { ...plugins.desktop as Record<string, unknown> | undefined };
-    // Only an admitted placement names a screen of this machine; an app never does.
-    delete desktopSettings.managedMonitor;
-    if (desktop && selection.display === 'desktop')
-      plugins.desktop = { ...desktopSettings, fullscreen: desktop.fullscreen, monitor: 0, ...(desktop.monitor?.kind === 'bound' ? { managedMonitor: desktop.monitor.targetKey } : {}) };
-    const { selectedPluginDebugTopics, selectedInputInUse } = await import('./debug-topic-contract.ts');
-    const inUse = selectedInputInUse(catalog, providers.providers, [selection.input, ...selection.inputs ?? []]);
-    return { ...selection, plugins, debugTopics: selectedPluginDebugTopics(catalog, providers.providers, chosen), ...(Object.keys(inUse).length ? { inUse } : {}) };
-  }
+  private runtimeConfig(m: Manifest, selection: RoleSelection, desktop?: { fullscreen: boolean; monitor?: MonitorPlacement }): ReturnType<LaunchDescription['runtimeConfig']> { return this.launchDescription.runtimeConfig(m, selection, desktop); }
 
-  /**
-   * app-host options from the manifest: the providers and their plugin sections as a config file
-   * (--config; the host reads `{ input, display, platform, plugins }`), the host section and the icon.
-   */
-  async hostArgs(p: Project, m: Manifest, desktop: { fullscreen: boolean; monitor?: MonitorPlacement } | undefined, selection: RoleSelection, versionFrom?: string): Promise<string[]> {
-    const h = m.host ?? {};
-    if (h.args?.some(arg => /^--plugin\.desktop\.managedMonitor/.test(arg))) throw new HttpError(409, 'Choose the monitor in Run, not in the host arguments');
-    if (h.args?.some(arg => /^--(?:input|config)=/.test(arg))) throw new HttpError(409, 'Choose the hand provider in Hands, not host input/config arguments');
-    const key = projectStateKey(this.repo, p);
-    const state = path.join(this.workspace, 'build', 'project-state', key);
-    const config = path.join(state, `${this.instanceId}.json`);
-    assertWritablePath(this.repo, this.workspace, config);
-    await fs.mkdir(state, { recursive: true });
-    // A run shows the version its package would be built with (host info `appVersion`): the one app.json gives its Build
-    // platform, else the version the Build tab shows for it (the packager's default). None when nothing is packaged.
-    const packaging = (versionFrom ? this.packagingChoicesOf(m)[versionFrom] : undefined) ?? this.packagingOf(m);
-    const appVersion = packaging.available ? packageIdentityOf(m, packaging.platform, packaging.fields, packaging.publishedOnly).version
-      : (m.plugins?.[packaging.platform] as Record<string, unknown> | undefined)?.version;
-    await fs.writeFile(config, JSON.stringify({ ...await this.runtimeConfig(m, selection, desktop), ...(isAppVersion(appVersion) ? { appVersion } : {}) }, null, 2));
-    const providers = await this.nativeProviders(this.repo, this.workspace);
-    if (providers.unsafe || providers.error && (await resolvedPluginBinDirs(this.repo, this.workspace)).length)
-      throw new HttpError(409, providers.error ?? 'Native provider discovery is unsafe');
-    const args: string[] = [`--config=${config}`, ...(providers.pluginBins ?? []).map((d) => `--plugin-dir=${d}`)];
-    if (h.recordHands) {
-      const file = p.readOnly ? path.join(state, 'recordings', path.basename(h.recordHands)) : path.resolve(p.dir, h.recordHands);
-      assertWritablePath(this.repo, p.readOnly ? this.workspace : this.writableRoot(p), file);
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      args.push(`--record-hands=${file}`);
-    }
-    const icon = m.icon ? await projectFile(p, m.icon).catch((error: HttpError) => { if (error.status === 404) return null; throw error; }) : null;
-    if (icon && (await fs.access(icon).then(() => true, () => false))) args.push(`--icon=${icon}`);
-    else if (!m.icon && ((m.iconColor && m.iconColor !== 'blue') || (m.iconShape && m.iconShape !== 'sphere'))) {
-      // The host's built-in icon is the blue sphere; any other generated default goes in as a PNG.
-      const file = path.join(state, `default-${m.iconColor ?? 'blue'}-${m.iconShape ?? 'sphere'}.png`);
-      assertWritablePath(this.repo, this.workspace, file);
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(file, defaultIcon(256, m.iconColor, m.iconShape));
-      args.push(`--icon=${file}`);
-    }
-    args.push(...(h.args ?? []));
-    return args;
-  }
+  hostArgs(p: Project, m: Manifest, desktop: { fullscreen: boolean; monitor?: MonitorPlacement } | undefined, selection: RoleSelection, versionFrom?: string): Promise<string[]> { return this.launchDescription.hostArgs(p, m, desktop, selection, versionFrom); }
 
   private async finalizeBrowserOutput(p: Project, m: Manifest, checkOnly = false): Promise<boolean> {
     this.editableManifest(p);
@@ -1756,19 +1712,9 @@ export class Panel {
       || this.restartActivities().length || this.restartFileWrites.size || this.workspaceInstalls.size || this.pluginDiscoveryRunning());
   }
 
-  /**
-   * An embedded project's dev server follows the core runtime live: its working generation vendors the runtime as
-   * RUNTIME_PACKAGE, and that copy is mirrored from the core while the dev server runs. Custom projects (their own
-   * runtime/ copy) and projects without a vendored runtime get nothing.
-   */
-  liveRuntime(p: Project): Promise<{ source: string; target: string } | undefined> {
-    return liveRuntimeFor(this.repo, p.workingRoot);
-  }
+  liveRuntime(p: Project): Promise<{ source: string; target: string } | undefined> { return this.launchDescription.liveRuntime(p); }
 
-  /** Environment of an app script: the core source tree supplying its SDK. */
-  appEnv(): Record<string, string> {
-    return { XRB_CORE: this.repo, XRB_PLUGIN_API: pluginApiPath(this.repo) };
-  }
+  appEnv(): Record<string, string> { return this.launchDescription.appEnv(); }
 
   /**
    * Installs the package root when its package graph changed. `refresh` installs anyway: pnpm then copies local
@@ -1887,19 +1833,19 @@ export class Panel {
   /** Install a publisher's prerequisite as a job; see the publishing feature. */
   publisherSetup(pluginKey: string, name: string): Promise<Job> { return this.publishing.publisherSetup(pluginKey, name); }
 
-  packagingOf(m: Manifest | null, metadataOnly = false): Packaging { return getPackaging(m, this.packagers, packageIdentityOf, metadataOnly); }
+  packagingOf(m: Manifest | null, metadataOnly = false): Packaging { return getPackaging(m, this.packagers, metadataOnly); }
 
   withoutObsoleteContentChoices(m: Manifest): Manifest { return removeObsoleteContentChoices(m, this.packagers); }
 
-  packagingChoicesOf(m: Manifest | null, metadataOnly = false): Record<string, Packaging> { return getPackagingChoices(m, this.packagers, packageIdentityOf, metadataOnly); }
+  packagingChoicesOf(m: Manifest | null, metadataOnly = false): Record<string, Packaging> { return getPackagingChoices(m, this.packagers, metadataOnly); }
 
-  private selectedPackager(m: Manifest) { return choosePackager(m, this.packagers, packageIdentityOf); }
+  private selectedPackager(m: Manifest) { return choosePackager(m, this.packagers); }
 
   /** The package tools of the platform the app builds for; a Build that is under way asks for the one it was accepted with (`m`). */
   async packageSetupStatus(p: Project, m?: Manifest): Promise<PackagerSetupStatus> {
     return this.withPluginServices(async () => { this.manifestOf(p); return this.checkPackageSetupStatus(m ?? await this.runSettings.deliveryManifest(p)); });
   }
-  private checkPackageSetupStatus(m: Manifest): Promise<PackagerSetupStatus> { return getPackageSetupStatus(m, this.packagers, packageIdentityOf); }
+  private checkPackageSetupStatus(m: Manifest): Promise<PackagerSetupStatus> { return getPackageSetupStatus(m, this.packagers); }
 
   private packagingSetupPort(): PackagingSetupPort {
     const panel = this;
@@ -2098,17 +2044,6 @@ export class Panel {
    */
   saveAppRendering(p: Project, body: unknown): Promise<RenderIntent> { return this.settingsFeature.saveAppRendering(p, body); }
 
-  private holdProjectRun(release: () => Promise<void>): boolean {
-    if (!this.runner.busy) return false;
-    const idle = (state: { phase: string }) => {
-      if (state.phase !== 'idle') return;
-      this.runner.off('state', idle);
-      void release().then(() => this.projectRefreshFeature.retryDeferred(), error => log(`[panel] Could not release project lock: ${(error as Error).message}`));
-    };
-    this.runner.on('state', idle);
-    return true;
-  }
-
   /** Only an explicit catalog launch may prepare other apps; catalog GETs stay read-only. */
   async prepareCatalogIcons(p: Project, ctx?: JobContext): Promise<void> {
     if (!p.manifest?.catalog) return;
@@ -2153,7 +2088,7 @@ export class Panel {
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
     await headsetStep(timing, 'wait for plugin changes', () => this.waitForPluginChange());
     if (!options.servicesChecked) await headsetStep(timing, 'synchronize plugin services', () => this.synchronizePluginServices(true, undefined, timing));
-    this.refuseIfLaunchBlocked(p, this.launchState(p));
+    this.refuseIfLaunchBlocked(p, this.launchDescription.launchState());
     this.refuseDuringUpdate();
     if (p.readOnly && !prepared) this.refuseIfBusy(p.id);
     this.refuseCaptureConflict();
@@ -2167,7 +2102,7 @@ export class Panel {
         const effective = mode === 'dev' || p.workingRoot ? await headsetStep(timing, 'app working copy', () => this.prepareProject(p)) : p;
         await headsetStep(timing, 'catalog preparation', () => this.prepareCatalogIcons(effective, prepared));
         return this.preparePreview(effective, mode, settings, token, options.clientPort, connection, timing, warm);
-      }, release => this.holdProjectRun(release));
+      }, release => this.launchDescription.holdProjectRun(release));
     }
     finally { if (warm && !options.warmed) this.retireHeadsetWarm(warm); this.preparingPreview = false; this.startQueuedUpdate(); }
   }
@@ -2182,13 +2117,6 @@ export class Panel {
     });
   }
   private refuseDuringUpdate(): void { updateAdmissionRefusal(this.jobs); }
-  /** The app as a launch uses it: its own settings, a bundled app's personal ones, and over them the admitted Run choices. */
-  private async launchManifest(p: Project, settings: AdmittedRunSettings): Promise<Manifest> {
-    const manifest = projectRunOperation(this.manifestOf(p), settings);
-    if (!p.readOnly) return manifest;
-    const personal = await readProjectRunSettings(this.repo, this.workspace, p, { selection: { inputs: manifest.inputs, display: manifest.display, handPreset: settings.hands?.presetId } });
-    return projectRunOperation(withRunSettings(p, personal).manifest!, settings);
-  }
 
   /**
    * Settings changed while an app runs are temporary, like a play mode: one store for every live-capable kind of
@@ -2214,15 +2142,13 @@ export class Panel {
     return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels,
       controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}) };
   }
-  /** The running app as it was admitted; another app as it is. */
-  private runningManifest(p: Project): Manifest { return this.activeRun?.projectId === p.id ? this.activeRun.manifest : this.manifestOf(p); }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings { return this.settingsFeature.setRuntimeSettings(projectId, values); }
 
   /** Reuse existing managed launch identity; never authorize a bare project ID. */
   componentSettingsScope(query: URLSearchParams): boolean { return this.settingsFeature.componentSettingsScope(query); }
 
   private async preparePreview(p: Project, mode: RunMode, settings: AdmittedRunSettings, token: string, clientPort: number, connection?: HeadsetConnection, timing?: HeadsetRunTiming, warm?: WarmHeadset): Promise<string> {
-    const m = await headsetStep(timing, 'launch manifest', () => this.launchManifest(p, settings)), projection = settings.flat ? 'orthographic' : 'perspective', { fullscreen } = settings, placement = settings.bindings.monitor ?? { kind: 'primary' };
+    const m = await headsetStep(timing, 'launch manifest', () => this.launchDescription.launchManifest(p, settings)), projection = settings.flat ? 'orthographic' : 'perspective', { fullscreen } = settings, placement = settings.bindings.monitor ?? { kind: 'primary' };
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
     const bundledOutput = await headsetStep(timing, 'resolve preview output', () => p.workingRoot && mode === 'built' ? effectiveProjectOutput(this.repo, this.workspace, p) : p.readOnly ? requireProjectOutput(this.repo, this.workspace, p) : null);
     if (!p.readOnly && mode === 'dev') this.editableManifest(p);
@@ -3168,7 +3094,7 @@ export class Panel {
     await this.waitForPluginChange();
     await this.synchronizePluginServices(true);
     const desktopSetupBusy = await this.desktopSetup.isBusy();
-    this.refuseIfLaunchBlocked(p, this.launchState(p));
+    this.refuseIfLaunchBlocked(p, this.launchDescription.launchState());
     if (this.jobs.active().some(job => job.kind === 'host-rebuild' || job.kind === 'run' && !prepared)) throw new HttpError(409, 'wait for the native rebuild to finish before running');
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before running');
     if (this.jobs.active().some(job => job.kind === 'desktop-setup') || desktopSetupBusy) throw new HttpError(409, 'wait for desktop setup to finish before running');
@@ -3190,33 +3116,13 @@ export class Panel {
         }
         await this.prepareCatalogIcons(p, prepared);
         await this.runNative(p, mode, launch);
-      }, release => this.holdProjectRun(release));
+      }, release => this.launchDescription.holdProjectRun(release));
     }
     finally { this.preparingNativeRun = false; this.startQueuedUpdate(); }
   }
 
-  private async nativeRecordedDocument(url: string, root: ManagedInputRoute): Promise<ManagedInputRoute | null> {
-    if (!this.panelUrl) return null;
-    const origin = new URL(this.panelUrl).origin;
-    const ownRoot = nativeInputDocumentPolicy(url, root, origin, []); if (ownRoot) return ownRoot;
-    const page = new URL(url); if (page.origin !== origin || !page.pathname.startsWith('/preview/')) return null;
-    const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects);
-    const children = [];
-    for (const { project: p } of catalog.projects) {
-      if (isArchivedId(p.id) || !p.manifest || p.stateProblem || buildTargetOf(p.manifest) === 'webxr') continue;
-      const prefix = projectPreviewRoute(p);
-      let enabledKinds: string[] = [], label = p.manifest.name;
-      if (page.pathname.startsWith(prefix)) {
-        const m = await this.runSettings.savedManifest(p); enabledKinds = nativeInputKinds(selectionOf(m).inputs ?? []); label = m.name;
-      }
-      children.push({ prefix, generations: p.origin === 'bundled', appId: p.id,
-        label: label.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 160).trim() || 'App', enabledKinds });
-    }
-    return nativeInputDocumentPolicy(url, root, origin, children);
-  }
-
   private async runNative(p: Project, mode: RunMode, { settings, cameraView = false, handTimeline = false, hostLaunch, versionFrom }: RunOptions & { settings: AdmittedRunSettings }): Promise<void> {
-    const m = await this.launchManifest(p, settings), { flat } = settings;
+    const m = await this.launchDescription.launchManifest(p, settings), { flat } = settings;
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
     const bundledOutput = p.workingRoot && mode === 'built' ? await effectiveProjectOutput(this.repo, this.workspace, p) : p.readOnly ? await requireProjectOutput(this.repo, this.workspace, p) : null;
     if (!p.readOnly && mode === 'dev') this.editableManifest(p);
@@ -3277,7 +3183,7 @@ export class Panel {
         projectId: p.id, projectName: m.name, logDir: appLogDir(this.workspace, p.id), ...(settings.notices.length ? { notices: [...settings.notices] } : {}), mode, debugLayoutIds: [...settings.debug?.layoutIds ?? []], handTimeline, hostLaunch, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         rawSources,
-        recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.nativeRecordedDocument(url, root) },
+        recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.launchDescription.nativeRecordedDocument(url, root) },
         captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>rawSources?.some(s=>s.runtimeName===n)?'hands':n))],
         builtUrl: mode === 'built' && this.panelUrl
           ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(renderForRuntime(m)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
@@ -3305,14 +3211,6 @@ export class Panel {
   private async waitForPluginChange(limitMs = this.pluginChangeWaitMs, changing = () => this.changingPlugins || this.preparingRebuild): Promise<void> {
     const until = Date.now() + limitMs;
     while (changing() && !this.restartPending && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 200));
-  }
-
-  private launchState(p: Project): LaunchState {
-    return {
-      restartPending: this.restartPending, changingPlugins: this.changingPlugins || this.preparingRebuild, maintainingCache: this.maintainingCache,
-      servicesPending: this.servicesPending, servicesProblem: this.servicesProblem, servicesNeedRestart: this.servicesNeedRestart,
-      preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview, settingsSaving: this.settingsWrites.has(p.id),
-    };
   }
 
   /** Refuses with the first specific cause; `details.reason` lets the UI offer Restart when only a restart helps. */

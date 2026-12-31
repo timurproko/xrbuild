@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import test from 'node:test';
 import { debugTopicDeclarations, selectedPluginDebugTopics, pluginDebugLibrary, selectedInputInUse, inUseLines } from '../src/debug-topic-contract.ts';
 import { pluginMeta } from '../src/plugin-manager.ts';
 import { resolvePluginCatalog } from '../src/extension-catalog.ts';
 import { portableHostConfig } from '../src/package-content.ts';
-import { Panel } from '../src/panel.ts';
+import { LaunchDescription } from '../src/features/run/launch-description.ts';
 const topic = { topic: 'device', title: 'Device', group: 'Input', kind: 'metrics' as const, fields: [{ key: 'hz', label: 'Rate', unit: 'Hz' }] };
 test('manifest debug declarations skip invalid entries, preserve features and surface warnings', async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'plugin-topics' });
@@ -71,10 +71,11 @@ test('a selected input setting\'s inUse choices become the exact status lines th
   assert.deepEqual(selectedInputInUse(catalog, [provider], ['mouse']), {}, 'only selected inputs');
 
   const selection = { input: 'tracker-source', inputs: ['tracker-source'], display: 'desktop', platform: '' };
-  const panel = new Panel(core, workspace, { send() {} } as ConstructorParameters<typeof Panel>[2]);
-  onTeardown(t, () => panel.dispose());
-  panel.nativeProviders = async () => ({ providers: [{ ...provider, role: 'input' }], rejected: [], error: null }) as never;
-  const run = await (panel as unknown as { runtimeConfig(m: object, s: object): Promise<{ inUse?: unknown }> }).runtimeConfig({ name: 'Example', kind: 'app' }, selection);
+  const launch = new LaunchDescription({
+    repo: core, workspace, projects: workspace, instanceId: 'instance', panelUrl: () => null,
+    nativeProviders: async () => ({ providers: [{ ...provider, role: 'input' }], rejected: [], error: null }) as never,
+  } as unknown as ConstructorParameters<typeof LaunchDescription>[0]);
+  const run = await launch.runtimeConfig({ name: 'Example', kind: 'app' }, selection);
   assert.deepEqual(run.inUse, { 'tracker-source': [engine] }, 'the run configuration the host reads');
   const packaged = (inUse: unknown) => portableHostConfig({ plugins: ['tracker-source'], selection, config: { ...selection, plugins: {}, inUse: inUse as never } });
   assert.deepEqual(packaged({ 'tracker-source': [engine], other: [engine] }).inUse, { 'tracker-source': [engine] }, 'only selected inputs survive staging');
