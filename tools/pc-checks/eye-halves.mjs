@@ -49,6 +49,19 @@ export function readEyeHalves(bytes, tolerance = 8) {
   return { eyeWidth: half, eyeHeight: height, differing: differing / pixels, transparentLeft: clearLeft / pixels, transparentRight: clearRight / pixels };
 }
 
+/** Each half's average colour over its opaque pixels: what a decoded clip's eye is read against. */
+export function meanHalves(bytes) {
+  const { width, height, rgba } = decodePng(bytes), half = Math.floor(width / 2);
+  const sums = [[0, 0, 0, 0], [0, 0, 0, 0]];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = (y * width + x) * 4, sum = sums[x < half ? 0 : 1];
+    if (rgba[i + 3] === 0) continue;
+    sum[0] += rgba[i]; sum[1] += rgba[i + 1]; sum[2] += rgba[i + 2]; sum[3]++;
+  }
+  const mean = sum => [0, 1, 2].map(c => sum[3] ? Math.round(sum[c] / sum[3]) : 0);
+  return { left: mean(sums[0]), right: mean(sums[1]) };
+}
+
 const near = (value, target) => Math.abs(value - target) <= 40;
 /**
  * Where the two test-only eye boxes landed (EYE_MARKER_COLORS in xr-eye-capture.ts: magenta for the left eye, cyan for the right):

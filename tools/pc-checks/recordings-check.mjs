@@ -2,7 +2,8 @@
 // the app offers a Hands recording target, a 5 s Hands recording; a Video part records 6 s of the app's picture. Each is read
 // back from the Recordings library.
 import { createHash, randomUUID } from 'node:crypto';
-import { readEyeHalves } from './eye-halves.mjs';
+import { meanHalves, readEyeHalves } from './eye-halves.mjs';
+import { describeProbe, probeClip } from './clip-probe.mjs';
 
 export async function recordingsCheck(run, { step, api, sleep, move, wants = () => true, begin = () => {} }) {
   const recorder = '/api/panel-extensions/bundled%3Ahand-recorder/';
@@ -23,6 +24,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
       if (!shown.ok) { results.push(`Video ${name}: not tested, the display did not reach ${name} (${shown.why}).`); continue; }
       await recordOne(name, shown.status);
     }
+    await lossAndEnd();
     const idle = await api(run.port, 'GET', '/api/screenshots/list').then(list => list.video ?? { phase: 'idle' }).catch(error => ({ error: error.message }));
     results.push(idle.error ? `Video teardown: not checked (${idle.error}).` : `Video teardown: ${idle.phase === 'idle' ? 'no recording is left running' : `still ${idle.phase}`}.`);
   }
@@ -56,10 +58,13 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const tag = `Video ${name}`;
     step(`reading the ${name} page rate for 4 seconds with recording off.`);
     const off = await pageRate(4);
+    const photoHalves = shown.stereo ? await photoMeans() : null;
     step(`recording the running app as a video for 6 seconds in ${name}.`);
     const started = await api(run.port, 'POST', '/api/screenshots/video-start', {}).catch(error => ({ error: error.message }));
     if (started.error) { results.push(`${tag}: not recorded (${started.error}).`); return; }
     const on = await pageRate(6);
+    const after = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
+    results.push(`${tag} source: ${after && after.stereo === shown.stereo && after.eyeW === shown.eyeW && after.eyeH === shown.eyeH ? 'the app kept its mode and size while it was recorded' : 'the app changed its mode or size while it was recorded'}.`);
     const rate = value => value === null ? 'not reported' : `${value.toFixed(1)} fps`;
     results.push(`${tag} page rate: ${rate(off)} with recording off, ${rate(on)} with it on${off !== null && on !== null ? ` (${on - off >= 0 ? '+' : ''}${(on - off).toFixed(1)} fps)` : ''}; the display was ${shown.stereo ? '3D' : '2D'} at ${shown.eyeW}x${shown.eyeH} per eye.`);
     const stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).catch(error => ({ error: error.message }));
@@ -75,7 +80,8 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     results.push(`${tag}: ${clip.state} ${(clip.durationMs / 1000).toFixed(1)} s at ${shape}${clip.reason ? ` (${clip.reason})` : ''}; ${played ? 'opened again by byte range' : `could not be opened by byte range (status ${ranged.status})`}.`);
     // Actual mode, in one place: what the encoder was asked for against what the display showed.
     const wide = shown.stereo ? shown.eyeW * 2 : shown.eyeW;
-    results.push(`${tag} mode: ${clip.width === wide && clip.height === shown.eyeH ? 'the display\'s own size' : `stepped down to ${clip.width}x${clip.height} from ${wide}x${shown.eyeH}`}; ${(clip.durationMs / 1000).toFixed(1)} s kept for a 6 s recording. Not tested here: decoded frame cadence and drops (the host log carries the frame and drop counts), loss or resize while recording, and the app ending during a recording.`);
+    results.push(`${tag} mode: ${clip.width === wide && clip.height === shown.eyeH ? 'the display\'s own size' : `stepped down to ${clip.width}x${clip.height} from ${wide}x${shown.eyeH}`}; ${(clip.durationMs / 1000).toFixed(1)} s kept for a 6 s recording.`);
+    await decodeBack(tag, clip, photoHalves);
     if (clip.layout !== 'sbs') { results.push(`${tag}: one view, so there is no eye to export.`); return; }
     const digests = {};
     for (const eye of ['left', 'right']) {
@@ -85,6 +91,56 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
       results.push(`${tag} ${eye} eye: ${body.subarray(4, 8).toString() === 'ftyp' ? `exported, ${body.byteLength} bytes` : `could not be exported (status ${exported.status})`}.`);
     }
     if (digests.left && digests.right) results.push(`${tag} eyes: ${digests.left === digests.right ? 'the left and right exports are identical, so the two eyes were not told apart' : 'the left and right exports differ'}.`);
+  }
+
+  // The photo taken just before a stereo clip: each half's colour is what the clip's matching eye is read against.
+  async function photoMeans() {
+    try {
+      const photo = await api(run.port, 'POST', '/api/screenshots/capture', {});
+      const response = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/image?id=${encodeURIComponent(photo.id)}`);
+      return response.ok ? meanHalves(Buffer.from(await response.arrayBuffer())) : null;
+    } catch { return null; }
+  }
+
+  // Decoded by the host's own decoder: pictures, cadence, a seek and the colour of each eye.
+  async function decodeBack(tag, clip, photoHalves) {
+    const host = await api(run.port, 'GET', '/api/host').catch(() => ({}));
+    const whole = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/video?id=${encodeURIComponent(clip.id)}`);
+    if (!host.exe || !whole.ok) { results.push(`${tag} decoded: not read (${host.exe ? `the clip could not be fetched, status ${whole.status}` : 'the panel did not name the host program'}).`); return; }
+    const bytes = Buffer.from(await whole.arrayBuffer());
+    const left = await probeClip(host.exe, bytes, 'left');
+    const right = clip.layout === 'sbs' ? await probeClip(host.exe, bytes, 'right') : null;
+    if (left.error || right?.error) { results.push(`${tag} decoded: the host could not decode it (${left.error ?? right.error}).`); return; }
+    results.push(...describeProbe(tag, clip, left, right, photoHalves));
+  }
+
+  const listed = async () => (await api(run.port, 'GET', '/api/screenshots/list').catch(() => ({ videos: [] })));
+
+  // Loss or resize while recording (the display changes view, so the picture changes size), then the app ending during a recording.
+  async function lossAndEnd() {
+    const started = await api(run.port, 'POST', '/api/screenshots/video-start', {}).catch(error => ({ error: error.message }));
+    if (started.error) { results.push(`Video resize: not tested (${started.error}).`); return; }
+    await sleep(2000);
+    step('changing the display view while the video records.');
+    const switched = await api(run.port, 'POST', '/api/run/view', { flat: true }).catch(error => ({ error: error.message }));
+    await sleep(3000);
+    const stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).catch(error => ({ error: error.message }));
+    const clip = (await listed()).videos.find(entry => entry.id === started.id);
+    results.push(`Video resize: ${switched.error ? `the display could not change view (${switched.error})` : clip ? `the clip is ${clip.state}, ${(clip.durationMs / 1000).toFixed(1)} s${clip.reason ? ` (${clip.reason})` : ''}` : 'no clip was kept'}${stopped.error ? `; stopping answered ${stopped.error}` : ''}.`);
+    step('closing the app while a video records.');
+    const second = await api(run.port, 'POST', '/api/screenshots/video-start', {}).catch(error => ({ error: error.message }));
+    if (second.error) { results.push(`Video app end: not tested (${second.error}).`); return; }
+    await sleep(2000);
+    const clipsBefore = (await listed()).videos.length;
+    await run.stopRun();
+    let ended = null;
+    for (let i = 0; i < 20 && !ended; i++) {
+      const found = (await listed()).videos.find(entry => entry.id === second.id);
+      if (found && found.state !== 'recording') ended = found; else await sleep(500);
+    }
+    const after = await listed();
+    const saved = ended ? `the clip was saved as ${ended.state}, ${(ended.durationMs / 1000).toFixed(1)} s${ended.reason ? ` (${ended.reason})` : ''}` : 'the clip was not saved after the app closed';
+    results.push(`Video app end: ${saved}; ${after.videos.length === clipsBefore ? 'no duplicate clip' : `${after.videos.length - clipsBefore} clips were added`}; ${after.video?.phase === 'recording' ? 'a recording is still running' : 'no recording is left running'}.`);
   }
 
   async function photoAndHands() {
