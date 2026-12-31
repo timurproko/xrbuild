@@ -616,6 +616,7 @@ export class Panel {
       previewScope: () => { const preview = this.previewProjection; return preview ? { token: preview.token, session: preview.session, route: preview.route } : null; },
       nativeRunId: () => this.nativeHandPolicy !== null && this.liveHands ? this.liveHands.envelope.runId : null,
       isHeadsetRun: projectId => !!this.previewProjection?.headset && this.previewProjection.projectId === projectId,
+      log,
       emitRenderingBaseline: (projectId, startedMs, baseline) => this.events.emit('rendering-baseline', { projectId, startedMs, baseline }),
       assertRunSettingsWritable: project => {
         this.refuseIfLaunchBlocked(project, { changingPlugins: this.changingPlugins, maintainingCache: this.maintainingCache, preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview });
@@ -2114,12 +2115,20 @@ export class Panel {
   setRunSettings(p: Project, run: unknown, body: { componentSettings?: unknown; rendering?: unknown; cursor?: unknown; appSettings?: unknown; headset?: unknown }): Promise<RuntimeSettings> {
     return this.settingsFeature.setRunSettings(p, run, body);
   }
+  /** What the page says of its drawing with each poll; the Output log names it when a choice gets no answer. */
+  headsetOutputLines(since: number): { at: number; line: string }[] { return this.settingsFeature.outputLog.since(since); }
+  headsetPageStatus(frameAge: string | null, hidden: string | null): void {
+    const age = frameAge !== null && /^\d{1,9}$/.test(frameAge) ? Number(frameAge) : null;
+    this.settingsFeature.outputLog.pageStatus(age, hidden === '1');
+  }
   /** What a running headset page reads live (GET /api/headset-pointer): this run's temporary choices over what it was admitted with. */
   headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; controllerRay: boolean; handRay: boolean; pointer: PointerLook; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string }; capture?: { requestId: string } } | null {
     const admitted = this.previewProjection?.headset?.inputs;
     if (!admitted || this.previewProjection?.projectId !== p.id) return null;
     const live = this.runtimeSettings(p.id)?.headset ?? {}, look = resolvePointerLook({ ...admitted.pointer, ...live.pointer });
     const state = this.runner.state(), document = state.phase === 'running' ? state.headset?.frameDocument : undefined;
+    this.settingsFeature.outputLog.observeDocument(document);
+    if (live.mode && live.mode.document === document) this.settingsFeature.outputLog.read(live.mode.requestId, document);
     return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels,
       controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}) };
   }
@@ -2564,6 +2573,7 @@ export class Panel {
     if (!document || !headset) return result;
     if (headset.mode?.document === document && headset.mode.requestId === seen[2] && headset.mode.mode === seen[1]) {
       this.setRuntimeSettings(projectId, { headset: { ...headset, confirmedMode: { requestId: headset.mode.requestId, mode: headset.mode.mode, document } } });
+      this.settingsFeature.outputLog.confirmed(headset.mode.requestId, headset.mode.mode);
     } else if (headset.modeProbe?.document === document && headset.modeProbe.requestId === seen[2]) {
       const { modeProbe, ...rest } = headset;
       this.setRuntimeSettings(projectId, { headset: { ...rest, confirmedMode: { requestId: modeProbe.requestId, document, mode: seen[1] as 'mr' | 'vr' } } });

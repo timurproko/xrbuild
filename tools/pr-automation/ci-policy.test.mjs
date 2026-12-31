@@ -388,12 +388,13 @@ test('only a scheduled default-branch failure automatically enters nightly triag
   assert.doesNotMatch(triage, /nightly-triage\.mjs|nightly-bisect/);
 });
 
-test('the triage caller grants every permission the shared job uses, pull-requests write included for labelling its draft pull request', () => {
+test('the triage caller grants every permission the shared jobs use: actions write and checks read for Runner recovery, pull-requests write for labelling the draft pull request', () => {
   // A triage run opened its draft pull request and then failed with HTTP 403 labelling it, because this grant held
-  // issues: write without pull-requests: write.
+  // issues: write without pull-requests: write. The shared Runner recovery job asks for actions: write and
+  // checks: read; a caller grant without them fails the whole run at startup.
   const grant = triage.replace(/\r\n/g, '\n').match(/^    permissions:\n((?: {6}[a-z-]+: [a-z]+\n)+)/m);
   assert.ok(grant, 'the triage job grants its token explicit permissions');
-  assert.deepEqual(grant[1].trim().split(/\n\s*/).sort(), ['actions: read', 'contents: read', 'issues: write', 'pull-requests: write']);
+  assert.deepEqual(grant[1].trim().split(/\n\s*/).sort(), ['actions: write', 'checks: read', 'contents: read', 'issues: write', 'pull-requests: write']);
 });
 
 test('every test file named in ci.yml exists, and only the native lane and two guards name a control-panel test outside the control-panel job', () => {
