@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { onTeardown } from '@xr-build/test-runner/temp';
 import { freePort } from '../src/host-runner.ts';
@@ -55,11 +56,14 @@ test('Update checks in the small dialog, lists only what is new and starts, pinn
     }` });
     const update = `document.querySelector('[data-status-item="update"]')`;
     const dialog = `document.querySelector('[data-ds-rebuild-dialog]')`;
-    const until = async (condition: string, label: string) => assert.equal(await evaluate(`new Promise(resolve => {
-      const end = performance.now() + 20000;
-      const check = () => { if (${condition}) resolve(true); else if (performance.now() >= end) resolve(false); else requestAnimationFrame(check); };
-      check();
-    })`), true, label);
+    // Each look is one short evaluation: the fixture gives a browser command 10 s, so a slow wait fails with its own label.
+    const until = async (condition: string, label: string) => {
+      const end = Date.now() + 20000;
+      while (!await evaluate(`Boolean(${condition})`)) {
+        if (Date.now() >= end) assert.fail(label);
+        await sleep(50);
+      }
+    };
     const titled = (text: string) => `${dialog}?.open && ${dialog}.querySelector('[data-ds-rebuild-title]').textContent.trim() === ${JSON.stringify(text)}`;
     const shown = `(() => { const d = ${dialog}, visible = element => !!element && !element.hidden && element.checkVisibility();
       return { open: d.open, title: d.querySelector('[data-ds-rebuild-title]').textContent.trim(), message: d.querySelector('[data-ds-rebuild-message]').textContent,
