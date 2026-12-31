@@ -16,7 +16,7 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import type { HostClip, HostVideoStop, VideoHostPort } from '../src/features/screenshots/video-service.ts';
 
-const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4');
+const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
 // The Apps header's own run control, the one every page other than Apps shows for the running app.
 const CAMERA = '[data-app-run-header] .shot-camera';

@@ -3435,6 +3435,7 @@ export class Panel {
         start: (file, format, owner) => this.runner.startHostVideo(file, format, owner),
       },
       videoFormat: () => this.recorderFormat(),
+      videoFormats: async () => (await this.videoFormats.offered()).formats,
       exportEye: async (input, output, eye, signal, maxBytes) => {
         const host = await resolvedHostFreshness(this.repo, this.workspace);
         if (!host.exists) throw new EyeExportError(host.hostProblem ?? 'The host is not built, so an eye cannot be exported');

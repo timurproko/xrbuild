@@ -1,5 +1,5 @@
-// Reads a recorded clip back through the display host's own decoder, which the Recorder check has no other way to do: the host's
-// one-shot eye export decodes every picture and reports their times and the exported eye's average colour (docs/pc-checks.md).
+// Reads a recorded clip back with the `ffprobe` and `ffmpeg` shipped beside the display host: when each picture is shown, which
+// picture a seek lands on and the picture's average colour. The Recorder check has no other way to read a clip (docs/pc-checks.md).
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,20 +7,32 @@ import path from 'node:path';
 
 const FRAME_MS = 1000 / 30;
 
-/** Runs the host's export on `bytes` for one eye and returns what it decoded, or `{ error }`; `prefix` comes before the host's own arguments. */
-export async function probeClip(hostExe, bytes, eye, prefix = []) {
+/** The programs shipped in the folder `ffmpeg` beside the display host program. */
+export const toolsBeside = hostExe => {
+  const folder = path.join(path.dirname(hostExe), 'ffmpeg');
+  return { ffprobe: path.join(folder, 'ffprobe.exe'), ffmpeg: path.join(folder, 'ffmpeg.exe') };
+};
+
+const run = (program, args, encoding = 'utf8') => new Promise((resolve, reject) => {
+  execFile(program, args, { windowsHide: true, timeout: 180_000, maxBuffer: 1 << 24, encoding }, (error, out, err) => error ? reject(new Error(String(err).trim().split(/\r?\n/).at(-1) || error.message)) : resolve(out));
+});
+
+/** Reads `bytes` (one clip) and returns when its pictures are shown, where a seek to the middle lands and the colour of the first picture, or `{ error }`. */
+export async function probeClip(tools, bytes) {
   const folder = await mkdtemp(path.join(tmpdir(), 'xrb-clip-probe-'));
   try {
     const input = path.join(folder, 'in.mp4');
     await writeFile(input, bytes);
-    const stdout = await new Promise(resolve => {
-      execFile(hostExe, [...prefix, `--export-eye=${eye}`, `--export-in=${input}`, `--export-out=${path.join(folder, 'out.mp4')}`], { windowsHide: true, timeout: 180_000, maxBuffer: 1 << 22 }, (error, out) => resolve(error && !out ? `@video ${JSON.stringify({ ok: false, reason: error.message })}` : out));
-    });
-    const line = String(stdout).split(/\r?\n/).reverse().find(entry => entry.startsWith('@video '));
-    if (!line) return { error: 'the host printed no answer' };
-    const answer = JSON.parse(line.slice(7));
-    return answer.ok ? answer : { error: answer.reason || 'the host refused the clip' };
-  } finally { await rm(folder, { recursive: true, force: true }); }
+    const times = (await run(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', input]))
+      .split(/\r?\n/).filter(Boolean).map(line => Number(line.split(',')[0]) * 1000).filter(Number.isFinite).sort((a, b) => a - b);
+    if (!times.length) return { error: 'the clip holds no picture' };
+    const gaps = times.slice(1).map((time, i) => time - times[i]);
+    const middle = (times.at(-1) + FRAME_MS) / 2 / 1000;
+    const landed = (await run(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', `${middle}%+#1`, '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', input])).split(/\r?\n/).find(Boolean);
+    const colour = await run(tools.ffmpeg, ['-v', 'error', '-i', input, '-frames:v', '1', '-vf', 'scale=1:1:flags=area', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], 'buffer');
+    if (colour.length < 3) return { error: 'the first picture could not be read' };
+    return { pictures: times.length, firstMs: times[0], lastMs: times.at(-1), widestGapMs: gaps.length ? Math.max(...gaps) : 0, seekedMs: landed === undefined ? -1 : Number(landed.split(',')[0]) * 1000, first: [...colour.subarray(0, 3)] };
+  } catch (error) { return { error: error.message }; } finally { await rm(folder, { recursive: true, force: true }); }
 }
 
 const near = (a, b, tolerance = 40) => a.every((value, i) => Math.abs(value - b[i]) <= tolerance);

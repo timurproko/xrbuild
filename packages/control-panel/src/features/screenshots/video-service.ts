@@ -80,21 +80,22 @@ export class VideoService {
     return { phase: this.current?.phase ?? 'idle', id: this.current?.record.id ?? null, elapsedMs: this.current ? Date.now() - this.current.startedAt : 0, available: !reason, reason, stereo: this.current?.stereo ?? false };
   }
 
-  async start(): Promise<VideoRecord> {
+  /** Starts a clip in the Recorder's chosen format, or in `format` when a caller (the Debug Tests comparison) asks for one. */
+  async start(format?: VideoFormat): Promise<VideoRecord> {
     const run = this.ports.run();
     if (this.current || this.reserved) throw new HttpError(409, 'A video is already being recorded');
     const reason = this.unavailable(run);
     if (reason) throw new HttpError(409, reason);
     this.reserved = true;
-    try { return await this.begin(run, this.ports.host.owner()); } finally { this.reserved = false; }
+    try { return await this.begin(run, this.ports.host.owner(), format); } finally { this.reserved = false; }
   }
 
-  private async begin(run: ScreenshotRun, owner: object | null): Promise<VideoRecord> {
+  private async begin(run: ScreenshotRun, owner: object | null, asked?: VideoFormat): Promise<VideoRecord> {
     const sameRun = () => { if (this.ports.host.owner() !== owner) throw new HttpError(409, 'The run ended before the recording started.'); };
     const free = await this.ports.freeBytes(this.store.videoRoot).catch(() => Infinity);
     sameRun();
     if (free < START_FREE_BYTES) throw new HttpError(409, 'Less than 1 GB is free where videos are kept, so recording would soon stop.');
-    const format = await this.ports.format();
+    const format = asked ?? await this.ports.format();
     sameRun();
     const app = run.projectId!.replace(/^bundled:/, 'bundled-').replaceAll('/', '-'), platform = run.platform!;
     // The record names the process that writes the clip (the display host) by id and start time, so a recovery waits for that writer, not for this panel.

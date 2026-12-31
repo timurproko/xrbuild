@@ -3,7 +3,9 @@
 // back from the Recordings library.
 import { createHash, randomUUID } from 'node:crypto';
 import { meanHalves, readEyeHalves } from './eye-halves.mjs';
-import { describeProbe, probeClip } from './clip-probe.mjs';
+import { describeProbe, probeClip, toolsBeside } from './clip-probe.mjs';
+
+const FORMAT_NAMES = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1' };
 
 export async function recordingsCheck(run, { step, api, sleep, move, wants = () => true, begin = () => {} }) {
   const recorder = '/api/panel-extensions/bundled%3Ahand-recorder/';
@@ -14,17 +16,23 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   if (wants('video')) { begin('video'); await video(); }
   return { phases: [], results };
 
-  // One test, both views of the Station display: the clip is recorded in 2D, then in 3D, and each is read back the same way.
+  // One test, every format this GPU records, both views of the Station display: each clip is recorded in 2D, then in 3D, and read back the same way.
   async function video() {
     let reached = false;
-    for (const [name, flat] of [['2D', true], ['3D', false]]) {
+    const offered = await api(run.port, 'GET', '/api/screenshots/video-formats').catch(error => ({ error: error.message }));
+    if (offered.error || !offered.formats?.length) { results.push(`Video: not tested, ${offered.error ? `the formats this PC records could not be read (${offered.error})` : 'this PC records no video format'}.`); return; }
+    results.push(`Video formats: this PC records ${offered.formats.map(name => FORMAT_NAMES[name] ?? name).join(', ')}.`);
+    // A view this display cannot reach is reported once, not again for each format.
+    const missed = new Set();
+    for (const format of offered.formats) for (const [name, flat] of [['2D', true], ['3D', false]]) {
+      if (missed.has(name)) continue;
       step(`switching the display to ${name} for the video.`);
       const switched = await api(run.port, 'POST', '/api/run/view', { flat }).catch(error => ({ error: error.message }));
-      if (switched.error) { results.push(`Video ${name}: not tested, this display cannot switch to ${name} (${switched.error}).`); continue; }
+      if (switched.error) { missed.add(name); results.push(`Video ${name}: not tested, this display cannot switch to ${name} (${switched.error}).`); continue; }
       const shown = await showing(!flat);
-      if (!shown.ok) { results.push(`Video ${name}: not tested, the display did not reach ${name} (${shown.why}).`); continue; }
+      if (!shown.ok) { missed.add(name); results.push(`Video ${name}: not tested, the display did not reach ${name} (${shown.why}).`); continue; }
       reached = true;
-      await recordOne(name, shown.status);
+      await recordOne(name, shown.status, format);
     }
     if (reached) await lossAndEnd();  // a display that never reached a view records nothing
     const left = phaseOf(await listed());
@@ -56,13 +64,13 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     return reads.length ? reads[Math.floor(reads.length / 2)] : null;
   }
 
-  async function recordOne(name, shown) {
-    const tag = `Video ${name}`;
+  async function recordOne(name, shown, format) {
+    const tag = `Video ${FORMAT_NAMES[format] ?? format} ${name}`;
     step(`reading the ${name} page rate for 4 seconds with recording off.`);
     const off = await pageRate(4);
     const photoHalves = shown.stereo ? await photoMeans() : null;
     step(`recording the running app as a video for 6 seconds in ${name}.`);
-    const started = await api(run.port, 'POST', '/api/screenshots/video-start', {}).catch(error => ({ error: error.message }));
+    const started = await api(run.port, 'POST', '/api/screenshots/video-start', { format }).catch(error => ({ error: error.message }));
     if (started.error) { results.push(`${tag}: not recorded (${started.error}).`); return; }
     if (!fresh(tag, started.id)) return;
     const on = await pageRate(6);
@@ -80,7 +88,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     results.push(`${tag}: ${clip.state} ${(clip.durationMs / 1000).toFixed(1)} s at ${shape}${clip.reason ? ` (${clip.reason})` : ''}.`);
     // Actual mode, in one place: what the encoder was asked for against what the display showed.
     const wide = shown.stereo ? shown.eyeW * 2 : shown.eyeW;
-    results.push(`${tag} mode: ${clip.width === wide && clip.height === shown.eyeH ? 'the display\'s own size' : `stepped down to ${clip.width}x${clip.height} from ${wide}x${shown.eyeH}`}; ${(clip.durationMs / 1000).toFixed(1)} s kept for a 6 s recording.`);
+    results.push(`${tag} mode: ${clip.width === wide && clip.height === shown.eyeH ? 'the display\'s own size' : `${clip.width}x${clip.height} against the display's ${wide}x${shown.eyeH}, scaled once to the format's size limit`}; ${(clip.durationMs / 1000).toFixed(1)} s kept for a 6 s recording.`);
     await readBack(tag, clip, photoHalves);
   }
 
@@ -95,7 +103,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
 
   function sha(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 
-  // One readback path, by the host's own decoder: a mono clip is decoded as it is stored, and each eye of a stereo clip is
+  // One readback path, by the FFmpeg shipped beside the host: a mono clip is decoded as it is stored, and each eye of a stereo clip is
   // downloaded through the panel's own export and decoded as the file the person would save. The stored bytes are compared
   // before and after, so reading the clip back, or exporting from it, never changes it.
   async function readBack(tag, clip, photoHalves) {
@@ -117,10 +125,10 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
       eyes.push({ label: eye, bytes: body });
     }
     const probes = [];
-    if (host.exe) for (const entry of eyes) probes.push(await probeClip(host.exe, entry.bytes, 'whole'));
+    if (host.exe) for (const entry of eyes) probes.push(await probeClip(toolsBeside(host.exe), entry.bytes));
     const failed = probes.find(probe => probe.error);
     if (!host.exe) results.push(`${tag} decoded: not read (the panel did not name the host program).`);
-    else if (failed) results.push(`${tag} decoded: the host could not decode it (${failed.error}).`);
+    else if (failed) results.push(`${tag} decoded: FFmpeg could not read it (${failed.error}).`);
     else results.push(...describeProbe(tag, clip, probes[0], probes[1] ?? null, photoHalves));
     const again = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`);
     const after = again.ok ? Buffer.from(await again.arrayBuffer()) : Buffer.alloc(0);

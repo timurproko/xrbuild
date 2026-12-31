@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { EyeExportError } from '../../eye-export.ts';
+import { isVideoFormat } from '../../video-formats.ts';
 import type { Route } from '../../platform/routes.ts';
 import { defineRoute } from '../../platform/routes.ts';
 import { HttpError, readJson, sendJson } from '../../http.ts';
@@ -59,7 +60,13 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       if (!record) throw new HttpError(404, 'That video is no longer there');
       return record;
     };
-    if (key === 'POST video-start') { sendJson(res, 200, await service.video.start()); return { handled: true }; }
+    if (key === 'POST video-start') {
+      const asked = (await readJson<{ format?: unknown }>(req).catch(() => ({} as { format?: unknown }))).format;
+      if (asked !== undefined && !isVideoFormat(asked)) throw new HttpError(400, 'That video format is not known');
+      sendJson(res, 200, await service.video.start(asked));
+      return { handled: true };
+    }
+    if (key === 'GET video-formats') { sendJson(res, 200, { formats: await service.videoFormats() }); return { handled: true }; }
     if (key === 'POST video-stop') { sendJson(res, 200, await service.video.stop()); return { handled: true }; }
     if (key === 'POST video-delete') {
       const record = await clip();
@@ -134,6 +141,7 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
     defineRoute('POST', 'screenshots/delete', 'screenshots', 'sync', false, handle),
     defineRoute('POST', 'screenshots/open-folder', 'screenshots', 'independent', false, handle),
     defineRoute('POST', 'screenshots/video-start', 'screenshots', 'sync', false, handle),
+    defineRoute('GET', 'screenshots/video-formats', 'screenshots', 'wait', false, handle),
     defineRoute('POST', 'screenshots/video-stop', 'screenshots', 'sync', false, handle),
     defineRoute('POST', 'screenshots/video-delete', 'screenshots', 'sync', false, handle),
     defineRoute('POST', 'screenshots/video-open-folder', 'screenshots', 'independent', false, handle),

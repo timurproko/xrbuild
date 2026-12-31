@@ -23,6 +23,8 @@ export interface ScreenshotPorts {
   videoHost?: VideoHostPort;
   /** The Recorder's Video format setting. */
   videoFormat?: () => Promise<VideoFormat>;
+  /** The formats this PC's GPU records, for callers that choose one per clip. */
+  videoFormats?: () => Promise<VideoFormat[]>;
   videoPollMs?: number;
   videoFreeBytes?(directory: string): Promise<number>;
   /** Re-encodes one eye of a recorded clip with the display host; absent when this build has no host to do it. */
@@ -83,6 +85,8 @@ export class ScreenshotService implements ScreenshotRoutePort {
   }
 
   openFolder(record: ScreenshotRecord | null): Promise<void> { return this.ports.openFolder(this.store.photoRoot, record ? this.store.imagePath(record) : undefined); }
+
+  videoFormats(): Promise<VideoFormat[]> { return this.ports.videoFormats?.() ?? Promise.resolve([]); }
 
   async openVideoFolder(record: VideoRecord | null): Promise<void> { const store = this.video.store; return this.ports.openFolder(store.videoRoot, record ? await store.readablePath(record) : undefined); }
 }
