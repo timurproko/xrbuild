@@ -28,7 +28,7 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
   server.panel['headsetShot'] = { link, serial: 'fixture' };
   let png: Buffer;
   // Use Chrome to encode each bundled icon twice side by side as a real PNG, in place of the headset page's two eyes.
-  const twoEyes = async () => ({ bytes: png, mode: 'mr' as const, separationMm: 63, width: 0, height: 0 });
+  const twoEyes = async () => ({ bytes: png, mode: 'vr' as const, separationMm: 63, width: 0, height: 0 });
   const eyes = t.mock.method(server.panel.headsetEyes, 'request', twoEyes);
   let jpg: Buffer;
   // The system photo the panel took before two eyes existed, in place of the Quest's own capture over adb.
@@ -80,7 +80,7 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         const shot = (await server.panel.screenshots.list()).find(shot => shot.appName === name);
         assert.ok(shot, `${name} screenshot was saved in the workspace`);
         assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(shot)), png);
-        assert.deepEqual([shot.layout, shot.scene, shot.mode], ['sbs', 'app', 'mr']);
+        assert.deepEqual([shot.layout, shot.scene, shot.mode], ['sbs', 'app', 'vr']);
         // Intent (captain, XR2-980): when the app cannot give two eyes the photo still works, as mono with the case and no Stereo mark.
         jpg = Buffer.from(await evaluate(`(async () => {
           const image = new Image(); image.src = 'data:image/png;base64,${icon}'; await image.decode();
@@ -98,6 +98,17 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         assert.equal(await evaluate(`${details}[0].dataset.dsTooltipTitle`), 'Photo · Mono · The app on the headset is older than this panel and cannot give two eyes');
         assert.equal(await evaluate(`${details}[0].querySelector('[aria-label="Stereo"]')`), null);
         assert.equal(await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}) && tile.querySelector('[aria-label="Stereo"]')).length`), 1);
+        // Intent (captain, XR2-1116): in MR the photo is the headset's own picture with the room: one picture, with no Stereo mark
+        // and no words that call it a fallback.
+        eyes.mock.mockImplementation(async () => 'room' as const);
+        await evaluate(`${camera}.click()`);
+        await until(async () => (await server.panel.screenshots.list()).some(entry => entry.appName === name && entry.mode === 'mr'), `${name} MR photo was saved`);
+        const room = (await server.panel.screenshots.list()).find(entry => entry.appName === name && entry.mode === 'mr')!;
+        assert.deepEqual([room.layout, room.scene, room.mono, path.extname(room.file)], ['single', undefined, undefined, '.jpg']);
+        assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(room)), jpg);
+        const tiles = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}))`;
+        await until(() => evaluate(`${tiles}.length === 3`), `${name} MR photo tile is listed`);
+        assert.deepEqual(JSON.parse(await evaluate(`JSON.stringify(${tiles}.map(tile => [tile.dataset.dsTooltipTitle, Boolean(tile.querySelector('[aria-label="Stereo"]'))]))`)).filter(([title]: [string]) => !/Mono|App scene/.test(title)), [['Photo', false]]);
         eyes.mock.mockImplementation(twoEyes);
         if (proof) {
           await fs.mkdir(proof, { recursive: true });

@@ -896,7 +896,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const aiCall = method === 'POST' && url.pathname === '/api/app-ai';
     const handsReport = method === 'POST' && url.pathname === '/api/app-hands';
     const headsetReport = method === 'POST' && url.pathname === '/api/headset/frame';
-    // The running headset page's still of both eyes, answering the request the panel put to it.
+    // The running headset page's still of both eyes, or its word that the room shows, answering the request the panel put to it.
     const eyeUpload = method === 'POST' && url.pathname === '/api/headset-eyes';
     const reject = checkRequest(report || aiCall || handsReport || headsetReport || eyeUpload ? 'GET' : method, req.headers, port);
     if (reject) throw new HttpError(403, reject);
@@ -968,7 +968,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (eyeUpload) {
       if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset capture scope is not active');
       const request = url.searchParams.get('request') ?? '', refused = url.searchParams.get('refused');
-      const taken = refused !== null ? panel.headsetEyes.refuse(request, refused)
+      const taken = url.searchParams.get('view') === 'room' ? panel.headsetEyes.room(request)
+        : refused !== null ? panel.headsetEyes.refuse(request, refused)
         : panel.headsetEyes.accept(request, await readBody(req, MAX_EYE_PNG_BYTES), { mode: url.searchParams.get('mode') ?? '', separationMm: Number(url.searchParams.get('separationMm')), width: Number(url.searchParams.get('width')), height: Number(url.searchParams.get('height')) });
       if (!taken) throw new HttpError(410, 'No headset photo is waiting');
       res.writeHead(204, { 'cache-control': 'no-store' }).end();
