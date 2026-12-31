@@ -5,6 +5,7 @@ import { accentThemeFor, COLORS, type Control, type Dial as DialObject, type Dia
 import { UiKitThemeProvider, Label, type UiKitThemeSelection } from '@app/ui-components';
 import { useVoiceAction, useVoiceScene } from '../react.tsx';
 import { VoiceButton, VoiceDial, VoiceDialog, VoiceSegmented, VoiceSlider, VoiceSwitch, VoiceTrackball } from '../adapters/ui-kit.tsx';
+import { SpeechPanel } from './speech-panel.tsx';
 import { START_OVER, sceneSpec, type SceneId } from './spec.ts';
 
 const design = sceneSpec('design'), review = sceneSpec('review');
@@ -104,6 +105,7 @@ function TestContent() {
         <VoiceButton voiceId="order" voiceAliases={aliases('order')} title="Order" text="Order" shape="pill" compact position={[COLUMN[2], ROW.actions, 0]} onClick={event => confirmation.current?.open(event.source as 'hand' | 'mouse')} />
         <VoiceDialog voiceId="confirmation" voiceAliases={aliases('confirmation')} title="Order placed" text="Thank you. Your gift is on its way." ref={confirmation} />
       </group>}
+      <SpeechPanel />
     </FitShown>
   </>;
 }

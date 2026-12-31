@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client';
 import * as THREE from 'three';
 import { mountApp } from '@app/runtime/react';
 import { connectComponentSettings } from '@app/runtime';
-import { VoiceAssistant, VoiceAssistantProvider, VoiceRegistry, createWorkerModel, readVoiceSettings, type ModelStatus } from './index.ts';
+import { VoiceAssistant, VoiceAssistantProvider, VoiceRegistry, VoiceSpeechProvider, SpeechController, createMicrophone, createWorkerEngine, createWorkerModel, readVoiceSettings, type ModelStatus } from './index.ts';
+import { publishSpeechDebug } from './speech/debug.ts';
+import { TALK_ACTION, TALK_KEY, isTypingTarget } from './speech/talk.ts';
 import { DeveloperView } from './developer/developer-view.tsx';
 import { TestScene } from './test-app/scene.tsx';
 
@@ -30,10 +32,15 @@ const dtype = loopback ? (query.get('voice-dtype') as 'q4f16' | 'q4' | 'fp16' | 
 let modelStatus: ModelStatus = { state: 'idle' };
 const model = createWorkerModel({ device: voice.device, modelHost, runtimeHost, dtype, onStatus: status => { modelStatus = status; } });
 const assistant = new VoiceAssistant({ registry: new VoiceRegistry(), model, settings: voice });
+// The speech files come from the public hosts; a page on this machine may point at a test server. The microphone opens only
+// when listening starts: at the start of the app in Continuous, at the first press in Push to talk.
+const speech = new SpeechController({ assistant, engine: createWorkerEngine({ hosts: loopback ? { runtime: query.get('voice-speech-runtime') ?? undefined, models: query.get('voice-speech-models') ?? undefined } : undefined }), microphone: createMicrophone() });
 // Which models load, and where, is read once at the start: a change to those settings applies at the next start.
-if (voice.load === 'start') void model.load();
+if (voice.load === 'start') { void model.load(); if (voice.voice) void speech.load().catch(() => undefined); }
+// Continuous listening starts with the app (Voice on): the plan's default. Push to talk opens the microphone at the first press.
+if (voice.voice && voice.listening === 'continuous') void speech.enable();
 
-const mount = mountApp(document.body, <VoiceAssistantProvider assistant={assistant}><TestScene theme={settings.props.theme as never} accentColor={settings.props.accentColor} /></VoiceAssistantProvider>, {
+const mount = mountApp(document.body, <VoiceAssistantProvider assistant={assistant}><VoiceSpeechProvider controller={speech}><TestScene theme={settings.props.theme as never} accentColor={settings.props.accentColor} /></VoiceSpeechProvider></VoiceAssistantProvider>, {
   camera: { position: [0, 0, 0.6], near: 0.01, far: 5, perspectiveFov: 38, orthographicHeight: 0.336 },
   runtime: { mapping: { mode: 'world', center: new THREE.Vector3(), scale: 1 }, pointer: false },
 });
@@ -59,14 +66,29 @@ const offSettings = settings.subscribe(props => {
   // Everything except the model's device and load time takes effect at once.
   assistant.settings = { ...assistant.settings, ...voice, device: assistant.settings.device, load: assistant.settings.load };
   showDeveloperView(voice.developer);
-  mount.update(<VoiceAssistantProvider assistant={assistant}><TestScene theme={props.theme as never} accentColor={props.accentColor} /></VoiceAssistantProvider>);
+  void speech.sync();
+  mount.update(<VoiceAssistantProvider assistant={assistant}><VoiceSpeechProvider controller={speech}><TestScene theme={props.theme as never} accentColor={props.accentColor} /></VoiceSpeechProvider></VoiceAssistantProvider>);
 });
+// The talk key and the controller action do what the microphone button does. A key pressed while typing is left to the field.
+let keyDown = false;
+const onKeyDown = (event: KeyboardEvent) => {
+  if (event.code !== TALK_KEY || event.repeat || event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target)) return;
+  keyDown = true; void speech.press();
+};
+const onKeyUp = (event: KeyboardEvent) => { if (event.code === TALK_KEY && keyDown) { keyDown = false; void speech.release(); } };
+window.addEventListener('keydown', onKeyDown); window.addEventListener('keyup', onKeyUp);
+const offAction = mount.app.onControllerAction(event => {
+  if (event.action !== TALK_ACTION || event.kind !== 'button') return;
+  if (event.phase === 'pressed') void speech.press(); else void speech.release();
+});
+const offDebug = publishSpeechDebug(mount.app.debug, speech, () => voice.keepText);
 let stableFrames = 0;
 const off = mount.app.onComponentFrame(() => {
   if (!document.body.classList.contains('ready') && ++stableFrames >= 3) document.body.classList.add('ready');
 });
 export function dispose() {
   lifetime.abort(); offSettings(); settings.dispose(); showDeveloperView(false); model.dispose();
+  offAction(); offDebug(); window.removeEventListener('keydown', onKeyDown); window.removeEventListener('keyup', onKeyUp); speech.dispose();
   off(); window.removeEventListener('pagehide', onPageHide); return mount.dispose();
 }
 function onPageHide(event: PageTransitionEvent) { if (!event.persisted) void dispose(); }

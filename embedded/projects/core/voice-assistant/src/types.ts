@@ -37,6 +37,8 @@ export interface VoiceControl {
   required?: boolean;
   read(): ControlState;
   perform(action: ControlAction): void;
+  /** Shows that voice just changed this control (on) and takes it away again (off). Drawn with the kit control's own parts. */
+  highlight?(on: boolean): void;
 }
 
 /** What `perform` is asked to do. Each applies to the kinds named in `ACTIONS_BY_KIND`. */
@@ -106,14 +108,34 @@ export type VoiceEvent =
   | { type: 'matched'; calls: RawCall[] }
   | { type: 'calls'; calls: RawCall[] }
   | { type: 'checked'; result: CheckResult }
-  | { type: 'ran'; descriptions: string[] }
+  | { type: 'ran'; descriptions: string[]; controls: string[] }
   | { type: 'clarify'; question: string; candidates: Array<{ id: string; label: string }> }
   | { type: 'proposal'; descriptions: string[] }
   | { type: 'declined'; reason: string }
   | { type: 'undone'; description: string }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  | { type: 'dictating'; control: string | undefined };
+
+/** The spoken languages the first release understands, by the codes TinyASR and TinyLID use. */
+export type SpeechLanguage = 'en' | 'ru' | 'uk' | 'pl' | 'de';
+export const SPEECH_LANGUAGES: readonly SpeechLanguage[] = ['en', 'ru', 'uk', 'pl', 'de'];
+export const SPEECH_LANGUAGE_NAMES: Record<SpeechLanguage, string> = { en: 'English', ru: 'Russian', uk: 'Ukrainian', pl: 'Polish', de: 'German' };
 
 export interface VoiceSettings {
+  /** Master switch: off means nothing listens and the microphone is never opened. */
+  voice: boolean;
+  /** Continuous keeps the microphone open and ends a turn at a pause; Push to talk listens only while a button is held. */
+  listening: 'continuous' | 'push';
+  /** What the caption shows while someone speaks: each word as it comes, the finished sentence only, or nothing. */
+  captions: 'live' | 'final' | 'off';
+  /** Whether the control a command changed is highlighted for a moment. */
+  feedback: boolean;
+  /** The languages that may be recognised. Read once at the start: they pick the speech packs. */
+  languages: SpeechLanguage[];
+  /** One fixed language, or `auto` to detect among `languages`. */
+  spoken: 'auto' | SpeechLanguage;
+  /** Light is TinyASR's low-processor mode, Best searches four candidates (about 20% slower). */
+  accuracy: 'light' | 'standard' | 'best';
   /** What to do when two controls fit: ask which one, show what it would do, or do nothing. */
   unsure: 'ask' | 'show' | 'nothing';
   /** Whether one sentence may run several actions. */
@@ -126,7 +148,10 @@ export interface VoiceSettings {
   keepText: boolean;
 }
 
-export const DEFAULT_SETTINGS: VoiceSettings = Object.freeze({ unsure: 'ask', multi: true, device: 'gpu', load: 'start', developer: false, keepText: false });
+export const DEFAULT_SETTINGS: VoiceSettings = Object.freeze({
+  voice: true, listening: 'continuous', captions: 'live', feedback: true, languages: [...SPEECH_LANGUAGES], spoken: 'auto', accuracy: 'standard',
+  unsure: 'ask', multi: true, device: 'gpu', load: 'start', developer: false, keepText: false,
+});
 
 /** The commands model: a sentence and its context in, the text the model wrote out. */
 export interface CommandsModel {

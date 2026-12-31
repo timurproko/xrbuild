@@ -4,6 +4,113 @@
   "componentLibrary": {
     "label": "Voice",
     "parameters": {
+      "voice": {
+        "type": "toggle",
+        "label": "Voice",
+        "default": "on"
+      },
+      "listening": {
+        "type": "choice",
+        "label": "Listening",
+        "default": "continuous",
+        "options": [
+          {
+            "value": "continuous",
+            "label": "Continuous"
+          },
+          {
+            "value": "push",
+            "label": "Push to talk"
+          }
+        ]
+      },
+      "feedback": {
+        "type": "toggle",
+        "label": "Action feedback",
+        "default": "on"
+      },
+      "captions": {
+        "type": "choice",
+        "label": "Captions",
+        "default": "live",
+        "options": [
+          {
+            "value": "live",
+            "label": "Live words"
+          },
+          {
+            "value": "final",
+            "label": "Final sentence"
+          },
+          {
+            "value": "off",
+            "label": "Off"
+          }
+        ]
+      },
+      "languagesHeading": {
+        "type": "heading",
+        "label": "Languages"
+      },
+      "languages": {
+        "type": "several",
+        "label": "Languages",
+        "default": "en|ru|uk|pl|de",
+        "lock": "next-start",
+        "options": [
+          {
+            "value": "en",
+            "label": "English"
+          },
+          {
+            "value": "ru",
+            "label": "Russian"
+          },
+          {
+            "value": "uk",
+            "label": "Ukrainian"
+          },
+          {
+            "value": "pl",
+            "label": "Polish"
+          },
+          {
+            "value": "de",
+            "label": "German"
+          }
+        ]
+      },
+      "spoken": {
+        "type": "choice",
+        "label": "Spoken language",
+        "default": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Detect automatically"
+          },
+          {
+            "value": "en",
+            "label": "English"
+          },
+          {
+            "value": "ru",
+            "label": "Russian"
+          },
+          {
+            "value": "uk",
+            "label": "Ukrainian"
+          },
+          {
+            "value": "pl",
+            "label": "Polish"
+          },
+          {
+            "value": "de",
+            "label": "German"
+          }
+        ]
+      },
       "understandingHeading": {
         "type": "heading",
         "label": "Understanding"
@@ -35,6 +142,25 @@
       "performanceHeading": {
         "type": "heading",
         "label": "Performance"
+      },
+      "accuracy": {
+        "type": "choice",
+        "label": "Speech accuracy",
+        "default": "standard",
+        "options": [
+          {
+            "value": "light",
+            "label": "Light"
+          },
+          {
+            "value": "standard",
+            "label": "Standard"
+          },
+          {
+            "value": "best",
+            "label": "Best"
+          }
+        ]
       },
       "device": {
         "type": "choice",
@@ -91,16 +217,30 @@
   "componentLibraries": {
     "bundled:voice-assistant": {
       "props": {
+        "voice": "voice",
+        "listening": "listening",
+        "feedback": "feedback",
+        "captions": "captions",
+        "languages": "languages",
+        "spoken": "spoken",
         "unsure": "unsure",
         "multi": "multi",
+        "accuracy": "accuracy",
         "device": "device",
         "load": "load",
         "developer": "developer",
         "keepText": "keepText"
       },
       "defaults": {
+        "voice": "on",
+        "listening": "continuous",
+        "feedback": "on",
+        "captions": "live",
+        "languages": "en|ru|uk|pl|de",
+        "spoken": "auto",
         "unsure": "ask",
         "multi": "on",
+        "accuracy": "standard",
         "device": "gpu",
         "load": "start",
         "developer": "off",
@@ -128,5 +268,12 @@
   "iconColor": "blue",
   "display": "desktop",
   "inputs": [],
-  "fullscreen": false
+  "fullscreen": false,
+  "controllerActions": [
+    {
+      "id": "push-to-talk",
+      "label": "Push to talk",
+      "kind": "button"
+    }
+  ]
 }

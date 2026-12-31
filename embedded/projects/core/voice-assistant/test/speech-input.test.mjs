@@ -1,0 +1,108 @@
+// Speech input on recorded speech: the clips in test/speech/clips (neural voices, five languages) go through the same
+// recogniser, language identification and controller the app runs, into the test app held in memory (src/test-app).
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { createMicrophone, microphoneFailure, MICROPHONE_MESSAGES } from '../src/speech/capture.ts';
+import { clip, speak, speechFiles, speechRig } from './speech/support.mjs';
+
+let files;
+before(async () => { files = await speechFiles(); });
+
+const rigs = [];
+const rig = async options => { const made = await speechRig({ files, ...options }); rigs.push(made); return made; };
+after(() => { for (const made of rigs) made.controller.dispose(); });
+
+/** A text field of the app that dictation can fill, as an app would declare one through `registerControl`. */
+function registerNote(app) {
+  const field = { text: '' };
+  app.registry.registerControl({
+    id: 'note', kind: 'text', label: 'Note', read: () => ({ value: field.text, enabled: true, visible: true, focus: app.registry.focus === 'note' }),
+    perform: action => { if (action.type === 'fill') field.text = action.text; },
+  });
+  return field;
+}
+
+test('speech in five languages runs the same commands, and the language follows the speaker (intent: language switching)', async () => {
+  const { app, controller, turns } = await rig();
+  const said = [['pl-color-blue', 'pl'], ['de-wrap-on', 'de'], ['uk-size-70', 'uk'], ['en-continue', 'en'], ['ru-place-order', 'ru']];
+  for (const [name] of said) await speak(controller, clip(`${name}.wav`));
+  assert.deepEqual(turns.map(event => [event.turn.language, event.turn.outcome.status]), said.map(([, language]) => [language, 'ran']));
+  // Each language did its own command: a colour, the gift wrap, a size, the next step, then the order in the second state.
+  assert.equal(app.value('color'), 'blue');
+  assert.equal(app.value('gift-wrap'), true);
+  assert.equal(app.value('size'), 70);
+  assert.equal(app.current, 'review');
+  assert.equal(app.value('confirmation'), true);
+});
+
+test('a sentence said into a focused text field is the field\'s text, and "done" gives the voice back to commands (intent: the dictation and command boundary)', async () => {
+  const { app, assistant, controller, turns } = await rig();
+  const note = registerNote(app);
+  assistant.registry.setFocus('note');
+  await speak(controller, clip('en-continue.wav'));
+  // "Let's continue" is a command on any other screen; into a field it is only words.
+  assert.equal(app.current, 'design');
+  assert.match(note.text, /continue/i);
+  await speak(controller, clip('pl-dictation.wav'));
+  assert.match(note.text, /continue.+Anna Nowak/is, 'a second sentence is added after the first');
+  await speak(controller, clip('pl-done.wav'));
+  assert.equal(assistant.registry.focus, undefined);
+  await speak(controller, clip('pl-color-blue.wav'));
+  assert.equal(app.value('color'), 'blue');
+  assert.deepEqual(turns.map(event => event.turn.outcome.status), ['ran', 'ran', 'declined', 'ran']);
+});
+
+test('words still being corrected never act: one finished sentence is one action (intent: no repeated actions from partial words)', async () => {
+  const { app, assistant, controller, states } = await rig();
+  const heard = [], ran = [];
+  assistant.subscribe(event => { if (event.type === 'heard') heard.push(event.text); if (event.type === 'ran') ran.push(event.descriptions); });
+  await speak(controller, clip('en-gold-and-next.wav'));
+  assert.deepEqual(heard, ['Change the color to gold and go to the next step.']);
+  assert.deepEqual(ran, [['Color: Gold', 'Press Next']]);
+  assert.equal(app.current, 'review');
+  const shown = new Set(states.map(snapshot => snapshot.partial).filter(Boolean));
+  assert.ok(shown.size >= 3, `the words were shown as they were heard, changing: ${[...shown].join(' | ')}`);
+});
+
+test('a language that is turned off is heard and refused, not acted on (intent: the chosen languages)', async () => {
+  const { app, controller, turns } = await rig({ settings: { languages: ['en', 'de'] } });
+  await speak(controller, clip('ru-size-70.wav'));
+  assert.equal(turns.length, 1);
+  assert.equal(turns[0].type, 'refused');
+  assert.equal(app.value('size'), 40, 'the size did not change');
+});
+
+test('a fixed spoken language refuses another language that is on (intent: Spoken language)', async () => {
+  const { app, controller, turns } = await rig({ settings: { spoken: 'pl' } });
+  await speak(controller, clip('de-wrap-on.wav'));
+  assert.deepEqual(turns.map(event => event.type), ['refused']);
+  assert.equal(app.value('gift-wrap'), false);
+  await speak(controller, clip('pl-color-blue.wav'));
+  assert.equal(app.value('color'), 'blue');
+});
+
+test('in Push to talk nothing is heard until the button goes down, and the sentence ends when it goes up (intent: Listening)', async () => {
+  const { app, controller, turns } = await rig({ settings: { listening: 'push' } });
+  await speak(controller, clip('en-continue.wav'), { pause: 0.5 });
+  assert.equal(turns.length, 0, 'speech without the button is not heard');
+  assert.equal(app.current, 'design');
+  await controller.press();
+  const audio = clip('en-continue.wav');
+  for (let at = 0; at < audio.length; at += 1600) await controller.feed(audio.subarray(at, Math.min(at + 1600, audio.length)));
+  await controller.release();
+  await controller.idle();
+  assert.equal(turns.length, 1);
+  assert.equal(app.current, 'review');
+});
+
+test('a microphone that is refused, missing or taken says so, and listening does not start (intent: a refused or missing microphone)', async () => {
+  for (const [name, reason] of [['NotAllowedError', 'denied'], ['NotFoundError', 'missing'], ['NotReadableError', 'busy']]) {
+    assert.equal(microphoneFailure(Object.assign(new Error(name), { name })), reason);
+    const microphone = createMicrophone({ mediaDevices: { getUserMedia: async () => { throw Object.assign(new Error(name), { name }); } } });
+    const { controller } = await rig({ microphone });
+    assert.equal(controller.snapshot.state, 'blocked');
+    assert.equal(controller.snapshot.mic, reason);
+    assert.ok(MICROPHONE_MESSAGES[reason].length > 10);
+  }
+  assert.equal(microphoneFailure(new Error('anything else')), 'failed');
+});
