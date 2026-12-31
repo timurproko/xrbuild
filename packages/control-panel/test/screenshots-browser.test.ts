@@ -35,6 +35,7 @@ async function fixture(t: TestContext, manifest: object = { name: 'Sample', kind
   const root = await temporaryDirectory(t, { prefix: 'shots-ui' }), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(repo); await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify(manifest));
+  const profile = process.env.USERPROFILE; process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'shots-profile' }); t.after(() => { process.env.USERPROFILE = profile; });
   const port = await freePort(), panel = createServer({ repo, workspace, port });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
@@ -62,18 +63,18 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button[data-id="projects/unsorted/sample"], #projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
-    await until(`!!document.querySelector('[data-console-item="screenshots"]') && !!document.querySelector('#run-dock .ds-run-control button[aria-label="Take screenshot"]')`);
-    const camera = `document.querySelector('#run-dock .ds-run-control button[aria-label="Take screenshot"]')`;
+    await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]') && !!document.querySelector('#run-dock .ds-run-control button[aria-label="Take photo"]')`);
+    const camera = `document.querySelector('#run-dock .ds-run-control button[aria-label="Take photo"]')`;
     assert.equal(await evaluate(`!${camera}.closest('.ds-run-extension').hidden && ${camera}.disabled`), true, 'the camera shows, and waits while no app runs');
 
-    await evaluate(`document.querySelector('[data-console-item="screenshots"]').click()`);
-    await until(`document.querySelectorAll('#activity-screenshots .shot-tile').length === 2`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#activity-screenshots .shot-tile .shot-line')].map(l=>[...l.children].slice(0,2).map(c=>c.textContent))`), [['Sample', 'Browser'], ['Sample', 'Station']], 'newest first, app name and platform badge on one line');
-    assert.equal(await evaluate(`document.querySelectorAll('#activity-screenshots .shot-tile [data-app-icon], #activity-screenshots .shot-tile .ds-icon-button').length`), 0, 'no delete icon or eye indicator on a tile');
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#activity-screenshots-center .dropdown-btn')).display !== 'none' && document.querySelector('#activity-screenshots-center .dropdown-btn').textContent.trim()`), 'All platforms');
+    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
+    await until(`document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile').length === 2`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile .shot-line')].map(l=>[...l.children].slice(0,2).map(c=>c.textContent))`), [['Sample', 'Browser'], ['Sample', 'Station']], 'newest first, app name and platform badge on one line');
+    assert.equal(await evaluate(`document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile [data-app-icon], #activity-plugin-bundled-hand-recorder-recordings .shot-tile .ds-icon-button').length`), 0, 'no delete icon or eye indicator on a tile');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#activity-plugin-bundled-hand-recorder-recordings-center .dropdown-btn')).display !== 'none' && document.querySelector('#activity-plugin-bundled-hand-recorder-recordings-center .dropdown-btn').textContent.trim()`), 'All platforms');
     await shot('drawer');
 
-    await evaluate(`[...document.querySelectorAll('#activity-screenshots .shot-tile')].find(t=>t.textContent.includes('Station')).click()`);
+    await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile')].find(t=>t.textContent.includes('Station')).click()`);
     await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
     const eyes = `[...document.querySelectorAll('dialog.shot-viewer .ds-segmented button')].map(b=>[b.textContent,b.getAttribute('aria-pressed')])`;
     assert.deepEqual(await evaluate(eyes), [['Left eye', 'true'], ['Right eye', 'false']]);
@@ -84,13 +85,13 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
     await shot('preview-right');
     await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Close"]').click()`);
     await until(`!document.querySelector('dialog.shot-viewer')`);
-    await evaluate(`[...document.querySelectorAll('#activity-screenshots .shot-tile')].find(t=>t.textContent.includes('Station')).click()`);
+    await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile')].find(t=>t.textContent.includes('Station')).click()`);
     await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
     assert.deepEqual(await evaluate(eyes), [['Left eye', 'false'], ['Right eye', 'true']], 'the eye choice is remembered between previews');
     await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Previous screenshot"], dialog.shot-viewer [aria-label="Next screenshot"]') && 0`);
     await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Close"]').click()`);
 
-    const tile = await evaluate(`(()=>{const r=document.querySelector('#activity-screenshots .shot-tile').getBoundingClientRect();return {x:r.left+20,y:r.top+20}})()`) as { x: number; y: number };
+    const tile = await evaluate(`(()=>{const r=document.querySelector('#activity-plugin-bundled-hand-recorder-recordings .shot-tile').getBoundingClientRect();return {x:r.left+20,y:r.top+20}})()`) as { x: number; y: number };
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: tile.x, y: tile.y, button: 'right', clickCount: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: tile.x, y: tile.y, button: 'right', clickCount: 1 });
     await until(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].map(i=>i.textContent).join() === 'Show in folder,Delete'`);
@@ -101,7 +102,7 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
     await evaluate(`document.querySelector('[data-status-menu="more"]').click()`);
     await evaluate(`document.querySelector('[data-status-show="screenshots"]').click()`);
     await until(`${camera}.closest('.ds-run-extension').hidden === true`);
-    assert.equal(await evaluate(`!document.querySelector('[data-console-item="screenshots"]')`), true, 'the tab leaves the status bar');
+    assert.equal(await evaluate(`!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`), true, 'the tab leaves the status bar');
     await shot('panel-off');
     await evaluate(`document.querySelector('[data-status-show="screenshots"]').click()`);
     await until(`${camera}.closest('.ds-run-extension').hidden === false`);
@@ -130,7 +131,7 @@ test('the run bar camera stays on screen on every frame while an app launches an
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
-    const camera = `document.querySelector('#run-dock .ds-run-control button[aria-label="Take screenshot"]')`;
+    const camera = `document.querySelector('#run-dock .ds-run-control button[aria-label="Take photo"]')`;
     const start = `document.querySelector('#run-dock button.ds-run-button[aria-label="Start"]')`;
     await until(`!!${camera} && !!${start} && !${start}.disabled`);
     const size = (button: string) => `${button}.querySelector('svg').getBoundingClientRect().width`;
@@ -170,7 +171,7 @@ test('the run bar camera stays on screen on every frame while an app launches an
   });
 });
 
-// Asked for: the empty Screenshots tab says just "No screenshots yet." and sits centered, as Debug's empty text does.
+// Asked for: the empty Screenshots tab says just "No recordings yet." and sits centered, as Debug's empty text does.
 test('Screenshots with none yet says No screenshots yet, centered in the tab', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const { panel } = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -178,12 +179,12 @@ test('Screenshots with none yet says No screenshots yet, centered in the tab', {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button[data-id="projects/unsorted/sample"], #projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
-    await until(`!!document.querySelector('[data-console-item="screenshots"]')`);
-    await evaluate(`document.querySelector('[data-console-item="screenshots"]').click()`);
-    await until(`!!document.querySelector('#activity-screenshots .shots > .empty-note')`);
-    assert.equal(await evaluate(`document.querySelector('#activity-screenshots .shots > .empty-note').textContent`), 'No screenshots yet.');
+    await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
+    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
+    await until(`!!document.querySelector('#activity-plugin-bundled-hand-recorder-recordings .shots > .empty-note')`);
+    assert.equal(await evaluate(`document.querySelector('#activity-plugin-bundled-hand-recorder-recordings .shots > .empty-note').textContent`), 'No recordings yet.');
     const centered = `(() => {
-      const note = document.querySelector('#activity-screenshots .shots > .empty-note'), range = document.createRange();
+      const note = document.querySelector('#activity-plugin-bundled-hand-recorder-recordings .shots > .empty-note'), range = document.createRange();
       range.selectNodeContents(note);
       const text = range.getBoundingClientRect(), box = note.getBoundingClientRect();
       return { x: Math.abs(text.left + text.width / 2 - (box.left + box.width / 2)), y: Math.abs(text.top + text.height / 2 - (box.top + box.height / 2)) };
@@ -192,7 +193,7 @@ test('Screenshots with none yet says No screenshots yet, centered in the tab', {
     assert.ok(offset.x <= 2 && offset.y <= 2, `the empty text is centered (off by ${JSON.stringify(offset)})`);
     // Asked for: the platform dropdown is centered across the whole header, not just its middle slot.
     const dropdownOffset = await evaluate(`(() => {
-      const header = document.querySelector('#activity-screenshots-center').closest('.ds-tab-toolbar').getBoundingClientRect(), box = document.querySelector('#activity-screenshots-center .dropdown-btn').getBoundingClientRect();
+      const header = document.querySelector('#activity-plugin-bundled-hand-recorder-recordings-center').closest('.ds-tab-toolbar').getBoundingClientRect(), box = document.querySelector('#activity-plugin-bundled-hand-recorder-recordings-center .dropdown-btn').getBoundingClientRect();
       return Math.abs(box.left + box.width / 2 - (header.left + header.width / 2));
     })()`) as number;
     assert.ok(dropdownOffset <= 2, `the platform dropdown is centered in the header (off by ${dropdownOffset}px)`);
