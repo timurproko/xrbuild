@@ -3,6 +3,8 @@
 // speaking the same `--export-eye` arguments and `@video` answer the native host-tests cover with real frames.
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -72,4 +74,37 @@ test('a cancelled export rejects only after the host process has ended, and one 
   early.abort();
   await assert.rejects(exportEye({ ...request, eye: 'left', signal: early.signal }), /cancelled/);
   assert.equal(await fs.stat(pidFile).catch(() => null), null, 'the program was never started');
+});
+
+// Intent: XR2-979 review finding stream-eye-download. A program that could not be killed may still hold the output: an
+// 'error' event does not end the export, only the program's exit does; and the output is held to a byte budget.
+test('a program that cannot be stopped keeps the export open until it has exited', async t => {
+  const { request } = await standIn(t, ``);
+  const child = Object.assign(new EventEmitter(), { pid: 4242, stdout: new PassThrough(), kill: () => { setTimeout(() => child.emit('error', new Error('kill EPERM')), 5); return false; } });
+  const cancel = new AbortController();
+  let settled = false;
+  const running = exportEye({ ...request, eye: 'left', signal: cancel.signal, spawn: (() => child) as never }).finally(() => { settled = true; });
+  running.catch(() => {});
+  cancel.abort();
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(settled, false, 'a failed kill is not an exit');
+  child.emit('close', 0);
+  await assert.rejects(running, /cancelled|could not be stopped/);
+});
+
+test('an output that passes its byte budget stops the host, and one inside it is left to finish', async t => {
+  const growing = await standIn(t, `
+    const { writeFileSync, appendFileSync } = await import('node:fs');
+    writeFileSync(flag('export-out'), '');
+    writeFileSync(flag('export-out') + '.pid', String(process.pid));
+    setInterval(() => appendFileSync(flag('export-out'), Buffer.alloc(4096)), 10);`);
+  await assert.rejects(exportEye({ ...growing.request, eye: 'left', maxBytes: 20_000, pollMs: 20 }), /grew past the free space/);
+  const pid = Number(await fs.readFile(growing.request.output + '.pid', 'utf8'));
+  assert.throws(() => process.kill(pid, 0), 'the host has exited when the rejection arrives');
+  const small = await standIn(t, `
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(flag('export-out'), Buffer.alloc(1000));
+    await new Promise(resolve => setTimeout(resolve, 120));
+    console.log('@video ' + JSON.stringify({ event: 'exported', ok: true, reason: '' }));`);
+  await exportEye({ ...small.request, eye: 'left', maxBytes: 20_000, pollMs: 20 });
 });

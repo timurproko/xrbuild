@@ -3412,10 +3412,10 @@ export class Panel {
         writerPid: () => this.runner.videoWriterPid(),
         start: (file, owner) => this.runner.startHostVideo(file, owner),
       },
-      exportEye: async (input, output, eye, signal) => {
+      exportEye: async (input, output, eye, signal, maxBytes) => {
         const host = await resolvedHostFreshness(this.repo, this.workspace);
         if (!host.exists) throw new EyeExportError(host.hostProblem ?? 'The host is not built, so an eye cannot be exported');
-        await exportVideoEye({ exe: host.exe, input, output, eye, signal });
+        await exportVideoEye({ exe: host.exe, input, output, eye, signal, maxBytes });
       },
       captureHeadset: async target => {
         const quest = this.headsetShot;

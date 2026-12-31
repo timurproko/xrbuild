@@ -31,6 +31,8 @@ export interface VideoRecord {
 }
 
 const ID = /^[0-9]{8}-[0-9]{6}-[a-z]+-[0-9a-f]{4}$/;
+const STAGED = 'eye.mp4';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const APP = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; } };
@@ -45,16 +47,36 @@ export class VideoStore {
     if (!APP.test(app)) throw new Error(`not an app folder name: ${app}`);
     return path.join(this.videoRoot, app);
   }
-  /** Where one eye export is staged: beside the library, in the user's own folder, never in the shared temp folder. */
+  /** Where eye exports are staged: beside the library, in the user's own folder, never in the shared temp folder. */
   get exportRoot(): string { return path.join(path.dirname(this.videoRoot), '.export'); }
+  /**
+   * Reserves a private folder for one export, created exclusively before anything else happens, and returns the file name inside
+   * it that the exporter writes. A name that is already taken is never reused, and nothing planted is ever written through.
+   */
   async exportPath(): Promise<string> {
     await this.ensureDirectory(this.exportRoot, this.libraryBase);
-    const file = path.join(this.exportRoot, `${randomUUID()}.mp4`);
-    return file;
+    const directory = path.join(this.exportRoot, randomUUID());
+    await fs.mkdir(directory);
+    return path.join(directory, STAGED);
   }
-  /** Removes a staged export once its writer has ended; the caller has waited for that. */
+  /** The staged file of `exportPath` once it is known to be a regular file in a real staging folder of the library: reading and sending go through it. */
+  async stagedFile(file: string): Promise<string> {
+    const directory = this.stagingFolder(file);
+    await this.realDirectory(this.exportRoot);
+    await this.realDirectory(directory);
+    return this.regularFile(file);
+  }
+  /** Removes a staged export once its writer has ended; the caller has waited for that. A path that is not one this store staged is refused and left alone. */
   async releaseExport(file: string): Promise<void> {
-    if (file) await fs.rm(file, { force: true });
+    if (!file) return;
+    let directory: string;
+    try { directory = this.stagingFolder(file); await this.realDirectory(this.exportRoot); await this.realDirectory(directory); } catch { return; }
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+  private stagingFolder(file: string): string {
+    const directory = path.dirname(file);
+    if (path.basename(file) !== STAGED || path.dirname(directory) !== this.exportRoot || !UUID.test(path.basename(directory))) throw new Error('That is not a staged export.');
+    return directory;
   }
   filePath(record: Pick<VideoRecord, 'app' | 'file'>): string { return path.join(this.appDir(record.app), record.file); }
   private sidecar(app: string, id: string): string { return path.join(this.appDir(app), `${id}.json`); }
@@ -162,6 +184,9 @@ export class VideoStore {
 
   private async readRecord(app: string, id: string): Promise<VideoRecord | null> {
     try {
+      // A cached app folder is trusted no further than a scanned one: its ancestry is checked on every read.
+      await this.realRoot();
+      await this.realDirectory(this.appDir(app));
       const sidecar = await this.regularFile(this.sidecar(app, id));
       const record = JSON.parse(await fs.readFile(sidecar, 'utf8')) as VideoRecord;
       if (record.id !== id || record.app !== app || !isScreenshotPlatform(record.platform) || record.file !== `${id}.mp4` || !['recording', 'complete', 'partial'].includes(record.state)) return null;

@@ -1,12 +1,14 @@
 import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
-import nodePath from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { EyeExportError } from '../../eye-export.ts';
 import type { Route } from '../../platform/routes.ts';
 import { defineRoute } from '../../platform/routes.ts';
 import { HttpError, readJson, sendJson } from '../../http.ts';
 import type { ScreenshotRoutePort } from './contracts.ts';
+
+/** Free space an eye export leaves alone: the export is stopped before it reaches the rest. */
+const EXPORT_RESERVE_BYTES = 256 * 1024 ** 2;
 
 /** `bytes=a-b`, `a-` or `-n` against a file of `size` bytes; null when the header is malformed or outside the file. */
 export function parseRange(header: string, size: number): { start: number; end: number } | null {
@@ -92,19 +94,21 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       res.once('close', () => { if (!res.writableFinished) cancel.abort(); });
       if (res.destroyed) return { handled: true };
       exporting = true;
-      let input = '', out = '';
+      let input = '', out = '', budget = 0;
       try {
         input = await service.video.store.readablePath(record);
         out = await service.video.store.exportPath();
         // One eye is never larger than the clip it comes from; refuse before staging what the disk cannot hold.
-        const free = await fs.statfs(nodePath.dirname(out)).then(stat => stat.bavail * stat.bsize, () => 0);
-        if (free < (await fs.stat(input)).size) throw new HttpError(507, 'There is not enough free disk space to save one eye.');
+        // The re-encode is not assumed smaller than its input: what the disk can hold, less a reserve, is the export's whole budget.
+        const free = await fs.statfs(service.video.store.exportRoot).then(stat => stat.bavail * stat.bsize, () => 0);
+        budget = free - EXPORT_RESERVE_BYTES;
+        if (budget < (await fs.stat(input)).size) throw new HttpError(507, 'There is not enough free disk space to save one eye.');
       } catch (error) { exporting = false; if (out) await service.video.store.releaseExport(out); throw error; }
       try {
-        await service.exportEye(input, out, eye, cancel.signal);
-        const size = (await fs.stat(out)).size;
+        await service.exportEye(input, out, eye, cancel.signal, budget);
+        const staged = await service.video.store.stagedFile(out), size = (await fs.stat(staged)).size;
         res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': size, 'content-disposition': `attachment; filename="${record.id}-${eye}.mp4"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
-        await pipeline(createReadStream(out), res).catch(() => {});
+        await pipeline(createReadStream(staged), res).catch(() => {});
       } catch (error) { if (error instanceof EyeExportError) throw new HttpError(409, error.message); throw error; }
       finally { exporting = false; await service.video.store.releaseExport(out); }
       return { handled: true };

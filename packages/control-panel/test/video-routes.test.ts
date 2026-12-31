@@ -22,7 +22,7 @@ test('a range header is read as bytes of the file, or refused', () => {
   for (const bad of ['bytes=1000-', 'bytes=50-10', 'bytes=-', 'items=0-1', 'bytes=0-1,5-6']) assert.equal(parseRange(bad, 1000), null, bad);
 });
 
-type ExportStandIn = (input: string, output: string, eye: Eye, signal: AbortSignal) => Promise<void>;
+type ExportStandIn = (input: string, output: string, eye: Eye, signal: AbortSignal, maxBytes?: number) => Promise<void>;
 
 async function serve(t: TestContext, exportEye?: ExportStandIn) {
   const userRoot = await temporaryDirectory(t, { prefix: 'video-routes' }), workspace = await temporaryDirectory(t, { prefix: 'ws' });
@@ -64,9 +64,9 @@ test('a video id outside the store is not found', async t => {
 });
 
 test('saving an eye stages the export in the user folder, streams it and removes it; a mono clip has none to choose', async t => {
-  const calls: { input: string; eye: Eye; stagedIn: string }[] = [];
-  const { base, id, service, file } = await serve(t, async (input, output, eye) => {
-    calls.push({ input, eye, stagedIn: path.dirname(output) });
+  const calls: { input: string; eye: Eye; stagedIn: string; maxBytes?: number }[] = [];
+  const { base, id, service, file } = await serve(t, async (input, output, eye, _signal, maxBytes) => {
+    calls.push({ input, eye, stagedIn: path.dirname(path.dirname(output)), maxBytes });
     await fs.writeFile(output, Buffer.from(`only the ${eye} eye`));
   });
   const left = await fetch(`${base}/video-eye?id=${id}&eye=left`);
@@ -74,7 +74,9 @@ test('saving an eye stages the export in the user folder, streams it and removes
   assert.match(left.headers.get('content-disposition') ?? '', new RegExp(`${id}-left\\.mp4`));
   assert.equal(await left.text(), 'only the left eye');
   assert.deepEqual(calls.map(call => [call.input, call.eye]), [[file, 'left']]);
+  assert.ok((calls[0].maxBytes ?? 0) >= (await fs.stat(file)).size, 'the export is given the free space it may use, never less than its input');
   assert.equal(calls[0].stagedIn, service.video.store.exportRoot, 'staged beside the library, not in the shared temp folder');
+  for (let waited = 0; waited < 2000 && (await fs.readdir(service.video.store.exportRoot)).length; waited += 20) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(await fs.readdir(service.video.store.exportRoot), [], 'the staged export is removed once sent');
   assert.equal((await fetch(`${base}/video-eye?id=${id}&eye=middle`)).status, 400);
   const mono = await service.video.store.begin({ app: 'Cube', appName: 'Cube', platform: 'desktop', layout: 'single', width: 320, height: 120 });

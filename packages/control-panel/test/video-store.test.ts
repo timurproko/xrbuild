@@ -89,3 +89,36 @@ test('removing a reservation leaves a file at its destination that the clip did 
   assert.equal(await fs.readFile(store.filePath(record), 'utf8'), 'someone else');
   await assert.rejects(fs.stat(path.join(store.videoRoot, 'cube', `${record.id}.json`)));
 });
+
+// Intent: review finding contain-video-storage. A staged export lives in a private folder reserved before anything is written,
+// release and reading trust only that folder, and a cached app folder is checked again on every read.
+test('release removes only a folder this store staged', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
+  const staged = await store.exportPath();
+  await fs.writeFile(staged, 'eye');
+  assert.equal(await store.stagedFile(staged), staged);
+  const outside = path.join(user, 'precious.mp4');
+  await fs.writeFile(outside, 'keep');
+  await store.releaseExport(outside);
+  await store.releaseExport(path.join(store.exportRoot, 'eye.mp4'));
+  await store.releaseExport(path.join(path.dirname(staged), '..', 'eye.mp4'));
+  assert.equal(await fs.readFile(outside, 'utf8'), 'keep');
+  assert.equal(await fs.stat(staged).then(() => true, () => false), true, 'nothing outside a staging folder removed it');
+  const second = await store.exportPath();
+  assert.notEqual(path.dirname(second), path.dirname(staged), 'each export has a folder of its own');
+  await store.releaseExport(staged);
+  await store.releaseExport(second);
+  assert.deepEqual(await fs.readdir(store.exportRoot), []);
+});
+test('a clip found through the cache is refused once its folder became a link', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
+  const record = await store.begin(entry);
+  await fs.copyFile(FIXTURE, store.filePath(record));
+  const done = await store.finish(record, { durationMs: 2000 });
+  assert.equal((await store.find(record.id))?.id, done?.id);
+  const folder = path.join(store.videoRoot, 'cube'), moved = path.join(user, 'moved');
+  await fs.rename(folder, moved);
+  const linked = await fs.symlink(moved, folder, 'junction').then(() => true, () => false);
+  if (!linked) return;
+  assert.equal(await store.find(record.id), null, 'a cached folder that is now a link is not read through');
+});
