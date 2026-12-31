@@ -72,6 +72,17 @@ inline int shownEyeWidth(int clientW, int eyeW, bool stereo, bool leftHalfMono) 
   const int share = stereo ? clientW / 2 : leftHalfMono ? clientW / 2 : clientW;
   return share < 1 ? eyeW : (std::min)(share, eyeW);
 }
+// The page eye of a display that leaves the page size to the window (XrbDisplayInfo::eye_width 0) is the window's client
+// area, and a resized window resizes it: the presenter stretches the page over the client area, so a page kept at its
+// first size would draw every circle as an oval in a window of another shape. A display with its own eye size, an
+// --eye-res override, side by side 3D and a minimized window (no client area) keep the eye they have. True when `eye` changed.
+struct EyeSize { int width, height; };
+inline bool followWindowEye(int clientW, int clientH, bool displaySizesEye, bool eyeOverride, bool stereo, EyeSize& eye) {
+  if (displaySizesEye || eyeOverride || stereo || clientW <= 0 || clientH <= 0) return false;
+  if (eye.width == clientW && eye.height == clientH) return false;
+  eye = {clientW, clientH};
+  return true;
+}
 constexpr size_t kPageBatchBytes = 16 * 1024 * 1024;  // independent of the 2 MiB mesh-packet cap
 constexpr int kDebugStreams = 8;
 

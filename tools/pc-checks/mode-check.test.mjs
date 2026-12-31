@@ -26,3 +26,27 @@ for (const [name, held, words] of [
     });
   });
 }
+
+// Intent (XR2-1115): the Output comparison must not depend on an app page being open in the panel to ask the headset
+// page for its current Output. The Quest run 92e778df was launched from Debug, where nothing asked, so the page's
+// document and modeAvailable were known and no answer ever came.
+test('Output comparison asks the headset page for its current Output itself', async t => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const held = { modeGeneration: 'g0' };
+  const puts = [];
+  const api = async (_port, method, _url, body) => {
+    if (method === 'PUT' && body.headset.modeProbe) {
+      puts.push(body.headset.modeProbe);
+      Object.assign(held, { modeProbe: undefined, modeGeneration: body.headset.modeProbe.requestId, confirmedMode: { document, requestId: body.headset.modeProbe.requestId, mode: 'mr' } });
+    } else if (method === 'PUT') {
+      const { requestId, mode } = body.headset.mode;
+      held.mode = { requestId, mode, document };
+      held.confirmedMode = { document, requestId, mode };
+    }
+    return { headset: { ...held } };
+  };
+  t.mock.timers.tick(10_000);
+  const switches = await switchHeadsetModes({ ...run, state: async () => ({ ...headsetState, headset: { ...headsetState.headset, mode: held.mode } }) }, document, 'vr', 0, () => {}, 'XR Build Dev', null, { api, sleep: async () => {}, context: () => ({}) });
+  assert.deepEqual(switches.map(s => s.mode), ['mr', 'vr']);
+  assert.equal(puts.length >= 1 && puts[0].document, document);
+});

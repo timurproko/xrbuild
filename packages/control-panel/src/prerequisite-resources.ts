@@ -391,7 +391,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (output list time line, choice ending in a badge): the output list's job-time rule splits into its type,
   // its place on a summary line and its place alone in a row without output, and a choice-list row ending in a state badge
   // drops its right padding. Setup draws neither list. No markers (still none), visible text, imports or URLs.
-  'design-system.css': ['2b9988c14050dba787ff6c3a74e293bd06da46bc20ea5c7930fc85afc964161f', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (lone dropdown keeps one column): design-system.css drops the rule that spanned a lone dropdown across its
+  // field-grid row. Setup draws no field grid. Only that rule goes: no markers (still none), visible text, imports or URLs.
+  // Both together: the stylesheet differs from each side's only by the other side's rules.
+  'design-system.css': ['5a9ae58240035673a093179426fc099d92115b9b98366ec1c1f39d7c03eb6a76', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

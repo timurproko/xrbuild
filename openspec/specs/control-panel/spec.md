@@ -320,11 +320,20 @@ Apps, Plugins, Settings, Hands, Debug, Calibration and Design SHALL share Loadin
 
 ### Requirement: Passive remote updates share maintenance indicators
 
-The panel SHALL check the core and selected workspace origin default branches at startup and every five minutes while idle, without fetching, pulling or changing repository files. Newly advertised commits SHALL make Update eligible under the maintenance priority, with its own colour and reason on hover. Clicking Update SHALL invoke the explicit Update action.
+The panel SHALL check the core and selected workspace origin default branches at startup and every five minutes while idle with a lightweight query that neither fetches, pulls nor changes repository files. When it finds new commits, the panel SHALL read the list Update opens, fetching only origin's default branch into its remote-tracking ref, and SHALL make Update eligible under the maintenance priority, with its own colour and reason on hover, only once that list is read.
 
 #### Scenario: Either repository has a new remote tip
 - **WHEN** a successful lightweight query advertises a default-branch commit not present locally in either repository and no higher-priority action is needed
-- **THEN** Update shows in the update colour and names the repository on hover
+- **THEN** the panel reads the list Update opens, and Update then shows in the update colour and names the repository on hover
+
+#### Scenario: The list cannot be read
+- **WHEN** the lightweight query finds a new commit but reading the list Update opens fails
+- **THEN** Update does not show for that commit and no notice appears
+- **AND** the panel reads the list again by itself after 30 seconds, doubling the wait after each failure up to five minutes, and shows Update once a read succeeds
+
+#### Scenario: A newer commit while Update shows
+- **WHEN** a later check finds a newer default-branch commit while Update already shows
+- **THEN** Update keeps its offer and opens the list it has until the newer list is read in the background, and then offers the newer commit
 
 #### Scenario: Workspace settings change locally
 - **WHEN** local project or preference files change without a new remote default-branch commit
@@ -332,7 +341,7 @@ The panel SHALL check the core and selected workspace origin default branches at
 
 #### Scenario: Background job active
 - **WHEN** startup or a periodic check becomes due while any job is queued or running
-- **THEN** no remote check starts until the panel is idle and no background remote query overlaps a newly started job
+- **THEN** no remote check or list read starts until the panel is idle, and a job that starts stops a list read no open dialog waits for, so no background remote query or fetch overlaps it
 
 #### Scenario: Remote unavailable
 - **WHEN** a remote query times out, fails authentication or cannot connect
@@ -344,7 +353,8 @@ The panel SHALL check the core and selected workspace origin default branches at
 
 #### Scenario: Start immediately after successful Update
 - **WHEN** an explicit Update proves the advertised commits are included locally and the person starts an app before another passive check succeeds
-- **THEN** the previous offer does not reappear for those commits and an unverified repository's offer is not cleared by the other repository's success
+- **THEN** the previous offer does not reappear for those commits
+- **AND** an offer for a repository the Update did not prove is not cleared by the other repository's success; when the Update moved a repository, that offer stays hidden until the check that follows the Update reads its list again
 
 #### Scenario: A new remote commit after Update
 - **WHEN** the next successful passive check finds a new default-branch commit after Update
@@ -5118,6 +5128,10 @@ The panel SHALL lay out switches and number steppers (compact fields) two or thr
 - **WHEN** a switch has a dropdown or another wide field on each side
 - **THEN** it keeps a column of its own
 
+#### Scenario: A lone dropdown
+- **WHEN** a two-column field grid ends with a dropdown that has no field beside it, such as Debug Tests' App or Desktop Render's Eye width
+- **THEN** that dropdown fills one column, as wide as a paired dropdown, and leaves the other column empty
+
 ### Requirement: A narrow column wraps its compact fields
 
 A column too narrow for its compact fields SHALL wrap the last onto the next line, as wide as the others, instead of clipping it.
@@ -6354,7 +6368,7 @@ Before opening the app, Play over the cable or Wi-Fi SHALL read the headset's po
 
 ### Requirement: The proximity sensor is handed back
 
-Play SHALL hand the proximity sensor back to the headset once the app's page has loaded, at Stop, and after a failed start. When the headset cannot be reached then, the hand-back SHALL be sent at the next connect to the same headset or at the next panel start, never to a different headset and never clearing a hold another live panel owns.
+Play SHALL hand the proximity sensor back to the headset once the app's page has loaded in Meta Browser, once XR Build Dev draws its first immersive frame or gives way to Meta Browser, at Stop, and after a failed start. When the headset cannot be reached then, the hand-back SHALL be sent at the next connect to the same headset or at the next panel start, never to a different headset and never clearing a hold another live panel owns.
 
 #### Scenario: Hand-back unreachable
 
@@ -6365,6 +6379,18 @@ Play SHALL hand the proximity sensor back to the headset once the app's page has
 
 - **WHEN** the browser accepts the launch and no page loads within 60 s
 - **THEN** the sensor is handed back, no retry or fallback takes it again, and the run is otherwise untouched
+
+#### Scenario: XR Build Dev enters XR on a woken headset
+
+- **GIVEN** Play woke a sleeping headset and opened XR Build Dev
+- **WHEN** its page loads and asks for XR
+- **THEN** the sensor stays held until the first immersive frame, and is handed back then
+
+#### Scenario: XR Build Dev gives way to Meta Browser
+
+- **GIVEN** Play woke a sleeping headset and XR Build Dev's page loaded
+- **WHEN** XR Build Dev cannot enter XR and Meta Browser opens the app instead
+- **THEN** the sensor is handed back and Meta Browser opens without another put-on
 
 ### Requirement: One owner holds the sensor per headset
 
@@ -6465,11 +6491,17 @@ A segmented choice MAY be locked; a locked choice SHALL disable all its buttons 
 
 ### Requirement: Review what Update brings
 
-Choosing Update SHALL open its dialog on a plain list of what Update would apply, read with Git alone, grouped Core then Workspace, each change with its pull request number, name and folded details. Only a checkout with changes, or one that could not be read, SHALL be listed. A primary Update SHALL start the update, and Cancel SHALL appear only while it runs.
+Choosing Update SHALL open its dialog on a plain list of what Update would apply, read with Git alone, grouped Core then Workspace, each change with its pull request number, name and folded details. Only a checkout with changes, or one that could not be read, SHALL be listed. A primary Update, with no tooltip, SHALL start the update, and Cancel SHALL appear only while it runs. Update in the status bar SHALL open on the list read before it showed, at once.
+
+#### Scenario: Opening from the status bar
+
+- **WHEN** the person clicks Update in the status bar
+- **THEN** the dialog opens at once on the list read before Update showed, with no checking step, titled with the count over "Checked origin" and how long ago that read was
+- **AND** it reads origin again behind the list and redraws it from that read, and a read that fails leaves the list as it was
 
 #### Scenario: Changes are coming
 
-- **WHEN** the person chooses Update and either checkout is behind origin's default branch
+- **WHEN** the person chooses Update with no list read, such as from a maintenance link, and either checkout is behind origin's default branch
 - **THEN** while it checks the dialog is the small progress dialog with a spinner, "Checking for updates", one line and the corner close, and no list or button
 - **AND** it then grows into the new list without a jump, titled with the count over "Checked origin just now.", and its only button is the primary Update
 
@@ -6487,6 +6519,7 @@ Choosing Update SHALL open its dialog on a plain list of what Update would apply
 
 - **WHEN** the person uses the corner close or Escape before pressing Update, while it checks or on the list
 - **THEN** the read stops, no update job starts and no checkout, index or file changes
+- **AND** the panel log records no error for the read it stopped, while a read that fails on its own is still logged
 
 #### Scenario: Nothing new
 
@@ -6583,19 +6616,3 @@ From a Debug test's preparation to its end, failure or stop, the control panel S
 #### Scenario: Test ends
 - **WHEN** the Debug test ends, fails or is stopped
 - **THEN** Restart and Rebuild become available again on every page
-
-### Requirement: A dropdown alone on its row fills it
-
-In a two-column field grid, a bare dropdown left alone on the last row SHALL run the grid's full width. A field with a status beside it that runs the full row SHALL NOT count toward the pairs. Dropdowns in pairs, dropdowns with a status or actions beside them, and other controls SHALL keep their cell.
-
-#### Scenario: A lone dropdown
-- **WHEN** a two-column field grid ends with a dropdown that has no field beside it, such as Desktop Render's Eye width or Debug Tests' App
-- **THEN** that dropdown is as wide as the grid, and the dropdowns paired above it keep half
-
-#### Scenario: A pair
-- **WHEN** the grid's last row holds two dropdowns
-- **THEN** each keeps half the row
-
-#### Scenario: After a full-row field with a status
-- **WHEN** a field with a status beside it runs the full row of the grid, and three dropdowns follow
-- **THEN** the first two share a row and the third fills its own

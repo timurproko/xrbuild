@@ -240,11 +240,6 @@ small { font-weight: var(--ds-font-weight-regular); }
 .ds-grid[data-columns="1"] { --ds-grid-columns: 1; } .ds-grid[data-columns="3"] { --ds-grid-columns: 3; }
 .ds-grid[data-columns="fill"] { grid-template-columns: repeat(auto-fill, minmax(var(--ds-grid-min, 180px), 1fr)); }
 .ds-grid > label, .ds-grid .dropdown, .settings-grid > label, .settings-grid .dropdown { min-width: 0; }
-/* A dropdown alone on its row of a two-column field grid runs the grid's full width, as the section's dividers do. Rows
-   fill in order, so only an odd last cell stands alone. A field with a status beside it is not counted: where one shares
-   a grid with other fields (App AI's Key storage) it runs the full row. A dropdown with a status or actions beside it is
-   not a bare .dropdown child and keeps its cell. */
-.ds-grid[data-columns="2"] > .ds-field-label:last-child:nth-child(odd of :not(:has(> .field-with-status))):has(> .dropdown) { grid-column: 1 / -1; }
 .ds-card[data-flush] { padding: 0; margin: 0; }
 .ds-scroll-area { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .ds-split-pane { display: grid; grid-template-columns: minmax(0, 1fr) var(--ds-workspace-gap) minmax(var(--sidebar-w), var(--ds-tool-sidebar-w, 340px)); column-gap: 0; }
