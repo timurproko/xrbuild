@@ -23,7 +23,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-30-choose-pointer-inputs/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-30-choose-pointer-inputs/acceptance.md",
   "finalizedDate": "2026-12-30",
-  "specBaseSha": "9fe5455e38afe1307549cfe9aa10526ac416a9e3",
+  "specBaseSha": "87acca819cad3d1ce817f1e9c7b034ce2aab7c14",
   "acceptanceScenarios": [
     "A Headset app's Pointer tab shows a Controller switch while Input has Controllers: on draws the realistic controller, off draws none.",
     "Ray pointer and Dot each have a Mode of Hands and Controllers that offers only the inputs Input has and keeps a hidden input's choice.",
@@ -37,7 +37,7 @@ The maintainer integration decision accepts these scenarios:
     "Debug Tests Live Pointer turns the Controller switch off and on and sets both Modes while the app runs, asking after each."
   ],
   "archiveDigest": "1df8fb7c61034057a9acd1da485282075c8c88e2f0b1a5d1497e2f08f26bb415",
-  "specDigest": "bf67e2169aaaa6ba7a8dcd6748bce33b25229eac484ab367e16732f44c2d3337",
+  "specDigest": "b191052519fcc88d2d1d6eb5c3988c090ff292cf09388318d03935cd95c4d8a6",
   "tasksDigest": "fff851f916ad9927b4a9782bd4bf4cdea12f3a12e09290b1717ff2255af5d8b7",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
