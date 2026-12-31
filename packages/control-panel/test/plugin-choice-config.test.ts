@@ -127,3 +127,14 @@ export async function configChoices(context, key, values) {
   assert.equal(unrelated.status, 200);
   assert.deepEqual(await unrelated.json(), { options: [], problem: 'No storage accounts in this subscription.' });
 });
+
+// Intent: XR2-979 FFmpeg plan, Recorder "Video format": the panel answers a plugin's choice field itself when the core owns its
+// options (the display host's GPU probe), so the setting works with no publisher, and a refused field is still refused.
+test('a choice field whose options the core owns is answered by the core, with no publisher', async t => {
+  const root = await workspace(t);
+  const host = { ...fakeHost(root), coreConfigChoices: (plugin: string, key: string) => plugin === 'bundled:hand-recorder' && key === 'videoFormat' ? Promise.resolve({ options: [{ value: 'h264', label: 'MP4 · H.264', detail: 'Plays everywhere' }] }) : null };
+  const service = new PluginServices(host);
+  const fields = [{ key: 'videoFormat', label: 'Video format', type: 'choice' as const, default: 'h264' }];
+  assert.deepEqual(await service.pluginConfigChoices('bundled:hand-recorder', fields as never, 'videoFormat', {}), { options: [{ value: 'h264', label: 'MP4 · H.264', detail: 'Plays everywhere' }] });
+  assert.match((await service.pluginConfigChoices('other', fields as never, 'videoFormat', {})).problem ?? '', /Turn the plugin on/);
+});

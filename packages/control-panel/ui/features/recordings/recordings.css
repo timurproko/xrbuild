@@ -79,3 +79,6 @@ button.ds-run-button.shot-camera[data-mode="hands"] svg { width: calc(var(--ds-h
 .ds-console > .ds-tab-toolbar:has(> .ds-tab-toolbar-center > [id$="-recordings-center"]:not([hidden]):not(:empty)) { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
 
 .rec-capture-menu button[aria-checked="true"]::after { content: '✓'; color: var(--ds-interactive); margin-left: var(--ds-space-12); }
+.rec-menu-note { margin: 0; padding: var(--ds-space-6) var(--ds-space-12); max-width: 260px; color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); }
+/* The run control is as wide as its status ("Recording 0:03"): in a bar too narrow to centre it, it wraps under the name instead of covering it. */
+@media (max-width: 620px) { .ds-app-bar--wrap:has(.shot-camera) .ds-run-control { position: static; transform: none; } }
