@@ -391,7 +391,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // no markers (still none), visible text, imports or URLs.
   // Re-pinned (recording cards and toggled icon buttons): the media card takes the sidebar row's selected rule and a pressed
   // icon button gets the chosen fill. Setup draws neither; no markers (still none), visible text, imports or URLs change.
-  'design-system.css': ['4b522173e36b46555ea37bcc706a3e67c3a60e619658d573d314371936635c1a', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Debug test step dots): design-system.css adds the ds-step-dots rules, lets a floating dialog's header wrap
+  // its corner buttons under a title block with a status line, and widens the gap between large corner buttons. Setup
+  // draws neither. Only those rules change: no markers (still none), visible text, imports or URLs.
+  'design-system.css': ['776ea5127f064281502b21f9b89cc38df6b9cb3514257bbff1b7da06000f46ac', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
