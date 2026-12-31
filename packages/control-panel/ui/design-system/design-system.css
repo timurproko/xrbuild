@@ -453,10 +453,12 @@ body[data-app-run="active"]:not([data-test-run="active"]) #test-run-controls { d
 .menu-dot.rebuild { background: var(--ds-rebuild); }
 .menu-dot.update { background: var(--ds-info); }
 
-/* Compact inline navigation, without card/button chrome on every choice. */
+/* Compact inline navigation, without card/button chrome on every choice. A state badge ending a choice meets the list's
+   right edge, in line with the badges of a setup checklist (Debug Tests' Running and Done beside Prerequisites' Ready). */
 .ds-choice-list { display: grid; gap: var(--ds-space-2); }
 .ds-choice-list > button { --fill: transparent; --edge: transparent; --ink: var(--ds-text-secondary); padding: var(--ds-space-6) var(--ds-space-8); text-align: left; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
 .ds-choice-list > button[aria-pressed="true"] { --fill: var(--ds-interactive-subtle); --ink: var(--ds-text-primary); font-weight: var(--ds-font-weight-semibold); }
+.ds-choice-list > button:has(> .ds-flex > .state:last-child) { padding-right: 0; }
 
 /* Controls */
 button, .ds-button-link { --fill: var(--ds-surface-subtle); --edge: color-mix(in srgb, var(--ds-text-secondary) 45%, var(--ds-border-default)); --ink: var(--ds-text-primary); --tint: var(--ds-interactive); --tint-edge: var(--ds-interactive); font: inherit; font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); color: var(--ink); background: var(--fill); border: 1px solid var(--edge); border-radius: var(--ds-radius-md); padding: var(--ds-space-8) var(--ds-space-16); cursor: pointer; transition: background-color var(--ds-duration-fast), border-color var(--ds-duration-fast); }
@@ -1133,14 +1135,17 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .item details { position: relative; }
 .item details summary { cursor: pointer; font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); padding-right: var(--ds-space-32); }
 .item details .ds-copy-block { margin-top: var(--ds-space-6); }
-/* An output list (ItemList output: Jobs, Debug test results). A row's status pill and its actions share the value line at
-   the top, a neutral pill stands out from the row, an open output keeps the row's end padding below it, and the output's
-   time sits at the right of its summary line, so the title lines up with the pill and the row stays short. */
+/* An output list (ItemList output: Jobs, Debug test results, the Update review). A row's status pill or number and its
+   actions share the value line at the top, a neutral pill stands out from the row, an open output keeps the row's end
+   padding below it, and the time sits at the right of the output's summary line (alone on that line in a row without
+   output), so the title lines up with the pill and the row stays short. */
 .ds-output-list .item > .aside { align-self: start; }
 .ds-output-list .item .value { display: flex; align-items: center; gap: var(--ds-space-8); }
 .ds-output-list .state.neutral { background: var(--ds-surface-raised); }
 .ds-output-list .item:has(> .body > details[open]) { --ds-item-block-end: var(--ds-space-12); }
-.ds-output-list .item details > summary .job-time { position: absolute; top: 0; right: 0; font-family: var(--font-mono); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
+.ds-output-list .item .job-time { font-family: var(--font-mono); font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
+.ds-output-list .item details > summary .job-time { position: absolute; top: 0; right: 0; }
+.ds-output-list .item > .body > .job-time { display: block; text-align: right; }
 /* A row action shown while its row is hovered or holds focus (a delete); without hover (touch) it always shows. */
 .item .ds-item-reveal { opacity: 0; transition: opacity var(--ds-duration-fast); }
 .item:is(:hover, :focus-within) .ds-item-reveal { opacity: 1; }

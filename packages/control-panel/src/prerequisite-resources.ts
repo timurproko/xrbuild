@@ -267,7 +267,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // No imports, URLs or visible text change; the marker inventory stays empty.
   // Re-pinned (both of the above together): the bundle holds the size easing and the two chevron paths, 34,247 bytes; no
   // marker, visible text, import or URL changes.
-  'setup.mjs': ['6344817fdb915883860b9635e48ab99fde4c7db2275692bdf26d06de8e8475df', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (circled down arrow): the shared icon table that setup bundles gains the arrow-down-circle entry, 34,573
+  // bytes; it is the only difference from the earlier bundle. Setup draws no such icon. No markers (still none), visible
+  // text, imports or URLs change.
+  'setup.mjs': ['e86d24447e9232a370d5452c382e9f57f8db1f31af3da45d04295c607ae42223', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -382,7 +385,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // handles. Setup draws no timeline. Only those rules change: no markers (still none), visible text, imports or URLs.
   // Re-pinned (switch answers only its track): the switch's hover border and pointer cursor move from its wrapper to its
   // track, in five existing .ds-switch rules. Setup draws no switch. No markers (still none), visible text, imports or URLs.
-  'design-system.css': ['5239587480720862ae45c883941a2a837a0825afd9e06a96bf7e161c4cc5bfa9', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (output list time line, choice ending in a badge): the output list's job-time rule splits into its type,
+  // its place on a summary line and its place alone in a row without output, and a choice-list row ending in a state badge
+  // drops its right padding. Setup draws neither list. No markers (still none), visible text, imports or URLs.
+  'design-system.css': ['2b9988c14050dba787ff6c3a74e293bd06da46bc20ea5c7930fc85afc964161f', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
