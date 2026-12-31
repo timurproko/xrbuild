@@ -29,14 +29,16 @@ test('a link at the video folder is refused too, and the export folder follows t
   await assert.rejects(new VideoStore(user).exportPath(), /link/);
 });
 
-test('a record write never reuses a planted temporary and leaves none behind', async t => {
+test('a clip is begun and finished through temporary names of its own, leaving none and touching none that sit beside it', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
-  const record = await store.begin(entry);
+  const record = await store.begin({ ...entry, owner: 2 ** 22 });
   const folder = path.join(store.videoRoot, 'cube');
-  await fs.writeFile(path.join(folder, `${record.id}.json.tmp`), 'planted');
-  await store.write({ ...record, state: 'partial', reason: 'x' });
-  assert.equal(await fs.readFile(path.join(folder, `${record.id}.json.tmp`), 'utf8'), 'planted');
-  assert.deepEqual((await fs.readdir(folder)).filter(name => name.endsWith('.tmp')), [`${record.id}.json.tmp`]);
+  const planted = [`${record.id}.json.tmp`, `${record.id}.final.json.tmp`];
+  for (const name of planted) await fs.writeFile(path.join(folder, name), 'planted');
+  await fs.copyFile(FIXTURE, store.filePath(record));
+  assert.equal((await store.finish(record, {}))?.state, 'complete');
+  assert.deepEqual((await fs.readdir(folder)).filter(name => name.endsWith('.tmp')).sort(), planted.sort());
+  for (const name of planted) assert.equal(await fs.readFile(path.join(folder, name), 'utf8'), 'planted');
 });
 
 // Intent: XR2-979 plan "the file decides" and review finding recover-only-abandoned-clips. A clip whose writer process (its id
@@ -131,7 +133,7 @@ test('a clip whose file was moved and replaced is not published, listed or delet
   await fs.copyFile(FIXTURE, store.filePath(record));
   assert.equal(await store.finish(record, {}), null);
   assert.deepEqual(await store.list(), []);
-  assert.deepEqual((await fs.readdir(folder)).sort(), [`${record.id}.mp4`, 'moved.mp4']);
+  assert.deepEqual((await fs.readdir(folder)).sort(), [`${record.id}.mp4`, 'moved.mp4'], 'only the reservation is dropped; both files stay');
   assert.equal((await fs.stat(store.filePath(record))).size, (await fs.stat(FIXTURE)).size);
   await store.remove(record);
   assert.equal((await fs.readdir(folder)).includes(`${record.id}.mp4`), true, 'a file that is not the reserved one survives a delete');
@@ -231,4 +233,47 @@ test('a clip found through the cache is refused once its folder became a link', 
   const linked = await fs.symlink(moved, folder, 'junction').then(() => true, () => false);
   if (!linked) return;
   assert.equal(await store.find(record.id), null, 'a cached folder that is now a link is not read through');
+});
+
+// Intent: the first mate's ownership brief (XR2-1065's gaps): a file is the clip only by the identity it was reserved with, an outcome
+// counts only beside the reservation that issued its token, and a record from before either existed is kept and hidden.
+test('the reserved file is held by its identity until the clip ends, and the record names it', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
+  const record = await store.begin({ ...entry, owner: 2 ** 22 });
+  const stats = await fs.stat(store.filePath(record), { bigint: true });
+  assert.equal(record.fileId, `${stats.dev}:${stats.ino}`);
+  assert.match(record.token ?? '', /^[0-9a-f-]{36}$/);
+  await fs.copyFile(FIXTURE, store.filePath(record));
+  assert.equal((await store.finish(record, {}))?.state, 'complete');
+  await assert.rejects(store.openClip({ ...record, fileId: '1:2' }), { code: 'NOTCLIP' });
+});
+
+test('an outcome that is not beside its own reservation is taken back, and one that cannot be checked is kept but never announced', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
+  const record = await store.begin({ ...entry, owner: 2 ** 22 });
+  await fs.copyFile(FIXTURE, store.filePath(record));
+  const done = { ...record, state: 'complete' as const, durationMs: 1000, width: 320, height: 120 };
+  assert.equal(await (store as any).publish({ ...done, token: 'someone-elses' }), null, 'an outcome of another token is not a success');
+  assert.equal((await fs.readdir(folder)).includes(`${record.id}.final.json`), false, 'and it is taken back');
+  assert.deepEqual(await store.list(), []);
+  // The reservation is replaced by a folder: it cannot be read, so the outcome is neither announced nor taken back.
+  await fs.rm(path.join(folder, `${record.id}.json`));
+  await fs.mkdir(path.join(folder, `${record.id}.json`));
+  assert.equal(await (store as any).publish(done), null);
+  assert.equal((await fs.readdir(folder)).includes(`${record.id}.final.json`), true);
+  assert.deepEqual(await store.list(), []);
+});
+
+test('a record without a file identity or token is kept and hidden, and no path changes it', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
+  const record = await store.begin({ ...entry, owner: 2 ** 22 });
+  await fs.copyFile(FIXTURE, store.filePath(record));
+  const { fileId, token, ...old } = record;
+  assert.ok(fileId && token);
+  await fs.writeFile(path.join(folder, `${record.id}.json`), JSON.stringify(old));
+  assert.equal(await store.finish(old as never, {}), null);
+  await store.recover();
+  assert.deepEqual(await store.list(), []);
+  assert.deepEqual((await fs.readdir(folder)).sort(), [`${record.id}.json`, `${record.id}.mp4`]);
+  assert.equal((await fs.stat(store.filePath(record))).size, (await fs.stat(FIXTURE)).size);
 });

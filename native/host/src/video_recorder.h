@@ -40,6 +40,9 @@ std::string unavailable();
 std::string identity();
 // Tests: makes the next clip's worker fail once at a step: 1 a frame's GPU conversion, 2 a quiet-page rewrite, 3 the file's close.
 void injectFailure(int kind);
+// Tests: while on, no GPU conversion reads as finished; encodeCalls() counts the pictures given to an encoder so far.
+void stallFence(bool on);
+int encodeCalls();
 struct Offered { std::string format, encoder; };
 // The formats a hardware encoder on this device opens, each opened once, with the encoder that opened it. Needs the libraries (unavailable() empty).
 std::vector<Offered> probeFormats(ID3D11Device* device);
@@ -67,8 +70,9 @@ class Recorder {
   ~Recorder();
   // Checks the page against the encoder's limits and hands the rest to the worker, which opens the hardware encoder for `format`
   // and creates `path` (never replacing a file that exists). Blocks on nothing. False with a reason when the page cannot be
-  // recorded at all, or when no encoder on this GPU opens the format.
-  bool start(const std::wstring& path, ID3D11Device* device, int pageWidth, int pageHeight, bool stereo, const std::string& format, std::string* reason);
+  // recorded at all, or when no encoder on this GPU opens the format. A non-empty `fileId` ("<volume serial>:<file index>") must be the
+  // identity of the file opened at `path`, else nothing is written or deleted; the app host never starts without one.
+  bool start(const std::wstring& path, ID3D11Device* device, int pageWidth, int pageHeight, bool stereo, const std::string& format, std::string* reason, const std::string& fileId = "");
   // The clip's one terminal outcome, reported once and only after the worker has released its file. App loop; never waits.
   bool poll(Result* result);
   // True once the encoder accepted a real page frame: only then is a start worth reporting as done.

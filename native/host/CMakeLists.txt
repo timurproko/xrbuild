@@ -137,15 +137,16 @@ set(HOST_OUT "$<TARGET_FILE_DIR:app-host>")
 COPY_FILES(app-host "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${HOST_OUT}")
 COPY_FILES(app-host "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${HOST_OUT}")
 # FFmpeg's libraries and the two programs the panel runs (one eye's export, a clip's check) sit together beside the host: a program finds
-# the libraries in its own folder, whatever folder or PATH it is started from. The licence and the source notice go in `ffmpeg/`; a
-# changed notice relinks the host so it is copied again.
+# the libraries in its own folder, whatever folder or PATH it is started from. The licence and the source notice go in `ffmpeg/`. This is
+# a target that runs on every build, since LINK_DEPENDS is honoured only by the Ninja and Makefile generators and a changed notice must
+# reach the packaged folder under Visual Studio as well.
 set(FFMPEG_NOTICE "${CMAKE_CURRENT_SOURCE_DIR}/FFMPEG-NOTICE.txt")
-set_property(TARGET app-host APPEND PROPERTY LINK_DEPENDS "${FFMPEG_NOTICE}")
-add_custom_command(TARGET app-host POST_BUILD
+add_custom_target(ffmpeg-runtime
   COMMAND ${CMAKE_COMMAND} -E make_directory "${HOST_OUT}/ffmpeg"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FFMPEG_DLL_PATHS} "${FFMPEG_ROOT}/bin/ffmpeg.exe" "${FFMPEG_ROOT}/bin/ffprobe.exe" "${HOST_OUT}"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FFMPEG_ROOT}/LICENSE.txt" "${FFMPEG_NOTICE}" "${HOST_OUT}/ffmpeg"
   VERBATIM)
+add_dependencies(app-host ffmpeg-runtime)
 add_custom_command(TARGET app-host POST_BUILD
   # The host's own default page; the test pages live in tests/<name>/ as projects.
   COMMAND ${CMAKE_COMMAND} -E copy_if_different

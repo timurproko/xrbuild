@@ -50,13 +50,13 @@ test('a real clip reads back with its pictures, its seek and its first colour; b
 test('a stored clip is read against its format, and each saved eye against half of it', () => {
   const source = { codec: 'h264', width: 320, height: 120, pictures: 60, first: [252, 0, 0], second: [0, 0, 252] };
   const eye = over => ({ codec: 'h264', width: 160, height: 120, pictures: 60, first: [250, 0, 0], ...over });
-  const good = describeSource('v', { format: 'h264', dropped: 0, encoder: 'libx264' }, source, { left: eye(), right: eye({ first: [0, 0, 250] }) }).join(' ');
-  assert.match(good, /encoded as h264 by libx264, 320x120, 60 pictures decode with none dropped/);
+  const good = describeSource('v', { format: 'h264', dropped: 0 }, source, { left: eye(), right: eye({ first: [0, 0, 250] }) }).join(' ');
+  assert.match(good, /stored as h264, 320x120, 60 pictures decode with none dropped/);
   assert.match(good, /left file: h264, half the width, 160x120; its colour is the left half/);
   assert.match(good, /right file: h264, half the width, 160x120; its colour is the right half/);
-  assert.match(good, /by libx264/);
+  assert.doesNotMatch(good, / by /, 'no encoder is named: the clip says what it is, not what a fresh probe would pick');
   const bad = describeSource('v', { format: 'hevc', dropped: 3 }, source, { left: eye({ width: 320 }), right: eye() }).join(' ');
-  assert.match(bad, /encoded as h264, not the hevc that was asked for by an encoder this check could not name/);
+  assert.match(bad, /stored as h264, not the hevc that was asked for/);
   assert.match(bad, /3 were dropped while recording/);
   assert.match(bad, /left file: h264, 320x120, not half of 320x120/);
   assert.match(bad, /right file: h264, half the width, 160x120; its colour is not the right half/);

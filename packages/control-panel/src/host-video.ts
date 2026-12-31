@@ -20,11 +20,11 @@ export class HostVideoClips {
     if (answer.event === 'started' || answer.event === 'stopped') clip.end(answer);
   }
 
-  /** Writes the start command for `file` in `format` to `child`; throws when a clip is still open or the path is not one line. */
-  start(child: ChildProcess, file: string, format: VideoFormat): HostClip {
+  /** Writes the start command for `file`, the empty file known as `fileId`, in `format` to `child`; throws when a clip is still open or the path is not one line. */
+  start(child: ChildProcess, file: string, format: VideoFormat, fileId: string): HostClip {
     const pipe = child.stdin;
     if (!pipe?.writable) throw new Error('The display host is not running');
-    if (/[\r\n\0]/.test(file)) throw new Error('The video path is not valid');
+    if (/[\r\n\0]/.test(file) || !/^\d+:\d+$/.test(fileId)) throw new Error('The video path is not valid');
     if (!isVideoFormat(format)) throw new Error('That video format is not known');
     if (this.clip) throw new Error('The previous video is still being finished.');
     const id = randomUUID().replaceAll('-', '').slice(0, 12);
@@ -49,7 +49,7 @@ export class HostVideoClips {
     const ended = () => clip.end(clip.opened ? { event: 'stopped', ok: false, reason: 'The app ended before the recording was stopped.' } : { event: 'started', ok: false, gone: true, reason: 'The run ended before the video started' });
     this.clip = clip;
     child.once('close', ended);
-    pipe.write(`v${id},${format},${file}\n`, () => {});
+    pipe.write(`v${id},${format},${fileId},${file}\n`, () => {});
     // A dead pipe changes nothing: only the host's answer or its exit closes the clip.
     return { opened, closed, stop: () => { if (this.clip === clip && pipe.writable) pipe.write(`x${id}\n`, () => {}); } };
   }

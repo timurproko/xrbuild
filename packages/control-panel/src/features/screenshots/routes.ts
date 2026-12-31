@@ -88,15 +88,18 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       return record;
     };
     if (key === 'GET video') {
-      const record = await finished(), file = await service.video.store.readablePath(record), onDisk = (await fs.stat(file)).size;
+      // The clip is read through one handle checked to be its reserved file, so a file put at its name since is never served.
+      const record = await finished(), file = await service.video.store.openClip(record).catch(() => { throw new HttpError(404, 'That video is no longer there'); });
+      const closing = () => { void file.close().catch(() => {}); };
+      const onDisk = (await file.stat()).size;
       // A clip ends where its last whole fragment does; a fragment the host was cut off in is never served.
       const size = Math.min(onDisk, record.playableBytes ?? onDisk);
       const header = { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff' };
       const asked = req.headers.range;
       const range = asked ? parseRange(asked, size) : { start: 0, end: size - 1 };
-      if (!range) { res.writeHead(416, { ...header, 'content-range': `bytes */${size}` }); res.end(); return { handled: true }; }
+      if (!range) { closing(); res.writeHead(416, { ...header, 'content-range': `bytes */${size}` }); res.end(); return { handled: true }; }
       res.writeHead(asked ? 206 : 200, { ...header, 'content-length': range.end - range.start + 1, ...(asked ? { 'content-range': `bytes ${range.start}-${range.end}/${size}` } : {}) });
-      await pipeline(createReadStream(file, { start: range.start, end: range.end }), res).catch(() => {});
+      await pipeline(file.createReadStream({ start: range.start, end: range.end, autoClose: true }), res).catch(() => {});
       return { handled: true };
     }
     if (key === 'GET video-eye') {
@@ -111,7 +114,7 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       exporting = true;
       let input = '', out = '', budget = 0;
       try {
-        input = await service.video.store.readablePath(record);
+        input = await service.video.store.verifiedPath(record);
         out = await service.video.store.exportPath();
         // The re-encode is not assumed smaller than its input: what the disk can hold, less a reserve, is the export's whole budget.
         const free = await fs.statfs(service.video.store.exportRoot).then(stat => stat.bavail * stat.bsize, () => 0);

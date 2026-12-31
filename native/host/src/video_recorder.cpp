@@ -212,14 +212,23 @@ int64_t seekHandle(void* opaque, int64_t offset, int whence) {
   return SetFilePointerEx(file, at, &now, whence == SEEK_SET ? FILE_BEGIN : whence == SEEK_CUR ? FILE_CURRENT : FILE_END) ? now.QuadPart : AVERROR(EIO);
 }
 
-bool openFile(Pipeline* p, const std::wstring& path, bool stereo, std::string* why) {
+std::atomic<bool> g_stallFence{false};
+std::atomic<int> g_encodeCalls{0};
+
+// "<volume serial>:<file index>", the form Node reads from an open handle; the panel names the file it reserved this way.
+std::string idOf(const BY_HANDLE_FILE_INFORMATION& info) {
+  return std::to_string(info.dwVolumeSerialNumber) + ":" + std::to_string((uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow);
+}
+
+bool openFile(Pipeline* p, const std::wstring& path, const std::string& fileId, bool stereo, std::string* why) {
   const std::string name = utf8(path);
-  // The panel reserved this name by creating an empty file; it is adopted once, and everything after goes through this handle. A file
-  // that already holds bytes, or one that is not there, is not the reservation and is left exactly as it is.
-  const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+  // The panel reserved this name by creating an empty file and names it by identity; it is adopted once, and everything after goes
+  // through this handle, opened without delete or write sharing so nothing can move or replace it while it is written. A file that
+  // holds bytes, is not there or is not the one named is not the reservation and is left exactly as it is.
+  const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
   LARGE_INTEGER size{};
   BY_HANDLE_FILE_INFORMATION info{};
-  if (file == INVALID_HANDLE_VALUE || !GetFileSizeEx(file, &size) || !GetFileInformationByHandle(file, &info) || size.QuadPart != 0 || info.nNumberOfLinks != 1 || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
+  if (file == INVALID_HANDLE_VALUE || !GetFileSizeEx(file, &size) || !GetFileInformationByHandle(file, &info) || size.QuadPart != 0 || info.nNumberOfLinks != 1 || (!fileId.empty() && idOf(info) != fileId) || (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
     if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
     *why = "The video file is not the empty one reserved for this recording, so it was left as it is.";
     return false;
@@ -251,6 +260,7 @@ bool openFile(Pipeline* p, const std::wstring& path, bool stereo, std::string* w
 
 // Sends one frame (null drains) and writes every packet the encoder has ready. 0 or an AVERROR.
 int encode(Pipeline* p, AVFrame* frame) {
+  if (frame) g_encodeCalls++;
   int code = avcodec_send_frame(p->codec, frame);
   if (code < 0 && code != AVERROR_EOF) return code;
   if (frame && code >= 0) p->accepted++;
@@ -275,7 +285,7 @@ bool waitConverted(ID3D11Device* device, ID3D11Query* query) {
   for (;;) {
     BOOL done = FALSE;
     const HRESULT hr = context->GetData(query, &done, sizeof done, 0);
-    if (hr == S_OK && done) return true;
+    if (hr == S_OK && done && !g_stallFence) return true;
     if (FAILED(hr) || Clock::now() > until) return false;
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
@@ -325,8 +335,8 @@ std::string unavailable() {
 // An encoder that opens may still refuse the device's own frames; one real hardware frame is encoded before a format is offered.
 bool encodesDeviceFrame(Pipeline* p, std::string* why) {
   AVFrame* frame = av_frame_alloc();
-  // The frames come from the encoder's own pool, as the recording's do.
-  if (!frame || av_hwframe_get_buffer(p->codec->hw_frames_ctx, frame, 0) < 0) { av_frame_free(&frame); *why = "The GPU could not make an encoder frame."; return false; }
+  // The frames come from the D3D11 pool a recording feeds, not the encoder's own, so a path that cannot take them is not offered.
+  if (!frame || av_hwframe_get_buffer(p->frames, frame, 0) < 0) { av_frame_free(&frame); *why = "The GPU could not make an encoder frame."; return false; }
   frame->pts = 0;
   AVFrame* sent = frame;
   int code = avcodec_send_frame(p->codec, sent);
@@ -362,6 +372,7 @@ std::vector<Offered> probeFormats(ID3D11Device* device) {
 // leaves it writing into freed memory.
 struct Recorder::Core {
   std::wstring path;
+  std::string fileId;
   std::string format;
   ComPtr<ID3D11Device> device;
   Size source, coded;  // the page's own size in whole chroma units; the size of one frame
@@ -374,7 +385,7 @@ struct Recorder::Core {
   std::deque<Job> queue;
   bool hold = false;  // tests: the worker leaves queued jobs alone
   AVBufferRef* frames = nullptr;  // the worker's; valid while `open`
-  bool closing = false, done = false, open = false;
+  bool closing = false, done = false, open = false, unreleased = false;
   double stopMs = -1;
   std::atomic<bool> failed{false}, proven{false}, frameWanted{false};
   std::string failure;
@@ -403,7 +414,7 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
     auto owned = std::make_unique<Pipeline>();
     Pipeline& p = *owned;
     AVFrame* held = nullptr;  // the newest picture, held to the stop for a page that stopped changing
-    bool ready = openFormat(&p, c.device.Get(), c.format, c.coded, c.bitrate, &reason) && openFile(&p, c.path, c.stereo, &reason);
+    bool ready = openFormat(&p, c.device.Get(), c.format, c.coded, c.bitrate, &reason) && openFile(&p, c.path, c.fileId, c.stereo, &reason);
     if (!ready) refuse(c, reason);
     else {
       {
@@ -479,11 +490,22 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
 
       // A buffered write that failed later is still a failed clip: the last bytes are flushed and the file's own flush is checked before it is called finished.
       if (code >= 0 && p.headerWritten) { code = av_write_trailer(p.out); if (code >= 0) avio_flush(p.out->pb); if (code >= 0) code = p.out->pb->error < 0 ? p.out->pb->error : FlushFileBuffers(p.guard) ? 0 : AVERROR(EIO);
-        // Closing is part of the result: a clip is saved only when its last byte reached the file and the file closed.
-        if (code >= 0 && p.packets > 0) { if (!CloseHandle(p.guard) || takeInjected(3)) code = AVERROR(EIO); p.guard = INVALID_HANDLE_VALUE; }
+      }
+      // One terminal path for every ending: after a failure or with no picture written nothing more may reach the file, a clip that
+      // never took a real picture is emptied by its handle, and the handle is closed here once, its result joining the first failure,
+      // before the clip is announced as finished or refused.
+      if (code < 0 || p.packets == 0) p.discarded = true;
+      const bool empty = code >= 0 && p.packets == 0;
+      if (empty) c.proven = false;
+      if (!c.proven && p.fileCreated && p.guard != INVALID_HANDLE_VALUE) { LARGE_INTEGER start{}; SetFilePointerEx(p.guard, start, nullptr, FILE_BEGIN); SetEndOfFile(p.guard); }
+      if (p.guard != INVALID_HANDLE_VALUE) {
+        const bool closed = CloseHandle(p.guard) != 0 && !(p.packets > 0 && takeInjected(3));
+        p.guard = INVALID_HANDLE_VALUE;
+        // A close that failed does not show the file let go: the clip is then never announced, and only the host process ending settles it.
+        if (!closed) { std::lock_guard<std::mutex> hold(c.lock); c.unreleased = true; }
       }
       if (code < 0) refuse(c, writeFailure(code));
-      else if (p.packets == 0) { c.proven = false; refuse(c, "The encoder took the pictures but made no video."); }
+      else if (empty) refuse(c, "The encoder took the pictures but made no video.");
       else { std::lock_guard<std::mutex> hold(c.lock); c.finished = !c.failed; }
     }
     // A clip whose encoder never took a real frame is not a recording: the file this recorder adopted is emptied by its handle, which a
@@ -605,7 +627,7 @@ Recorder::~Recorder() {
   if (c.worker.joinable()) { if (done) c.worker.join(); else c.worker.detach(); }
 }
 
-bool Recorder::start(const std::wstring& path, ID3D11Device* device, int pageWidth, int pageHeight, bool stereo, const std::string& format, std::string* reason) {
+bool Recorder::start(const std::wstring& path, ID3D11Device* device, int pageWidth, int pageHeight, bool stereo, const std::string& format, std::string* reason, const std::string& fileId) {
   if (core_) { *reason = "A video is already recording."; return false; }
   if (const std::string why = unavailable(); !why.empty()) { *reason = why; return false; }
   if (codecOf(format) == AV_CODEC_ID_NONE) { *reason = "The video format \"" + format + "\" is not one this app records."; return false; }
@@ -617,6 +639,7 @@ bool Recorder::start(const std::wstring& path, ID3D11Device* device, int pageWid
   threads->SetMultithreadProtected(TRUE);  // the encoder uses the app's device from its own thread
   auto core = std::make_shared<Core>();
   core->path = path;
+  core->fileId = fileId;
   core->format = format;
   core->device = device;
   core->stereo = stereo;
@@ -638,7 +661,7 @@ bool Recorder::poll(Result* out) {
   if (!core_) return false;
   Core& c = *core_;
   std::unique_lock<std::mutex> hold(c.lock);
-  if (!c.done) return false;
+  if (!c.done || c.unreleased) return false;
   Result result;
   result.width = c.coded.width;
   result.height = c.coded.height;
@@ -669,6 +692,8 @@ Mode Recorder::mode() const {
 }
 
 void injectFailure(int kind) { g_injected = kind; }
+void stallFence(bool on) { g_stallFence = on; }
+int encodeCalls() { return g_encodeCalls; }
 
 void Recorder::holdWorker(bool on) {
   { std::lock_guard<std::mutex> hold(core_->lock); core_->hold = on; }

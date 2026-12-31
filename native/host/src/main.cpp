@@ -1298,7 +1298,7 @@ int main() {
                   fflush(stdout);
                 }
               } else if (command == 'v' || command == 'x') {
-                // "v<id>,<format>,<utf-8 path>\n" starts a video of the page, "x<id>\n" ends it; both answer "@video {json}".
+                // "v<id>,<format>,<file id>,<utf-8 path>\n" starts a video of the page, "x<id>\n" ends it; both answer "@video {json}".
                 const size_t end = governorCommands.find('\n');
                 if (end == std::string::npos) {
                   if (governorCommands.size() > 1100) governorCommands.clear();
@@ -1320,8 +1320,8 @@ int main() {
                   auto rec = std::make_unique<videorec::Recorder>();
                   if (video) reason = "A video is already recording or still being finished.";
                   else if (!presenter.hasFrame()) reason = "The app has not drawn a frame yet.";
-                  else if (const size_t split = line.find(',', comma + 1); split == std::string::npos || split + 1 >= line.size()) reason = "The video format or path is missing.";
-                  else if (rec->start(widen(line.substr(split + 1)), presenter.device(), pageW, pageH, stereo, line.substr(comma + 1, split - comma - 1), &reason)) {
+                  else if (const size_t split = line.find(',', comma + 1), at = split == std::string::npos ? split : line.find(',', split + 1); at == std::string::npos || at + 1 >= line.size() || at == split + 1) reason = "The video format, file or path is missing.";
+                  else if (rec->start(widen(line.substr(at + 1)), presenter.device(), pageW, pageH, stereo, line.substr(comma + 1, split - comma - 1), &reason, line.substr(split + 1, at - split - 1))) {
                     video = std::make_unique<VideoClip>();
                     video->id = id;
                     video->stereo = stereo;

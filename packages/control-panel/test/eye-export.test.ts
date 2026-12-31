@@ -176,3 +176,23 @@ test('a clip that cannot be read to its end fails the export though the program 
   await exportEye({ ...request, eye: 'left', bytes: 100 });
   assert.equal(await fs.readFile(request.output, 'utf8'), 'short');
 });
+
+// Intent (XR2-979 review, serve-and-export-one-playable-clip): the export reads exactly the playable prefix the viewer plays; a file that ends sooner fails it.
+test('a file shorter than its playable part fails the export', async t => {
+  const { request } = await standIn(t, `
+    const { writeFileSync } = await import('node:fs');
+    process.stdin.resume();
+    process.stdin.on('close', () => { writeFileSync(out, 'short'); });`);
+  await fs.writeFile(request.input, Buffer.alloc(100));
+  await assert.rejects(exportEye({ ...request, eye: 'left', bytes: 200 }), /could not be read/);
+});
+
+// Intent (XR2-979 review, both-eye-exports-read-the-whole-input): a program that exits cleanly without reading its input never leaves a finished eye.
+test('a program that exits cleanly before reading the whole clip fails the export', async t => {
+  const { request } = await standIn(t, `
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(out, 'short');
+    process.exit(0);`);
+  await fs.writeFile(request.input, Buffer.alloc(8 << 20));
+  await assert.rejects(exportEye({ ...request, eye: 'left', bytes: 8 << 20 }), /did not read the whole video/);
+});

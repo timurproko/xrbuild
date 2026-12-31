@@ -258,17 +258,15 @@ const VideoFrame = forwardRef<HTMLVideoElement, { video: Video; src: string; eye
 const failureOf = async (response: Response) => ((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not save the video';
 async function saveVideo(name: string, url: string) {
   const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
-  // Without the dialog the browser's own download takes the original file; an eye is made on request, so its answer is read first and a failure
-  // is shown instead of being saved under the clip's name.
+  // Without the dialog the browser's own download streams the file from its address, and it does not save an error answer as a download.
+  // The original is asked for one byte first, so a refusal is shown here; an eye is made on request, so asking first would make it twice.
   if (!picker) {
-    let href = url, made = '';
-    if (url.includes('video-eye')) {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(await failureOf(response));
-      made = href = URL.createObjectURL(await response.blob());
+    if (!url.includes('video-eye')) {
+      const probe = await fetch(url, { headers: { Range: 'bytes=0-0' } });
+      if (!probe.ok) throw new Error(await failureOf(probe));
+      void probe.body?.cancel();
     }
-    const link = document.createElement('a'); link.href = href; link.download = name; document.body.append(link); link.click(); link.remove();
-    if (made) setTimeout(() => URL.revokeObjectURL(made), 60_000);
+    const link = document.createElement('a'); link.href = url; link.download = name; document.body.append(link); link.click(); link.remove();
     return;
   }
   let handle: FileSystemFileHandle;

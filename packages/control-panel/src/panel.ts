@@ -3432,7 +3432,7 @@ export class Panel {
         availability: () => this.runner.videoAvailability(),
         owner: () => this.runner.videoOwner(),
         writerPid: () => this.runner.videoWriterPid(),
-        start: (file, format, owner) => this.runner.startHostVideo(file, format, owner),
+        start: (file, format, owner, fileId) => this.runner.startHostVideo(file, format, owner, fileId),
       },
       videoFormat: () => this.recorderFormat(),
       videoFormats: async () => (await this.videoFormats.offered()).formats,

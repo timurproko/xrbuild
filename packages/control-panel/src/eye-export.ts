@@ -60,8 +60,8 @@ export function exportEye(request: EyeExportRequest): Promise<void> {
     // A clip with a cut-off tail is read through a pipe, so the program sees exactly the bytes the viewer plays and no more.
     // The program may reach end of input after a failed read and still exit 0 with a shorter clip, so the export succeeds only once the
     // whole prefix was fed.
-    let fed = request.bytes === undefined, readFailure = '';
-    if (request.bytes !== undefined && child.stdin) createReadStream(request.input, { start: 0, end: request.bytes - 1 }).on('error', error => { readFailure = error.message; child.stdin?.destroy(); }).pipe(child.stdin).on('finish', () => { fed = true; }).on('error', () => {});
+    let fed = request.bytes === undefined, readFailure = '', read = 0;
+    if (request.bytes !== undefined && child.stdin) createReadStream(request.input, { start: 0, end: request.bytes - 1 }).on('data', chunk => { read += chunk.length; }).on('end', () => { if (read !== request.bytes) readFailure = 'the file ends before its playable part does'; }).on('error', error => { readFailure = error.message; child.stdin?.destroy(); }).pipe(child.stdin).on('finish', () => { fed = true; }).on('error', () => {});
     let out = '';
     let settled = false;
     let ended!: () => void;

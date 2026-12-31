@@ -634,11 +634,11 @@ export class HostRunner extends EventEmitter {
    * Has the running display host start writing an MP4 of its page to `file` in `format`: `opened` settles once its encoder accepted
    * a first real frame, `closed` once the writer is gone.
    */
-  startHostVideo(file: string, format: VideoFormat, owner: object | null): HostClip {
+  startHostVideo(file: string, format: VideoFormat, owner: object | null, fileId: string): HostClip {
     if (owner !== this.host) throw new Error('The run this video was started in has ended');
     const unavailable = this.videoAvailability();
     if (unavailable || !this.host) throw new Error(unavailable ?? 'The display host is not running');
-    return this.videos.start(this.host, file, format);
+    return this.videos.start(this.host, file, format, fileId);
   }
 
   /**

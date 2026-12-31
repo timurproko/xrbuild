@@ -1921,16 +1921,33 @@ static void testVideoRecorder() {
       std::ifstream kept(taken, std::ios::binary);
       EXPECT(std::string(std::istreambuf_iterator<char>(kept), {}) == "not a video");
 
+      // Intent (own-output-from-first-open): the host adopts exactly the file the panel reserved, named by "<volume serial>:<file index>".
+      // An empty file that is not that one is refused and left alone; the adopted one cannot be moved or deleted while it is written.
+      const auto fileIdOf = [](const std::wstring& file) {
+        const HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        BY_HANDLE_FILE_INFORMATION info{};
+        const bool read = h != INVALID_HANDLE_VALUE && GetFileInformationByHandle(h, &info);
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+        return read ? std::to_string(info.dwVolumeSerialNumber) + ":" + std::to_string((uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow) : std::string();
+      };
+      const std::wstring other = dir + L"\\other.mp4";
+      { std::ofstream(other, std::ios::binary); }
+      videorec::Recorder misnamed;
+      std::string misnamedWhy;
+      EXPECT(!misnamed.start(other, device.Get(), w, h, false, format, &misnamedWhy, "1:2") || misnamed.stop(0, 5000).reason.find("left as it is") != std::string::npos);
+      EXPECT(std::filesystem::exists(other) && std::filesystem::file_size(other) == 0);
+
       const std::wstring quiet = dir + L"\\quiet.mp4";
       videorec::Recorder rec;
       std::string reason;
       { std::ofstream reserved(quiet, std::ios::binary); }
-      EXPECT(rec.start(quiet, device.Get(), w, h, false, format, &reason));
+      EXPECT(rec.start(quiet, device.Get(), w, h, false, format, &reason, fileIdOf(quiet)));
       double at = 1000.0;
       for (const auto began = std::chrono::steady_clock::now(); !rec.proven() && std::chrono::steady_clock::now() - began < std::chrono::seconds(60);) {
         if (rec.takeFrameRequest()) rec.write({device.Get(), context.Get(), page.Get(), at}, &reason);
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
       }
+      EXPECT(!MoveFileW(quiet.c_str(), (quiet + L".moved").c_str()) && !DeleteFileW(quiet.c_str()) && std::filesystem::exists(quiet));
       std::this_thread::sleep_for(std::chrono::milliseconds(4500));  // the page stays still after its one initial picture; nothing is written
       // A file still being written has no total length yet: its last picture's time says how far the readable clip runs.
       const std::string shown = probeText(quiet, L"packet=pts_time");
@@ -1944,16 +1961,10 @@ static void testVideoRecorder() {
       std::filesystem::copy_file(quiet, cutCopy, std::filesystem::copy_options::overwrite_existing);
       std::filesystem::resize_file(cutCopy, std::filesystem::file_size(cutCopy) - 20);
       EXPECT(pixelAt(cutCopy, 1.5, w, h, w / 4, h / 4, &cut) && closeTo(cut, 255, 0, 0));
-      // The writer holds the file it adopted: a file put at its name meanwhile is never written to, and the clip is not lost.
-      const std::wstring moved = dir + L"\\quiet-moved.mp4";
-      EXPECT(MoveFileW(quiet.c_str(), moved.c_str()));
-      { std::ofstream(quiet, std::ios::binary) << "foreign"; }
       const videorec::Result closed = rec.stop(at + 4500.0);
       EXPECT(closed.ok && closed.recorded);
-      std::ifstream foreign(quiet, std::ios::binary);
-      EXPECT(std::string(std::istreambuf_iterator<char>(foreign), {}) == "foreign");
       std::array<int, 3> quietPixel{};
-      EXPECT(pixelAt(moved, 3.0, w, h, w / 4, h / 4, &quietPixel) && closeTo(quietPixel, 255, 0, 0));  // a seek inside the hold lands on the page
+      EXPECT(pixelAt(quiet, 3.0, w, h, w / 4, h / 4, &quietPixel) && closeTo(quietPixel, 255, 0, 0));  // a seek inside the hold lands on the page
 
       const uint8_t bgrRed[3] = {0, 0, 255}, bgrGreen[3] = {0, 255, 0};
       auto red = makeTestPage(device.Get(), context.Get(), w, h, bgrRed), green = makeTestPage(device.Get(), context.Get(), w, h, bgrGreen);
@@ -2002,20 +2013,36 @@ static void testVideoRecorder() {
       EXPECT(markers.size() == 3 && markers[0] && markers[0] != markers[1] && markers[1] != markers[2] && markers[0] != markers[2]);
       held.holdWorker(false);
       EXPECT(held.stop(1200.0).ok);
+      // Intent: a frame is encoded only after its own GPU conversion has finished, not merely been submitted. While the conversion reads as
+      // unfinished nothing reaches the encoder; once it finishes, the picture does.
+      {
+        videorec::Recorder gated;
+        EXPECT(open(gated, dir + L"\\gated.mp4", true));
+        const int before = videorec::encodeCalls();
+        videorec::stallFence(true);
+        draw(gated, 1500.0);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        EXPECT(videorec::encodeCalls() == before);
+        videorec::stallFence(false);
+        for (const auto began = std::chrono::steady_clock::now(); videorec::encodeCalls() == before && std::chrono::steady_clock::now() - began < std::chrono::seconds(5);) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        EXPECT(videorec::encodeCalls() > before);
+        EXPECT(gated.stop(2000.0).ok);
+      }
       for (int kind : {1, 2, 3}) {
         videorec::Recorder r;
         if (kind == 1) videorec::injectFailure(1);
         EXPECT(open(r, dir + L"\\fail" + std::to_wstring(kind) + L".mp4", false));
         videorec::Result outcome;
         bool settled = false, injected = kind == 1, asked = false;
-        for (const auto began = std::chrono::steady_clock::now(); !settled && std::chrono::steady_clock::now() - began < std::chrono::seconds(30);) {
+        for (const auto began = std::chrono::steady_clock::now(); !settled && std::chrono::steady_clock::now() - began < std::chrono::seconds(kind == 3 ? 4 : 30);) {
           if (r.takeFrameRequest()) draw(r, 1000.0);
           if (!injected && r.proven()) { videorec::injectFailure(kind); injected = true; }
           if (kind == 3 && injected && !asked) { r.requestStop(1500.0); asked = true; }
           settled = r.poll(&outcome);
           std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
-        EXPECT(settled && !outcome.ok && !outcome.reason.empty());
+        // A close that failed is not a release: that clip is never announced, the others are, once, with their reason.
+        EXPECT(kind == 3 ? !settled : settled && !outcome.ok && !outcome.reason.empty());
         videorec::Result again;
         EXPECT(!r.poll(&again));  // one outcome
       }

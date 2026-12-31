@@ -54,8 +54,14 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     const edge = (side: 'left' | 'right') => shot('dialog.shot-viewer .shot-frame', side === 'right' ? 'Math.floor(f.right) - 4' : 'Math.ceil(f.left) + 2', 'Math.floor(f.top + f.height / 2)');
     const shoot = async (name: string) => {
       if (!process.env.XRB_EVIDENCE_DIR) return;
-      const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
-      await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
+      for (const [suffix, width] of [['', 1280], ['-narrow', 420]] as const) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false });
+        await sleep(400);
+        const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+        await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR!, `${name}${suffix}.png`), Buffer.from(data, 'base64'));
+      }
+      await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+      await sleep(400);
     };
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
@@ -205,7 +211,7 @@ test('Compare shows one moment of the clip in both eyes and keeps its time; Save
       // A chosen eye is made by the panel and answers late; this stands in for that answer, one part every 150 ms, or for its refusal.
       window.parts = [1, 2, 3, 4].map(n => new Uint8Array(4096).fill(n)); window.eyeAnswer = 'parts';
       window.fetch = (...args) => {
-        if (!String(args[0]).includes('video-eye')) return fetchNow(...args);
+        if (!String(args[0]).includes('video-eye')) { window.fetched.push(String(args[0])); return fetchNow(...args); }
         window.fetched.push(String(args[0]));
         if (window.eyeAnswer === 'refused') return Promise.resolve(new Response(JSON.stringify({ error: 'This PC cannot save one eye' }), { status: 409 }));
         return Promise.resolve(new Response(new ReadableStream({ async start(controller) { for (const part of window.parts) { controller.enqueue(part); await new Promise(resolve => setTimeout(resolve, 150)); } controller.close(); } }), { status: 200 }));
@@ -248,5 +254,13 @@ test('Compare shows one moment of the clip in both eyes and keeps its time; Save
     await choose('Save left eye…');
     await until(`window.saved.length === ${refused + 1} && window.saved[${refused}].aborted`);
     assert.deepEqual(await evaluate(`[window.saved[${refused}].closed, window.saved[${refused}].chunks.length]`), [0, 0], 'nothing is written and the file is not closed as complete');
+    // Without the dialog every row is the browser's own download of the address: no clip is fetched into memory, and a refused original is shown, not downloaded.
+    await evaluate(`window.showSaveFilePicker = undefined; window.links = []; HTMLAnchorElement.prototype.click = function () { window.links.push([this.getAttribute('href'), this.download]); }; window.fetched = []`);
+    await choose('Save…');
+    await until(`window.links.length === 1`);
+    assert.deepEqual(await evaluate(`[window.links[0][1], window.links[0][0].startsWith('blob:'), window.fetched.filter(url => url.includes('/video?') || url.includes('/video-eye?')).length]`), ['Sample-video.mp4', false, 1], 'the original is one probe and a plain link');
+    await choose('Save right eye…');
+    await until(`window.links.length === 2`);
+    assert.deepEqual(await evaluate(`[window.links[1][1], window.links[1][0].includes('video-eye') && window.links[1][0].includes('eye=right'), window.fetched.filter(url => url.includes('/video?') || url.includes('/video-eye?')).length]`), ['Sample-right.mp4', true, 1], 'an eye is a plain link and is not made twice');
   });
 });

@@ -16,7 +16,7 @@ function fixture() {
   const runner = { videoAnswered: (answer: Record<string, unknown>) => clips.answered(answer) };
   const idOf = () => /^v([0-9a-f]+),/.exec(lines.find(line => line.startsWith('v')) ?? '')![1];
   const settled = (promise: Promise<unknown>) => Promise.race([promise.then(() => true, () => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 25))]);
-  return { runner, child, stdin, lines, idOf, settled, start: () => clips.start(child as never, 'C:/clips/a.mp4', 'h264') };
+  return { runner, child, stdin, lines, idOf, settled, start: () => clips.start(child as never, 'C:/clips/a.mp4', 'h264', '3735928559:281474976710657') };
 }
 
 test('an opening the host refuses rejects with its reason, closes the clip and frees the slot', async () => {
@@ -79,9 +79,9 @@ test('the start command names the format before the path, and an unknown format 
   const { lines, idOf, start, child, stdin } = fixture();
   start();
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(lines[0], `v${idOf()},h264,C:/clips/a.mp4`);
+  assert.equal(lines[0], `v${idOf()},h264,3735928559:281474976710657,C:/clips/a.mp4`);
   const other = fixture();
-  assert.throws(() => new HostVideoClips().start(other.child as never, 'C:/clips/b.mp4', 'vp9' as never), /not known/);
+  assert.throws(() => new HostVideoClips().start(other.child as never, 'C:/clips/b.mp4', 'vp9' as never, '1:2'), /not known/);
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(other.lines, []);
   void child; void stdin;

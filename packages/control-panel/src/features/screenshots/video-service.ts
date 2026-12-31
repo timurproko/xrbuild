@@ -30,7 +30,7 @@ export interface VideoHostPort {
   /** Process id of the writer of a clip started now. */
   writerPid(): number | null;
   /** Throws why the host cannot take a clip now. */
-  start(file: string, format: VideoFormat, owner: object | null): HostClip;
+  start(file: string, format: VideoFormat, owner: object | null, fileId: string): HostClip;
 }
 export interface VideoPorts {
   userRoot?: string;
@@ -112,7 +112,7 @@ export class VideoService {
     const writerStart = await this.store.startOf(writer);
     const record = await this.store.begin({ app, appName: run.projectName ?? run.projectId!, platform, layout: 'single', width: 0, height: 0, owner: writer, ...(writerStart ? { ownerStart: writerStart } : {}) });
     let handle: HostClip;
-    try { sameRun(); handle = this.ports.host.start(this.store.filePath(record), format, owner); } catch (error) {
+    try { sameRun(); handle = this.ports.host.start(this.store.filePath(record), format, owner, record.fileId!); } catch (error) {
       await this.store.removeReservation(record).catch(() => {});
       throw error instanceof HttpError ? error : new HttpError(409, (error as Error).message);
     }

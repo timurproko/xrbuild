@@ -2,6 +2,7 @@
 // writes a fragmented MP4 (`moov`, then `moof` + `mdat` pairs), so a file that was cut short still holds every fragment that
 // was finished, and `inspectFragments` says where the last whole one ends.
 import fs from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import type { VideoFormat } from './video-formats.ts';
 
 /** Reads exactly `length` bytes at `position`; a short read is an error, never zeros read as boxes. */
@@ -57,8 +58,8 @@ export interface Fragments { timescale: number; fragments: number; durationMs: n
  * Reads the movie header's time scale and size, then reads the end of the timeline (the later of the summed sample durations and the last fragment's start plus its length) over every complete `moof` + `mdat` pair.
  * `keepBytes` is where the last whole fragment ends; `indexEnd` also keeps a whole seek index after it.
  */
-export async function inspectFragments(file: string): Promise<Fragments | null> {
-  const handle = await fs.open(file, 'r');
+export async function inspectFragments(file: string | FileHandle): Promise<Fragments | null> {
+  const opened = typeof file === 'string', handle = opened ? await fs.open(file, 'r') : file;
   try {
     const { size } = await handle.stat();
     const { boxes } = await readTopLevel(handle, size);
@@ -122,5 +123,5 @@ export async function inspectFragments(file: string): Promise<Fragments | null> 
     const stereo = movie.includes('side-by-side');
     const format = movie.includes('hvc1') ? 'hevc' : movie.includes('av01') ? 'av1' : movie.includes('avc1') ? 'h264' : null;
     return { timescale, fragments, durationMs: timescale ? Math.max(ticks, timelineEnd) * 1000 / timescale : 0, width, height, keepBytes, indexEnd, stereo, format, validEnd, trailing, empty };
-  } finally { await handle.close(); }
+  } finally { if (opened) await handle.close(); }
 }
