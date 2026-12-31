@@ -14,7 +14,7 @@ When the list read fails, the offer is not published and whatever was published 
 
 A job's admission pauses discovery, which aborts the signal `prepareOffer` holds. The feature then leaves the shared read: a read no dialog waits for stops, and its Git processes end before admission goes on; a read a dialog waits for goes on. An Update job also stops a list read still running when its body starts (the quiet refresh of the dialog whose Update was pressed) and waits for its Git processes, because both fetch the same ref. An Update that moved a checkout clears the covering read when it ends, because the checkouts it compared against moved; one that moved nothing keeps it.
 
-A held review (the conflict dialog's read, replan and comparisons) fetches the workspace's tracking ref as the list read does, and Git refuses a second fetch of one ref while the first runs. A held review therefore pauses discovery, so a list read no dialog waits for stops and its Git processes end, waits for a dialog's read to finish, and keeps discovery waiting until it is done.
+The conflict dialog's replan fetches the workspace's tracking ref as the list read does, and Git refuses a second fetch of one ref while the first runs. The replan therefore pauses discovery, so a list read no dialog waits for stops and its Git processes end, waits for a dialog's read to finish, and keeps discovery waiting until it is done; a check it held back runs after it. The conflict dialog's other reads, one of which every Update click makes, only read local refs and leave discovery alone.
 
 ## After an Update
 

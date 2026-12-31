@@ -5,7 +5,7 @@
 - [x] 1.1 Publish an offer only once the list it opens is read, and retry a failed read quietly with a growing wait.
 - [x] 1.2 Serve the covering read as ready, and let a starting job stop a read no dialog waits for.
 - [x] 1.3 After an Update that moved a checkout, withhold an offer for a checkout it did not prove until the following check reads its list again, and keep the list of an Update that moved nothing.
-- [x] 1.4 Stop a background list read before a held review reads, since both fetch the workspace's tracking ref.
+- [x] 1.4 Stop a background list read before the conflict dialog's replan, since both fetch the workspace's tracking ref.
 
 ## 2. The dialog
 

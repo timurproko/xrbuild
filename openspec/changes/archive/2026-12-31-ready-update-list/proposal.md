@@ -11,7 +11,7 @@ The status bar's **Update** appeared as soon as a lightweight check saw new comm
 - A newer commit found while Update already shows is read in the background. Until then Update keeps its offer and opens the list it has.
 - A failed early read keeps Update hidden, shows no notice and is tried again by itself after 30 seconds, then after twice the last wait, up to five minutes.
 - After an Update that moved a checkout, an offer for a checkout the Update did not bring up to date stays hidden until the check that follows reads its list again. An Update that moved nothing keeps its offers and their list.
-- The conflict dialog's reads wait for a background list read to stop, as both fetch the same ref.
+- The conflict dialog's replan waits for a background list read to stop, as both fetch the same ref.
 - Closing the dialog while it reads origin leaves no error in the panel log; a read that fails is still logged.
 - The dialog's Update button loses its tooltip.
 - Update opened with no list read, from a maintenance link, still checks first. Update still applies exactly the commits on the list shown and fetches again before it does.
