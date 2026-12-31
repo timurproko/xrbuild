@@ -271,7 +271,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // marker, visible text, import or URL changes.
   // Re-pinned (Repeat glyph): one icon path is added to the shared icon table the setup view carries; no marker, visible text,
   // import or URL changes.
-  'setup.mjs': ['60d410cdcb6e9551fa0bda1b2cbebc3739980b178f931f3badcd03b74cd3ccbe', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'setup.mjs': ['4700757ba711721512e05b47fcea9359191b26d84fdffbfd3d28ae2411586e71', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
