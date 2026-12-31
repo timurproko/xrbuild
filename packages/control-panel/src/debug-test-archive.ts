@@ -160,7 +160,7 @@ export class TestArchive {
     }
     return {...run,finalized:row.finalized,files};
   }
-  async finish(run: CheckRun, observations: unknown[], events: { at: number; stage: string }[]) {
+  async finish(run: CheckRun, observations: unknown[], events: { at: number; stage: string }[], notes: { reason?: string; output?: { at: number; line: string }[] } = {}) {
     const source = await this.source(), root = this.folder(run.id), now = Date.now();
     const report: PublishedRun = { source, run: run.id, check: run.check, scope: run.part, app: appReference(run.app), build: run.build, platform: run.platform, start: run.start, finalized: now, outcome: run.outcome, artifacts: ['report'] };
     const reference = `xrbuild-log://v1/${source}/${run.id}/report`;
@@ -168,7 +168,7 @@ export class TestArchive {
     for (const entry of await fs.readdir(root, { withFileTypes: true })) {
       if (entry.isFile() && (isTestLog(entry.name) || captureName.test(entry.name) || entry.name === 'observations.txt')) files.push({ id: `local-${files.length}`, name: entry.name });
     }
-    const payload = { ...report, reference, ...(run.diagnostic ? { diagnostic: diagnosticText(run.diagnostic) } : {}), completed: run.completed, attempts: run.attempt, observations, events };
+    const payload = { ...report, reference, ...(run.diagnostic ? { diagnostic: diagnosticText(run.diagnostic) } : {}), completed: run.completed, attempts: run.attempt, ...notes, observations, events };
     const bytes = Buffer.from(JSON.stringify(payload, null, 2));
     if (bytes.length > 2*1024*1024) throw new Error('Report exceeds publication limit.');
     await atomic(path.join(this.publicRoot, run.id, 'report.json'), payload);

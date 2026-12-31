@@ -20,6 +20,10 @@ test('the App card draws a library\'s sub-headings, toggles and several-of choic
     // Each sub-heading owns the settings under it, in the order the library declares them.
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${library} .settings-library-group')).map(g => [g.querySelector('[data-settings-heading]')?.textContent, Array.from(g.querySelectorAll('[name^="componentSettings."]')).map(x => x.name.split('.').pop())])`),
       [['Understanding', ['quiet', 'languages']], ['Performance', ['device', 'early']]]);
+    // Reported: a line stood above the first sub-heading, under the tabs. Lines only part one sub-heading from the next.
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${library} .settings-library-group')).map(g => getComputedStyle(g).borderTopStyle)`), ['none', 'solid']);
+    // The library names its tab itself (Voice Assistant's settings read Voice); the tab is the section's title.
+    assert.equal(await evaluate(`document.querySelector('#app-tab-library-bundled-parameter-kinds').textContent`), 'Kinds');
     assert.deepEqual(await evaluate(`[document.querySelector('${field('quiet')}').checked, document.querySelector('${field('early')}').checked]`), [true, false], 'a toggle shows its default');
 
     await evaluate(`document.querySelector('${field('quiet')}').click()`);

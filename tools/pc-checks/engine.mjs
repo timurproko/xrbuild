@@ -919,7 +919,7 @@ const RUNNERS = {
     return { phases: [], results: liveResults(rows) };
   },
   recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE }),
-  eyes: (run, options, step) => eyesCheck(run, options, { step, api, begin, withRelaunch, seconds: secondsOf('eyes', options) }),
+  eyes: (run, options, step) => eyesCheck(run, options, { step, api, begin, withRelaunch, seconds: secondsOf('eyes', options), ask: context().answer ? ask : null }),
   'webxr-hands': async (run, options, step) => (await import('./webxr-hands-check.mjs')).webxrHandsCheck(run, options, { step, api, sleep, begin, withRelaunch, move: MOVE, launchBrowser: () => RUNNERS.launch(run, { ...options, platform: 'browser', part: 'open' }, step) }),
   async handlook(run, options, step) {
     const { presets } = await api(run.port, 'GET', '/api/hands/presets');
@@ -1932,7 +1932,6 @@ async function captureCheck(options) {
   const ports = options.port ? [options.port] : [...new Set([envPort, ...PANEL_PORTS].filter(Boolean))];
 
   log.say(`XR Build PC check: ${check.title} (${check.id}), about ${check.minutes} minutes: ${check.about(options.seconds ?? check.seconds)}.`);
-  // Where and when it ran is for the agent reading the log; the window keeps to what the person does.
   log.record(`Started ${startedAt.toString()}`);
   log.record(`${context().ownedOnly ? '' : `Computer ${os.hostname()} | `}Windows ${os.release()} | Node.js ${process.version}`);
   log.say(`Log file: ${context().ownedOnly ? path.basename(options.logFile) : options.logFile}`);

@@ -15,7 +15,7 @@ import { autoRestartsAfter } from './rebuild-dialog.ts';
 import { announceUpdateNotice, showCarriedUpdateNotice } from './update-notice.js';
 import { toast } from '../../design-system/enhancers/toast.js';
 import { watchBackgroundFailures } from './background-failure.js';
-import { panelAwayLabel, watchingRestart } from '../shell/panel-away.js';
+import { panelAwayLabel, panelRestarting, watchingRestart } from '../shell/panel-away.js';
 import { rememberUiRevision, swapPage } from '../shell/panel-swap.js';
 
 /**
@@ -159,8 +159,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   doc.body.append(moreMenu);
   doc.body.append(bar);
   doc.body.classList.add('ds-has-status-bar');
-  // A new document can carry the restart handoff before the normal restarting flag is set.
-  const restarting = () => !!doc.xrbPanelRestarting || !!doc.xrbUpdateRestarting || doc.documentElement.hasAttribute('data-restart-handoff');
+  const restarting = () => panelRestarting(doc);
   /** Inline actions follow maintenance priority. Restart also describes why it cannot run while it stays listed in More. */
   const paint = (entry) => {
     const { item, needed, reason } = entry;

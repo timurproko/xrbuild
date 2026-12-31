@@ -3,11 +3,11 @@
 // Recorder's own route, each through an extension host.
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
 import { createPortal } from 'react-dom';
-import { Badge, Grid, Icon, IconButton, Media, MediaCard, SecondaryTabs, Select, Slider, Timeline, type TimelineRange } from '../../design-system/components/index.ts';
+import { Alert, Badge, Button, Grid, Icon, IconButton, Media, MediaCard, SecondaryTabs, Select, Slider, Timeline, type TimelineRange } from '../../design-system/components/index.ts';
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
-import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, photoDetail, useStore, type Item, type Photo, type Store, type Take } from './model.ts';
+import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, photoDetail, useStore, MEDIA_SYNC_NOTE, type Item, type Photo, type Store, type Take } from './model.ts';
 
 type Eye = 'left' | 'right';
 type View = Eye | 'compare';
@@ -374,11 +374,13 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
   const show = (key: string, arrow = 0) => { setArrived(arrow); setOpen(key); setCurrent(key); };
   const step = (by: number, arrow = false) => show(shown[Math.min(shown.length - 1, Math.max(0, index + by))].key, arrow ? by : 0);
   const place: Place = { index, total: shown.length, arrived };
+  const gotIt = async () => { ctx.store.set({ mediaSyncNote: false }); try { await ctx.photos.request('media-sync-note-ack', { method: 'POST', body: {} }); } catch (error) { fail((error as Error).message); void ctx.refresh(); } };
   return <>
     {createPortal(<>
       <Select compact name="recordings-platform" value={state.platform} options={['all', ...PLATFORMS, 'unknown']} labels={PLATFORM_LABELS} buttonAttributes={{ 'aria-label': 'Platform' }} onChange={value => ctx.store.set({ platform: value })} />
       <Select compact name="recordings-format" value={state.format} options={['all', 'photo', 'hands']} labels={FORMAT_LABELS} buttonAttributes={{ 'aria-label': 'Format' }} onChange={value => ctx.store.set({ format: value })} />
     </>, center)}
+    {state.mediaSyncNote ? <Alert className="rec-sync-note" role="status"><strong>{MEDIA_SYNC_NOTE.title}</strong><span>{MEDIA_SYNC_NOTE.text}</span><Button size="sm" onClick={() => void gotIt()}>Got it</Button></Alert> : null}
     <div className="shots">
       {shown.length === 0
         ? <EmptyState variant="plain">{all.length === 0 ? 'No recordings yet.' : 'No recordings match these filters.'}</EmptyState>
@@ -456,10 +458,10 @@ export default {
     async function refresh() {
       const [shots, state] = await Promise.all([photos.request('list').catch(() => null), hands.request('state').catch(() => null)]);
       const patch: Record<string, unknown> = {};
-      if (shots) { patch.photos = shots.screenshots; patch.photoCapture = shots.capture; }
+      if (shots) { patch.photos = shots.screenshots; patch.photoCapture = shots.capture; patch.mediaSyncNote = shots.mediaSyncNote === true; }
       if (state) { patch.takes = state.entries; patch.handsCapture = state.capture; }
       const next = { ...base.get(), ...patch };
-      if (JSON.stringify([next.photos, next.photoCapture, next.takes, next.handsCapture]) !== JSON.stringify([base.get().photos, base.get().photoCapture, base.get().takes, base.get().handsCapture])) base.set(patch);
+      if (JSON.stringify([next.photos, next.photoCapture, next.takes, next.handsCapture, next.mediaSyncNote]) !== JSON.stringify([base.get().photos, base.get().photoCapture, base.get().takes, base.get().handsCapture, base.get().mediaSyncNote])) base.set(patch);
     }
     const stopPanel = drawInto(tab.body, <Panel ctx={ctx} center={tab.center} />);
     // Each run bar gets a slot of its own; both the Apps bar and the header's control are live at once.

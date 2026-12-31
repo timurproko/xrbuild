@@ -67,7 +67,7 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
   const [id,choose]=useState(initial.active?.check ?? sessionStorage.getItem('debug.tests.case') ?? 'inputs'),[part,setPart]=useState(initial.active?.part ?? 'all'),[platformChoice,setPlatformChoice]=useStoredValue('debug.tests.platform'),[foldedGroups,setFoldedGroups]=useStoredValue('debug.tests.folded');
   const [returnCount,markReturn]=useState(0), caseList=useRef<HTMLDivElement>(null), revealCase=useRef(false);
   const [app,setApp]=useState(initial.active?.app ?? localStorage.getItem('panel.selected') ?? ''), [search,setSearch]=useState<string|null>(null),[tab,setTab]=useState('steps'),[pathMenu,setPathMenu]=useState(false),[pending,setPending]=useState(false),[linkError,setLinkError]=useState('');
-  const revision=useRef(0), locked=useRef(false), searchBar=useRef<HTMLDivElement>(null), badge=useRef<HTMLSpanElement>(null), runControl=useRef<HTMLDivElement>(null);
+  const revision=useRef(0), shown=useRef(0), asked=useRef(0), locked=useRef(false), searchBar=useRef<HTMLDivElement>(null), badge=useRef<HTMLSpanElement>(null), runControl=useRef<HTMLDivElement>(null);
   const run = state.active, spec = state.catalog.find(c=>c.id === (run?.check ?? id)) ?? state.catalog[0], selectedApp=projects.find(p=>p.id===app);
   // The catalog names each test's platforms: a one-platform test fixes it, and a test with several keeps the person's last
   // choice among them. A running test keeps the platform it started on.
@@ -76,13 +76,19 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
   const {needs,warnings}=preparation(spec,platform,selectedApp,state.exe), history=state.history.filter(r=>r.check === spec.id);
   const recent = history.find(r=>r.part===part && r.platform===platform && r.app===app);
   const running=run?.status==='Running', showing=mode==='test' || !!run, stateLabel=running?'Running':state.busy?'Busy':warnings.includes('Choose a workspace app.')?'Choose app':warnings.length || linkError?'Not ready':'Ready';
-  const refresh=async()=>{const v=++revision.current;const next=await testApi<TestState>();if(v===revision.current){setState(next);setLinkError('');}};
+  // Reads can finish out of order: one shows unless a read started after it already shows. Showing only the latest read
+  // started would keep the page at an old step for as long as panel events start reads faster than one finishes, as a
+  // Quest app's input report does each second.
+  const refresh=async()=>{const v=++revision.current;asked.current=Date.now();const next=await testApi<TestState>();if(v>shown.current){shown.current=v;setState(next);setLinkError('');}};
   useEffect(()=>{
     let disposed=false;
     const sync=()=>{void refresh().catch(e=>{if(!disposed)setLinkError(e.message);});};
     window.addEventListener('debug-test-changed',sync);window.addEventListener('focus',sync);sync();
-    return ()=>{disposed=true;revision.current++;window.removeEventListener('debug-test-changed',sync);window.removeEventListener('focus',sync);};
+    return ()=>{disposed=true;shown.current=++revision.current;window.removeEventListener('debug-test-changed',sync);window.removeEventListener('focus',sync);};
   },[]);
+  // A running test is read at least once a second even without events, so one the page never received leaves it behind
+  // for no longer than that.
+  useEffect(()=>{if(!running)return;const timer=setInterval(()=>{if(Date.now()-asked.current>=1000)void refresh().catch(e=>setLinkError(e.message));},250);return ()=>clearInterval(timer);},[running]);
   useEffect(()=>{if(run){setMode('test');choose(run.check);setApp(run.app);setPart(run.part);consoleDrawer()?.hide();}},[run?.id]);
   useEffect(()=>{sessionStorage.setItem('debug.tests.case',id);},[id]);
   useEffect(()=>{
@@ -120,9 +126,11 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
     return ()=>{document.removeEventListener('ds-run-target-changed',follow);document.body.dataset.testRun='';};
   },[showing,running]);
   useEffect(()=>{if(search!==null)searchBar.current?.querySelector('input')?.focus();},[search===null]);
-  const action=async(fn:()=>Promise<unknown>)=>{if(locked.current)return;locked.current=true;setPending(true);try{await fn();await refresh();}catch(e){notify((e as Error).message);}finally{locked.current=false;setPending(false);}};
-  const stop=()=>void action(()=>testApi('/stop',{run:run?.id}));
-  const play=()=>void action(async()=>{const active=await testApi<CheckRun>('/start',{check:spec.id,part,platform,app:camera.includes(spec.id)||spec.id==='installed-package'?'':app,exe:state.exe?.id});consoleDrawer()?.hide();revision.current++;setState(s=>({...s,active}));});
+  // `moved`: the press acts on the run as the page shows it, and the panel refuses it (409) once the run has moved on; the
+  // page then shows the run as it is now instead of a message about the old one.
+  const action=async(fn:()=>Promise<unknown>,moved=false)=>{if(locked.current)return;locked.current=true;setPending(true);try{await fn().catch((e:Error&{status?:number})=>{if(!moved || e.status!==409)throw e;});await refresh();}catch(e){notify((e as Error).message);}finally{locked.current=false;setPending(false);}};
+  const stop=()=>void action(()=>testApi('/stop',{run:run?.id}),true);
+  const play=()=>void action(async()=>{const active=await testApi<CheckRun>('/start',{check:spec.id,part,platform,app:camera.includes(spec.id)||spec.id==='installed-package'?'':app,exe:state.exe?.id});consoleDrawer()?.hide();shown.current=++revision.current;setState(s=>({...s,active}));});
   const query=(search??'').trim().toLowerCase(), filtered=state.catalog.filter(c=>[c.title,c.id,...c.platforms,...c.parts.map(p=>p.name)].join(' ').toLowerCase().includes(query));
   const pick=(c:CheckItem)=>{choose(c.id);setPart('all');setTab('steps');};
   return <>{createPortal(<Select compact name="debug-mode" value={showing?'test':'overlay'} options={['overlay','test']} labels={{overlay:'Overlay',test:'Tests'}} disabled={!!run || pending} buttonAttributes={{'aria-label':'Debug workspace'}} onChange={v=>{setMode(v);sessionStorage.setItem('debug.mode',v);}} />,document.getElementById('debug-mode')!)}
@@ -141,7 +149,7 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
       <div id="test-results" role="tabpanel">{tab==='history'?<TestHistory runs={history} spec={spec} appName={v=>projects.find(p=>p.id===v)?.manifest?.name ?? v} targets={targets} remove={run=>void action(()=>testApi('/delete',{run}))} warn={notify}/>:<ul className="ds-choice-list ds-setup-checks ds-setup-choices" aria-label="Test steps">{[...(spec.parts.length>1?[{id:'all',name:'All steps',seconds:undefined}]:[]),...spec.parts].map(p=><li className="ds-setup-step" key={p.id}><button type="button" aria-label={p.name} aria-pressed={p.id===part || spec.parts.length===1} onClick={()=>setPart(p.id)}><Flex as="span" gap={8}>{p.id==='all'?<Icon name="layers"/>:<span className="muted mono">{String(spec.parts.indexOf(p)+1).padStart(2,'0')}</span>}<span>{p.name}</span><Spacer/>{(run?.completed ?? recent?.completed)?.includes(p.id) ? <Badge tone="neutral">Done</Badge> : running && run.current===p.id ? <Badge tone="run">Running</Badge>:null}</Flex></button></li>)}</ul>}</div></Stack></Card>
       {(linkError || state.error) && <EmptyState error role="alert">{linkError || state.error}</EmptyState>}</Stack>
     </>}
-    {running && <RunModal run={run} spec={spec} pending={pending} stop={stop} next={()=>void action(()=>testApi('/next',{run:run.id}))} answer={answer=>void action(()=>testApi('/answer',{run:run.id,prompt:run.prompt?.id,answer}))} />}
+    {running && <RunModal run={run} spec={spec} pending={pending} stop={stop} next={()=>void action(()=>testApi('/next',{run:run.id}),true)} answer={answer=>void action(()=>testApi('/answer',{run:run.id,prompt:run.prompt?.id,answer}),true)} />}
     {pathMenu && <PathDialog runs={history} close={()=>setPathMenu(false)}/>}
   </>;
 }

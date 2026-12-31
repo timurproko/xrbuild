@@ -982,7 +982,7 @@ The Session card SHALL show **Build version** below Uptime as a normal read-only
 - **THEN** the overlay omits only that row from that card
 
 ### Requirement: Focused diagnostic checks in Debug
-Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on Overlay when none was chosen. Tests SHALL provide a searchable Cases list with folding groups, a Run card with platform then app selection, plain prerequisites, independent step selection and header Start and Stop controls worded as in Apps. A running check SHALL show its instruction and large observation controls until it ends, without a live log, in a dialog that dims the page below the header.
+Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on Overlay when none was chosen. Tests SHALL provide a searchable Cases list with folding groups, a Run card with platform then app selection, plain prerequisites, independent step selection and header Start and Stop controls worded as in Apps. A running check SHALL show its instruction and large observation controls until it ends, without a live log, in a dialog that hides the page between the header and status bar.
 
 #### Scenario: Built browser app under test
 - **WHEN** a Debug Test opens a built app on Browser
@@ -1033,12 +1033,12 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 #### Scenario: Header between runs
 - **WHEN** a test stops, fails or completes
 - **THEN** the header reads Ready, the outcome shows in Results, and no Pause appeared while the test ran
-- **AND** the test's dialog had opened below the header, dimming the page below it while the header stayed usable
+- **AND** the test's dialog had opened below the header, hiding the page between the header and the status bar while both stayed usable
 
 #### Scenario: Move the test dialog
 - **WHEN** a person drags the running test's dialog by its header band or its handle and the next step or question appears
 - **THEN** the dialog stays where it was dropped, the header's Stop and capture stay visible and usable, and the dialog's answers stay reachable by keyboard
-- **AND** a smaller window moves the dialog back inside it, while a confirmation such as deleting a result still dims the page
+- **AND** a smaller window moves the dialog back between the header and the status bar or open drawer, while a confirmation such as deleting a result still dims the page
 
 #### Scenario: App icons in the App list
 - **WHEN** a person opens the Tests App dropdown
@@ -1051,8 +1051,8 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: The page waits behind a running test
 - **WHEN** a test is running
-- **THEN** everything below the header, the bottom bar included, is dimmed with the app's dialog scrim and takes no clicks, while the header's Stop, capture and status stay usable
-- **AND** the dimming ends and the page takes clicks again when the test ends
+- **THEN** the page between the header and the status bar is hidden by an opaque layer in the page's own surface color, so nothing of it shows through in the light or dark theme or wherever the dialog is dragged, and takes no clicks, its drawn scrollbars included, while the header's Stop, capture and status and the status bar stay undimmed and usable
+- **AND** the layer goes and the page takes clicks again when the test ends
 
 #### Scenario: The test dialog stays above the page's scrollbars
 - **WHEN** the running test's dialog overlaps the Cases list's drawn scrollbar
@@ -1062,8 +1062,27 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 - **WHEN** a person selects a test that needs a Quest connected over USB
 - **THEN** Prerequisites shows the Quest's connection as Apps does, and while it reads Disconnected over the cable pressing it refreshes the USB connection
 
+#### Scenario: A photo while a test runs
+- **WHEN** a running test has opened its app and asks a question
+- **THEN** the header camera takes a photo of that app as in a normal run, and Recordings opened from the status bar shows it without a reload
+- **AND** Copy image in its viewer puts the photo on the clipboard while the test keeps the same question
+- **AND** before the test has opened its app, such as during Hand appearance's question about the Quest's own hands, the camera stays disabled
+
+#### Scenario: A drawer beside a running test
+- **WHEN** a person opens Recordings, Jobs or Logs from the status bar while a test runs
+- **THEN** the drawer, its drawn scrollbars included, is undimmed and usable, and the dialog and its opaque layer end above the drawer's top edge, clear of its controls in a small window too
+- **AND** closing the drawer returns the dialog to its place, still asking the same question
+
+#### Scenario: Escape beside a running test
+- **WHEN** a person presses Escape with a photo viewer or a drawer open beside a running test
+- **THEN** Escape closes the photo viewer first, then the drawer, and never stops, answers or hides the test
+
+#### Scenario: A photo outlives the test's copy
+- **WHEN** a test that took a photo of its app ends and removes its copy of the app
+- **THEN** the photo stays in Recordings
+
 ### Requirement: Local diagnostic history and exact report references
-The Results tab SHALL list finalized runs by test as Jobs items coloured by the run's real outcome. A run SHALL open into where it ended and why, each step with its result and answers, the report in the Jobs output box with copy, and its files with reveal and reference copy. Raw captures SHALL remain local; the Logs drawer SHALL show events only. A finished run SHALL be deletable after confirmation.
+Results SHALL present finalized runs by test with Jobs outcome colours and show the report, its exact reference, and the saved evidence for each step. Each run SHALL offer one ZIP of its shareable files before the individual file actions. Raw private captures SHALL stay local and the Logs drawer SHALL show events only. Finished runs SHALL be deletable after confirmation.
 
 #### Scenario: Resolve evidence
 - **WHEN** an authorized reader resolves an exact reference or a matching finalized run newer than its baseline
@@ -1073,7 +1092,27 @@ The Results tab SHALL list finalized runs by test as Jobs items coloured by the 
 - **WHEN** a run completed, failed, was interrupted, was stopped or is missing an observation
 - **THEN** its edge and pill use the Jobs ok, err, err, neutral or warn colour with the words done, failed, interrupted, stopped or incomplete
 
+#### Scenario: Open a finalized result
+- **WHEN** a person expands a saved run
+- **THEN** they can read its end reason, step outcomes, observations and report text
+- **AND** the first file row is a ZIP named for the check and run date and time
+
+#### Scenario: Copy one saved file
+- **WHEN** a person chooses Copy file beside a finalized ZIP or individual file from the Windows panel computer
+- **THEN** the panel resolves only that run's file by artifact ID and places the actual file on the Windows clipboard without changing the report text copy action
+- **AND** if the request is remote or the write fails, the panel explains why, offers a download of the selected file and does not report clipboard success
+
+#### Scenario: Share the complete run package
+- **WHEN** a person copies or downloads a ZIP for a finalized run, including a run made before ZIP sharing
+- **THEN** the archive contains its report, all saved check logs including earlier attempts, shareable observations and numeric hand timeline exports from that run, without including the ZIP itself
+- **AND** each file also offered separately has the same shareable bytes as its ZIP member
+
+#### Scenario: Keep private material local
+- **WHEN** a check log is written or a saved artifact is prepared for sharing
+- **THEN** private PC details, free-form private notes, private process transcripts and raw camera recordings do not enter the share
+- **AND** the original files from older runs remain unchanged
+
 #### Scenario: Delete a run
 - **WHEN** a person confirms Delete on a finished run
-- **THEN** that run's saved report and local files are removed together, the Results count drops by one, and no other run changes
+- **THEN** that run's report, ZIP and local files are removed together, the Results count drops by one, and no other run changes
 - **AND** cancelling the confirmation keeps the run, and a running run cannot be deleted

@@ -229,9 +229,13 @@ async function packageLinksReady(root: string, entries: Awaited<ReturnType<typeo
 async function writePackageGraphStamp(root: string): Promise<void> {
   const file = path.join(root, PACKAGE_GRAPH_STAMP);
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, `${packageGraphFingerprint(await readPackageGraph(root))}\n`, 'utf8');
+  const graph = await readPackageGraph(root);
+  await fs.writeFile(file, `${packageGraphFingerprint(graph)}\n${packageGraphFingerprint(packagerGraph(graph))}\n`, 'utf8');
 }
-export async function packageGraphReady(root: string): Promise<boolean> {
+/** The package files outside app projects (projects/*): all a plugin packager can load. An app's own packages install inside its build job. */
+function packagerGraph(entries: Awaited<ReturnType<typeof readPackageGraph>>) { return entries.filter(({ file }) => file.split(path.sep)[0] !== 'projects'); }
+/** `packagers` compares only what a package request needs; a stamp written before it existed has one line and falls back to the full graph. */
+export async function packageGraphReady(root: string, scope: 'all' | 'packagers' = 'all'): Promise<boolean> {
   if (!await fs.access(path.join(root, 'node_modules')).then(() => true, () => false)) return false;
   const lock = await fs.readFile(path.join(root, 'pnpm-lock.yaml'), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (lock !== null) {
@@ -240,8 +244,9 @@ export async function packageGraphReady(root: string): Promise<boolean> {
   }
   const stamp = await fs.readFile(path.join(root, PACKAGE_GRAPH_STAMP), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (stamp === null) return false;
-  const graph = await readPackageGraph(root);
-  return stamp.trim() === packageGraphFingerprint(graph) && await packageLinksReady(root, graph, lock === null ? undefined : lockImporters(lock));
+  const [all, packagers] = stamp.trim().split(/\r?\n/);
+  const full = await readPackageGraph(root), graph = scope === 'packagers' && packagers ? packagerGraph(full) : full;
+  return (graph === full ? all : packagers) === packageGraphFingerprint(graph) && await packageLinksReady(root, graph, lock === null ? undefined : lockImporters(lock));
 }
 
 /** Temporary run settings by kind; each kind is validated by its own endpoint and read by its own delivery. */
@@ -606,7 +611,7 @@ export class Panel {
       nativeHandPolicy: () => this.nativeHandPolicy, clearNativeHandPolicy: () => { this.nativeHandPolicy = null; }, nativeHandSocket: () => this.nativeHandSocket,
       takeControllerAssets: () => { const assets = this.controllerAssets; this.controllerAssets = null; return assets; },
       setControllerAssetsCleanup: cleanup => { this.controllerAssetsCleanup = cleanup; },
-      clearHeadsetShot: () => { this.headsetShot = null; }, cancelHeadsetEyes: () => this.headsetEyes.cancel(),
+      clearHeadsetShot: () => { this.headsetShot?.link.cancelMediaSync(); this.headsetShot = null; }, cancelHeadsetEyes: () => this.headsetEyes.cancel(),
       clearPreviewProjection: () => { this.previewProjection = null; }, clearActiveRun: () => { this.activeRun = null; }, clearRunSettings: () => this.settingsFeature.clear(),
     });
     this.settingsFeature = new SettingsService({
@@ -616,6 +621,7 @@ export class Panel {
       previewScope: () => { const preview = this.previewProjection; return preview ? { token: preview.token, session: preview.session, route: preview.route } : null; },
       nativeRunId: () => this.nativeHandPolicy !== null && this.liveHands ? this.liveHands.envelope.runId : null,
       isHeadsetRun: projectId => !!this.previewProjection?.headset && this.previewProjection.projectId === projectId,
+      log,
       emitRenderingBaseline: (projectId, startedMs, baseline) => this.events.emit('rendering-baseline', { projectId, startedMs, baseline }),
       assertRunSettingsWritable: project => {
         this.refuseIfLaunchBlocked(project, { changingPlugins: this.changingPlugins, maintainingCache: this.maintainingCache, preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview });
@@ -725,7 +731,7 @@ export class Panel {
       runHandsForDiagnostics: () => this.runHandsForDiagnostics(), meshSetupInputs: this.meshSetupInputs,
       meshSetupAbort: () => this.meshSetupAbort, setMeshSetupAbort: value => { this.meshSetupAbort = value; },
       designSetupHelp: async () => this.designSetupHelp?.(), openSetupHelp: url => this.openSetupHelp(url), startJob: (...args) => this.startJob(...args) });
-    this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending,
+    this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending || this.updateFeature.replanning,
       status => events.emit('remote-update', status));
     this.updateFeature = new UpdateFeature({
       repo, workspace, deps: () => this.updateDeps,
@@ -742,9 +748,10 @@ export class Panel {
       refuseCaptureConflict: () => { if (!this.debugTestHeld) this.refuseCaptureConflict(); }, restartPending: () => this.restartPending,
       restartPreparing: () => this.restartPreparing, handsBusy: () => this.handSessions.busy,
       appHoldsHost: () => this.appHoldsHost(), quitPending: () => this.quitPending,
-      desktopSetupBusy: () => this.desktopSetup.isBusy(), fetchSources: () => { void fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git }); },
+      desktopSetupBusy: () => this.desktopSetup.isBusy(), fetchSources: signal => fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git, signal }),
       log: text => log(text), queuedRetryMs: () => QUEUED_UPDATE_RETRY_MS,
     });
+    this.remoteUpdates.prepare = (status, signal) => this.updateFeature.prepareOffer(status, signal);
     this.jobs.beforeStart = () => this.remoteUpdates.pause();
     this.jobs.on('end', (job: Job) => {
       void this.remoteUpdates.checkWhenStarted(job.kind === 'update');
@@ -767,12 +774,12 @@ export class Panel {
       if (j.state === 'running') this.clearHeadsetWarm();
       const finished = j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
       if (finished && j.kind === 'update') {
-        const tips: Partial<Record<'core' | 'workspace', RemoteTip>> = {};
-        for (const repo of (j.result as UpdateResult | undefined)?.repositories ?? []) {
+        const result = j.result as UpdateResult | undefined, tips: Partial<Record<'core' | 'workspace', RemoteTip>> = {};
+        for (const repo of result?.repositories ?? []) {
           if (repo.verifiedTip) for (const role of repo.roles) tips[role] = repo.verifiedTip;
         }
         // Job completion can immediately unlock Start. Publish the proven status before notifying the page.
-        this.remoteUpdates.recordApplied(tips);
+        this.remoteUpdates.recordApplied(tips, this.updateFeature.updateEnded(result));
       }
       events.emit('job', jobSummary(j));
       if (finished && j.kind === 'publication') this.publishing.publicationJobEnded();
@@ -871,9 +878,9 @@ export class Panel {
     installWorkspace: (ctx: Pick<JobContext, 'run' | 'line' | 'jobId'>) => this.ensurePackageRoot(this.workspace, ctx) };
 
   /** The workspace's installed packages no longer match its lockfile or package manifests, so plugin packagers may not load. */
-  private async workspacePackagesStale(): Promise<boolean> {
+  private async workspacePackagesStale(scope: 'all' | 'packagers' = 'all'): Promise<boolean> {
     if (!await fs.access(path.join(this.workspace, 'package.json')).then(() => true, () => false)) return false;
-    try { return !await packageGraphReady(this.workspace); } catch { return true; }
+    try { return !await packageGraphReady(this.workspace, scope); } catch { return true; }
   }
   private preparingRebuild = false;
   private exclusivePreparationJob: number | undefined;
@@ -904,7 +911,7 @@ export class Panel {
     return new PreparationList<JobContext, DeliveryNeeds>([
       {
         id: 'workspace-packages', label: 'workspace packages', exclusive: true,
-        check: async request => ['notice', 'startup', 'rebuild', 'package'].includes(request.action) && await this.workspacePackagesStale()
+        check: async request => ['notice', 'startup', 'rebuild', 'package'].includes(request.action) && await this.workspacePackagesStale(request.action === 'package' ? 'packagers' : 'all')
           ? { ready: false, reason: 'The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.' } : READY,
         // Rebuild or an explicit isolated startup installs them; startup exits before the serving child loads modules.
         preparedBy: request => request.action === 'rebuild' || request.action === 'startup',
@@ -2114,12 +2121,20 @@ export class Panel {
   setRunSettings(p: Project, run: unknown, body: { componentSettings?: unknown; rendering?: unknown; cursor?: unknown; appSettings?: unknown; headset?: unknown }): Promise<RuntimeSettings> {
     return this.settingsFeature.setRunSettings(p, run, body);
   }
+  /** What the page says of its drawing with each poll; the Output log names it when a choice gets no answer. */
+  headsetOutputLines(since: number): { at: number; line: string }[] { return this.settingsFeature.outputLog.since(since); }
+  headsetPageStatus(frameAge: string | null, hidden: string | null): void {
+    const age = frameAge !== null && /^\d{1,9}$/.test(frameAge) ? Number(frameAge) : null;
+    this.settingsFeature.outputLog.pageStatus(age, hidden === '1');
+  }
   /** What a running headset page reads live (GET /api/headset-pointer): this run's temporary choices over what it was admitted with. */
   headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; controllerRay: boolean; handRay: boolean; pointer: PointerLook; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string }; capture?: { requestId: string } } | null {
     const admitted = this.previewProjection?.headset?.inputs;
     if (!admitted || this.previewProjection?.projectId !== p.id) return null;
     const live = this.runtimeSettings(p.id)?.headset ?? {}, look = resolvePointerLook({ ...admitted.pointer, ...live.pointer });
     const state = this.runner.state(), document = state.phase === 'running' ? state.headset?.frameDocument : undefined;
+    this.settingsFeature.outputLog.observeDocument(document);
+    if (live.mode && live.mode.document === document) this.settingsFeature.outputLog.read(live.mode.requestId, document);
     return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels,
       controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}) };
   }
@@ -2169,14 +2184,14 @@ export class Panel {
     let href = '';
     let checked: ReturnType<Panel['checkHeadsetForRun']> | undefined;
     try {
-      const open = async (address: string, started: (child: ChildProcess) => void) => {
+      const open = async (address: string, started: (child: ChildProcess) => void, launchCurrent: () => boolean) => {
         const monitors = () => this.monitors();
-        if (placement.kind === 'primary') return this.launchBrowser(address, clientPort, placement, fullscreen, { started, monitors, log: line => log(`[panel] ${line}`) });
+        if (placement.kind === 'primary') return this.launchBrowser(address, clientPort, placement, fullscreen, { started, current: launchCurrent, monitors, log: line => log(`[panel] ${line}`) });
         // A chosen screen: the window opens on an empty page and gets the app's address only once it is proven to be there.
         const hold = new URL('/pages/preview-hold.html', this.panelUrl!);
         hold.searchParams.set('token', token);
         hold.searchParams.set('session', session);
-        const child = await this.launchBrowser(hold.href, clientPort, placement, fullscreen, { started, monitors, label: settings.bindings.monitorLabel, log: line => log(`[panel] ${line}`) });
+        const child = await this.launchBrowser(hold.href, clientPort, placement, fullscreen, { started, current: launchCurrent, monitors, label: settings.bindings.monitorLabel, log: line => log(`[panel] ${line}`) });
         const current = this.previewProjection;
         if (current?.token !== token || current.session !== session) throw new Error('The preview was stopped');
         current.release = address;
@@ -2226,14 +2241,14 @@ export class Panel {
         url.searchParams.set('app-preview-route', route);
         href = compatibleLaunchUrl(url).href;
         if (connection) return this.openOnHeadset(connection, href, [Number(new URL(this.panelUrl!).port), ...(devUrl ? [Number(new URL(devUrl).port)] : [])], started, current, timing, checked, warm);
-        if (!devUrl) return open(href, started);
+        if (!devUrl) return open(href, started, current);
         const wrapper = new URL('/pages/fullscreen-preview.html', this.panelUrl!);
         // The dev URL already contains percent-encoded settings. Keep it out of the wrapper's HTTP request line.
         wrapper.hash = href;
         wrapper.searchParams.set('route', route);
         wrapper.searchParams.set('token', token);
         wrapper.searchParams.set('session', session);
-        return open(wrapper.href, started);
+        return open(wrapper.href, started, current);
       });
     } catch (e) {
       if (this.previewProjection?.token === token && this.previewProjection.session === session) this.endRun();
@@ -2328,6 +2343,8 @@ export class Panel {
     }
   }
   private headsetShot: { link: HeadsetLink; serial: string } | null = null;
+  /** The headset that took the last photo, kept after its run ends so a late media sync can still be read. */
+  private lastHeadsetShot: { link: HeadsetLink; serial: string } | null = null;
   private confirmedCableSerial: string | null = null;
   private cableRefresh: Promise<HeadsetStatus> | null = null;
   private readonly headsetStatusReads = new Map<HeadsetConnection, { availability: string; expiresAt: number; status: Promise<HeadsetStatus> }>();
@@ -2562,6 +2579,7 @@ export class Panel {
     if (!document || !headset) return result;
     if (headset.mode?.document === document && headset.mode.requestId === seen[2] && headset.mode.mode === seen[1]) {
       this.setRuntimeSettings(projectId, { headset: { ...headset, confirmedMode: { requestId: headset.mode.requestId, mode: headset.mode.mode, document } } });
+      this.settingsFeature.outputLog.confirmed(headset.mode.requestId, headset.mode.mode);
     } else if (headset.modeProbe?.document === document && headset.modeProbe.requestId === seen[2]) {
       const { modeProbe, ...rest } = headset;
       this.setRuntimeSettings(projectId, { headset: { ...rest, confirmedMode: { requestId: modeProbe.requestId, document, mode: seen[1] as 'mr' | 'vr' } } });
@@ -2861,7 +2879,8 @@ export class Panel {
           devMapped = true;
         }
         // Opening on a sleeping headset was observed to crash Meta's browser. The no-answer timeouts below start only after it opened.
-        // Only before the app has opened: a reload or a fallback after it needs no new wake, and the sensor is already back.
+        // Only before the app has opened: a reload or a fallback after it needs no new wake, and the sensor is either back or
+        // still held for XR Build Dev's own entry into XR.
         if (!opened) {
           const first = firstAwake; firstAwake = undefined;
           if (!await (first ?? wake.untilAwake()) || !live()) throw stopped();
@@ -2880,8 +2899,11 @@ export class Panel {
         let item: Attempt | undefined, sessionLogged = false;
         const startup = new ManualHeadsetStartup(launchAddress.href, readiness => {
           if (!item || active !== item || !live()) return;
-          // The app opened once its page is admitted, not when Android acknowledges the launch.
-          if (readiness.pageLoaded && !opened) { opened = true; clearTimeout(noPage); void wake.release(); }
+          // The app opened once its page is admitted, not when Android acknowledges the launch. Meta Browser's page then waits
+          // for the wearer's Enter, so the sensor goes back now. XR Build Dev's page asks for XR by itself at once: on a real
+          // Quest, handing the sensor back at that moment with nobody wearing the woken headset left the request unanswered
+          // until the fallback, so that lane keeps the put-on until its first immersive frame or the fallback.
+          if (readiness.pageLoaded && !opened) { opened = true; clearTimeout(noPage); if (!automatic) void wake.release(); }
           this.runner.headsetReadiness(child, automatic ? { ...readiness, automatic: true } : readiness);
           if (!automatic && readiness.pageLoaded && !item.tidying) {
             timing?.mark('manual page ready');
@@ -2898,6 +2920,7 @@ export class Panel {
             timing?.mark('first immersive frame');
             timing?.finish?.('first frame');
             note(progress ? `Headset app drew its first immersive frame (XR Build Dev: ${progress.describe()})` : 'Headset app drew its first immersive frame');
+            void wake.release();
           }
           if (readiness.stage === 'enter' || readiness.stage === 'opening') item.drew = false;
         }, message => {
@@ -2954,6 +2977,9 @@ export class Panel {
         const reason = error instanceof HeadsetError || error instanceof HeadsetRuntimeTimeout ? error.message : 'could not prepare the local launcher or gateway';
         const lastStage = item?.progress?.describe() ?? `${preparation} after ${((performance.now() - preparingAt) / 1000).toFixed(1)}s`;
         note(`XR Build Dev fallback: ${reason}; last stage: ${lastStage}`);
+        // A hold kept for an XR Build Dev page that loaded ends here: Meta Browser waits for the wearer. Before any page loaded,
+        // the hold carries on to Meta Browser's own page, as it would have for XR Build Dev's.
+        if (opened) void wake.release();
         if (item) await finish(item, Date.now() + 3_000, error instanceof RuntimeLaunchCrash);
         await releaseRuntime();
         if (!live()) throw stopped();
@@ -3221,8 +3247,11 @@ export class Panel {
     return projectMove(this.repo, this.workspace, this.projects, p, toArchive);
   }
 
-  deleteProject(p: Project): Promise<void> {
-    return projectDelete(p, { core: this.repo, workspace: this.workspace, projects: this.projects, refuseIfBusy: id => this.refuseIfBusy(id) });
+  /** Removing an app takes its package files out of the graph; a workspace that was installed before stays installed, so no Rebuild is asked for. */
+  async deleteProject(p: Project): Promise<void> {
+    const ready = await packageGraphReady(this.workspace).catch(() => false);
+    await projectDelete(p, { core: this.repo, workspace: this.workspace, projects: this.projects, refuseIfBusy: id => this.refuseIfBusy(id) });
+    if (ready && !this.workspaceInstalls.size && !await packageGraphReady(this.workspace).catch(() => false)) await writePackageGraphStamp(this.workspace);
   }
 
   /** Opens a folder in Explorer or a file in its default app, in front of the browser (open-folder.ps1). */
@@ -3408,12 +3437,17 @@ export class Panel {
       captureHeadset: async target => {
         const quest = this.headsetShot;
         if (!quest) throw new HttpError(409, 'The headset is not connected to this run yet');
+        this.lastHeadsetShot = quest;
         // The Meta capture service's photo is one view, so in VR the running page draws its own scene through each eye of one
         // frame; in MR that photo is the only one holding the room.
         return takeHeadsetPhoto(this.headsetEyes, target, async file => {
-          try { await quest.link.captureScreenshot(quest.serial, file); }
+          try { return await quest.link.captureScreenshot(quest.serial, file); }
           catch (failure) { throw failure instanceof HeadsetError ? new HttpError(409, failure.message) : failure; }
         });
+      },
+      mediaSyncWindow: async ({ since, removedAfter, until }) => {
+        const quest = this.lastHeadsetShot;
+        return quest ? quest.link.readMediaSync(quest.serial, { headset: since, pcAt: 0 }, { once: true, removedAfter, until }) : null;
       },
       openFolder: async (folder, file) => {
         if (file) spawn('explorer.exe', [`/select,${file}`], { detached: true, stdio: 'ignore' }).unref();
@@ -3453,13 +3487,15 @@ export class Panel {
         const lines: string[] = [];
         const context: JobContext = { line: text => lines.push(text), run: async () => { throw new Error('Review cannot run a build'); } };
         try {
-          const review = await this.readUpdateReview(async () => {
+          const review = await this.readUpdateReview(() => this.updateFeature.replan(() => this.remoteUpdates.pause(), async () => {
             const git = this.updateDeps.git ?? runGit;
             const result = await fastForward(this.workspace, context, { git, role: 'workspace', lfs: 'required', marker: WORKSPACE_MARKER, reviewOnly: true });
             return result.held?.length ? readHeldReview(this.workspace, git) : null;
-          });
+          }));
           sendJson(res, 200, { review, lines });
         } catch { throw new HttpError(409, 'Could not safely replan Update; inspect the workspace and try again'); }
+        // A check the replan held back runs now.
+        finally { void this.remoteUpdates.checkWhenStarted(); }
         return true;
       }
       case 'GET update/conflict/diff': {
@@ -3558,6 +3594,8 @@ export class Panel {
 
   beginDisposal(): void {
     this.disposing = true;
+    this.headsetShot?.link.cancelMediaSync();
+    this.lastHeadsetShot?.link.cancelMediaSync();
     this.clearHeadsetWarm();
     this.rebuild.closeKeeper();
     this.appAi.close();
@@ -3566,6 +3604,7 @@ export class Panel {
   async dispose(): Promise<void> {
     this.beginDisposal();
     this.updateFeature.disposeActivation();
+    const queuedFetches = this.updateFeature.stopFetches();
     // A passive scan cannot publish after disposal begins. Only a service change already in flight needs draining.
     const serviceChange = this.servicesSync?.serviceChange;
     const discoveryFailure = serviceChange
@@ -3593,7 +3632,7 @@ export class Panel {
     this.runner.handTimelines.close();
     await this.remoteUpdates.close();
     // A disconnected status client releases its HTTP socket before the scan releases its Git processes.
-    await Promise.all([hands, mesh, extensions, recorded, this.updateFeature.waitForReads()]);
+    await Promise.all([hands, mesh, extensions, recorded, queuedFetches, this.updateFeature.waitForReads()]);
     const statusReads = this.publishing.statusReads();
     await within(Promise.allSettled(statusReads), this.statusDrainMs, 'a publication status read');
     const closeFailure = await closeServices([...this.retainedServices.values()], this.serviceCloseMs);

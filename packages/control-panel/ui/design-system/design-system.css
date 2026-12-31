@@ -242,11 +242,6 @@ small { font-weight: var(--ds-font-weight-regular); }
 .ds-grid[data-columns="1"] { --ds-grid-columns: 1; } .ds-grid[data-columns="3"] { --ds-grid-columns: 3; }
 .ds-grid[data-columns="fill"] { grid-template-columns: repeat(auto-fill, minmax(var(--ds-grid-min, 180px), 1fr)); }
 .ds-grid > label, .ds-grid .dropdown, .settings-grid > label, .settings-grid .dropdown { min-width: 0; }
-/* A dropdown alone on its row of a two-column field grid runs the grid's full width, as the section's dividers do. Rows
-   fill in order, so only an odd last cell stands alone. A field with a status beside it is not counted: where one shares
-   a grid with other fields (App AI's Key storage) it runs the full row. A dropdown with a status or actions beside it is
-   not a bare .dropdown child and keeps its cell. */
-.ds-grid[data-columns="2"] > .ds-field-label:last-child:nth-child(odd of :not(:has(> .field-with-status))):has(> .dropdown) { grid-column: 1 / -1; }
 .ds-card[data-flush] { padding: 0; margin: 0; }
 .ds-scroll-area { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .ds-split-pane { display: grid; grid-template-columns: minmax(0, 1fr) var(--ds-workspace-gap) minmax(var(--sidebar-w), var(--ds-tool-sidebar-w, 340px)); column-gap: 0; }
@@ -1130,10 +1125,10 @@ dialog { background: var(--ds-surface-raised); color: var(--ds-text-primary); bo
 dialog::backdrop { background: var(--ds-surface-scrim); }
 dialog.ds-dialog-small { width: min(420px, calc(100vw - 32px)); }
 /* A floating dialog (use-floating-dialog.ts) sits in the top layer, above the page's drawn scrollbars, sticky headings and
-   fades, placed by the top and left it sets. Its scrim dims the page from the header's bottom edge down, which the hook
-   sets as --ds-dialog-floating-top, so the header's own controls stay bright and usable. */
+   fades, placed by the top and left it sets. Its opaque backdrop covers the page only between the header and the status
+   bar or open drawer, so those stay usable: the hook sets those edges as --ds-dialog-floating-top and -bottom. */
 dialog.ds-dialog-floating { position: fixed; inset: auto; margin: 0; }
-dialog.ds-dialog-floating::backdrop { inset: var(--ds-dialog-floating-top, 0px) 0 0; }
+dialog.ds-dialog-floating::backdrop { inset: var(--ds-dialog-floating-top, 0px) 0 var(--ds-dialog-floating-bottom, 0px); background: var(--ds-surface-page); }
 dialog.ds-dialog-floating > .ds-dialog-frame { gap: var(--ds-space-section); }
 /* Its header is the band it moves by: the page's darker surface across the dialog's full width, divided from the body by
    the line a card's tab row has, with the drag handle on its top edge above the title and buttons. It stays in view
