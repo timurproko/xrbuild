@@ -1931,7 +1931,7 @@ test('while XR Build Dev has not drawn, the dialog names each stage, ending with
 // A headset test said each of these wait stages as a numbered step, so a full run's log read like "Step 14 of 8" and its reader could
 // not tell how far the test got. Every launch of a full run passes through them here, and the log must still end on its own total.
 test('a full headset test run logs every wait stage without a step number and ends on Step N of N: results', async t => {
-  const stages = [/Preparing the app copy/, /Starting the Dev server/, /Waking the headset if it is asleep/, /has not drawn an immersive frame yet/];
+  const stages = [/Preparing the app copy/, /Starting the Dev server/, /Waking the headset if it is asleep/, /The app is open on the headset but has not drawn an immersive frame yet/];
   for (const check of ['handlook', 'inputs']) {
     const panel = await questPanel(t, { launch: 'open-until-frame', check, part: 'all', states: [{ phase: 'idle' }, { phase: 'starting' }, QUEST_OPENING, QUEST_LOADED, QUEST_DRAWN] });
     const [file] = await panel.run({ instruction: () => {}, answer: async (question, choices) => choices[0], reading: () => {} });
