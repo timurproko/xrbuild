@@ -391,7 +391,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // no markers (still none), visible text, imports or URLs.
   // Re-pinned (recording cards and toggled icon buttons): the media card takes the sidebar row's selected rule and a pressed
   // icon button gets the chosen fill. Setup draws neither; no markers (still none), visible text, imports or URLs change.
-  'design-system.css': ['9ca8238328cfef2f895dbe1738bbd94618a95ecef471d89f393ac77d1e58b3a2', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'design-system.css': ['3ae094687a7e8c0c3e29771909908938af535d9b3d6310a69ff0bc37c4cf4464', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
