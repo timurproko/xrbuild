@@ -128,6 +128,27 @@ test('job reservation stops the list read an offer waits for, and the job body s
   await service.close();
 });
 
+// OpenSpec (control-panel): Passive remote updates share maintenance indicators, "Start immediately after successful Update".
+// The owner's ask: Update shows only with its list read, so a click on it never shows the checking step. A checkout the
+// Update did not prove kept a list read before the Update.
+test('an Update that does not prove a checkout withholds its offer until a check reads its list again', async t => {
+  const f=await fixture(t);
+  const coreTip=await f.core.publish('shared.txt','two\n','feat: core change (#5)');
+  const workspaceTip=await f.workspace.publish('shared.txt','two\n','chore: workspace change (#139)');
+  const listed:Array<string|undefined>=[];
+  const service=new RemoteUpdates(f.core.checkout,f.workspace.checkout,()=>false,()=>{});
+  service.prepare=async status=>{listed.push(status.workspace?.tip);return true;};
+  await service.check();
+  assert.deepEqual([service.status.core?.available,service.status.workspace?.available],[true,true]);
+  // The Update proved Core and failed before it proved Workspace.
+  service.recordApplied({core:{available:false,branch:'main',tip:coreTip,checkedMs:Date.now()}});
+  assert.deepEqual([service.status.available,service.status.workspace?.tip,service.status.workspace?.available],[false,workspaceTip,false],
+    'no offer whose list was read before the Update');
+  await service.check(true);
+  assert.deepEqual([service.status.workspace?.available,listed],[true,[workspaceTip,workspaceTip]],'offered again once its list is read anew');
+  await service.close();
+});
+
 test('timeout and explicit cancellation stop the Git network-helper tree silently', async t => {
   const f=await fixture(t),server=http.createServer();
   server.on('request',()=>{});server.listen(0,'127.0.0.1');await once(server,'listening');
