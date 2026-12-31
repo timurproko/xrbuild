@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process';
 import test from 'node:test';
 import { REPO } from '../src/env.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
+import { HostRunner } from '../src/host-runner.ts';
 import { runOperationFixture } from './run-operation.fixture.ts';
 
 const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
@@ -37,23 +38,33 @@ async function realHostRun(t: test.TestContext, chooseMonitor: boolean) {
     const picked = await f.client.request('PUT', '/api/projects/desk/portable-run', { action: 'monitor', platform: view.platform, revision: view.workingRevision, handle: monitors[0].handle });
     assert.equal(picked.status, 200, JSON.stringify(picked.json));
   }
-  f.panel.runner.start = (request: object) => f.start({ ...request, hostExe: host, acquisitionHelper: undefined });
+  let launched: any = null;
+  f.panel.runner.start = (request: object) => f.start(launched = { ...request, hostExe: host, acquisitionHelper: undefined });
+  const pressedAt = Date.now();
   const reply = await f.client.act('desk', 'run', { mode: 'built' });
   if (reply.status === 202) { const job = await f.done(reply.json.id); assert.equal(job.state, 'done', job.error); }
   else assert.equal(reply.status, 200, JSON.stringify(reply.json));
   const runner = f.panel.runner, { pid } = runner.state() as { pid: number };
   const stop = async () => { await f.client.request('POST', '/api/run/stop', {}); };
   t.after(async () => { await stop().catch(() => {}); });
-  return { f, runner, pid, host, stop };
+  return { f, runner, pid, host, stop, launched, readyMs: Date.now() - pressedAt };
 }
 
 for (const chooseMonitor of [false, true]) test(`Run ${chooseMonitor ? 'on a chosen monitor' : 'on the primary monitor'} through the server reaches the first status line with the real host, then Stop leaves no process`, { skip: !enabled, timeout: 180_000 }, async t => {
   const run = await realHostRun(t, chooseMonitor);
   if (!run) return t.skip('the runner reports no monitor to choose');
-  const { runner, pid, host, stop } = run;
+  const { runner, pid, host, stop, launched, readyMs } = run;
+  console.log(`real host launch (${chooseMonitor ? 'chosen monitor' : 'primary monitor'}): Run answered Running ${readyMs} ms after the press, host uptime in its first status ${runner.state().status?.uptimeS} s`);
   assert.equal(runner.state().phase, 'running');
   assert.ok(runner.state().status, 'running starts at the host\'s first status line');
   assert.ok(await visibleWindows(pid) > 0, 'the host\'s window is visible although the panel started it hidden');
+  if (!chooseMonitor) {
+    // The real host's own exit code 3: a second host started while this one runs ends before any status line.
+    const second = new HostRunner(async () => [], async () => {}), began = Date.now();
+    await assert.rejects(second.start(launched), /^Error: another host is already running/);
+    console.log(`real host early exit: ${second.state().warning} (${Date.now() - began} ms)`);
+    assert.equal(second.state().phase, 'idle');
+  }
   await stop();
   assert.equal(runner.state().phase, 'idle');
   for (let i = 0; i < 100 && await hostsLeft(host) > 0; i++) await sleep(100);
