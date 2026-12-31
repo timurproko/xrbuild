@@ -4,6 +4,7 @@ import inventory from './fixtures/panel-routes.json' with { type: 'json' };
 import { createDispatcher, isPassiveRequest } from '../src/platform/routes.ts';
 import { createPanelRoutes } from '../src/features/index.ts';
 import { testPanelFeaturePorts } from './fixtures/panel-route-ports.ts';
+import { LEGACY_OUTSIDE_RUN_TABLE } from './fixtures/panel-routes-legacy.ts';
 
 const routes = createPanelRoutes(testPanelFeaturePorts());
 
@@ -17,7 +18,7 @@ test('approved panel route discovery follows the main-derived inventory for ever
     synchronize: async () => { events.push('sync'); },
   };
   for (const row of inventory) {
-    if (!registeredFeatures.has(row.feature)) continue;
+    if (!registeredFeatures.has(row.feature) || LEGACY_OUTSIDE_RUN_TABLE.has(`${row.method} ${row.path}`)) continue;
     const matched = dispatcher.match(row.method, row.path);
     assert.ok(matched, `${row.method} ${row.path} is a registered route`);
     assert.equal(matched.route.discovery, row.discovery, `${row.method} ${row.path} policy matches the baseline inventory`);

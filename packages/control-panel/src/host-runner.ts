@@ -4,16 +4,13 @@
 // Stop is always the host's clean exit (taskkill without /F = WM_CLOSE: the display plugin ends its
 // session); a forced end is the last resort after 20 s, because it can leave a 3D display in 3D or
 // its device in a bad state.
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { compatibleLaunchUrl } from './launch-aliases.ts';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { previewPageCapture } from './preview-browser.ts';
-import type { ScreenshotPlatform } from './screenshots.ts';
 import type { InputCaptureTargetState } from './capture-targets.ts';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
-import http from 'node:http';
-import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { devCoreLinks } from './core-copies.ts';
@@ -21,472 +18,30 @@ import { LineSplitter, stripAnsi } from './jobs.ts';
 import { dataDir } from './env.ts';
 import { handStatusText } from './plugin-manager.ts';
 import { mirrorRuntime, type RuntimeMirror } from './runtime-mirror.ts';
-import { HttpError } from './http.ts';
-import { monitorUnavailable } from './run-local-bindings.ts';
 import { checkHandAcquisitionHost, reserveHandAcquisition, type HandAcquisitionReservation } from './hand-acquisition.ts';
-import type { RawHandPublicationBroker, RawProducer, RawSource } from './raw-hand-publications.ts';
+import type { RawHandPublicationBroker, RawProducer } from './raw-hand-publications.ts';
 import { withoutRawObserverEnvironment } from './raw-hand-socket.ts';
-import type { AppliedPauseCommand, AppliedPauseResult, DeliveredAppInputBroker, DeliveredProducer, DeliveredRoute } from './delivered-app-input.ts';
+import type { AppliedPauseCommand, AppliedPauseResult, DeliveredAppInputBroker, DeliveredProducer } from './delivered-app-input.ts';
 import { DELIVERED_CONTROL_DEADLINE_MS } from './delivered-app-input.ts';
-import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorded-input-native.ts';
+import { ManagedNativeInputRun } from './recorded-input-native.ts';
 import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
 import type { RecordedInputBroker } from './recorded-input.ts';
 import { DEBUG_SESSION_ID } from './debug-session.ts';
 import { validShortcut } from '../ui/shared/models/shortcut.ts';
 import { GOVERNOR_TUNING, type GovernorTuning } from '../ui/shared/models/frame-governor-tuning.ts';
-import { HandTimelineStore, handTimelineEnvironment, type TimelineStatus } from './hand-timeline.ts';
-import { appSettingsLaunchParameters, closeButtonLaunchParameters, renderingLaunchParameters, type AppSettingValues, type CursorStyle } from '@app/runtime';
+import { HandTimelineStore, handTimelineEnvironment } from './hand-timeline.ts';
+import { appSettingsLaunchParameters, closeButtonLaunchParameters, renderingLaunchParameters } from '@app/runtime';
+import type { RunMode, HostStatusLine, ForeignHost, RunState, PreviewRequest, RunRequest } from './host-status.ts';
+import { hostLaunchArgs, SCREENSHOT_TIMEOUT_MS, PLACEMENT_TIMEOUT_MS, PLACEMENT_MARK, PlacementWait, EXIT_ALREADY_RUNNING, parseHostLine } from './host-status.ts';
+import type { AppliedPauseExchange, AppliedPauseRun } from './host-channel.ts';
+import { sendSetView, sendSetCameras, sendSetProjection, sendSetPause, SET_APPLIED_PAUSE, APPLIED_PAUSE_STATUS, appliedPauseAuthority, exchangeAppliedPause, confirmGovernorCommand } from './host-channel.ts';
+import { devProcessEnvironment, rawObservationLaunch, freePort, httpReady, sleep, taskkill, findHosts } from './host-process.ts';
+export * from './host-status.ts';
+export * from './host-channel.ts';
+export * from './host-process.ts';
 
-export type RunMode = 'built' | 'dev';
-
-export interface HostStatusLine {
-  uptimeS: number;
-  /** the display has a switchable session: the view can switch between 2D and 3D while the app runs (older hosts: absent) */
-  session?: boolean;
-  /** the page is side by side and shown in 3D */
-  stereo?: boolean;
-  /** A managed host reports this pair only when it can accept a live override. */
-  frameGovernor?: boolean;
-  pageFpsCap?: number;
-  /** Reported with frameGovernor by a host that takes live stepper values (older hosts: absent). */
-  frameGovernorMinFps?: number;
-  frameGovernorTargetHz?: number;
-  frameGovernorStepFps?: number;
-  /** The Debug overlay shortcut a managed host listens for, reported when it can take a new one while it runs (older hosts: absent). */
-  debugShortcut?: string;
-  pageFps: number | null;
-  frameMs: number | null;
-  latencyMs: number | null;
-  eyeW: number | null;
-  eyeH: number | null;
-  pageAgeMs: number | null;
-  handsHz: number;
-  handState: string;
-  /** The latest "[hands] <provider>: <text>" log line; the host's status line carries no text of its own. */
-  handText?: string;
-  hands: number;
-  clients: number;
-}
-
-export interface ForeignHost {
-  pid: number;
-  exe: string;
-}
-
-export interface RunState {
-  /** The platform the run's screenshots belong to; set when the run starts. */
-  platform?: ScreenshotPlatform;
-  headset?: import('./headset-startup.ts').HeadsetReadiness;
-  headsetLaunchError?: string;
-  handTimeline?: TimelineStatus;
-  capture?: { epoch: string; enabledKinds: string[]; changedAtMs: number; pauseKnown?: boolean };
-  projectId: string | null;
-  /** Display name captured at launch, used to group the app's debug topics. */
-  projectName?: string;
-  /** The Debug layouts this run was started with, in their order; empty without an overlay. */
-  debugLayoutIds?: string[];
-  /** Launch preset for a native hand provider; absent for previews and runs without native Hands. */
-  handPresetId?: string;
-  mode: RunMode | null;
-  /** 2D intent: Orthographic managed camera and, when switchView is true, a mono physical display view. */
-  flat: boolean;
-  /** the host's display has a switchable session: 2D/3D can be switched while the app runs (known from the first status line) */
-  switchable: boolean;
-  /** this run uses a display whose physical 2D/3D view follows the 2D checkbox */
-  switchView: boolean;
-  /** input provider can produce debug images during this run */
-  cameraAvailable: boolean;
-  /** debug images are currently streamed to the Running card */
-  cameraView: boolean;
-  phase: 'idle' | 'starting' | 'running' | 'stopping';
-  /** the app's frame loop is held by Pause */
-  paused?: boolean;
-  pid: number | null;
-  startedMs: number | null;
-  channelUrl: string | null;
-  devUrl: string | null;
-  status: HostStatusLine | null;
-  last: { projectId: string; exitCode: number | null; endedMs: number; lines: string[]; forced: boolean } | null;
-  warning: string | null;
-  foreign: ForeignHost[];
-}
-
-export interface PreviewRequest {
-  /** Browser, or Headset when the preview runs on a headset. */
-  screenshotPlatform?: ScreenshotPlatform;
-  /** Keep the preview in Stopping until the owned page and transport have had bounded cleanup. */
-  headsetCleanup?: () => Promise<void>;
-  headsetTiming?: import('./headset-run-timing.ts').HeadsetRunTiming;
-  /** Start optional read-only device checks while waiting for Vite. Fenced to this runner epoch. */
-  headsetPrepare?: (current: () => boolean) => void;
-  controllerAssets?: string;
-  headsetAssetsPrepare?: (current: () => boolean) => Promise<string>;
-  headsetDev?: import('./headset-dev-prewarm.ts').PreparedHeadsetDev;
-  captureInputKinds?: string[];
-  projectId: string;
-  /** Panel notices shown first in this run's log (for example Hand input skipped on this platform). */
-  notices?: string[];
-  projectName?: string;
-  projectDir: string;
-  devScript?: string;
-  devEnv?: Record<string, string>;
-  devEnvIsolated?: boolean;
-  flat?: boolean;
-  /** dev mode: mirror the core runtime package (source) into the project's vendored runtime copy (target) while the dev server runs */
-  liveRuntime?: { source: string; target: string };
-  /** dev mode: HTML put at the start of the dev page's head, so the dev server's pages carry what a served preview page is stamped with */
-  devHead?: string;
-}
-
-/**
- * `presentNextRefresh` false passes --present-next-refresh=off (the blocking Present) and true --present-next-refresh=on; absent
- * keeps the host's default, the next-refresh present. `syncRender` false passes --frame-governor=off and true --frame-governor=on;
- * absent keeps the saved setting.
- */
-export interface HostLaunchOptions { presentNextRefresh?: boolean; syncRender?: boolean }
-
-export function hostLaunchArgs(launch: HostLaunchOptions | undefined): string[] {
-  return [...launch?.syncRender === undefined ? [] : [`--frame-governor=${launch.syncRender ? 'on' : 'off'}`],
-    ...launch?.presentNextRefresh === undefined ? [] : [`--present-next-refresh=${launch.presentNextRefresh ? 'on' : 'off'}`]];
-}
-
-export interface RunRequest {
-  /** Where the host writes host.log and cef.log (APP_HOST_LOG_DIR); its caches stay in the panel's data folder. */
-  logDir?: string;
-  /** Panel notices shown first in this run's log (for example Hand input left out on this platform). */
-  notices?: string[];
-  handTimeline?: boolean;
-  /** Launch options for this run only (pc-checks `present`). */
-  hostLaunch?: HostLaunchOptions;
-  captureInputKinds?: string[];
-  projectId: string;
-  projectName?: string;
-  debugLayoutIds?: string[];
-  mode: RunMode;
-  hostExe: string;
-  projectDir: string;
-  /** built mode: the folder served at https://app.local/ */
-  entryDir: string;
-  /** built mode: optional initial page while entryDir remains served at https://app.local/ */
-  builtUrl?: string;
-  /** Mouse input selection forwarded to the SDK in dev previews. */
-  mouseEnabled?: boolean;
-  handPolicy?: 'off' | 'native' | 'webxr';
-  handProfileRunId?: string;
-  handPresetId?: string;
-  /** Core-resolved provider identities, never inferred from a page/channel or run caption. */
-  rawSources?: RawSource[];
-  /** Optional core-approved document routes; never supplied by a page or extension. */
-  deliveredInputRoutes?: DeliveredRoute[];
-  /** Trusted Panel policy only; never inferred from host info or page launch flags. */
-  recordedInput?: Pick<ManagedNativeInputOptions, 'approveDocument'> & { enabledKinds: string[] };
-  /** Required by managed native Hand launches; never passed to browser previews or Hand-off runs. */
-  acquisitionHelper?: string;
-  cursor?: CursorStyle;
-  /** the app's cursor scale; unset: the runtime default */
-  cursorScale?: number;
-  /** the app's rendering settings (Runtime > Rendering); unset fields: the runtime defaults */
-  rendering?: import('@app/runtime').RenderingChoice;
-  appSettings?: AppSettingValues;
-  /** The app's close X choice (Debug > Close button), passed as `app-close-button`; absent: the app's own option. */
-  closeButton?: boolean;
-  /** dev mode: panel address exposed to apps that need the active workspace catalog */
-  panelUrl?: string;
-  /** dev mode: the dev script name in the project's package.json */
-  devScript?: string;
-  /** dev mode: extra environment for the dev server (XRB_CORE: where the app's SDK comes from) */
-  devEnv?: Record<string, string>;
-  /** Treat devEnv as the complete environment instead of inheriting ambient configuration. */
-  devEnvIsolated?: boolean;
-  flat?: boolean;
-  /** dev mode: mirror the core runtime package (source) into the project's vendored runtime copy (target) while the dev server runs */
-  liveRuntime?: { source: string; target: string };
-  /** true when 2D also controls the display session; false for the desktop mono display */
-  switchView?: boolean;
-  cameraView?: boolean;
-  cameraAvailable?: boolean;
-  hostArgs: string[];
-  /** Desktop, or Station when the run's platform is one. */
-  screenshotPlatform?: 'desktop' | 'station';
-  /** A run on a chosen screen (named by its label): it counts as started only once the host has proven its window is there. */
-  placement?: { label?: string };
-}
-
-/** How long the display host may take to save one screenshot of its page. */
-export const SCREENSHOT_TIMEOUT_MS = 8_000;
-
-/** How long a host may take to show its window on the chosen screen. Preparing and a dev server are over by then. */
-const PLACEMENT_TIMEOUT_MS = 10_000;
-const PLACEMENT_MARK = '@monitor-placement ', PLACEMENT_CODES = new Set(['unavailable', 'ambiguous', 'mismatch']);
-/** The host's one answer about its window: for this start, for another one (null), or unusable (throws). */
-export function parsePlacement(text: string, launch: string): { ok: boolean } | null {
-  if (text.length > 512) throw new Error('placement record is too long');
-  const record = JSON.parse(text) as Record<string, unknown>;
-  if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('placement record');
-  if (record.launch !== launch) return null;
-  const known = Object.keys(record).every(key => ['v', 'launch', 'ok', 'code'].includes(key));
-  if (record.v !== 1 || !known || typeof record.ok !== 'boolean' || (record.ok ? 'code' in record : !PLACEMENT_CODES.has(record.code as string))) throw new Error('placement record');
-  return { ok: record.ok };
-}
-/** The first outcome counts: a later record, exit or timeout changes nothing. */
-class PlacementWait {
-  readonly launch = randomBytes(16).toString('hex');
-  readonly done: Promise<void>;
-  failure: Error | null = null;
-  private settled = false;
-  private resolve!: () => void;
-  private reject!: (error: Error) => void;
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  private readonly label: string;
-  constructor(label = 'Selected monitor') {
-    this.label = label;
-    this.done = new Promise<void>((resolve, reject) => { this.resolve = resolve; this.reject = reject; });
-    this.done.catch(() => {}); // awaited later, after the handoff
-  }
-  begin(limitMs: number): void { this.timer = setTimeout(() => this.unconfirmed(), limitMs); }
-  record(text: string): void {
-    let answer; try { answer = parsePlacement(text, this.launch); } catch { this.unconfirmed(); return; }
-    if (answer?.ok) this.settle(null); else if (answer) this.settle(monitorUnavailable(this.label));
-  }
-  unconfirmed(): void {
-    this.settle(new HttpError(409, `${this.label}: the app could not confirm that it opened on this monitor, so it was closed. If the host is older than this panel, rebuild the host and try again.`, { reason: 'monitor-unconfirmed' }));
-  }
-  settle(failure: Error | null): void {
-    if (this.settled) return;
-    this.settled = true; this.failure = failure; clearTimeout(this.timer);
-    if (failure) this.reject(failure); else this.resolve();
-  }
-}
-
-export function devProcessEnvironment(env?: Record<string, string>, isolated = false): NodeJS.ProcessEnv {
-  return handTimelineEnvironment(withoutRecordedInputEnvironment(withoutRawObserverEnvironment(isolated ? { ...env } : { ...process.env, ...env })));
-}
-
-export function rawObservationLaunch(req: Pick<RunRequest, 'projectId' | 'handPolicy' | 'rawSources' | 'panelUrl'>) {
-  return req.projectId !== DEBUG_SESSION_ID && req.handPolicy === 'native' && !!req.rawSources?.length && !!req.panelUrl;
-}
 const STOP_GRACE_MS = 20_000;
 const LOG_KEEP = 500;
-
-/** Channel message kSetView (native/host/src/host_channel.h): 16-byte header, then u8 stereo. */
-export function encodeSetView(stereo: boolean): Uint8Array {
-  const b = new Uint8Array(17);
-  b[0] = 101;  // kSetView
-  b[1] = 1;    // protocol version
-  b[16] = stereo ? 1 : 0;
-  return b;
-}
-
-export function encodeSetCameras(enabled: boolean): Uint8Array {
-  const b = encodeSetView(enabled);
-  b[0] = 102;  // kSetCameras
-  return b;
-}
-
-export function encodeSetProjection(orthographic: boolean): Uint8Array {
-  const b = encodeSetView(orthographic);
-  b[0] = 103;  // kSetProjection
-  return b;
-}
-
-/** Sends one kSetView to the host's channel: a short-lived client like a page would be. */
-export function sendSetView(channelUrl: string, stereo: boolean, Socket: typeof WebSocket = WebSocket): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const ws = new Socket(channelUrl);
-    const timer = setTimeout(() => { ws.close(); reject(new Error('the host channel did not answer within 3 s')); }, 3000);
-    ws.onopen = () => {
-      ws.send(encodeSetView(stereo));
-      // Let the frame leave before closing (the server reads and drops the socket otherwise).
-      setTimeout(() => { clearTimeout(timer); ws.close(); resolve(); }, 50);
-    };
-    ws.onerror = () => { clearTimeout(timer); reject(new Error('cannot reach the host channel')); };
-  });
-}
-
-/** Exit code of a second host (the single-instance mutex is taken). */
-export const EXIT_ALREADY_RUNNING = 3;
-
-export function parseHostLine(line: string): { kind: 'channel'; url: string } | { kind: 'status'; status: HostStatusLine } | { kind: 'log'; text: string } {
-  if (line.startsWith('@channel ')) return { kind: 'channel', url: line.slice(9).trim() };
-  if (line.startsWith('@status ')) {
-    try {
-      return { kind: 'status', status: JSON.parse(line.slice(8)) as HostStatusLine };
-    } catch {
-      /* fall through: show it as a log line */
-    }
-  }
-  return { kind: 'log', text: line };
-}
-
-export function sendSetCameras(channelUrl: string, enabled: boolean, Socket: typeof WebSocket = WebSocket): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const ws = new Socket(channelUrl);
-    const timer = setTimeout(() => { ws.close(); reject(new Error('the host channel did not answer within 3 s')); }, 3000);
-    ws.onopen = () => {
-      ws.send(encodeSetCameras(enabled));
-      setTimeout(() => { clearTimeout(timer); ws.close(); resolve(); }, 50);
-    };
-    ws.onerror = () => { clearTimeout(timer); reject(new Error('cannot reach the host channel')); };
-  });
-}
-
-export function sendSetProjection(channelUrl: string, orthographic: boolean, Socket: typeof WebSocket = WebSocket): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const ws = new Socket(channelUrl);
-    const timer = setTimeout(() => { ws.close(); reject(new Error('the host channel did not answer within 3 s')); }, 3000);
-    ws.onopen = () => {
-      ws.send(encodeSetProjection(orthographic));
-      setTimeout(() => { clearTimeout(timer); ws.close(); resolve(); }, 50);
-    };
-    ws.onerror = () => { clearTimeout(timer); reject(new Error('cannot reach the host channel')); };
-  });
-}
-
-export function encodeSetPause(paused: boolean): Uint8Array {
-  const b = encodeSetView(paused);
-  b[0] = 107;  // kSetPause
-  return b;
-}
-
-/** Holds or resumes the running page's frame loop: a short-lived channel client like the projection switch. */
-export function sendSetPause(channelUrl: string, paused: boolean, Socket: typeof WebSocket = WebSocket): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const ws = new Socket(channelUrl);
-    const timer = setTimeout(() => { ws.close(); reject(new Error('the host channel did not answer within 3 s')); }, 3000);
-    ws.binaryType='arraybuffer';
-    ws.onopen = () => { ws.send(encodeSetPause(paused)); };
-    ws.onmessage = event => {
-      if(!(event.data instanceof ArrayBuffer))return;const bytes=new Uint8Array(event.data);
-      if(bytes.length!==17||bytes[0]!==19||bytes[1]!==2||bytes[2]||bytes[3]||bytes[16]!==Number(paused))return;
-      clearTimeout(timer);ws.close();resolve();
-    };
-    ws.onerror = () => { clearTimeout(timer);ws.close();reject(new Error('cannot reach the host channel')); };
-  });
-}
-
-export const SET_APPLIED_PAUSE = 108, APPLIED_PAUSE_STATUS = 109, PAUSE_APPLIED = 20;
-/** The panel's applied-Pause authority: derived from the observation bootstrap token, which the app page never sees.
- * The host drops commands and status queries without it, unanswered, and answers only the sending connection. */
-export function appliedPauseAuthority(token: string): string { return createHash('sha256').update('app.applied-pause.v1:' + token).digest('hex'); }
-export function encodeAppliedPause(type: typeof SET_APPLIED_PAUSE | typeof APPLIED_PAUSE_STATUS, value: object): Uint8Array {
-  const text = Buffer.from(JSON.stringify(value)); if (text.length > 4096) throw new Error('Pause command too large');
-  const b = new Uint8Array(16 + text.length); b[0] = type; b[1] = 2; b.set(text, 16); return b;
-}
-/** One applied-Pause exchange on a short-lived host channel client: resolves with the first kPauseApplied result that
- * `match` accepts (older retained or other commands' results are ignored), rejects when none arrives in time. */
-export type AppliedPauseExchange = (channelUrl: string, type: typeof SET_APPLIED_PAUSE | typeof APPLIED_PAUSE_STATUS, value: object, match: (result: AppliedPauseResult) => boolean) => Promise<AppliedPauseResult>;
-export function exchangeAppliedPause(channelUrl: string, type: typeof SET_APPLIED_PAUSE | typeof APPLIED_PAUSE_STATUS, value: object, match: (result: AppliedPauseResult) => boolean, Socket: typeof WebSocket = WebSocket, ms = 3000): Promise<AppliedPauseResult> {
-  return new Promise((resolve, reject) => {
-    const ws = new Socket(channelUrl);
-    const timer = setTimeout(() => { ws.close(); reject(new Error('the host did not report the Pause result within 3 s')); }, ms);
-    ws.binaryType = 'arraybuffer';
-    ws.onopen = () => { ws.send(encodeAppliedPause(type, value)); };
-    ws.onmessage = event => {
-      if (!(event.data instanceof ArrayBuffer)) return; const bytes = new Uint8Array(event.data);
-      if (bytes.length < 17 || bytes.length > 16 + 32768 || bytes[0] !== PAUSE_APPLIED || bytes[1] !== 2) return;
-      let result: AppliedPauseResult; try { result = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(16))); } catch { return; }
-      if (!result || typeof result !== 'object' || result.kind !== 'control' || !match(result)) return;
-      clearTimeout(timer); ws.close(); resolve(result);
-    };
-    ws.onerror = () => { clearTimeout(timer); ws.close(); reject(new Error('cannot reach the host channel')); };
-  });
-}
-/** Host-applied Pause for a run whose delivered-input observer hook owns Pause. State changes only from receipts. */
-interface AppliedPauseRun { producer: DeliveredProducer; authority: string; runEpoch: string; documentEpoch: string | null; sourceEpoch: string | null; revision: number; commandId: string | null; paused: boolean; pending: AppliedPauseCommand | null }
-
-export function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.unref();
-    s.on('error', reject);
-    s.listen(0, '127.0.0.1', () => {
-      const port = (s.address() as net.AddressInfo).port;
-      s.close(() => resolve(port));
-    });
-  });
-}
-
-function httpReady(url: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const req = http.get(url, { timeout: 1000 }, (res) => {
-      res.resume();
-      resolve((res.statusCode ?? 500) < 500);
-    });
-    req.on('timeout', () => req.destroy());
-    req.on('error', () => resolve(false));
-  });
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-// Bounds the Windows PowerShell that posts WM_CLOSE. On one CPU core shared with 24 busy threads, PowerShell's bare start
-// took 6-7 s and this script 8-10 s. The taskkill fallback cannot close a hidden window, so a shorter bound turns a
-// slow graceful close into the Stop grace period and a forced end.
-const CLOSE_WINDOWS_TIMEOUT_MS = 15_000;
-
-/** Post WM_CLOSE to this PID's top-level windows, including hidden diagnostic presenters. */
-async function closeWindows(pid: number): Promise<boolean> {
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  const script = `Add-Type @'
-using System;
-using System.Runtime.InteropServices;
-public static class OwnedWindows {
-  private delegate bool Callback(IntPtr window, IntPtr parameter);
-  [DllImport("user32.dll")] private static extern bool EnumWindows(Callback callback, IntPtr parameter);
-  [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
-  [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
-  public static int Close(int pid) {
-    int count = 0;
-    EnumWindows((window, parameter) => {
-      uint owner; GetWindowThreadProcessId(window, out owner);
-      if (owner == (uint)pid && PostMessage(window, 0x0010, IntPtr.Zero, IntPtr.Zero)) count++;
-      return true;
-    }, IntPtr.Zero);
-    return count;
-  }
-}
-'@
-[OwnedWindows]::Close(${pid})`;
-  return new Promise(resolve => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
-    { windowsHide: true, timeout: CLOSE_WINDOWS_TIMEOUT_MS }, (error, stdout) => resolve(!error && Number(stdout.trim()) > 0)));
-}
-
-/** Graceful closure includes hidden windows; the established taskkill path remains the fallback. */
-export async function taskkill(pid: number, force: boolean, hidden = false): Promise<void> {
-  if (!force && hidden && await closeWindows(pid)) return;
-  const args = force ? ['/PID', String(pid), '/T', '/F'] : ['/PID', String(pid)];
-  await new Promise<void>((resolve) => execFile('taskkill.exe', args, { windowsHide: true, timeout: 15_000 }, () => resolve()));
-}
-
-/**
- * Hosts running outside the panel: processes whose exe folder holds libcef.dll and a plugins
- * folder or app.json (repo builds and installed packages). CEF helpers (same exe, child of a
- * host) are left out.
- */
-export function findHosts(): Promise<ForeignHost[]> {
-  const ps = [
-    "$all = Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | Where-Object {",
-    "  $d = Split-Path $_.ExecutablePath;",
-    "  (Test-Path (Join-Path $d 'libcef.dll')) -and ((Test-Path (Join-Path $d 'plugins')) -or (Test-Path (Join-Path $d 'app.json'))) };",
-    '$ids = @($all | ForEach-Object { $_.ProcessId });',
-    "$all | Where-Object { $ids -notcontains $_.ParentProcessId } | ForEach-Object { \"$($_.ProcessId)`t$($_.ExecutablePath)\" }",
-  ].join(' ');
-  return new Promise((resolve) => {
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true }, (err, stdout) => {
-      if (err) return resolve([]);
-      resolve(
-        stdout
-          .split(/\r?\n/)
-          .filter(Boolean)
-          .map((l) => {
-            const [pid, exe] = l.split('\t');
-            return { pid: Number(pid), exe };
-          })
-          .filter((h) => h.pid > 0),
-      );
-    });
-  });
-}
 
 export class HostRunner extends EventEmitter {
   private host: ChildProcess | null = null;
@@ -1132,26 +687,7 @@ export class HostRunner extends EventEmitter {
     if (applied(this.s.status)) return this.s.status;
     this.governorPending = child;
     try {
-      return await new Promise<HostStatusLine>((resolve, reject) => {
-        const finish = (error?: Error, status?: HostStatusLine) => {
-          clearTimeout(timer);
-          this.off('status', reported);
-          this.off('state', changed);
-          pipe.off('error', finish);
-          if (error) reject(error);
-          else resolve(status!);
-        };
-        const changed = () => { if (!current()) finish(new Error('The desktop run ended')); };
-        const reported = (status: HostStatusLine) => {
-          if (!current()) return changed();
-          if (applied(status) && status.pageFpsCap === 60) finish(undefined, status);
-        };
-        const timer = setTimeout(() => finish(new Error('The host did not confirm Sync render with tracking')), 3000);
-        this.on('status', reported);
-        this.on('state', changed);
-        pipe.once('error', finish);
-        pipe.write(command);
-      });
+      return await confirmGovernorCommand(this, pipe, command, current, applied);
     } finally {
       if (this.governorPending === child) this.governorPending = null;
     }
@@ -1255,3 +791,4 @@ export class HostRunner extends EventEmitter {
     this.set({ foreign: this.s.foreign.filter((f) => f.pid !== pid) });
   }
 }
+

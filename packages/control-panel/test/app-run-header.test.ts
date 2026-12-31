@@ -101,7 +101,7 @@ test('Pause holds a native run and every run control shows it',async()=>{
   const p=appRunPresentation({phase:'running',projectId:'launcher',projectName:'Launcher',startedMs:1,paused:true,channelUrl:'ws://127.0.0.1:1/?token=x'});
   assert.equal(p?.status,'Paused'); assert.equal(p?.paused,true); assert.equal(p?.pausable,true);
   const ui=path.resolve(import.meta.dirname,'../ui'), src=path.resolve(import.meta.dirname,'../src');
-  const [app,debug,hands,session,runner,panel]=await Promise.all([appSource(),fs.readFile(path.join(ui,'pages/debug.html'),'utf8'),fs.readFile(path.join(ui,'features/hands/hands-live-controls.js'),'utf8'),fs.readFile(path.join(ui,'features/hands/hands-session.js'),'utf8'),fs.readFile(path.join(src,'host-runner.ts'),'utf8'),fs.readFile(path.join(src,'panel.ts'),'utf8')]);
+  const [app,debug,hands,session,runner,runRoutes]=await Promise.all([appSource(),fs.readFile(path.join(ui,'pages/debug.html'),'utf8'),fs.readFile(path.join(ui,'features/hands/hands-live-controls.js'),'utf8'),fs.readFile(path.join(ui,'features/hands/hands-session.js'),'utf8'),fs.readFile(path.join(src,'host-runner.ts'),'utf8'),fs.readFile(path.join(src,'features/run/routes.ts'),'utf8')]);
   assert.match(app,/api\('POST', '\/api\/run\/pause', \{ paused: !r\.paused \}\)/);
   assert.match(debug,/id="debug-start-stop"[\s\S]*?data-run-pause[\s\S]*?id="debug-live-state"/);
   assert.match(hands,/session\.setPaused\(!session\.paused\)/);
@@ -109,7 +109,7 @@ test('Pause holds a native run and every run control shows it',async()=>{
   assert.match(session,/s\.clock\.admit\(s\.pending\)[\s\S]*?s\.lastHealthy = now\(\); discardPending\(s\);/, 'drain validates freshness and returns producer credit');
   assert.match(session,/s\.paused = status\.paused; view\.setFrozen\?\.\(s\.paused\); clearTimeout\(s\.freshness\);/, 'authenticated Pause freezes drawing without a stale-clear timer');
   assert.match(runner,/if \(patch\.phase === 'idle' \|\| patch\.phase === 'starting'\) patch = \{ \.\.\.patch, paused: false \};/);
-  assert.match(panel,/case 'POST run\/pause':/);
+  assert.match(runRoutes,/route\('POST', 'run\/pause',/);
 });
 
 test('the runtime holds animation frames while paused and runs them on resume',async()=>{

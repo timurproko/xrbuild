@@ -273,4 +273,4 @@ export const plugins = defineFeature<PluginRoutePort>('plugins', (port, route) =
       sendJson(res, 200, { id: projectId });
     })),
   ];
-}, { decodeLiterals: true });
+}, { decodeLiterals: 'segments' });

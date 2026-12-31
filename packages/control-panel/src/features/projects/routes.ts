@@ -148,6 +148,8 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
           throw new HttpError(410, 'Project sources now update automatically; reload the panel.');
       }
     }
+    if (method === 'POST' && rest.length === 1 && (rest[0] === 'preview' || rest[0] === 'run'))
+      return await service.launchRun(project, method, rest, req, res) ? { handled: true as const } : undefined;
     const trace = projectLookup === undefined || projectResolved === undefined ? undefined : { projectLookup, projectResolved };
     return await service.route(method, project, rest, req, res, trace) ? { handled: true as const } : undefined;
   };
