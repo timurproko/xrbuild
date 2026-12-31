@@ -768,12 +768,12 @@ export class Panel {
       if (j.state === 'running') this.clearHeadsetWarm();
       const finished = j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
       if (finished && j.kind === 'update') {
-        const tips: Partial<Record<'core' | 'workspace', RemoteTip>> = {};
-        for (const repo of (j.result as UpdateResult | undefined)?.repositories ?? []) {
+        const result = j.result as UpdateResult | undefined, tips: Partial<Record<'core' | 'workspace', RemoteTip>> = {};
+        for (const repo of result?.repositories ?? []) {
           if (repo.verifiedTip) for (const role of repo.roles) tips[role] = repo.verifiedTip;
         }
         // Job completion can immediately unlock Start. Publish the proven status before notifying the page.
-        this.remoteUpdates.recordApplied(tips);
+        this.remoteUpdates.recordApplied(tips, this.updateFeature.updateEnded(result));
       }
       events.emit('job', jobSummary(j));
       if (finished && j.kind === 'publication') this.publishing.publicationJobEnded();

@@ -24,10 +24,10 @@ export function reviewedCommits(value: unknown): ReviewedCommits | undefined {
 
 /**
  * Whether `read` lists every checkout `offer` says is behind: read up to the commit the offer names, or after the offer
- * found it, and after the last Update started (which moves the checkouts the read compared against).
+ * found it, and after the last Update that moved a checkout the read compared against ended.
  */
-export function listCovers(read: IncomingRead | null, offer: RemoteUpdateStatus, updateStartedMs = 0): read is IncomingRead {
-  if (!read || read.checkedMs <= updateStartedMs) return false;
+export function listCovers(read: IncomingRead | null, offer: RemoteUpdateStatus, updateMovedMs = 0): read is IncomingRead {
+  if (!read || read.checkedMs <= updateMovedMs) return false;
   return (['core', 'workspace'] as const).every(role => {
     const found = offer[role];
     return !found?.available || read.repositories.some(repo => repo.roles.includes(role) && repo.state === 'ok'
@@ -49,7 +49,7 @@ export class UpdateFeature implements UpdateRoutePort {
   private lastIncoming: IncomingRead | null = null;
   /** The newest read that covered an offer: a later read that failed does not take the list an offer opens. */
   private listed: IncomingRead | null = null;
-  private updateStartedMs = 0;
+  private updateMovedMs = 0;
   private incomingRead: { work: Promise<IncomingRead>; stop: AbortController; waiting: number } | null = null;
   private readonly pullNumbers: PullNumbers = new Map();
   private queuedReviewed: ReviewedCommits | undefined;
@@ -78,7 +78,7 @@ export class UpdateFeature implements UpdateRoutePort {
    */
   incoming(): (IncomingRead & { ready?: true }) | null {
     const offer = this.ports.remoteStatus();
-    const ready = offer.available ? [this.lastIncoming, this.listed].find(read => listCovers(read, offer, this.updateStartedMs)) : undefined;
+    const ready = offer.available ? [this.lastIncoming, this.listed].find(read => listCovers(read, offer, this.updateMovedMs)) : undefined;
     return ready ? { ...ready, ready: true } : this.lastIncoming;
   }
 
@@ -87,12 +87,12 @@ export class UpdateFeature implements UpdateRoutePort {
    * until then. It joins a dialog's read in progress; a job's start aborts `signal`, which stops a read no dialog waits for.
    */
   async prepareOffer(offer: RemoteUpdateStatus, signal: AbortSignal): Promise<boolean> {
-    const covering = [this.lastIncoming, this.listed].find(read => listCovers(read, offer, this.updateStartedMs));
+    const covering = [this.lastIncoming, this.listed].find(read => listCovers(read, offer, this.updateMovedMs));
     if (covering) { this.listed = covering; return true; }
     if (signal.aborted) return false;
     try {
       const read = await this.readUntil(signal);
-      if (read && listCovers(read, offer, this.updateStartedMs)) { this.listed = read; return true; }
+      if (read && listCovers(read, offer, this.updateMovedMs)) { this.listed = read; return true; }
     } catch { /* Offline, or refused while an Update runs: the offer waits for a later read. */ }
     return false;
   }
@@ -191,8 +191,6 @@ export class UpdateFeature implements UpdateRoutePort {
   }
 
   startUpdateJob(heldReviewToken?: string, reviewed?: ReviewedCommits): Job {
-    this.updateStartedMs = Date.now();
-    this.listed = null;
     return this.ports.startJob('update', null, 'Update', async ctx => {
       // A status read already in flight must drain before this job mutates either clone.
       await this.statusRead?.catch(() => {});
@@ -204,6 +202,17 @@ export class UpdateFeature implements UpdateRoutePort {
       await listing?.work.catch(() => {});
       return runUpdate(this.ports.workspace, ctx, { core: this.ports.repo, ...this.ports.deps(), activation: await this.updateActivationOrigin(), heldReviewToken, reviewed });
     });
+  }
+
+  /**
+   * An Update job ended. One that moved either checkout leaves the list read before it out of date, so no read covers an
+   * offer until the list is read anew; one that moved nothing leaves that list as true as it was. True when one moved.
+   */
+  updateEnded(result: UpdateResult | undefined): boolean {
+    // A failed checkout's `to` is its head read again after the failure, so a move before the failure still counts.
+    const moved = !!result?.repositories.some(repo => repo.from !== repo.to);
+    if (moved) { this.updateMovedMs = Date.now(); this.listed = null; }
+    return moved;
   }
 
   trackHeldRead(reading: Promise<unknown>): void {

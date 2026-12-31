@@ -131,7 +131,7 @@ test('job reservation stops the list read an offer waits for, and the job body s
 // OpenSpec (control-panel): Passive remote updates share maintenance indicators, "Start immediately after successful Update".
 // The owner's ask: Update shows only with its list read, so a click on it never shows the checking step. A checkout the
 // Update did not prove kept a list read before the Update.
-test('an Update that does not prove a checkout withholds its offer until a check reads its list again', async t => {
+test('an Update that moved a checkout withholds the offer it did not prove until a check reads its list again; one that moved nothing keeps it', async t => {
   const f=await fixture(t);
   const coreTip=await f.core.publish('shared.txt','two\n','feat: core change (#5)');
   const workspaceTip=await f.workspace.publish('shared.txt','two\n','chore: workspace change (#139)');
@@ -140,8 +140,11 @@ test('an Update that does not prove a checkout withholds its offer until a check
   service.prepare=async status=>{listed.push(status.workspace?.tip);return true;};
   await service.check();
   assert.deepEqual([service.status.core?.available,service.status.workspace?.available],[true,true]);
-  // The Update proved Core and failed before it proved Workspace.
-  service.recordApplied({core:{available:false,branch:'main',tip:coreTip,checkedMs:Date.now()}});
+  // An Update that failed before it moved either checkout leaves the list it opened true: the offers stay.
+  service.recordApplied({},false);
+  assert.deepEqual([service.status.core?.available,service.status.workspace?.available],[true,true],'an Update that moved nothing keeps the offers');
+  // The Update moved and proved Core and failed before it proved Workspace.
+  service.recordApplied({core:{available:false,branch:'main',tip:coreTip,checkedMs:Date.now()}},true);
   assert.deepEqual([service.status.available,service.status.workspace?.tip,service.status.workspace?.available],[false,workspaceTip,false],
     'no offer whose list was read before the Update');
   await service.check(true);

@@ -108,13 +108,14 @@ export class RemoteUpdates {
     return this.timer ? this.check(force) : Promise.resolve();
   }
   /**
-   * The explicit Update has ended, having drained passive discovery, and proved these tips are already local. An offer for a
-   * checkout it did not prove is withheld: the list that offer opened was read before the Update moved anything, and Update
-   * shows only with its list read. The check that follows the Update offers it again once it has read the list anew.
+   * The explicit Update has ended, having drained passive discovery, and proved these tips are already local. When it `moved`
+   * a checkout, an offer for a checkout it did not prove is withheld: the list that offer opened was read before the Update
+   * moved anything, and Update shows only with its list read. The check that follows the Update offers it again once it has
+   * read the list anew. An Update that moved nothing leaves that list, and so the offers it did not prove, as they were.
    */
-  recordApplied(tips: Partial<Pick<RemoteUpdateStatus, 'core' | 'workspace'>>): void {
-    if (this.closed) return;
-    const withheld = (tip: RemoteTip | null) => tip?.available ? { ...tip, available: false } : tip;
+  recordApplied(tips: Partial<Pick<RemoteUpdateStatus, 'core' | 'workspace'>>, moved = false): void {
+    if (this.closed || (!moved && !tips.core && !tips.workspace)) return;
+    const withheld = (tip: RemoteTip | null) => moved && tip?.available ? { ...tip, available: false } : tip;
     this.publish(tips.core ?? withheld(this.status.core), tips.workspace ?? withheld(this.status.workspace));
   }
   private publish(core: RemoteTip | null, workspace: RemoteTip | null): void {

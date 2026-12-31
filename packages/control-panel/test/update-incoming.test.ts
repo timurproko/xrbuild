@@ -145,6 +145,29 @@ test('a list read that fails while its dialog still waits answers 500 and is log
   }
 });
 
+// Source: the owner's ask that Update show only once the list it opens is read, so a click opens that list at once, and
+// the earlier ask that Update return after its job while the commits are still new.
+test('an Update that fails before it moves either checkout keeps the list read before it ready, and its offer up', async t => {
+  const f = await fixture(t);
+  const tip = await f.core.publish('shared.txt', 'two\n', 'feat(core): list the incoming changes (#41)');
+  const before = { core: f.core.head(), workspace: f.workspace.head() };
+  let offline = false;
+  const runner: GitRunner = async (args, cwd, opts) => offline && args[0] === 'fetch'
+    ? { code: 128, output: 'fatal: unable to access origin: Could not resolve host' } : f.runner(args, cwd, opts);
+  const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
+  onTeardown(t, () => server.close());
+  server.panel.updateDeps = { git: runner, outputsReady: async () => true };
+  await server.panel.remoteUpdates.check();
+  assert.deepEqual([server.panel.remoteUpdates.status.core?.tip, server.panel.updateFeature.incoming()?.ready], [tip, true], 'the offer waited for its list');
+  offline = true;
+  const job = server.panel.updateFeature.startUpdateJob();
+  await server.panel.jobs.wait(job);
+  assert.equal(job.state, 'failed', 'origin cannot be fetched');
+  assert.deepEqual({ core: f.core.head(), workspace: f.workspace.head() }, before, 'the Update moved neither checkout');
+  assert.deepEqual([server.panel.remoteUpdates.status.available, server.panel.updateFeature.incoming()?.ready], [true, true],
+    'Update stays offered and still opens the list read before it');
+});
+
 test('Update lands exactly the reviewed commit and leaves a later one for the next Update', async t => {
   const f = await fixture(t);
   const deps = { core: f.core.checkout, git: f.runner, coreHostCurrent: async () => true, rebuild: async () => [] as string[] };
