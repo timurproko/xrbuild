@@ -31,11 +31,12 @@ const withGroup = (values: Values, group: string, patch: Record<string, unknown>
 /**
  * The saved values after one Run field changed to `value`. Only that field is written: an unset one stays the app's own, and
  * a headset's ray and model choices stay saved while their input is off. A screen is chosen with `monitor`, not here.
+ * `value` is the field's value as the page's edit reads it (runParameterEdit): Output's is `{ display, monitor }`.
  */
 export function runFieldValues({ platform, values }: { platform: string; values: Values }, field: string, value: any): Values {
   if (field === 'flat') return withGroup(values, 'general', { perspective: !value });
   if (field === 'inputs') return withGroup(values, 'general', { inputs: (INPUTS[platform] ?? INPUTS.host!).filter(input => value.includes(input)) });
-  if (field === 'display') return withGroup(values, 'general', { display: logicalDisplay(value) });
+  if (field === 'display') return withGroup(values, 'general', { display: logicalDisplay(value.display) });
   // Mode is stored only as VR: MR is what an unset Mode means, so choosing it removes the value.
   if (field === 'mode') return withGroup(values, 'general', { mode: value === 'mr' ? null : value });
   return withGroup(values, 'general', { [field]: value });
