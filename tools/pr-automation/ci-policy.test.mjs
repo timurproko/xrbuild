@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { matchesAny } from '@xr-build/vendored/manifest';
 
 const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -19,15 +19,21 @@ function job(name) {
   return lines.slice(start, next < 0 ? undefined : next).join('\n');
 }
 
-test('name guard prepares its published workspace dependency before either guard runs', () => {
+test('Name guard installs the full frozen workspace before running quick repository checks', () => {
   const names = job('names');
-  // Gated by the shared plan only; the guards run on every head the plan says to check.
-  assert.match(names, /^    if: \$\{\{ fromJSON\(needs\.plan\.outputs\.jobs\)\.names == 'run' \}\}$/m);
   assert.match(names, /uses: pnpm\/action-setup@[a-f0-9]{40}/);
-  const install = names.indexOf('run: pnpm install --frozen-lockfile --ignore-scripts --filter @xr-build/name-guard...');
-  assert.ok(install >= 0, 'install only the guard and its dependency closure, pinned and without hooks');
-  assert.ok(names.indexOf('run: node tools/name-guard/name-guard.mjs check') > install);
-  assert.ok(names.indexOf('node tools/vendored/vendored.mjs verify') > install);
+  const steps = names.split('\n      - ');
+  const runStep = command => steps.findIndex(step => step.split('\n', 1)[0] === `run: ${command}`);
+  const install = runStep('pnpm install --frozen-lockfile');
+  assert.ok(install > 0);
+  for (const command of [
+    'node tools/name-guard/name-guard.mjs check',
+    'pnpm check:types',
+    'node tools/test-runner/check-temp-usage.mjs',
+    'node tools/test-runner/run.mjs -- tools/module-boundaries/file-size.test.mjs tools/module-boundaries/scan.test.mjs tools/module-boundaries/entries.test.mjs',
+  ]) assert.ok(runStep(command) > install, command);
+  assert.ok(steps.findIndex(step => step.includes('node tools/vendored/vendored.mjs verify')) > install);
+  assert.doesNotMatch(job('node'), /pnpm check:types/, 'Node tests no longer own the repository-wide type check');
 });
 
 test('public build keeps only the producer pin, user-prerequisite and public-build fixture, each ungated', () => {
@@ -343,15 +349,11 @@ test('Node CI prepares the pinned Corepack manager before timed fixtures', () =>
   assert.equal(root.packageManager, embedded.packageManager, 'one bootstrap covers the pinned embedded manager');
 });
 
-test('the embedded suite is selected by every path that selects the Node suite, and runs its owner suite and two fixtures', () => {
-  // Every path that selects Node tests must select the embedded suite too, since the embedded suite runs only there.
-  for (const glob of config.jobs.node.inputs) assert.ok(config.jobs.embedded.inputs.includes(glob), `embedded selects ${glob}`);
-  assert.ok(config.jobs.embedded.inputs.includes('native/host/**'));
-  for (const glob of ['package.json', 'tsconfig.json', '.github/**']) assert.ok(config.global_inputs.includes(glob), `global input ${glob}`);
+test('only Embedded public boundaries runs the owner suite and both fixtures', () => {
   assert.doesNotMatch(job('node'), /test:embedded/);
   assert.doesNotMatch(job('control-panel'), /test:embedded/);
   assert.match(job('embedded'), /^    if: \$\{\{ fromJSON\(needs\.plan\.outputs\.jobs\)\.embedded == 'run' \}\}$/m);
-  for (const command of ['pnpm install --frozen-lockfile --ignore-scripts', 'pnpm check:types', 'pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci', 'test/native-build.fixture.ts']) assert.ok(job('embedded').includes(command), command);
+  for (const command of ['pnpm install --frozen-lockfile --ignore-scripts', 'pnpm check:types', 'pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci', 'test/native-build.fixture.ts', 'test/embedded-workflows.fixture.ts']) assert.ok(job('embedded').includes(command), command);
   for (const file of ['service-artifacts', 'package-staging', 'project-provider-settings', 'cache-maintenance']) assert.doesNotMatch(job('embedded'), new RegExp(`${file}\\.test\\.ts`));
   assert.doesNotMatch(job('embedded'), /fetch-deps\.mjs|--open|--core-only|lfs: true|secrets\./);
   assert.match(job('embedded'), /XRB_TEST_BROWSER=\$browser" >> \$env:GITHUB_ENV[\s\S]*pnpm test:embedded/);
@@ -360,7 +362,6 @@ test('the embedded suite is selected by every path that selects the Node suite, 
   for (const owner of [debugOwner, handOwner]) assert.match(owner.scripts.test, /test\/\*\.test\.ts/, 'moved suites remain in the explicit embedded lane');
   const nativeOwner = readFileSync(new URL('../../embedded/plugins/debug/test/native.test.ts', import.meta.url), 'utf8');
   assert.match(nativeOwner, /skip: !exe/, 'native integration keeps exactly its existing executable condition');
-  assert.match(job('node'), /pnpm check:types/);
 });
 
 // Intent: the native compiler fixture's first panel page in the Embedded job loads within its readiness limit. With its
@@ -541,22 +542,47 @@ test('the files lane installs the hand-tracking sample\'s dependencies only when
   assert.ok(installs(`packages/control-panel/test/hand-session.test.ts ${inside[0]}`), 'one sample file among others installs');
 });
 
-// The control-panel job loads the packages the node job tests, so a change that reaches node tests reaches control-panel tests too.
-test('control-panel selects every path the node job selects', () => {
-  for (const glob of config.jobs.node.inputs) assert.ok(config.jobs['control-panel'].inputs.includes(glob), `control-panel selects ${glob}`);
+test('control-panel selection has no smoke list', () => {
+  assert.equal(config.jobs['control-panel'].smoke, undefined);
 });
 
-test('the planner config is a global input, so a change to it plans every job a pull request runs', () => {
-  assert.ok(config.global_inputs.includes('.delivery/ci.json'));
-});
+const workflowHome = process.env.XRB_WORKFLOW_HOME;
 
-test('the smoke list names real test files of the main panel pages and the run, build and package flows', () => {
-  const control = config.jobs['control-panel'];
-  for (const file of control.smoke) {
-    assert.ok(existsSync(new URL('../../' + file, import.meta.url)), file);
-    assert.match(file, /^packages\/control-panel\/test\/[^/]+\.test\.ts$/, `${file} is a control-panel test file`);
-    assert.ok(!control.ignore.includes(file), `${file} is not ignored by the control-panel job`);
+test('the shared planner keeps checks and chooses only suites whose tests are reached', {
+  skip: !workflowHome && 'requires the shared planner checkout provided by Node CI',
+}, async () => {
+  const { planCi } = await import(pathToFileURL(path.resolve(workflowHome, 'scripts/ci-plan-core.mjs')).href);
+  const toolTest = 'tools/pr-automation/ci-policy.test.mjs';
+  const nodeTest = 'packages/runtime/test/ai-client.test.ts';
+  const nodeSource = 'packages/runtime/src/ai-client.ts';
+  const panelTest = 'packages/control-panel/test/app-panel-load-browser.test.ts';
+  const embeddedTests = [
+    'embedded/plugins/debug/test/module.test.ts',
+    'packages/control-panel/test/native-build.fixture.ts',
+    'packages/control-panel/test/embedded-workflows.fixture.ts',
+  ];
+  const repoFiles = [toolTest, nodeTest, nodeSource, panelTest, ...embeddedTests];
+  for (const file of repoFiles) assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), file);
+  const plan = (changed, context) => planCi(config, { eventName: 'pull_request', changed, repoFiles, ...context });
+  const running = ({ jobs }) => Object.keys(jobs).filter(id => jobs[id].state === 'run').sort();
+  const checks = ['names', 'public-build'];
+  for (const file of ['docs/ci-build-gates.md', '.delivery/ci.json']) {
+    const first = plan([file]);
+    assert.equal(first.mode, 'reached', file);
+    assert.deepEqual(running(first), checks, file);
   }
+  for (const file of [toolTest, nodeTest, nodeSource]) {
+    assert.deepEqual(running(plan([file])), ['names', 'node', 'public-build'], file);
+  }
+  for (const file of embeddedTests) {
+    assert.deepEqual(running(plan([file])), ['embedded', 'names', 'public-build'], file);
+  }
+  const panel = plan([panelTest]);
+  assert.deepEqual(running(panel), ['control-panel', ...checks]);
+  assert.deepEqual(panel.jobs['control-panel'].files, [panelTest]);
+  assert.deepEqual(running(plan([panelTest], { draft: true })), checks);
+  assert.deepEqual(running(plan([], { eventName: 'push', push: { greenMode: 'fix' } })), ['names']);
+  assert.deepEqual(running(plan([], { eventName: 'schedule' })), Object.keys(config.jobs).sort());
 });
 
 test('the failed-test upload is named per group, not by a shard number the planner no longer gives', () => {

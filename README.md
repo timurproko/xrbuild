@@ -458,17 +458,19 @@ pnpm worktree enter fix/hand-jitter    # the same, or re-enter it and repair a f
 ```
 
 How a change is delivered is defined by the shared workflow of `timurproko/MyWorkflows`;
-`.github/workflows/delivery.yml` only forwards events to it. Ready PRs keep the name guard, OpenSpec and relevant Node/workspace checks, but **do not
-build or test the native host**, even when host code changes. A skipped host check is not a successful native build.
-The **Public build targets and leak gates** Windows job runs on every PR, including drafts and docs-only changes,
-and on main pushes. It builds Desktop and Source ZIPs for the canonical template and an embedded app, using declared
+`.github/workflows/delivery.yml` only forwards events to it. A ready PR's first run keeps the quick repository checks
+(names, types, temporary-folder usage, file size, module boundaries, vendored packages and OpenSpec) and selects
+Node, Embedded and control-panel tests by what the change reaches. It **does not build or test the native host**,
+even when host code changes. A skipped host check is not a successful native build.
+The **Public build targets and leak gates** Windows job runs on first PR runs, including drafts and docs-only changes.
+It builds Desktop and Source ZIPs for the canonical template and an embedded app, using declared
 fixture-native payloads, and rebuilds extracted source exports with frozen dependencies. It starts no host or device;
 it is not a real native build. It also checks the reviewed prerequisite producer pin, so a native host change that
 does not move the pin fails before merge. The control-panel browser tests run in planned groups on ready PRs, not on drafts; the nightly run plans every test.
 On an eligible failed PR run, **Re-run all jobs** retries only the reported failed control-panel files against current `main` without pushing to the PR.
 Gate diagnostics are uploaded on failure. See [public build gates](docs/ci-build-gates.md) for coverage, how to retry and timing.
 Pull requests and pushes to `main` omit the several-minute host lane. The full Windows host build and native tests run in the scheduled
-nightly CI for `main` and in a full manual dispatch of CI; to check a sensitive native change before merging, dispatch `ci-lanes.yml` with lane `native` for its ref (it publishes no required check). A ready PR that adds an unarchived OpenSpec change is held by the shared CI plan until the delivery bot archives it; `CI required` fails in the meantime. A push to `main` whose tree already passed on its merged PR skips the planned jobs. The CI plan and required check come from MyWorkflows and are configured by `.delivery/ci.json`. See [CI build gates](docs/ci-build-gates.md#holds-skips-and-manual-lanes). The scheduled run is the full regression: every job, including the host lane and the control-panel groups. A nightly failure opens a draft `fix/nightly-<date>` PR labelled `nightly-failure` whose body links the run and names the failed jobs; its triage comment holds the failing tests, the last 40 log lines of each failing job, the merges since the last green night and a bisect of up to five failing test files that names the first failing merge. It cannot retroactively block an earlier merge. See [nightly regression triage](docs/ci-build-gates.md#nightly-regression-and-triage).
+nightly CI for `main` and in a full manual dispatch of CI; to check a sensitive native change before merging, dispatch `ci-lanes.yml` with lane `native` for its ref (it publishes no required check). A ready PR that adds an unarchived OpenSpec change is held by the shared CI plan until the delivery bot archives it; `CI required` fails in the meantime. A qualifying green run of the same tree lets a merge push skip all jobs. A checks-only push runs Name guard. The CI plan and required check come from MyWorkflows and are configured by `.delivery/ci.json`. See [CI build gates](docs/ci-build-gates.md#holds-skips-and-manual-lanes). The scheduled run is the full regression: every job, including the host lane and the control-panel groups. A nightly failure opens a draft `fix/nightly-<date>` PR labelled `nightly-failure` whose body links the run and names the failed jobs; its triage comment holds the failing tests, the last 40 log lines of each failing job, the merges since the last green night and a bisect of up to five failing test files that names the first failing merge. It cannot retroactively block an earlier merge. See [nightly regression triage](docs/ci-build-gates.md#nightly-regression-and-triage).
 
 The `main` ruleset and the Actions event policy are declared in `protection/repositories.json` of
 `timurproko/MyWorkflows` and installed with `delivery protect --repo timurproko/xrbuild --apply`.
