@@ -113,6 +113,20 @@ function debugTest(initiallyBlocked: boolean) {
   open(initiallyBlocked);
 }
 
+function debugTestLayout(status: string) {
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  const part = { id: 'offline', name: 'Open the installed headset app and check that it still draws with Wi-Fi off' };
+  const spec = { title: 'Embedded Headset package', parts: [part] };
+  const buildFailure = 'POST /api/projects/pc-headset-package-43a8e41f-e45a-4da0-8c8d-a5a2cac4daf1/package answered 409: The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.';
+  const unexpected = 'POST /api/projects/sample/package answered 502: Packaging operation ended without a result.';
+  const instruction = status === 'conflict' ? buildFailure : status === 'failed' ? unexpected : status === 'done' ? 'Measurements recorded.' : 'Building the embedded test package.';
+  const prompt = status === 'conflict' ? { id:'prepare',question:instruction,choices:['Retry preparation','Save failure'],recovery:true } : null;
+  const outcome = status === 'done' ? 'recorded' : status === 'failed' ? 'failed' : 'running';
+  const preparation = { steps:['Check Headset Setup','Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'],current:status === 'done' ? 4 : 2 };
+  const close = () => root.unmount();
+  root.render(<RunModal spec={spec} run={{ part: part.id, current:null, preparation, instruction, prompt, outcome }} pending={false} stop={close} next={close} answer={close} />);
+}
+
 try {
   installIcons(document);
   const state = new URLSearchParams(location.search).get('state') ?? 'confirmation';
@@ -160,6 +174,8 @@ try {
     debugTestWaiting();
   } else if (state === 'test-preparation' || state === 'test-observation') {
     debugTest(state === 'test-preparation');
+  } else if (state.startsWith('test-layout-')) {
+    debugTestLayout(state.slice('test-layout-'.length));
   } else if (state === 'widget-items') {
     openWidgetItemsDialog({ title: 'Hands widget', items: [{ key: 'fps', label: 'Frame rate' }, { key: 'latency', label: 'Latency' }, { key: 'joints', label: 'Tracked joints' }], hidden: ['latency'], onChange() {} });
   } else throw new Error('Unknown preview state.');

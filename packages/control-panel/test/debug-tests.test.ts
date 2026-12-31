@@ -133,3 +133,45 @@ test('Debug Test keeps its catalog on a report-save failure and retries recovery
   await fs.rmdir(blocked);
   const restored=await read();assert.equal(restored.error,null);assert.equal(restored.history.find(r=>r.id===run.id)?.outcome,'interrupted');
 });
+
+// The file-copy request is limited to a finalized run's report and test log; paired readers still get its manifested report.
+test('Debug Tests downloads one saved artifact by ID without exposing raw captures or the paths in a legacy log', async t => {
+  const workspace = await temporaryDirectory(t,{prefix:'debug-test-share'}), diagnosticsDir = path.join(workspace,'diagnostics');
+  const archive = new TestArchive(diagnosticsDir), run = { ...admission(), check:'inputs', part:'all', current:'controllers', completed:['hands'] };
+  const logName = 'pc-check-inputs-2026-12-31-181724-Controller input.txt';
+  const log = 'Open C:\Users\Field Tester\Documents\controller-check.txt\nControls responded on the first attempt.\n';
+  const reason = 'POST /api/projects/pc-headset-package-43a8e41f-e45a-4da0-8c8d-a5a2cac4daf1/package answered 409: The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.';
+  const lease = await archive.lock();
+  try {
+    await archive.begin(run);
+    await fs.writeFile(path.join(archive.folder(run.id),logName),log);
+    await fs.writeFile(path.join(archive.folder(run.id),'pc-check-inputs-2026-12-31-181724-hand-timeline.json'),'[]');
+    await archive.finish({...run,status:'Done',outcome:'failed',instruction:reason,diagnostic:reason},[],[{at:run.start,stage:'part:hands'},{at:run.start,stage:'part:controllers'}]);
+  } finally { await lease.release(); }
+  const files=(await archive.history())[0].files, artifact=files.find(file=>file.name===logName)!.id;
+  const raw=files.find(file=>file.name.endsWith('timeline.json'))!.id;
+  const panel=createServer({repo:REPO,workspace,diagnosticsDir,port:await freePort()});
+  await new Promise<void>(resolve=>panel.server.listen(panel.port,'127.0.0.1',resolve)); t.after(()=>panel.close());
+  const call=(route:string,body:object,extra:Record<string,string>={})=>fetch(`${panel.url}api/debug/tests/${route}`,{
+    method:'POST',headers:{origin:new URL(panel.url).origin,'content-type':'application/json',...extra},body:JSON.stringify(body),
+  });
+  const selected={run:run.id,artifact};
+  const remote=await call('copy-file',selected,{'x-forwarded-for':'192.0.2.16'});
+  assert.equal(remote.status,409);
+  assert.deepEqual(await remote.json(),{error:'Copy file is available only on the computer running the panel.'});
+  assert.equal((await call('download-file',{run:randomUUID(),artifact})).status,404);
+  assert.equal((await call('download-file',{...selected,artifact:logName,path:path.join(workspace,logName)})).status,404);
+  assert.equal((await call('download-file',{...selected,artifact:raw})).status,403);
+  const downloaded=await call('download-file',selected);
+  assert.equal(downloaded.status,200);
+  assert.equal(downloaded.headers.get('content-disposition'),`attachment; filename="${logName}"`);
+  assert.equal(await downloaded.text(),'Open [path omitted]\nControls responded on the first attempt.\n');
+  assert.equal(await fs.readFile(path.join(archive.folder(run.id),logName),'utf8'),log,'the private original is unchanged');
+  const receipt=await call('download-file',{...selected,artifact:'report'});
+  assert.equal(receipt.status,200);
+  const bytes=Buffer.from(await receipt.arrayBuffer()), report=JSON.parse(bytes.toString());
+  assert.deepEqual(report.steps,[{name:'Hands only',outcome:'recorded'},{name:'Controllers only',outcome:'failed'},{name:'Both',outcome:'not run'}]);
+  assert.equal(report.during,'Controllers only'); assert.equal(report.reason,reason);
+  const read=(key:string)=>fs.readFile(path.join(archive.publicRoot,key));
+  assert.deepEqual(await resolveReport(read,report.reference),bytes);
+});

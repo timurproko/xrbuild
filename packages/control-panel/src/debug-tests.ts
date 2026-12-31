@@ -3,11 +3,14 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { catalog, executeCheck, preparationFor, type CheckIO } from '@xr-build/pc-checks/engine';
 import { HttpError, readJson, sendJson } from './http.ts';
 import { shareReading, stageOf } from './debug-test-readings.ts';
 import { TestArchive } from './debug-test-archive.ts';
+import { copyWindowsFile, requireFileCopyHost } from './debug-test-clipboard.ts';
+import { diagnosticLog } from './debug-test-diagnostics.ts';
 import { plainDirectoryParents, type ExclusiveLock } from './private-storage.ts';
 import type { CheckItem, CheckRun, CheckSelection } from '../ui/shared/models/debug-tests.ts';
 
@@ -76,7 +79,7 @@ export class DebugTests {
       if (this.closing || this.ports.busy()) throw new HttpError(409, 'Another run started before this test.');
       release = this.ports.hold();
       const selection: CheckSelection = { check: spec.id, part, platform, app };
-      const run: CheckRun = { ...selection, appLabel:exe ? path.basename(exe.file) : !app ? 'Cameras' : undefined, preparation:{steps:preparationFor(spec.id,part),current:0}, id: randomUUID(), build, start: Date.now(), status:'Running', outcome:'running', current:null, completed:[], prompt:null, instruction:'Preparing the selected check.', attempt:1, files:[] };
+      const run: CheckRun = { ...selection, appLabel:exe ? path.basename(exe.file) : !app ? 'Cameras' : undefined, preparation:{steps:preparationFor(spec.id,part),current:0}, id: randomUUID(), build, start: Date.now(), status:'Running', outcome:'running', current:null, completed:[], prompt:null, instruction:'Preparing the selected check.', attempt:1, files:[], shareableLog:true };
       await this.ports.archive.begin(run);
       const cancel = new AbortController(); this.active = run; this.cancel = cancel; this.leaseHeader = randomUUID(); this.saveError = null;
       this.work = this.execute(run, exe?.file ?? null, cancel.signal).catch(error => { this.recovered = null; this.saveError = 'Could not save the finalized report.'; this.ports.log(`${this.saveError} ${(error as Error).message}`); }).finally(async () => {
@@ -111,7 +114,7 @@ export class DebugTests {
     const io: CheckIO = {
       ownedOnly:true, signal, sessionHeader:this.leaseHeader!,
       recover: async reason => {
-        run.instruction = reason; update('stalled');
+        run.diagnostic = reason; run.instruction = reason; update('stalled');
         if (run.attempt > 1 || await question(reason,['Relaunch step','Save failure'],true) !== 'Relaunch step') return false;
         run.attempt++; run.instruction = 'Preparing a fresh launch for this step.'; update('relaunch'); return true;
       },
@@ -160,7 +163,7 @@ export class DebugTests {
       },
       createLog: file => {
         fs.writeFileSync(file, '', { flag:'wx', mode:0o600 });
-        const record = (line = '') => fs.appendFileSync(file, line+'\n');
+        const record = (line = '') => fs.appendFileSync(file, diagnosticLog(line)+'\n');
         return { record, say: record, progress: (line, keep) => { if (keep) record(line); }, clearProgress() {}, endProgress() {} };
       },
     };
@@ -175,7 +178,7 @@ export class DebugTests {
           run.outcome = incomplete ? 'incomplete':'recorded'; run.instruction = incomplete ? 'Required observations are missing.' : 'Measurements recorded.'; break;
         } catch (error) {
           signal.throwIfAborted();
-          const reason = (error as Error).message; run.instruction = reason; update('failed');
+          const reason = (error as Error).message; run.diagnostic = reason; run.instruction = reason; update('failed');
           if (run.attempt > 1 || run.current || /could not confirm cancellation|could not remove|could not close/i.test(reason)) throw error;
           if (await question(reason, ['Retry preparation','Save failure'], true) !== 'Retry preparation') throw error;
           run.attempt++; run.current = null; if (run.preparation) run.preparation.current = 0; run.instruction = 'Checking prerequisites again.'; update('retry');
@@ -212,7 +215,7 @@ export class DebugTests {
     }
     else if (route === '/answer' || route === '/stop' || route === '/next') {
       const run = this.active; if (!run || body.run !== run.id) throw new HttpError(409,'This run is no longer active.');
-      if (route === '/stop') this.cancel?.abort();
+      if (route === '/stop') { run.stopRequested = true; this.cancel?.abort(); }
       else if (route === '/next') {
         if (!this.next || this.next.signal.aborted || run.prompt) throw new HttpError(409,'This step cannot be moved on now.');
         run.canAdvance = false; this.next.abort(); this.ports.changed(run.id);
@@ -226,8 +229,25 @@ export class DebugTests {
       if (this.active?.id === body.run) throw new HttpError(409,'Stop the test before deleting its result.');
       await this.ports.archive.remove(body.run);
       sendJson(res,200,{ deleted:true });
+    } else if (['/copy-file','/download-file'].includes(route) && typeof body.run === 'string' && typeof body.artifact === 'string') {
+      if (route === '/copy-file') requireFileCopyHost(req, this.ports.port);
+      const file = await this.ports.archive.file(body.run, body.artifact, false, true);
+      if (route === '/copy-file') {
+        await copyWindowsFile(file.full);
+        sendJson(res,200,{copied:true});
+      } else {
+        const handle = await fs.promises.open(file.full, 'r');
+        try {
+          const stat = await handle.stat();
+          if (!stat.isFile() || stat.nlink !== 1) throw new HttpError(409, 'The saved file is no longer available.');
+          res.writeHead(200, { 'content-type':'application/octet-stream', 'x-content-type-options':'nosniff',
+            'content-disposition':`attachment; filename="${file.name}"`, 'content-length':stat.size });
+          await pipeline(handle.createReadStream({ autoClose:false }), res).catch(() => undefined);
+        } finally { await handle.close(); }
+      }
     } else if (['/file','/locate','/path'].includes(route) && typeof body.run === 'string' && typeof body.artifact === 'string') {
-      const file = await this.ports.archive.file(body.run, body.artifact, route === '/file');
+      const share = route === '/file' ? body.artifact === 'report' : body.share === true;
+      const file = await this.ports.archive.file(body.run, body.artifact, route === '/file', share);
       if (route === '/locate') {
         if (process.platform !== 'win32') throw new HttpError(409,'Explorer is available on Windows.');
         const child = spawn('explorer.exe',[`/select,"${file.full}"`],{detached:true,stdio:'ignore',windowsVerbatimArguments:true});

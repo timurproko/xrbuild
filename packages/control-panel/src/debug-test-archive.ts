@@ -3,7 +3,8 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { HttpError } from './http.ts';
 import { plainDirectoryParents, takeExclusiveLock } from './private-storage.ts';
-import type { CheckRun, RunFile } from '../ui/shared/models/debug-tests.ts';
+import { diagnosticText, legacyDiagnosticLog, reportResult } from './debug-test-diagnostics.ts';
+import { isTestLog, type CheckRun, type RunFile } from '../ui/shared/models/debug-tests.ts';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const keepMs = 30 * 24 * 3600000;
@@ -27,13 +28,14 @@ async function readJson<T>(file: string, missing: T): Promise<T> {
   try { return JSON.parse(await textFile(file)) as T; }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return missing; throw error; }
 }
-async function atomic(file: string, value: unknown) {
+async function atomicText(file: string, text: string) {
   await plainDirectoryParents(path.dirname(file));
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${randomUUID()}.tmp`;
-  try { await fs.writeFile(temp, JSON.stringify(value, null, 2), { flag: 'wx', mode: 0o600 }); await fs.rename(temp, file); }
+  try { await fs.writeFile(temp, text, { flag: 'wx', mode: 0o600 }); await fs.rename(temp, file); }
   finally { await fs.rm(temp, { force: true }); }
 }
+const atomic = (file: string, value: unknown) => atomicText(file, JSON.stringify(value, null, 2));
 export interface PublishedRun { source: string; run: string; check: string; scope: string; app: string; build: string; platform: string; start: number; finalized: number; outcome: string; artifacts: string[]; manifest?: {id:string;bytes:number;sha256:string}[] }
 export class TestArchive {
   readonly publicRoot: string;
@@ -135,11 +137,13 @@ export class TestArchive {
   async finish(run: CheckRun, observations: unknown[], events: { at: number; stage: string }[]) {
     const source = await this.source(), root = this.folder(run.id), now = Date.now();
     const report: PublishedRun = { source, run: run.id, check: run.check, scope: run.part, app: appReference(run.app), build: run.build, platform: run.platform, start: run.start, finalized: now, outcome: run.outcome, artifacts: ['report'] };
-    const files: RunFile[] = [{ id: 'report', name: 'report.json', reference: `xrbuild-log://v1/${source}/${run.id}/report` }];
+    const reference = `xrbuild-log://v1/${source}/${run.id}/report`;
+    const files: RunFile[] = [{ id: 'report', name: 'report.json', reference }];
     for (const entry of await fs.readdir(root, { withFileTypes: true })) {
-      if (entry.isFile() && (captureName.test(entry.name) || entry.name === 'observations.txt')) files.push({ id: `local-${files.length}`, name: entry.name });
+      if (entry.isFile() && (isTestLog(entry.name) || captureName.test(entry.name) || entry.name === 'observations.txt')) files.push({ id: `local-${files.length}`, name: entry.name });
     }
-    const payload = { ...report, completed: run.completed, attempts: run.attempt, observations, events };
+    const payload = { ...report, reference, ...reportResult(run, events), ...(run.diagnostic && run.outcome !== 'failed' ? { diagnostic: diagnosticText(run.diagnostic) } : {}),
+      completed: run.completed, attempts: run.attempt, observations, events };
     const bytes = Buffer.from(JSON.stringify(payload, null, 2));
     if (bytes.length > 2*1024*1024) throw new Error('Report exceeds publication limit.');
     await atomic(path.join(this.publicRoot, run.id, 'report.json'), payload);
@@ -176,10 +180,11 @@ export class TestArchive {
     }
     if (rows.length || retained.length) await atomic(path.join(this.publicRoot,'index.json'),retained);
   }
-  async file(runId: string, artifact: string, content: boolean) {
+  async file(runId: string, artifact: string, content: boolean, share = false) {
     const run = (await this.history()).find(row => row.id === runId);
     const file = run?.files.find(file => file.id === artifact);
-    if (!file || !run || (artifact !== 'report' && file.name !== 'observations.txt' && !captureName.test(file.name))) throw new Error('The saved diagnostic file was not found.');
+    if (!file || !run || (artifact !== 'report' && !isTestLog(file.name) && file.name !== 'observations.txt' && !captureName.test(file.name))) throw new HttpError(404, 'The saved diagnostic file was not found.');
+    if (share && artifact !== 'report' && !isTestLog(file.name)) throw new HttpError(403, 'Only the report and test log can be shared.');
     const full = artifact === 'report' ? path.join(this.publicRoot, run.id, 'report.json') : path.join(this.folder(run.id), file.name);
     await plainDirectoryParents(path.dirname(full));
     const stat = await fs.lstat(full);
@@ -189,8 +194,21 @@ export class TestArchive {
       const manifest = (await this.index()).find(row=>row.run===run.id)?.manifest?.find(item=>item.id==='report');
       const text = await textFile(full);
       if (!manifest || manifest.bytes !== Buffer.byteLength(text) || createHash('sha256').update(text).digest('hex') !== manifest.sha256) throw new HttpError(409,'The report no longer matches the saved manifest.');
-      return {full, ...(content ? {text} : {})};
+      const report = JSON.parse(text) as { reference?: string; events?: { stage: string }[] };
+      if (share && !report.reference) {
+        const enriched = { ...report, reference: file.reference, ...reportResult(run, report.events ?? []) };
+        const shared = path.join(this.folder(run.id), 'shared', 'report.json');
+        await atomic(shared, enriched);
+        return { full: shared, name: 'report.json', ...(content ? { text: JSON.stringify(enriched, null, 2) } : {}) };
+      }
+      return { full, name: 'report.json', ...(content ? {text} : {}) };
     }
-    return { full };
+    if (share && !run.shareableLog) {
+      const shared = path.join(this.folder(run.id), 'shared', file.name);
+      const text = legacyDiagnosticLog(await textFile(full, 64 * 1024 * 1024));
+      await atomicText(shared, text);
+      return { full: shared, name: file.name };
+    }
+    return { full, name: file.name };
   }
 }
