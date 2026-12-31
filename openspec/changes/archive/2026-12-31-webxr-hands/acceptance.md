@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-31-webxr-hands/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-31-webxr-hands/acceptance.md",
   "finalizedDate": "2026-12-31",
-  "specBaseSha": "a101316fb6730f7ebcd0ab0672580ab5dbe4fd29",
+  "specBaseSha": "2d310184f5a795fec80f5b36e2ccb636eea75135",
   "acceptanceScenarios": [
     "Hands records on a Browser or Headset run only while its WebXR session is active, Hands is on and a fresh joint stream is verified.",
     "A run that cannot record Hands says why and starts no recording.",
@@ -27,7 +27,7 @@ The maintainer integration decision accepts these scenarios:
     "A WebXR take plays in the viewer, and Replay in running app is disabled with its reason."
   ],
   "archiveDigest": "0215fb382ad2a7bfed674810e34e355446c5b985c696720adad8c11613cee42a",
-  "specDigest": "ae6dd367b733eba0b2b67d3defba4f1071e479e528aca68ba092ba1bf505c01a",
+  "specDigest": "1b989b676ad382e368e2f6d82dbcddf708932bb3e8227feecbde59afc2850b3a",
   "tasksDigest": "7d07e59297db790a15caa20cfb16ea495257f2ba451041324c01ffd93f59b427",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
