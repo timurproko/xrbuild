@@ -7,7 +7,7 @@ import type { CheckItem, CheckRun, RunFile } from '../../shared/models/debug-tes
 
 export async function testApi<T>(route = '', body?: Record<string,unknown>): Promise<T> {
   const response = await fetch('/api/debug/tests'+route, { cache:'no-store', ...(body ? {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)} : {}) });
-  const value = await response.json(); if (!response.ok) throw new Error(value.error || `HTTP ${response.status}`); return value;
+  const value = await response.json(); if (!response.ok) throw Object.assign(new Error(value.error || `HTTP ${response.status}`), { status: response.status }); return value;
 }
 // A run's outcome draws its row as Jobs draws a job's: the stripe and pill tone, and a word. A run the person stopped is
 // grey, as a cancelled job is.
