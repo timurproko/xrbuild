@@ -50,6 +50,7 @@ export interface ConsoleApi {
   readonly tab: string;
   readonly events: EventSource | null;
   readonly appRunning: boolean;
+  readonly appStarted: boolean;
   readonly filters: Record<FilterGroup, string[]>;
   show(name?: string, options?: OpenOptions): void;
   hide(): void;
@@ -716,8 +717,10 @@ export function mountConsole(target: Document = document, { barView = null, orig
     get tab() { return tab; },
     /** The event stream the console listens to (its own or the page's), or null before it connects. */
     get events() { return current; },
-    /** Whether an app runs (or is starting or stopping) or a Debug test holds the host: Restart and Rebuild wait, Update queues. */
+    /** Whether an app runs (or is starting or stopping) or a Debug test holds the host: Rebuild waits, Update queues. */
     get appRunning() { return testHeld || !!run && run.phase !== 'idle'; },
+    /** Whether an app has started and not begun stopping, or a Debug test holds the host: only then does Restart wait. */
+    get appStarted() { return testHeld || run?.phase === 'running'; },
     get filters() { return { levels: [...filters.levels], sources: [...filters.sources], jobStates: [...filters.jobStates] }; },
     /** Shows the console on a tab; `levels` / `sources` set those chips (and save them). */
     show, hide, toggle, selectTab, showJob, useEvents,

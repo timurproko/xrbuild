@@ -784,8 +784,9 @@ recorded process generation is proven gone, and logs that recovery; live or unsa
 only report readiness and do not remove locks. Restart and Quit refuse active Rebuild, Update, system installers and
 queued or running publications, even with confirmation. Retry Restart or Quit after the publication ends. The
 More menu explains why Restart is unavailable while publication is active. More also disables Restart while an app runs,
-and Rebuild while an app or another Rebuild runs. Explicit shutdown cancels and drains
-its owned maintenance cleanup. A restart racing browser preflight is not shown as a failed build, and real Rebuild
+and Rebuild while an app or another Rebuild runs. A launch still starting or stopping blocks only Rebuild: Restart stops it
+cleanly, so a stuck launch can always be restarted. Otherwise both stay available even when nothing needs them. Explicit
+shutdown cancels and drains its owned maintenance cleanup. A restart racing browser preflight is not shown as a failed build, and real Rebuild
 failures wrap their full summary.
 
 Focused regression commands: `node --test packages/control-panel/test/dev-launch.test.ts packages/control-panel/test/dev-workspace.test.ts packages/control-panel/test/env.test.ts` and `node --test tools/panel-bootstrap/test/runtime.test.mjs`.

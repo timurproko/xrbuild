@@ -26,6 +26,13 @@ test('More disables Restart while an app runs and Rebuild while a rebuild runs',
   assert.deepEqual(maintenanceBlockers(['host-rebuild']), { restart: 'Rebuild in progress', rebuild: 'Rebuild in progress', update: 'Rebuild in progress' });
 });
 
+// Asked for: "make restart allways avaliable in case user need gray out is not good design since it is more option for edge
+// cases need to be avaliable allways as rebuild". A launch that hangs before the app runs, or while it stops, is such a case.
+test('a launch still starting or stopping leaves Restart available while Rebuild waits for it', () => {
+  assert.deepEqual(maintenanceBlockers([], { appRunning: true, appStarted: false }), { restart: '', rebuild: 'Stop the running app first', update: '' });
+  assert.equal(maintenanceBlockers([], { appRunning: true, appStarted: true }).restart, 'Stop the running app first');
+});
+
 test('browser asset state survives until a new document and can be recorded before the bar mounts', () => {
   const doc: { xrbPanelAssetsChanged?: boolean; xrbStatusBar?: { syncBlocked(): void } } = {};
   requirePanelAssetsRestart(doc);
