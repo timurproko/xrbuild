@@ -34,9 +34,9 @@ The maintainer integration decision accepts these scenarios:
     "Update opened with no list read, from a maintenance link, still shows the checking step first.",
     "Update still applies exactly the commits of the list shown and fetches again before applying them; its button has no tooltip."
   ],
-  "archiveDigest": "4950fbf5cdd5f0abee14735c679022e439ccb48c6bf690a5e16c4836464f0fc8",
+  "archiveDigest": "759c63d457e793715b178e825e4acffc2b21a43b008cd36e75cc2f223a7df7e3",
   "specDigest": "01731273bdcc2cfbf0a17475f5618407dd7703625b200366837e1b12cadd2060",
-  "tasksDigest": "09365ba9421f7f084392394044ba78c9324befde906dfdf4b75e321366fec0fe",
+  "tasksDigest": "370c8dfcbec92c84d5366847447951564bcaa3e6977501c6dab73e45f4b0f8a1",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
