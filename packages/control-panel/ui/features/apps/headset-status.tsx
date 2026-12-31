@@ -7,23 +7,31 @@ function useQuest() {
   return { ...headset, quest, label, tone: quest?.asleep ? 'warn' as const : quest ? 'ok' as const : 'neutral' as const };
 }
 
-/** After a Headset platform choice: whether the Quest a run starts on is connected. Its name, or why it is not, shows on hover. */
-export function HeadsetStatus() {
+/**
+ * The Quest's connection as one badge: Connected, Asleep, Disconnected or Refreshing. Over USB with no Quest found it is
+ * a button that refreshes the USB connection; otherwise its name, or why it is not connected, shows on hover.
+ */
+function QuestBadge() {
   const { status, connection, cableRefreshing, quest, label, tone } = useQuest();
   const retry = connection === 'cable' && !!status && !quest;
+  return <Badge tone={tone} data-headset-status="" data-connected={quest ? '' : undefined}
+    action={retry ? { run: () => void refreshCableConnection(), busy: cableRefreshing } : undefined}
+    aria-label={retry ? `${label}. Refresh USB connection` : undefined} {...tip(retry ? 'Refresh USB connection' : quest?.name ?? status?.reason ?? undefined)}>
+    {label}{retry ? <Icon name="refresh" size="sm" /> : null}
+  </Badge>;
+}
+
+/** After a Headset platform choice: whether the Quest a run starts on is connected, and whether XR Build Dev is on it. */
+export function HeadsetStatus() {
+  const { status } = useQuest();
   return <Flex as="span" role="status" aria-live="polite" style={{ gap: 'var(--ds-space-chip)' }}>
-    <Badge tone={tone} data-headset-status="" data-connected={quest ? '' : undefined}
-      action={retry ? { run: () => void refreshCableConnection(), busy: cableRefreshing } : undefined}
-      aria-label={retry ? `${label}. Refresh USB connection` : undefined} {...tip(retry ? 'Refresh USB connection' : quest?.name ?? status?.reason ?? undefined)}>
-      {label}{retry ? <Icon name="refresh" size="sm" /> : null}
-    </Badge>
+    <QuestBadge />
     {status?.quest && status.runtime ? <Badge tone={status.runtime.installed ? 'ok' : 'neutral'} data-headset-runtime=""
       {...tip(status.runtime.installed ? 'XR Build Dev installed on this Quest' : status.runtime.reason ?? 'XR Build Dev is not installed on this Quest')}>Runtime</Badge> : null}
   </Flex>;
 }
 
-/** The same Quest connection as one badge, in a list of what a run needs. */
+/** The same Quest connection, refresh included, in a list of what a run needs. */
 export function HeadsetNeed() {
-  const { label, tone } = useQuest();
-  return <Badge tone={tone}>{label}</Badge>;
+  return <QuestBadge />;
 }

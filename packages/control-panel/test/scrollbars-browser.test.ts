@@ -27,7 +27,8 @@ test('shared scrollbars overlay document, nested, dropdown and modal content wit
     await evaluate(`document.body.removeAttribute('data-ds-scrollbar')`);
     await wait(evaluate,`!!document.querySelector('.ds-scrollbar-y[aria-controls=nested]')`);
     await evaluate(`window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))`);
-    assert.equal(await evaluate(`!!document.querySelector('.ds-scrollbar-layer')`),false,'departed documents have no overlay or capture target');
+    // Only the page's own layer stays, so it keeps its place under every surface opened after it; it shows no bar.
+    assert.equal(await evaluate(`[...document.querySelectorAll('.ds-scrollbar-layer')].every(layer=>layer.parentElement===document.body&&!layer.querySelector('.ds-scrollbar:not([hidden])'))`),true,'departed documents have no shown bar or capture target');
     await evaluate(`window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))`);
     await wait(evaluate,`!!document.querySelector('.ds-scrollbar-y[aria-controls=nested]:not([hidden])')`);
     const geometry=()=>evaluate(`(()=>{const e=document.querySelector('#nested'),s=getComputedStyle(e);return {page:innerWidth-document.documentElement.clientWidth,nested:e.offsetWidth-e.clientWidth-parseFloat(s.borderLeftWidth)-parseFloat(s.borderRightWidth)};})()`);

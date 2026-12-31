@@ -21,9 +21,10 @@ function drawDot(ctx: Context, size: number, style: PointerPreviewState['look'][
   ctx.fill(); ctx.restore();
 }
 
-// The hand is drawn at the controller's real-world scale: about as long as the controller, its palm a little wider than
-// the controller's head. Its ray leaves the middle fingertip, a point given in the hand's own units.
-const HAND = { x: 128, y: 336, angle: 0.35, scale: 2.1 }, HAND_RAY_FROM = { x: 6, y: -42 };
+// The hand is drawn the size of the controller, as when held: a little shorter than the controller, its palm as wide as
+// the controller's head, its middle level with the controller's. Its ray leaves the middle fingertip, a point given in
+// the hand's own units.
+const HAND = { x: 128, y: 312, angle: 0.35, scale: 1.7 }, HAND_RAY_FROM = { x: 6, y: -42 };
 const onHand = ({ x, y }: Point): Point => {
   const cos = Math.cos(HAND.angle), sin = Math.sin(HAND.angle);
   return { x: HAND.x + (x * cos - y * sin) * HAND.scale, y: HAND.y + (x * sin + y * cos) * HAND.scale };

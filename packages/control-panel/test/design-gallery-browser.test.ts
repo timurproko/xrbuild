@@ -558,6 +558,19 @@ test('Field titles stay aligned with their controls with a hint or an error, and
     assert.equal(offsets.length,3);
     for(const offset of offsets)assert.ok(Math.abs(offset-offsets[0])<0.2,`the control sits the same distance below its title: ${offsets}`);
     await navigate(`${f.url}design?page=select`,frameReady);
+    // The captain asked for a dropdown left alone on its row to fill the row, as one rule for every field grid: rows fill
+    // in order, so it is the odd last one, and a field with a status that runs the full row (App AI's Key storage) is not
+    // counted. The grid's cells are copied and changed here to set out each case.
+    const grid=`document.querySelector('[data-case-row="select-grid"]')`;
+    const widths=()=>evaluate(`(()=>{const grid=${grid};return {grid:grid.getBoundingClientRect().width,cells:[...grid.querySelectorAll(':scope > .ds-field-label > .dropdown')].map(d=>d.getBoundingClientRect().width)};})()`) as Promise<{grid:number;cells:number[]}>;
+    const alone=await widths();
+    assert.equal(alone.cells.length,3);
+    assert.ok(alone.cells[0]===alone.cells[1] && alone.cells[0]<alone.grid/2,`a pair shares its row: ${JSON.stringify(alone)}`);
+    assert.equal(alone.cells[2],alone.grid,'the dropdown alone on the last row fills it');
+    await evaluate(`${grid}.append(${grid}.lastElementChild.cloneNode(true))`);
+    assert.deepEqual((await widths()).cells,Array(4).fill(alone.cells[0]),'a fourth dropdown pairs with the third, and neither fills the row');
+    await evaluate(`(()=>{const status=document.createElement('div');status.className='ds-field-label';status.style.gridColumn='1 / -1';status.innerHTML='<span class="field-with-status"><span class="dropdown"></span></span>';${grid}.lastElementChild.remove();${grid}.prepend(status);})()`);
+    assert.deepEqual((await widths()).cells,[alone.cells[0],alone.cells[0],alone.grid],'after a full-row field with a status, the third dropdown is still alone');
     await evaluate(`document.querySelector('[name="sample-select"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`),['One','Two','Three']);
     await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Three').click()`);
@@ -688,7 +701,7 @@ test('the Dependencies fixture draws every state on the normal page background w
       await openFixture('install-dependencies',`state=${state}`,navigate,f.url);
       assert.equal(await evaluate(`document.querySelector('[data-desktop-setup]').open`),true,state);
       assert.equal(await evaluate(`(()=>{const dialog=document.querySelector('[data-desktop-setup]'),message=document.querySelector('#desktop-setup-message'),reference=document.querySelector('[data-ds-rebuild-message]'),icon=dialog.querySelector('.ds-progress-status-icon'),a=getComputedStyle(message),b=getComputedStyle(reference),size=icon.querySelector('svg').getBoundingClientRect();return ['fontFamily','fontSize','fontWeight','lineHeight','color'].every(key=>a[key]===b[key])&&!message.classList.contains('ds-help')&&icon.getAttribute('aria-hidden')==='true'&&size.width===28&&size.height===28&&dialog.getAttribute('aria-describedby')===message.id;})()`),true,'setup shares progress description typography and a decorative full-size icon');
-      assert.equal(await evaluate(`[...document.body.children].every(node=>node.tagName==='DIALOG'||node.tagName==='SCRIPT'||node.id==='case-error')`),true,'background contains no sample app or header');
+      assert.equal(await evaluate(`[...document.body.children].every(node=>node.tagName==='DIALOG'||node.tagName==='SCRIPT'||node.id==='case-error'||node.matches('.ds-scrollbar-layer'))`),true,'background contains no sample app or header');
       if(state==='partial')assert.equal(await evaluate(`document.querySelector('[data-desktop-install=toolchain]').textContent`),'Repair');
       if(state==='blocked')assert.match(await evaluate(`document.querySelector('[data-desktop-error]').textContent`),/access permissions/);
       if(state==='connection')await until(evaluate,`document.querySelector('[data-desktop-error]').textContent==='Connection lost. Refresh to reconnect.'`);
