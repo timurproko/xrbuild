@@ -20,7 +20,7 @@ const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blu
 const STEREO = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
 
 function setup(t: TestContext, platform: ScreenshotPlatform = 'station', timing: { openMs?: number; closeMs?: number } = {}) {
-  const state = { run: { phase: 'running', projectId: 'bundled:cube', projectName: 'Cube', platform } as ScreenshotRun, free: 100 * 1024 ** 3, stopAnswer: { ok: true, durationMs: 2000, width: 320, height: 120, stereo: true } as HostVideoStop, formats: [] as string[], noFile: false, displayStereo: null as boolean | null, format: 'h264' as VideoFormat, offered: null as VideoFormat[] | null, hostUnavailable: null as string | null, owner: {} as object | null, stops: 0, polls: 0, slowFree: null as null | (() => Promise<void>),
+  const state = { run: { phase: 'running', projectId: 'bundled:cube', projectName: 'Cube', platform } as ScreenshotRun, free: 100 * 1024 ** 3, stopAnswer: { ok: true, durationMs: 2000, width: 320, height: 120, stereo: true } as HostVideoStop, formats: [] as string[], fileIds: [] as string[], noFile: false, displayStereo: null as boolean | null, format: 'h264' as VideoFormat, offered: null as VideoFormat[] | null, hostUnavailable: null as string | null, owner: {} as object | null, stops: 0, polls: 0, slowFree: null as null | (() => Promise<void>),
     /** A host that never opens the clip, or refuses it with this reason. */
     openHangs: false, openRefused: null as string | null,
     /** A host that does not answer Stop until `closeClip` is called. */
@@ -30,8 +30,9 @@ function setup(t: TestContext, platform: ScreenshotPlatform = 'station', timing:
     availability: () => state.hostUnavailable,
     owner: () => state.owner,
     writerPid: () => process.pid,
-    start: (target, format, owner): HostClip => {
+    start: (target, format, owner, fileId): HostClip => {
       state.formats.push(format);
+      state.fileIds.push(fileId);
       if (owner !== state.owner) throw new Error('The run this video was started in has ended');
       file = target;
       let close!: (answer: HostVideoStop) => void;
@@ -62,6 +63,8 @@ test('Stop keeps a complete stereo clip of the run in the user folder, listed ne
   const { service, userRoot, file, state } = await setup(t);
   const record = await service.start();
   assert.deepEqual(state.formats, ['h264'], 'the Recorder\'s format setting is what the host is asked for');
+  // Intent (own-output-from-first-open): the host is told the identity of the very file the panel reserved, which Windows adopts by that identity.
+  assert.deepEqual(state.fileIds, [(await fs.stat(file())).dev + ':' + (await fs.stat(file())).ino]);
   assert.equal(service.status().phase, 'recording');
   const done = await service.stop();
   assert.deepEqual([done.state, done.layout, done.platform, done.width, done.height, done.durationMs], ['complete', 'sbs', 'station', 320, 120, 2000]);
