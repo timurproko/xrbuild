@@ -65,7 +65,7 @@ export class LaunchDescription {
   private readonly ports: LaunchDescriptionPorts;
   constructor(ports: LaunchDescriptionPorts) { this.ports = ports; }
 
-  async runtimeConfig(m: Manifest, selection: RoleSelection, desktop?: { fullscreen: boolean; monitor?: MonitorPlacement }): Promise<RoleSelection & { plugins: Record<string, unknown>; debugTopics: import('../../debug-topic-contract.ts').PluginDebugConfig; inUse?: import('../../debug-topic-contract.ts').InputInUseConfig }> {
+  async runtimeConfig(m: Manifest, selection: RoleSelection, desktop?: { fullscreen: boolean; monitor?: MonitorPlacement }): Promise<RoleSelection & { plugins: Record<string, unknown>; debugTopics: import('../../debug-topic-contract.ts').PluginDebugConfig; inUse?: import('../../debug-topic-contract.ts').InputInUseConfig; microphone?: true }> {
     const plugins = structuredClone(m.plugins ?? {}) as Record<string, unknown>;
     const catalog = await resolvePluginCatalog(this.ports.workspace, this.ports.repo), prefs = catalog.prefs;
     const providers = await this.ports.nativeProviders(this.ports.repo, this.ports.workspace);
@@ -83,7 +83,9 @@ export class LaunchDescription {
       plugins.desktop = { ...desktopSettings, fullscreen: desktop.fullscreen, monitor: 0, ...(desktop.monitor?.kind === 'bound' ? { managedMonitor: desktop.monitor.targetKey } : {}) };
     const { selectedPluginDebugTopics, selectedInputInUse } = await import('../../debug-topic-contract.ts');
     const inUse = selectedInputInUse(catalog, providers.providers, [selection.input, ...selection.inputs ?? []]);
-    return { ...selection, plugins, debugTopics: selectedPluginDebugTopics(catalog, providers.providers, chosen), ...(Object.keys(inUse).length ? { inUse } : {}) };
+    // The host lets an app open the microphone only when it declares Voice Assistant, the library that listens.
+    const microphone = Object.hasOwn(m.componentLibraries ?? {}, 'bundled:voice-assistant');
+    return { ...selection, plugins, debugTopics: selectedPluginDebugTopics(catalog, providers.providers, chosen), ...(Object.keys(inUse).length ? { inUse } : {}), ...(microphone ? { microphone: true as const } : {}) };
   }
 
   /**

@@ -368,7 +368,11 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Windows package startup backs up the selected root before opening logs or starting the prerequisite consumer.
 // Marked roots, panel overrides, standalone storage and legacy contracts retain their flows. No change to
 // prerequisite admission, resources, dependencies or the host build recipe.
-export const REVIEWED_PREREQUISITE_PRODUCER = '17579ad6543ded3378a7510d757b6d14d3857106f2045df3df978f0ba80d527f';
+// Reviewed for the microphone on Desktop: microphone_permission.h answers the page's media requests and grants only the
+// microphone alone, to the launch page's origin, when the launch config says "microphone": true (host_config.cpp reads
+// it; cef_client.h and main.cpp install the handler). Every other request is refused as before. Prerequisite admission,
+// setup resources, dependency pins and the host build recipe are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = '6d68f2433b77424be5dd2a0d819e6e045a409749d1f64fafb41d8bb5fd7cfed9';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
