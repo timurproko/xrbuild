@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { rawJSON } from './format.mjs';
+import { PLATFORMS } from './library.mjs';
 import { INPUT_LIMITS, demand, fields } from './input-format.mjs';
 import { ordinaryDirectory, regular, writeAll, parseJSON } from './input-json.mjs';
 export const JOURNAL_MAX = INPUT_LIMITS.bytes + INPUT_LIMITS.events * 80;
@@ -37,7 +38,8 @@ export async function journalRecord(handle, at, end) {
 }
 export function journalPath(dir, index) { demand(Number.isInteger(index)&&index>=0&&index<INPUT_LIMITS.tracks); return path.join(dir,'track-'+index+'.journal'); }
 export function validateManifest(m, id) {
-  fields(m,['version','id','generation','owner','released','createdUtc','maxDurationSeconds','latenessMs','tracks','checkpoint','final'], ['recovery']);
+  fields(m,['version','id','generation','owner','released','createdUtc','maxDurationSeconds','latenessMs','tracks','checkpoint','final'], ['recovery','platform']);
+  demand(m.platform===undefined||PLATFORMS.includes(m.platform));
   demand(typeof m.released==='boolean'&&m.version===1&&m.id===id&&typeof m.generation==='string'&&/^[a-f0-9-]{36}$/.test(m.generation));
   fields(m.owner,['pid','startedAt','host']); demand(Number.isSafeInteger(m.owner.pid)&&m.owner.pid>0&&typeof m.owner.startedAt==='string'&&typeof m.owner.host==='string');
   fields(m.checkpoint,['durationMs','clipSequence','sizes']); demand(Number.isFinite(m.checkpoint.durationMs)&&m.checkpoint.durationMs>=0&&Number.isSafeInteger(m.checkpoint.clipSequence)&&m.checkpoint.clipSequence>=0&&Array.isArray(m.checkpoint.sizes)&&Array.isArray(m.tracks)&&m.tracks.length>0&&m.tracks.length<=INPUT_LIMITS.tracks&&m.checkpoint.sizes.length===m.tracks.length&&m.checkpoint.sizes.every(n=>Number.isSafeInteger(n)&&n>=0&&n<=JOURNAL_MAX));

@@ -118,18 +118,16 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     for (const page of ['/', '/hands/', '/plugins/', '/calibration/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
-      // The Screenshots panel mounts through the extension host a moment after the built-in tabs.
-      await until(`!!document.querySelector('[data-console-item="screenshots"]')`);
-      assert.deepEqual(await evaluate(items), ['more', 'jobs', 'log', 'debug', 'screenshots', 'update'], `${page}: console left after More, maintenance right`);
+      assert.deepEqual(await evaluate(items), ['more', 'jobs', 'log', 'debug', 'update'], `${page}: console left after More, maintenance right`);
       assert.ok(await evaluate(`(()=>{const box=s=>document.querySelector(s).getBoundingClientRect(),b=box('.ds-status-bar'),more=box('[data-status-menu="more"]'),jobs=box('[data-console-item="jobs"]'),debug=box('[data-console-item="debug"]');return jobs.left-more.right<12&&debug.right<b.left+b.width/2})()`), `${page}: console items sit on the left, right after More`);
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-console-item]')].map(b=>b.dataset.tooltip)`), ['Show jobs', 'Show logs', 'Show debug', 'Show screenshots']);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-console-item]')].map(b=>b.dataset.tooltip)`), ['Show jobs', 'Show logs', 'Show debug']);
       assert.equal(await evaluate(`document.querySelector('#ds-console').hidden`), true, `${page}: closed until asked`);
       await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
       assert.equal(await evaluate(`!document.querySelector('#ds-console').hidden && document.querySelector('#activity-log-tab').getAttribute('aria-selected')==='true' && !document.querySelector('#activity-log').hidden`), true, `${page}: Logs opens the drawer on Logs`);
       assert.equal(await evaluate(`document.querySelector('.ds-console-title').textContent`), 'Logs');
       assert.equal(await evaluate(`document.querySelector('#ds-console [role=tab], #ds-console [role=tablist], #ds-console .ds-tab-indicator')`), null);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [role=tablist][aria-label=Console] > [role=tab]')].map(t=>[t.dataset.consoleItem,t.tabIndex,t.ariaSelected,document.getElementById(t.getAttribute('aria-controls')).getAttribute('aria-labelledby')===t.id])`),
-        [['jobs', -1, 'false', true], ['log', 0, 'true', true], ['debug', -1, 'false', true], ['screenshots', -1, 'false', true]]);
+        [['jobs', -1, 'false', true], ['log', 0, 'true', true], ['debug', -1, 'false', true]]);
       const geometry = await evaluate(`(()=>{const d=document.querySelector('#ds-console').getBoundingClientRect(),b=document.querySelector('.ds-status-bar').getBoundingClientRect();return {left:d.left,right:innerWidth-d.right,gap:b.top-d.bottom}})()`);
       assert.deepEqual(geometry, { left: 0, right: 0, gap: 0 }, `${page}: full width, right above the status bar`);
       await evaluate(`document.querySelector('[data-console-item="jobs"]').click()`);
@@ -190,10 +188,10 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-debug-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
     assert.equal(await evaluate(`document.xrbConsole.open && document.querySelector('.ds-console-title').textContent`), 'Debug');
-    await until(`${items}.join()==='more,log,debug,jobs,screenshots,update'`);
+    await until(`${items}.join()==='more,log,debug,jobs,update'`);
     for (const page of ['/', '/hands/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
-      await until(`${items}.join()==='more,log,debug,jobs,screenshots,update'`);
+      await until(`${items}.join()==='more,log,debug,jobs,update'`);
       assert.equal(await evaluate(`document.querySelector('.ds-status-bar [aria-selected=true]').dataset.tab`), 'debug', `${page}: saved selection survives reorder`);
     }
 
@@ -506,7 +504,7 @@ test('the Logs dot clears when a new run empties the log list while Logs is not 
 test('More\'s checkboxes keep tab visibility across pages and follow a drag without reopening', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const panel = await fixture(t);
   await withBrowser(async ({ navigate, evaluate }) => {
-    const shownReady = `!!document.xrbConsole && !!document.querySelector('.ds-status-bar [data-console-item="log"]') && !!document.querySelector('.ds-status-bar [data-console-item="screenshots"]')`;
+    const shownReady = `!!document.xrbConsole && !!document.querySelector('.ds-status-bar [data-console-item="log"]')`;
     const bar = `[...document.querySelectorAll('.ds-status-bar [role=tablist] > [role=tab]')].map(t=>t.dataset.consoleItem).join()`;
     const menu = `[...document.querySelectorAll('.ds-status-more-menu > :not([hidden])')].flatMap(e=>e.matches('[role=group]')
       ? [document.getElementById(e.getAttribute('aria-labelledby')).textContent, ...[...e.querySelectorAll('[role=menuitemcheckbox]')].map(b=>b.textContent+':'+b.getAttribute('aria-checked'))]
@@ -516,18 +514,18 @@ test('More\'s checkboxes keep tab visibility across pages and follow a drag with
     const contribute = () => evaluate(`window.recordings=document.xrbConsole.registerTab({id:'recordings',label:'Recordings'});true`);
     await navigate(new URL('/calibration/', panel.url).href, shownReady, { loading: true });
     await contribute();
-    assert.equal(await evaluate(bar), 'jobs,log,debug,screenshots,recordings', 'every tab starts shown, a contributed one too');
+    assert.equal(await evaluate(bar), 'jobs,log,debug,recordings', 'every tab starts shown, a contributed one too');
     await openMore();
-    assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:true', 'Logs:true', 'Debug:true', 'Screenshots:true', 'Recordings:true', '---', 'Rebuild', 'Restart']);
+    assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', '---', 'Rebuild', 'Restart']);
     await evaluate(`document.xrbStatusBar.set('restart',{needed:true})`);
-    assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:true', 'Logs:true', 'Debug:true', 'Screenshots:true', 'Recordings:true', '---', 'Rebuild', 'Restart']);
+    assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', '---', 'Rebuild', 'Restart']);
     const focusByKey = (key: string) => evaluate(`(() => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true })); return document.activeElement.textContent.trim(); })()`);
     assert.equal(await focusByKey('End'), 'Restart');
     assert.equal(await focusByKey('ArrowUp'), 'Rebuild');
     assert.equal(await focusByKey('Home'), 'Jobs');
     await evaluate(`document.xrbStatusBar.set('restart',{needed:false})`);
     await tick('debug');
-    assert.equal(await evaluate(bar), 'jobs,log,screenshots,recordings', 'an unticked tab leaves the bar');
+    assert.equal(await evaluate(bar), 'jobs,log,recordings', 'an unticked tab leaves the bar');
     assert.deepEqual(await evaluate(`[document.querySelector('.ds-status-more-menu').hidden,document.querySelector('[data-status-show="debug"]').getAttribute('aria-checked')]`), [false, 'false'], 'More stays open with Debug unticked');
     // Hiding a tab the drawer does not show leaves the drawer on its view; hiding the shown one closes the drawer.
     await evaluate(`document.body.click();document.querySelector('[data-console-item="jobs"]').click()`);
@@ -537,14 +535,14 @@ test('More\'s checkboxes keep tab visibility across pages and follow a drag with
     await tick('jobs');
     assert.equal(await evaluate(`document.xrbConsole.open`), false, 'hiding the shown tab closes the drawer');
     await tick('recordings');
-    assert.equal(await evaluate(bar), 'log,screenshots,recordings');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [role=tab]')].map(t=>t.tabIndex)`), [0, -1, -1], 'with Jobs (the current tab) hidden, the first shown tab keeps the one Tab stop');
+    assert.equal(await evaluate(bar), 'log,recordings');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [role=tab]')].map(t=>t.tabIndex)`), [0, -1], 'with Jobs (the current tab) hidden, the first shown tab keeps the one Tab stop');
     for (const page of ['/calibration/', '/plugins/']) {
       await navigate(new URL(page, panel.url).href, shownReady, { loading: true });
       await contribute();
-      assert.equal(await evaluate(bar), 'log,screenshots,recordings', `${page}: the choice is kept`);
+      assert.equal(await evaluate(bar), 'log,recordings', `${page}: the choice is kept`);
       await openMore();
-      assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:false', 'Logs:true', 'Debug:false', 'Screenshots:true', 'Recordings:true', '---', 'Rebuild', 'Restart'], `${page}: More shows the kept choice`);
+      assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:false', 'Logs:true', 'Debug:false', 'Recordings:true', '---', 'Rebuild', 'Restart'], `${page}: More shows the kept choice`);
       await evaluate(`document.body.click()`);
     }
     await evaluate(`window.recordings.dispose();true`);
@@ -563,13 +561,13 @@ test('More\'s checkboxes keep tab visibility across pages and follow a drag with
     })()`);
     assert.deepEqual(afterDrop, {
       open: true,
-      bar: 'log,debug,jobs,screenshots',
-      menu: ['Panels', 'Logs:true', 'Debug:true', 'Jobs:true', 'Screenshots:true', '---', 'Rebuild', 'Restart'],
+      bar: 'log,debug,jobs',
+      menu: ['Panels', 'Logs:true', 'Debug:true', 'Jobs:true', '---', 'Rebuild', 'Restart'],
     }, 'the reported stale order is gone at drop, without closing More');
     await tick('debug');
-    assert.equal(await evaluate(bar), 'log,jobs,screenshots');
+    assert.equal(await evaluate(bar), 'log,jobs');
     await tick('debug');
-    assert.equal(await evaluate(bar), 'log,debug,jobs,screenshots', 'Debug returns between Logs and Jobs');
+    assert.equal(await evaluate(bar), 'log,debug,jobs', 'Debug returns between Logs and Jobs');
     const groups = await evaluate(`(async () => {
       const { drawStatusBar } = await import('/features/console/status-bar.tsx');
       const menu = document.createElement('div'), view = drawStatusBar(document.createElement('footer'), menu, {});

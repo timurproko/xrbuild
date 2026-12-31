@@ -110,7 +110,7 @@ export class RecordingPlayback {
         const entry = await this.library.entry(this.selected.id); this.check(generation);
         if (entry.revision !== this.selected.revision) throw Error('Recording changed; reload before playback');
         this.selected = entry;
-      });
+      }, false, this.selected.id);
       this.reader = await this.openRecording(this.library.paths(this.selected.id).raw); this.readerClose = null; this.pinnedHash = this.reader.hash; this.check(generation);
       const h = this.reader.header;
       if (h.id !== this.selected.id || !/^[a-f0-9]{64}$/.test(this.reader.hash) || Math.abs(h.durationMs - this.selected.duration * 1000) > .000001 || this.selected.out * 1000 > h.durationMs + .000001) throw Error('Recording metadata does not match the verified file');

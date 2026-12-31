@@ -1,6 +1,9 @@
-// Screenshots of a running app: where they are kept and what is known about each. The folder lives in the workspace and
-// holds its own `.gitignore`, so a capture (a headset shot shows the person's room) is never committed by accident.
+// Photos of a running app: where they are kept and what is known about each. New photos go to the person's own user
+// profile (`.xrbuild/recordings/photo`), never into a workspace or checkout, so a capture (a headset shot shows the
+// person's room) is never committed by accident. Photos a workspace's own `screenshots` folder already holds are read
+// where they are: nothing is moved or rewritten for the sake of the new place.
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 
@@ -22,7 +25,13 @@ export interface ScreenshotRecord {
   takenAt: number;
   /** The image file beside its record. */
   file: string;
+  /** Where it is kept: the person's user profile (new photos) or the workspace's `screenshots` folder (older ones). */
+  origin: ScreenshotOrigin;
 }
+export type ScreenshotOrigin = 'user' | 'workspace';
+
+/** The user profile's `.xrbuild`, always: a workspace with a `.xrbuild` of its own (XRB_HOME) is not the person's folder. */
+export const userProfileRoot = (env: NodeJS.ProcessEnv = process.env): string => path.join(env.USERPROFILE || os.homedir(), '.xrbuild');
 
 export const SCREENSHOTS_FOLDER = 'screenshots';
 const ID = /^[0-9]{8}-[0-9]{6}-[a-z]+-[0-9a-f]{4}$/;
@@ -59,24 +68,29 @@ export function imageSize(bytes: Uint8Array): { width: number; height: number; t
   return null;
 }
 
-/** The screenshots of one workspace: `<workspace>/screenshots/<app>/<id>.png|jpg` with `<id>.json` beside each. */
+/**
+ * The photos of one person: new ones in `<user>/recordings/photo/<app>/<id>.png|jpg` with `<id>.json` beside each, and the
+ * older ones of a workspace in `<workspace>/screenshots/<app>/` with the same layout, read in place.
+ */
 export class ScreenshotStore {
+  /** The workspace's older folder: listed, shown and deleted on request, never written. */
   readonly root: string;
-  constructor(workspace: string) { this.root = path.join(path.resolve(workspace), SCREENSHOTS_FOLDER); }
-
-  private appDir(app: string): string {
-    if (!APP.test(app)) throw new Error(`not an app folder name: ${app}`);
-    return path.join(this.root, app);
+  /** Where new photos go. */
+  readonly photoRoot: string;
+  constructor(workspace: string, userRoot: string = userProfileRoot()) {
+    this.root = path.join(path.resolve(workspace), SCREENSHOTS_FOLDER);
+    this.photoRoot = path.join(path.resolve(userRoot), 'recordings', 'photo');
   }
 
-  private async ensureRoot(): Promise<void> {
-    await fs.mkdir(this.root, { recursive: true });
-    await fs.writeFile(path.join(this.root, '.gitignore'), '*\n', { flag: 'wx' }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
+  private rootOf(origin: ScreenshotOrigin): string { return origin === 'user' ? this.photoRoot : this.root; }
+
+  private appDir(app: string, origin: ScreenshotOrigin = 'user'): string {
+    if (!APP.test(app)) throw new Error(`not an app folder name: ${app}`);
+    return path.join(this.rootOf(origin), app);
   }
 
   /** Reserves the files of a capture: the producer writes the image to `target`, then `commit` records it. */
   async begin(app: string, platform: ScreenshotPlatform, type: 'png' | 'jpg', at = new Date()): Promise<{ id: string; target: string }> {
-    await this.ensureRoot();
     const dir = this.appDir(app);
     await fs.mkdir(dir, { recursive: true });
     const id = screenshotId(platform, at);
@@ -88,26 +102,31 @@ export class ScreenshotStore {
     const bytes = await fs.readFile(entry.target);
     const size = imageSize(bytes);
     if (!size) { await fs.rm(entry.target, { force: true }); throw new Error('The capture is not a PNG or JPEG image'); }
-    const record: ScreenshotRecord = { id: entry.id, app: entry.app, appName: entry.appName, platform: entry.platform, layout: entry.layout, width: size.width, height: size.height, takenAt: entry.takenAt, file: path.basename(entry.target) };
-    await fs.writeFile(path.join(this.appDir(entry.app), `${entry.id}.json`), JSON.stringify(record, null, 2));
-    return record;
+    const stored = { id: entry.id, app: entry.app, appName: entry.appName, platform: entry.platform, layout: entry.layout, width: size.width, height: size.height, takenAt: entry.takenAt, file: path.basename(entry.target) };
+    await fs.writeFile(path.join(this.appDir(entry.app), `${entry.id}.json`), JSON.stringify(stored, null, 2));
+    return { ...stored, origin: 'user' };
   }
 
-  /** Every capture, newest first. A record without its image, or with a record that does not read, is skipped. */
-  async list(): Promise<ScreenshotRecord[]> {
-    const found: ScreenshotRecord[] = [];
-    for (const app of await fs.readdir(this.root).catch(() => [] as string[])) {
+  private async scan(origin: ScreenshotOrigin): Promise<ScreenshotRecord[]> {
+    const root = this.rootOf(origin), found: ScreenshotRecord[] = [];
+    for (const app of await fs.readdir(root).catch(() => [] as string[])) {
       if (!APP.test(app)) continue;
-      for (const name of await fs.readdir(path.join(this.root, app)).catch(() => [] as string[])) {
+      for (const name of await fs.readdir(path.join(root, app)).catch(() => [] as string[])) {
         if (!name.endsWith('.json') || !ID.test(name.slice(0, -5))) continue;
         try {
-          const record = JSON.parse(await fs.readFile(path.join(this.root, app, name), 'utf8')) as ScreenshotRecord;
+          const record = JSON.parse(await fs.readFile(path.join(root, app, name), 'utf8')) as ScreenshotRecord;
           if (record.id !== name.slice(0, -5) || record.app !== app || !isScreenshotPlatform(record.platform) || !IMAGE.test(record.file.split('.').pop() ?? '') || !record.file.startsWith(record.id)) continue;
-          await fs.access(path.join(this.root, app, record.file));
-          found.push(record);
+          await fs.access(path.join(root, app, record.file));
+          found.push({ ...record, origin });
         } catch { /* a half-written or hand-edited record is not listed */ }
       }
     }
+    return found;
+  }
+
+  /** Every capture of both places, newest first. A record without its image, or with a record that does not read, is skipped. */
+  async list(): Promise<ScreenshotRecord[]> {
+    const found = [...await this.scan('user'), ...await this.scan('workspace')];
     return found.sort((a, b) => b.takenAt - a.takenAt || (a.id < b.id ? 1 : -1));
   }
 
@@ -116,13 +135,13 @@ export class ScreenshotStore {
     return (await this.list()).find(record => record.id === id) ?? null;
   }
 
-  imagePath(record: ScreenshotRecord): string { return path.join(this.appDir(record.app), record.file); }
+  imagePath(record: ScreenshotRecord): string { return path.join(this.appDir(record.app, record.origin), record.file); }
 
   async remove(id: string): Promise<boolean> {
     const record = await this.find(id);
     if (!record) return false;
     await fs.rm(this.imagePath(record), { force: true });
-    await fs.rm(path.join(this.appDir(record.app), `${record.id}.json`), { force: true });
+    await fs.rm(path.join(this.appDir(record.app, record.origin), `${record.id}.json`), { force: true });
     return true;
   }
 }

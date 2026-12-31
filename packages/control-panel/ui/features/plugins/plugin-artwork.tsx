@@ -22,10 +22,11 @@ export const pluginArtwork: Partial<Record<string, ReactNode>> = {
     <path d="M20 42a12 9 0 0 1 24 0z" />
     <path fillRule="evenodd" d="M13 42h38a5 5 0 0 1 5 5v4a5 5 0 0 1-5 5H13a5 5 0 0 1-5-5v-4a5 5 0 0 1 5-5Zm38 7a3 3 0 1 0-6 0 3 3 0 1 0 6 0Z" />
   </>,
+  'video-camera': <path d="M2.5 4h6A1.5 1.5 0 0 1 10 5.5v1l3.85-2.15a.6.6 0 0 1 .9.52v6.26a.6.6 0 0 1-.9.52L10 9.5v1A1.5 1.5 0 0 1 8.5 12h-6A1.5 1.5 0 0 1 1 10.5v-5A1.5 1.5 0 0 1 2.5 4Z" />,
 };
 
 // Optical cropping, not a larger icon box: the silhouettes reach the same visual size as the emoji glyphs.
-const frames: Record<string, string> = { monitor:'2 3 60 60', globe:'4 4 56 56', joystick:'4 2 56 56', sunglasses:'0 15 64 34' };
+const frames: Record<string, string> = { monitor:'2 3 60 60', globe:'4 4 56 56', joystick:'4 2 56 56', 'video-camera':'0 2 16 12', sunglasses:'0 15 64 34' };
 
 export function PluginArtwork({ kind }: { kind: string }) {
   return <span className="plugin-symbol" aria-hidden="true"><span className="plugin-symbol-emoji plugin-symbol-tinted">

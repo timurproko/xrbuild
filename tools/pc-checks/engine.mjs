@@ -24,9 +24,9 @@ import { ENGINE_NAMES, parseTable, sweepRows, tuneVerdicts } from './tune.mjs';
 import { analyseTimeline, fmt, median, pct, timelineReport } from './timeline.mjs';
 import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
-
 import { wakeCheck } from './wake.mjs';
 import { connectionCheck } from './connection.mjs';
+import { recordingsCheck } from './recordings-check.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
 export { preparationFor } from './parts.mjs';
@@ -74,6 +74,7 @@ export const CHECKS = [
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable copy on the Quest in every lane (Cable and Wi-Fi, XR Build Dev and Meta Browser by hand, Dev server and Built), switches VR to MR and back by itself in each, holds each appearance for ${s} s and compares with a native VR session; a lane this Quest cannot run is skipped and named`, minutes: 30 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
   { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
+  { id: 'recordings', number: 24, debugOnly: true, title: 'Recorder photo and Hands', minutes: 3, about: () => 'takes a photo of the running app and, where the app supports it, a short Hands recording while you move a hand; reads both back from the Recordings library and says what was stored' },
   { id: 'handlook', number: 20, title: 'Hand appearance', minutes: 6, about: () => 'compares hand appearance and touch in VR and MR' },
   { id: 'launch', number: 21, title: 'App launch', minutes: 2, about: () => 'opens and relaunches the selected app with fresh readiness checks' },
   { id: 'connection', number: 22, debugOnly: true, title: 'Quest connection by cable and Wi-Fi', minutes: 15, about: () => 'reads the Run badge, adb and the Quest\'s power every 3 s through idle, sleep, wake, Play and unplug on the cable, Play on a sleeping Quest over Wi-Fi, and Cable after Wi-Fi with the cable left in' },
@@ -91,7 +92,6 @@ function captureSeconds(check, part) {
 }
 export const catalog = () => CHECKS.map((check, index) => ({ id: check.id, title: check.title, number: numberOf(check, index), parts: partsFor(check.id).map(part => ({...part, seconds:captureSeconds(check, part.id)})), platforms: platformsFor(check.id) }));
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
-
 
 const pad2 = n => String(n).padStart(2, '0');
 /** Local time, safe in a file name: 2026-12-22-201157. */
@@ -184,7 +184,6 @@ async function api(port, method, route, body, timeoutMs = 120000) {
   if (method === 'POST' && /\/(run|headset-run|preview|package)$/.test(route) && Number.isSafeInteger(data?.id) && data.kind) context().jobs?.set(data.id, port);
   return data;
 }
-
 const appName = project => String(project.manifest?.name ?? project.name ?? '') || String(project.id);
 const DEBUG_SESSION_ID = 'debug:background';
 
@@ -1177,6 +1176,7 @@ const RUNNERS = {
     }
     return { phases: [], results: liveResults(rows) };
   },
+  recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE }),
   async handlook(run, options, step) {
     const { presets } = await api(run.port, 'GET', '/api/hands/presets');
     const results = [];
@@ -2164,7 +2164,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: (MODE_LANES.length + 1) * 4 + 6, inputs: 8, handlook: 5, 'pointer-input': 9 };
+const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: (MODE_LANES.length + 1) * 4 + 6, inputs: 8, handlook: 5, 'pointer-input': 9, recordings: 5 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */

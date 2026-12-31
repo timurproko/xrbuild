@@ -192,7 +192,7 @@ The plugin SHALL observe existing raw hand publications into the v3 writer under
 
 ### Requirement: Saved selection and stable Input recorder identity
 
-Successful finalization SHALL select the newly committed clip once and restore ordinary range controls without auto-Play. User-facing title/notifications SHALL say Input recorder; technical hand-recorder folder/id/config and existing settings/library SHALL remain unchanged.
+Successful finalization SHALL select the newly committed clip once and restore ordinary range controls without auto-Play. User-facing title/notifications SHALL say Recorder; technical hand-recorder folder/id/config and existing settings/library SHALL remain unchanged.
 
 #### Scenario: Save succeeds
 - **WHEN** the take's raw file and sidecar are committed
@@ -297,3 +297,19 @@ The Recordings header transport SHALL use the standard slider thumb for position
 #### Scenario: Take hover and explicit rename
 - **WHEN** the person hovers over a take, then uses its Rename button
 - **THEN** hover shows the Rename and Delete buttons without changing the row's background or text, an edit-field treatment or a name tooltip, and only Rename opens the shared name editor
+
+### Requirement: New recordings live in the user profile folder
+
+New photos and Hands takes SHALL be written under the user profile's `.xrbuild/recordings/photo` and `.xrbuild/recordings/hands`, whether or not the workspace has its own `.xrbuild`. Existing workspace `screenshots` and `recordings` content SHALL stay where it is and still be listed.
+
+#### Scenario: Workspace with its own data folder
+- **WHEN** a photo is taken in a workspace that holds a `screenshots` folder
+- **THEN** the new photo is written to the user folder and the older photos are still listed, unmoved
+
+### Requirement: One Recordings drawer
+
+The Recordings drawer SHALL list photos and Hands takes newest first with platform and format filters, show each take's recording platform, and open a take without sending it to a running app. Replay SHALL happen only through "Replay in running app".
+
+#### Scenario: Open a take
+- **WHEN** a person opens a Hands tile
+- **THEN** its skeleton plays locally and no running app receives input

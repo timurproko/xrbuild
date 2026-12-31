@@ -36,7 +36,7 @@ Schemas are not target support. The Hands, native mouse/keyboard/text, browser a
 independently prove their actual consumer/cancellation semantics before registering any eligible target.
 No device is started by importing these entries or discovering an empty target list.
 
-The technical plugin ID/config/folder remains `hand-recorder`; its user-facing name is Input recorder.
+The technical plugin ID/config/folder remains `hand-recorder`; its user-facing name is Recorder.
 Keep the existing single drawer, flat name/range rows and one transport; no per-track chooser is added.
 All recorded tracks supported by the actual target are admitted automatically. Unsupported tracks remain
 reported, while an unavailable/disabled **supported** track refuses the whole computed set.

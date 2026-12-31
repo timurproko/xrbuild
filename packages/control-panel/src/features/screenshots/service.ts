@@ -6,6 +6,8 @@ import type { ScreenshotRoutePort } from './contracts.ts';
 export interface ScreenshotRun { phase: string; projectId: string | null; projectName?: string; platform?: ScreenshotPlatform; }
 export interface ScreenshotPorts {
   workspace: string;
+  /** The user profile's `.xrbuild` that new photos go to. */
+  userRoot?: string;
   run(): ScreenshotRun;
   capturePreviewPage(): Promise<Uint8Array>;
   captureHostPage(target: string): Promise<{ stereo: boolean }>;
@@ -19,7 +21,7 @@ export class ScreenshotService implements ScreenshotRoutePort {
 
   private readonly ports: ScreenshotPorts;
 
-  constructor(ports: ScreenshotPorts) { this.ports = ports; this.store = new ScreenshotStore(ports.workspace); }
+  constructor(ports: ScreenshotPorts) { this.ports = ports; this.store = new ScreenshotStore(ports.workspace, ports.userRoot); }
 
   async capture(): Promise<ScreenshotRecord> {
     const run = this.ports.run();
@@ -51,5 +53,5 @@ export class ScreenshotService implements ScreenshotRoutePort {
     return { screenshots: await this.store.list(), capture: { available: run.phase === 'running' && !!run.platform, platform: run.phase === 'running' ? run.platform ?? null : null, busy: this.busy } };
   }
 
-  openFolder(record: ScreenshotRecord | null): Promise<void> { return this.ports.openFolder(this.store.root, record ? this.store.imagePath(record) : undefined); }
+  openFolder(record: ScreenshotRecord | null): Promise<void> { return this.ports.openFolder(this.store.photoRoot, record ? this.store.imagePath(record) : undefined); }
 }
