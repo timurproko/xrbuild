@@ -181,37 +181,55 @@ The [stable output contract](calibration.md#stable-output-contract-version-1) is
 Existing calibration code and state remain intact. Browser landmark and two-view fusion algorithms are retained,
 unwired from product pages, as source for a future provider. No such provider is implemented here.
 
-## Recordings console (library/settings delivery)
+## Recordings drawer and viewer
 
-The embedded recorder contributes **Recordings** beside Jobs, Logs and Debug, including a status-bar opener.
-With no recordings, the body shows only centered **No recordings yet.**, without transport controls.
-Each saved take is one line in the Builds list's style, its name, range and kinds joined by dots, with one selection.
-Hovering a take shows its **Rename** and **Delete** buttons on the right, as on a Builds row, without changing the row.
-Rename, also in a take's context menu, opens the shared Apps editor on the same line; Enter/apply or leaving focus
-commits, Escape/cancel cancels and a blank keeps the previous name. Delete asks **Delete recording?**, identifies
-that take by name and offers **Cancel / Delete**. Revisions protect edits against other clients.
+The **Recordings** drawer sits beside Jobs, Logs and Debug. It lists the photos and Hands takes of every run as one
+grid of cards, newest first, with a **Platform** and a **Format** filter in its header. With nothing saved it shows only
+**No recordings yet.**, and **No recordings match these filters.** when the filters hide every recording. Each card
+shows its picture edge to edge (a photo's left eye, a take's hand skeleton), its name and platform under it, and its
+kind and any Stereo mark in the top right corner. Pointing at a card shows when the recording was made, in the panel's
+date and time format and local time; an older recording saved without that time is dated by its file. A photo's hint
+then adds why it has one eye, or App scene only. The card opened last keeps the selected look of an app row in the
+sidebar until another opens.
 
-For a nonempty library, the drawer header holds the playback controls after the title: Play and Stop
-icon buttons in the run-control style, position with non-destructive In/Out, and the time. **Play and Stop use acknowledged backend state** for a selected recording and the supported current standalone
-Hands target; Play remains unavailable without that target. Selection releases old replay without auto-Play,
-Stop retains position/acquisition, and Play at Out restarts In while retaining target Pause. There is no separate
-player or recorded-profile application. A held position/range draft survives polling and cannot retarget another clip.
-The round Record control is immediately after Pause but remains disabled grey. Core now exposes a passive,
-bounded before-drop publication capability for managed native Hand runs and Hands sessions through the
-[versioned plugin contract](embedded-extensions.md#raw-hand-publications-optional-server-capability-version-1),
-with original data/clocks, fresh-source eligibility and explicit loss/retirement. It neither starts hardware nor takes
-another acquisition lease. Capture wiring, saving and current/max feedback remain separate; this UI has no
-capture commands or simulated progress.
-Opening this UI never starts hardware. Ready remains visible in the fixed shared status slot; adding Record never
-moves Play/Pause or recenters the pill when captions change. Record has the one-word tooltip **Record**, even disabled. Closed/restarting panel sessions pause polling quietly;
-unreachable reads back off without toasts, persistent errors never repeat per poll, and shared recovery reloads the page
-automatically. A failed reachable user action may still report once. **Settings → Recorder → Max clip duration (seconds)** uses normal
-revision-safe plugin config, default **120**, integer range **5–600**, step **1**; it is not part of a hand preset.
+A card's context menu offers **Show in folder**, which opens the folder with the file selected, and **Delete**. Delete
+asks first, then takes the card away at once while its files are removed. When the removal fails, the card comes back
+in its place with a notice naming the recording and the reason. A take is deleted at the revision the drawer last
+listed, so the Recorder still refuses a change made against an older one.
 
-The library belongs to the server-resolved integration home's `recordings` directory, not the projects or model-runtime
-home. Raw UUID JSON stays immutable; name/range metadata is separate. Reads are passive; nothing is automatically
-converted, uploaded or copied into packages/source exports. See the [plugin documentation](../embedded/plugins/hand-recorder/README.md)
-for format, safety bounds and the separate capture/playback delivery boundaries. Existing retained readers/files below are unchanged.
+Each run bar has a capture button. One press takes a photo; a right-click, the menu key or a touch-hold chooses
+**Photo** or **Hands**. Hands is offered only while the run can record Hands on its own. While a take records, the same
+button stops it and the run status counts its seconds.
+
+Opening a card shows it full screen. The viewer's header has the main header's height: the recording's name in the
+style and place of the app name, ending in an ellipsis when it is long, its platform, a stereo photo's **Left**,
+**Right** and **Compare** switch, then **Copy image** for a photo, **More actions** and **Close**. More actions holds
+**Save…** (or **Save left eye…** and **Save right eye…**), **Show in folder** for a take, and **Delete**. The recording
+fills the space under the header, and one bar over its lower edge holds **Previous** and **Next** beside the n of m
+count, and for a take **Play**, **Repeat**, the timeline and the time. The bar and the pointer leave after 2.5 seconds
+without input. Left and Right step through the recordings the drawer shows, Space plays or pauses, and Escape closes an
+open menu first, then the viewer.
+
+**Compare** shows the left eye left of a divider and the right eye right of it. Drag the line or its round handle with
+the mouse or by touch; the divider follows the pointer even off the line and never moves the picture. With the divider
+focused, the arrow keys, Home and End move it.
+
+A Hands take plays its skeleton in the viewer only; the panel never sends a take into a running app. It opens playing
+from In, also when reached with the arrows. **Repeat** is on until turned off and the choice is remembered: at Out play
+goes on from In, and with Repeat off it stops at Out, where Play starts again from In. In and Out are handles on the
+timeline; a drag or their arrow keys move them in 100 ms steps, at least 100 ms apart, and each move saves the take's
+range without rewriting its file. A take shorter than 10 seconds shows its time in tenths of a second.
+
+Opening the drawer or the viewer never starts hardware. A closed or restarting panel session pauses polling quietly.
+**Settings → Recorder → Max clip duration (seconds)** uses normal revision-safe plugin config, default **120**, integer
+range **5–600**, step **1**; it is not part of a hand preset.
+
+New photos and takes are written under the user profile's `.xrbuild/recordings/photo` and `.xrbuild/recordings/hands`.
+Photos and takes in a workspace's older `screenshots` and `recordings` folders stay where they are and are still
+listed. Raw take files stay unchanged; names and ranges are kept beside them. Reads are passive; nothing is
+automatically converted, uploaded or copied into packages/source exports. See the
+[plugin documentation](../embedded/plugins/hand-recorder/README.md) for the format, safety bounds and the separate
+capture and playback boundaries. Existing retained readers and files below are unchanged.
 
 ## Retained recording integration (not reachable from Hands)
 
