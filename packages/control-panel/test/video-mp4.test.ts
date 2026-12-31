@@ -75,3 +75,14 @@ test('bytes that are not a box after the seek index go, and the seek index stays
   assert.equal(kept?.fragments, 4);
   assert.deepEqual(await fs.readFile(file), whole, 'the whole file, mfra included, and nothing after it');
 });
+
+// Intent: review finding retain-video-on-inspection-error: a whole stray fragment header after the seek index goes, the index stays.
+test('a whole moof with no mdat after the seek index is dropped and the seek index stays', async t => {
+  const dir = await folder(t), whole = await fs.readFile(FIXTURE), file = path.join(dir, 'stray.mp4');
+  const first = whole.indexOf(Buffer.from('moof')) - 4;
+  const moofSize = whole.readUInt32BE(first);
+  await fs.writeFile(file, Buffer.concat([whole, whole.subarray(first, first + moofSize)]));
+  const kept = await recoverFragments(file);
+  assert.equal(kept?.fragments, 4);
+  assert.deepEqual(await fs.readFile(file), whole);
+});

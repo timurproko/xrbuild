@@ -46,13 +46,13 @@ export function children(bytes: Buffer, from: number, to: number): Box[] {
 const find = (bytes: Buffer, parent: Box, type: string) => children(bytes, parent.start + parent.headerSize, parent.start + parent.size).find(box => box.type === type);
 
 /** `trailing`: the top-level boxes after the last whole fragment; a `moof` there, or bytes past `validEnd`, is footage cut short. */
-export interface Fragments { timescale: number; fragments: number; durationMs: number; width: number; height: number; keepBytes: number; validEnd: number; trailing: string[];
+export interface Fragments { timescale: number; fragments: number; durationMs: number; width: number; height: number; keepBytes: number; indexEnd: number; validEnd: number; trailing: string[];
   /** Proven to hold no media: only a header and no fragment, no `mdat`, and nothing unread. A file with other bytes is not empty, whatever this panel can play of it. */
   empty: boolean }
 
 /**
  * Reads the movie header's time scale and size, then reads the end of the timeline (the later of the summed sample durations and the last fragment's start plus its length) over every complete `moof` + `mdat` pair.
- * `keepBytes` is where the file ends once an unfinished last fragment is dropped.
+ * `keepBytes` is where the last whole fragment ends; `indexEnd` also keeps a whole seek index after it.
  */
 export async function inspectFragments(file: string): Promise<Fragments | null> {
   const handle = await fs.open(file, 'r');
@@ -111,9 +111,12 @@ export async function inspectFragments(file: string): Promise<Fragments | null> 
       keepBytes = data.start + data.size;
     }
     const trailing = boxes.filter(box => box.start >= keepBytes).map(box => box.type);
+    // A whole seek index (`mfra`) written after the last fragment stays when a stray fragment header follows it.
+    let indexEnd = keepBytes;
+    for (const box of boxes.filter(item => item.start >= keepBytes)) { if (box.type !== 'mfra' && box.type !== 'free' && box.type !== 'skip') break; indexEnd = box.start + box.size; }
     const validEnd = size === 0 ? 0 : boxes.length ? boxes[boxes.length - 1].start + boxes[boxes.length - 1].size : 0;
     const empty = fragments === 0 && validEnd === size && boxes.every(box => ['ftyp', 'styp', 'moov', 'free', 'skip', 'mfra'].includes(box.type));
-    return { timescale, fragments, durationMs: timescale ? Math.max(ticks, timelineEnd) * 1000 / timescale : 0, width, height, keepBytes, validEnd, trailing, empty };
+    return { timescale, fragments, durationMs: timescale ? Math.max(ticks, timelineEnd) * 1000 / timescale : 0, width, height, keepBytes, indexEnd, validEnd, trailing, empty };
   } finally { await handle.close(); }
 }
 
@@ -131,7 +134,7 @@ export async function recoverFragments(file: string): Promise<Fragments | null> 
   }
   const { size } = await fs.stat(file);
   const unfinished = found.trailing.some(type => type === 'moof' || type === 'mdat');
-  if (unfinished) await fs.truncate(file, found.keepBytes);
+  if (unfinished) await fs.truncate(file, found.indexEnd);
   else if (found.validEnd < size) await fs.truncate(file, found.validEnd);
   return found;
 }
