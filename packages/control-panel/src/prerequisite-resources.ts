@@ -230,6 +230,8 @@ import { digest, plainPath } from './package-content.ts';
 // data-page-shell-pending attribute and draws no page bar under it. The 53 added bytes are that attribute's name, twice;
 // the setup view never sets it. No visible text, import or URL is added; still no markers.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
+  // Re-pinned (Output list click): choose() in dropdown.js tells the page when a click lands on a disabled or removed field. Setup
+  // draws no dropdown that fires it; the bundle keeps its 34,247-byte length and empty marker inventory, and no text, import or URL changes.
   // Re-pinned (shared model in TypeScript): the setup bundle changes only minified local names (20 bytes, same length; no
   // identifier, import, URL or marker changes). Reviewed byte by byte against the bundle built from main.
   // Re-pinned (Refresh glyph): only the shared icon path changes; no identifiers, imports or URLs change.
@@ -269,8 +271,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // marker, visible text, import or URL changes.
   // Re-pinned (circled down arrow): the shared icon table that setup bundles gains the arrow-down-circle entry, 34,573
   // bytes; it is the only difference from the earlier bundle. Setup draws no such icon. No markers (still none), visible
-  // text, imports or URLs change.
-  'setup.mjs': ['e86d24447e9232a370d5452c382e9f57f8db1f31af3da45d04295c607ae42223', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // text, imports or URLs change. Together with the Output list click above, the bundle's inputs differ from each side's
+  // only by the other's file (icons.js, dropdown.js); the rest of the bytes are same-length minified local names.
+  'setup.mjs': ['1e5f795dcc091d4255ce5f6d4f03360cf5b2ae3464de8310e0175840ebac39f3', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
