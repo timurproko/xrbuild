@@ -39,37 +39,37 @@ test('a record write never reuses a planted temporary and leaves none behind', a
   assert.deepEqual((await fs.readdir(folder)).filter(name => name.endsWith('.tmp')), [`${record.id}.json.tmp`]);
 });
 
-test('a clip with a recovery claim is left alone whoever holds it, and is recovered once the claim is removed', async t => {
+// Intent: review finding recover-only-abandoned-clips. A claim lasts only as long as its holder: a live holder's clip is left
+// alone, a claim of a process that is gone is swept and the clip recovered, and no claim is left behind.
+test('a clip claimed by a live panel is left alone and one claimed by a gone panel is recovered', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const record = await store.begin({ ...entry, owner: 2 ** 22 });
   await fs.copyFile(FIXTURE, store.filePath(record));
-  const claim = path.join(store.videoRoot, 'cube', `${record.id}.recovering`);
-  await fs.writeFile(claim, String(process.ppid));
+  const directory = path.join(store.videoRoot, 'cube');
+  const live = path.join(directory, `${record.id}.recovering.000000000000001-${process.ppid}-a`), gone = path.join(directory, `${record.id}.recovering.000000000000002-${2 ** 22}-b`);
+  await fs.writeFile(live, '');
+  await fs.writeFile(gone, '');
   await store.recover();
-  assert.deepEqual(await store.list(), []);
-  assert.equal(JSON.parse(await fs.readFile(path.join(store.videoRoot, 'cube', `${record.id}.json`), 'utf8')).state, 'recording');
-  await fs.writeFile(claim, String(2 ** 22));
+  assert.deepEqual(await store.list(), [], 'a live holder keeps its clip');
+  assert.equal((await fs.readdir(directory)).includes(path.basename(gone)), false, 'the gone holder\'s claim was swept');
+  await fs.rm(live);
   await store.recover();
-  assert.deepEqual(await store.list(), [], 'a claim of a gone panel is not taken over');
-  await fs.rm(claim);
-  await store.recover();
-  const [kept] = await store.list();
-  assert.equal(kept?.state, 'partial');
-  await assert.rejects(fs.stat(claim));
+  assert.equal((await store.list())[0]?.state, 'partial');
+  assert.deepEqual((await fs.readdir(directory)).filter(name => name.includes('.recovering.')), []);
 });
 
-// Intent: review finding recover-only-abandoned-clips: a recovery never displaces a live holder and releases only its own claim.
-test('a recovery that finds its claim replaced by another panel leaves that panel claim in place', async t => {
+test('two recoveries at once finish a clip once and leave no claim', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const record = await store.begin({ ...entry, owner: 2 ** 22 });
   await fs.copyFile(FIXTURE, store.filePath(record));
-  const claim = path.join(store.videoRoot, 'cube', `${record.id}.recovering`);
-  const other = `${process.ppid}:other-panel`;
-  // The second panel takes the claim while the first is inside its recovery (the first reads the record under its claim).
-  const original = store.finish.bind(store);
-  store.finish = async (...args: Parameters<typeof original>) => { await fs.rm(claim, { force: true }); await fs.writeFile(claim, other); return original(...args); };
-  await store.recover();
-  assert.equal(await fs.readFile(claim, 'utf8'), other);
+  const finish = VideoStore.prototype.finish;
+  let finished = 0;
+  VideoStore.prototype.finish = async function (this: VideoStore, ...args: Parameters<typeof finish>) { finished++; await new Promise(resolve => setTimeout(resolve, 30)); return finish.apply(this, args); };
+  t.after(() => { VideoStore.prototype.finish = finish; });
+  await Promise.all([store.recover(), store.recover(), new VideoStore(user).recover()]);
+  assert.equal(finished, 1);
+  assert.equal((await store.list())[0]?.state, 'partial');
+  assert.deepEqual((await fs.readdir(path.join(store.videoRoot, 'cube'))).filter(name => name.includes('.recovering.')), []);
 });
 
 // Intent: review finding contain-video-storage: a linked library base is refused, and a start refusal removes only its own record.

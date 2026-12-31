@@ -205,19 +205,22 @@ export class VideoStore {
   }
 
   /**
-   * One recovery of a clip at a time across panels. The claim is created whole by linking a finished file into place, so no one
-   * ever sees it empty. An existing claim is never taken over, whoever held it: a stale observation cannot evict a replacement
-   * holder, and a claim a crashed panel left stays until it is removed by hand. Only the acquisition that made it releases it.
+   * One recovery of a clip at a time across panels, and a claim ends with its holder. Each contender makes a claim file under a
+   * name of its own (`<id>.recovering.<time>-<pid>-<token>`), so removing a claim can only ever remove that holder's; claims whose
+   * process no longer exists are swept first. Once its own claim is in place the contender keeps the clip only if its name is the
+   * oldest of the live claims, so two contenders never both recover; the loser removes its own claim and leaves the clip.
    */
   private async claim(record: Pick<VideoRecord, 'app' | 'id'>): Promise<(() => Promise<void>) | null> {
-    const file = path.join(this.appDir(record.app), `${record.id}.recovering`);
-    const token = `${process.pid}:${randomUUID()}`;
-    const mine = `${file}.${randomUUID()}.tmp`;
-    await fs.writeFile(mine, token, { flag: 'wx' });
-    try {
-      await fs.link(mine, file);
-      return async () => { if (await fs.readFile(file, 'utf8').catch(() => '') === token) await fs.rm(file, { force: true }); };
-    } catch { return null; } finally { await fs.rm(mine, { force: true }); }
+    const directory = this.appDir(record.app), prefix = `${record.id}.recovering.`;
+    const claims = async () => (await fs.readdir(directory)).filter(name => name.startsWith(prefix));
+    const holder = (name: string) => Number(name.slice(prefix.length).split('-')[1]);
+    for (const name of await claims()) if (!alive(holder(name))) await fs.rm(path.join(directory, name), { force: true });
+    const mine = `${prefix}${String(Date.now()).padStart(15, '0')}-${process.pid}-${randomUUID()}`;
+    await fs.writeFile(path.join(directory, mine), '', { flag: 'wx' });
+    const release = () => fs.rm(path.join(directory, mine), { force: true });
+    const first = (await claims()).filter(name => alive(holder(name))).sort()[0];
+    if (first !== mine) { await release(); return null; }
+    return release;
   }
 
   /** Every finished clip, newest first. Reading changes nothing: a clip still marked `recording` is not listed until it has been finished or recovered. */
