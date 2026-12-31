@@ -66,7 +66,9 @@ export class UpdateFeature implements UpdateRoutePort {
     if (this.ports.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'An Update is running');
     if (this.ports.restartPending()) throw new HttpError(409, 'The panel is restarting');
     let read = this.incomingRead;
-    if (!read) {
+    // A read its last reader stopped stays here until its Git processes end, and it can only answer "cancelled": a reader
+    // arriving meanwhile (the dialog closed while checking and opened again) starts a read of its own.
+    if (!read || read.stop.signal.aborted) {
       const stop = new AbortController();
       const work = readIncoming(this.ports.repo, this.ports.workspace, { git: this.ports.deps().git ?? runGit, signal: stop.signal, numbers: this.pullNumbers })
         .then(result => this.lastIncoming = result);

@@ -95,6 +95,30 @@ test('an unreachable origin fails that checkout alone', async t => {
   assert.deepEqual([workspace!.state, workspace!.error, workspace!.tip], ['failed', 'Origin did not answer.', null]);
 });
 
+// Source: a bug the Update review's browser test met on a slower runner. Closing the review while it checked and opening it
+// again joined the read the close had stopped, so the reopened review said it could not check, with "cancelled".
+test('closing the review while it checks and opening it again reads afresh instead of answering cancelled', async t => {
+  const f = await fixture(t);
+  await f.core.publish('shared.txt', 'two\n', 'feat: core change (#5)');
+  let release!: () => void, first = true;
+  const gate = new Promise<void>(resolve => release = resolve);
+  // The first Git call is still running when the review closes, the way a slow fetch is; it ends as a stopped process does.
+  const git: GitRunner = async (args, cwd, opts) => {
+    if (first) { first = false; await gate; if (opts?.signal?.aborted) throw new Error('cancelled'); }
+    return f.runner(args, cwd, opts);
+  };
+  const feature = new UpdateFeature({ repo: f.core.checkout, workspace: f.workspace.checkout, deps: () => ({ git }),
+    jobs: { active: () => [] }, restartPending: () => false } as unknown as UpdateFeaturePorts);
+  let close!: () => void;
+  const closed = feature.readIncoming(stop => close = stop);
+  close();
+  const reopened = feature.readIncoming(() => {});
+  release();
+  await assert.rejects(closed, /cancelled/);
+  const [core] = (await reopened).repositories;
+  assert.deepEqual([core!.state, core!.changes.map(change => change.pull)], ['ok', [5]]);
+});
+
 test('Update lands exactly the reviewed commit and leaves a later one for the next Update', async t => {
   const f = await fixture(t);
   const deps = { core: f.core.checkout, git: f.runner, coreHostCurrent: async () => true, rebuild: async () => [] as string[] };
