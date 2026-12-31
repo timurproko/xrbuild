@@ -244,6 +244,21 @@ bool closeSink(Sink* sink, std::string* why) {
 // Throughput the encoder sustains at `size`, measured on a synthetic NV12 surface of mid-complexity content through a real
 // writer into a file that is deleted again: frames per second over kProbeFrames after the first one has started the
 // encoder. Marker times are when the sink says the earlier samples are done, so asynchronous acceptance cannot flatter it.
+// Submitted GPU work is not finished work: the event query signals once everything issued before it has completed.
+bool waitConverted(ID3D11Device* device, ID3D11Query* query) {
+  if (!query) return true;
+  ComPtr<ID3D11DeviceContext> context;
+  device->GetImmediateContext(&context);
+  const auto until = Clock::now() + std::chrono::milliseconds(1000);
+  for (;;) {
+    BOOL done = FALSE;
+    const HRESULT hr = context->GetData(query, &done, sizeof done, 0);
+    if (hr == S_OK && done) return true;
+    if (FAILED(hr) || Clock::now() > until) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+}
+
 bool measure(ID3D11Device* device, IMFDXGIDeviceManager* manager, const std::wstring& probePath, Size size, double* fps, std::string* why) {
   std::vector<uint8_t> data(static_cast<size_t>(size.width) * size.height * 3 / 2);
   uint32_t noise = 12345;
@@ -268,9 +283,10 @@ bool measure(ID3D11Device* device, IMFDXGIDeviceManager* manager, const std::wst
   Sink sink;
   std::string closeWhy;
   const auto finish = [&](bool ok) {
-    closeSink(&sink, &closeWhy);
+    const bool closed = closeSink(&sink, &closeWhy);
     sink = Sink();
     DeleteFileW(probePath.c_str());
+    if (ok && !closed) { *why = "The probe file could not be finished at " + pixels(size) + ": " + closeWhy; return false; }
     return ok;
   };
   if (!openSink(&sink, probePath, size, bitrateFor(size.width, size.height), manager, why)) return finish(false);
@@ -333,14 +349,14 @@ struct Recorder::Core {
 
   std::mutex lock;
   std::condition_variable wake;
-  struct Job { int index; double timeMs; };
+  struct Job { int index; double timeMs; ComPtr<ID3D11Query> converted; };
   std::deque<Job> queue;
   bool closing = false, done = false, started = false, eventReady = false;
   double stopMs = -1;
   Event event;
   std::shared_ptr<Pool> pool;
   Size coded;
-  std::atomic<bool> admitted{false}, failed{false};
+  std::atomic<bool> admitted{false}, failed{false}, proven{false};  // proven: a real page frame was converted and queued
   std::string failure;
   double firstMs = -1, lastMs = -1;
   uint64_t frames = 0;
@@ -445,13 +461,16 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
             if (last) break;
             std::string why;
             if (!c.failed) {
-              if (c.firstMs < 0) c.firstMs = job.timeMs;
+              { std::lock_guard<std::mutex> hold(c.lock); if (c.firstMs < 0) c.firstMs = job.timeMs; }
+              // The converter's work was submitted on the app's context; the encoder reads the surface only once the GPU has finished it.
+              if (!waitConverted(c.device.Get(), job.converted.Get())) { { std::lock_guard<std::mutex> hold(c.lock); c.failure = "The GPU did not finish converting a frame in time."; c.failed = true; } pool->drop(job.index); continue; }
               ComPtr<IMFSample> sample = surfaceSample(pool->textures[job.index].Get(), chosen, static_cast<LONGLONG>((job.timeMs - c.firstMs) * 10000.0), pool, job.index, &why);
               const HRESULT hr = sample ? sink.writer->WriteSample(sink.index, sample.Get()) : E_FAIL;
               if (SUCCEEDED(hr)) {
                 if (held >= 0) pool->drop(held);
                 pool->add(job.index);
                 held = job.index;
+                std::lock_guard<std::mutex> hold(c.lock);
                 c.lastMs = job.timeMs;
                 c.frames++;
               } else {
@@ -467,11 +486,13 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
           if (!c.failed && held >= 0 && c.stopMs - c.lastMs > 1000.0 / kFps * 1.5) {
             ComPtr<IMFSample> sample = surfaceSample(pool->textures[held].Get(), chosen, static_cast<LONGLONG>((c.stopMs - c.firstMs) * 10000.0), pool, held, &why);
             const HRESULT hr = sample ? sink.writer->WriteSample(sink.index, sample.Get()) : E_FAIL;
-            if (SUCCEEDED(hr)) { c.lastMs = c.stopMs; c.frames++; }
+            if (SUCCEEDED(hr)) { std::lock_guard<std::mutex> hold(c.lock); c.lastMs = c.stopMs; c.frames++; }
             else { std::lock_guard<std::mutex> hold(c.lock); c.failure = why.empty() ? writeFailure(hr) : why; c.failed = true; }
           }
           std::string closeWhy;
           const bool closed = closeSink(&sink, &closeWhy);
+          // A clip whose first real page frame never converted is not a recording: nothing of it stays behind.
+          if (!c.proven && sink.created) DeleteFileW(c.path.c_str());
           {
             std::lock_guard<std::mutex> hold(c.lock);
             c.finished = closed;
@@ -497,12 +518,17 @@ struct Recorder::Gpu {
   ComPtr<ID3D11VideoProcessorInputView> input;
   ID3D11Texture2D* inputFor = nullptr;
   std::vector<ComPtr<ID3D11VideoProcessorOutputView>> outputs;
-  Size coded;
+  Size coded, sourceSize;
   DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+  // The page texture is bound only for shading, which a video processor cannot read; a GPU-only copy bound for rendering can be.
+  ComPtr<ID3D11Texture2D> staged;
+  std::vector<ComPtr<ID3D11Query>> queries;
 
   bool prepare(const Tap& tap, Size source, Size coded_, DXGI_FORMAT pageFormat, size_t surfaces, std::string* why) {
-    if (processor && coded == coded_ && format == pageFormat) return true;
+    if (processor && coded == coded_ && sourceSize == source && format == pageFormat) return true;
     processor.Reset();
+    staged.Reset();
+    queries.assign(surfaces, nullptr);
     enumerator.Reset();
     input.Reset();
     inputFor = nullptr;
@@ -536,19 +562,33 @@ struct Recorder::Gpu {
     D3D11_VIDEO_COLOR black{};
     black.YCbCr = {16.0f / 255, 0.5f, 0.5f, 1.0f};
     videoContext->VideoProcessorSetOutputBackgroundColor(processor.Get(), TRUE, &black);
+    D3D11_TEXTURE2D_DESC copy{};
+    copy.Width = source.width;
+    copy.Height = source.height;
+    copy.MipLevels = copy.ArraySize = 1;
+    copy.Format = pageFormat;
+    copy.SampleDesc = {1, 0};
+    copy.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(tap.device->CreateTexture2D(&copy, nullptr, &staged))) { *why = "The GPU could not make a copy of the page that its video processor can read."; processor.Reset(); return false; }
     coded = coded_;
+    sourceSize = source;
     format = pageFormat;
     return true;
   }
 
   // One blit per eye into its own cell of the surface, or one blit of the whole page at its own size.
   bool blit(const Tap& tap, Size source, bool paired, ID3D11Texture2D* surface, size_t slot, std::string* why) {
-    if (inputFor != tap.page) {
+    {
+      // Only the source-sized top-left area is the page's picture; the copy stays on the GPU.
+      const D3D11_BOX area{0, 0, 0, static_cast<UINT>(source.width), static_cast<UINT>(source.height), 1};
+      tap.context->CopySubresourceRegion(staged.Get(), 0, 0, 0, 0, tap.page, 0, &area);
+    }
+    if (inputFor != staged.Get()) {
       input.Reset();
       D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC view{};
       view.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
-      if (FAILED(videoDevice->CreateVideoProcessorInputView(tap.page, enumerator.Get(), &view, &input))) { *why = "The page could not be read by the video processor."; return false; }
-      inputFor = tap.page;
+      if (FAILED(videoDevice->CreateVideoProcessorInputView(staged.Get(), enumerator.Get(), &view, &input))) { *why = "The page could not be read by the video processor."; return false; }
+      inputFor = staged.Get();
     }
     if (!outputs[slot]) {
       D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC view{};
@@ -581,6 +621,12 @@ struct Recorder::Gpu {
       const HRESULT hr = videoContext->VideoProcessorBlt(processor.Get(), outputs[slot].Get(), 0, 1, &stream);
       if (FAILED(hr)) { *why = "The page could not be converted to an encoder frame (" + hex(hr) + ")."; return false; }
     }
+    if (!queries[slot]) {
+      D3D11_QUERY_DESC q{};
+      q.Query = D3D11_QUERY_EVENT;
+      if (FAILED(tap.device->CreateQuery(&q, &queries[slot]))) { *why = "The GPU could not track the converted frame."; return false; }
+    }
+    tap.context->End(queries[slot].Get());
     tap.context->Flush();
     return true;
   }
@@ -593,7 +639,7 @@ Recorder::~Recorder() {
   Core& c = *core_;
   cancel();
   std::unique_lock<std::mutex> hold(c.lock);
-  const bool done = c.wake.wait_for(hold, std::chrono::milliseconds(kExitWaitMs), [&] { return c.done; });
+  const bool done = c.done || (!abandoned_ && c.wake.wait_for(hold, std::chrono::milliseconds(kExitWaitMs), [&] { return c.done; }));
   hold.unlock();
   // A worker that has not finished keeps its own reference and the clip; the process ending cuts a fragmented file at its
   // last complete fragment, which the panel recovers.
@@ -660,6 +706,12 @@ bool Recorder::poll(Event* event) {
   return true;
 }
 
+bool Recorder::proven() const { return core_ && core_->proven; }
+
+bool Recorder::finished() const { if (!core_) return true; std::lock_guard<std::mutex> hold(core_->lock); return core_->done; }
+
+void Recorder::abandon() { abandoned_ = true; }
+
 bool Recorder::active() const { return core_ && core_->started && !core_->failed; }
 
 bool Recorder::write(const Tap& tap, std::string* reason) {
@@ -686,7 +738,8 @@ bool Recorder::write(const Tap& tap, std::string* reason) {
     return false;
   }
   queuedMs_ = tap.timeMs;
-  { std::lock_guard<std::mutex> hold(c.lock); c.queue.push_back({slot, tap.timeMs}); }
+  { std::lock_guard<std::mutex> hold(c.lock); c.queue.push_back({slot, tap.timeMs, gpu_->queries[static_cast<size_t>(slot)]}); }
+  c.proven = true;
   c.wake.notify_one();
   return true;
 }

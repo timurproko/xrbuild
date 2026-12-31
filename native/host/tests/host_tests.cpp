@@ -1955,8 +1955,10 @@ static void testVideoRecorder() {
         continue;
       }
       EXPECT(event.paired == paired && event.size.height == (paired ? 720 : 360));
+      EXPECT(!rec.proven());  // admission alone proves nothing about the page; the first real conversion does
       for (int i = 0; i < 150; i++) {
         EXPECT(rec.write({device.Get(), context.Get(), page.Get(), 1000.0 + i * (1000.0 / 30)}, &reason));
+        if (i == 0) EXPECT(rec.proven());
         std::this_thread::sleep_for(std::chrono::milliseconds(33));
       }
       const auto stopAt = std::chrono::steady_clock::now();

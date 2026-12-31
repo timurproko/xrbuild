@@ -73,6 +73,12 @@ class Recorder {
   // left behind), Stopped once a requested stop has finished or ran out of time. App loop; never waits.
   bool poll(Event* event);
   bool active() const;
+  // True once a real page frame was converted and queued: only then is a start worth reporting as done.
+  bool proven() const;
+  // True once the worker has released its writer (or none ever ran).
+  bool finished() const;
+  // The destructor then does not wait for the worker; used by a caller that already spent one shared deadline.
+  void abandon();
   // Converts the page on the GPU into an encoder surface and queues it; frames closer than one frame period to the last
   // queued one, and frames that find every surface busy, are dropped and counted. False with a reason when the page changed
   // size or the writer failed: requestStop next. Render thread.
@@ -92,6 +98,7 @@ class Recorder {
   struct Gpu;
   std::unique_ptr<Gpu> gpu_;
   double queuedMs_ = -1;
+  bool abandoned_ = false;
   std::optional<std::chrono::steady_clock::time_point> stopAsked_;
 };
 
