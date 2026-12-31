@@ -20,7 +20,6 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.artifacts', '.git'
 export const CEILINGS = {
   'packages/control-panel/src/panel.ts': { ceiling: 6039, reason: 'The composition root; open branches add code here until the panel server is split into feature modules.' },
   'packages/control-panel/src/server.ts': { ceiling: 1871, reason: 'Server start-up and routing; open branches add routes here until the feature modules take them.' },
-  'packages/control-panel/src/host-runner.ts': { ceiling: 1501, reason: 'The host run path; open branches add code here until it is split.' },
   'tools/pc-checks/engine.mjs': { ceiling: 2313, reason: 'Shared execution and comparisons for the PC and headset diagnostics.' },
   'packages/runtime/src/index.ts': { ceiling: 2149, reason: 'The runtime entry; its public surface grows with each API.' },
   'native/host/src/main.cpp': { ceiling: 1444, reason: 'The native host entry point.' },
