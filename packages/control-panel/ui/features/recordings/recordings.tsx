@@ -381,17 +381,21 @@ function Slot({ ctx, host, setStatus }: { ctx: Context; host: RunControlHost | n
   const elapsed = clock(reading.current.ms + (recording ? Date.now() - reading.current.at : 0));
   useEffect(() => { setStatus?.(clip?.phase === 'starting' ? { text: 'Starting' } : clip?.phase === 'stopping' ? { text: 'Stopping' } : recording ? { text: saving ? 'Saving' : `Recording ${elapsed}`, tone: 'recording' } : saving || taking ? { text: 'Saving' } : null); }, [recording, saving, taking, elapsed, clip?.phase]);
   // A new run starts on Photo: the run control host names its run, so the mode drops when a different run is named, not when availability or frames flicker.
+  const follow = useRef<() => void>(() => {});
   useEffect(() => {
-    const follow = () => {
+    follow.current = () => {
       if (!host) return;
       const { id, generation, active } = runControlTarget(host), before = ctx.choice.seen.get(host);
+      // A new run is only noted once it can reset the mode: while the old clip is still closing the reset waits and replays.
+      if (before !== undefined && id !== null && active && generation !== before.generation && recordingRef.current) return;
       ctx.choice.seen.set(host, { id, generation });
-      // The Apps run generation moves for every run, including a rerun of the same app that keeps its id.
-      if (before !== undefined && id !== null && active && generation !== before.generation && !recordingRef.current) setMode('photo');
+      if (before !== undefined && id !== null && active && generation !== before.generation) setMode('photo');
     };
-    follow(); host?.addEventListener('ds-run-target-changed', follow);
-    return () => host?.removeEventListener('ds-run-target-changed', follow);
+    const run = () => follow.current();
+    run(); host?.addEventListener('ds-run-target-changed', run);
+    return () => host?.removeEventListener('ds-run-target-changed', run);
   }, [host]);
+  useEffect(() => { if (!recording) follow.current(); }, [recording]);
   const recordingRef = useRef(false); recordingRef.current = recording;
   const videoOff = mode === 'video' && !clipRecording && !clip?.available;
   // While a run is live a button without a usable mode stays enabled, so its menu can be reached from the keyboard; with no run there is nothing to choose.

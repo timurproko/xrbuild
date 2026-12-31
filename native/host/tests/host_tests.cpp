@@ -1943,13 +1943,15 @@ static void testVideoRecorder() {
       EXPECT(SUCCEEDED(device->CreateTexture2D(&desc, nullptr, &page)));
       if (!page) continue;
       context->UpdateSubresource(page.Get(), 0, nullptr, pixels.data(), UINT(w) * 4, 0);
-      const std::wstring path = dir + L"\\" + (paired ? L"paired.mp4" : mode.stereo ? L"sbs.mp4" : L"mono.mp4");
+      const std::wstring path = dir + L"\\" + (paired ? L"live-paired.mp4" : mode.stereo ? L"live-sbs.mp4" : L"live-mono.mp4");
       videorec::Recorder rec;
       std::string reason;
-      EXPECT(rec.start(path, device.Get(), w, h, mode.stereo, &reason));
+      const bool began = rec.start(path, device.Get(), w, h, mode.stereo, &reason);
+      EXPECT(began);
+      if (!began) continue;
       videorec::Event event;
-      const auto began = std::chrono::steady_clock::now();
-      while (!rec.poll(&event) && std::chrono::steady_clock::now() - began < std::chrono::seconds(60)) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      const auto waited = std::chrono::steady_clock::now();
+      while (!rec.poll(&event) && std::chrono::steady_clock::now() - waited < std::chrono::seconds(60)) std::this_thread::sleep_for(std::chrono::milliseconds(10));
       if (event.kind != videorec::Event::Started) {
         std::printf("NOT PROVEN (%s): no encoder was opened: %s\n", mode.name, event.reason.c_str());
         EXPECT(event.kind == videorec::Event::Refused && !event.reason.empty());

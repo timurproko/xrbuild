@@ -124,24 +124,19 @@ struct SampleRelease : IMFAsyncCallback {
   STDMETHODIMP Invoke(IMFAsyncResult*) override { pool->drop(index); return S_OK; }
 };
 
-// An NV12 surface as an encoder sample. With `tracked`, the pool surface stays reserved until the encoder lets go of the sample.
+// An NV12 pool surface as an encoder sample; the surface stays reserved until the encoder lets go of the sample.
 ComPtr<IMFSample> surfaceSample(ID3D11Texture2D* texture, Size size, LONGLONG time, const std::shared_ptr<Pool>& pool, int index, std::string* why) {
   ComPtr<IMFMediaBuffer> buffer;
   HRESULT hr = MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), texture, 0, FALSE, &buffer);
   if (FAILED(hr)) { *why = "The encoder surface could not be wrapped (" + hex(hr) + ")."; return nullptr; }
   buffer->SetCurrentLength(static_cast<DWORD>(size.width) * size.height * 3 / 2);
   ComPtr<IMFSample> sample;
-  if (pool) {
-    ComPtr<IMFTrackedSample> tracked;
-    if (FAILED(MFCreateTrackedSample(&tracked)) || FAILED(tracked.As(&sample))) { *why = "Media Foundation could not make a sample."; return nullptr; }
-    ComPtr<SampleRelease> release;
-    release.Attach(new SampleRelease(pool, index));
-    pool->add(index);
-    if (FAILED(tracked->SetAllocator(release.Get(), nullptr))) { pool->drop(index); *why = "Media Foundation could not track a sample."; return nullptr; }
-  } else if (FAILED(MFCreateSample(&sample))) {
-    *why = "Media Foundation could not make a sample.";
-    return nullptr;
-  }
+  ComPtr<IMFTrackedSample> tracked;
+  if (FAILED(MFCreateTrackedSample(&tracked)) || FAILED(tracked.As(&sample))) { *why = "Media Foundation could not make a sample."; return nullptr; }
+  ComPtr<SampleRelease> release;
+  release.Attach(new SampleRelease(pool, index));
+  pool->add(index);
+  if (FAILED(tracked->SetAllocator(release.Get(), nullptr))) { pool->drop(index); *why = "Media Foundation could not track a sample."; return nullptr; }
   if (FAILED(sample->AddBuffer(buffer.Get())) || FAILED(sample->SetSampleTime(time)) || FAILED(sample->SetSampleDuration(kFrame100ns))) { *why = "A sample could not be filled."; return nullptr; }
   return sample;
 }
@@ -315,7 +310,7 @@ struct Recorder::Core {
   std::condition_variable wake;
   struct Job { std::shared_ptr<Pool> pool; int index; double timeMs; ComPtr<ID3D11Query> converted; };
   std::deque<Job> queue;
-  bool closing = false, done = false, started = false, eventReady = false;
+  bool closing = false, done = false, eventReady = false;
   double stopMs = -1;
   Event event;
   std::shared_ptr<Pool> pool;
@@ -323,6 +318,7 @@ struct Recorder::Core {
   std::atomic<bool> admitted{false}, failed{false}, proven{false};  // proven: the encoder accepted a converted page frame
   bool retry = false;  // the first frame could not be converted at this size: the worker steps down to the next candidate
   std::atomic<bool> canStepDown{false};
+  std::atomic<bool> frameWanted{false};  // a new size is ready: the app loop submits the page again, as a quiet page never repaints
   std::string failure;
   double firstMs = -1, lastMs = -1;
   uint64_t frames = 0;
@@ -350,12 +346,6 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
     else if (!mf.usable()) refuse(c, "Media Foundation could not start (" + hex(mf.hr) + ").");
     else {
       std::string reason;
-      MFT_REGISTER_TYPE_INFO outType{MFMediaType_Video, MFVideoFormat_H264};
-      IMFActivate** activates = nullptr;
-      UINT32 count = 0;
-      MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER, nullptr, &outType, &activates, &count);
-      for (UINT32 i = 0; i < count; i++) activates[i]->Release();
-      CoTaskMemFree(activates);
       ComPtr<IMFDXGIDeviceManager> manager;
       UINT token = 0;
       Size chosen;
@@ -400,10 +390,10 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
         c.pool = pool;
         c.coded = chosen;
         c.firstMs = -1;
+        c.frameWanted = true;
         return true;
       };
-      if (count == 0) refuse(c, "This PC has no hardware H.264 encoder, which video recording needs.");
-      else if (FAILED(MFCreateDXGIDeviceManager(&token, &manager)) || FAILED(manager->ResetDevice(c.device.Get(), token))) refuse(c, "The GPU could not be shared with the video encoder.");
+      if (FAILED(MFCreateDXGIDeviceManager(&token, &manager)) || FAILED(manager->ResetDevice(c.device.Get(), token))) refuse(c, "The GPU could not be shared with the video encoder.");
       else if (!openNext(&reason)) refuse(c, reason);
       else {
         bool stoppedFirst = false;
@@ -413,9 +403,6 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
           c.pool = pool;
           c.coded = chosen;
           c.event.kind = Event::Started;
-          c.event.size = chosen;
-          c.event.bitrate = bitrate;
-          c.event.paired = !(chosen == c.source);
           c.eventReady = true;
           c.admitted = true;
         }
@@ -626,8 +613,8 @@ Recorder::~Recorder() {
 
 bool Recorder::start(const std::wstring& path, ID3D11Device* device, int pageWidth, int pageHeight, bool stereo, std::string* reason) {
   if (core_) { *reason = "A video is already recording."; return false; }
-  *reason = admit(pageWidth, pageHeight, stereo);
-  if (!reason->empty()) return false;
+  const std::vector<Size> sizes = candidateSizes(pageWidth, pageHeight, stereo);
+  if (sizes.empty()) { *reason = admit(pageWidth, pageHeight, stereo); return false; }
   if (!device) { *reason = "The app has no GPU device to record from."; return false; }
   if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) { *reason = "A video with that name already exists."; return false; }
   ComPtr<ID3D11Multithread> threads;
@@ -638,8 +625,7 @@ bool Recorder::start(const std::wstring& path, ID3D11Device* device, int pageWid
   core->device = device;
   core->stereo = stereo;
   core->source = fitSize(pageWidth, pageHeight, stereo);
-  core->candidates = candidateSizes(pageWidth, pageHeight, stereo);
-  core->started = true;
+  core->candidates = sizes;
   try {
     core->worker = std::thread([core] { runWorker(core); });
   } catch (const std::system_error&) {
@@ -686,22 +672,25 @@ bool Recorder::poll(Event* event) {
 
 bool Recorder::proven() const { return core_ && core_->proven; }
 
-Event Recorder::mode() const {
-  Event event;
-  if (!core_) return event;
+Mode Recorder::mode() const {
+  Mode mode;
+  if (!core_) return mode;
   std::lock_guard<std::mutex> hold(core_->lock);
-  event.kind = Event::Started;
-  event.size = core_->coded;
-  event.bitrate = bitrateFor(core_->coded.width, core_->coded.height);
-  event.paired = !(core_->coded == core_->source);
-  return event;
+  mode.size = core_->coded;
+  mode.bitrate = bitrateFor(core_->coded.width, core_->coded.height);
+  mode.paired = !(core_->coded == core_->source);
+  return mode;
+}
+
+bool Recorder::takeFrameRequest() {
+  if (!core_ || !core_->frameWanted.exchange(false)) return false;
+  queuedMs_ = -1;  // the retried frame must not wait out the pacing of the one that failed
+  return true;
 }
 
 bool Recorder::finished() const { if (!core_) return true; std::lock_guard<std::mutex> hold(core_->lock); return core_->done; }
 
 void Recorder::abandon() { abandoned_ = true; }
-
-bool Recorder::active() const { return core_ && core_->started && !core_->failed; }
 
 bool Recorder::write(const Tap& tap, std::string* reason) {
   if (!core_) { *reason = "The recording is not running."; return false; }

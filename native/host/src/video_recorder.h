@@ -56,9 +56,13 @@ struct Event {
   enum Kind { None, Started, Refused, Stopped } kind = None;
   Result result;  // for Stopped
   std::string reason;
+};
+
+// The size and bitrate a recording uses, and whether it is the 1280 x 720 per eye step-down rather than the page's own size.
+struct Mode {
   Size size;
   int bitrate = 0;
-  bool paired = false;  // the 1280 x 720 per eye step-down, not the page's own size
+  bool paired = false;
 };
 
 class Recorder {
@@ -73,11 +77,12 @@ class Recorder {
   // Once per outcome: Started when the clip is open and frames are wanted, Refused when no size took a first frame (no file is
   // left behind), Stopped once a requested stop has finished or ran out of time. App loop; never waits.
   bool poll(Event* event);
-  bool active() const;
   // True once the encoder accepted a real page frame converted on the GPU: only then is a start worth reporting as done.
   bool proven() const;
   // The size and bitrate in use now, which differ from the Started event once the first size failed its first frame.
-  Event mode() const;
+  Mode mode() const;
+  // True once after the worker opened a new size: the app loop submits the page again so a quiet page gets its first frame.
+  bool takeFrameRequest();
   // True once the worker has released its writer (or none ever ran).
   bool finished() const;
   // The destructor then does not wait for the worker; used by a caller that already spent one shared deadline.

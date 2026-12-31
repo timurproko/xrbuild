@@ -541,17 +541,15 @@ HRESULT Presenter::tracedPresent(bool black) {
 
 void Presenter::setPageTap(std::function<bool(ID3D11Device*, ID3D11DeviceContext*, ID3D11Texture2D*, double)> sink) {
   tap_ = std::move(sink);
-  tapLastMs_ = -1e9;
   // The page already drawn is the clip's first frame: an app that never repaints would otherwise record nothing.
   if (tap_) tapPage();
 }
 
+void Presenter::retapPage() { tapPage(); }
+
 void Presenter::tapPage() {
   if (!tap_ || !page_) return;
-  const double now = channel::hostTimeMs();
-  if (now - tapLastMs_ < 1000.0 / 30 * 0.9) return;
-  tapLastMs_ = now;
-  if (!tap_(dev_.Get(), ctx_.Get(), page_.Get(), now)) tap_ = nullptr;
+  if (!tap_(dev_.Get(), ctx_.Get(), page_.Get(), channel::hostTimeMs())) tap_ = nullptr;
 }
 
 bool Presenter::savePagePng(const std::wstring& path, bool keepAlpha) {

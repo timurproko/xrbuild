@@ -1330,9 +1330,6 @@ int main() {
           while (videoRecorder && videoRecorder->poll(&event)) {
             if (event.kind == videorec::Event::Started && videoOpening) {
               videoAdmitted = true;
-              videoSize = event.size;
-              videoBitrate = event.bitrate;
-              videoPaired = event.paired;
               // Installing the tap converts the page already drawn: the start is reported only once that real frame went through.
               presenter.setPageTap([&](ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* page, double timeMs) {
                 std::string why;
@@ -1356,6 +1353,7 @@ int main() {
               if (event.result.pending) videoRetired.push_back(std::move(videoRecorder)); else videoRecorder.reset();
             }
           }
+          if (videoRecorder && videoRecorder->takeFrameRequest()) presenter.retapPage();
           if (videoOpening && videoAdmitted && videoRecorder) {
             if (videoLost) {
               // The first real conversion failed: nothing was recorded, so this is a refusal and the writer leaves no file.
@@ -1368,7 +1366,7 @@ int main() {
               presenter.setPageTap(nullptr);
             } else if (videoRecorder->proven()) {
               videoOpening = false;
-              const videorec::Event mode = videoRecorder->mode();
+              const videorec::Mode mode = videoRecorder->mode();
               videoSize = mode.size;
               videoBitrate = mode.bitrate;
               videoPaired = mode.paired;

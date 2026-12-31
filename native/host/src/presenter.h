@@ -95,6 +95,8 @@ class Presenter {
   // page texture on the render thread, and only records GPU commands: no pixel is mapped or copied to the CPU. It returns false
   // when it wants no more frames.
   void setPageTap(std::function<bool(ID3D11Device*, ID3D11DeviceContext*, ID3D11Texture2D*, double)> sink);
+  // Submits the page to the tap again; the recorder paces frames, so this does not.
+  void retapPage();
   ID3D11Device* device() const { return dev_.Get(); }
   void pumpMessages();
   void closeWindow();  // destroy native parent while CEF child-window observers are still alive
@@ -120,7 +122,6 @@ class Presenter {
   void queuePageFrame();
   void tapPage();
   std::function<bool(ID3D11Device*, ID3D11DeviceContext*, ID3D11Texture2D*, double)> tap_;
-  double tapLastMs_ = -1e9;
   handtimeline::Trace* timeline_ = nullptr;
   std::unique_ptr<pageturn::Frames> pageFrames_;
   std::atomic<bool> startedAfterPass_{false};
