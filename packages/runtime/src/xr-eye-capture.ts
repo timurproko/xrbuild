@@ -1,6 +1,8 @@
 // A still of the headset's two eyes, taken from the same XR frame: the app's own scene drawn once through each eye's view
 // into an offscreen target. Nothing the browser does not hand the page can appear in it (the room's passthrough, the
-// system's hands, menus and guardian), and the page never reads the session's opaque framebuffer or the cameras.
+// system's hands, menus and guardian), and the page never reads the session's opaque framebuffer or the cameras. So it is
+// taken only while the wearer sees the app alone (VR); while the room shows, the page says so and the panel takes the
+// headset's own photo, which holds the room.
 import * as THREE from 'three';
 import { managedSettingsEndpoint } from './component-settings-client.ts';
 
@@ -84,7 +86,7 @@ function drawEye(renderer: THREE.WebGLRenderer, scene: THREE.Scene, view: EyeVie
 
 /**
  * The scene of this frame through both eyes. XR rendering is switched off for the two offscreen draws and restored. The
- * caller sets the scene background (transparent in passthrough) and clipping planes as for the frame it just drew.
+ * caller sets the clipping planes as for the frame it just drew.
  */
 export function drawEyes(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: { left: EyeView; right: EyeView }, markers = false): EyePixels {
   const { width, height } = views.left.viewport;
@@ -128,6 +130,14 @@ export async function refuseEyeCapture(href: string, requestId: string, reason: 
   try { await send(endpoint, { method: 'POST', credentials: 'omit', body: '', signal: AbortSignal.timeout(5_000) }); } catch { /* the panel's own timeout ends the request */ }
 }
 
+/** Tells the panel the wearer sees the room behind the app, which two app-drawn eyes cannot hold. */
+export async function sayRoomShows(href: string, requestId: string, send: typeof fetch = globalThis.fetch): Promise<void> {
+  const endpoint = eyeCaptureEndpoint(href);
+  if (!endpoint || typeof send !== 'function') return;
+  endpoint.searchParams.set('request', requestId); endpoint.searchParams.set('view', 'room');
+  try { await send(endpoint, { method: 'POST', credentials: 'omit', body: '', signal: AbortSignal.timeout(5_000) }); } catch { /* the panel's own timeout ends the request */ }
+}
+
 /** Sends one capture; false when the panel did not take it (the request ended or was refused). */
 export async function sendEyeCapture(href: string, upload: EyeUpload, png: Blob, send: typeof fetch = globalThis.fetch): Promise<boolean> {
   const endpoint = eyeCaptureEndpoint(href);
@@ -138,19 +148,15 @@ export async function sendEyeCapture(href: string, upload: EyeUpload, png: Blob,
 
 export interface EyeRequestInput {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; href: string; requestId: string;
-  /** an immersive-ar session: the photo says `mr` */
-  mixed: boolean;
-  /** the room shows behind the app: the scene is drawn over transparency */
-  transparent: boolean;
   clipping: THREE.Plane[];
   /** test-only: draw one box per eye, each in that eye's own layer */
   markers?: boolean;
 }
 
 /**
- * Answers the panel's still request from inside the XR frame that was just drawn: the scene through both eyes, or a refusal.
- * The capture is the app's own scene only, without the passthrough, system hands and menus, controller overlay and post
- * effects the headset or the page adds around it.
+ * Answers the panel's still request from inside the XR frame that was just drawn, while the wearer sees the app alone: the
+ * scene through both eyes, or a refusal. The capture is the app's own scene only, without the system hands and menus,
+ * controller overlay and post effects the headset or the page adds around it.
  */
 export function answerEyeRequest(input: EyeRequestInput): void {
   const { renderer, scene, href, requestId } = input;
@@ -159,14 +165,13 @@ export function answerEyeRequest(input: EyeRequestInput): void {
   const views = pose ? eyeViews(renderer.xr.getCamera().cameras as never, pose.views.map(v => v.eye)) : null;
   if (!views) { void refuseEyeCapture(href, requestId, 'no-views'); return; }
   if (views.separationMm < MIN_EYE_SEPARATION_MM) { void refuseEyeCapture(href, requestId, 'same-view'); return; }
-  const background = scene.background, clearAlpha = renderer.getClearAlpha(), clipping = renderer.clippingPlanes;
+  const clipping = renderer.clippingPlanes;
   let pixels: EyePixels;
   try {
-    if (input.transparent) { scene.background = null; renderer.setClearAlpha(0); }
     renderer.clippingPlanes = input.clipping;
     pixels = drawEyes(renderer, scene, views, input.markers);
   } catch { void refuseEyeCapture(href, requestId, 'failed'); return; }
-  finally { scene.background = background; renderer.setClearAlpha(clearAlpha); renderer.clippingPlanes = clipping; }
-  const upload = { requestId, mode: input.mixed ? 'mr' as const : 'vr' as const, separationMm: views.separationMm, width: pixels.width, height: pixels.height };
+  finally { renderer.clippingPlanes = clipping; }
+  const upload = { requestId, mode: 'vr' as const, separationMm: views.separationMm, width: pixels.width, height: pixels.height };
   void encodePng(pixels).then(png => sendEyeCapture(href, upload, png)).then(sent => { if (!sent) return refuseEyeCapture(href, requestId, 'failed'); }, () => refuseEyeCapture(href, requestId, 'failed'));
 }

@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import { HttpError } from '../../http.ts';
 import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord, type ScreenshotPlatform } from '../../screenshots.ts';
-import { EYE_FALLBACKS, type EyeFallback } from '../../headset-eye-capture.ts';
+import { EYE_FALLBACKS, type HeadsetPhoto } from '../../headset-eye-capture.ts';
 import type { ScreenshotRoutePort } from './contracts.ts';
 
 export interface ScreenshotRun { phase: string; projectId: string | null; projectName?: string; platform?: ScreenshotPlatform; }
@@ -12,8 +12,8 @@ export interface ScreenshotPorts {
   run(): ScreenshotRun;
   capturePreviewPage(): Promise<Uint8Array>;
   captureHostPage(target: string): Promise<{ stereo: boolean }>;
-  /** Both eyes of one headset frame, written to `target` as a side-by-side PNG; or, with the reason it could not, the single system photo written to `file`. */
-  captureHeadset(target: string): Promise<{ stereo: true; mode: 'mr' | 'vr' } | { stereo: false; why: EyeFallback; file: string }>;
+  /** Both eyes of one headset frame, written to `target` as a side-by-side PNG; or the single system photo written to `file`, in MR or with the reason it is not two eyes. */
+  captureHeadset(target: string): Promise<HeadsetPhoto>;
   openFolder(path: string, file?: string): Promise<void>;
 }
 
@@ -40,7 +40,8 @@ export class ScreenshotService implements ScreenshotRoutePort {
       if (platform === 'browser') await fs.writeFile(file, await this.ports.capturePreviewPage());
       else if (platform === 'headset') {
         const shot = await this.ports.captureHeadset(file);
-        if (shot.stereo) { mode = shot.mode; layout = 'sbs'; scene = 'app'; } else { mono = EYE_FALLBACKS[shot.why]; target = shot.file; }
+        if (shot.stereo) { mode = shot.mode; layout = 'sbs'; scene = 'app'; }
+        else { target = shot.file; if ('why' in shot) mono = EYE_FALLBACKS[shot.why]; else mode = shot.mode; }
       }
       else {
         // Desktop and Station run the same display host, which answers whether its view was 3D (both eyes side by side).

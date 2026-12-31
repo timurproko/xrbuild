@@ -29,7 +29,10 @@ export interface ScreenshotRecord {
   origin: ScreenshotOrigin;
   /** `app`: the app's own scene drawn through each eye, without the room, the system's hands and menus or controller overlays. */
   scene?: 'app';
-  /** The headset session the app-scene photo was taken in: passthrough (`mr`) or opaque (`vr`). */
+  /**
+   * What the headset wearer saw: the app alone (`vr`, two app-drawn eyes), or the room behind it (`mr`, the headset's own single
+   * photo). Older app-scene photos say `mr` for any passthrough session.
+   */
   mode?: 'mr' | 'vr';
   /** The headset photo is the single system view, not two eyes; this says which case it was (see EYE_FALLBACKS). */
   mono?: string;

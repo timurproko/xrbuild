@@ -1,12 +1,12 @@
 import type * as THREE from 'three';
-import { answerEyeRequest, refuseEyeCapture } from './xr-eye-capture.ts';
+import { answerEyeRequest, refuseEyeCapture, sayRoomShows } from './xr-eye-capture.ts';
 
 const href = () => typeof location === 'undefined' ? '' : location.href;
 
 /** What the runtime knows about the running session at the moment the still is drawn. */
 export interface EyeStillContext {
   renderer: THREE.WebGLRenderer;
-  /** an immersive-ar session: the photo says `mr` */
+  /** an immersive-ar session */
   mixed: boolean;
   /** the output switch shows the app as VR inside an immersive-ar session: nothing of the room is behind the app */
   opaque: boolean;
@@ -36,14 +36,17 @@ export class EyeStill {
     void refuseEyeCapture(href(), capture.requestId, xr.isPresenting ? 'paused' : 'no-session');
   }
 
-  /** Call right after an XR frame was drawn: the request, if any, is answered from that frame. */
+  /**
+   * Call right after an XR frame was drawn: the request, if any, is answered from that frame by what the wearer sees in it.
+   * With the room behind the app the panel takes the headset's own photo; with the app alone, the page draws both eyes.
+   */
   answer(scene: THREE.Scene): void {
     const requestId = this.pending;
     if (!requestId) return;
     this.pending = null; this.answered = requestId;
     const c = this.context();
-    answerEyeRequest({ renderer: c.renderer, scene, href: href(), requestId, mixed: c.mixed,
-      transparent: c.mixed && c.passthroughBackground && !c.opaque, clipping: c.clipping,
+    if (c.mixed && c.passthroughBackground && !c.opaque) { void sayRoomShows(href(), requestId); return; }
+    answerEyeRequest({ renderer: c.renderer, scene, href: href(), requestId, clipping: c.clipping,
       markers: typeof document !== 'undefined' && !!document.querySelector('meta[name="app-xr-eye-markers"]') });
   }
 }
