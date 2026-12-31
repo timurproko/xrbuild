@@ -222,21 +222,25 @@ export class VideoStore {
    */
   private async claim(record: Pick<VideoRecord, 'app' | 'id'>): Promise<(() => Promise<void>) | null> {
     const file = path.join(this.appDir(record.app), `${record.id}.recovering`);
+    const token = `${process.pid}:${randomUUID()}`;
     const mine = `${file}.${randomUUID()}.tmp`;
-    await fs.writeFile(mine, String(process.pid), { flag: 'wx' });
+    await fs.writeFile(mine, token, { flag: 'wx' });
+    const pidOf = (text: string) => Number(text.split(':')[0]);
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           await fs.link(mine, file);
-          return () => fs.rm(file, { force: true });
+          // Only this acquisition is released: a claim another panel took over since is not ours to remove.
+          return async () => { if (await fs.readFile(file, 'utf8').catch(() => '') === token) await fs.rm(file, { force: true }); };
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return null;
-          const holder = Number(await fs.readFile(file, 'utf8').catch(() => '0'));
+          const read = await fs.readFile(file, 'utf8').catch(() => '');
+          const holder = pidOf(read);
           if (!holder || alive(holder)) return null;
           const aside = `${file}.${randomUUID()}.old`;
           if (!await fs.rename(file, aside).then(() => true, () => false)) continue;
-          const moved = Number(await fs.readFile(aside, 'utf8').catch(() => '0'));
-          if (moved !== holder) { await fs.link(aside, file).catch(() => {}); await fs.rm(aside, { force: true }); return null; }
+          const moved = await fs.readFile(aside, 'utf8').catch(() => '');
+          if (moved !== read) { await fs.link(aside, file).catch(() => {}); await fs.rm(aside, { force: true }); return null; }
           await fs.rm(aside, { force: true });
         }
       }

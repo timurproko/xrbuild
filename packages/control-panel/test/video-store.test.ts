@@ -54,3 +54,17 @@ test('a clip another panel is already recovering is left to it, and one whose cl
   assert.equal(kept?.state, 'partial');
   await assert.rejects(fs.stat(claim));
 });
+
+// Intent: review finding recover-only-abandoned-clips: a recovery never displaces a live holder and releases only its own claim.
+test('a recovery that finds its claim replaced by another panel leaves that panel claim in place', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
+  const record = await store.begin({ ...entry, owner: 2 ** 22 });
+  await fs.copyFile(FIXTURE, store.filePath(record));
+  const claim = path.join(store.videoRoot, 'cube', `${record.id}.recovering`);
+  const other = `${process.ppid}:other-panel`;
+  // The second panel takes the claim while the first is inside its recovery (the first reads the record under its claim).
+  const original = store.finish.bind(store);
+  store.finish = async (...args: Parameters<typeof original>) => { await fs.rm(claim, { force: true }); await fs.writeFile(claim, other); return original(...args); };
+  await store.recover();
+  assert.equal(await fs.readFile(claim, 'utf8'), other);
+});
