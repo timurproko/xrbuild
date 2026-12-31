@@ -18,7 +18,7 @@ export async function collectVoice(run, io) {
       const row = { lane, mode, document, label, ...(stop.moved() ? { movedOn: true } : {}) };
       rows.push(row); reading(row);
     }
-  }, advance));
+  }, advance, 'App open'));
   return rows;
 }
 

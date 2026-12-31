@@ -1922,7 +1922,7 @@ async function questPanel(t, { states, launch, check = 'inputs', part = 'hands',
   t.after(() => new Promise(resolve => { for (const socket of sockets) socket.destroy(); server.close(resolve); }));
   const out = await temporaryDirectory(t, { prefix: 'pc-quest-wait-log' });
   // A Debug Tests-only check is not on the console, so its options are what the panel passes.
-  const port = String(server.address().port), options = ['eyes', 'webxr-hands', 'pointer-input'].includes(check) ? { check, part, app: 'launcher', port: Number(port), out, render: null, tracking: null, step: null, seconds: null }
+  const port = String(server.address().port), options = ['eyes', 'webxr-hands', 'pointer-input', 'voice-microphone'].includes(check) ? { check, part, app: 'launcher', port: Number(port), out, render: null, tracking: null, step: null, seconds: null }
     : parseCommand([check, '--part', part, '--app', 'launcher', '--port', port, '--out', out]);
   return { run: io => executeCheck({ ...options, id: 'quest-wait', part, platform: 'headset' }, { ownedOnly: true, ...io }) };
 }
@@ -2084,7 +2084,7 @@ function firstFrameWatch() {
   };
 }
 const FIRST_FRAME_TESTS = [['inputs', 'hands'], ['handlook', 'vr'], ['render', partsFor('render')[0].id], ['mode', 'cable-xr-dev'], ['eyes', 'cable'],
-  ['webxr-hands', 'cable'], ['pointer-input', 'models'], ['launch', 'open'], ['headset', 'cable']];
+  ['webxr-hands', 'cable'], ['pointer-input', 'models'], ['launch', 'open'], ['headset', 'cable'], ['voice-microphone', 'headset']];
 for (const [check, part] of FIRST_FRAME_TESTS) test(`${check} replaces its waiting text the moment its app draws`, async t => {
   const watch = firstFrameWatch();
   const panel = await questPanel(t, { launch: 'open-until-frame', check, part, states: [{ phase: 'idle' }, { phase: 'starting' }, QUEST_OPENING, QUEST_LOADED, QUEST_DRAWN], served: watch.served });
