@@ -200,7 +200,8 @@ export class TestArchive {
     const folder = this.folder(run.id);
     await plainDirectoryParents(folder);
     const full = path.join(folder, archive.name);
-    const stage = await fs.mkdtemp(path.join(folder, '.zip-'));
+    const stage = path.join(folder, `.zip-${randomUUID()}`);
+    await fs.mkdir(stage);
     try {
       const entries = path.join(stage, 'entries'), zip = path.join(stage, 'archive.zip');
       await fs.mkdir(entries);
