@@ -745,6 +745,7 @@ export class Panel {
       desktopSetupBusy: () => this.desktopSetup.isBusy(), fetchSources: () => { void fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git }); },
       log: text => log(text), queuedRetryMs: () => QUEUED_UPDATE_RETRY_MS,
     });
+    this.remoteUpdates.prepare = (status, signal) => this.updateFeature.prepareOffer(status, signal);
     this.jobs.beforeStart = () => this.remoteUpdates.pause();
     this.jobs.on('end', (job: Job) => {
       void this.remoteUpdates.checkWhenStarted(job.kind === 'update');

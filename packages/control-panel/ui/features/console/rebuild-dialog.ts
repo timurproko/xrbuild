@@ -82,13 +82,15 @@ export function reviewPresentation({ phase, read = null, cached = null, error = 
   const groups = repos.filter(repo => repo.changes.length || repo.state === 'failed')
     .map(repo => group(repo, repo.state === 'failed' ? { warning: `Could not read ${checkoutLabel(repo)}: ${repo.error || 'origin did not answer.'} Update still tries it and reports what happens.` } : {}));
   const unfinished = repos.filter(repo => repo.unfinished);
+  // The list Update's badge waited for was read before the dialog opened: it says when, until a refresh replaces it.
+  const checked = agoText(read.checkedMs, now);
   if (!total && !unread.length && unfinished.length) return { state: 'idle', title: 'Finish the last update',
     message: `The last update did not finish its setup and rebuild for ${joinNames(unfinished.map(checkoutLabel))}. Update finishes it.`,
     groups, ...none, update: 'ready', updateTip: 'Finish the setup and rebuild' };
   if (!total && !unread.length) return { state: 'done', title: 'Already up to date',
-    message: `${joinNames(repos.map(checkoutLabel))} match origin/${repos[0].defaultBranch ?? 'main'}, checked just now.`, groups, ...none, close: true };
+    message: `${joinNames(repos.map(checkoutLabel))} match origin/${repos[0].defaultBranch ?? 'main'}, checked ${checked}.`, groups, ...none, close: true };
   return { state: 'idle', title: total ? `${total} new change${total === 1 ? '' : 's'}` : 'No new changes',
-    message: unread.length ? `Checked ${joinNames(repos.filter(repo => repo.state === 'ok').map(checkoutLabel))} just now. ${joinNames(unread.map(checkoutLabel))} could not be read.` : 'Checked origin just now.',
+    message: unread.length ? `Checked ${joinNames(repos.filter(repo => repo.state === 'ok').map(checkoutLabel))} ${checked}. ${joinNames(unread.map(checkoutLabel))} could not be read.` : `Checked origin ${checked}.`,
     groups, ...none, retry: unread.length ? 'plain' : null, update: 'ready', updateTip: 'Apply exactly these changes, then rebuild' };
 }
 
@@ -697,46 +699,52 @@ const UPDATE_PLACEHOLDER = (): RebuildJob => ({kind: 'update', state: 'running',
 /**
  * Update first lists what it would bring and starts only on the primary Update, pinned to the commits listed. The dialog
  * stays until that press, or until the corner X or Escape, which stop the read and change nothing. A panel that does not
- * serve the list (an older server) updates at once, as before.
+ * serve the list (an older server) updates at once, as before. When the panel has the list its Update badge waited for
+ * (`ready`), the dialog opens on it at once and reads origin again quietly; otherwise it checks first.
  */
 async function reviewUpdate(safe: string, origin: string | undefined, options: JobInPlaceOptions): Promise<RebuildJob | null> {
   const listed = await fetch(new URL('/api/update/incoming', safe), {cache: 'no-store'}).catch(() => null);
   if (!listed?.ok) return startAndFollowJob(safe, '/api/update', UPDATE_PLACEHOLDER(), options, 'Update', 'Update');
-  let last = await listed.json().catch(() => null);
+  let last: (IncomingReadRecord & {ready?: boolean}) | null = await listed.json().catch(() => null);
   const progress = reserveJobProgress();
   return new Promise<RebuildJob | null>(resolve => {
     let reading: AbortController | null = null, read: IncomingReadRecord | null = null, starting = false;
     const draw = (phase: 'checking' | 'result', error = '') => progress.showReview(reviewPresentation({phase, read, cached: last, error}), handlers);
-    const check = async () => {
+    // A quiet check keeps the list on screen while it reads and replaces it only with an answer that read a checkout, so a
+    // refresh that fails leaves the list as it was.
+    const check = async ({quiet = false} = {}) => {
       reading?.abort();
       const mine = reading = new AbortController();
-      read = null;
-      draw('checking');
+      if (!quiet) { read = null; draw('checking'); }
       try {
         const response = await fetch(new URL('/api/update/incoming', safe), {method: 'POST', signal: mine.signal});
         const body = await response.json().catch(() => null);
         if (mine.signal.aborted) return;
         if (!response.ok) throw new Error(body?.error || `The check failed (${response.status})`);
+        if (quiet && !(body as IncomingReadRecord | null)?.repositories?.some(repo => repo.state === 'ok')) return;
         last = read = body;
         draw('result');
       } catch (error) {
-        if (mine.signal.aborted) return;
+        if (mine.signal.aborted || quiet) return;
         draw('result', error instanceof Error ? error.message : String(error));
       }
     };
     const handlers = {
-      retry: check,
+      retry: () => check(),
       // Closing a review stops the read (the server ends its Git processes) and changes nothing.
       dismiss() { if (starting) return; reading?.abort(); resolve(null); },
       update() {
         if (!read || starting) return;
         starting = true;
+        // Update lands the list on screen: a quiet refresh still reading stops, and the job waits for its Git to end.
+        reading?.abort();
         // An Update that queues behind a running app opens no dialog, so this one closes as the press is made.
         if (panelDocument()?.xrbConsole?.appRunning) progress.close({restart: false});
         resolve(startAndFollowJob(safe, '/api/update', UPDATE_PLACEHOLDER(), {...options, reviewed: reviewedCommits(read)}, 'Update', 'Update'));
       },
     };
     reviews.set(safe, {dismiss: handlers.dismiss, closed: () => !starting && !progress.open});
-    void check();
+    if (last?.ready) { read = last; draw('result'); void check({quiet: true}); }
+    else void check();
   }).finally(() => reviews.delete(safe));
 }

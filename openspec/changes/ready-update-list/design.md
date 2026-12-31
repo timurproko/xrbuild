@@ -1,0 +1,23 @@
+# Design
+
+## When Update shows
+
+Discovery stays a lightweight `ls-remote`. When it reaches origin and finds new commits, `RemoteUpdates` calls `prepare`, which the panel sets to the Update feature's `prepareOffer`, and publishes the offer only once that returns true. `prepareOffer` is true when a list read already covers the offer, and otherwise joins the shared list read (`readIncoming`, the read the dialog's check uses, which fetches origin's default branch into its remote-tracking ref and never moves a branch, index or working file).
+
+A read covers an offer when, for each checkout the offer says is behind, it read that checkout successfully up to the commit the offer names or after the offer found it, and it was read after the last Update started. The feature keeps the newest covering read, so a later read that fails does not take away the list an offer opens.
+
+## A read that fails
+
+When the list read fails, the offer is not published and whatever was published stays, an earlier offer included. `RemoteUpdates` tries again by itself after `LIST_RETRY_MS` (30 seconds), doubling the wait after each failure up to the five-minute check interval; a publish resets it. A check that did not reach origin publishes what it last knew, as before, and reads no list.
+
+## Jobs
+
+A job's admission pauses discovery, which aborts the signal `prepareOffer` holds. The feature then leaves the shared read: a read no dialog waits for stops, and its Git processes end before admission goes on; a read a dialog waits for goes on. An Update job also stops a list read still running when its body starts (the quiet refresh of the dialog whose Update was pressed) and waits for its Git processes, because both fetch the same ref. Starting an Update clears the covering read: the checkouts it compared against move.
+
+## The dialog
+
+`GET /api/update/incoming` marks the read `ready` when Update is offered and a read covers the offer. The dialog then draws that list at once, with "Checked origin" and the read's age, and starts a quiet check: the list stays on screen while it reads, an answer that read a checkout replaces it, and an error or an answer with no checkout read changes nothing. Pressing Update stops the quiet check and pins the commits of the list on screen, which the update job applies after fetching again, so a list that went stale never applies a later commit. With no ready read the dialog checks first, as before.
+
+## Development snapshots
+
+An isolated development snapshot never offers Update, so it sets no `prepare` and never fetches for a list.

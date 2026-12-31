@@ -6,7 +6,10 @@ import { PassThrough } from 'node:stream';
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { test } from 'node:test';
-import { JobRunner } from '../src/jobs.ts';
+import { JobCancelled, JobRunner } from '../src/jobs.ts';
+import type { UpdateFeaturePorts } from '../src/features/update/contracts.ts';
+import { UpdateFeature } from '../src/features/update/service.ts';
+import type { GitRunner } from '../src/update.ts';
 import { Panel } from '../src/panel.ts';
 import { discoverRemoteTip, remoteGit, RemoteUpdates, REMOTE_UPDATE_INTERVAL_MS, type RemoteGit } from '../src/remote-updates.ts';
 import { fixture, git, snapshot } from './helpers/update-fixture.ts';
@@ -93,6 +96,36 @@ test('job reservation cancels and drains a passive query before any queued job b
   await service.check(true);assert.equal(ran,false);
   release();await check;await new Promise(resolve=>setImmediate(resolve));
   assert.equal(ran,true);assert.equal(job.state,'done');await service.close();
+});
+
+// OpenSpec (control-panel): Passive remote updates share maintenance indicators, "Background job active". The list an
+// offer waits for (the owner's ask: Update shows only once it is read) is a background query too.
+test('job reservation stops the list read an offer waits for, and the job body starts after its Git has ended', async t => {
+  const f=await fixture(t);
+  await f.core.publish('shared.txt','two\n','feat: core change (#5)');
+  const jobs=new JobRunner();let entered!:()=>void,fetchEnded=false;
+  const reading=new Promise<void>(resolve=>entered=resolve);
+  // The list's fetch hangs as a slow network does, and ends a moment after its stop, as a killed process does.
+  const git:GitRunner=async(args,cwd,opts)=>{
+    if(args[0]!=='fetch')return f.runner(args,cwd,opts);
+    entered();
+    await new Promise<void>(resolve=>opts?.signal?.addEventListener('abort',()=>resolve(),{once:true}));
+    await new Promise(resolve=>setTimeout(resolve,50));
+    fetchEnded=true;throw new JobCancelled();
+  };
+  const service=new RemoteUpdates(f.core.checkout,f.workspace.checkout,()=>jobs.active().length>0,()=>{});
+  const feature=new UpdateFeature({repo:f.core.checkout,workspace:f.workspace.checkout,deps:()=>({git}),jobs,restartPending:()=>false,
+    remoteStatus:()=>service.status} as unknown as UpdateFeaturePorts);
+  service.prepare=(status,signal)=>feature.prepareOffer(status,signal);
+  jobs.beforeStart=()=>service.pause();
+  const check=service.check();await reading;
+  let fetchEndedFirst=false;
+  const job=jobs.start('web-build',null,'build',async()=>{fetchEndedFirst=fetchEnded;});
+  assert.equal(job.state,'queued');
+  await check;await jobs.wait(job);
+  assert.equal(fetchEndedFirst,true,'the job body ran only after the stopped fetch had ended');
+  assert.equal(service.status.available,false,'no offer is published without its list');
+  await service.close();
 });
 
 test('timeout and explicit cancellation stop the Git network-helper tree silently', async t => {

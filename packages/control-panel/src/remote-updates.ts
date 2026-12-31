@@ -1,12 +1,17 @@
-// Advisory discovery only: never fetch, inspect dirty files, or change refs/index/worktrees.
+// Discovery never fetches, inspects dirty files, or changes refs/index/worktrees. An offer it finds is published only once
+// `prepare` (the panel's Update list read, which fetches origin's default branch) has read the list that offer opens.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export const REMOTE_UPDATE_INTERVAL_MS = 5 * 60_000;
+/** The wait before the first retry of a list read that failed; each further failure doubles it, up to the check interval. */
+export const LIST_RETRY_MS = 30_000;
 export type RemoteGit = (args: string[], cwd: string, signal: AbortSignal) => Promise<{code:number;output:string}>;
 export interface RemoteTip { available: boolean; branch: string; tip: string; checkedMs: number }
 export interface RemoteUpdateStatus { available: boolean; core: RemoteTip | null; workspace: RemoteTip | null }
+/** Reads the list a found offer opens; true once a list covering it is read. A job's start aborts `signal`. */
+export type PrepareOffer = (status: RemoteUpdateStatus, signal: AbortSignal) => Promise<boolean>;
 
 /** Abort/timeout resolves only after the child has exited, so job admission can drain it. */
 export const remoteGit = (args:string[], cwd:string, signal:AbortSignal, timeoutMs=8000):Promise<{code:number;output:string}> => new Promise(resolve => {
@@ -85,6 +90,11 @@ export class RemoteUpdates {
   private workspace:string;
   private busy:()=>boolean;
   private changed:(status:RemoteUpdateStatus)=>void;
+  /** Set by the panel so that Update shows only with its list read: a click then opens that list at once. */
+  prepare:PrepareOffer|null=null;
+  listRetryMs=LIST_RETRY_MS;
+  private retryMs=0;
+  private retryTimer:ReturnType<typeof setTimeout>|null=null;
   constructor(core:string,workspace:string,busy:()=>boolean,changed:(status:RemoteUpdateStatus)=>void) {
     this.core=core;this.workspace=workspace;this.busy=busy;this.changed=changed;
   }
@@ -104,7 +114,16 @@ export class RemoteUpdates {
   }
   private publish(core: RemoteTip | null, workspace: RemoteTip | null): void {
     this.status = { core, workspace, available: !!(core?.available || workspace?.available) };
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null; this.retryMs = 0;
     this.changed(this.status);
+  }
+  /** A list read that failed is tried again quietly; meanwhile the published status, an earlier offer included, stays. */
+  private retryList(): void {
+    if (this.closed || this.retryTimer) return;
+    this.retryMs = Math.min(this.retryMs ? this.retryMs * 2 : this.listRetryMs, REMOTE_UPDATE_INTERVAL_MS);
+    this.retryTimer = setTimeout(() => { this.retryTimer = null; void this.check(true); }, this.retryMs);
+    this.retryTimer.unref();
   }
   check(force=false):Promise<void> {
     if (this.closed) return Promise.resolve();
@@ -123,7 +142,15 @@ export class RemoteUpdates {
         const workspace=same?core:await discoverRemoteTip(this.workspace,controller.signal,this.git);
         if(controller.signal.aborted)return;
         // An offline failure retains only prior knowledge with its original check time.
-        this.publish(core ?? this.status.core, workspace ?? this.status.workspace);
+        const found={core:core ?? this.status.core,workspace:workspace ?? this.status.workspace};
+        const offered={...found,available:!!(found.core?.available||found.workspace?.available)};
+        // Only a check that reached origin reads a list; an offline one keeps what it last published.
+        if((core||workspace)&&offered.available&&this.prepare&&!await this.prepare(offered,controller.signal).catch(()=>false)) {
+          // A job's start (pause) set the next check due already; any other failure retries on its own.
+          if(!controller.signal.aborted)this.retryList();
+          return;
+        }
+        this.publish(found.core,found.workspace);
       } catch { /* Offline, authentication and cancellation are intentionally silent. */ }
       finally {this.controller=null;this.work=null;}
     })();
@@ -134,5 +161,9 @@ export class RemoteUpdates {
     if(!this.work)return;
     this.due=0;this.controller?.abort();return this.work;
   }
-  async close():Promise<void> {this.closed=true;if(this.timer)clearInterval(this.timer);this.timer=null;await this.pause();}
+  async close():Promise<void> {
+    this.closed=true;if(this.timer)clearInterval(this.timer);this.timer=null;
+    if(this.retryTimer)clearTimeout(this.retryTimer);this.retryTimer=null;
+    await this.pause();
+  }
 }
