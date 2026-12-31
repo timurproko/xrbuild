@@ -4,8 +4,8 @@
 .shot-frame { position: relative; overflow: hidden; width: 100%; border-radius: var(--ds-radius-md); border: 1px solid var(--ds-border-default); background: var(--ds-surface-subtle); }
 .shot-frame img, .shot-frame video { display: block; width: 100%; height: 100%; object-fit: cover; }
 /* A half is drawn from an image twice as wide. Scaling blends the boundary between the eyes over about a source pixel, so the frame shows source columns up to 1.5 px short of it (--eye-width, --eye-shift from Frame) and no pixel of the other eye shows. */
-.shot-frame[data-layout="sbs"] img { width: var(--eye-width, 200%); max-width: none; }
-.shot-frame[data-layout="sbs"][data-eye="right"] img { margin-left: var(--eye-shift, -100%); }
+.shot-frame[data-layout="sbs"] img, .shot-frame[data-layout="sbs"] video { width: var(--eye-width, 200%); max-width: none; }
+.shot-frame[data-layout="sbs"][data-eye="right"] img, .shot-frame[data-layout="sbs"][data-eye="right"] video { margin-left: var(--eye-shift, -100%); }
 .rec-eye[data-layout="sbs"] { width: var(--eye-width, 200%); max-width: none; }
 .rec-skeleton { width: 100%; height: 100%; display: block; }
 .rec-skeleton line { stroke: var(--ds-interactive); stroke-width: .012; stroke-linecap: round; }
@@ -35,9 +35,9 @@ dialog.shot-viewer:focus, dialog.shot-viewer:focus-visible { outline: none; }
 .shot-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0; overflow: hidden; container-type: size; }
 .shot-stage > .shot-frame, .shot-stage > .cp-wipe { flex: none; height: auto; max-width: none; width: min(100cqw, 100cqh * var(--frame-ratio, 1)); }
 .shot-stage .shot-frame { border: 0; border-radius: 0; background: none; }
-.shot-stage .shot-frame img { width: 100%; height: 100%; object-fit: fill; }
-.shot-stage .shot-frame[data-layout="sbs"] img { width: var(--eye-width, 200%); }
-.shot-stage .shot-frame[data-layout="sbs"][data-eye="right"] img { margin-left: var(--eye-shift, -100%); }
+.shot-stage .shot-frame img, .shot-stage .shot-frame video { width: 100%; height: 100%; object-fit: fill; }
+.shot-stage .shot-frame[data-layout="sbs"] img, .shot-stage .shot-frame[data-layout="sbs"] video { width: var(--eye-width, 200%); }
+.shot-stage .shot-frame[data-layout="sbs"][data-eye="right"] img, .shot-stage .shot-frame[data-layout="sbs"][data-eye="right"] video { margin-left: var(--eye-shift, -100%); }
 /* A Hands take has no shape of its own: the pose takes the stage and keeps clear of the bar. */
 .shot-stage > .rec-skeleton { box-sizing: border-box; width: 100%; height: 100%; padding: var(--ds-space-24) var(--ds-space-24) 96px; }
 

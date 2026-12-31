@@ -2,13 +2,13 @@
 // in the run bar. Core mounts it when the bundled Recorder is on; photos use core's /api/screenshots route and takes the
 // Recorder's own route, each through an extension host.
 import { runControlTarget, type RunControlHost } from '../../design-system/run-control-target.ts';
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
+import { forwardRef, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
 import { createPortal } from 'react-dom';
 import { Badge, Grid, Icon, IconButton, Media, MediaCard, SecondaryTabs, Select, Slider, Timeline, type TimelineRange } from '../../design-system/components/index.ts';
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
-import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, photoDetail, useStore, type Item, type Photo, type Store, type Take } from './model.ts';
+import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, photoDetail, useStore, videoDetail, type Item, type Photo, type Store, type Take, type Video } from './model.ts';
 
 type Eye = 'left' | 'right';
 type View = Eye | 'compare';
@@ -24,12 +24,14 @@ const EYE_KEY = 'panel.screenshotEye';
 const storedEye = (): Eye => { try { return localStorage.getItem(EYE_KEY) === 'right' ? 'right' : 'left'; } catch { return 'left'; } };
 /** Every drawer tile shares one ratio; a capture of another shape is cropped to it, as in the design prototype. */
 const TILE_RATIO = '16 / 9';
-const typeIcon = { photo: 'camera', hands: 'hand', input: 'video-camera' } as const;
+const typeIcon = { photo: 'camera', video: 'video-camera', hands: 'hand', input: 'video-camera' } as const;
 /** What the viewer's accessible name says after the recording's name. */
-const KIND_WORD = { photo: 'photo', hands: 'Hands take', input: 'App input take' } as const;
+const KIND_WORD = { photo: 'photo', video: 'video', hands: 'Hands take', input: 'App input take' } as const;
 
+/** What a photo and a video share: both eyes side by side in one picture, or one view. */
+type Shape = Pick<Photo, 'layout' | 'width' | 'height'>;
 /** One eye's shape as width over height; the stage gives the picture the largest box of this shape. */
-function shape(photo: Photo): React.CSSProperties {
+function shape(photo: Shape): React.CSSProperties {
   const ratio = (photo.layout === 'sbs' ? photo.width / 2 : photo.width) / photo.height;
   return { aspectRatio: String(ratio), ['--frame-ratio' as string]: String(ratio) };
 }
@@ -108,14 +110,16 @@ function useSkeleton(host: Host | null, take: Take): Skeleton | null | undefined
 function Tile({ item, ctx, current, onOpen, onMenu }: { item: Item; ctx: Context; current: boolean; onOpen(): void; onMenu(event: MouseEvent): void }) {
   const skeleton = useSkeleton(item.take ? ctx.hands : null, item.take ?? ({ id: '', revision: '' } as Take));
   const [broken, setBroken] = useState(false);
-  const photo = item.photo;
-  const picture = photo
+  const photo = item.photo, video = item.video;
+  const picture = video
+    ? broken ? null : <video className="rec-eye" data-layout={video.layout} src={`${ctx.photos.assetUrl(`video?id=${video.id}`)}#t=0.1`} preload="metadata" muted playsInline style={video.layout === 'sbs' ? eyeCrop(video) : undefined} onError={() => setBroken(true)} />
+    : photo
     ? broken ? null : <img className="rec-eye" data-layout={photo.layout} src={ctx.photos.assetUrl(`image?id=${photo.id}`)} alt="" draggable={false} style={photo.layout === 'sbs' ? eyeCrop(photo) : undefined} onError={() => setBroken(true)} />
     : skeleton && skeleton.poster !== null ? <Pose skeleton={skeleton} index={skeleton.poster} /> : null;
-  return <MediaCard current={current} onClick={onOpen} onContextMenu={onMenu} aria-label={`${item.title}, ${PLATFORM_LABELS[item.platform]}, ${FORMAT_LABELS[item.type]}`} title={photo ? photoDetail(photo) : undefined}
-    ratio={TILE_RATIO} picture={picture} empty={photo && broken ? 'Cannot be shown' : undefined}
+  return <MediaCard current={current} onClick={onOpen} onContextMenu={onMenu} aria-label={`${item.title}, ${PLATFORM_LABELS[item.platform]}, ${FORMAT_LABELS[item.type]}`} title={photo ? photoDetail(photo) : video ? videoDetail(video) : undefined}
+    ratio={TILE_RATIO} picture={picture} empty={(photo || video) && broken ? 'Cannot be shown' : undefined}
     marks={<>{item.stereo ? <span role="img" aria-label="Stereo"><Icon name="stereo" /></span> : null}<Icon name={typeIcon[item.type]} /></>}
-    name={item.title} meta={PLATFORM_LABELS[item.platform]} />;
+    name={item.title} meta={video ? `${PLATFORM_LABELS[item.platform]} · ${clock(video.durationMs)}` : PLATFORM_LABELS[item.platform]} />;
 }
 
 interface MenuRow { label: string; disabled?: boolean; run(): void }
@@ -147,7 +151,7 @@ function showCopied(button: HTMLButtonElement, ok: boolean) {
 }
 
 /** Compare: the right eye shows from the divider on; the handle is two chevron icons centred in a round raised shape. */
-function Wipe({ photo, wipe, onWipe, children }: { photo: Photo; wipe: number; onWipe(value: number): void; children: React.ReactNode }) {
+function Wipe({ photo, wipe, onWipe, children }: { photo: Shape; wipe: number; onWipe(value: number): void; children: React.ReactNode }) {
   return <div className="cp-wipe" style={{ ['--wipe' as string]: `${wipe}%`, ...shape(photo) }}>
     {children}
     <span className="cp-wipe-tag" data-side="left">Left eye</span><span className="cp-wipe-tag" data-side="right">Right eye</span>
@@ -240,6 +244,67 @@ function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu, transport, c
   );
 }
 
+/** The video's own element; a stereo clip holds both eyes in every frame and one half shows through the frame, as a photo does. */
+const VideoFrame = forwardRef<HTMLVideoElement, { video: Video; src: string; eye: Eye; className?: string; onBroken(): void; onEnded?(): void }>(function VideoFrame({ video, src, eye, className, onBroken, onEnded }, ref) {
+  return <Media className={className ? `shot-frame ${className}` : 'shot-frame'} data-layout={video.layout} data-eye={eye} style={shape(video)}><video ref={ref} src={src} preload="auto" muted playsInline style={video.layout === 'sbs' ? eyeCrop(video) : undefined} onError={onBroken} onEnded={onEnded} /></Media>;
+});
+
+/** A saved eye is the clip's own file for one eye, produced on the panel's computer; the whole clip is the file itself. */
+async function saveVideo(name: string, url: string) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not save the video');
+  const blob = await response.blob(), picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+  if (!picker) { download(blob, name); return; }
+  let handle: FileSystemFileHandle;
+  try { handle = await picker.call(window, { suggestedName: name, types: [{ description: 'MP4 video', accept: { 'video/mp4': ['.mp4'] } }] }); }
+  catch (error) { if ((error as Error).name === 'AbortError') return; throw error; }
+  const file = await handle.createWritable();
+  try { await file.write(blob); } finally { await file.close(); }
+}
+
+function VideoViewer({ ctx, item, place, onStep, onClose }: { ctx: Context; item: Item; place: Place; onStep(by: number, arrow?: boolean): void; onClose(): void }) {
+  const video = item.video!, stereo = video.layout === 'sbs', src = ctx.photos.assetUrl(`video?id=${video.id}`);
+  const [view, setViewState] = useState<View>(storedEye), [wipe, setWipe] = useState(50), [broken, setBroken] = useState(false);
+  const [at, setAt] = useState(0), [playing, setPlaying] = useState(false);
+  const main = useRef<HTMLVideoElement>(null), over = useRef<HTMLVideoElement>(null);
+  const setView = (value: View) => { setViewState(value); if (value !== 'compare') try { localStorage.setItem(EYE_KEY, value); } catch { /* the choice lasts until reload */ } };
+  const eye: Eye = view === 'compare' ? 'left' : view, comparing = stereo && view === 'compare';
+  const fail = (message: string) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message, tone: 'warn' });
+  // The time comes from the element while it plays; the Compare layer is a second element held to the first one's time.
+  useEffect(() => {
+    if (!playing) return;
+    let handle = 0;
+    const tick = () => {
+      const player = main.current; if (!player) return;
+      setAt(player.currentTime * 1000);
+      if (over.current && Math.abs(over.current.currentTime - player.currentTime) > 0.1) over.current.currentTime = player.currentTime;
+      handle = requestAnimationFrame(tick);
+    };
+    handle = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(handle);
+  }, [playing]);
+  useEffect(() => { if (comparing && main.current && over.current) { over.current.currentTime = main.current.currentTime; if (playing) void over.current.play().catch(() => {}); } }, [comparing]);
+  const toggle = () => {
+    const player = main.current; if (!player) return;
+    if (playing) { player.pause(); over.current?.pause(); setPlaying(false); return; }
+    if (player.ended || player.currentTime * 1000 >= video.durationMs) { player.currentTime = 0; setAt(0); }
+    void player.play().then(() => { setPlaying(true); if (over.current) { over.current.currentTime = player.currentTime; void over.current.play().catch(() => {}); } }, () => setBroken(true));
+  };
+  const seek = (ms: number) => { for (const player of [main.current, over.current]) if (player) player.currentTime = ms / 1000; setAt(ms); };
+  const ended = () => { setPlaying(false); over.current?.pause(); setAt(video.durationMs); };
+  const save = (which: Eye | null) => saveVideo(`${item.title}-${which ?? 'video'}.mp4`, which ? ctx.photos.assetUrl(`video-eye?id=${video.id}&eye=${which}`) : src).catch(error => fail((error as Error).message));
+  const menu: MenuRow[] = stereo ? [{ label: 'Save left eye…', run: () => void save('left') }, { label: 'Save right eye…', run: () => void save('right') }] : [{ label: 'Save…', run: () => void save(null) }];
+  return (
+    <Viewer item={item} place={place} onStep={onStep} onClose={onClose} eyes={stereo ? { view, onView: setView } : undefined} menu={menu}
+      transport={{ playing, onToggle: toggle, at, length: video.durationMs, step: 100, onSeek: seek, disabled: broken }}>
+      {broken ? <EmptyState variant="plain">Cannot be shown</EmptyState>
+        : comparing
+          ? <Wipe photo={video} wipe={wipe} onWipe={setWipe}><VideoFrame ref={main} video={video} src={src} eye="left" onBroken={() => setBroken(true)} onEnded={ended} /><VideoFrame ref={over} video={video} src={src} eye="right" className="cp-wipe-over" onBroken={() => setBroken(true)} /></Wipe>
+          : <VideoFrame ref={main} video={video} src={src} eye={stereo ? eye : 'left'} onBroken={() => setBroken(true)} onEnded={ended} />}
+    </Viewer>
+  );
+}
+
 function PhotoViewer({ ctx, item, place, onStep, onClose }: { ctx: Context; item: Item; place: Place; onStep(by: number, arrow?: boolean): void; onClose(): void }) {
   const photo = item.photo!, stereo = photo.layout === 'sbs', src = ctx.photos.assetUrl(`image?id=${photo.id}`);
   const [view, setViewState] = useState<View>(storedEye);
@@ -323,7 +388,7 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ item: Item; at: { x: number; y: number } } | null>(null);
   const [arrived, setArrived] = useState(0);
-  const all = useMemo(() => itemsOf(state), [state.photos, state.takes]);
+  const all = useMemo(() => itemsOf(state), [state.photos, state.videos, state.takes]);
   const shown = useMemo(() => filtered(all, state.platform, state.format), [all, state.platform, state.format]);
   const index = open ? shown.findIndex(item => item.key === open) : -1;
   const item = index >= 0 ? shown[index] : null;
@@ -334,7 +399,7 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
     if (!await host(target).ui.confirm({ title: `Delete ${FORMAT_LABELS[target.type].toLowerCase()}`, message: target.title, ok: 'Delete', danger: true })) return;
     try { await host(target).request(target.video ? 'video-delete' : 'delete', { method: 'POST', body: { id: target.photo?.id ?? target.video?.id ?? target.take!.id } }); if (open === target.key) setOpen(null); } catch (error) { fail((error as Error).message); }
   };
-  const reveal = async (target: Item) => { try { await ctx.photos.request('open-folder', { method: 'POST', body: { id: target.photo?.id ?? '' } }); } catch (error) { fail((error as Error).message); } };
+  const reveal = async (target: Item) => { try { await ctx.photos.request(target.video ? 'video-open-folder' : 'open-folder', { method: 'POST', body: { id: target.photo?.id ?? target.video?.id ?? '' } }); } catch (error) { fail((error as Error).message); } };
   const show = (key: string, arrow = 0) => { setArrived(arrow); setOpen(key); setCurrent(key); };
   const step = (by: number, arrow = false) => show(shown[Math.min(shown.length - 1, Math.max(0, index + by))].key, arrow ? by : 0);
   const place: Place = { index, total: shown.length, arrived };
@@ -353,6 +418,7 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
       <MenuItem tone="danger" onClick={() => { const target = menu!.item; setMenu(null); void remove(target); }}>Delete</MenuItem>
     </ContextMenu>
     {item?.photo ? <PhotoViewer key={item.key} ctx={ctx} item={item} place={place} onStep={step} onClose={() => setOpen(null)} /> : null}
+    {item?.video ? <VideoViewer key={item.key} ctx={ctx} item={item} place={place} onStep={step} onClose={() => setOpen(null)} /> : null}
     {item?.take ? <HandsViewer key={item.key} ctx={ctx} item={item} place={place} onStep={step} onClose={() => setOpen(null)} /> : null}
   </>;
 }
@@ -448,10 +514,10 @@ export default {
     async function refresh() {
       const [shots, state] = await Promise.all([photos.request('list').catch(() => null), hands.request('state').catch(() => null)]);
       const patch: Record<string, unknown> = {};
-      if (shots) { patch.photos = shots.screenshots; patch.photoCapture = shots.capture; }
+      if (shots) { patch.photos = shots.screenshots; patch.photoCapture = shots.capture; patch.videos = shots.videos; patch.video = shots.video; }
       if (state) { patch.takes = state.entries; patch.handsCapture = state.capture; }
       const next = { ...base.get(), ...patch };
-      if (JSON.stringify([next.photos, next.photoCapture, next.takes, next.handsCapture]) !== JSON.stringify([base.get().photos, base.get().photoCapture, base.get().takes, base.get().handsCapture])) base.set(patch);
+      if (JSON.stringify([next.photos, next.photoCapture, next.videos, next.video, next.takes, next.handsCapture]) !== JSON.stringify([base.get().photos, base.get().photoCapture, base.get().videos, base.get().video, base.get().takes, base.get().handsCapture])) base.set(patch);
     }
     const stopPanel = drawInto(tab.body, <Panel ctx={ctx} center={tab.center} />);
     // Each run bar gets a slot of its own; both the Apps bar and the header's control are live at once.

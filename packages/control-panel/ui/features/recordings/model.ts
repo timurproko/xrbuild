@@ -17,7 +17,9 @@ export function photoDetail(photo: Photo): string {
   const fact = photoFact(photo);
   return fact ? `Photo · ${fact}` : 'Photo';
 }
-export interface Video { id: string; app: string; appName: string; platform: string; layout: 'single' | 'sbs'; width: number; height: number; takenAt: number; durationMs: number; state: 'recording' | 'complete' | 'partial'; reason?: string }
+export interface Video { id: string; app: string; appName: string; platform: string; layout: 'single' | 'sbs'; width: number; height: number; takenAt: number; durationMs: number; state: 'recording' | 'complete' | 'partial'; reason?: string; dropped?: number }
+/** What a video's tile tooltip says: a clip that ends early says why. */
+export const videoDetail = (video: Video): string => video.state === 'partial' && video.reason ? `Video · ${video.reason}` : 'Video';
 export interface VideoStatus { phase: 'idle' | 'starting' | 'recording' | 'stopping' | 'saving'; id: string | null; elapsedMs: number; available: boolean; reason: string | null; stereo: boolean }
 export interface Take { id: string; name: string; duration: number; in: number; out: number; revision: string; createdUtc?: string; kinds?: string[]; platform?: string; origin?: 'user' | 'workspace' }
 export interface PhotoCapture { available: boolean; platform: string | null; busy: boolean }
@@ -34,10 +36,10 @@ export interface Item {
 }
 
 export interface RecordingsState {
-  photos: Photo[]; photoCapture: PhotoCapture; takes: Take[]; handsCapture: HandsCapture | null;
+  photos: Photo[]; photoCapture: PhotoCapture; videos: Video[]; video: VideoStatus | null; takes: Take[]; handsCapture: HandsCapture | null;
   platform: string; format: string;
 }
-export const initial: RecordingsState = { photos: [], photoCapture: { available: false, platform: null, busy: false }, takes: [], handsCapture: null, platform: 'all', format: 'all' };
+export const initial: RecordingsState = { photos: [], photoCapture: { available: false, platform: null, busy: false }, videos: [], video: null, takes: [], handsCapture: null, platform: 'all', format: 'all' };
 
 export function createStore() {
   let state = initial;
