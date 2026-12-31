@@ -35,7 +35,8 @@ The panel SHALL check the core and selected workspace origin default branches at
 
 #### Scenario: Start immediately after successful Update
 - **WHEN** an explicit Update proves the advertised commits are included locally and the person starts an app before another passive check succeeds
-- **THEN** the previous offer does not reappear for those commits and an unverified repository's offer is not cleared by the other repository's success
+- **THEN** the previous offer does not reappear for those commits
+- **AND** an offer for a repository the Update did not prove is not cleared by the other repository's success, but stays hidden until the check that follows the Update reads its list again
 
 #### Scenario: A new remote commit after Update
 - **WHEN** the next successful passive check finds a new default-branch commit after Update
@@ -43,7 +44,7 @@ The panel SHALL check the core and selected workspace origin default branches at
 
 ### Requirement: Review what Update brings
 
-Choosing Update SHALL open its dialog on a plain list of what Update would apply, read with Git alone, grouped Core then Workspace, each change with its pull request number, name and folded details. Only a checkout with changes, or one that could not be read, SHALL be listed. A primary Update SHALL start the update, and Cancel SHALL appear only while it runs. Update in the status bar SHALL open on the list read before it showed, at once.
+Choosing Update SHALL open its dialog on a plain list of what Update would apply, read with Git alone, grouped Core then Workspace, each change with its pull request number, name and folded details. Only a checkout with changes, or one that could not be read, SHALL be listed. A primary Update, with no tooltip, SHALL start the update, and Cancel SHALL appear only while it runs. Update in the status bar SHALL open on the list read before it showed, at once.
 
 #### Scenario: Opening from the status bar
 
@@ -71,6 +72,7 @@ Choosing Update SHALL open its dialog on a plain list of what Update would apply
 
 - **WHEN** the person uses the corner close or Escape before pressing Update, while it checks or on the list
 - **THEN** the read stops, no update job starts and no checkout, index or file changes
+- **AND** the panel log records no error for the read it stopped, while a read that fails on its own is still logged
 
 #### Scenario: Nothing new
 
