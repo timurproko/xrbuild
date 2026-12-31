@@ -54,6 +54,18 @@ function takeDocument(id: string, createdUtc: string) {
   return { kind: 'xrbuild-input-session', version: 3, id, createdUtc, durationMs: 1000, complete: true, stopReason: 'user', integrity: { endMs: 1000, reason: null }, timeline: { clock: 'active-monotonic', pausedTime: 'excluded', latenessMs: 0 }, tracks: [{ trackId: 'hands', kind: 'hands', schema: { id: 'provider-hands-v1', version: 1 }, source: { owner: 'fixture', id: 'hands', sourceEpoch: 'source', trackEpoch: 'track' }, capture: { stage: 'provider-publication', fidelity: 'provider-published' }, units: 'panel-metres:x-right,y-up,z-viewer', clock: { domain: 'synthetic-ms', mappings: [{ segment: 0, sourceOriginMs: 1000, offsetOriginMs: 0, scale: 1, uncertaintyMs: 0 }] }, initialState: { known: false }, bounds: { eventBytes: 2097152, stateItems: 255, textBytes: 0 }, events }] };
 }
 
+/**
+ * Writes a one-second Hands take as the Recorder saves it, beside its metadata. A `current` take carries the kinds and
+ * platform newer takes record; an older one has neither.
+ */
+export async function writeHandsTake(folder: string, name: string, createdUtc: string, current: boolean): Promise<{ id: string; file: string }> {
+  const id = randomUUID(), file = path.join(folder, `${id}.json`);
+  await fs.mkdir(folder, { recursive: true });
+  await fs.writeFile(file, JSON.stringify(takeDocument(id, createdUtc)));
+  await fs.writeFile(path.join(folder, `${id}.meta.json`), JSON.stringify({ version: 1, id, name, duration: 1, in: 0, out: 1, createdUtc, ...(current ? { kinds: ['hands'], platform: 'desktop' } : {}) }, null, 2) + '\n');
+  return { id, file };
+}
+
 /** `at` is when it was made, in epoch milliseconds. */
 export interface Seeded { id: string; name: string; folder: string; file: string; at: number }
 interface Recordings { photos?: (string | { name: string; kind: PhotoKind })[]; legacy?: string[]; user?: string[] }
@@ -66,25 +78,20 @@ export async function fixture(t: TestContext, { photos = [], legacy = [], user =
   const root = await temporaryDirectory(t, { prefix: 'rec-delete' }), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
-  const profile = process.env.USERPROFILE, home = await temporaryDirectory(t, { prefix: 'rec-delete-profile' });
+  const recordingsRoot = await temporaryDirectory(t, { prefix: 'rec-delete-profile' });
   const takes: Seeded[] = [];
   const seedTake = async (name: string, folder: string, at: number, current: boolean) => {
-    const id = randomUUID(), createdUtc = new Date(at).toISOString();
-    await fs.mkdir(folder, { recursive: true });
-    await fs.writeFile(path.join(folder, `${id}.json`), JSON.stringify(takeDocument(id, createdUtc)));
-    await fs.writeFile(path.join(folder, `${id}.meta.json`), JSON.stringify({ version: 1, id, name, duration: 1, in: 0, out: 1, createdUtc, ...(current ? { kinds: ['hands'], platform: 'desktop' } : {}) }, null, 2) + '\n');
-    takes.push({ id, name, folder, file: path.join(folder, `${id}.json`), at });
+    const { id, file } = await writeHandsTake(folder, name, new Date(at).toISOString(), current);
+    takes.push({ id, name, folder, file, at });
   };
   let at = Date.now() - 1000;
-  for (const name of user) await seedTake(name, path.join(home, '.xrbuild', 'recordings', 'hands'), at -= 60000, true);
+  for (const name of user) await seedTake(name, path.join(recordingsRoot, 'recordings', 'hands'), at -= 60000, true);
   for (const name of legacy) await seedTake(name, path.join(workspace, 'recordings'), at -= 60000, false);
-  process.env.USERPROFILE = home; t.after(() => { process.env.USERPROFILE = profile; });
-  const port = await freePort(), panel = createServer({ repo: REPO, workspace, port });
+  const port = await freePort(), panel = createServer({ repo: REPO, workspace, port, recordingsRoot });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   await panel.panel.extensions.refresh();
-  process.env.USERPROFILE = profile; // The panel and its Recorder read the temporary user folder above; Chrome cannot start without the real one.
   const listed = await panel.panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { entries: { id: string }[] };
   assert.deepEqual(listed.entries.map(e => e.id).sort(), takes.map(take => take.id).sort(), 'the Recorder lists only the disposable takes');
   const store = panel.panel.screenshots;
