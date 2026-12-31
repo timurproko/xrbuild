@@ -76,7 +76,8 @@ function preparation(spec: CheckItem, platform: string, app: Project|undefined, 
 }
 function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
   const [state,setState]=useState(initial), [mode,setMode]=useState(initial.active?'test':(location.hash === '#test' ? 'test' : sessionStorage.getItem('debug.mode') || 'overlay'));
-  const [id,choose]=useState(initial.active?.check ?? 'inputs'),[part,setPart]=useState(initial.active?.part ?? 'all'),[platformChoice,setPlatformChoice]=useStoredValue('debug.tests.platform'),[foldedGroups,setFoldedGroups]=useStoredValue('debug.tests.folded');
+  const [id,choose]=useState(initial.active?.check ?? sessionStorage.getItem('debug.tests.case') ?? 'inputs'),[part,setPart]=useState(initial.active?.part ?? 'all'),[platformChoice,setPlatformChoice]=useStoredValue('debug.tests.platform'),[foldedGroups,setFoldedGroups]=useStoredValue('debug.tests.folded');
+  const [returnCount,markReturn]=useState(0), caseList=useRef<HTMLDivElement>(null), revealCase=useRef(false);
   const [app,setApp]=useState(initial.active?.app ?? localStorage.getItem('panel.selected') ?? ''), [search,setSearch]=useState<string|null>(null),[tab,setTab]=useState('steps'),[pathMenu,setPathMenu]=useState(false),[pending,setPending]=useState(false),[linkError,setLinkError]=useState('');
   const revision=useRef(0), locked=useRef(false), searchBar=useRef<HTMLDivElement>(null), badge=useRef<HTMLSpanElement>(null), runControl=useRef<HTMLDivElement>(null);
   const run = state.active, spec = state.catalog.find(c=>c.id === (run?.check ?? id)) ?? state.catalog[0], selectedApp=projects.find(p=>p.id===app);
@@ -95,8 +96,30 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
     return ()=>{disposed=true;revision.current++;window.removeEventListener('debug-test-changed',sync);window.removeEventListener('focus',sync);};
   },[]);
   useEffect(()=>{if(run){setMode('test');choose(run.check);setApp(run.app);setPart(run.part);consoleDrawer()?.hide();}},[run?.id]);
+  useEffect(()=>{sessionStorage.setItem('debug.tests.case',id);},[id]);
+  useEffect(()=>{
+    const restored=(event:PageTransitionEvent)=>{if(event.persisted)markReturn(value=>value+1);};
+    window.addEventListener('pageshow',restored);
+    return ()=>window.removeEventListener('pageshow',restored);
+  },[]);
   // Before any child's effect: the test dialog opens, measures and takes focus in its own, which a hidden host would defeat.
   useLayoutEffect(()=>{host.hidden=!showing;overlay.hidden=showing;controls.hidden=showing;},[showing]);
+  useLayoutEffect(()=>{revealCase.current=showing;},[showing,returnCount]);
+  useLayoutEffect(()=>{
+    if (!revealCase.current) return;
+    if (search!==null) { setSearch(null); return; }
+    const section = group(spec);
+    if (folded.has(section)) { setFoldedGroups(JSON.stringify([...folded].filter(name=>name!==section))); return; }
+    revealCase.current=false;
+    const list=caseList.current, item=list?.querySelector('[aria-current="true"]');
+    if (!list || !item) return;
+    const row=item.getBoundingClientRect(), box=list.getBoundingClientRect();
+    const heading=item.closest('section')?.querySelector('h2')?.getBoundingClientRect();
+    // The pinned group heading covers the top of the scrollport.
+    const top=box.top+(heading?.height ?? 0), bottom=box.top+list.clientHeight;
+    const delta=row.top<top ? row.top-top : row.bottom>bottom ? row.bottom-bottom : 0;
+    if (delta) list.scrollBy({top:delta,behavior:'instant'});
+  });
   useEffect(()=>{if(badge.current)setRunStatus(badge.current,stateLabel);},[stateLabel,showing]);
   useEffect(()=>{
     const control=runControl.current;
@@ -118,7 +141,7 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
     {showing && createPortal(<div className="ds-run-control" data-panel-run-control="" ref={runControl}><button type="button" className="ds-run-button" aria-label={running?'Stop':'Start'} data-tooltip={running?'Stop':warnings[0] ?? 'Start'} disabled={pending || !running && (state.busy || !!warnings.length || !!linkError)} onClick={running?stop:play}><Icon name={running?'stop':'play'} /></button><span ref={badge} className="ds-run-status" role="status"><span className="ds-run-status-text">{stateLabel}</span></span></div>,document.getElementById('test-run-controls')!)}
     {showing && <>
       <Sidebar as="nav" aria-label="Case catalog" ref={searchBar}>{search!==null ? <SearchBar label="Search cases" value={search} onSearch={setSearch} onClose={()=>setSearch(null)} /> : <Tabs label="Case inventory" className="nav-tabs ds-tabs-compact" selected="catalog" tabs={[{key:'catalog',label:'Cases',count:state.catalog.length}]}><IconButton icon="search" label="Search cases" onClick={()=>setSearch('')} /></Tabs>}
-      <SidebarList compact>{groups.map(title=>{const rows=filtered.filter(c=>group(c)===title).sort((a,b)=>a.id==='inputs'?-1:b.id==='inputs'?1:a.number-b.number);return rows.length ? <SidebarSection key={title} heading={title} fold={{collapsed:!query && folded.has(title),onToggle:()=>fold(title),bodyId:`test-group-${title.toLowerCase()}`}}>{rows.map(c=><SidebarItem key={c.id} className={c.id===spec.id?'selected':''} aria-current={c.id===spec.id} onClick={()=>pick(c)}><Flex as="span" wrap={false} justify="between"><Flex as="span" direction="column" gap={0}><span>{c.title}</span><code className="muted">{c.id}</code></Flex><small className="muted" aria-label={`${c.parts.length} steps`}>{c.parts.length}</small></Flex></SidebarItem>)}</SidebarSection>:null;})}{!filtered.length && <EmptyState>No matching cases.</EmptyState>}</SidebarList></Sidebar>
+      <SidebarList compact ref={caseList}>{groups.map(title=>{const rows=filtered.filter(c=>group(c)===title).sort((a,b)=>a.id==='inputs'?-1:b.id==='inputs'?1:a.number-b.number);return rows.length ? <SidebarSection key={title} heading={title} fold={{collapsed:!query && folded.has(title),onToggle:()=>fold(title),bodyId:`test-group-${title.toLowerCase()}`}}>{rows.map(c=><SidebarItem key={c.id} className={c.id===spec.id?'selected':''} aria-current={c.id===spec.id} onClick={()=>pick(c)}><Flex as="span" wrap={false} justify="between"><Flex as="span" direction="column" gap={0}><span>{c.title}</span><code className="muted">{c.id}</code></Flex><small className="muted" aria-label={`${c.parts.length} steps`}>{c.parts.length}</small></Flex></SidebarItem>)}</SidebarSection>:null;})}{!filtered.length && <EmptyState>No matching cases.</EmptyState>}</SidebarList></Sidebar>
       <Stack className="ds-card-stack"><Card><CardHeading><h2>Run</h2></CardHeading><Stack><Field as="div" label="Platform"><Segmented label="Platform" className="platform-options" locked={spec.platforms.length===1 || !!run}>{Object.entries(targets).map(([v,label])=><SegmentedButton key={v} selected={platform===v} disabled={spec.platforms.length===1 || !!run || !spec.platforms.includes(v)} onClick={()=>setPlatformChoice(v)}>{label}</SegmentedButton>)}</Segmented></Field>
       {!camera.includes(spec.id) && spec.id!=='installed-package' && <Grid><SelectField name="test-app" label="App" value={selectedApp?.id ?? ''} options={projects.map(p=>p.id)} labels={Object.fromEntries(projects.map(p=>[p.id,p.manifest?.name ?? p.id]))} icons={Object.fromEntries(projects.map(p=>[p.id,appIconSrc(p)]))} iconFallback={APP_ICON_FALLBACK} placeholder="Choose an app" searchable onChange={setApp} /></Grid>}</Stack></Card>
       <Card><CardHeading><h2>Prerequisites</h2></CardHeading>
