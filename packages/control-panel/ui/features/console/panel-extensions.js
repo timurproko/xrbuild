@@ -207,7 +207,11 @@ export function mountPanelExtensions(doc, drawer, origin) {
     const entry = { tabs: new Map(), controls: new AbortController() };
     standing.set(key, entry);
     for (const { id, label } of Array.isArray(tabs) ? tabs : []) {
-      try { entry.tabs.set(id, drawer.registerTab({ id, label, waiting: true })); }
+      try {
+        const owned = drawer.registerTab({ id, label, waiting: true });
+        owned.body.textContent = 'Refreshing';
+        entry.tabs.set(id, owned);
+      }
       catch (error) { console.warn('Remembered console tab unavailable', error); }
     }
     const shown = () => !entry.tabs.size || [...entry.tabs.values()].some(tab => tab.inBar);
@@ -226,7 +230,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
     if (!entry) return;
     if (tab === null && !controls) { standing.delete(key); entry.controls.abort(); for (const owned of entry.tabs.values()) owned.dispose(); return; }
     if (controls) entry.controls.abort();
-    if (tab !== null) { entry.tabs.get(tab)?.dispose(); entry.tabs.delete(tab); }
+    if (tab !== null) { const owned = entry.tabs.get(tab); if (owned) { owned.body.replaceChildren(); owned.dispose({ replaced: true }); } entry.tabs.delete(tab); }
   }
   async function readExtensions() {
     try {

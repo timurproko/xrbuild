@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { containedPath, withinRoot, type ResolvedPlugin } from './extension-catalog.ts';
 import { embeddedWorkspacePlan, runEmbeddedWorkspace } from './embedded-workspace.ts';
-import { buildJson, buildStateDirectory, componentFingerprint, embeddedInputs, inputHash, UPGRADE_NOTE, writeBuildReceipt } from './embedded-inputs.ts';
+import { buildJson, buildStateDirectory, componentFingerprint, embeddedInputs, embeddedInputsStamp, inputHash, UPGRADE_NOTE, writeBuildReceipt } from './embedded-inputs.ts';
 import { JobIssue, throwIfJobCancelled, type JobContext } from './jobs.ts';
 import { isRetentionLock, readOwnedLock, takeOwnedLock } from './owned-lock.ts';
 import { timed } from './step-timing.ts';
@@ -53,7 +53,37 @@ async function componentInputs(core: string) {
   if (plan.sourceFingerprint !== inputs.sourceFingerprint) throw new JobIssue('Embedded service inputs changed during validation', 'inputs-changed');
   return { fingerprint: componentFingerprint(inputs, plan.packages), whole: inputs.fingerprint, scope: inputs.scope, plan, inputs };
 }
-const sourceFingerprint = async (core: string) => (await componentInputs(core)).fingerprint;
+/**
+ * Readiness is asked many times a minute (plugin discovery, the host notice, the keeper pass), and each ask used to hash
+ * every component input. The answers are shared instead: the source fingerprint is hashed again only when a walk of file
+ * sizes and modification times (embeddedInputsStamp) moved, and a generation's installed fingerprint is kept until the
+ * components are rebuilt, since a generation is written once. Concurrent callers share one run; a failure is not kept.
+ */
+const sourceReads = new Map<string, { stamp: string; value: Promise<string> }>();
+const installedReads = new Map<string, Promise<string>>();
+const readKey = (core: string) => canonicalFuturePath(core);
+export function dropServiceReadiness(core: string): void {
+  sourceReads.delete(readKey(core));
+  const prefix = `${readKey(core)}\0`;
+  for (const key of installedReads.keys()) if (key.startsWith(prefix)) installedReads.delete(key);
+}
+async function sourceFingerprint(core: string): Promise<string> {
+  const key = readKey(core), stamp = await embeddedInputsStamp(core), held = sourceReads.get(key);
+  if (held?.stamp === stamp) return held.value;
+  const value = componentInputs(core).then(inputs => inputs.fingerprint);
+  const entry = { stamp, value };
+  sourceReads.set(key, entry);
+  value.catch(() => { if (sourceReads.get(key) === entry) sourceReads.delete(key); });
+  return value;
+}
+function installedOutput(core: string, runtime: string): Promise<string> {
+  const key = `${readKey(core)}\0${runtime}`, held = installedReads.get(key);
+  if (held) return held;
+  const value = installedFingerprint(runtime);
+  installedReads.set(key, value);
+  value.catch(() => { if (installedReads.get(key) === value) installedReads.delete(key); });
+  return value;
+}
 /** Whether a receipt holds the one fingerprint of before per-package fingerprints, so this rebuild happens once. */
 export async function preparedWithOneFingerprint(file: string, current: { fingerprint: string; whole: string }): Promise<boolean> {
   if (current.fingerprint === current.whole) return false;
@@ -90,6 +120,8 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
     throw error;
   } finally {
     await lock.close(); await fs.unlink(lockFile);
+    // Dropped whether or not it committed: a failed rebuild leaves a receipt the next read must see.
+    dropServiceReadiness(core);
     if (committed) notifyOutputCommitted(core, workspace);
   }
 }
@@ -123,7 +155,7 @@ export async function embeddedServiceReadiness(core: string, workspace: string, 
   const unsafe = () => new Error('Installed application component output changed or is unsafe; inspect preserved files before retrying Rebuild');
   if (!withinRoot(expected, runtime)) throw unsafe();
   const [output, inputs] = await Promise.allSettled([
-    measure('installed component inventory', () => installedFingerprint(runtime)),
+    measure('installed component inventory', () => installedOutput(core, runtime)),
     measure('component inputs and plan', () => sourceFingerprint(core)),
   ]);
   if (output.status === 'rejected') throw output.reason;
