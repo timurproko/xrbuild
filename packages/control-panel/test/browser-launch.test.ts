@@ -152,14 +152,14 @@ test('a fixture page fails a request to an outside host at once, so a host that 
   const server = http.createServer((request, response) => {
     if (request.url === '/local.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end('window.localServed = true'); return; }
     response.writeHead(200, { 'content-type': 'text/html' });
-    response.end(`<!doctype html><title>Outside</title><link rel="stylesheet" href="http://fonts.localhost:${port(silent)}/css2"><script src="http://localhost:${port(server)}/local.js"></script>`);
+    response.end(`<!doctype html><title>Outside</title><link rel="stylesheet" href="http://fonts.localhost:${port(silent)}/css2" onerror="window.outsideFailed = true"><script src="http://localhost:${port(server)}/local.js"></script>`);
   });
   await Promise.all([silent, server].map(each => new Promise<void>(resolve => each.listen(0, '127.0.0.1', resolve))));
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(`http://127.0.0.1:${port(server)}/`, `document.readyState === 'complete'`);
       assert.equal(await evaluate('window.localServed'), true, 'a test server reached as localhost answers');
-      assert.equal(await evaluate(`document.querySelector('link').sheet === null`), true, 'the outside stylesheet failed');
+      assert.equal(await evaluate('window.outsideFailed'), true, 'the outside stylesheet failed');
       assert.equal(reached, 0, 'the outside request never left Chrome');
     });
   } finally {
