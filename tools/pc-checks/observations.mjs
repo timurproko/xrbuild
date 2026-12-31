@@ -63,7 +63,7 @@ export async function collectAppearance(run, part, presets, io) {
     reading({ ...settings, presetName, ...(flagged ? { movedOn: true } : {}) });
     if (mode !== settings.mode) throw new Error(`The requested ${mode.toUpperCase()} appearance is unavailable in this session.`);
     const choices = ['Matches reference','Different','No hands','Could not compare'];
-    await ask(`Hands in ${mode.toUpperCase()}: bend your fingers. How do they look next to the Quest's own hands?`, choices, {question:'Bend your fingers. Do they match the headset hands?', settings:dialogSettings(['Mode',mode.toUpperCase()])});
+    await ask(`Hands in ${mode.toUpperCase()}: bend your fingers. How do they look next to the Quest's own hands?`, choices, {question:'Bend your fingers: do they match the headset hands?', settings:dialogSettings(['Mode',mode.toUpperCase()])});
     await ask('Look at the wrist edge. How does it look next to the Quest\'s own hands?', choices);
     for (const side of ['left','right']) await ask(`Touch a button with your ${side} hand. Did it respond?`, ['Responded','Did not respond','Could not tell']);
     if (stop.moved() && !flagged) reading({ ...settings, presetName, movedOn: true });

@@ -142,6 +142,7 @@ export interface ServerOptions {
   /** the project repository root (explicit value, else the integration workspace) */
   projects?: string;
   diagnosticsDir?: string;
+  debugTestRunner?: ConstructorParameters<typeof DebugTests>[1];
   port?: number;
   frontPid?: number;
   workspaceKind?: WorkspaceKind;
@@ -660,7 +661,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       const take = state?.capture?.take;
       if (take) await panel.extensions.invoke('bundled:hand-recorder', 'capture-stop', 'POST', { takeId: take.id });
     },
-    changed: run => events.emit('debug-test',{run}), log: text => panel.activity.append({ source: 'panel', text }) });
+    changed: run => events.emit('debug-test',{run}), log: text => panel.activity.append({ source: 'panel', text }) }, opts.debugTestRunner);
   const debugRoutePort: PanelFeaturePorts['debug'] = {
     tests: ({ req, res, url }) => debugTests.handle(req, res, url.pathname.slice('/api/debug/tests'.length)),
     status: () => debugTools.status(),

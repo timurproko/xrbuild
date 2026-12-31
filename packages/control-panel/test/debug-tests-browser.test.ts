@@ -63,8 +63,8 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
       'The approved narrow view stacks the catalog above setup and the selectable parts');
     await evaluate(`${button('Open with Wi-Fi off')}.click()`);
     assert.equal(await evaluate(`${button('Open with Wi-Fi off')}.getAttribute('aria-pressed')`),'true');
-    assert.equal(await evaluate(`${button('All steps')}.querySelector('small').textContent`),'3 parts');
-    assert.equal(await evaluate(`${button('Still serving after 10 minutes')}.querySelector('small').textContent`),'600 s');
+    assert.equal(await evaluate(`${button('All steps')}.querySelector('small')`),null,'All steps has no secondary description');
+    assert.equal(await evaluate(`${button('Still serving after 10 minutes')}.querySelector('small')`),null,'Steps have no secondary description');
     const playPoint = await evaluate(`(()=>{const r=document.querySelector('#test-run-controls .ds-run-button').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
     await send('Input.dispatchMouseEvent',{type:'mouseMoved',...playPoint});
     // The Tests run button says Start and Stop like the Apps run button; the selected test and step are on the page beside it.

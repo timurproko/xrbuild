@@ -19,12 +19,12 @@ const change = (label, headset, look, setting, value, cue) => ({ label, headset,
   display: { question:cue, settings:dialogSettings([setting,value]) },
 });
 // Leaning back moves the head away from where the session started, where a dot drawn through a wrong view would be hidden.
-const onTip = ray => ({ display:{question:`Aim the ${ray} ray and lean back. Is the dot on its tip?`}, label: `${ray[0].toUpperCase()}${ray.slice(1)} ray dot on tip`, question: `Point a ${ray} ray at a button and hold it there, then lean back about 30 cm. Is the dot on the tip of the ray?`, choices: ['On the tip','Away from the tip','No dot','Could not tell'] });
+const onTip = ray => ({ display:{question:`Aim the ${ray} ray and lean back: is the dot on its tip?`}, label: `${ray[0].toUpperCase()}${ray.slice(1)} ray dot on tip`, question: `Point a ${ray} ray at a button and hold it there, then lean back about 30 cm. Is the dot on the tip of the ray?`, choices: ['On the tip','Away from the tip','No dot','Could not tell'] });
 // What the panel's Pointer tab sends a running app for each choice (savePointerChoice): the Controller switch and the
 // controllers in Ray pointer's Mode are one controller choice, and Dot's Mode sets each input's dot.
 const rays = (controller, hand) => ({ controllerModels: 'realistic', controllerRay: controller, handRay: hand });
 const dots = (hand, controller) => ({ pointer: { rayDot: hand || controller, handDot: hand, controllerDot: controller } });
-const aim = height => ({ display:{question:`Aim from ${height} height. Is the dot round and on top?`}, label: `${height[0].toUpperCase()}${height.slice(1)} aim`, question: `Hold a controller at ${height} height and point at a button on the panel. Is the dot round and drawn on top of the panel?`, choices: ['Round, on top','Not round','Hidden by the panel','No dot','Could not tell'] });
+const aim = height => ({ display:{question:`Aim from ${height} height: is the dot round and on top?`}, label: `${height[0].toUpperCase()}${height.slice(1)} aim`, question: `Hold a controller at ${height} height and point at a button on the panel. Is the dot round and drawn on top of the panel?`, choices: ['Round, on top','Not round','Hidden by the panel','No dot','Could not tell'] });
 /** What each step asks, in order. A step with `headset` first makes that change in the running app, then asks. */
 export const LIVE_STEPS = {
   models: [
@@ -56,7 +56,7 @@ export const LIVE_STEPS = {
   ],
   input: [
     { label: 'Controllers only', question: 'Controllers only, Controller on: do you see a ray and a controller model in each hand?', choices: ['Ray and model','Ray only','Neither','Could not tell'] },
-    { label: 'Hands added', headset: { hands: true }, question: 'Hands are now on. Put the controllers down and touch a button on the panel with a finger. Did it respond?', choices: ['Responded','No hands drawn','Did not respond','Could not tell'], display:{question:'Put down the controllers. Does a button respond to touch?', settings:dialogSettings(['Input','Hands and Controllers'])} },
+    { label: 'Hands added', headset: { hands: true }, question: 'Hands are now on. Put the controllers down and touch a button on the panel with a finger. Did it respond?', choices: ['Responded','No hands drawn','Did not respond','Could not tell'], display:{question:'With controllers down, does a button respond to touch?', settings:dialogSettings(['Input','Hands and Controllers'])} },
     { label: 'Picked up', question: 'Pick up the controllers. Are the ray and the model back in each hand?', choices: ['Ray and model back','Ray only','Neither','Could not tell'] },
     { label: 'Controllers removed', headset: { controllers: false }, question: 'Controllers are now off. Did the rays and models go?', choices: ['Gone','Still drawn','Could not tell'], display:{question:'Did the controller rays and models disappear?', settings:dialogSettings(['Input','Hands'])} },
     { label: 'Controllers back', headset: { controllers: true }, question: 'Controllers are on again. Are the rays and models back?', choices: ['Back','Not back','Could not tell'], display:{question:'Are the controller rays and models back?', settings:dialogSettings(['Input','Hands and Controllers'])} },
