@@ -49,7 +49,7 @@ export async function createPanelExtension(context) {
   }
   return {
     version: 1,
-    browser: { entry: 'browser.mjs', files: ['browser.mjs', 'recorder.css'], styles: ['recorder.css'] },
+    browser: { entry: 'browser.mjs', files: ['browser.mjs'], styles: [] },
     async request(action, method, body) {
       if (closed) throw new api.PanelExtensionError('Recorder is closed', 409);
       try {
