@@ -110,7 +110,6 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
     await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile')].find(t=>t.textContent.includes('Station')).click()`);
     await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
     assert.deepEqual(await evaluate(eyes), [['Left', 'false'], ['Right', 'true'], ['Compare', 'false']], 'the eye choice is remembered between previews');
-    await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Previous screenshot"], dialog.shot-viewer [aria-label="Next screenshot"]') && 0`);
     await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Close"]').click()`);
 
     const tile = await evaluate(`(()=>{const r=document.querySelector('#activity-plugin-bundled-hand-recorder-recordings .shot-tile').getBoundingClientRect();return {x:r.left+20,y:r.top+20}})()`) as { x: number; y: number };
@@ -209,6 +208,105 @@ test('More options in the full-screen viewer opens its menu above the viewer at 
     assert.deepEqual(await evaluate(`(async () => { const image = new Image(); image.src = 'data:image/png;base64,${picture}'; await image.decode();
       const c = document.createElement('canvas'); c.width = image.width; c.height = image.height; const g = c.getContext('2d'); g.drawImage(image, 0, 0);
       return [image.width, image.height, ...g.getImageData(image.width / 2, image.height / 2, 1, 1).data.slice(0, 3)]; })()`), [40, 40, 0, 0, 255]);
+  });
+});
+
+// Reported: "it shows 3 of 7 bnut i dont see navigation arrows". The arrows sit beside the count in their own row under the
+// stage, so they never cover a stereo photo's compare divider or the Hands transport. The Recorder's state is a stand-in
+// listing one Hands take between the two photos, so the arrows cross from a photo to a take and back.
+test('the viewer has previous and next arrows beside the count that step across photos and Hands, are off at the first and last recording, and Left and Right do the same', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel, seed } = await fixture(t);
+  const now = Date.now();
+  await seed('station', 'sbs', 80, now - 60000);
+  await seed('browser', 'single', 60, now - 30000);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
+    const frame = 'new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))';
+    const press = async (selector: string) => {
+      const { x, y } = await evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`) as { x: number; y: number };
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+      await evaluate(frame);
+    };
+    const key = async (name: 'ArrowLeft' | 'ArrowRight' | 'Enter') => {
+      const code = { ArrowLeft: 37, ArrowRight: 39, Enter: 13 }[name];
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code: name, windowsVirtualKeyCode: code, ...(name === 'Enter' ? { text: '\r' } : {}) });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code });
+      await evaluate(frame);
+    };
+    const shot = async (name: string) => {
+      if (!process.env.XRB_EVIDENCE_DIR) return;
+      const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+      await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
+    };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      const nativeFetch = window.fetch;
+      const json = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
+      window.fetch = async (...args) => {
+        const route = new URL(args[0], location.href).pathname;
+        if (route.endsWith('hand-recorder/state')) return json({ entries: [{ id: 'take-1', name: 'Pinch', duration: 2, in: 0, out: 2, revision: 'r1', createdUtc: new Date(${now - 45000}).toISOString(), kinds: ['hands'], platform: 'desktop', origin: 'user' }], capture: { busy: false, phase: 'idle', targets: [], take: null }, playback: { busy: false, phase: 'idle', revision: 1, selected: null }, playbackAvailable: false });
+        if (route.endsWith('hand-recorder/skeleton')) return json({ durationMs: 2000, bones: [[0, 1]], frames: [{ t: 0, hands: [{ handedness: 'right', k: [[0, 0, 0], [0.05, 0.05, 0]], s: 1 }] }], poster: 0 });
+        return nativeFetch(...args);
+      };` });
+    const tile = '#activity-plugin-bundled-hand-recorder-recordings .shot-tile';
+    const previous = 'dialog.shot-viewer [aria-label="Previous recording"]', next = 'dialog.shot-viewer [aria-label="Next recording"]';
+    // The count, whether Previous and Next are on, the open recording's platform or Hands, and the focused control.
+    const where = `(() => { const v = document.querySelector('dialog.shot-viewer[open]'); if (!v) return null;
+      return [v.querySelector('.shot-count').textContent, !v.querySelector('[aria-label="Previous recording"]').disabled, !v.querySelector('[aria-label="Next recording"]').disabled,
+        v.querySelector('.rec-hands') ? 'hands' : v.querySelector('.shot-title .state').textContent, document.activeElement?.getAttribute('aria-label') ?? null]; })()`;
+    // Both arrows are the element drawn at their own centre, inside the window, wholly below the stage, clear of the
+    // picture, its compare divider and the Hands transport, and within 16 px of the count on its own side.
+    const clear = `(() => { const v = document.querySelector('dialog.shot-viewer[open]'), stage = v.querySelector('.shot-stage').getBoundingClientRect();
+      const guarded = [...v.querySelectorAll('.cp-wipe-line, .rec-transport, .shot-stage > .shot-frame')].map(e => e.getBoundingClientRect());
+      const count = v.querySelector('.shot-count').getBoundingClientRect(), [back, ahead] = [...v.querySelectorAll('.shot-nav button')].map(b => b.getBoundingClientRect());
+      if (!(count.left - back.right >= 0 && count.left - back.right <= 16 && ahead.left - count.right >= 0 && ahead.left - count.right <= 16)) return false;
+      return [...v.querySelectorAll('.shot-nav button')].every(b => { const r = b.getBoundingClientRect();
+        return r.width > 0 && r.top >= stage.bottom && r.bottom <= innerHeight && b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+          && guarded.every(g => r.top >= g.bottom || r.bottom <= g.top || r.left >= g.right || r.right <= g.left); }); })()`;
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
+    await evaluate(`document.querySelector('#projects button').click()`);
+    await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
+    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
+    await until(`document.querySelectorAll('${tile}').length === 3`);
+
+    await press(tile);
+    await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
+    assert.deepEqual((await evaluate(where) as unknown[]).slice(0, 4), ['1 of 3', false, true, 'Browser'], 'the newest recording is first: Previous is off and Next is on');
+    assert.equal(await evaluate(clear), true, 'the arrows are drawn on top and below the picture');
+    await shot('viewer-arrows-first');
+    await press(next);
+    await until(`!!document.querySelector('dialog.shot-viewer[open] .rec-hands')`);
+    assert.deepEqual(await evaluate(where), ['2 of 3', true, true, 'hands', 'Next recording'], 'Next opens the Hands take and keeps focus on Next');
+    assert.equal(await evaluate(clear), true, 'the arrows stay below the Hands transport');
+    await shot('viewer-arrows-hands');
+    // Keyboard on the focused arrow: Enter steps to the last recording, where Next turns off and focus moves to Previous.
+    await key('Enter');
+    await until(`document.querySelector('dialog.shot-viewer[open] .shot-count')?.textContent === '3 of 3'`);
+    assert.deepEqual(await evaluate(where), ['3 of 3', true, false, 'Station', 'Previous recording'], 'the last recording turns Next off');
+    await press('dialog.shot-viewer .ds-segmented button:nth-child(3)');
+    await until(`!!document.querySelector('dialog.shot-viewer .cp-wipe-line')`);
+    assert.equal(await evaluate(clear), true, 'the arrows stay off the compare divider');
+    await shot('viewer-arrows-last-compare');
+    await key('ArrowRight');
+    assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer[open] .shot-count').textContent`), '3 of 3', 'Right at the last recording stays there');
+    await key('ArrowLeft');
+    await until(`!!document.querySelector('dialog.shot-viewer[open] .rec-hands')`);
+    await key('ArrowLeft');
+    await until(`document.querySelector('dialog.shot-viewer[open] .shot-count')?.textContent === '1 of 3'`);
+    await key('ArrowLeft');
+    assert.deepEqual((await evaluate(where) as unknown[]).slice(0, 4), ['1 of 3', false, true, 'Browser'], 'Left at the first recording stays there');
+    await press(previous);
+    assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer[open] .shot-count').textContent`), '1 of 3', 'the Previous arrow is off at the first recording');
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 520, height: 720, deviceScaleFactor: 1, mobile: false });
+    await evaluate(frame);
+    assert.equal(await evaluate(clear), true, 'at 520 px the arrows stay on screen and below the picture');
+    await press(next);
+    await until(`!!document.querySelector('dialog.shot-viewer[open] .rec-hands')`);
+    assert.equal(await evaluate(clear), true, 'at 520 px the arrows stay below the Hands transport');
+    await shot('viewer-arrows-hands-520');
   });
 });
 

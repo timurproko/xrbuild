@@ -10,6 +10,8 @@ switch and Compare. Further review items join this change as they are reported.
   the viewer.
 - A Desktop photo is side by side, like a Station photo, exactly when the display host reports that its view was 3D.
   Photos already saved as a single picture stay as they are.
+- The viewer shows Previous and Next arrows beside its count; they and the Left and Right keys step across photos and
+  Hands takes and turn off at the first and last recording.
 
 ## Impact
 

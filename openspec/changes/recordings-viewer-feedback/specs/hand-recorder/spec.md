@@ -19,3 +19,15 @@ The full-screen viewer's More options menu SHALL open above the viewer on the pr
 #### Scenario: Open and close the menu
 - **WHEN** a person presses More options in the viewer and then presses Escape twice
 - **THEN** the menu shows above the viewer, the first Escape closes only the menu and the second closes the viewer
+
+### Requirement: The viewer steps between recordings with arrows
+
+The full-screen viewer SHALL show Previous and Next arrow buttons beside its n of m count, in a row under the picture or the Hands controls, so they never cover a stereo photo's compare line or the Hands transport. They and the Left and Right keys SHALL step through the recordings the drawer shows, photos and Hands takes alike. At the first recording Previous SHALL be off, at the last Next SHALL be off, and the keys SHALL stay where they are.
+
+#### Scenario: Step from a photo to a Hands take
+- **WHEN** a person opens the newest photo and presses Next
+- **THEN** the viewer shows the next recording, a Hands take, with the count 2 of 3 and focus kept on Next
+
+#### Scenario: Last recording
+- **WHEN** a person reaches the last recording
+- **THEN** Next is off and pressing Right keeps the last recording open

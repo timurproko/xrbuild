@@ -98,7 +98,13 @@ function ActionMenu({ onSave, onCopy, saveLabels }: { onSave(eye: Eye): void; on
   </Popover>;
 }
 
-function Viewer({ label, title, platform, controls, actions, onClose, onStep, children, count }: { label: string; title: string; platform: string; controls?: React.ReactNode; actions?: React.ReactNode; onClose(): void; onStep(by: number): void; children: React.ReactNode; count: string }) {
+/** Where the open recording sits among those shown; `arrived` is the arrow (-1 or 1) that opened it, so the new viewer keeps focus on that arrow. */
+interface Place { index: number; total: number; arrived: number }
+
+function Viewer({ label, title, platform, controls, actions, onClose, onStep, children, place }: { label: string; title: string; platform: string; controls?: React.ReactNode; actions?: React.ReactNode; onClose(): void; onStep(by: number, arrow?: boolean): void; children: React.ReactNode; place: Place }) {
+  const arrows = useRef<HTMLDivElement>(null);
+  // Each recording opens a viewer of its own, so focus would leave the arrow pressed; at the last or first item that arrow is off and the other takes focus.
+  useEffect(() => { if (place.arrived) (arrows.current?.querySelector<HTMLButtonElement>(`[data-step="${place.arrived}"]:not(:disabled)`) ?? arrows.current?.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus(); }, []);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if ((event.target as HTMLElement)?.matches?.('input')) return;
@@ -115,12 +121,17 @@ function Viewer({ label, title, platform, controls, actions, onClose, onStep, ch
         <div>{controls}</div>
         <div className="shot-actions">{actions}<IconButton icon="close" label="Close" onClick={onClose} /></div>
       </div>
-      <div className="shot-stage">{children}<span className="shot-count">{count}</span></div>
+      <div className="shot-stage">{children}</div>
+      <div className="shot-nav" ref={arrows}>
+        <IconButton icon="chevron-left" label="Previous recording" data-step="-1" disabled={place.index <= 0} onClick={() => onStep(-1, true)} />
+        <span className="shot-count">{place.index + 1} of {place.total}</span>
+        <IconButton icon="chevron-right" label="Next recording" data-step="1" disabled={place.index >= place.total - 1} onClick={() => onStep(1, true)} />
+      </div>
     </dialog>
   );
 }
 
-function PhotoViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item: Item; count: string; onStep(by: number): void; onClose(): void }) {
+function PhotoViewer({ ctx, item, place, onStep, onClose }: { ctx: Context; item: Item; place: Place; onStep(by: number, arrow?: boolean): void; onClose(): void }) {
   const photo = item.photo!, stereo = photo.layout === 'sbs', src = ctx.photos.assetUrl(`image?id=${photo.id}`);
   const [view, setViewState] = useState<View>(storedEye);
   const [wipe, setWipe] = useState(50);
@@ -133,7 +144,7 @@ function PhotoViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item
     catch (error) { fail((error as Error).message || 'Could not copy the image'); }
   };
   return (
-    <Viewer label={photoDetail(photo)} title={item.title} platform={item.platform} count={count} onClose={onClose} onStep={onStep}
+    <Viewer label={photoDetail(photo)} title={item.title} platform={item.platform} place={place} onClose={onClose} onStep={onStep}
       controls={stereo ? <Segmented label="View"><SegmentedButton selected={view === 'left'} onClick={() => setView('left')}>Left</SegmentedButton><SegmentedButton selected={view === 'right'} onClick={() => setView('right')}>Right</SegmentedButton><SegmentedButton selected={view === 'compare'} onClick={() => setView('compare')}>Compare</SegmentedButton></Segmented> : null}
       actions={<ActionMenu onSave={save} onCopy={() => void copy()} saveLabels={stereo ? [{ eye: 'left', label: 'Save left eye' }, { eye: 'right', label: 'Save right eye' }] : [{ eye: 'left', label: 'Save' }]} />}>
       {view === 'compare'
@@ -149,7 +160,7 @@ function PhotoViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item
   );
 }
 
-function HandsViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item: Item; count: string; onStep(by: number): void; onClose(): void }) {
+function HandsViewer({ ctx, item, place, onStep, onClose }: { ctx: Context; item: Item; place: Place; onStep(by: number, arrow?: boolean): void; onClose(): void }) {
   const take = item.take!, skeleton = useSkeleton(ctx.hands, take), state = useStore(ctx.store);
   const [index, setIndex] = useState(0), [playing, setPlaying] = useState(false);
   const [span, setSpan] = useState<[number, number]>([take.in, take.out]);
@@ -179,7 +190,7 @@ function HandsViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item
   const phase = live ? state.playback!.phase : null;
   const t = live ? state.playback!.positionMs ?? 0 : frames[index]?.t ?? 0;
   return (
-    <Viewer label="Hands" title={item.title} platform={item.platform} count={count} onClose={onClose} onStep={onStep}>
+    <Viewer label="Hands" title={item.title} platform={item.platform} place={place} onClose={onClose} onStep={onStep}>
       <div className="rec-hands">
         <Media className="shot-frame rec-poster rec-stage" style={{ aspectRatio: '16 / 9' }}>{skeleton ? <Pose skeleton={skeleton} index={index} /> : null}</Media>
         {skeleton === null ? <span className="rec-note">This take's skeleton could not be read.</span> : null}
@@ -209,6 +220,7 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
   const state = useStore(ctx.store);
   const [open, setOpen] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ item: Item; at: { x: number; y: number } } | null>(null);
+  const [arrived, setArrived] = useState(0);
   const all = useMemo(() => itemsOf(state), [state.photos, state.takes]);
   const shown = useMemo(() => filtered(all, state.platform, state.format), [all, state.platform, state.format]);
   const index = open ? shown.findIndex(item => item.key === open) : -1;
@@ -221,8 +233,8 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
     try { await host(target).request('delete', { method: 'POST', body: { id: target.photo?.id ?? target.take!.id } }); if (open === target.key) setOpen(null); } catch (error) { fail((error as Error).message); }
   };
   const reveal = async (target: Item) => { try { await ctx.photos.request('open-folder', { method: 'POST', body: { id: target.photo?.id ?? '' } }); } catch (error) { fail((error as Error).message); } };
-  const step = (by: number) => setOpen(shown[Math.min(shown.length - 1, Math.max(0, index + by))].key);
-  const count = `${index + 1} of ${shown.length}`;
+  const step = (by: number, arrow = false) => { setArrived(arrow ? by : 0); setOpen(shown[Math.min(shown.length - 1, Math.max(0, index + by))].key); };
+  const place: Place = { index, total: shown.length, arrived };
   return <>
     {createPortal(<>
       <Select compact name="recordings-platform" value={state.platform} options={['all', ...PLATFORMS, 'unknown']} labels={PLATFORM_LABELS} buttonAttributes={{ 'aria-label': 'Platform' }} onChange={value => ctx.store.set({ platform: value })} />
@@ -231,14 +243,14 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
     <div className="shots">
       {shown.length === 0
         ? <EmptyState variant="plain">{all.length === 0 ? 'No recordings yet.' : 'No recordings match these filters.'}</EmptyState>
-        : <Grid columns="fill" minWidth={200}>{shown.map(next => <Tile key={next.key} item={next} ctx={ctx} onOpen={() => setOpen(next.key)} onMenu={event => { event.preventDefault(); setMenu({ item: next, at: { x: event.clientX, y: event.clientY } }); }} />)}</Grid>}
+        : <Grid columns="fill" minWidth={200}>{shown.map(next => <Tile key={next.key} item={next} ctx={ctx} onOpen={() => { setArrived(0); setOpen(next.key); }} onMenu={event => { event.preventDefault(); setMenu({ item: next, at: { x: event.clientX, y: event.clientY } }); }} />)}</Grid>}
     </div>
     <ContextMenu label="Recording actions" at={menu?.at ?? null} onClose={() => setMenu(null)}>
       {menu?.item.photo ? <MenuItem onClick={() => { const target = menu.item; setMenu(null); void reveal(target); }}>Show in folder</MenuItem> : null}
       <MenuItem tone="danger" onClick={() => { const target = menu!.item; setMenu(null); void remove(target); }}>Delete</MenuItem>
     </ContextMenu>
-    {item?.photo ? <PhotoViewer key={item.key} ctx={ctx} item={item} count={count} onStep={step} onClose={() => setOpen(null)} /> : null}
-    {item?.take ? <HandsViewer key={item.key} ctx={ctx} item={item} count={count} onStep={step} onClose={() => setOpen(null)} /> : null}
+    {item?.photo ? <PhotoViewer key={item.key} ctx={ctx} item={item} place={place} onStep={step} onClose={() => setOpen(null)} /> : null}
+    {item?.take ? <HandsViewer key={item.key} ctx={ctx} item={item} place={place} onStep={step} onClose={() => setOpen(null)} /> : null}
   </>;
 }
 
