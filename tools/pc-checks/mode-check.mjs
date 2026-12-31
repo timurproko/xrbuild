@@ -23,9 +23,17 @@ export async function switchHeadsetModes(run, document, mode, seconds, step, lan
   for (const target of [mode === 'vr' ? 'mr' : 'vr', mode]) {
     if (next?.moved()) break;
     step(`switching live to ${target.toUpperCase()}; look at whether the room or the app background is visible.`);
+    let asked = 0, probeId = null;
     const generation = await waitFor(async () => {
       const headset = (await api(run.port, 'GET', settingsUrl))?.headset;
-      return headset?.confirmedMode?.document === document && headset.modeGeneration && (!headset.mode || headset.mode.requestId === headset.confirmedMode.requestId) ? headset.modeGeneration : null;
+      if (headset?.confirmedMode?.document === document && headset.modeGeneration && (!headset.mode || headset.mode.requestId === headset.confirmedMode.requestId)) return headset.modeGeneration;
+      // Only the app page's Output observer asks the headset page for its current Output; a Debug-launched run may have none open, so this check asks itself.
+      if (!headset?.modeProbe && !headset?.mode && Date.now() - asked > 5000) {
+        asked = Date.now();
+        const requestId = randomUUID();
+        await api(run.port, 'PUT', settingsUrl, { run: run.startedMs, headset: { modeProbe: { requestId, document, ...(probeId ? { supersedes: probeId } : {}) } } }).then(() => { probeId = requestId; }, () => {});
+      }
+      return null;
     }, 'the current Output before switching', 500, async () => {
       // Says which side stayed silent: the panel never asked, or the page never answered.
       const held = (await api(run.port, 'GET', settingsUrl))?.headset;
