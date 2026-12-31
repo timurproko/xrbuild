@@ -17,9 +17,11 @@ switch and Compare. Further review items join this change as they are reported.
 - The viewer's header is one line with the name and platform; a real fact, such as why a headset photo has one eye, is
   the only line under it.
 - The Recordings drawer's scrollbar sits at the drawer's right edge, like the page's main scrollbar, never over a tile.
-- Each recording in the drawer is one card: the picture edge to edge, a details row with the name and platform, corner
-  marks for stereo, kind and length, and a prominent outline on the selected recording.
+- Each recording in the drawer is one card: the picture edge to edge, a details row with the name and platform, stereo
+  and kind marks together in the top right corner, and a prominent outline on the recording opened last. The Design
+  library gains the card as Media card.
 
 ## Impact
 
-Affects `hand-recorder` (the Recordings drawer and its viewer) and the panel's photo capture service.
+Affects `hand-recorder` (the Recordings drawer and its viewer), the `control-panel` Screenshots panel's tile, the design
+system's new media card, and the panel's photo capture service.

@@ -26,7 +26,7 @@ export const PAGES: readonly PageEntry[] = [
   ...page('Overlays', 'Dialog', 'Progress dialog', 'Popover', 'Tooltip'),
   ...page('Feedback', 'Badge', 'Spinner', 'Alert', 'Toast', 'Empty', 'Recovery'),
   ...page('Layout', 'Card', 'Collapsible', 'Disclosure', 'Item', 'Separator', 'Stack', 'Flex', 'Grid', 'Panel', 'Section', 'Header', 'Toolbar', 'Scroll area', 'Split pane', 'Resizable'),
-  ...page('Data', 'Glyph', 'Stat', 'Data table', 'Code block', 'Log', 'Media'),
+  ...page('Data', 'Glyph', 'Stat', 'Data table', 'Code block', 'Log', 'Media', 'Media card'),
   ...page('Modals', 'Ask dialog', 'Error dialog', 'Job progress', 'Update conflict', 'Dependencies', 'Prerequisites'),
   { id: 'agents-key', group: 'Modals', section: 'Samples', name: 'AI key' },
   ...page('Modals', 'Preset save', 'Icon studio', 'Widget items', 'Debug test'),

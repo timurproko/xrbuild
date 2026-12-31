@@ -27,4 +27,4 @@
 
 ## 7. Each recording is one card
 
-- [ ] 7.1 Add the shared media card rule and a MediaCard component with its Design page, draw each recording in the drawer as one card with its picture edge to edge, a details row, corner marks, a prominent selected outline and the cannot-be-read words, and cover it with a browser test.
+- [x] 7.1 Add the shared media card rule and a MediaCard component with its Design page, draw each recording in the drawer as one card with its picture edge to edge, a details row, corner marks, a prominent selected outline and the cannot-be-read words, and cover it with a browser test.

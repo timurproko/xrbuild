@@ -18,6 +18,7 @@ export { Glyph } from './glyph.tsx';
 export { DragHandle, Icon, IconButton, type IconButtonProps } from './icon.tsx';
 export { Log, LogEntry, type LogEntryProps } from './log.tsx';
 export { Media, type MediaProps } from './media.tsx';
+export { MediaCard, type MediaCardProps } from './media-card.tsx';
 export { Input, type InputProps } from './input.tsx';
 export { NumberInput, NumberSlider, Slider, type NumberInputProps, type NumberSliderProps, type SliderProps } from './number.tsx';
 export { Select, SelectActionRow, SelectField, type SelectModel } from './select.tsx';

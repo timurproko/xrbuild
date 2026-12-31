@@ -66,8 +66,8 @@ function realInput({ evaluate, send }: Session) {
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
       await frame();
     },
-    key: async (name: 'ArrowLeft' | 'ArrowRight' | 'Enter' | 'Escape') => {
-      const code = { ArrowLeft: 37, ArrowRight: 39, Enter: 13, Escape: 27 }[name];
+    key: async (name: 'ArrowLeft' | 'ArrowRight' | 'Enter' | 'Escape' | 'Tab') => {
+      const code = { ArrowLeft: 37, ArrowRight: 39, Enter: 13, Escape: 27, Tab: 9 }[name];
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code: name, windowsVirtualKeyCode: code, ...(name === 'Enter' ? { text: '\r' } : {}) });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code });
       await frame();
@@ -123,13 +123,13 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
     assert.equal(await evaluate(`!${camera}.closest('.ds-run-extension').hidden && ${camera}.disabled`), true, 'the camera shows, and waits while no app runs');
 
     await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
-    await until(`document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile').length === 2`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile .shot-line')].map(l=>[...l.children].slice(0,2).map(c=>c.textContent))`), [['Sample', 'Browser'], ['Sample', 'Station']], 'newest first, app name and platform badge on one line');
-    assert.equal(await evaluate(`document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile [data-app-icon], #activity-plugin-bundled-hand-recorder-recordings .shot-tile .ds-icon-button').length`), 0, 'no delete icon or eye indicator on a tile');
+    await until(`document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card').length === 2`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card .ds-media-card-line')].map(l=>[...l.children].slice(0,2).map(c=>c.textContent))`), [['Sample', 'Browser'], ['Sample', 'Station']], 'newest first, the app name and its platform on one line');
+    assert.equal(await evaluate(`document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card [data-app-icon], #activity-plugin-bundled-hand-recorder-recordings .ds-media-card .ds-icon-button').length`), 0, 'no delete icon or eye indicator on a tile');
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('#activity-plugin-bundled-hand-recorder-recordings-center .dropdown-btn')).display !== 'none' && document.querySelector('#activity-plugin-bundled-hand-recorder-recordings-center .dropdown-btn').textContent.trim()`), 'All platforms');
     await shot('drawer');
 
-    await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile')].find(t=>t.textContent.includes('Station')).click()`);
+    await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card')].find(t=>t.textContent.includes('Station')).click()`);
     await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
     const eyes = `[...document.querySelectorAll('dialog.shot-viewer .ds-segmented button')].map(b=>[b.textContent,b.getAttribute('aria-pressed')])`;
     assert.deepEqual(await evaluate(eyes), [['Left', 'true'], ['Right', 'false'], ['Compare', 'false']]);
@@ -147,12 +147,12 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
     await evaluate(`document.querySelectorAll('dialog.shot-viewer .ds-segmented button')[1].click()`);
     await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Close"]').click()`);
     await until(`!document.querySelector('dialog.shot-viewer')`);
-    await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile')].find(t=>t.textContent.includes('Station')).click()`);
+    await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card')].find(t=>t.textContent.includes('Station')).click()`);
     await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
     assert.deepEqual(await evaluate(eyes), [['Left', 'false'], ['Right', 'true'], ['Compare', 'false']], 'the eye choice is remembered between previews');
     await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Close"]').click()`);
 
-    const tile = await evaluate(`(()=>{const r=document.querySelector('#activity-plugin-bundled-hand-recorder-recordings .shot-tile').getBoundingClientRect();return {x:r.left+20,y:r.top+20}})()`) as { x: number; y: number };
+    const tile = await evaluate(`(()=>{const r=document.querySelector('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card').getBoundingClientRect();return {x:r.left+20,y:r.top+20}})()`) as { x: number; y: number };
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: tile.x, y: tile.y, button: 'right', clickCount: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: tile.x, y: tile.y, button: 'right', clickCount: 1 });
     await until(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].map(i=>i.textContent).join() === 'Show in folder,Delete'`);
@@ -185,7 +185,7 @@ test('More options in the full-screen viewer opens its menu above the viewer at 
       if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) return false;
       return [...m.querySelectorAll('[role="menuitem"]')].every(i => { const r = i.getBoundingClientRect(); return i.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }); })()`;
     await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
-    const tile = '#activity-plugin-bundled-hand-recorder-recordings .shot-tile';
+    const tile = '#activity-plugin-bundled-hand-recorder-recordings .ds-media-card';
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
@@ -243,7 +243,7 @@ test('the viewer has previous and next arrows beside the count that step across 
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const { until, press, key, shot, frame } = realInput({ evaluate, send });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: handsStandIn(now - 45000) });
-    const tile = '#activity-plugin-bundled-hand-recorder-recordings .shot-tile';
+    const tile = '#activity-plugin-bundled-hand-recorder-recordings .ds-media-card';
     const previous = 'dialog.shot-viewer [aria-label="Previous recording"]', next = 'dialog.shot-viewer [aria-label="Next recording"]';
     // The count, whether Previous and Next are on, the open recording's platform or Hands, and the focused control.
     const where = `(() => { const v = document.querySelector('dialog.shot-viewer[open]'); if (!v) return null;
@@ -316,7 +316,7 @@ test('Copy image beside More options copies the eye on screen at full resolution
     await send('Page.addScriptToEvaluateOnNewDocument', { source: handsStandIn(now - 30000) });
     const origin = new URL(panel.url).origin;
     await send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'], origin });
-    const tile = '#activity-plugin-bundled-hand-recorder-recordings .shot-tile', copy = 'dialog.shot-viewer [aria-label="Copy image"]';
+    const tile = '#activity-plugin-bundled-hand-recorder-recordings .ds-media-card', copy = 'dialog.shot-viewer [aria-label="Copy image"]';
     const pasted = `(async () => { const [item] = await navigator.clipboard.read(); const image = await createImageBitmap(await item.getType('image/png'));
       const c = new OffscreenCanvas(image.width, image.height).getContext('2d'); c.drawImage(image, 0, 0);
       return [image.width, image.height, ...c.getImageData(image.width / 2, image.height / 2, 1, 1).data.slice(0, 3)]; })()`;
@@ -379,7 +379,7 @@ test('the viewer header is the name and platform on one line, and only a one-eye
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const { until, press, shot } = realInput({ evaluate, send });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: handsStandIn(now - 30000) });
-    const tile = '#activity-plugin-bundled-hand-recorder-recordings .shot-tile', next = 'dialog.shot-viewer [aria-label="Next recording"]';
+    const tile = '#activity-plugin-bundled-hand-recorder-recordings .ds-media-card', next = 'dialog.shot-viewer [aria-label="Next recording"]';
     // The header's lines from the top, and whether the name block is exactly as tall as its first line.
     const header = `(() => { const title = document.querySelector('dialog.shot-viewer[open] .shot-title'); if (!title) return null;
       return [[...title.children].map(line => line.textContent), title.getBoundingClientRect().height === title.firstElementChild.getBoundingClientRect().height]; })()`;
@@ -517,6 +517,106 @@ test('the Recordings drawer scrolls as one panel with its scrollbar at the windo
       return { gap: list.getBoundingClientRect().bottom - Math.max(...${tiles}.map(e => e.getBoundingClientRect().bottom)), pad }; })()`) as { gap: number; pad: number };
     assert.ok(end.pad > 0 && Math.abs(end.gap - end.pad) <= 1, `scrolled to the end, the last tiles sit one padding above the drawer bottom, uncut (${JSON.stringify(end)})`);
     await shot('recordings-drawer-scroll-end');
+  });
+});
+
+// Intent: the approved Recordings card. The captain: "need to be card where it is preview and metadata currently it kind of
+// separate things", "lets show icons video photo stere together top right" and "selected need to be not this but bigger
+// outline like here so it more prominent on different previews". Each recording is one card, its picture edge to edge under
+// the card's border and its name and platform in one row below; stereo and the kind icon share one backing 6 px from the
+// top right corner, the kind icon in the corner; the recording opened last keeps a 2 px edge in the interactive colour over
+// its picture, also under the pointer, and the viewer's arrows move it; keyboard focus is the button ring outside the card;
+// a photo whose file cannot be read says Cannot be shown and keeps its kind icon.
+test('each recording is one card: picture edge to edge, marks together top right, a 2 px selected edge the arrows move, the focus ring outside, Cannot be shown for a broken photo', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel, seed } = await fixture(t);
+  const now = Date.now();
+  await seed('station', 'sbs', 80, now - 60000);
+  const broken = await seed('browser', 'single', 60, now - 40000);
+  await fs.writeFile(panel.panel.screenshots.imagePath(broken), 'not a picture');
+  await seed('headset', 'single', 60, now - 20000);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const { until, press, key, shot, frame } = realInput({ evaluate, send });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: handsStandIn(now - 50000) });
+    const tile = '#activity-plugin-bundled-hand-recorder-recordings .ds-media-card', cards = `[...document.querySelectorAll('${tile}')]`;
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
+    await evaluate(`document.querySelector('#projects button').click()`);
+    await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
+    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
+    await until(`${cards}.length === 4 && !!document.querySelector('${tile} .ds-media-empty') && !!document.querySelector('${tile} .rec-skeleton') && ${cards}.filter(c => c.querySelector('img')?.complete).length === 2`);
+    await frame();
+    await shot('recordings-card-drawer');
+
+    // Newest first: the Headset photo, the broken Browser photo, the Hands take, the Station stereo photo.
+    const cardsNow = await evaluate(`${cards}.map(card => { const b = e => e.getBoundingClientRect(), c = b(card), p = b(card.querySelector('.ds-media-card-picture')), l = b(card.querySelector('.ds-media-card-line'));
+      const meta = card.querySelector('.ds-media-card-meta'), marks = [...card.querySelectorAll('.ds-media-card-mark')];
+      return { text: [card.querySelector('.ds-media-card-name').textContent, meta.textContent],
+        edges: [p.left - c.left, c.right - p.right, p.top - c.top, l.top - p.bottom, c.bottom - l.bottom].map(Math.round), metaEnd: Math.round(l.right - b(meta).right),
+        pills: card.querySelectorAll('.state').length, rounded: parseFloat(getComputedStyle(card).borderTopLeftRadius) > 0,
+        marks: marks.map(m => [m.dataset.corner, [...m.children].map(i => i.getAttribute('aria-label') ?? 'kind')]),
+        markAt: marks.map(m => [Math.round(p.right - b(m).right), Math.round(b(m).top - p.top), Math.round(b(m).height)]),
+        markOnTop: marks.every(m => { const r = b(m); return m.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }),
+        kind: marks[0]?.lastElementChild.innerHTML, empty: card.querySelector('.ds-media-empty')?.textContent ?? null }; })`) as { text: string[]; edges: number[]; metaEnd: number; pills: number; rounded: boolean; marks: unknown[]; markAt: number[][]; markOnTop: boolean; kind: string; empty: string | null }[];
+    assert.deepEqual(cardsNow.map(c => c.text), [['Sample', 'Headset'], ['Sample', 'Browser'], ['Pinch', 'Desktop'], ['Sample', 'Station']], 'each card names its recording and then its platform');
+    for (const c of cardsNow) {
+      assert.deepEqual(c.edges, [1, 1, 1, 0, 1], `the picture runs edge to edge under the card's 1 px border and the name row sits right under it: ${JSON.stringify(c)}`);
+      assert.ok(c.metaEnd === 12 && c.pills === 0 && c.rounded, `the platform is plain words at the row's end, no pill, on a rounded card: ${JSON.stringify(c)}`);
+      assert.deepEqual(c.markAt, [[6, 6, 22]], `one 22 px backing 6 px from the picture's top right corner: ${JSON.stringify(c)}`);
+      assert.ok(c.markOnTop, `the marks are drawn over the picture: ${JSON.stringify(c)}`);
+    }
+    assert.deepEqual(cardsNow.map(c => c.marks), [[['top-right', ['kind']]], [['top-right', ['kind']]], [['top-right', ['kind']]], [['top-right', ['Stereo', 'kind']]]], 'stereo and the kind icon share the top right backing, the kind icon in the corner, nothing in another corner');
+    assert.ok(cardsNow[0].kind === cardsNow[1].kind && cardsNow[0].kind === cardsNow[3].kind && cardsNow[2].kind !== cardsNow[0].kind, 'photos share one kind icon and Hands has its own');
+    assert.deepEqual(cardsNow.map(c => c.empty), [null, 'Cannot be shown', null, null], 'only the photo whose file cannot be read says Cannot be shown');
+
+    const colour = (name: string) => evaluate(`(() => { const s = document.createElement('span'); s.style.color = 'var(${name})'; document.body.append(s); const c = getComputedStyle(s).color.match(/[\\d.]+/g).slice(0, 3).map(Number); s.remove(); return c; })()`) as Promise<number[]>;
+    const blue = await colour('--ds-interactive'), line = await colour('--ds-border-default');
+    const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 12);
+    // Pixels of a picture of the page at the given points.
+    const pixels = async (points: number[][]) => {
+      const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+      return evaluate(`(async () => { const image = new Image(); image.src = 'data:image/png;base64,${data}'; await image.decode();
+        const c = document.createElement('canvas'); c.width = image.width; c.height = image.height; const g = c.getContext('2d'); g.drawImage(image, 0, 0);
+        return ${JSON.stringify(points)}.map(([x, y]) => [...g.getImageData(x, y, 1, 1).data.slice(0, 3)]); })()`) as Promise<number[][]>;
+    };
+    // From each side of the Station card inward, three pixels: across the middle of the picture for the left, top and right
+    // sides, across the name row for the bottom.
+    const box = await evaluate(`(() => { const r = document.querySelectorAll('${tile}')[3].getBoundingClientRect(), p = document.querySelectorAll('${tile}')[3].querySelector('.ds-media-card-picture').getBoundingClientRect();
+      return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom), Math.round(p.top + p.height / 2), Math.round(r.left + r.width / 2)]; })()`) as number[];
+    const [left, top, right, bottom, middle, centre] = box;
+    const sides = () => pixels([0, 1, 2].flatMap(i => [[left + i, middle], [centre, top + i], [right - 1 - i, middle], [centre, bottom - 1 - i]]));
+    const rest = await sides();
+    assert.ok(near(rest[0], line) && near(rest[4], [255, 0, 0]), `at rest the card has its grey border and the red left eye starts one pixel in: ${JSON.stringify(rest)}`);
+    assert.equal(await evaluate(`${cards}.filter(c => c.getAttribute('aria-current') === 'true').length`), 0, 'nothing is selected before a recording opens');
+
+    await press(`${tile}:nth-child(4)`);
+    await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
+    assert.equal(await evaluate(`document.querySelectorAll('${tile}')[3].getAttribute('aria-current')`), 'true', 'the open recording is selected');
+    await key('Escape');
+    await until(`!document.querySelector('dialog.shot-viewer')`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: centre, y: middle });
+    await frame();
+    const chosen = await sides();
+    for (let side = 0; side < 4; side++) {
+      assert.ok(near(chosen[side], blue) && near(chosen[4 + side], blue) && !near(chosen[8 + side], blue), `after its viewer closes and under the pointer, the Station card keeps a 2 px edge in the interactive colour on side ${side}: ${JSON.stringify(chosen)}`);
+    }
+    await shot('recordings-card-selected');
+
+    await press(`${tile}:nth-child(4)`);
+    await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
+    await key('ArrowLeft');
+    await until(`!!document.querySelector('dialog.shot-viewer[open] .rec-hands')`);
+    await key('Escape');
+    await until(`!document.querySelector('dialog.shot-viewer')`);
+    assert.deepEqual(await evaluate(`${cards}.map(c => c.getAttribute('aria-current'))`), [null, null, 'true', null], 'the arrow moved the selection to the Hands take, and it stays after the viewer closes');
+
+    await evaluate(`document.querySelectorAll('${tile}')[1].focus()`);
+    await key('Tab');
+    const ring = await evaluate(`(() => { const card = document.querySelectorAll('${tile}')[2], r = card.getBoundingClientRect();
+      return { focused: document.activeElement === card && card.matches(':focus-visible'), x: Math.round(r.left), y: Math.round(r.top + r.height / 2) }; })()`) as { focused: boolean; x: number; y: number };
+    assert.equal(ring.focused, true, 'Tab reaches the next card with keyboard focus');
+    const [outline, gap, edge] = await pixels([[ring.x - 3, ring.y], [ring.x - 1, ring.y], [ring.x, ring.y]]);
+    assert.ok(near(outline, blue) && !near(gap, blue) && near(edge, blue), `the focus ring is drawn 2 px outside the card, apart from its selected edge: ${JSON.stringify([outline, gap, edge])}`);
+    await shot('recordings-card-focus');
   });
 });
 

@@ -70,13 +70,13 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
           const context = canvas.getContext('2d'); context.drawImage(image, 0, 0); context.drawImage(image, image.naturalWidth, 0); return canvas.toDataURL('image/png').split(',')[1];
         })()`), 'base64');
         await evaluate(`if (${drawer}.getAttribute('aria-selected') !== 'true') ${drawer}.click(); ${camera}.click()`);
-        const tile = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile')].find(tile => tile.querySelector('.shot-name').textContent === ${JSON.stringify(name)})`;
+        const tile = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card')].find(tile => tile.querySelector('.ds-media-card-name').textContent === ${JSON.stringify(name)})`;
         await until(async () => {
           const error = await evaluate(`${failure}?.textContent ?? null`);
           assert.equal(error, null, error ?? undefined);
           return evaluate(`Boolean((${tile})?.querySelector('img')?.naturalWidth)`);
         }, `${name} screenshot thumbnail did not load`);
-        assert.equal(await evaluate(`(${tile}).querySelector('.shot-line .state').textContent`), 'Headset');
+        assert.equal(await evaluate(`(${tile}).querySelector('.ds-media-card-meta').textContent`), 'Headset');
         const shot = (await server.panel.screenshots.list()).find(shot => shot.appName === name);
         assert.ok(shot, `${name} screenshot was saved in the workspace`);
         assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(shot)), png);
@@ -93,11 +93,11 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         const mono = (await server.panel.screenshots.list()).find(entry => entry.appName === name && entry.mono)!;
         assert.deepEqual([mono.layout, mono.scene, mono.mode, path.extname(mono.file), mono.mono], ['single', undefined, undefined, '.jpg', 'The app on the headset is older than this panel and cannot give two eyes']);
         assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(mono)), jpg);
-        const details = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile[data-ds-tooltip-title*="Mono"]')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}))`;
-        await until(() => evaluate(`${details}.length === 1`), `${name} mono tile says why it is mono: ${await evaluate("JSON.stringify([...document.querySelectorAll('.shot-tile')].map(t => [t.dataset.dsTooltipTitle, t.getAttribute('aria-label')]))")}`);
+        const details = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card[data-ds-tooltip-title*="Mono"]')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}))`;
+        await until(() => evaluate(`${details}.length === 1`), `${name} mono tile says why it is mono: ${await evaluate("JSON.stringify([...document.querySelectorAll('.ds-media-card')].map(t => [t.dataset.dsTooltipTitle, t.getAttribute('aria-label')]))")}`);
         assert.equal(await evaluate(`${details}[0].dataset.dsTooltipTitle`), 'Photo · Mono · The app on the headset is older than this panel and cannot give two eyes');
         assert.equal(await evaluate(`${details}[0].querySelector('[aria-label="Stereo"]')`), null);
-        assert.equal(await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}) && tile.querySelector('[aria-label="Stereo"]')).length`), 1);
+        assert.equal(await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}) && tile.querySelector('[aria-label="Stereo"]')).length`), 1);
         eyes.mock.mockImplementation(twoEyes);
         if (proof) {
           await fs.mkdir(proof, { recursive: true });

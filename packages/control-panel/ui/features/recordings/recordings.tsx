@@ -3,7 +3,7 @@
 // Recorder's own route, each through an extension host.
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
 import { createPortal } from 'react-dom';
-import { Badge, Button, Grid, Icon, IconButton, Media, Segmented, SegmentedButton, Select, Slider } from '../../design-system/components/index.ts';
+import { Badge, Button, Grid, Icon, IconButton, Media, MediaCard, Segmented, SegmentedButton, Select, Slider } from '../../design-system/components/index.ts';
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
@@ -32,8 +32,8 @@ function eyeCrop(photo: Photo): React.CSSProperties {
   const half = photo.width / 2;
   return { ['--eye-width' as string]: `${200 * half / (half - EYE_CROP_PX)}%`, ['--eye-shift' as string]: `${-100 * (half + EYE_CROP_PX) / (half - EYE_CROP_PX)}%` };
 }
-function Frame({ photo, src, eye, tile, className, ...rest }: { photo: Photo; src: string; eye: Eye; tile?: boolean; className?: string } & Record<string, unknown>) {
-  return <Media className={className ? `shot-frame ${className}` : 'shot-frame'} data-layout={photo.layout} data-eye={eye} style={{ aspectRatio: tile ? TILE_RATIO : ratio(photo) }} {...rest}><img src={src} alt="" draggable={false} style={photo.layout === 'sbs' ? eyeCrop(photo) : undefined} /></Media>;
+function Frame({ photo, src, eye, className, ...rest }: { photo: Photo; src: string; eye: Eye; className?: string } & Record<string, unknown>) {
+  return <Media className={className ? `shot-frame ${className}` : 'shot-frame'} data-layout={photo.layout} data-eye={eye} style={{ aspectRatio: ratio(photo) }} {...rest}><img src={src} alt="" draggable={false} style={photo.layout === 'sbs' ? eyeCrop(photo) : undefined} /></Media>;
 }
 
 async function eyeBlob(photo: Photo, src: string, eye: Eye): Promise<Blob> {
@@ -75,18 +75,17 @@ function useSkeleton(host: Host | null, take: Take): Skeleton | null | undefined
   return value;
 }
 
-function Tile({ item, ctx, onOpen, onMenu }: { item: Item; ctx: Context; onOpen(): void; onMenu(event: MouseEvent): void }) {
+function Tile({ item, ctx, current, onOpen, onMenu }: { item: Item; ctx: Context; current: boolean; onOpen(): void; onMenu(event: MouseEvent): void }) {
   const skeleton = useSkeleton(item.take ? ctx.hands : null, item.take ?? ({ id: '', revision: '' } as Take));
-  return (
-    <button type="button" className="shot-tile" onClick={onOpen} onContextMenu={onMenu} aria-label={`${item.title}, ${PLATFORM_LABELS[item.platform]}, ${FORMAT_LABELS[item.type]}`} title={item.photo ? photoDetail(item.photo) : undefined}>
-      {item.photo
-        ? <Frame photo={item.photo} src={ctx.photos.assetUrl(`image?id=${item.photo.id}`)} eye="left" tile />
-        : <Media className="shot-frame rec-poster" style={{ aspectRatio: '16 / 9' }}>{skeleton && skeleton.poster !== null ? <Pose skeleton={skeleton} index={skeleton.poster} /> : null}</Media>}
-      <span className="rec-badge" data-corner="top-right"><Icon name={typeIcon[item.type]} /></span>
-      {item.stereo ? <span className="rec-badge" data-corner="bottom-left" aria-label="Stereo"><Icon name="stereo" /></span> : null}
-      <span className="shot-line"><span className="shot-name">{item.title}</span><Badge>{PLATFORM_LABELS[item.platform]}</Badge></span>
-    </button>
-  );
+  const [broken, setBroken] = useState(false);
+  const photo = item.photo;
+  const picture = photo
+    ? broken ? null : <img className="rec-eye" data-layout={photo.layout} src={ctx.photos.assetUrl(`image?id=${photo.id}`)} alt="" draggable={false} style={photo.layout === 'sbs' ? eyeCrop(photo) : undefined} onError={() => setBroken(true)} />
+    : skeleton && skeleton.poster !== null ? <Pose skeleton={skeleton} index={skeleton.poster} /> : null;
+  return <MediaCard current={current} onClick={onOpen} onContextMenu={onMenu} aria-label={`${item.title}, ${PLATFORM_LABELS[item.platform]}, ${FORMAT_LABELS[item.type]}`} title={photo ? photoDetail(photo) : undefined}
+    ratio={TILE_RATIO} picture={picture} empty={photo && broken ? 'Cannot be shown' : undefined}
+    marks={<>{item.stereo ? <span role="img" aria-label="Stereo"><Icon name="stereo" /></span> : null}<Icon name={typeIcon[item.type]} /></>}
+    name={item.title} meta={PLATFORM_LABELS[item.platform]} />;
 }
 
 /** The viewer's three-dot menu is the shared Popover: a ContextMenu opened by a left click is closed again by the Apps page's document-wide click handler. */
@@ -218,6 +217,8 @@ function HandsViewer({ ctx, item, place, onStep, onClose }: { ctx: Context; item
 function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
   const state = useStore(ctx.store);
   const [open, setOpen] = useState<string | null>(null);
+  // The tile drawn as selected: the open recording, and after its viewer closes the one opened last, until another opens.
+  const [current, setCurrent] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ item: Item; at: { x: number; y: number } } | null>(null);
   const [arrived, setArrived] = useState(0);
   const all = useMemo(() => itemsOf(state), [state.photos, state.takes]);
@@ -232,7 +233,8 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
     try { await host(target).request('delete', { method: 'POST', body: { id: target.photo?.id ?? target.take!.id } }); if (open === target.key) setOpen(null); } catch (error) { fail((error as Error).message); }
   };
   const reveal = async (target: Item) => { try { await ctx.photos.request('open-folder', { method: 'POST', body: { id: target.photo?.id ?? '' } }); } catch (error) { fail((error as Error).message); } };
-  const step = (by: number, arrow = false) => { setArrived(arrow ? by : 0); setOpen(shown[Math.min(shown.length - 1, Math.max(0, index + by))].key); };
+  const show = (key: string, arrow = 0) => { setArrived(arrow); setOpen(key); setCurrent(key); };
+  const step = (by: number, arrow = false) => show(shown[Math.min(shown.length - 1, Math.max(0, index + by))].key, arrow ? by : 0);
   const place: Place = { index, total: shown.length, arrived };
   return <>
     {createPortal(<>
@@ -242,7 +244,7 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
     <div className="shots">
       {shown.length === 0
         ? <EmptyState variant="plain">{all.length === 0 ? 'No recordings yet.' : 'No recordings match these filters.'}</EmptyState>
-        : <Grid columns="fill" minWidth={200}>{shown.map(next => <Tile key={next.key} item={next} ctx={ctx} onOpen={() => { setArrived(0); setOpen(next.key); }} onMenu={event => { event.preventDefault(); setMenu({ item: next, at: { x: event.clientX, y: event.clientY } }); }} />)}</Grid>}
+        : <Grid columns="fill" minWidth={200}>{shown.map(next => <Tile key={next.key} item={next} ctx={ctx} current={next.key === current} onOpen={() => show(next.key)} onMenu={event => { event.preventDefault(); setMenu({ item: next, at: { x: event.clientX, y: event.clientY } }); }} />)}</Grid>}
     </div>
     <ContextMenu label="Recording actions" at={menu?.at ?? null} onClose={() => setMenu(null)}>
       {menu?.item.photo ? <MenuItem onClick={() => { const target = menu.item; setMenu(null); void reveal(target); }}>Show in folder</MenuItem> : null}

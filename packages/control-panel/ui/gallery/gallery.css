@@ -62,3 +62,7 @@
 .design-icon-grid { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--ds-space-12); }
 .design-icon-cell { display: flex; align-items: center; gap: var(--ds-space-8); min-width: 0; font-size: var(--ds-font-size-xs); color: var(--ds-text-secondary); }
 .design-tile-body > .ds-icon-button, .design-usage-live > .ds-icon-button { margin: 0; align-self: flex-start; }
+/* A page cannot hold :hover or :focus-visible on a tile, so the Media card page's Hover and Focus tiles wear the same
+   declarations design-system.css gives those states. */
+.design-tile-body .ds-media-card[data-show="hover"]:not([aria-current="true"]) { border-color: var(--ds-hover-line); background: color-mix(in srgb, var(--tint) 12%, var(--fill)); }
+.design-tile-body .ds-media-card[data-show="focus"] { outline: 2px solid var(--ds-interactive); outline-offset: 2px; }

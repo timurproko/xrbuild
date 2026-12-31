@@ -1,19 +1,12 @@
 /* The console's tab panel is the one scroller, as for Jobs and Logs, so its scrollbar sits at the window edge and the tiles scroll to the drawer's edges.
    A scroller of its own here put the scrollbar inside the panel's padding, over the last column, and cut tiles off short of the toolbar and status bar. */
 .shots { flex: 1 0 auto; }
-.shot-tile { position: relative; display: flex; flex-direction: column; gap: var(--ds-space-6); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
-.shot-tile:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 2px; border-radius: var(--ds-radius-md); }
 .shot-frame { position: relative; overflow: hidden; width: 100%; border-radius: var(--ds-radius-md); border: 1px solid var(--ds-border-default); background: var(--ds-surface-subtle); }
 .shot-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
 /* A half is drawn from an image twice as wide. Scaling blends the boundary between the eyes over about a source pixel, so the frame shows source columns up to 1.5 px short of it (--eye-width, --eye-shift from Frame) and no pixel of the other eye shows. */
 .shot-frame[data-layout="sbs"] img { width: var(--eye-width, 200%); max-width: none; }
 .shot-frame[data-layout="sbs"][data-eye="right"] img { margin-left: var(--eye-shift, -100%); }
-.shot-line { display: flex; align-items: center; gap: var(--ds-space-6); min-width: 0; font-size: var(--ds-font-size-sm); }
-.shot-line .shot-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rec-badge { position: absolute; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: var(--ds-radius-sm); background: var(--ds-surface-overlay, rgba(0,0,0,.6)); color: var(--ds-text-primary); }
-.rec-badge svg { width: 14px; height: 14px; }
-.rec-badge[data-corner="top-right"] { top: var(--ds-space-6); right: var(--ds-space-6); }
-.rec-badge[data-corner="bottom-left"] { left: var(--ds-space-6); bottom: calc(var(--ds-space-6) + 1.9em); }
+.rec-eye[data-layout="sbs"] { width: var(--eye-width, 200%); max-width: none; }
 .rec-skeleton { width: 100%; height: 100%; display: block; }
 .rec-skeleton line { stroke: var(--ds-interactive); stroke-width: .012; stroke-linecap: round; }
 .rec-skeleton circle { fill: var(--ds-text-primary); }
@@ -46,7 +39,6 @@ dialog.shot-viewer[open] { display: flex; }
 .rec-transport input[type="range"], .rec-range label { flex: 1; }
 .rec-range label { display: flex; align-items: center; gap: var(--ds-space-8); }
 .rec-time, .rec-note { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); }
-.shot-tile, .shot-tile:hover, .shot-tile:active, .shot-tile:focus { align-self: start; background: none; box-shadow: none; }
 /* The glyph draws at 90% of the run bar icon size: at full size it looked too big beside Stop and Pause. */
 button.ds-run-button.shot-camera svg { width: calc(var(--ds-header-control-icon-size) * 0.9); height: calc(var(--ds-header-control-icon-size) * 0.9); }
 button.ds-run-button.shot-camera[data-mode="hands"] svg { width: calc(var(--ds-header-control-icon-size) * 0.75); height: calc(var(--ds-header-control-icon-size) * 0.75); }

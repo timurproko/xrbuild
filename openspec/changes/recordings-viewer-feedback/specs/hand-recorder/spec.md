@@ -64,3 +64,27 @@ The Recordings drawer's tab panel SHALL be its only scroller, as for Jobs and Lo
 #### Scenario: Many recordings
 - **WHEN** the drawer holds more recordings than fit and a person scrolls it to the end
 - **THEN** the scrollbar sits at the window edge beside the last column, and the last row shows whole with the padding under it
+
+### Requirement: Each recording in the drawer is one card
+
+Each recording in the Recordings drawer SHALL be one card in the app's list card style: its picture edge to edge under the card's border, then one row with its name, cut short with an ellipsis, and its platform in plain words at the row's end. Stereo and the kind icon SHALL share one dark backing in the top right corner, the kind icon in the corner. A photo whose file cannot be read SHALL say Cannot be shown and keep its kind icon.
+
+#### Scenario: Stereo photo
+- **WHEN** the drawer lists a Station stereo photo
+- **THEN** its card shows the left eye edge to edge, Sample and Station in the row under it, and a top right backing with the Stereo mark and then the camera
+
+#### Scenario: Photo that cannot be read
+- **WHEN** a photo's file is damaged
+- **THEN** its card says Cannot be shown and keeps its camera mark
+
+### Requirement: The recording opened last stays selected
+
+The recording whose viewer is open, and after the viewer closes the one opened last, SHALL be selected with a 2 px edge in the interactive colour on every side, drawn over the picture and kept under the pointer, until another recording opens. Stepping in the viewer SHALL move it. Keyboard focus SHALL be the app's button ring outside the card.
+
+#### Scenario: Close the viewer
+- **WHEN** a person opens a photo, closes its viewer and points at its card
+- **THEN** the card keeps a 2 px edge in the interactive colour on every side
+
+#### Scenario: Step to another recording
+- **WHEN** a person steps to the previous recording in the viewer and closes it
+- **THEN** that recording's card is the one selected

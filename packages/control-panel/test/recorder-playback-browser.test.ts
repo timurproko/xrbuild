@@ -91,7 +91,7 @@ for (const order of [null, ['experimental-refiner', 'constraints'], ['constraint
     await evaluate(`window.__rawCount=0;page.session.subscribeRawFrames(()=>window.__rawCount++)`);
     await evaluate(`document.querySelector('[data-console-item=plugin-bundled-hand-recorder-recordings]').click()`);
     // Asked for (XR2-968): opening a take plays its skeleton locally and sends nothing to the running app until Replay is chosen.
-    const tiles = '#activity-plugin-bundled-hand-recorder-recordings .shot-tile', replay = `[...document.querySelectorAll('dialog.shot-viewer button')].find(b=>b.textContent==='Replay in running app')`;
+    const tiles = '#activity-plugin-bundled-hand-recorder-recordings .ds-media-card', replay = `[...document.querySelectorAll('dialog.shot-viewer button')].find(b=>b.textContent==='Replay in running app')`;
     await until(`document.querySelectorAll('${tiles}').length===2`);
     await evaluate(`document.querySelector('${tiles}').click()`);
     await until(`!!document.querySelector('dialog.shot-viewer[open]')&&!!${replay}&&!${replay}.disabled`);
