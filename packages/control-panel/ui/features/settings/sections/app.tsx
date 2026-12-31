@@ -65,7 +65,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
         if (!group.heading) return <div key={`ungrouped-${index}`} className="settings-library-group">{grid}</div>;
         const id = `${libraryKey(library.id)}-${group.heading.name}`;
         return (
-          <section key={group.heading.name} className="ds-stack settings-subgroup ds-section-divider settings-library-group" aria-labelledby={id}>
+          <section key={group.heading.name} className={`ds-stack settings-subgroup settings-library-group${index > 0 ? ' ds-section-divider' : ''}`} aria-labelledby={id}>
             <h3 className="ds-section-label" id={id} data-settings-heading={group.heading.name}>{group.heading.label}</h3>
             {grid}
           </section>

@@ -368,7 +368,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Windows package startup backs up the selected root before opening logs or starting the prerequisite consumer.
 // Marked roots, panel overrides, standalone storage and legacy contracts retain their flows. No change to
 // prerequisite admission, resources, dependencies or the host build recipe.
-export const REVIEWED_PREREQUISITE_PRODUCER = '17579ad6543ded3378a7510d757b6d14d3857106f2045df3df978f0ba80d527f';
+// A display that leaves the page size to the window: main.cpp resizes the page to the window's client area after the
+// window is resized (host_channel.h followWindowEye), as a view switch resizes it. No change to prerequisite admission,
+// resources, dependencies or the host build recipe.
+export const REVIEWED_PREREQUISITE_PRODUCER = '4789a6c395a57e9b8b65fe45c5b83ea41d63de6d9ea02da17ece660c8869cce1';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

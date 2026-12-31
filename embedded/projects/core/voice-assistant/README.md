@@ -10,8 +10,8 @@ typed commands only; the microphone, speech recognition and language detection c
 2. Wrap the scene in `VoiceAssistantProvider`. Register each control with `useVoiceControl({ id, kind, label, … })` and
    each custom action with `useVoiceAction`. `@app/voice-assistant/ui-kit` has adapters for UI Kit's button, switch,
    segmented, slider, dial, trackball, dialog and glass card.
-3. The App card shows the Voice Assistant settings; `src/settings.ts` is their one declaration and `app.json` is
-   generated from it (`gen-app-json.mts`).
+3. The App card shows the Voice Assistant settings on a tab named Voice (`componentLibrary.label`); `src/settings.ts`
+   is their one declaration and `app.json` is generated from it (`gen-app-json.mts`).
 
 ## How a sentence runs
 
@@ -26,7 +26,9 @@ loads and checked against the SHA-256 digests in `src/model/runtime.ts`; no npm 
 
 ## Test app and developer view
 
-`src/test-app` is a two-state app (Design and Review) made only from UI Kit's existing controls. Start the app with
+`src/test-app` is a two-state app (Design and Review) made only from UI Kit's existing controls, set in a grid that
+shrinks to the part of the panel the window shows (`runtime.visibleDisplay()`), so neither state is cut off or
+overlaps in a window of any shape. Its controls hide their status lines; the summary states every value. Start the app with
 `?voice-developer` on a loopback address, or turn Developer view on in Settings, to get typed input, a log, the declared
 controls and **Replay**, which runs 120 phrases (24 intents in English, Russian, Ukrainian, Polish and German) and
 shows accuracy per language and command kind against 90% for English and 80% for the others. A second button replays 60
@@ -35,4 +37,6 @@ phrases (12 further intents) that were written after tuning and never used for i
 ## Tests
 
 `pnpm test` in this project runs the parser, context, validator, assistant, settings and the typed-commands browser-level
-test. The typed-commands test needs `XRB_CORE` to point at the core checkout.
+test. The typed-commands test needs `XRB_CORE` to point at the core checkout. The layout test draws both states in
+Chrome at three window shapes and checks that nothing is cut off or overlaps; it also needs `XRB_PLUGIN_API` and
+`XRB_TEST_BROWSER`, and is skipped without a browser.
