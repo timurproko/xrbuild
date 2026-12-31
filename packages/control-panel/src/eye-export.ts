@@ -18,7 +18,6 @@ export interface EyeExportRequest {
 }
 
 const FIVE_MINUTES = 5 * 60_000;
-const STOP_GRACE_MS = 5_000;
 
 /** Runs the host's one-shot eye export and resolves when it wrote a complete clip of only that eye's pixels. */
 export function exportEye(request: EyeExportRequest): Promise<void> {
@@ -29,22 +28,19 @@ export function exportEye(request: EyeExportRequest): Promise<void> {
     let out = '';
     let settled = false;
     let stopped: EyeExportError | null = null;
-    let grace: ReturnType<typeof setTimeout> | undefined;
     const finish = (error?: Error) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      clearTimeout(grace);
       request.signal?.removeEventListener('abort', abort);
       if (error) reject(error); else resolve();
     };
-    // The program may still hold the output open after it is killed: the caller removes the output only once it has closed
-    // (or, for a program that will not die, after a bounded wait, saying so).
+    // The program may still hold the output open after it is killed: this settles only when it has closed, so the caller never
+    // removes an output a live program still writes.
     const stop = (error: EyeExportError) => {
       if (stopped) return;
       stopped = error;
       child.kill();
-      grace = setTimeout(() => finish(new EyeExportError(`${error.message}, and the export program did not end`)), STOP_GRACE_MS);
     };
     const abort = () => stop(new EyeExportError('The export was cancelled'));
     const timer = setTimeout(() => stop(new EyeExportError('The export took too long')), request.timeoutMs ?? FIVE_MINUTES);
