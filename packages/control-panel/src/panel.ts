@@ -748,7 +748,7 @@ export class Panel {
       refuseCaptureConflict: () => { if (!this.debugTestHeld) this.refuseCaptureConflict(); }, restartPending: () => this.restartPending,
       restartPreparing: () => this.restartPreparing, handsBusy: () => this.handSessions.busy,
       appHoldsHost: () => this.appHoldsHost(), quitPending: () => this.quitPending,
-      desktopSetupBusy: () => this.desktopSetup.isBusy(), fetchSources: () => { void fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git }); },
+      desktopSetupBusy: () => this.desktopSetup.isBusy(), fetchSources: signal => fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git, signal }),
       log: text => log(text), queuedRetryMs: () => QUEUED_UPDATE_RETRY_MS,
     });
     this.remoteUpdates.prepare = (status, signal) => this.updateFeature.prepareOffer(status, signal);
@@ -3587,6 +3587,7 @@ export class Panel {
   async dispose(): Promise<void> {
     this.beginDisposal();
     this.updateFeature.disposeActivation();
+    const queuedFetches = this.updateFeature.stopFetches();
     // A passive scan cannot publish after disposal begins. Only a service change already in flight needs draining.
     const serviceChange = this.servicesSync?.serviceChange;
     const discoveryFailure = serviceChange
@@ -3614,7 +3615,7 @@ export class Panel {
     this.runner.handTimelines.close();
     await this.remoteUpdates.close();
     // A disconnected status client releases its HTTP socket before the scan releases its Git processes.
-    await Promise.all([hands, mesh, extensions, recorded, this.updateFeature.waitForReads()]);
+    await Promise.all([hands, mesh, extensions, recorded, queuedFetches, this.updateFeature.waitForReads()]);
     const statusReads = this.publishing.statusReads();
     await within(Promise.allSettled(statusReads), this.statusDrainMs, 'a publication status read');
     const closeFailure = await closeServices([...this.retainedServices.values()], this.serviceCloseMs);
