@@ -14,10 +14,14 @@ import { fixture } from './helpers/update-fixture.ts';
 // list at once and never the checking step; a newer update refreshes it in the background, and a failed early fetch is
 // retried quietly.
 
-/** A panel over two checkouts whose origin has one Core change, with origin's default-branch fetch under the test's hand. */
-async function originPanel(t: TestContext) {
+/**
+ * A panel over two checkouts, the workspace inside Core as `.xrbuild`, whose origin has one change in `changed` (Core
+ * unless named), with origin's default-branch fetch under the test's hand.
+ */
+async function originPanel(t: TestContext, changed: 'core' | 'workspace' = 'core') {
   const f = await fixture(t);
-  const coreTip = await f.core.publish('shared.txt', 'two\n', 'feat(core): list the incoming changes (#41)');
+  const coreTip = changed === 'core' ? await f.core.publish('shared.txt', 'two\n', 'feat(core): list the incoming changes (#41)') : null;
+  const workspaceTip = changed === 'workspace' ? await f.workspace.publish('shared.txt', 'two\n', 'chore(gitignore): drop rules for recordings kept outside the repo (#139)') : null;
   const before = { core: f.core.head(), workspace: f.workspace.head() };
   // The list read's fetch of origin's default branch is what a slow or failing network holds. Discovery (ls-remote) is
   // left alone: it only finds the offer.
@@ -39,7 +43,7 @@ async function originPanel(t: TestContext) {
   panel.restartActivities = () => ['Test holds the idle restart'];
   // Listening starts discovery, whose offer reads the list before it is published.
   const listen = () => new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
-  return { f, coreTip, before, origin, hold, server, panel, listen };
+  return { f, coreTip, workspaceTip, before, origin, hold, server, panel, listen };
 }
 
 const update = `document.querySelector('[data-status-item="update"]')`;
@@ -53,6 +57,8 @@ const shown = `(() => { const d = ${dialog}, visible = element => !!element && !
     primary: [...d.querySelectorAll('.ds-dialog-actions button.primary')].filter(visible).map(button => button.textContent) }; })()`;
 const CORE_LIST = { title: '1 new change', message: 'Checked origin just now.', spinning: false, headings: ['Core · 1 new'],
   rows: [['feat(core): list the incoming changes', '#41']], primary: ['Update'] };
+const WORKSPACE_LIST = { ...CORE_LIST, headings: ['Workspace · 1 new'],
+  rows: [['chore(gitignore): drop rules for recordings kept outside the repo', '#139']] };
 
 /**
  * The page stubs the host reads every Update test stubs, counts the dialog's reads of origin (POST /api/update/incoming)
@@ -79,7 +85,8 @@ const PAGE = `{
   }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
 }`;
 
-async function openPage(server: { url: string }, run: (page: { evaluate: (expression: string) => Promise<any>; until: (condition: string, label: string) => Promise<void> }) => Promise<void>) {
+type Page = { evaluate: (expression: string) => Promise<any>; until: (condition: string, label: string) => Promise<void>; reload: () => Promise<void> };
+async function openPage(server: { url: string }, run: (page: Page) => Promise<void>) {
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: PAGE });
@@ -91,8 +98,9 @@ async function openPage(server: { url: string }, run: (page: { evaluate: (expres
         await sleep(50);
       }
     };
-    await navigate(server.url, `!!${update}`);
-    await run({ evaluate, until });
+    const reload = () => navigate(server.url, `!!${update}`);
+    await reload();
+    await run({ evaluate, until, reload });
   });
 }
 
@@ -104,8 +112,11 @@ async function waitFor(condition: () => boolean, label: string) {
   }
 }
 
-test('the Update badge opens its list at once while origin is slow to answer', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
+test('the Update badge opens its list at once while origin is slow to answer, and closing it mid-read logs nothing', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
   const s = await originPanel(t);
+  // The panel writes its log through console.log: the test keeps each line and still prints it.
+  const logged: string[] = [], print = console.log;
+  t.mock.method(console, 'log', (...line: unknown[]) => { logged.push(line.join(' ')); print(...line); });
   await s.listen();
   await s.panel.remoteUpdates.check();
   assert.equal(s.panel.remoteUpdates.status.core?.tip, s.coreTip, 'the badge offers the Core change');
@@ -117,6 +128,8 @@ test('the Update badge opens its list at once while origin is slow to answer', {
     await evaluate(`${update}.click()`);
     await until(`${dialog}?.open`, 'the click opens the dialog');
     assert.deepEqual(await evaluate(shown), CORE_LIST, 'the list, under the time of the read the badge waited for');
+    // Source: the owner's ask to drop the Update button's tooltip; that button is never disabled here, so none says why.
+    assert.equal(await evaluate(`${dialog}.querySelector('[data-ds-rebuild-update]').hasAttribute('data-tooltip')`), false, 'Update has no tooltip');
     // Behind the list the dialog reads origin again, which is still slow; the list stays as it is.
     await waitFor(() => s.origin.fetches > fetches, 'the dialog reads origin again behind the list');
     assert.equal(await evaluate('window.checks.ended'), 0, 'that read has not answered');
@@ -127,7 +140,20 @@ test('the Update badge opens its list at once while origin is slow to answer', {
     assert.deepEqual(await evaluate('window.dialogStates'), ['1 new change'], 'the checking step never showed');
     await evaluate(`${dialog}.querySelector('[data-ds-rebuild-x]').click()`);
     await until(`!${dialog}.open`, 'the corner X closes the list');
+
+    // Source: the owner's ask that closing the list while its quiet read waits on origin leave the panel log clean. The
+    // close drops that read's request, which stops the read.
+    s.hold();
+    const again = s.origin.fetches;
+    await evaluate(`${update}.click()`);
+    await until(`${dialog}?.open`, 'the badge opens the list again');
+    await waitFor(() => s.origin.fetches > again, 'its quiet read waits on origin');
+    await evaluate(`${dialog}.querySelector('[data-ds-rebuild-x]').click()`);
+    await until(`!${dialog}.open`, 'the corner X closes the list during its quiet read');
   });
+  // Closing the panel waits for every request it still serves, the dropped one included, so its log is complete here.
+  await s.server.close();
+  assert.deepEqual(logged.filter(line => line.includes('/api/update/incoming')), [], 'no error line for the dropped read');
   assert.equal(s.panel.jobs.list().length, 0, 'opening the list starts nothing');
   assert.deepEqual({ core: s.f.core.head(), workspace: s.f.workspace.head() }, s.before, 'and moves neither checkout');
 });
@@ -181,6 +207,31 @@ test('a failed early fetch keeps the badge hidden and is retried quietly until t
     await until(`${dialog}?.open`, 'the click opens the dialog');
     assert.deepEqual(await evaluate(shown), CORE_LIST, 'the list the retry read, at once');
     assert.deepEqual(await evaluate('window.dialogStates'), ['1 new change'], 'the checking step never showed');
+  });
+  assert.equal(s.panel.jobs.list().length, 0, 'opening the list starts nothing');
+});
+
+test('a workspace change alone is read before Update shows, which opens its list at once after start and after a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
+  // Source: the owner's example, a change in the workspace (.xrbuild) only, and their ask that Update open its list at
+  // once right after XR Build starts and after a page reload.
+  const s = await originPanel(t, 'workspace');
+  await s.listen();
+  // The check XR Build runs as it starts finds the workspace change and reads its list before offering it.
+  await waitFor(() => s.panel.remoteUpdates.status.available, 'the check at start offers the workspace change');
+  assert.deepEqual([s.panel.remoteUpdates.status.core?.available, s.panel.remoteUpdates.status.workspace?.tip], [false, s.workspaceTip]);
+  // Origin is slow from here, so a click that waited for a read would show the checking step.
+  s.hold();
+  await openPage(s.server, async ({ evaluate, until, reload }) => {
+    for (const load of ['after start', 'after a reload']) {
+      if (load === 'after a reload') await reload();
+      await until(`${update}.checkVisibility()`, `${load}: the badge shows`);
+      await evaluate(`${update}.click()`);
+      await until(`${dialog}?.open`, `${load}: the click opens the dialog`);
+      assert.deepEqual(await evaluate(shown), WORKSPACE_LIST, `${load}: the workspace change, at once`);
+      assert.deepEqual(await evaluate('window.dialogStates'), ['1 new change'], `${load}: the checking step never showed`);
+      await evaluate(`${dialog}.querySelector('[data-ds-rebuild-x]').click()`);
+      await until(`!${dialog}.open`, `${load}: the corner X closes the list`);
+    }
   });
   assert.equal(s.panel.jobs.list().length, 0, 'opening the list starts nothing');
 });
