@@ -5,6 +5,6 @@
   "type": "module",
   "description": "Consumes workflow task scratch for repository tests: one owned run per invocation, one temporary-directory helper, the ending of test browsers",
   "exports": { ".": "./scratch.mjs", "./temp": "./temp.mjs", "./browser": "./browser.mjs", "./run": "./run.mjs", "./native": "./native.mjs", "./wipe": "./wipe.mjs", "./legacy-temp": "./legacy-temp.mjs", "./check-temp-usage": "./check-temp-usage.mjs" },
-  "devDependencies": { "typescript": "5.9.3" },
+  "devDependencies": { "typescript": "7.1.2" },
   "scripts": { "test": "node run.mjs --path-tail=0 -- --test-concurrency=1 \"test/*.test.mjs\"" }
 }
