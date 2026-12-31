@@ -1169,8 +1169,7 @@ int main() {
       }
       if (channel::EyeSize windowEye{eyeW, eyeH}; !iconRender && !viewSwitching
           && channel::followWindowEye(presenter.clientW(), presenter.clientH(), dinfo.eye_width > 0 || dinfo.eye_height > 0, args.eyeW > 0, stereo, windowEye)) {
-        eyeW = windowEye.width, eyeH = windowEye.height;
-        pageW = eyeW, pageH = eyeH;
+        pageW = eyeW = windowEye.width, pageH = eyeH = windowEye.height;
         LOGI("[host] window resized: page %dx%d", pageW, pageH);
         client->resize(pageW, pageH);
         presenter.setPageSize(pageW, pageH);
