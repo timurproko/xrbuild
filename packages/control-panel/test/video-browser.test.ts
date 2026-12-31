@@ -17,12 +17,18 @@ const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.
 const DRAWER = '#activity-plugin-bundled-hand-recorder-recordings';
 
 /** Waits for the Recordings item; a miss says how far the page got, so a slow module load can be told from an item that never came. */
-async function untilRecordingsItem(until: (expr: string) => Promise<void>, evaluate: (expr: string) => Promise<unknown>) {
+async function untilRecordingsItem(until: (expr: string) => Promise<void>, evaluate: (expr: string) => Promise<unknown>, panel: ReturnType<typeof createServer>) {
+  // Every /api/panel-extensions body with its time and the active jobs, printed on a miss: the item's absence is told apart by its problems field.
+  const seen: unknown[] = [], began = Date.now(), sample = setInterval(async () => {
+    const body = await fetch(new URL('/api/panel-extensions', panel.url)).then(r => r.text(), (e: Error) => `fetch failed: ${e.message}`);
+    seen.push({ ms: Date.now() - began, jobs: panel.panel.jobs.active().map(j => [j.kind, j.status]), body });
+  }, 100);
   try { await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`); }
   catch (error) {
+    console.error('Panel extensions seen while waiting:', JSON.stringify(seen));
     console.error('Recordings item missing:', JSON.stringify(await evaluate(`({ items: [...document.querySelectorAll('[data-console-item]')].map(i => i.dataset.consoleItem), modules: performance.getEntriesByType('resource').filter(r => /\\.(js|css)/.test(r.name)).map(r => [r.name.split('/').pop(), Math.round(r.responseEnd)]).slice(-12), now: Math.round(performance.now()) })`)));
     throw error;
-  }
+  } finally { clearInterval(sample); }
 }
 
 /** A panel with one app and one stereo Station clip copied from `source`, finished as the store finishes any clip. */
@@ -73,7 +79,7 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
-    await untilRecordingsItem(until, evaluate);
+    await untilRecordingsItem(until, evaluate, panel);
     await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
     await until(`document.querySelectorAll('${DRAWER} .ds-media-card').length === 1`);
 
@@ -163,7 +169,7 @@ test('Compare shows one moment of the clip in both eyes and keeps its time; Save
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
-    await untilRecordingsItem(until, evaluate);
+    await untilRecordingsItem(until, evaluate, panel);
     await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
     await until(`document.querySelectorAll('${DRAWER} .ds-media-card').length === 1`);
     await evaluate(`document.querySelector('${DRAWER} .ds-media-card').click()`);
