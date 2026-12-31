@@ -103,8 +103,9 @@ test('Case groups fold by click, Enter and Space, keep the selection, stay folde
     assert.equal(await evaluate(`${header('Desktop')}.getAttribute('aria-expanded')`), 'false');
     assert.equal(await evaluate(`${rows('Desktop')}.getClientRects().length`), 0, 'a folded group hides its tests');
     assert.equal(await evaluate(`document.querySelector('[aria-label="Case catalog"] .ds-sidebar-list-item[aria-current="true"] code').textContent`), 'handpresets', 'folding keeps the selected test');
+    await evaluate(`${rows('Headset')}.querySelector('button').click()`);
     await navigate(testsPage(server), `!!document.querySelector('[aria-label="Case catalog"] .ds-sidebar-list-fold')`);
-    assert.equal(await evaluate(`${header('Desktop')}.getAttribute('aria-expanded')`), 'false', 'the fold is remembered');
+    assert.equal(await evaluate(`${header('Desktop')}.getAttribute('aria-expanded')`), 'false', 'an unselected group still remembers its fold');
     await evaluate(`${header('Desktop')}.focus()`);
     await press('Enter', 'Enter', 13, '\r');
     await until(evaluate, `${header('Desktop')}.getAttribute('aria-expanded')==='true'`);
@@ -318,6 +319,74 @@ test('Prerequisites has equal centered rows and even outer gaps at both supporte
         assert.deepEqual(state.tops,before.tops);
       }
       t.diagnostic(`${width}px Prerequisites: rows ${before.heights.join(', ')}px; outside gaps ${before.gaps.join(', ')}px`);
+    }
+  });
+});
+
+// The Cases list can hide the selected test under its pinned group heading when the workspace returns.
+test('Cases reveals the selected first and lower tests on entry without following manual scroll', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const server = await panel(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:390,height:900,mobile:false,deviceScaleFactor:1});
+    const list = `document.querySelector('[aria-label="Case catalog"] .ds-sidebar-list')`;
+    const selected = `${list}.querySelector('[aria-current="true"]')`, fold = `${selected}.closest('section').querySelector('.ds-sidebar-list-fold')`;
+    const visible = `(() => { const l=${list}, item=${selected}, r=item.getBoundingClientRect(), box=l.getBoundingClientRect(), group=item.closest('section').querySelector('h2').getBoundingClientRect();
+      return r.height>0 && r.top>=Math.max(group.bottom,box.top)-1 && r.bottom<=box.top+l.clientHeight+1; })()`;
+    await navigate(testsPage(server),`!!${list}`);
+    for (const id of ['inputs','webxr-hands']) {
+      await evaluate(`Array.from(${list}.querySelectorAll('button')).find(b=>b.querySelector('code')?.textContent===${JSON.stringify(id)}).click()`);
+      await evaluate(`${fold}.click()`);
+      await navigate(testsPage(server),`!!${selected}`);
+      await until(evaluate,visible);
+      assert.equal(await evaluate(`${selected}.querySelector('code').textContent`),id);
+      assert.equal(await evaluate(`${fold}.getAttribute('aria-expanded')`),'true');
+      const point = await evaluate(`(() => { const b=${list}.getBoundingClientRect();return {x:b.x+b.width/2,y:b.y+b.height/2}; })()`);
+      await send('Input.dispatchMouseEvent',{ type:'mouseWheel', ...point, deltaX:0, deltaY:id==='inputs'?250:-250 });
+      await until(evaluate,`!${visible}`);
+      await evaluate(`window.dispatchEvent(new Event('debug-test-changed'))`);
+      assert.equal(await evaluate(visible),false,'a panel refresh must not follow the selection after manual scroll');
+    }
+  });
+});
+
+// The Tests dividers use the Prerequisites row rhythm without cutting through a selected or hovered choice.
+test('Tests shares Prerequisites row height and gaps and clears dividers beside highlights', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const server = await panel(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(location.protocol==='http:')localStorage.setItem('panel.selected','bundled:ui-kit');`});
+    for (const width of [1440,390]) {
+      await send('Emulation.setDeviceMetricsOverride',{width,height:900,mobile:false,deviceScaleFactor:1});
+      await send('Input.dispatchMouseEvent',{ type:'mouseMoved',x:0,y:0 });
+      await navigate(testsPage(server),`!!document.querySelector('[aria-label="Case catalog"] .ds-sidebar-list-item')`);
+      await evaluate(`[...document.querySelectorAll('.ds-sidebar-list-item')].find(e=>e.querySelector('code').textContent==='pointer-input').click()`);
+      const selector = `document.querySelector('[aria-label="Test steps"]')`;
+      const ready = `${selector}?.querySelector('button[aria-label="Live Pointer"]')`;
+      await until(evaluate,`!!${ready}`);
+      const layout = () => evaluate(`(() => {
+        const box=e=>e.getBoundingClientRect(), tests=${selector}, needs=document.querySelector('[aria-label="Before Play"]');
+        const read=(list,heading)=>{
+          const rows=[...list.children], card=list.closest('.card'), style=getComputedStyle(card);
+          return {heights:rows.map(row=>box(row).height), gaps:[box(rows[0]).top-box(heading).bottom,box(card).bottom-parseFloat(style.borderBottomWidth)-box(rows.at(-1)).bottom],
+            lines:rows.map(row=>getComputedStyle(row).borderBottomColor), fits:box(list).left>=0&&box(list).right<=innerWidth};
+        };
+        return {tests:read(tests,tests.closest('.card').querySelector('[role=tablist]')), needs:read(needs,needs.parentElement.querySelector('.ds-card-heading'))};
+      })()`) as Promise<{tests:{heights:number[];gaps:number[];lines:string[];fits:boolean};needs:{heights:number[];gaps:number[];lines:string[]}}>;
+      const idle=await layout(), line=idle.needs.lines[0], clear=idle.needs.lines.at(-1);
+      assert.deepEqual(idle.tests.lines,[clear,line,line,clear],'only ordinary adjacent rows have a divider');
+      assert.ok(idle.tests.fits);
+      assert.ok(idle.tests.heights.every(height=>height===idle.needs.heights[0]),JSON.stringify(idle));
+      assert.deepEqual(idle.tests.gaps,idle.needs.gaps);
+      await evaluate(`${ready}.click()`);
+      const middle=await layout();
+      assert.deepEqual(middle.tests.lines,[line,clear,clear,clear],'neither boundary of the selected middle step has a divider');
+      assert.deepEqual(middle.tests.heights,idle.tests.heights);
+      const point = await evaluate(`(() => {const e=${selector}.querySelector('button');e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+      await until(evaluate,`${selector}.querySelector('button').matches(':hover')`);
+      const hover=await layout();
+      assert.deepEqual(hover.tests.lines,[clear,clear,clear,clear]);
+      assert.deepEqual(hover.tests.heights,idle.tests.heights);
+      t.diagnostic(`${width}px Tests: rows ${idle.tests.heights.join(', ')}px; outside gaps ${idle.tests.gaps.join(', ')}px`);
     }
   });
 });

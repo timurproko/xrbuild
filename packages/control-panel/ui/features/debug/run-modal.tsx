@@ -4,7 +4,7 @@ import { DialogCornerActions, DialogHeader, useFloatingDialog } from '../../desi
 import type { CheckItem, CheckRun } from '../../shared/models/debug-tests.ts';
 import { testDialogMessage } from './test-message.ts';
 
-type DialogRun = Pick<CheckRun,'part'|'current'|'preparation'|'instruction'|'prompt'|'canAdvance'|'diagnostic'> & Partial<Pick<CheckRun,'outcome'>>;
+type DialogRun = Pick<CheckRun,'part'|'current'|'preparation'|'instruction'|'prompt'|'canAdvance'|'diagnostic'|'displayInstruction'> & Partial<Pick<CheckRun,'outcome'>>;
 export function RunModal({ run, spec, pending, stop, next, answer }: { run: DialogRun; spec: Pick<CheckItem,'title'|'parts'>; pending:boolean; stop():void; next():void; answer(text:string):void }) {
   const [custom, setCustom] = useState(false), [text, setText] = useState('');
   useEffect(()=>{setCustom(false);setText('');},[run.prompt?.id]);
@@ -12,8 +12,9 @@ export function RunModal({ run, spec, pending, stop, next, answer }: { run: Dial
   const prep = pos < 0 ? run.preparation : undefined, blocked = !!run.prompt?.recovery;
   const label = run.outcome === 'failed' ? 'Failed' : run.outcome === 'recorded' ? 'Done' : run.prompt ? 'Waiting' : 'Running';
   const tone = label === 'Failed' ? 'err' : label === 'Done' ? 'ok' : label === 'Waiting' ? 'warn' : 'run';
-  const selection = pos < 0 ? (run.part === 'all' ? 'All steps' : parts[0]?.name) : `Step ${pos+1} of ${parts.length}`;
-  const message = testDialogMessage(run.instruction, blocked || run.diagnostic === run.instruction || label === 'Failed', !!run.prompt && !blocked);
+  const selection = run.part === 'all' ? 'All steps' : parts[0]?.name;
+  const failed = blocked || run.diagnostic === run.instruction || label === 'Failed';
+  const message = !failed && run.displayInstruction ? run.displayInstruction : testDialogMessage(run.instruction, failed, !!run.prompt && !blocked);
   // The page dims behind the test, but its header stays live: its Stop and capture buttons work while the test runs.
   const dialog = useFloatingDialog();
   return <dialog className="ds-dialog ds-dialog-small" closedby="none" aria-labelledby="test-run-title" onCancel={e=>e.preventDefault()} ref={dialog}>

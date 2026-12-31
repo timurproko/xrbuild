@@ -181,7 +181,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await wait(evaluate,`getComputedStyle(${trash}).opacity==='1'`);
     await evaluate(`${row}.querySelector('summary').click()`);
     await wait(evaluate,`!!${row}.querySelector('pre.log')`);
-    // The requested expanded view is the report box followed by the two file actions, not a second summary or step list.
+    // The requested expanded view is the report box followed by the ZIP, report and log, not a duplicate observation list.
     const report=JSON.parse(await evaluate(`${row}.querySelector('pre.log').textContent`));
     assert.deepEqual([report.scope, report.outcome, report.during, report.reason, report.steps],
       ['offline', 'stopped', 'Check Headset Setup', 'Stopped by the person running the test.', [{name:'Open with Wi-Fi off', outcome:'not run'}]]);
@@ -191,8 +191,9 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
       const name = li.querySelector('.ds-setup-label').textContent;
       return { name, buttons: [...li.querySelectorAll('button')].map(button => button.getAttribute('aria-label')) };
     })`) as {name:string;buttons:string[]}[];
-    assert.equal(saved[0]?.name,'report.json'); assert.match(saved[1]?.name ?? '',/^pc-check-headset-package-.*\.txt$/);
-    assert.equal(saved.length,2);
+    assert.match(saved[0]?.name ?? '',/^pc-check-headset-package-.*\.zip$/);
+    assert.equal(saved[1]?.name,'report.json'); assert.match(saved[2]?.name ?? '',/^pc-check-headset-package-.*\.txt$/);
+    assert.equal(saved.length,3);
     for (const {name, buttons} of saved) assert.deepEqual(buttons,[`Copy file ${name}`,`Show ${name} in Explorer`]);
     // A forwarded request must never touch the host clipboard or announce success; rapid repeats share the pending action.
     await send('Network.enable');
@@ -209,7 +210,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     assert.equal(await evaluate(`document.querySelector('dialog[aria-labelledby="test-delete-title"]').matches(':modal')`),true);
     assert.match(await evaluate(`document.querySelector('dialog[aria-labelledby="test-delete-title"] .ds-dialog-description').textContent`),/^Open with Wi-Fi off · UI Kit · Headset · .+: its report and local logs will be permanently deleted\.$/);
     await evaluate(`${button('Cancel')}.click()`);
-    await wait(evaluate,`!document.querySelector('dialog[aria-labelledby="test-delete-title"]') && document.querySelectorAll('#test-results .item').length===1`);
+    await wait(evaluate,`!document.querySelector('dialog[aria-labelledby="test-delete-title"]') && document.querySelectorAll('#test-results [data-run]').length===1`);
     await evaluate(`${trash}.click()`);
     await wait(evaluate,`!!document.querySelector('dialog[aria-labelledby="test-delete-title"][open]')`);
     await evaluate(`${button('Delete')}.click()`);
@@ -225,10 +226,10 @@ test('Debug Test dialog aligns every status and replaces technical errors with p
   await withBrowser(async ({ navigate,evaluate,send }) => {
     await send('Emulation.setDeviceMetricsOverride',{width:390,height:900,mobile:false,deviceScaleFactor:1});
     for (const [state, label, message] of [
-      ['running','Running','Wait for the test to finish building the app.'],
-      ['conflict','Waiting','Choose Rebuild to update the packages this test needs.'],
-      ['done','Done','Measurements recorded.'],
-      ['failed','Failed','The test could not continue; see the log for details.'],
+      ['running','Running','Building the test app'],
+      ['conflict','Waiting','Choose Rebuild'],
+      ['done','Done','Measurements recorded'],
+      ['failed','Failed','See the log for details'],
     ]) {
       await navigate(`${panel.url}gallery/fixtures/dialogs.html?state=test-layout-${state}`, `!!document.querySelector('dialog[open] .ds-dialog-instruction')`);
       const reading = await evaluate(`(() => {
