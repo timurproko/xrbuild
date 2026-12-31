@@ -1173,10 +1173,8 @@ test('disabled packager-only platforms stay out of headset choices', async () =>
 
 test('preview browser uses the selected monitor and optional fullscreen startup', async () => {
   let launched: { executable: string; args: string[]; options: unknown } | null = null;
-  let resolveScript = '';
   const execute = ((_file: string, args: string[], _options: unknown, done: (error: Error | null, stdout: string) => void) => {
-    resolveScript = args.at(-1) ?? '';
-    done(null, JSON.stringify({ executable: 'C:\\Browser\\browser.exe', left: 2560, top: 0, width: 1920, height: 1080 }));
+    done(null, JSON.stringify({ executable: 'C:\\Browser\\browser.exe', screens: [{ device: '\\\\.\\DISPLAY1', primary: true, x: 0, y: 0, width: 1920, height: 1080 }] }));
   }) as any;
   const child = Object.assign(new EventEmitter(), { pid: 43210 });
   const start = ((executable: string, args: string[], options: unknown) => {
@@ -1187,13 +1185,12 @@ test('preview browser uses the selected monitor and optional fullscreen startup'
   assert.equal(await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, { kind: 'primary' }, false, launch), child);
   assert.equal(launched?.executable, 'C:\\Browser\\browser.exe');
   assert.match(launched?.args[0] ?? '', /^--user-data-dir=.*xr-build-preview-/);
-  assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--remote-debugging-pipe', '--new-window', '--window-position=2760,112', '--window-size=1520,856', 'http://127.0.0.1:5181/fullscreen-preview.html']);
+  assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--remote-debugging-pipe', '--new-window', '--window-position=200,112', '--window-size=1520,856', 'http://127.0.0.1:5181/fullscreen-preview.html']);
   assert.equal((launched?.options as any).windowsHide, false);
-  assert.match(resolveScript, /\$horizontal[\s\S]*ForEach-Object \{ \$_\.Bounds\.Width \}/);
 
   launched = null;
   await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, { kind: 'primary' }, true, launch);
-  assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--remote-debugging-pipe', '--new-window', '--window-position=2560,0', '--window-size=1920,1080', '--kiosk', 'http://127.0.0.1:5181/fullscreen-preview.html']);
+  assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--remote-debugging-pipe', '--new-window', '--window-position=0,0', '--window-size=1920,1080', '--kiosk', 'http://127.0.0.1:5181/fullscreen-preview.html']);
 });
 
 // Source: the request that Screenshots work in any browser a preview runs in. The panel tells a Firefox-based browser by
@@ -1207,7 +1204,7 @@ test('a Firefox-based preview of any name stays owned by the panel and opens a B
   await fs.writeFile(path.join(folder, 'xul.dll'), '');
   let launched: { executable: string; args: string[]; options: any } | null = null;
   const execute = ((_file: string, _args: string[], _options: unknown, done: (error: Error | null, stdout: string) => void) => {
-    done(null, JSON.stringify({ executable, left: 0, top: 0, width: 1920, height: 1080 }));
+    done(null, JSON.stringify({ executable, screens: [{ device: '\\\\.\\DISPLAY1', primary: true, x: 0, y: 0, width: 1920, height: 1080 }] }));
   }) as any;
   const child = Object.assign(new EventEmitter(), { pid: 43211, exitCode: 0, signalCode: null });
   const start = ((executable: string, args: string[], options: unknown) => { launched = { executable, args, options: options as any }; return child; }) as any;
