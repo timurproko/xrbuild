@@ -782,6 +782,8 @@ async function recorder(t: any, f: Awaited<ReturnType<typeof setup>>, clip: Retu
     const value = await response.json(); if (!response.ok) throw new Error(value.error); return value;
   };
   const entry = (await call()).entries[0]; await call('select', entry);
+  // playback.positionMs copies the broker's clock on the recorder's 25 ms refresh, so a read just after the Out release
+  // can still hold the tick before Out. It is final once playback is no longer busy: dropping the lease reads it first.
   return { call, command: (action: string, fields = {}) => call(action, { id: entry.id, revision: entry.revision, ...fields }), state: async () => (await call()).playback };
 }
 function handsClip(observations: [number, Parameters<typeof handEvent>[2]][], durationMs = 1000, complete = true): ReturnType<typeof mouseClip> {
@@ -854,8 +856,9 @@ test('real CEF mixed writer: interleaved equal-time tracks reach Out with one cl
   assert.deepEqual(consumed.map(p => p.clipSequence), Array.from({ length: 12 }, (_, i) => i + 1));
   assert.equal((await r.state()).metrics.maxPending, 1);
   await drive(f, () => !handSnapshot(f).active, 'actual Out releases the mixed hand source');
-  assert.equal((await r.state()).positionMs, 200); assert.equal(handSnapshot(f).pointerDown, false);
+  assert.equal(handSnapshot(f).pointerDown, false);
   await f.command('hands-live', { handId: 7 }); await drive(f, async () => !(await r.state()).busy, 'Out completes after fresh capture');
+  assert.equal((await r.state()).positionMs, 200);
   await f.command('hands-clear-events'); await f.command('hands-live', { handId: 7, pinch: true, grab: true });
   await wait(() => handSnapshot(f).pointerDown); await f.command('hands-live', { handId: 7 }); await wait(() => handSnapshot(f).dom.includes('click'));
 });
@@ -868,9 +871,10 @@ test('real CEF mixed writer: max-duration-finalized empty tail ends both holds a
   await wait(() => f.broker.consumerClock(f.target().targetId, f.target().consumerEpoch)?.consumedSequence === 4);
   await f.command('hands-clear-events'); f.advance(5000 - (await r.state()).positionMs);
   await wait(() => !handSnapshot(f).active && !handSnapshot(f).pointerDown && !handSnapshot(f).hands.length);
-  assert.equal((await r.state()).positionMs, 5000); assert.equal(mixedMouse(f, 'click').length, 0);
+  assert.equal(mixedMouse(f, 'click').length, 0);
   assert.equal(handSnapshot(f).dom.includes('click'), false);
   await f.command('hands-live', { handId: 7 }); await drive(f, async () => !(await r.state()).busy, 'max-duration frontier releases the shared activity after fresh live proof');
+  assert.equal((await r.state()).positionMs, 5000);
 });
 test('real CEF hands writer round trip: current geometry once, paused seek has no historical actions, Stop clears holds without rendering', { skip: !enabled, timeout: 40000 }, async t => {
   const f = await setup(t, false, false, false, {}); await f.command('hands-profile', { x: 7 });
