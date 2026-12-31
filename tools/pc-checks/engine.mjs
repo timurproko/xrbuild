@@ -11,7 +11,8 @@ import { movable } from './next.mjs';
 import { switchHeadsetModes as switchModes } from './mode-check.mjs';
 import { runHeadsetLane as runLane } from './mode-lane.mjs';
 import { MODE_LANES, NATIVE_STEP, matrixResults } from './mode-matrix.mjs';
-import { liveRenderLabel, liveSwitchUnavailableReason, renderChosen, renderDrawn, renderPatch, renderResults } from './render-results.mjs';
+import { liveRenderMessage, liveSwitchUnavailableReason, renderChosen, renderDrawn, renderPatch, renderResults } from './render-results.mjs';
+import { dialogSettings } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
 import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -568,7 +569,7 @@ export class AppRun {
         // A change is judged against the readback before it; once moved on without one, the rest is missing, not measured.
         if (next.moved() || !before) { after.push(null); continue; }
         const patch = renderPatch(change);
-        step(`changing ${liveRenderLabel(patch)} while the app runs.`);
+        step(...liveRenderMessage(patch));
         await this.setRendering(patch);
         let observed = null;
         // A return to 0 with no report for the preceding choice could still be the startup report.
@@ -1035,7 +1036,7 @@ const RUNNERS = {
     const s = run.first;
     if (options.part === 'off') {
       begin(options, 'off');
-      step('Sync render with tracking off. Keep one hand moving.');
+      step('Sync render with tracking off. Keep one hand moving.', undefined, dialogSettings(['Sync render with tracking', false]));
       await run.setSync({ enabled: false });
       const phase = await run.hold('Sync OFF', 40);
       return { phases: [phase], results: [phaseSummary(phase)] };
@@ -1045,7 +1046,7 @@ const RUNNERS = {
     const tuning = options.render !== null
       ? { frameGovernorMinFps: options.render, frameGovernorTargetHz: options.tracking, frameGovernorStepFps: options.step }
       : { frameGovernorMinFps: s.frameGovernorMinFps, frameGovernorTargetHz: s.frameGovernorTargetHz, frameGovernorStepFps: s.frameGovernorStepFps };
-    step(`Sync render with tracking ON (Render ${tuning.frameGovernorMinFps ?? '-'}, Tracking ${tuning.frameGovernorTargetHz ?? '-'}, Rate step ${tuning.frameGovernorStepFps ?? '-'}) for 60 seconds. ${MOVE}`);
+    step(`Sync render with tracking ON (Render ${tuning.frameGovernorMinFps ?? '-'}, Tracking ${tuning.frameGovernorTargetHz ?? '-'}, Rate step ${tuning.frameGovernorStepFps ?? '-'}) for 60 seconds. ${MOVE}`, undefined, dialogSettings(['Sync render with tracking', true]));
     if (switchable) { await run.setSync({ enabled: true }); if (options.render !== null) await run.setSync({ tuning }); }
     else run.note('This XR Build cannot switch Sync render with tracking during a run, so this step keeps the saved setting.');
     const on = await run.hold('Sync ON', 60);
@@ -1055,7 +1056,7 @@ const RUNNERS = {
       return { phases: [on], results: [phaseSummary(on), trace ? timelineReport(analyseTimeline(trace), run.label) : 'No timeline reading.'], files: trace ? [file] : [] };
     }
     begin(options, 'off');
-    step('Sync render with tracking OFF for 40 seconds. Keep moving the hand.');
+    step('Sync render with tracking OFF for 40 seconds. Keep moving the hand.', undefined, dialogSettings(['Sync render with tracking', false]));
     let off = null;
     if (switchable) { await run.setSync({ enabled: false }); off = await run.hold('Sync OFF', 40); }
     else run.note('Skipped: Sync render with tracking cannot be switched in this run.');
@@ -1076,7 +1077,7 @@ const RUNNERS = {
       step(`starting ${run.label} with Sync render with tracking off and the present option ${name}. The first start after an update can take a few minutes.`);
       await run.start({ handTimeline: true, launch: { syncRender: false, presentNextRefresh } });
       if (run.first.frameGovernor !== false) run.note('The host reports Sync render with tracking on; the option does nothing then, so this run will say it was not tested.');
-      step(`recording the hand timeline for 60 seconds with the option ${name}. ${MOVE}`);
+      step(`recording the hand timeline for 60 seconds with the option ${name}. ${MOVE}`, undefined, dialogSettings(['Present at the next refresh', presentNextRefresh]));
       const phase = await run.hold(label, options.holdSeconds ?? 62);
       const file = options.logFile.replace(/\.txt$/, `-${name}-hand-timeline.json`);
       const trace = await run.saveTimeline(file);
@@ -1277,7 +1278,7 @@ const RUNNERS = {
     const phases = {};
     for (const mode of ['full', 'panel']) {
       if (!begin(options, mode)) continue;
-      step(`Eye width ${EYE_WIDTH_NAMES[mode]} for ${EYE_WIDTH_S} seconds. ${MOVE} Watch thin edges, small text and your hand.`);
+      step(`Eye width ${EYE_WIDTH_NAMES[mode]} for ${EYE_WIDTH_S} seconds. ${MOVE} Watch thin edges, small text and your hand.`, undefined, dialogSettings(['Eye width', EYE_WIDTH_NAMES[mode]]));
       await switchEyeWidth(run, mode);
       phases[mode] = await run.hold(EYE_WIDTH_NAMES[mode], EYE_WIDTH_S);
     }
@@ -1296,7 +1297,7 @@ const RUNNERS = {
     const results = [];
     for (const level of levels) {
       if (!begin(options, level.name.toLowerCase())) continue;
-      step(`Scene detail ${level.name} for ${SCENE_S} seconds: starting ${run.label}, which restarts for each level. The first start after an update can take a few minutes. ${MOVE}`);
+      step(`Scene detail ${level.name} for ${SCENE_S} seconds: starting ${run.label}, which restarts for each level. The first start after an update can take a few minutes. ${MOVE}`, undefined, dialogSettings(['Scene detail', level.name]));
       await run.start({ handTimeline: true });
       await switchSceneDetail(run, level);
       const gpu = new GpuSampler();
@@ -1318,7 +1319,7 @@ const RUNNERS = {
     const seconds = options.holdSeconds ?? HAND_PRESET_S, runs = [];
     for (const preset of listed.slice(0, 2)) {
       if (!begin(options, preset === listed[0] ? 'first' : 'second')) continue;
-      step(`Hands preset ${preset.name} for ${seconds} seconds: starting ${run.label} with it, which restarts for each preset. The first start after an update can take a few minutes. ${MOVE}`);
+      step(`Hands preset ${preset.name} for ${seconds} seconds: starting ${run.label} with it, which restarts for each preset. The first start after an update can take a few minutes. ${MOVE}`, undefined, dialogSettings(['Hands preset', preset.name]));
       await run.chooseHandPreset(preset);
       await run.start({ handTimeline: false });
       runs.push({ preset, phase: await run.hold(preset.name, seconds) });
@@ -1334,7 +1335,7 @@ const RUNNERS = {
     const views = [];
     for (const view of CAMERA_VIEWS) {
       if (!begin(options, view.on ? 'on' : 'off')) continue;
-      step(`camera view ${view.on ? 'ON' : 'OFF'} for ${CAMERA_VIEW_S} seconds: starting ${run.label}${view.on ? ' again' : ', which restarts for the camera view on'}. The first start after an update can take a few minutes. ${MOVE}`);
+      step(`camera view ${view.on ? 'ON' : 'OFF'} for ${CAMERA_VIEW_S} seconds: starting ${run.label}${view.on ? ' again' : ', which restarts for the camera view on'}. The first start after an update can take a few minutes. ${MOVE}`, undefined, dialogSettings(['Camera view', view.on]));
       await run.start({ handTimeline: true });
       await switchCameraView(run, view.on);
       const phase = await run.hold(view.name, CAMERA_VIEW_S);
@@ -1928,7 +1929,7 @@ async function captureCheck(options) {
   context().log = log;
   const counted = STEP_COUNTS[check.id], total = typeof counted === 'function' ? counted(!!context().answer) : counted ?? selectedParts(check.id, options.part).length;
   let n = 0;
-  const step = (text, preparation) => { context().instruction?.(text, preparation); log.say(`\n[${clock()}] Step ${++n} of ${total}: ${text}`); };
+  const step = (text, preparation, displayInstruction) => { context().instruction?.(text, preparation, displayInstruction); log.say(`\n[${clock()}] Step ${++n} of ${total}: ${text}`); };
   const envPort = Number(process.env.XRB_PANEL_PORT) || null;
   const ports = options.port ? [options.port] : [...new Set([envPort, ...PANEL_PORTS].filter(Boolean))];
 

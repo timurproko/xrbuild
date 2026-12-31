@@ -6,7 +6,7 @@ export const isTestLog = (name: string) => testLogName.test(name);
 export function resultFiles(files: RunFile[]) {
   const attempt = (name: string) => Number(/-attempt-(\d+)\.txt$/i.exec(name)?.[1] ?? 1);
   const logs = files.filter(file => isTestLog(file.name)).sort((a,b) => attempt(b.name) - attempt(a.name) || b.name.localeCompare(a.name));
-  return [...files.filter(file => file.id === 'report'), ...logs.slice(0, 1)];
+  return [...files.filter(file => file.id === 'archive'), ...files.filter(file => file.id === 'report' || file.name === 'observations.txt'), ...logs.slice(0, 1)];
 }
 export interface CheckRun extends CheckSelection {
   id: string; start: number; build: string; status: 'Running' | 'Done';
@@ -19,6 +19,7 @@ export interface CheckRun extends CheckSelection {
   canAdvance?: boolean;
   current: string | null; completed: string[]; instruction: string; attempt: number;
   diagnostic?: string;
+  displayInstruction?: string;
   stopRequested?: boolean;
   shareableLog?: boolean;
   prompt: { id: string; question: string; choices: string[]; recovery?: boolean } | null;

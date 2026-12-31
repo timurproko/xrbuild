@@ -3,8 +3,10 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { HttpError } from './http.ts';
 import { plainDirectoryParents, takeExclusiveLock } from './private-storage.ts';
+import { fileStamp } from '@xr-build/pc-checks/engine';
 import { diagnosticText, legacyDiagnosticLog, reportResult } from './debug-test-diagnostics.ts';
-import { isTestLog, type CheckRun, type RunFile } from '../ui/shared/models/debug-tests.ts';
+import { writeFolderZip } from './zip-writer.ts';
+import { isTestLog, resultFiles, type CheckRun, type RunFile } from '../ui/shared/models/debug-tests.ts';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const keepMs = 30 * 24 * 3600000;
@@ -125,13 +127,15 @@ export class TestArchive {
     const partial = await readJson(path.join(this.folder(active),'evidence.json'), {observations:[],events:[]}).catch(e=>{if(e instanceof SyntaxError)return {observations:[],events:[]};throw e;});
     await this.finish(run, partial.observations, partial.events);
   }
-  checkpoint(run: CheckRun, observations: unknown[], events: {at:number;stage:string}[]) { return atomic(path.join(this.folder(run.id),'evidence.json'), {observations,events}); }
+  checkpoint(run: CheckRun, observations: unknown[], events: {at:number;stage:string}[], privateAnswers: { observation: number; answer: string }[] = []) {
+    return atomic(path.join(this.folder(run.id),'evidence.json'), { observations, events, ...(privateAnswers.length ? { privateAnswers } : {}) });
+  }
   async index() { return readJson<PublishedRun[]>(path.join(this.publicRoot, 'index.json'), []); }
   async history() {
     const index = await this.index();
     return (await Promise.all(index.filter(row => row.finalized >= Date.now() - keepMs).slice(0, 100).map(async row => {
       const run = await readJson<CheckRun | null>(path.join(this.folder(row.run), 'journal.json'), null);
-      return run && { ...run, finalized: row.finalized };
+      return run && { ...run, finalized: row.finalized, files: [{ id:'archive', name:`pc-check-${row.check}-${fileStamp(new Date(row.start))}.zip` }, ...run.files] };
     }))).filter((run): run is CheckRun & { finalized: number } => !!run && run.status === 'Done');
   }
   async finish(run: CheckRun, observations: unknown[], events: { at: number; stage: string }[]) {
@@ -180,11 +184,41 @@ export class TestArchive {
     }
     if (rows.length || retained.length) await atomic(path.join(this.publicRoot,'index.json'),retained);
   }
-  async file(runId: string, artifact: string, content: boolean, share = false) {
+  async file(runId: string, artifact: string, content: boolean, share = false): Promise<{ full: string; name: string; text?: string }> {
+    if (artifact === 'archive' && !content) return this.serial(async () => {
+      const run = (await this.history()).find(row => row.id === runId);
+      if (!run) throw new HttpError(404, 'The saved diagnostic file was not found.');
+      return this.zip(run);
+    });
     const run = (await this.history()).find(row => row.id === runId);
     const file = run?.files.find(file => file.id === artifact);
     if (!file || !run || (artifact !== 'report' && !isTestLog(file.name) && file.name !== 'observations.txt' && !captureName.test(file.name))) throw new HttpError(404, 'The saved diagnostic file was not found.');
-    if (share && artifact !== 'report' && !isTestLog(file.name)) throw new HttpError(403, 'Only the report and test log can be shared.');
+    return this.savedFile(run, file, content, share);
+  }
+  private async zip(run: CheckRun) {
+    const archive = run.files.find(file => file.id === 'archive')!;
+    const folder = this.folder(run.id);
+    await plainDirectoryParents(folder);
+    const full = path.join(folder, archive.name);
+    const stage = await fs.mkdtemp(path.join(folder, '.zip-'));
+    try {
+      const entries = path.join(stage, 'entries'), zip = path.join(stage, 'archive.zip');
+      await fs.mkdir(entries);
+      for (const file of resultFiles(run.files)) {
+        if (file.id === archive.id) continue;
+        const member = await this.savedFile(run, file, false, true);
+        const target = path.join(entries, member.name), stamp = new Date(run.start);
+        await fs.copyFile(member.full, target);
+        await fs.utimes(target, stamp, stamp);
+      }
+      await writeFolderZip(entries, zip);
+      await fs.rename(zip, full);
+      return { full, name:archive.name };
+    } finally { await fs.rm(stage, { recursive:true, force:true }); }
+  }
+  private async savedFile(run: CheckRun, file: RunFile, content: boolean, share: boolean): Promise<{ full: string; name: string; text?: string }> {
+    const artifact = file.id;
+    if (share && !resultFiles(run.files).includes(file)) throw new HttpError(403, 'Only the listed result files can be shared.');
     const full = artifact === 'report' ? path.join(this.publicRoot, run.id, 'report.json') : path.join(this.folder(run.id), file.name);
     await plainDirectoryParents(path.dirname(full));
     const stat = await fs.lstat(full);
@@ -203,12 +237,19 @@ export class TestArchive {
       }
       return { full, name: 'report.json', ...(content ? {text} : {}) };
     }
-    if (share && !run.shareableLog) {
+    if (share && (file.name === 'observations.txt' || !run.shareableLog)) {
       const shared = path.join(this.folder(run.id), 'shared', file.name);
-      const text = legacyDiagnosticLog(await textFile(full, 64 * 1024 * 1024));
+      // Legacy notes contain arbitrary wearer text; only the manifested public answers are shareable.
+      const text = file.name === 'observations.txt' ? await this.legacyObservations(run) : legacyDiagnosticLog(await textFile(full, 64 * 1024 * 1024));
       await atomicText(shared, text);
       return { full: shared, name: file.name };
     }
     return { full, name: file.name };
+  }
+  private async legacyObservations(run: CheckRun) {
+    const report = await this.savedFile(run, run.files.find(file => file.id === 'report')!, true, true);
+    const { observations } = JSON.parse(report.text!) as { observations?: { question?: string; answer?: string }[] };
+    return (observations ?? []).flatMap(({ question, answer }) =>
+      typeof question === 'string' && typeof answer === 'string' && question !== 'Capture taken' ? [`${question}\n${answer}\n`] : []).join('');
   }
 }

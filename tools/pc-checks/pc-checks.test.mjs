@@ -1528,10 +1528,13 @@ test('headset Render check changes Anti-aliasing and Render scale in one run and
   try {
     const run = new AppRun({ port: server.address().port, project: { id: 'ui-kit' }, label: 'UI Kit' }, { say() {} });
     const steps = [], variant = RENDER_VARIANTS.at(-1);
-    const { before, after } = await run.runHeadsetRender(variant.render, variant.live, 0, line => steps.push(line));
+    const { before, after } = await run.runHeadsetRender(variant.render, variant.live, 0, (line, _preparation, display) => steps.push({line,display}));
     assert.equal(starts, 1, 'every change reaches the same run');
     assert.deepEqual(writes, [[1, { antialias: 'off' }], [1, { renderScale: 1.5 }], [1, { antialias: 'on' }], [1, { renderScale: 1 }]]);
-    assert.deepEqual(steps.filter(line => line.startsWith('changing')), ['changing Anti-aliasing to Off while the app runs.', 'changing Render scale to 150% while the app runs.',
+    // The Debug Tests wording request keeps setting changes terse in the dialog and detailed in the log.
+    const changes = steps.filter(({line}) => line.startsWith('changing'));
+    assert.deepEqual(changes.map(({display}) => display), ['Anti-aliasing: Off', 'Render scale: 150%', 'Anti-aliasing: On', 'Render scale: 100%']);
+    assert.deepEqual(changes.map(({line}) => line), ['changing Anti-aliasing to Off while the app runs.', 'changing Render scale to 150% while the app runs.',
       'changing Anti-aliasing to On while the app runs.', 'changing Render scale to 100% while the app runs.']);
     assert.deepEqual([before, ...after].map(r => [r.width, r.height, r.layerAntialias]), [[3360, 1760, true], [3360, 1760, false], [5040, 2640, false], [5040, 2640, true], [3360, 1760, true]]);
     const lines = renderResults([{ ...variant, before, after }]);

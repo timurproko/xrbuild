@@ -1,6 +1,7 @@
 export interface CheckPart { id: string; name: string; seconds?: number }
 export interface CheckItem { id: string; title: string; number: number; parts: CheckPart[]; platforms: string[] }
 export function preparationFor(check: string, part: string): string[];
+export function fileStamp(date: Date): string;
 /** The live Pointer and Input test's reading labels, and the saved fields it reads back after Stop. */
 export const LIVE_LABELS: readonly string[];
 export const LIVE_SAVED_FIELDS: readonly string[];
@@ -9,7 +10,7 @@ export interface CheckIO {
   sessionHeader: string; signal: AbortSignal; ownedOnly: boolean;
   recover(reason: string): Promise<boolean>;
   completed(id: string): void;
-  part(id: string): void; instruction(text: string, preparation?: string): void;
+  part(id: string): void; instruction(text: string, preparation?: string, displayInstruction?: string): void;
   answer(question: string, choices: string[], signal: AbortSignal): Promise<string>;
   reading(value: Record<string, unknown>, part?: string): void;
   /** Offers Next while a wait or measurement runs; `signal` aborts when the person presses it, `end` withdraws the offer. */

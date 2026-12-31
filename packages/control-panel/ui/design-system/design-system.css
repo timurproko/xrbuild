@@ -455,8 +455,8 @@ body[data-app-run="active"]:not([data-test-run="active"]) #test-run-controls { d
 
 /* Compact inline navigation, without card/button chrome on every choice. */
 .ds-choice-list { display: grid; gap: var(--ds-space-2); }
-.ds-choice-list > button { --fill: transparent; --edge: transparent; --ink: var(--ds-text-secondary); padding: var(--ds-space-6) var(--ds-space-8); text-align: left; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
-.ds-choice-list > button[aria-pressed="true"] { --fill: var(--ds-interactive-subtle); --ink: var(--ds-text-primary); font-weight: var(--ds-font-weight-semibold); }
+.ds-choice-list > button, .ds-choice-list > li > button { --fill: transparent; --edge: transparent; --ink: var(--ds-text-secondary); padding: var(--ds-space-6) var(--ds-space-8); text-align: left; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
+.ds-choice-list > button[aria-pressed="true"], .ds-choice-list > li > button[aria-pressed="true"] { --fill: var(--ds-interactive-subtle); --ink: var(--ds-text-primary); font-weight: var(--ds-font-weight-semibold); }
 
 /* Controls */
 button, .ds-button-link { --fill: var(--ds-surface-subtle); --edge: color-mix(in srgb, var(--ds-text-secondary) 45%, var(--ds-border-default)); --ink: var(--ds-text-primary); --tint: var(--ds-interactive); --tint-edge: var(--ds-interactive); font: inherit; font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); color: var(--ink); background: var(--fill); border: 1px solid var(--edge); border-radius: var(--ds-radius-md); padding: var(--ds-space-8) var(--ds-space-16); cursor: pointer; transition: background-color var(--ds-duration-fast), border-color var(--ds-duration-fast); }
@@ -1037,12 +1037,18 @@ button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 /
 .ds-setup-group-header { display: grid; gap: var(--ds-space-8); margin-bottom: var(--ds-space-8); }
 .ds-setup-group-header h4, .ds-setup-card .ds-setup-heading > .ds-setup-label { margin: 0; color: var(--ds-text-primary); font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-semibold); }
 .ds-setup-checks { display: grid; grid-auto-rows: 1fr; margin: 0; padding: 0; list-style: none; }
-.ds-setup-checks > .ds-setup-step, .ds-setup-status { grid-template-columns: minmax(0, 1fr) calc(2 * var(--ds-space-48)); min-block-size: var(--ds-header-control-h); padding-block: var(--ds-space-4); align-items: center; box-sizing: border-box; }
+.ds-setup-checks > .ds-setup-step, .ds-setup-status { grid-template-columns: minmax(0, 1fr) calc(2 * var(--ds-space-48)); min-block-size: calc(var(--ds-header-control-h) + 1px); padding-block: var(--ds-space-4); align-items: center; box-sizing: border-box; }
 .ds-setup-checks > .ds-setup-step > :first-child, .ds-setup-status > :first-child { overflow-wrap: anywhere; }
 .ds-setup-checks > .ds-setup-step > :nth-child(2), .ds-setup-status > :nth-child(2) { justify-self: end; }
 .ds-setup-checks .ds-setup-label { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
 .ds-setup-checks > .ds-setup-step:last-child { border-bottom-color: transparent; }
 .ds-setup-status { border-bottom: 0; }
+.ds-setup-choices { gap: 0; }
+.ds-setup-choices > .ds-setup-step { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; padding-block: 0; }
+.ds-setup-choices > .ds-setup-step > button { min-width: 0; padding-block: calc(var(--ds-space-4) - 1px); }
+.ds-setup-choices > .ds-setup-step:has(> button:is([aria-pressed="true"], :hover, :focus-visible)),
+.ds-setup-choices > .ds-setup-step:has(+ .ds-setup-step > button:is([aria-pressed="true"], :hover, :focus-visible)) { border-bottom-color: transparent; }
+.ds-stack:has(> [role="tabpanel"] > .ds-setup-choices) { row-gap: var(--card-block); }
 :is(.ds-card, .card) > .ds-setup-checks:last-child { margin-block-start: calc(var(--card-block) - var(--ds-space-stack)); }
 :is(.ds-card, .card) > .ds-card-heading:has(+ .ds-setup-checks:last-child) { margin-block-end: 0; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ds-space-12) var(--ds-space-16); }

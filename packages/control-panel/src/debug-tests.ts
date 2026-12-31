@@ -41,7 +41,8 @@ export class DebugTests {
   private recovered: Promise<void> | null = null;
   private saveError: string | null = null;
   private note: ((kind: string) => void) | null = null;
-  constructor(ports: Ports) { this.ports = ports; }
+  private readonly runCheck: typeof executeCheck;
+  constructor(ports: Ports, runCheck = executeCheck) { this.ports = ports; this.runCheck = runCheck; }
   async close() { this.closing = true; this.cancel?.abort(); await this.work; }
   private async pick() {
     if (process.platform !== 'win32') throw new HttpError(409, 'Choose an installed application on Windows.');
@@ -92,6 +93,7 @@ export class DebugTests {
   }
   private async execute(run: CheckRun, exe: string | null, signal: AbortSignal) {
     const { archive } = this.ports, observations: unknown[] = [], events: { at: number; stage: string }[] = [];
+    const privateAnswers: { observation: number; answer: string }[] = [];
     // A capture taken from the header while this run is active is part of its report, under the step it happened in.
     this.note = kind => { observations.push({ part: run.current, attempt: run.attempt, question: 'Capture taken', answer: kind }); update('capture'); };
     let writes = Promise.resolve(), journalError: unknown, incomplete = false;
@@ -99,16 +101,17 @@ export class DebugTests {
     const complete = (id: string) => {if (!run.completed.includes(id)) run.completed.push(id);};
     const update = (stage: string) => {
       if (events.length < 1000) events.push({ at: Date.now(), stage });
-      const version = structuredClone(run), evidence = structuredClone(observations), timeline = structuredClone(events);
-      writes = writes.then(async () => { await archive.checkpoint(version, evidence, timeline); await archive.save(version); }).catch(error => { journalError = error; this.cancel?.abort(); });
+      const version = structuredClone(run), evidence = structuredClone(observations), timeline = structuredClone(events), notes = privateAnswers.slice();
+      writes = writes.then(async () => { await archive.checkpoint(version, evidence, timeline, notes); await archive.save(version); }).catch(error => { journalError = error; this.cancel?.abort(); });
       this.ports.log(`${run.check}: ${run.instruction}`); this.ports.changed(run.id);
     };
-    const question = async (text: string, options: string[], recovery = false) => {
+    const question = async (text: string, options: string[], recovery = false, accepted?: (answer: string) => void) => {
       signal.throwIfAborted();
-      run.prompt = { id: randomUUID(), question: text, choices: options, recovery }; run.instruction = text; update(recovery ? 'recovery' : 'observation');
+      run.prompt = { id: randomUUID(), question: text, choices: options, recovery }; run.instruction = text; run.displayInstruction = undefined; update(recovery ? 'recovery' : 'observation');
       let stop: () => void = () => {};
       try { return await new Promise<string>((resolve, reject) => {
-        this.respond = resolve; stop = () => reject(new Error('Stopped')); signal.addEventListener('abort', stop, { once:true });
+        this.respond = answer => { resolve(answer); accepted?.(answer); };
+        stop = () => reject(new Error('Stopped')); signal.addEventListener('abort', stop, { once:true });
       }); } finally { signal.removeEventListener('abort', stop); this.respond = null; run.prompt = null; }
     };
     const io: CheckIO = {
@@ -123,25 +126,24 @@ export class DebugTests {
         return { signal: press.signal, end: () => { if (this.next === press) this.next = null; run.canAdvance = false; update('advance-ended'); } };
       },
       completed: id=>{complete(id);update('completed:'+id);},
-      part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; update('part:'+id); },
-      instruction: (text, preparation) => {
+      part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; run.displayInstruction = undefined; update('part:'+id); },
+      instruction: (text, preparation, displayInstruction) => {
         if (signal.aborted) return;
         if (!run.current && preparation && run.preparation) {
           const stage = run.preparation.steps.indexOf(preparation);
           if (stage >= 0) run.preparation.current = stage;
         }
-        run.instruction = text; update(stageOf(text));
+        run.instruction = text; run.displayInstruction = displayInstruction; update(stageOf(text));
       },
-      answer: async (text, options) => {
-        const answer = await question(text, options);
-        // Free text stays with the local capture. Only the runner's finite answer set can enter a shareable report.
+      answer: (text, options) => question(text, options, false, answer => {
+        // Checkpoint on acceptance so a Stop can never discard an answer the panel acknowledged.
+        const offered = options.includes(answer);
         if (['Could not tell','Could not compare','Reference unavailable'].includes(answer)) incomplete = true;
-        observations.push({ part: run.current, attempt:run.attempt, question: text, answer: options.includes(answer) ? answer : 'Custom observation (local only)' });
-        fs.appendFileSync(path.join(archive.folder(run.id), 'observations.txt'), `${text}\n${answer}\n`, {mode:0o600});
-        // The answered question must not stay on screen without buttons while the next step prepares.
-        run.instruction = 'Answer saved. Preparing the next step.';
-        update('answer'); return answer;
-      },
+        if (!offered) privateAnswers.push({ observation:observations.length, answer });
+        observations.push({ part:run.current, attempt:run.attempt, question:text, answer:offered ? answer : 'Custom observation (local only)' });
+        run.prompt = null; run.instruction = 'Answer saved. Preparing the next step.';
+        update('answer');
+      }),
       reading: (value,part) => {
         const evidence = shareReading(value);
         if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) incomplete = true;
@@ -170,7 +172,7 @@ export class DebugTests {
     try {
       for (;;) {
         try {
-          await executeCheck({ ...run, exe, app: run.app || null, port:this.ports.port, out:archive.folder(run.id), render:null, tracking:null, step:null }, io);
+          await this.runCheck({ ...run, exe, app: run.app || null, port:this.ports.port, out:archive.folder(run.id), render:null, tracking:null, step:null }, io);
           signal.throwIfAborted();
           if (!bench && run.current) complete(run.current);
           const parts = choices.find(c=>c.id === run.check)!.parts.filter(p=>run.part === 'all' || p.id === run.part);
