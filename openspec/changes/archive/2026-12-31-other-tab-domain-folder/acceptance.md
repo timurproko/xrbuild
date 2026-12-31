@@ -9,6 +9,8 @@ The maintainer integration decision accepts these scenarios:
 - Pressing the folder button opens the folder the Domain hint shows, resolved through the same Windows known folder the package uses.
 - Before the package has made its folder, the button opens the nearest existing folder above it, a notice names both, and nothing is created.
 - At 100%, 125% and 150% display scale, the second row, the button and the card's bottom edge stay at the same place when switching between Build and Publish, and the Embedded pill stays centred on the Platform tabs.
+- Restart in More is available with the hover text Restart the panel whenever nothing blocks it, on every panel page, and choosing it restarts the panel.
+- A launch still starting or stopping blocks only Rebuild; an Update, a Rebuild, desktop setup, an install, a publication, a started app or a Debug test still disable Restart with their reason.
 
 ```openspec-delivery
 {
@@ -26,11 +28,13 @@ The maintainer integration decision accepts these scenarios:
     "The Domain input shows a folder button at its right edge with the tooltip Open folder, built like the API key show button.",
     "Pressing the folder button opens the folder the Domain hint shows, resolved through the same Windows known folder the package uses.",
     "Before the package has made its folder, the button opens the nearest existing folder above it, a notice names both, and nothing is created.",
-    "At 100%, 125% and 150% display scale, the second row, the button and the card's bottom edge stay at the same place when switching between Build and Publish, and the Embedded pill stays centred on the Platform tabs."
+    "At 100%, 125% and 150% display scale, the second row, the button and the card's bottom edge stay at the same place when switching between Build and Publish, and the Embedded pill stays centred on the Platform tabs.",
+    "Restart in More is available with the hover text Restart the panel whenever nothing blocks it, on every panel page, and choosing it restarts the panel.",
+    "A launch still starting or stopping blocks only Rebuild; an Update, a Rebuild, desktop setup, an install, a publication, a started app or a Debug test still disable Restart with their reason."
   ],
-  "archiveDigest": "1d1b29f3544877d9ca7c9f02dd561ff898f6351e754994d5fdaf4bdace0ebfd4",
-  "specDigest": "cf73e38e4a1d788842b6788c1728b30a7b3fb2a834de71998b6e8c0af31d0f60",
-  "tasksDigest": "f1d5f1b0e5679765519d0ee440cc8a60348444214f3728546e9ea3ae816fc30f",
+  "archiveDigest": "3ddc61cc90e986ebb03bc244b9697e774d7dd892fbb416664b199b0faab32369",
+  "specDigest": "64404ed8a044e79cdbbf123f4a7d49a9eda5f7da4fe075128c68a88bb1c13c54",
+  "tasksDigest": "f1bf09b05ce625572ea4bf76f676d4aacb194518a76592ebc1ca693400455632",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
