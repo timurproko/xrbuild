@@ -473,7 +473,6 @@ test('the run bar camera stays on screen on every frame while an app launches an
   });
 });
 
-// Asked for: the empty Screenshots tab says just "No recordings yet." and sits centered, as Debug's empty text does.
 // Intent: "scroll in recordings drawer need to be fixed and placed on rigth as main scrollbar". The drawer's own tab
 // panel scrolls, as Jobs and Logs do: its scrollbar sits at the window's right edge with the page scrollbar's inset,
 // never over a tile, the tiles span from the drawer title to the Hide chevron, and they scroll up to the toolbar line and
@@ -521,6 +520,7 @@ test('the Recordings drawer scrolls as one panel with its scrollbar at the windo
   });
 });
 
+// Asked for: the empty Screenshots tab says just "No recordings yet." and sits centered, as Debug's empty text does.
 test('Screenshots with none yet says No screenshots yet, centered in the tab', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const { panel } = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
