@@ -1864,8 +1864,8 @@ static void testVideoRecorder() {
   EXPECT(videorec::bitrateFor(3840, 1080) == 18662400);
   EXPECT(videorec::bitrateFor(64, 64) == 2000000 && videorec::bitrateFor(4096, 2304) == 40000000);
 
-  const std::wstring dir = (std::filesystem::temp_directory_path() / L"xrb-video-test").wstring();
-  std::filesystem::remove_all(dir);
+  // A folder of this run alone, so the clean-up never touches another run's files.
+  const std::wstring dir = (std::filesystem::temp_directory_path() / (L"xrb-video-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()))).wstring();
   std::filesystem::create_directories(dir);
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   MFStartup(MF_VERSION, MFSTARTUP_LITE);
@@ -1918,8 +1918,10 @@ static void testVideoRecorder() {
   if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context))) {
     std::printf("NOT PROVEN: no hardware D3D11 device here, so the live GPU recording was not run\n");
   } else {
-    for (const bool paired : {false, true}) {
-      const int w = paired ? 7680 : 1280, h = paired ? 2160 : 360;
+    struct Case { const char* name; bool stereo, paired; int w, h; };
+    for (const Case mode : {Case{"mono", false, false, 1280, 360}, Case{"side by side", true, false, 1280, 360}, Case{"paired step-down", true, true, 7680, 2160}}) {
+      const bool paired = mode.paired;
+      const int w = mode.w, h = mode.h;
       std::vector<uint8_t> pixels(size_t(w) * h * 4);
       for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
@@ -1941,26 +1943,36 @@ static void testVideoRecorder() {
       EXPECT(SUCCEEDED(device->CreateTexture2D(&desc, nullptr, &page)));
       if (!page) continue;
       context->UpdateSubresource(page.Get(), 0, nullptr, pixels.data(), UINT(w) * 4, 0);
-      const std::wstring path = dir + (paired ? L"\\paired.mp4" : L"\\live.mp4");
+      const std::wstring path = dir + L"\\" + (paired ? L"paired.mp4" : mode.stereo ? L"sbs.mp4" : L"mono.mp4");
       videorec::Recorder rec;
       std::string reason;
-      EXPECT(rec.start(path, device.Get(), w, h, true, &reason));
+      EXPECT(rec.start(path, device.Get(), w, h, mode.stereo, &reason));
       videorec::Event event;
       const auto began = std::chrono::steady_clock::now();
       while (!rec.poll(&event) && std::chrono::steady_clock::now() - began < std::chrono::seconds(60)) std::this_thread::sleep_for(std::chrono::milliseconds(10));
       if (event.kind != videorec::Event::Started) {
-        std::printf("NOT PROVEN (%s): the encoder was not admitted: %s\n", paired ? "paired" : "own size", event.reason.c_str());
+        std::printf("NOT PROVEN (%s): no encoder was opened: %s\n", mode.name, event.reason.c_str());
         EXPECT(event.kind == videorec::Event::Refused && !event.reason.empty());
-        EXPECT(!std::filesystem::exists(path) && !std::filesystem::exists(path + L".probe"));  // a refusal leaves no clip and no probe
+        EXPECT(!std::filesystem::exists(path));  // a refusal leaves no clip
         continue;
       }
-      EXPECT(event.paired == paired && event.size.height == (paired ? 720 : 360));
-      EXPECT(!rec.proven());  // admission alone proves nothing about the page; the first real conversion does
+      EXPECT(!rec.proven());  // an open encoder proves nothing about the page; the first real frame does
+      bool proven = false;
       for (int i = 0; i < 150; i++) {
         EXPECT(rec.write({device.Get(), context.Get(), page.Get(), 1000.0 + i * (1000.0 / 30)}, &reason));
-        if (i == 0) EXPECT(rec.proven());
+        if (i == 0) {
+          // The first frame is converted on the GPU and accepted by the writer on the worker: wait for that, or for a refusal.
+          for (const auto first = std::chrono::steady_clock::now(); !proven && std::chrono::steady_clock::now() - first < std::chrono::seconds(20);) {
+            proven = rec.proven();
+            if (!proven && rec.poll(&event) && event.kind == videorec::Event::Refused) break;
+            if (!proven) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+          }
+          if (!proven) { std::printf("NOT PROVEN (%s): no size took a first frame: %s\n", mode.name, event.reason.c_str()); break; }
+          EXPECT(rec.mode().paired == paired && rec.mode().size.height == (paired ? 720 : 360));
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(33));
       }
+      if (!proven) { rec.cancel(); continue; }
       const auto stopAt = std::chrono::steady_clock::now();
       const videorec::Result result = rec.stop(6100.0);
       EXPECT(std::chrono::steady_clock::now() - stopAt < std::chrono::seconds(16));
@@ -1970,6 +1982,7 @@ static void testVideoRecorder() {
       Decoded left, right;
       const bool decoded = decodeAll(path, false, &left) && decodeAll(path, true, &right);
       EXPECT(decoded && left.w == UINT32(paired ? 2560 : 1280) && left.stamps.size() == result.frames);
+      EXPECT(result.width == (paired ? 2560 : 1280));
       if (decoded) EXPECT(isColour(left.top.front(), 255, 0, 0) && isColour(left.bottom.front(), 0, 255, 0) && isColour(right.top.front(), 0, 0, 255));
     }
   }

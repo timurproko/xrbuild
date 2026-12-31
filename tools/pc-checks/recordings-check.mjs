@@ -73,6 +73,9 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const head = ranged.ok ? Buffer.from(await ranged.arrayBuffer()) : Buffer.alloc(0);
     const played = ranged.status === 206 && head.subarray(4, 8).toString() === 'ftyp';
     results.push(`${tag}: ${clip.state} ${(clip.durationMs / 1000).toFixed(1)} s at ${shape}${clip.reason ? ` (${clip.reason})` : ''}; ${played ? 'opened again by byte range' : `could not be opened by byte range (status ${ranged.status})`}.`);
+    // Actual mode, in one place: what the encoder was asked for against what the display showed.
+    const wide = shown.stereo ? shown.eyeW * 2 : shown.eyeW;
+    results.push(`${tag} mode: ${clip.width === wide && clip.height === shown.eyeH ? 'the display\'s own size' : `stepped down to ${clip.width}x${clip.height} from ${wide}x${shown.eyeH}`}; ${(clip.durationMs / 1000).toFixed(1)} s kept for a 6 s recording. Not tested here: decoded frame cadence and drops (the host log carries the frame and drop counts), loss or resize while recording, and the app ending during a recording.`);
     if (clip.layout !== 'sbs') { results.push(`${tag}: one view, so there is no eye to export.`); return; }
     const digests = {};
     for (const eye of ['left', 'right']) {
