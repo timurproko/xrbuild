@@ -1298,7 +1298,7 @@ int main() {
                   // A line that names no id gets no answer; the panel's own timeout ends the request.
                 } else if (command == 'x') {
                   if (!videoId.empty() && videoId == line) finishVideo("");
-                  else videoAnswer({{"id", line}, {"event", "stopped"}, {"ok", false}, {"reason", "No video with that id is recording."}});
+                  else videoAnswer({{"id", line}, {"event", "stopped"}, {"ok", false}, {"pending", std::any_of(videoRetired.begin(), videoRetired.end(), [](const auto& r) { return !r->finished(); })}, {"reason", "No video with that id is recording."}});
                 } else {
                   const std::string id = line.substr(0, comma);
                   std::string reason;
@@ -1346,6 +1346,9 @@ int main() {
               videoRetired.push_back(std::move(videoRecorder));
               videoId.clear();
               videoOpening = false;
+              videoLost = videoAdmitted = false;
+              videoLostReason.clear();
+              presenter.setPageTap(nullptr);
             } else if (event.kind == videorec::Event::Stopped) {
               presenter.setPageTap(nullptr);
               videoStopped(event.result, videoLostReason);
@@ -1365,6 +1368,10 @@ int main() {
               presenter.setPageTap(nullptr);
             } else if (videoRecorder->proven()) {
               videoOpening = false;
+              const videorec::Event mode = videoRecorder->mode();
+              videoSize = mode.size;
+              videoBitrate = mode.bitrate;
+              videoPaired = mode.paired;
               videoAnswer({{"id", videoId}, {"event", "started"}, {"ok", true}, {"width", videoSize.width}, {"height", videoSize.height}, {"stereo", videoStereo}, {"bitrate", videoBitrate}, {"paired", videoPaired}});
             }
           }

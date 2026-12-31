@@ -38,8 +38,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 constexpr size_t kPoolSize = 6;       // surfaces in flight, plus the one the clip holds for a still page
-constexpr int kProbeFrames = 30;      // one second of work at kFps, after the first frame has started the encoder
-constexpr int kMarkerWaitMs = 4000, kFinalizeWaitMs = 10000, kStopWaitMs = 15000, kExitWaitMs = 5000;
+constexpr int kFinalizeWaitMs = 10000, kStopWaitMs = 15000, kExitWaitMs = 5000;
 constexpr LONGLONG kFrame100ns = 10000000LL / kFps;
 
 std::string hex(HRESULT hr) {
@@ -68,11 +67,10 @@ struct MfScope {
   ~MfScope() { if (SUCCEEDED(hr)) MFShutdown(); }
 };
 
-// Answers the sink writer's asynchronous markers and finalize, so every wait on the encoder has a deadline.
+// Answers the sink writer's asynchronous finalize, so the wait on the encoder has a deadline.
 struct SinkEvents : IMFSinkWriterCallback {
   std::mutex lock;
   std::condition_variable wake;
-  std::vector<Clock::time_point> markers;
   bool finalized = false;
   HRESULT finalizeHr = E_PENDING;
   std::atomic<long> refs{1};
@@ -84,11 +82,7 @@ struct SinkEvents : IMFSinkWriterCallback {
   STDMETHODIMP_(ULONG) AddRef() override { return ++refs; }
   STDMETHODIMP_(ULONG) Release() override { const long left = --refs; if (!left) delete this; return left; }
   STDMETHODIMP OnFinalize(HRESULT hr) override { { std::lock_guard<std::mutex> hold(lock); finalized = true; finalizeHr = hr; } wake.notify_all(); return S_OK; }
-  STDMETHODIMP OnMarker(DWORD, void*) override { { std::lock_guard<std::mutex> hold(lock); markers.push_back(Clock::now()); } wake.notify_all(); return S_OK; }
-  bool waitMarkers(size_t count, int ms) {
-    std::unique_lock<std::mutex> hold(lock);
-    return wake.wait_for(hold, std::chrono::milliseconds(ms), [&] { return markers.size() >= count; });
-  }
+  STDMETHODIMP OnMarker(DWORD, void*) override { return S_OK; }
   bool waitFinalized(int ms) {
     std::unique_lock<std::mutex> hold(lock);
     return wake.wait_for(hold, std::chrono::milliseconds(ms), [&] { return finalized; });
@@ -241,9 +235,6 @@ bool closeSink(Sink* sink, std::string* why) {
   return ok;
 }
 
-// Throughput the encoder sustains at `size`, measured on a synthetic NV12 surface of mid-complexity content through a real
-// writer into a file that is deleted again: frames per second over kProbeFrames after the first one has started the
-// encoder. Marker times are when the sink says the earlier samples are done, so asynchronous acceptance cannot flatter it.
 // Submitted GPU work is not finished work: the event query signals once everything issued before it has completed.
 bool waitConverted(ID3D11Device* device, ID3D11Query* query) {
   if (!query) return true;
@@ -259,15 +250,8 @@ bool waitConverted(ID3D11Device* device, ID3D11Query* query) {
   }
 }
 
-bool measure(ID3D11Device* device, IMFDXGIDeviceManager* manager, const std::wstring& probePath, Size size, double* fps, std::string* why) {
-  std::vector<uint8_t> data(static_cast<size_t>(size.width) * size.height * 3 / 2);
-  uint32_t noise = 12345;
-  for (int y = 0; y < size.height; y++)
-    for (int x = 0; x < size.width; x++) {
-      noise = noise * 1664525u + 1013904223u;
-      data[static_cast<size_t>(y) * size.width + x] = static_cast<uint8_t>(40 + (x * 150 / size.width) + ((noise >> 24) & 15));
-    }
-  std::fill(data.begin() + static_cast<size_t>(size.width) * size.height, data.end(), 128);
+// Encoder surfaces for a coded size, drawn into by the GPU converter.
+bool makePool(ID3D11Device* device, Size size, Pool* pool, std::string* why) {
   D3D11_TEXTURE2D_DESC desc{};
   desc.Width = size.width;
   desc.Height = size.height;
@@ -275,36 +259,15 @@ bool measure(ID3D11Device* device, IMFDXGIDeviceManager* manager, const std::wst
   desc.Format = DXGI_FORMAT_NV12;
   desc.SampleDesc = {1, 0};
   desc.BindFlags = D3D11_BIND_RENDER_TARGET;
-  D3D11_SUBRESOURCE_DATA initial{data.data(), static_cast<UINT>(size.width), 0};
-  ComPtr<ID3D11Texture2D> texture;
-  const HRESULT made = device->CreateTexture2D(&desc, &initial, &texture);
-  if (FAILED(made)) { *why = "The GPU could not make a " + pixels(size) + " encoder surface (" + hex(made) + ")."; return false; }
-  // The name is unique to this process and instant, and the sink refuses an existing file, so cleanup only deletes what this probe made.
-  Sink sink;
-  std::string closeWhy;
-  const auto finish = [&](bool ok) {
-    const bool closed = closeSink(&sink, &closeWhy);
-    sink = Sink();
-    DeleteFileW(probePath.c_str());
-    if (ok && !closed) { *why = "The probe file could not be finished at " + pixels(size) + ": " + closeWhy; return false; }
-    return ok;
-  };
-  if (!openSink(&sink, probePath, size, bitrateFor(size.width, size.height), manager, why)) return finish(false);
-  for (int i = 0; i <= kProbeFrames; i++) {
-    ComPtr<IMFSample> sample = surfaceSample(texture.Get(), size, i * kFrame100ns, nullptr, 0, why);
-    if (!sample) return finish(false);
-    const HRESULT hr = sink.writer->WriteSample(sink.index, sample.Get());
-    if (FAILED(hr)) { *why = writeFailure(hr); return finish(false); }
-    if (i == 0 || i == kProbeFrames) {
-      sink.writer->PlaceMarker(sink.index, nullptr);
-      if (!sink.events->waitMarkers(i == 0 ? 1 : 2, kMarkerWaitMs)) { *why = "The hardware encoder did not answer in time at " + pixels(size) + "."; return finish(false); }
-    }
+  for (size_t i = 0; i < kPoolSize; i++) {
+    ComPtr<ID3D11Texture2D> texture;
+    const HRESULT hr = device->CreateTexture2D(&desc, nullptr, &texture);
+    if (FAILED(hr)) { *why = "The GPU could not make a " + pixels(size) + " encoder surface (" + hex(hr) + ")."; return false; }
+    pool->textures.push_back(texture);
+    pool->refs.push_back(0);
+    pool->freeList.push_back(static_cast<int>(i));
   }
-  std::vector<Clock::time_point> marks;
-  { std::lock_guard<std::mutex> hold(sink.events->lock); marks = sink.events->markers; }
-  const double seconds = std::chrono::duration<double>(marks[1] - marks[0]).count();
-  *fps = seconds > 0 ? kProbeFrames / seconds : 0;
-  return finish(true);
+  return true;
 }
 
 }  // namespace
@@ -349,14 +312,16 @@ struct Recorder::Core {
 
   std::mutex lock;
   std::condition_variable wake;
-  struct Job { int index; double timeMs; ComPtr<ID3D11Query> converted; };
+  struct Job { std::shared_ptr<Pool> pool; int index; double timeMs; ComPtr<ID3D11Query> converted; };
   std::deque<Job> queue;
   bool closing = false, done = false, started = false, eventReady = false;
   double stopMs = -1;
   Event event;
   std::shared_ptr<Pool> pool;
   Size coded;
-  std::atomic<bool> admitted{false}, failed{false}, proven{false};  // proven: a real page frame was converted and queued
+  std::atomic<bool> admitted{false}, failed{false}, proven{false};  // proven: the encoder accepted a converted page frame
+  bool retry = false;  // the first frame could not be converted at this size: the worker steps down to the next candidate
+  std::atomic<bool> canStepDown{false};
   std::string failure;
   double firstMs = -1, lastMs = -1;
   uint64_t frames = 0;
@@ -369,7 +334,7 @@ namespace {
 
 // Reports a refusal or failure once, with the reason for the person.
 void refuse(Recorder::Core& c, const std::string& reason) {
-  { std::lock_guard<std::mutex> hold(c.lock); if (!c.admitted) { c.event.kind = Event::Refused; c.event.reason = reason; c.eventReady = true; } if (!c.failed) { c.failure = reason; c.failed = true; } }
+  { std::lock_guard<std::mutex> hold(c.lock); if (!c.proven) { c.event.kind = Event::Refused; c.event.reason = reason; c.eventReady = true; } if (!c.failed) { c.failure = reason; c.failed = true; } }
 }
 
 void runWorker(std::shared_ptr<Recorder::Core> core) {
@@ -393,93 +358,105 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
       ComPtr<IMFDXGIDeviceManager> manager;
       UINT token = 0;
       Size chosen;
-      std::string measured;
-      if (count == 0) refuse(c, "This PC has no hardware H.264 encoder, which video recording needs.");
-      else if (FAILED(MFCreateDXGIDeviceManager(&token, &manager)) || FAILED(manager->ResetDevice(c.device.Get(), token))) refuse(c, "The GPU could not be shared with the video encoder.");
-      else {
-        for (const Size size : c.candidates) {
-          double fps = 0;
-          std::string why;
-          const bool ok = measure(c.device.Get(), manager.Get(), c.path + L".probe" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()), size, &fps, &why);
-          char text[32];
-          snprintf(text, sizeof text, "%.0f", fps);
-          measured += (measured.empty() ? "" : "; ") + (ok ? "" + std::string(text) + " frames/s at " + pixels(size) : why);
-          LOGI("[host] video admission %s: %s", pixels(size).c_str(), ok ? text : why.c_str());
-          if (ok && fps >= kFps) { chosen = size; break; }
-          { std::lock_guard<std::mutex> hold(c.lock); if (c.closing) break; }
-        }
-        if (chosen.width == 0) refuse(c, "The hardware encoder cannot keep up here: " + measured + " (needs " + std::to_string(kFps) + ").");
-      }
-      if (chosen.width) {
-        pool = std::make_shared<Pool>();
-        D3D11_TEXTURE2D_DESC desc{};
-        desc.Width = chosen.width;
-        desc.Height = chosen.height;
-        desc.MipLevels = desc.ArraySize = 1;
-        desc.Format = DXGI_FORMAT_NV12;
-        desc.SampleDesc = {1, 0};
-        desc.BindFlags = D3D11_BIND_RENDER_TARGET;
-        for (size_t i = 0; i < kPoolSize && reason.empty(); i++) {
-          ComPtr<ID3D11Texture2D> texture;
-          const HRESULT hr = c.device->CreateTexture2D(&desc, nullptr, &texture);
-          if (FAILED(hr)) { reason = "The GPU could not make the encoder surfaces (" + hex(hr) + ")."; break; }
-          pool->textures.push_back(texture);
-          pool->refs.push_back(0);
-          pool->freeList.push_back(static_cast<int>(i));
-        }
-        const int bitrate = bitrateFor(chosen.width, chosen.height);
-        if (reason.empty() && !openSink(&sink, c.path, chosen, bitrate, manager.Get(), &reason)) {
+      int bitrate = 0;
+      size_t next = 0;
+      std::string tried;
+      // Opens the next size a hardware encoder takes. Whether it keeps up is learned from real frames: a size that fails
+      // its first frame is closed, its file deleted, and the next candidate takes its place.
+      const auto openNext = [&](std::string* why) {
+        while (next < c.candidates.size()) {
+          { std::lock_guard<std::mutex> hold(c.lock); if (c.closing) { *why = "The recording stopped before an encoder was ready."; return false; } }
+          const Size size = c.candidates[next++];
+          c.canStepDown = next < c.candidates.size();
+          std::string one;
+          auto fresh = std::make_shared<Pool>();
+          const int rate = bitrateFor(size.width, size.height);
+          if (makePool(c.device.Get(), size, fresh.get(), &one) && openSink(&sink, c.path, size, rate, manager.Get(), &one)) { pool = fresh; chosen = size; bitrate = rate; return true; }
           std::string ignored;
           closeSink(&sink, &ignored);
           if (sink.created) DeleteFileW(c.path.c_str());
+          sink = Sink();
+          tried += (tried.empty() ? "" : "; ") + one;
+          LOGI("[host] video %s refused: %s", pixels(size).c_str(), one.c_str());
         }
+        *why = tried.empty() ? "No video size fits this page." : "The hardware encoder cannot record this page: " + tried;
+        return false;
+      };
+      // Drops the clip's surfaces and file, then opens the next candidate. False once none is left.
+      const auto stepDown = [&](const std::string& cause) {
+        std::deque<Recorder::Core::Job> unused;
+        { std::lock_guard<std::mutex> hold(c.lock); c.pool.reset(); unused.swap(c.queue); }
+        for (auto& job : unused) job.pool->drop(job.index);
+        if (held >= 0) { pool->drop(held); held = -1; }
+        std::string ignored;
+        closeSink(&sink, &ignored);
+        if (sink.created) DeleteFileW(c.path.c_str());
+        sink = Sink();
+        tried += (tried.empty() ? "" : "; ") + pixels(chosen) + ": " + cause;
+        std::string why;
+        if (!openNext(&why)) { refuse(c, why); return false; }
+        std::lock_guard<std::mutex> hold(c.lock);
+        c.pool = pool;
+        c.coded = chosen;
+        c.firstMs = -1;
+        return true;
+      };
+      if (count == 0) refuse(c, "This PC has no hardware H.264 encoder, which video recording needs.");
+      else if (FAILED(MFCreateDXGIDeviceManager(&token, &manager)) || FAILED(manager->ResetDevice(c.device.Get(), token))) refuse(c, "The GPU could not be shared with the video encoder.");
+      else if (!openNext(&reason)) refuse(c, reason);
+      else {
         bool stoppedFirst = false;
-        { std::lock_guard<std::mutex> hold(c.lock); stoppedFirst = c.closing; }
-        if (!reason.empty()) refuse(c, reason);
-        else {
-          {
-            std::lock_guard<std::mutex> hold(c.lock);
-            c.pool = pool;
-            c.coded = chosen;
-            c.event.kind = Event::Started;
-            c.event.size = chosen;
-            c.event.bitrate = bitrate;
-            c.event.paired = !(chosen == c.source);
-            c.eventReady = true;
-            c.admitted = true;
-          }
-          LOGI("[host] video %s at %d Mb/s, hardware encoder%s", pixels(chosen).c_str(), bitrate / 1000000, stoppedFirst ? " (stopped while opening)" : "");
-          for (;;) {
+        {
+          std::lock_guard<std::mutex> hold(c.lock);
+          stoppedFirst = c.closing;
+          c.pool = pool;
+          c.coded = chosen;
+          c.event.kind = Event::Started;
+          c.event.size = chosen;
+          c.event.bitrate = bitrate;
+          c.event.paired = !(chosen == c.source);
+          c.eventReady = true;
+          c.admitted = true;
+        }
+        LOGI("[host] video %s at %d Mb/s opened, hardware encoder%s", pixels(chosen).c_str(), bitrate / 1000000, stoppedFirst ? " (stopped while opening)" : "");
+        {
+          bool ended = false;
+          while (!ended) {
             Recorder::Core::Job job{};
-            bool last = false;
+            bool last = false, retry = false;
             {
               std::unique_lock<std::mutex> hold(c.lock);
-              c.wake.wait(hold, [&] { return c.closing || !c.queue.empty(); });
-              if (c.queue.empty()) last = true;
+              c.wake.wait(hold, [&] { return c.closing || c.retry || !c.queue.empty(); });
+              if (c.retry && !c.closing) { retry = true; c.retry = false; }
+              else if (c.queue.empty()) last = true;
               else { job = c.queue.front(); c.queue.pop_front(); }
             }
             if (last) break;
+            if (retry) { ended = !stepDown("the page could not be converted"); continue; }
             std::string why;
-            if (!c.failed) {
+            if (!c.failed && job.pool == pool) {
               { std::lock_guard<std::mutex> hold(c.lock); if (c.firstMs < 0) c.firstMs = job.timeMs; }
               // The converter's work was submitted on the app's context; the encoder reads the surface only once the GPU has finished it.
-              if (!waitConverted(c.device.Get(), job.converted.Get())) { { std::lock_guard<std::mutex> hold(c.lock); c.failure = "The GPU did not finish converting a frame in time."; c.failed = true; } pool->drop(job.index); continue; }
-              ComPtr<IMFSample> sample = surfaceSample(pool->textures[job.index].Get(), chosen, static_cast<LONGLONG>((job.timeMs - c.firstMs) * 10000.0), pool, job.index, &why);
+              const bool converted = waitConverted(c.device.Get(), job.converted.Get());
+              ComPtr<IMFSample> sample = converted ? surfaceSample(pool->textures[job.index].Get(), chosen, static_cast<LONGLONG>((job.timeMs - c.firstMs) * 10000.0), pool, job.index, &why) : nullptr;
               const HRESULT hr = sample ? sink.writer->WriteSample(sink.index, sample.Get()) : E_FAIL;
               if (SUCCEEDED(hr)) {
                 if (held >= 0) pool->drop(held);
                 pool->add(job.index);
                 held = job.index;
+                c.proven = true;
                 std::lock_guard<std::mutex> hold(c.lock);
                 c.lastMs = job.timeMs;
                 c.frames++;
               } else {
-                std::lock_guard<std::mutex> hold(c.lock);
-                c.failure = why.empty() ? writeFailure(hr) : why;
-                c.failed = true;
+                const std::string cause = !converted ? "The GPU did not finish converting a frame in time." : why.empty() ? writeFailure(hr) : why;
+                job.pool->drop(job.index);
+                if (!c.proven && c.canStepDown) ended = !stepDown(cause);
+                else refuse(c, cause);
+                continue;
               }
             }
-            pool->drop(job.index);
+            job.pool->drop(job.index);
           }
           // A page that did not change since its last picture is held to the stop, so the clip lasts as long as it was watched.
           std::string why;
@@ -708,6 +685,17 @@ bool Recorder::poll(Event* event) {
 
 bool Recorder::proven() const { return core_ && core_->proven; }
 
+Event Recorder::mode() const {
+  Event event;
+  if (!core_) return event;
+  std::lock_guard<std::mutex> hold(core_->lock);
+  event.kind = Event::Started;
+  event.size = core_->coded;
+  event.bitrate = bitrateFor(core_->coded.width, core_->coded.height);
+  event.paired = !(core_->coded == core_->source);
+  return event;
+}
+
 bool Recorder::finished() const { if (!core_) return true; std::lock_guard<std::mutex> hold(core_->lock); return core_->done; }
 
 void Recorder::abandon() { abandoned_ = true; }
@@ -718,7 +706,7 @@ bool Recorder::write(const Tap& tap, std::string* reason) {
   if (!core_) { *reason = "The recording is not running."; return false; }
   Core& c = *core_;
   if (c.failed) { std::lock_guard<std::mutex> hold(c.lock); *reason = c.failure; return false; }
-  if (!c.admitted) return true;  // the encoder is still being measured; the first frames are not wanted yet
+  if (!c.admitted) return true;  // no encoder is open yet
   D3D11_TEXTURE2D_DESC page{};
   tap.page->GetDesc(&page);
   if (!(fitSize(static_cast<int>(page.Width), static_cast<int>(page.Height), c.stereo) == c.source)) { *reason = "The app's size changed while recording."; return false; }
@@ -726,20 +714,22 @@ bool Recorder::write(const Tap& tap, std::string* reason) {
   std::shared_ptr<Pool> pool;
   Size coded;
   { std::lock_guard<std::mutex> hold(c.lock); pool = c.pool; coded = c.coded; }
+  if (!pool) return true;  // the worker is stepping down to the next size
   const int slot = pool->take();
   if (slot < 0) { c.dropped++; return true; }
   std::string why;
   if (!gpu_->prepare(tap, c.source, coded, page.Format, pool->textures.size(), &why) || !gpu_->blit(tap, c.source, !(coded == c.source), pool->textures[slot].Get(), static_cast<size_t>(slot), &why)) {
     pool->drop(slot);
     std::lock_guard<std::mutex> hold(c.lock);
+    // Before any frame was accepted the next size gets its chance; the frame is skipped, not failed.
+    if (!c.proven && c.canStepDown && c.pool == pool) { c.retry = true; c.wake.notify_one(); return true; }
     c.failure = why;
     c.failed = true;
     *reason = why;
     return false;
   }
   queuedMs_ = tap.timeMs;
-  { std::lock_guard<std::mutex> hold(c.lock); c.queue.push_back({slot, tap.timeMs, gpu_->queries[static_cast<size_t>(slot)]}); }
-  c.proven = true;
+  { std::lock_guard<std::mutex> hold(c.lock); c.queue.push_back({pool, slot, tap.timeMs, gpu_->queries[static_cast<size_t>(slot)]}); }
   c.wake.notify_one();
   return true;
 }

@@ -51,7 +51,7 @@ struct Result {
 // One page frame handed to write(), on the thread that owns the device context.
 struct Tap { ID3D11Device* device; ID3D11DeviceContext* context; ID3D11Texture2D* page; double timeMs; };
 
-// What the worker reports once it has measured an encoder, read with Recorder::poll on the app loop.
+// What the worker reports once it has opened an encoder, read with Recorder::poll on the app loop.
 struct Event {
   enum Kind { None, Started, Refused, Stopped } kind = None;
   Result result;  // for Stopped
@@ -66,15 +66,18 @@ class Recorder {
   Recorder();
   ~Recorder();
   // Reserves nothing and blocks on nothing: checks the page against the encoder's limits and hands the rest to the worker,
-  // which finds a hardware encoder, measures it and only then creates `path` (never replacing a file that exists).
+  // which opens a hardware encoder and creates `path` (never replacing a file that exists). The first page frame decides
+  // the size: one that cannot be converted or encoded is deleted and the paired size is tried.
   // False with a reason when the page cannot be recorded at all.
   bool start(const std::wstring& path, ID3D11Device* device, int pageWidth, int pageHeight, bool stereo, std::string* reason);
-  // Once per outcome: Started when the clip is open and frames are wanted, Refused when no mode met the budget (no file is
+  // Once per outcome: Started when the clip is open and frames are wanted, Refused when no size took a first frame (no file is
   // left behind), Stopped once a requested stop has finished or ran out of time. App loop; never waits.
   bool poll(Event* event);
   bool active() const;
-  // True once a real page frame was converted and queued: only then is a start worth reporting as done.
+  // True once the encoder accepted a real page frame converted on the GPU: only then is a start worth reporting as done.
   bool proven() const;
+  // The size and bitrate in use now, which differ from the Started event once the first size failed its first frame.
+  Event mode() const;
   // True once the worker has released its writer (or none ever ran).
   bool finished() const;
   // The destructor then does not wait for the worker; used by a caller that already spent one shared deadline.
