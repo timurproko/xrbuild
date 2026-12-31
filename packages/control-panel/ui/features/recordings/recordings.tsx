@@ -19,11 +19,13 @@ const EYE_KEY = 'panel.screenshotEye';
 const stamp = (at: number) => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 const ratio = (photo: Photo) => `${photo.layout === 'sbs' ? photo.width / 2 : photo.width} / ${photo.height}`;
 const storedEye = (): Eye => { try { return localStorage.getItem(EYE_KEY) === 'right' ? 'right' : 'left'; } catch { return 'left'; } };
+/** Every drawer tile shares one ratio; a capture of another shape is cropped to it, as in the design prototype. */
+const TILE_RATIO = '16 / 9';
 const typeIcon = { photo: 'camera', hands: 'hand', input: 'video-camera' } as const;
 
 /** The viewer's own image for one eye; a stereo capture holds both side by side and one half shows through the frame. */
-function Frame({ photo, src, eye, ...rest }: { photo: Photo; src: string; eye: Eye } & Record<string, unknown>) {
-  return <Media className="shot-frame" data-layout={photo.layout} data-eye={eye} style={{ aspectRatio: ratio(photo) }} {...rest}><img src={src} alt="" draggable={false} /></Media>;
+function Frame({ photo, src, eye, tile, ...rest }: { photo: Photo; src: string; eye: Eye; tile?: boolean } & Record<string, unknown>) {
+  return <Media className="shot-frame" data-layout={photo.layout} data-eye={eye} style={{ aspectRatio: tile ? TILE_RATIO : ratio(photo) }} {...rest}><img src={src} alt="" draggable={false} /></Media>;
 }
 
 async function eyeBlob(photo: Photo, src: string, eye: Eye): Promise<Blob> {
@@ -70,7 +72,7 @@ function Tile({ item, ctx, onOpen, onMenu }: { item: Item; ctx: Context; onOpen(
   return (
     <button type="button" className="shot-tile" onClick={onOpen} onContextMenu={onMenu} aria-label={`${item.title}, ${PLATFORM_LABELS[item.platform]}, ${FORMAT_LABELS[item.type]}`}>
       {item.photo
-        ? <Frame photo={item.photo} src={ctx.photos.assetUrl(`image?id=${item.photo.id}`)} eye="left" />
+        ? <Frame photo={item.photo} src={ctx.photos.assetUrl(`image?id=${item.photo.id}`)} eye="left" tile />
         : <Media className="shot-frame rec-poster" style={{ aspectRatio: '16 / 9' }}>{skeleton && skeleton.poster !== null ? <Pose skeleton={skeleton} index={skeleton.poster} /> : null}</Media>}
       <span className="rec-badge" data-corner="top-right"><Icon name={typeIcon[item.type]} /></span>
       {item.stereo ? <span className="rec-badge" data-corner="bottom-left" aria-label="Stereo"><Icon name="stereo" /></span> : null}
@@ -134,7 +136,7 @@ function PhotoViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item
           <Frame photo={photo} src={src} eye="left" />
           <Frame photo={photo} src={src} eye="right" className="cp-wipe-over" />
           <span className="cp-wipe-line" aria-hidden="true" />
-          <Slider className="cp-wipe-slider" min={0} max={100} step={1} value={wipe} aria-label="Compare divider" onChange={value => setWipe(Number(value))} />
+          <Slider className="cp-wipe-slider" min={0} max={100} step={1} value={wipe} aria-label="Compare divider" onChange={event => setWipe(Number(event.target.value))} />
         </div>
         : <Frame photo={photo} src={src} eye={eye} />}
     </Viewer>
@@ -165,7 +167,9 @@ function HandsViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item
     const next: [number, number] = which === 0 ? [Math.min(ms, span[1]), span[1]] : [span[0], Math.max(ms, span[0])];
     setSpan(next); void ctx.hands.request('range', { method: 'POST', body: { id: take.id, revision: take.revision, in: next[0], out: next[1] } }).catch(fail);
   };
-  const t = frames[index]?.t ?? 0;
+  const seek = (ms: number) => void ctx.hands.request('seek', { method: 'POST', body: { id: take.id, revision: take.revision, positionMs: ms } }).catch(fail);
+  const phase = live ? state.playback!.phase : null;
+  const t = live ? state.playback!.positionMs ?? 0 : frames[index]?.t ?? 0;
   return (
     <Viewer label="Hands" title={item.title} platform={item.platform} count={count} onClose={onClose} onStep={onStep}>
       <div className="rec-hands">
@@ -173,12 +177,15 @@ function HandsViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item
         {skeleton === null ? <span className="rec-note">This take's skeleton could not be read.</span> : null}
         <div className="rec-transport">
           <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} disabled={!frames.length} onClick={() => setPlaying(p => !p)} />
-          <Slider min={0} max={Math.max(0, frames.length - 1)} step={1} value={index} aria-label="Position" disabled={!frames.length} onChange={value => { setPlaying(false); setIndex(Number(value)); }} />
+          {live
+            ? <Slider min={span[0] * 1000} max={span[1] * 1000} step={50} value={Math.min(span[1] * 1000, Math.max(span[0] * 1000, t))} aria-label="Position" onChange={event => seek(Number(event.target.value))} />
+            : <Slider min={0} max={Math.max(0, frames.length - 1)} step={1} value={index} aria-label="Position" disabled={!frames.length} onChange={event => { setPlaying(false); setIndex(Number(event.target.value)); }} />}
           <span className="rec-time">{clock(t)} / {clock(skeleton?.durationMs ?? take.duration)}</span>
         </div>
+        {phase ? <span className="rec-note" role="status">{phase === 'awaiting-live-resync' ? 'Replay ended; waiting for live input to resume' : phase === 'paused' ? 'Paused in the running app' : phase === 'realtime' ? 'Live input has resumed' : 'Replaying in the running app'}</span> : null}
         <div className="rec-range">
-          <label>In<Slider min={0} max={take.duration} step={100} value={span[0]} aria-label="In" onChange={value => range(0, Number(value))} /></label>
-          <label>Out<Slider min={0} max={take.duration} step={100} value={span[1]} aria-label="Out" onChange={value => range(1, Number(value))} /></label>
+          <label>In<Slider min={0} max={take.duration} step={0.1} value={span[0]} aria-label="In" onChange={event => range(0, Number(event.target.value))} /></label>
+          <label>Out<Slider min={0} max={take.duration} step={0.1} value={span[1]} aria-label="Out" onChange={event => range(1, Number(event.target.value))} /></label>
         </div>
         <div className="rec-replay">
           <button type="button" className="ds-button" disabled={!state.playbackAvailable || state.handsCapture?.busy} title={state.playbackAvailable ? undefined : 'Start an eligible running app first'} onClick={() => void replay()}>Replay in running app</button>

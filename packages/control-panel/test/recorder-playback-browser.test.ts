@@ -66,7 +66,7 @@ for (const order of [null, ['experimental-refiner', 'constraints'], ['constraint
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `
       localStorage.setItem('xrb.hands.display','[]');
       const nativeFetch=window.fetch, NativeSocket=window.WebSocket;
-      window.fetch=async(...args)=>{const response=await nativeFetch(...args),route=new URL(args[0],location.href).pathname;if(route==='/api/hands/session'&&args[1]?.method==='POST'){const value=await response.clone().json();if(value.epoch)window.__syntheticEpoch=value.epoch;}if(route.endsWith('/recorded/resync')&&window.__holdResync){window.__holdResync=false;window.__resyncHeld=true;await new Promise(r=>window.__releaseResync=r);}return response;};
+      window.fetch=async(...args)=>{const response=await nativeFetch(...args),route=new URL(args[0],location.href).pathname;if(route==='/api/hands/session'&&args[1]?.method==='POST'){const value=await response.clone().json();if(value.epoch)window.__syntheticEpoch=value.epoch;}if(route.endsWith('/seek')){(window.__seeks??=[]).push({status:response.status,state:await response.clone().json().catch(()=>null)});}if(route.endsWith('/recorded/resync')&&window.__holdResync){window.__holdResync=false;window.__resyncHeld=true;await new Promise(r=>window.__releaseResync=r);}return response;};
       class SyntheticSocket {
         readyState=0;sequence=0;credit=true;
         constructor(){setTimeout(()=>{this.readyState=1;this.onopen?.({});this.timer=setInterval(()=>this.publish(),20);},0);}
@@ -122,6 +122,20 @@ for (const order of [null, ['experimental-refiner', 'constraints'], ['constraint
     await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
     const stop = `[...document.querySelectorAll('dialog.shot-viewer button')].find(b=>b.textContent==='Stop')`;
     await until(`!!${stop}`);
+    // Source: XR2-968 — the viewer seeks the running replay and moves In and Out independently.
+    const slider = (name: string) => `document.querySelector('dialog.shot-viewer input[type="range"][aria-label="${name}"]')`;
+    const drag = (name: string, value: number) => evaluate(`(() => { const el = ${slider(name)}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${value}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const { inMs, outMs } = await state();
+    const target2 = Math.round(inMs + (outMs - inMs) / 2);
+    await until(`${slider('Position')}.max === '${outMs}'`);
+    for (let n = 0; n < 200 && (await state()).phase !== 'playing'; n++) await sleep(30);
+    await drag('Position', target2);
+    await until('window.__seeks?.length > 0');
+    const [seek] = await evaluate('window.__seeks') as { status: number; state: { positionMs: number } }[];
+    assert.equal(seek.status, 200); assert.equal(seek.state.positionMs, target2, 'the viewer seeks the running replay to the dragged position');
+    await drag('In', 0.5);
+    for (let n = 0; n < 100 && (await state()).inMs <= inMs; n++) await sleep(30);
+    assert.ok((await state()).inMs > inMs && (await state()).outMs === outMs, 'In moved alone');
     await evaluate(`${stop}.click()`);
     for (let n = 0; n < 180 && (await state()).busy; n++) await sleep(30);
     assert.equal((await state()).busy, false); assert.equal(await evaluate('page.view.replaying'), false);
