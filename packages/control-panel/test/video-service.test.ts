@@ -138,10 +138,16 @@ test('a clip the panel never finished is kept up to its last whole fragment on t
   const whole = await fs.readFile(FIXTURE);
   await fs.writeFile(store.filePath(cut), whole.subarray(0, whole.lastIndexOf(Buffer.from('mdat')) + 20));
   const empty = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T11:00:00Z') });
-  await fs.writeFile(store.filePath(empty), whole.subarray(0, 100));
+  await fs.writeFile(store.filePath(empty), '');
+  // A header cut short may still hold footage this panel cannot read, so it is kept and says so, never deleted as empty.
+  const unclear = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T12:00:00Z') });
+  await fs.writeFile(store.filePath(unclear), whole.subarray(0, 100));
   const listed = await service.list();
-  assert.deepEqual(listed.map(r => [r.id, r.state, r.reason]), [[cut.id, 'partial', 'The recording was interrupted before it finished.']]);
+  assert.deepEqual(listed.map(r => [r.id, r.state]), [[unclear.id, 'partial'], [cut.id, 'partial']]);
+  assert.match(listed[0].reason ?? '', /could not be checked/);
+  assert.equal(listed[1].reason, 'The recording was interrupted before it finished.');
   await assert.rejects(fs.access(store.filePath(empty)));
+  assert.equal((await fs.stat(store.filePath(unclear))).size, 100);
 });
 
 test('a run replaced while the disk is checked never gets the clip, and the new run is not touched', async t => {

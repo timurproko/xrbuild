@@ -7,7 +7,7 @@
   repeats its last frame at Stop so the clip lasts as long as it was watched.
 - Output is fragmented MP4 written as it records. A sidecar written at the start marks an unfinished clip, which the panel
   recovers to its last whole fragment or removes when nothing was written.
-- One eye is exported by rewriting the H.264 frame cropping and the box sizes, not by re-encoding.
+- One eye is exported by the native host re-encoding that half of every frame (`--export-eye`, run by the panel as its own short process), so the file holds no coded pixels of the other eye. The panel stages the result in the user's own export folder, streams it, deletes it and cancels the host if the client leaves.
 - Recording needs 1 GiB free and ends with a saved clip and a reason when under 256 MiB remains.
 - Browser and Headset are unavailable until recording an owned preview viewport and a wearer view are verified there; the
   panel names that reason instead of recording the monitor.

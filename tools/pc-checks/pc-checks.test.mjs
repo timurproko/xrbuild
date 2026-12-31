@@ -632,23 +632,27 @@ for (const offered of [true, false]) test(`the recordings check stores a photo a
   }
 });
 
-// XR2-968 pc-capture: the Video part records through the Recordings library and reads the clip back by byte range; a stereo
-// clip also exports each eye. A clip the library cannot start says why instead of failing the check.
-for (const layout of ['single', 'sbs']) test(`the recordings Video part records, reads the ${layout === 'sbs' ? 'stereo' : 'one-view'} clip back by byte range${layout === 'sbs' ? ' and exports each eye' : ''}`, async t => {
+// XR2-979 pc-capture (comparison design, captain's run XR2-983): the Video part records through the Recordings library in 2D and then
+// in 3D of one Station display, reads each clip back by byte range and exports each eye of the stereo one; a display that cannot
+// switch says so for that view instead of failing the check.
+for (const switchable of [true, false]) test(`the recordings Video part ${switchable ? 'records 2D then 3D, reads each clip back and exports each eye of the 3D one' : 'says a display that cannot switch views was not tested'}`, async t => {
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-video' });
   const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' });
   fs.mkdirSync(path.join(local, 'XRBuild', 'logs'), { recursive: true });
   const calls = [];
-  let phase = 'idle';
-  const clip = { id: '20261231-100000-desktop-ab12', width: layout === 'sbs' ? 3840 : 1920, height: 1080, layout, platform: 'desktop', durationMs: 6100, state: 'complete' };
+  let phase = 'idle', flat = false;
+  const views = [];
+  const clips = { flat: { id: '20261231-100000-station-ab12', width: 1920, height: 1080, layout: 'single', platform: 'station', durationMs: 6100, state: 'complete' }, deep: { id: '20261231-100100-station-cd34', width: 3840, height: 1080, layout: 'sbs', platform: 'station', durationMs: 6100, state: 'complete' } };
+  const clip = () => flat ? clips.flat : clips.deep, taken = [];
   const ftyp = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(12)]);
   const server = http.createServer((req, res) => {
-    req.resume();
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
     req.on('end', () => {
       const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
       const url = new URL(req.url, 'http://127.0.0.1');
       calls.push(`${req.method} ${url.pathname}${url.search}`);
-      const status = { stereo: layout === 'sbs', eyeW: 1920, eyeH: 1080, pageFpsCap: 60, frameGovernor: false, pageFps: 60, handsHz: 23, hands: 1, handState: 'running' };
+      const status = { stereo: true, eyeW: 1920, eyeH: 1080, pageFpsCap: 60, frameGovernor: false, pageFps: 60, handsHz: 23, hands: 1, handState: 'running' };
       if (url.pathname === '/api/ping') return send({ app: 'ds-control-panel', repo: null, workspace: 'stand-in' });
       if (url.pathname === '/api/projects') return send({ projects: [{ id: 'launcher', manifest: { name: 'Launcher' } }] });
       if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs: Date.now(), capture: { epoch: 'e' }, status });
@@ -656,11 +660,12 @@ for (const layout of ['single', 'sbs']) test(`the recordings Video part records,
       if (url.pathname === '/api/projects/launcher/run' && req.method === 'POST') { phase = 'running'; return send({}); }
       if (url.pathname === '/api/run/stop') { phase = 'idle'; return send({}); }
       if (url.pathname === '/api/run') return send({ log: [] });
-      if (url.pathname === '/api/screenshots/video-start') return send({ id: clip.id });
-      if (url.pathname === '/api/screenshots/video-stop') return send(clip);
-      if (url.pathname === '/api/screenshots/list') return send({ screenshots: [], videos: [clip], capture: { available: true, platform: 'desktop', busy: false } });
+      if (url.pathname === '/api/run/view' && req.method === 'POST') { if (!switchable) return send({ error: 'its display has no switchable session' }, 409); flat = JSON.parse(body).flat === true; views.push(flat ? '2D' : '3D'); return send({}); }
+      if (url.pathname === '/api/screenshots/video-start') { taken.push(clip()); return send({ id: clip().id }); }
+      if (url.pathname === '/api/screenshots/video-stop') return send(clip());
+      if (url.pathname === '/api/screenshots/list') return send({ screenshots: [], videos: taken, video: { phase: 'idle' }, capture: { available: true, platform: 'desktop', busy: false } });
       if (url.pathname === '/api/screenshots/video') { res.writeHead(206, { 'content-type': 'video/mp4' }); return res.end(ftyp); }
-      if (url.pathname === '/api/screenshots/video-eye') { res.writeHead(200, { 'content-type': 'video/mp4' }); return res.end(Buffer.alloc(4096, 1)); }
+      if (url.pathname === '/api/screenshots/video-eye') { res.writeHead(200, { 'content-type': 'video/mp4' }); return res.end(Buffer.concat([ftyp, Buffer.alloc(4072, 1)])); }
       send({ error: `no ${url.pathname}` }, 404);
     });
   });
@@ -672,10 +677,20 @@ for (const layout of ['single', 'sbs']) test(`the recordings Video part records,
   t.after(() => { for (const [name, value] of [['LOCALAPPDATA', saved.local], ['XRB_PC_CHECKS_UNATTENDED', saved.unattended]]) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
   const files = await executeCheck({ check: 'recordings', id: 'video', part: 'video', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false });
   const text = fs.readFileSync(files[0], 'utf8');
-  assert.match(text, new RegExp(`Video: complete 6\\.1 s at ${layout === 'sbs' ? '3840' : '1920'}x1080 ${layout} desktop; opened again by byte range\\.`));
   assert.ok(!calls.some(call => call.includes('hand-recorder')), 'the Video part leaves photos and Hands alone');
-  if (layout === 'sbs') for (const eye of ['left', 'right']) assert.match(text, new RegExp(`Video ${eye} eye: exported, 4096 bytes\\.`));
-  else assert.ok(!calls.some(call => call.includes('video-eye')), 'a one-view clip has no eyes to export');
+  if (!switchable) {
+    assert.match(text, /Video 2D: not tested, this display cannot switch to 2D \(POST \/api\/run\/view answered 409: its display has no switchable session\)\./);
+    assert.match(text, /Video 3D: not tested, this display cannot switch to 3D/);
+    assert.ok(!calls.some(call => call.includes('video-start')), 'nothing is recorded in a view that was not reached');
+    return;
+  }
+  assert.deepEqual(views, ['2D', '3D']);
+  assert.match(text, /Video 2D: complete 6\.1 s at 1920x1080 single station; opened again by byte range\./);
+  assert.match(text, /Video 2D: one view, so there is no eye to export\./);
+  assert.match(text, /Video 3D: complete 6\.1 s at 3840x1080 sbs station; opened again by byte range\./);
+  for (const eye of ['left', 'right']) assert.match(text, new RegExp(`Video 3D ${eye} eye: exported`));
+  assert.equal(calls.filter(call => call.includes('video-eye')).length, 2, 'only the stereo clip has eyes to export');
+  assert.match(text, /Video teardown: no recording is left running\./);
 });
 
 // The shake check (XR2-660 part pc-check-hand-shake). Its fixture is the PC's two Dec 25 check 10 hand timelines, trimmed to

@@ -129,7 +129,7 @@ export class VideoStore {
       return this.keep(record, `The video file could not be checked (${(error as Error).message}).`);
     }
     let found;
-    try { found = await recoverFragments(file); } catch (error) { return this.keep(record, outcome.reason ?? `The video file could not be checked (${(error as Error).message}).`); }
+    try { found = await recoverFragments(file); } catch (error) { return this.keep(record, `${outcome.reason ? `${outcome.reason} ` : ''}The video file could not be checked (${(error as Error).message}).`); }
     if (!found) { await this.remove(record); return null; }
     const done: VideoRecord = { ...record, durationMs: Math.round(found.durationMs > 0 ? found.durationMs : outcome.durationMs ?? 0), width: found.width || outcome.width || record.width, height: found.height || outcome.height || record.height, state: outcome.reason ? 'partial' : 'complete' };
     delete done.owner;
