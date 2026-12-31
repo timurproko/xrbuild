@@ -223,13 +223,11 @@ export async function launchCheck(run, options, deps, probes = readings) {
       const answerMs = second.marks.at(-1).at;
       const ready = await untilReady(first, null, next);
       first.mark('first launch ended');
-      const record = { label: 'Second press while launching', platform, elevation: facts.elevation, chosen, list: facts.list, windows: null, failure: ready.failure, before };
+      const record = { label: 'First launch of the second-press step', platform, elevation: facts.elevation, chosen, list: facts.list, windows: null, failure: ready.failure, before };
       if (ready.state?.startedMs && !ready.failure) { run.startedMs = ready.state.startedMs; record.windows = await probes.readWindows([ready.state.pid].filter(Boolean)); first.mark('window found'); }
       const refusal = second.outcome.error ? `refused with "${reasonOf(second.outcome.error)}"` : 'answered without a refusal';
       emit([`Second press while launching on ${platform}:`,
-        `  The second press was ${refusal} after ${answerMs} ms${starting ? '' : ' (the first launch was already over)'}.`,
-        `  ${readings.monitorLine(chosen, record.windows, facts.list)}`,
-        `  ${readings.stepLine(first.marks)}`, `  ${readings.resultLine(ready.failure)}`]);
+        `  The second press was ${refusal} after ${answerMs} ms${starting ? '' : ' (the first launch was already over)'}.`]);
       if (ready.failure) fail(`Second press: the first launch did not run (${ready.failure.reason}).`);
       else if (!starting) fail('Second press: the first launch was over before the second press.');
       else if (answerMs > 2000) fail(`Second press: it was answered after ${answerMs} ms, not at once.`);

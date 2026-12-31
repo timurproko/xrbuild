@@ -62,11 +62,11 @@ export function stepLine(marks) {
   return `Launch steps: ${marks.map(m => `${m.name} ${ms(m.at)}`).join(', ')}.`;
 }
 
-/** The result: running, or the refusal's reason, the exit code and the last lines. `failure` is {reason, exitCode?, lines?}. */
+/** The result: running, or the refusal's reason, the exit code and the last lines (each cut at 200 characters, as a host command line is long). `failure` is {reason, exitCode?, lines?}. */
 export function resultLine(failure) {
   if (!failure) return 'Result: running.';
   const code = failure.exitCode === null || failure.exitCode === undefined ? '' : ` Exit code ${failure.exitCode}.`;
-  const lines = failure.lines?.length ? ` Last lines: ${failure.lines.slice(-5).join(' | ')}` : '';
+  const lines = failure.lines?.length ? ` Last lines: ${failure.lines.slice(-5).map(line => line.length > 200 ? `${line.slice(0, 200)}...` : line).join(' | ')}` : '';
   return `Result: refused. ${failure.reason}${/[.!?]$/.test(failure.reason) ? '' : '.'}${code}${lines}`;
 }
 

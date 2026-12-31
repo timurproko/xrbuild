@@ -54,6 +54,10 @@ test('a refusal reads with its reason, its exit code and the last lines', () => 
   assert.equal(resultLine(null), 'Result: running.');
 });
 
+test('a last line longer than 200 characters is cut so the report stays readable', () => {
+  assert.equal(resultLine({ reason: 'The host exited.', exitCode: 1, lines: [`[panel] app-host.exe ${'x'.repeat(300)}`] }), `Result: refused. The host exited. Exit code 1. Last lines: [panel] app-host.exe ${'x'.repeat(200 - '[panel] app-host.exe '.length)}...`);
+});
+
 test('processes left after Stop are those not running before the launch', () => {
   const before = [{ pid: 10, name: 'app-host.exe' }];
   assert.equal(leftoverLine(before, [{ pid: 10, name: 'app-host.exe' }]), 'After Stop: no app process is left.');
