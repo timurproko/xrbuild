@@ -41,7 +41,7 @@ export async function handPresetStatusFixture(workspace: string, uiDir?: string)
       const projectName = projectId === 'example' ? 'Example App' : 'Other App';
       panel.activeHandSource = source;
       panel.activeHandPresetId = launchPreset;
-      panel.setLiveHands(live, postprocessing, { projectId, projectName, presetId: launchPreset, presetName });
+      panel.runHandsDelivery.setLiveHands(live, postprocessing, { projectId, projectName, presetId: launchPreset, presetName });
       panel.runner.set({ projectId, projectName, handPresetId: launchPreset, phase: 'running', status: null, startedMs: Date.now() + next++, capture: { epoch: live.envelope.runId, enabledKinds: [], changedAtMs: 0 } });
       return live.envelope.runId;
     };
