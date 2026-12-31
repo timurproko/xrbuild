@@ -358,7 +358,9 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
       watchBackgroundFailures(doc, drawer);
       drawer.onJob((job, previous) => {
         if (job.kind === 'update' && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) {
-          if (job.state === 'done') announceUpdateNotice(job, { doc, origin: source });
+          // A finished Update with no earlier state on this page came in the catch-up a stream gets for every job when it
+          // opens before the jobs read answers (console.ts connect): this page never saw it end, and its choice may be settled.
+          if (job.state === 'done' && previous) announceUpdateNotice(job, { doc, origin: source });
           noteRestartingUpdate(job);
           void refresh();
         }

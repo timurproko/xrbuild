@@ -7,7 +7,9 @@ const failed = (id: number, extra = {}) => ({ id, kind: 'web-build', background:
 
 test('only a real background failure gets a notice, once per diagnostic until it is fixed', () => {
   const shown: number[] = [];
-  const report = backgroundFailureReporter(job => shown.push(job.id));
+  const reporter = backgroundFailureReporter(job => shown.push(job.id));
+  // A page watches a job run before it fails; a failure with no earlier state ended before the page saw it.
+  const report = (job: ReturnType<typeof failed>, previous: object = { ...job, state: 'running' }) => reporter(job, previous);
   const lines = ['src/scene.ts: error TS1005: Missing semicolon', 'Build took 3 seconds'];
   report(failed(1, { state: 'cancelled', superseded: true }));
   report(failed(2, { background: false }));

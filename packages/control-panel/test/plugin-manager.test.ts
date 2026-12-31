@@ -224,13 +224,13 @@ test('a runtime setting can show what the running app actually uses, read from i
 });
 
 test('the panel keeps what a run reported in use and shows it right after the setting dropdown', async () => {
-  const [panel, app] = await Promise.all([fs.readFile(new URL('../src/panel.ts', import.meta.url), 'utf8'), appSource()]);
+  const [panel, pluginService, pluginRoutes, app] = await Promise.all([fs.readFile(new URL('../src/panel.ts', import.meta.url), 'utf8'), fs.readFile(new URL('../src/features/plugins/service.ts', import.meta.url), 'utf8'), fs.readFile(new URL('../src/features/plugins/routes.ts', import.meta.url), 'utf8'), appSource()]);
   assert.match(panel, /const status = handStatusText\(String\(text\)\);\s*if \(status\) void this\.noteSettingsInUse\(status\)/);
   assert.equal(handStatusText('    4.512 [hands] Pose Input: TrackLib 2.0.0 loaded'), 'TrackLib 2.0.0 loaded', 'the host prefixes its seconds');
   assert.equal(handStatusText('[hands] tracker: TrackLib 1.2.1 loaded\r'), 'TrackLib 1.2.1 loaded');
   assert.equal(handStatusText('    4.512 [panel] host exited with code 0'), null);
-  assert.match(panel, /inUseText: this\.settingsInUse\.get\(/);
-  assert.match(panel, /sendJson\(res, 200, \{ \.\.\.available, providers, handProviders, handAvailability, handsInUse,/, 'the Hands section gets what the run used');
+  assert.match(pluginService, /inUseText: this\.host\.settingInUse\(/);
+  assert.match(pluginRoutes, /sendJson\(res, 200, \{ \.\.\.available, providers, handProviders, handAvailability, handsInUse,/, 'the Hands section gets what the run used');
   const chips = await fs.readFile(new URL('../ui/features/settings/sections/hands.tsx', import.meta.url), 'utf8');
   assert.match(chips, /data-hands-preset-status=\{presetId\}[\s\S]*status-chips-more[\s\S]*\{inUse\.map\(item => \(/, 'it shows right after the preset status');
   assert.match(chips, /<Badge key=\{item\.text\} tone=\{item\.running \? 'ok' : 'neutral'\} data-hands-in-use/, 'the Ready/Running chip style: neutral when selected, green while running');

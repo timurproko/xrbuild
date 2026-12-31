@@ -2,7 +2,7 @@ import { Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 export default definePage({
-  description: 'Shows what to do next in a running Debug test, including when preparation needs attention. It floats over the page without dimming it, so the header\'s run control stays in reach, and moves by its header.',
+  description: 'Shows what to do next in a running Debug test, including when preparation needs attention. It dims the page below the header, whose run control stays in reach, and moves by its darker header band and drag handle.',
   usedIn: 'Debug Tests',
   variants: [
     { label: 'Blocked preparation', frame: { src: '/gallery/fixtures/dialogs.html?state=test-preparation', height: 480 } },

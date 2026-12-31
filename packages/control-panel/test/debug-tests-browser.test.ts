@@ -12,6 +12,8 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
   const workspace=await temporaryDirectory(t,{prefix:'debug-test-ui'});
   const panel=createServer({repo:REPO,workspace,diagnosticsDir:path.join(workspace,'diagnostics'),port:await freePort()});
   await new Promise<void>(resolve=>panel.server.listen(panel.port,'127.0.0.1',resolve));t.after(()=>panel.close());
+  // No Quest on the cable, whatever this computer has plugged in.
+  panel.panel.headsetStatus = async () => ({ tools: true, quest: null, reason: 'No Quest is connected over USB.', problem: false });
   const wait=async(evaluate:(expression:string)=>Promise<unknown>,expression:string)=>{for(const end=Date.now()+20000;Date.now()<end;){if(await evaluate(expression))return;await sleep(50);}assert.fail(expression);};
   const resultTab=(label:string)=>`Array.from(document.querySelectorAll('[role=tablist][aria-label="Test results"] [role=tab]')).find(b=>b.firstChild?.textContent?.trim()===${JSON.stringify(label)})`;
   const button=(label:string)=>`Array.from(document.querySelectorAll('button')).find(b=>(b.getAttribute('aria-label')===${JSON.stringify(label)} || (b.firstChild?.textContent??'').trim()===${JSON.stringify(label)} || b.textContent.trim()===${JSON.stringify(label)}) && b.getClientRects().length)`;
@@ -39,6 +41,12 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await evaluate(`${resultTab('Results')}.click()`);await wait(evaluate,`!!document.querySelector('#test-results .empty-note')`);assert.equal(await evaluate(`document.querySelector('#test-results .empty-note').textContent`),'Run this test to see its results.');
     await evaluate(`${resultTab('Tests')}.click()`);
     await wait(evaluate,`!!${button('Open with Wi-Fi off')}`);
+    // The captain's ask: the headset's state shows once, in Prerequisites, and refreshes the USB connection there as the
+    // badge beside the Platform tabs did; the Platform field holds only the tabs.
+    const questRow=`document.querySelector('[aria-label="Before Play"] [data-headset-status]')`;
+    await wait(evaluate,`${questRow}?.textContent==='Disconnected'`);
+    assert.deepEqual(await evaluate(`[document.querySelectorAll('[data-headset-status],[data-headset-runtime]').length,${questRow}.tagName,${questRow}.getAttribute('aria-label'),[...document.querySelector('[aria-label="Platform"]').parentElement.children].map(e=>e.getAttribute('aria-label'))]`),
+      [1,'BUTTON','Disconnected. Refresh USB connection',['Platform']]);
     const layout = await evaluate(`(() => {
       const rect = el => el.getBoundingClientRect();
       const catalog = rect(document.querySelector('[aria-label="Case catalog"]'));
@@ -82,13 +90,29 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     assert.ok(await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>resolve(!!document.querySelector('${modal}[open]'))))`),'Escape must not dismiss a rejoined run');
-    // The captain's ask: the running test's dialog neither dims nor blocks the page, so the header's Stop stays pressable
-    // beside it, and the header reads Stop and Running with no Pause.
+    // The captain's asks: while a test runs the page is dimmed and takes no clicks below the header, whose Stop, capture
+    // and Running stay usable, and the header reads Stop and Running with no Pause. A modal dialog would block the header
+    // too, so the dialog is not modal; it joins the top layer instead, above the page's drawn scrollbars.
     assert.equal(await evaluate(`${dialog}.matches(':modal')`),false,'The test dialog must not be modal');
+    assert.equal(await evaluate(`${dialog}.matches(':popover-open')`),true,'The test dialog is in the top layer');
     const opened = await rect(dialog), bar = await rect(header);
     assert.ok(opened.top >= bar.bottom,'The test dialog opens below the header, not over it');
     const stop = await rect(stopButton);
     assert.equal(await evaluate(`document.elementFromPoint(${stop.x},${stop.y})?.closest('.ds-run-button')===${stopButton}`),true,'The header Stop is on top and pressable during the test');
+    const scrim = await evaluate(`(()=>{const b=getComputedStyle(${dialog},'::backdrop'),probe=document.createElement('i');probe.style.background='var(--ds-surface-scrim)';document.body.append(probe);const token=getComputedStyle(probe).backgroundColor;probe.remove();return {top:parseFloat(b.top),bottom:b.bottom,color:b.backgroundColor,token};})()`) as {top:number;bottom:string;color:string;token:string};
+    assert.ok(Math.abs(scrim.top-bar.bottom)<1 && scrim.bottom==='0px',`The dimming starts at the header's bottom edge: ${JSON.stringify(scrim)}`);
+    assert.equal(scrim.color,scrim.token,'The dimming is the app\'s dialog scrim');
+    const search = await rect(`document.querySelector('[aria-label="Search cases"]')`);
+    assert.deepEqual(await evaluate(`[!!${header}.closest('[inert]'),!!document.querySelector('[aria-label="Case catalog"]').closest('[inert]'),!!document.elementFromPoint(${search.x},${search.y})?.closest('[aria-label="Search cases"]')]`),[false,true,false],'The page below the header is inert while the test runs');
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',x:search.x,y:search.y,button:'left',clickCount:1});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:search.x,y:search.y,button:'left',clickCount:1});
+    assert.equal(await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>resolve(!!document.querySelector('[aria-label="Case catalog"] input[type=search]'))))`),false,'A click on the dimmed page does nothing');
+    // The handle is the debug widgets' six-dot grip, centred on the dialog's top edge above the title, in the header band
+    // that runs the dialog's full width on the page's darker surface and never selects text during a drag.
+    const band = await evaluate(`(async()=>{const {iconSvg}=await import('/design-system/design-system.js');const d=${dialog},head=d.querySelector('.ds-dialog-header'),handle=head.querySelector(':scope > button.ds-icon-button.ds-drag-handle'),r=e=>e.getBoundingClientRect(),s=getComputedStyle(head);
+      return {centre:Math.round(r(handle).x+r(handle).width/2-(r(d).x+r(d).width/2)),aboveTitle:r(handle).bottom<=r(d.querySelector('h3')).top,inBand:r(handle).top>=r(head).top,grip:handle.innerHTML===Object.assign(document.createElement('template'),{innerHTML:iconSvg('grip')}).innerHTML,label:handle.getAttribute('aria-label'),
+        surface:s.backgroundColor===getComputedStyle(document.body).backgroundColor,select:s.userSelect,cursor:s.cursor,fullWidth:Math.round(r(head).width)===d.clientWidth};})()`);
+    assert.deepEqual(band,{centre:0,aboveTitle:true,inBand:true,grip:true,label:'Move the test dialog; use arrow keys',surface:true,select:'none',cursor:'grab',fullWidth:true});
     assert.deepEqual(await evaluate(`[${stopButton}.getAttribute('aria-label'),document.querySelector('#test-run-controls [role=status]').textContent,Array.from(${header}.querySelectorAll('.ds-run-pause')).filter(b=>b.getClientRects().length).length]`),['Stop','Running',0]);
     // The captain's ask for capture during a test: the shared capture slot sits in this control, between Stop and the status.
     await wait(evaluate,`!!document.querySelector('#test-run-controls .ds-run-extension .shot-camera')`);
@@ -108,15 +132,43 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await evaluate(`(async()=>{const next=document.createElement('div');next.id='next-step';next.textContent='A longer next step.';next.style.height='${Math.floor(room / 2)}px';${dialog}.append(next);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));})()`);
     assert.deepEqual(await rect(dialog).then(r=>[r.left,r.top]),[dragged.left,dragged.top]);
     await evaluate(`document.getElementById('next-step').remove()`);
+    // The handle moves it too. Dragged by the handle over the Cases list's drawn scrollbar, the dialog stays above the
+    // bar wherever they overlap. The dimmed page, scrollbar layer included, ignores the pointer, so the layer is made
+    // live while the points are sampled: the order they are drawn in is what this checks.
+    const casesBar = `[...document.querySelectorAll('.ds-scrollbar-y')].find(b=>!b.hidden&&document.getElementById(b.getAttribute('aria-controls'))?.closest('[aria-label="Case catalog"]'))`;
+    await wait(evaluate,`!!(${casesBar})`);
+    const grip = await rect(`${dialog}.querySelector('.ds-drag-handle')`), barBox = await rect(casesBar), shift = Math.round(barBox.x - 40 - dragged.left);
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:grip.x,y:grip.y});
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',x:grip.x,y:grip.y,button:'left',clickCount:1});
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:grip.x+shift,y:grip.y,button:'left'});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:grip.x+shift,y:grip.y,button:'left',clickCount:1});
+    const overBar = await rect(dialog);
+    assert.deepEqual([Math.round(overBar.left-dragged.left),Math.round(overBar.top-dragged.top)],[shift,0],'Dragged by its handle, the dialog follows the pointer');
+    const hits = await evaluate(`(()=>{const bar=${casesBar},layer=bar.closest('.ds-scrollbar-layer'),b=bar.getBoundingClientRect(),d=${dialog}.getBoundingClientRect(),x=(b.left+b.right)/2,hits=[];
+      layer.inert=false;for(let y=Math.max(b.top,d.top)+4;y<=Math.min(b.bottom,d.bottom)-4;y+=8)hits.push(document.elementFromPoint(x,y)?.closest('dialog')===${dialog});layer.inert=true;return hits;})()`) as boolean[];
+    assert.ok(hits.length > 4 && hits.every(Boolean),`The dialog, not the Cases scrollbar, lies under every point where they overlap: ${JSON.stringify(hits)}`);
+    // Its arrow keys move it a margin's step.
+    await evaluate(`${dialog}.querySelector('.ds-drag-handle').focus()`);
+    for (const [key, code] of [['ArrowRight', 39], ['ArrowDown', 40]] as const) {
+      await send('Input.dispatchKeyEvent',{type:'keyDown',key,code:key,windowsVirtualKeyCode:code});
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key,code:key,windowsVirtualKeyCode:code});
+    }
+    assert.deepEqual(await rect(dialog).then(r=>[Math.round(r.left-overBar.left),Math.round(r.top-overBar.top)]),[16,16],'The handle\'s arrow keys move the dialog');
     // A smaller window pulls the dialog back inside it, still below the header.
     await send('Emulation.setDeviceMetricsOverride',{width:520,height:600,mobile:false,deviceScaleFactor:1});
     await wait(evaluate,`(()=>{const r=${dialog}.getBoundingClientRect();return r.left>=16 && r.right<=innerWidth-16 && r.bottom<=innerHeight-16 && r.top>=${header}.getBoundingClientRect().bottom;})()`);
+    // Too short for all of it, the dialog scrolls inside: its band stays at the top and its drawn bar runs below the band.
+    await wait(evaluate,`!!${dialog}.querySelector('.ds-scrollbar-y:not([hidden])')`);
+    const inside = await evaluate(`(()=>{const d=${dialog};d.scrollTop=d.scrollHeight;return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{const r=e=>e.getBoundingClientRect(),head=r(d.querySelector('.ds-dialog-header')),bar=r(d.querySelector('.ds-scrollbar-y:not([hidden])'));
+      resolve({scrolled:d.scrollTop>0,bandAtTop:Math.abs(head.top-r(d).top)<=1,barBelowBand:bar.top>=head.bottom,barInDialog:bar.bottom<=r(d).bottom});})));})()`);
+    assert.deepEqual(inside,{scrolled:true,bandAtTop:true,barBelowBand:true,barInDialog:true},'A dialog too tall for the window scrolls under its band');
     // Stop from the header with a real pointer while the dialog is open. Idle, the header reads Ready again: the last
     // run's outcome is in Results.
     const pressed = await rect(stopButton);
     await send('Input.dispatchMouseEvent',{type:'mousePressed',x:pressed.x,y:pressed.y,button:'left',clickCount:1});
     await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:pressed.x,y:pressed.y,button:'left',clickCount:1});
     await wait(evaluate,`!document.querySelector('dialog[open]') && document.querySelector('#test-run-controls [role=status]')?.textContent==='Ready'`);
+    assert.equal(await evaluate(`document.querySelectorAll('[inert]').length`),0,'The page takes clicks again once the test ends');
     await evaluate(`${resultTab('Results')}.click()`);
     // The approved Results rows: the Jobs row with the outcome on its stripe and pill, the report and saved files inside.
     const row=`document.querySelector('#test-results .item')`, trash=`${row}.querySelector('.ds-item-reveal')`;

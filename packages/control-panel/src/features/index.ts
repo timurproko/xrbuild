@@ -21,6 +21,7 @@ import { packaging } from './packaging/routes.ts';
 import type { PackagingRoutePort } from './packaging/contracts.ts';
 import { rebuild } from './rebuild/routes.ts';
 import type { RebuildRoutePort } from './rebuild/contracts.ts';
+import { plugins, type PluginRoutePort } from './plugins/routes.ts';
 
 export interface PanelFeaturePorts {
   debug: DebugRoutePorts;
@@ -38,11 +39,12 @@ export interface PanelFeaturePorts {
   update: UpdateRoutePort;
   packaging: PackagingRoutePort;
   rebuild: RebuildRoutePort;
+  plugins: PluginRoutePort;
 }
 
 export const panelFeatures = { debug, calibration, panelExtensions, browserPolicy, navigation, tools, workspace,
   screenshots: { id: 'screenshots', routes: screenshotRoutes }, jobs,
-  hands: { id: 'hands', routes: handsApiRoutes }, projects, settings, update, packaging, rebuild };
+  hands: { id: 'hands', routes: handsApiRoutes }, projects, settings, update, packaging, rebuild, plugins };
 
 export function createPanelRoutes(ports: PanelFeaturePorts): Route[] {
   return [
@@ -61,5 +63,6 @@ export function createPanelRoutes(ports: PanelFeaturePorts): Route[] {
     ...panelFeatures.update.routes(ports.update),
     ...panelFeatures.packaging.routes(ports.packaging),
     ...panelFeatures.rebuild.routes(ports.rebuild),
+    ...panelFeatures.plugins.routes(ports.plugins),
   ];
 }

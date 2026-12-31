@@ -14,7 +14,7 @@ export { Disclosure, type DisclosureProps } from './disclosure.tsx';
 export { Field } from './field.tsx';
 export { FilterChip, type FilterChipProps } from './filter-chip.tsx';
 export { Glyph } from './glyph.tsx';
-export { Icon, IconButton, type IconButtonProps } from './icon.tsx';
+export { DragHandle, Icon, IconButton, type IconButtonProps } from './icon.tsx';
 export { Log, LogEntry, type LogEntryProps } from './log.tsx';
 export { Media, type MediaProps } from './media.tsx';
 export { Input, type InputProps } from './input.tsx';

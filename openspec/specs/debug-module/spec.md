@@ -982,7 +982,7 @@ The Session card SHALL show **Build version** below Uptime as a normal read-only
 - **THEN** the overlay omits only that row from that card
 
 ### Requirement: Focused diagnostic checks in Debug
-Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on Overlay when none was chosen. Tests SHALL provide a searchable Cases list with folding groups, a Run card with platform then app selection, plain prerequisites, independent step selection and header Start and Stop controls worded as in Apps. A running check SHALL display its current instruction and large observation controls until stopped or finished, without a live log, in a dialog that leaves the page usable.
+Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on Overlay when none was chosen. Tests SHALL provide a searchable Cases list with folding groups, a Run card with platform then app selection, plain prerequisites, independent step selection and header Start and Stop controls worded as in Apps. A running check SHALL show its instruction and large observation controls until it ends, without a live log, in a dialog that dims the page below the header.
 
 #### Scenario: Built browser app under test
 - **WHEN** a Debug Test opens a built app on Browser
@@ -1014,7 +1014,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: Run card
 - **WHEN** a person opens Tests
-- **THEN** the first card is titled Run in the header Prerequisites uses, and holds Platform, with the Apps headset status beside Headset, then App
+- **THEN** the first card is titled Run in the header Prerequisites uses, and holds Platform, with nothing beside its platform tabs, then App
 
 #### Scenario: Fold a test group
 - **WHEN** a person clicks a group header, or presses Enter or Space on it
@@ -1033,16 +1033,34 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 #### Scenario: Header between runs
 - **WHEN** a test stops, fails or completes
 - **THEN** the header reads Ready, the outcome shows in Results, and no Pause appeared while the test ran
-- **AND** the test's dialog had left the page undimmed and usable, opening below the header
+- **AND** the test's dialog had opened below the header, dimming the page below it while the header stayed usable
 
 #### Scenario: Move the test dialog
-- **WHEN** a person drags the running test's dialog by its header and the next step or question appears
+- **WHEN** a person drags the running test's dialog by its header band or its handle and the next step or question appears
 - **THEN** the dialog stays where it was dropped, the header's Stop and capture stay visible and usable, and the dialog's answers stay reachable by keyboard
 - **AND** a smaller window moves the dialog back inside it, while a confirmation such as deleting a result still dims the page
 
 #### Scenario: App icons in the App list
 - **WHEN** a person opens the Tests App dropdown
 - **THEN** each app shows the icon it shows in Apps, and an app whose icon cannot load shows the shared fallback icon
+
+#### Scenario: The test dialog shows it can be moved
+- **WHEN** a test is running
+- **THEN** its dialog has the Debug widgets' six-dot handle centred on its top edge, on a header band, darker than the body, that holds the test's name, its title and the Next and Stop test buttons
+- **AND** a drag that starts on the band or the handle never selects text, the question's text can still be selected, and the handle's arrow keys move the dialog
+
+#### Scenario: The page waits behind a running test
+- **WHEN** a test is running
+- **THEN** everything below the header, the bottom bar included, is dimmed with the app's dialog scrim and takes no clicks, while the header's Stop, capture and status stay usable
+- **AND** the dimming ends and the page takes clicks again when the test ends
+
+#### Scenario: The test dialog stays above the page's scrollbars
+- **WHEN** the running test's dialog overlaps the Cases list's drawn scrollbar
+- **THEN** the dialog, not the scrollbar, is drawn wherever they overlap
+
+#### Scenario: The headset's state in Prerequisites
+- **WHEN** a person selects a test that needs a Quest connected over USB
+- **THEN** Prerequisites shows the Quest's connection as Apps does, and while it reads Disconnected over the cable pressing it refreshes the USB connection
 
 ### Requirement: Local diagnostic history and exact report references
 The Results tab SHALL list finalized runs by test as Jobs items coloured by the run's real outcome. A run SHALL open into where it ended and why, each step with its result and answers, the report in the Jobs output box with copy, and its files with reveal and reference copy. Raw captures SHALL remain local; the Logs drawer SHALL show events only. A finished run SHALL be deletable after confirmation.
