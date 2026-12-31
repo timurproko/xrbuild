@@ -22,7 +22,7 @@ const NO_READING = { preference: 'unread', events: [], removedAfter: null };
  */
 export async function photoReading(run, api) {
   let record;
-  try { record = await api(run.port, 'POST', '/api/screenshots/capture', {}); }
+  try { record = await api(run.port, 'POST', '/api/screenshots/capture', { waitForMediaSync: true }); }
   catch (error) { return { error: `the photo was not taken (${error.message})` }; }
   try {
     const response = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/image?id=${encodeURIComponent(record.id)}`);

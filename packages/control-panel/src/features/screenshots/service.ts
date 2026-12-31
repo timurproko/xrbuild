@@ -33,14 +33,14 @@ export class ScreenshotService implements ScreenshotRoutePort {
 
   constructor(ports: ScreenshotPorts) { this.ports = ports; this.store = new ScreenshotStore(ports.workspace, ports.userRoot); this.noteFile = path.join(this.store.photoRoot, '..', 'media-sync-note.json'); }
 
-  async capture(): Promise<ScreenshotRecord & { mediaSync?: MediaSyncReading }> {
+  async capture({ waitForMediaSync = false } = {}): Promise<ScreenshotRecord & { mediaSync?: MediaSyncReading }> {
     const run = this.ports.run();
     if (run.phase !== 'running' || !run.projectId || !run.platform) throw new HttpError(409, 'Start an app first: there is nothing to capture');
     if (this.busy) throw new HttpError(409, 'A screenshot is being taken');
     this.busy = true;
     const { platform } = run;
     const app = run.projectId.replace(/^bundled:/, 'bundled-').replaceAll('/', '-');
-    let target = '', mediaSync: MediaSyncReading | undefined;
+    let target = '', pending: Promise<MediaSyncReading> | undefined;
     try {
       const { id, target: file } = await this.store.begin(app, platform, 'png');
       target = file;
@@ -49,14 +49,18 @@ export class ScreenshotService implements ScreenshotRoutePort {
       else if (platform === 'headset') {
         const shot = await this.ports.captureHeadset(file);
         if (shot.stereo) { mode = shot.mode; layout = 'sbs'; scene = 'app'; }
-        else { target = shot.file; mediaSync = shot.mediaSync; if ('why' in shot) mono = EYE_FALLBACKS[shot.why]; else mode = shot.mode; }
+        else { target = shot.file; pending = shot.mediaSync; if ('why' in shot) mono = EYE_FALLBACKS[shot.why]; else mode = shot.mode; }
       }
       else {
         // Desktop and Station run the same display host, which answers whether its view was 3D (both eyes side by side).
         if ((await this.ports.captureHostPage(file)).stereo) layout = 'sbs';
       }
-      if (mediaSync) await this.noteMediaSync(mediaSync);
       const record = await this.store.commit({ id, target, app, appName: run.projectName ?? run.projectId, platform, layout, takenAt: Date.now(), ...(scene ? { scene } : {}), ...(mode ? { mode } : {}), ...(mono ? { mono } : {}) });
+      // The photo is finished here. Only a caller that logs the reading (the Headset stereo photos test) waits for it; for everyone
+      // else it arrives later and turns on the Recordings note.
+      const noted = pending?.then(async reading => { await this.noteMediaSync(reading); return reading; }).catch(() => undefined);
+      if (!waitForMediaSync) { void noted; return record; }
+      const mediaSync = await noted;
       return mediaSync ? { ...record, mediaSync } : record;
     } catch (error) {
       if (target) await fs.rm(target, { force: true }).catch(() => {});

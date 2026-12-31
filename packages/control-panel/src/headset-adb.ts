@@ -223,6 +223,8 @@ export interface MediaSyncReading {
 }
 /** The headset's clock just before a capture, and this PC's clock (ms) at that moment. */
 export interface MediaSyncClock { headset: string; pcAt: number }
+/** A reading that runs after its photo: `stop` ends it; `until` (a later capture's clock) makes it read once more up to that moment. */
+export interface MediaSyncFollower { stop: AbortController; until: string | null }
 export const UNREAD_MEDIA_SYNC: MediaSyncReading = { preference: 'unread', events: [], since: null, removedAfter: null };
 export const MEDIA_SYNC_UPLOADED = 'media_sync_succeed';
 const MEDIA_SYNC_DONE = [MEDIA_SYNC_UPLOADED, 'auto_sync_not_allow'];
@@ -267,6 +269,9 @@ export interface HeadsetLinkOptions {
 export class HeadsetLink {
   private readonly o: HeadsetLinkOptions;
   constructor(options: HeadsetLinkOptions) { this.o = options; }
+  private readonly followers = new Set<MediaSyncFollower>();
+  /** Ends every media sync reading still running; the run or the panel is going away. Each resolves with what it had read. */
+  cancelMediaSync(): void { for (const follower of this.followers) follower.stop.abort(); }
   private get run(): AdbRun { if (!this.o.run) throw new HeadsetError(NO_TOOLS); return this.o.run; }
 
   private async devices(timeoutMs?: number): Promise<AdbDevice[]> {
@@ -466,7 +471,7 @@ export class HeadsetLink {
    * the headset's copy. Only the one new file is touched: the wearer's other captures stay on the headset. It then reads whether
    * the capture service synced the photo to the wearer's Meta account (`readMediaSync`); that reading never fails the photo.
    */
-  async captureScreenshot(serial: string, destination: string, { timeoutMs = 12_000, pollMs = 400, syncPollMs = 1_000, syncWindowMs = 8_000 } = {}): Promise<MediaSyncReading> {
+  async captureScreenshot(serial: string, destination: string, { timeoutMs = 12_000, pollMs = 400, syncPollMs = 1_000, syncWindowMs = 8_000 } = {}): Promise<{ mediaSync: Promise<MediaSyncReading> }> {
     const list = async () => {
       const reply = await this.run(['-s', serial, 'shell', 'ls', '-1', QUEST_SCREENSHOTS], { timeoutMs: 4_000 });
       // A headset that never took a screenshot has no folder yet.
@@ -479,6 +484,8 @@ export class HeadsetLink {
     };
     const before = new Set(await list());
     const clock = await this.mediaSyncClock(serial);
+    // A capture that starts ends the previous capture's reading at this clock, so two photos in a row never share a log line.
+    for (const earlier of this.followers) { if (clock) earlier.until = clock.headset; earlier.stop.abort(); }
     const start = await this.run(['-s', serial, 'shell', 'am', 'startservice', '-n', QUEST_CAPTURE_SERVICE, '-a', 'TAKE_SCREENSHOT'], { timeoutMs: 6_000 });
     if (start.code !== 0 || /Error:|Unable to|not found/i.test(start.stdout + start.stderr)) throw new HeadsetError('The Quest did not accept the screenshot request. Put the headset on and try again.');
     const until = Date.now() + timeoutMs;
@@ -493,7 +500,11 @@ export class HeadsetLink {
         const pulled = await this.run(['-s', serial, 'pull', `${QUEST_SCREENSHOTS}/${fresh}`, destination], { timeoutMs: 15_000 });
         if (pulled.code !== 0) throw new HeadsetError(`The Quest's screenshot could not be copied (${said(pulled)})`);
         await this.run(['-s', serial, 'shell', 'rm', shellQuote(`${QUEST_SCREENSHOTS}/${fresh}`)], { timeoutMs: 4_000 }).catch(() => undefined);
-        return this.readMediaSync(serial, clock, { removedAt: Date.now(), pollMs: syncPollMs, windowMs: syncWindowMs });
+        // The photo is done here. The reading runs on its own: the caller keeps the promise and waits only if it must log it.
+        const follower: MediaSyncFollower = { stop: new AbortController(), until: null };
+        this.followers.add(follower);
+        const mediaSync = this.readMediaSync(serial, clock, { removedAt: Date.now(), pollMs: syncPollMs, windowMs: syncWindowMs, follower }).catch(() => UNREAD_MEDIA_SYNC).finally(() => this.followers.delete(follower));
+        return { mediaSync };
       }
       seen = { name: fresh, size: now };
     }
@@ -515,17 +526,19 @@ export class HeadsetLink {
    * time, for late uploads. `removedAt` is when XR Build removed the headset's file (PC clock, ms), or `removedAfter` that moment in seconds after the capture, and `until` the clock of the
    * next capture. Anything that does not read is `unread`.
    */
-  async readMediaSync(serial: string, clock: MediaSyncClock | null, { removedAt = null, removedAfter: known = null, until = null, once = false, pollMs = 1_000, windowMs = 8_000 }: { removedAt?: number | null; removedAfter?: number | null; until?: string | null; once?: boolean; pollMs?: number; windowMs?: number } = {}): Promise<MediaSyncReading> {
+  async readMediaSync(serial: string, clock: MediaSyncClock | null, { removedAt = null, removedAfter: known = null, until = null, once = false, pollMs = 1_000, windowMs = 8_000, follower }: { removedAt?: number | null; removedAfter?: number | null; until?: string | null; once?: boolean; pollMs?: number; windowMs?: number; follower?: MediaSyncFollower } = {}): Promise<MediaSyncReading> {
     if (!clock) return UNREAD_MEDIA_SYNC;
     const removedAfter = removedAt !== null ? (removedAt - clock.pcAt) / 1000 : known;
     const read = async (): Promise<MediaSyncReading> => {
       const reply = await this.run(['-s', serial, 'shell', 'logcat', '-d', '-v', 'epoch', '-T', clock.headset, '-e', shellQuote(MEDIA_SYNC_FILTER)], { timeoutMs: 4_000 }).catch(() => null);
-      return reply && reply.code === 0 ? parseMediaSync(reply.stdout, { since: clock.headset, removedAfter, until: until ? Number(until) : null }) : { ...UNREAD_MEDIA_SYNC, since: clock.headset };
+      return reply && reply.code === 0 ? parseMediaSync(reply.stdout, { since: clock.headset, removedAfter, until: (follower?.until ?? until) ? Number(follower?.until ?? until) : null }) : { ...UNREAD_MEDIA_SYNC, since: clock.headset };
     };
     if (once) return read();
     let reading: MediaSyncReading = { ...UNREAD_MEDIA_SYNC, since: clock.headset };
-    for (const end = Date.now() + windowMs; Date.now() < end;) {
-      await sleep(pollMs);
+    const stop = follower?.stop.signal;
+    for (const end = Date.now() + windowMs; Date.now() < end && !stop?.aborted;) {
+      await wait(pollMs, undefined, stop ? { signal: stop } : undefined).catch(() => undefined);
+      if (stop?.aborted && !follower?.until) break;
       reading = await read();
       if (reading.events.some(event => MEDIA_SYNC_DONE.includes(event.name))) break;
     }

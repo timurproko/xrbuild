@@ -19,15 +19,15 @@ const line = (at: number, text: string) => `${stamp(at)}  1234  1250 ${text}`;
 const verbOf = (args: string[]) => args[2] === 'shell' ? args[3] : args[2];
 
 /** A Quest that takes one photo on TAKE_SCREENSHOT and answers its log with `log`, once a capture was requested. */
-function quest(log: string[]) {
+function quest(log: string[], clocks: number[] = [0]) {
   const calls: string[][] = [];
-  let taken = false;
+  let taken = false, clockAt = 0, shots = 0;
   const run = async (args: string[]): Promise<AdbResult> => {
     calls.push(args);
     const verb = verbOf(args), rest = args;
-    if (verb === 'logcat') return rest.includes('-t') ? ok(`--------- beginning of main\n${line(0, 'I Other: alive')}\n`) : ok(taken ? `${log.join('\n')}\n` : '');
-    if (verb === 'am') { taken = true; return ok('Starting service'); }
-    if (verb === 'ls') return ok(taken ? 'Oculus_20261231.jpg\n' : '');
+    if (verb === 'logcat') return rest.includes('-t') ? ok(`--------- beginning of main\n${line(clocks[Math.min(clockAt++, clocks.length - 1)], 'I Other: alive')}\n`) : ok(taken ? `${log.join('\n')}\n` : '');
+    if (verb === 'am') { taken = true; shots++; return ok('Starting service'); }
+    if (verb === 'ls') return ok(Array.from({ length: shots }, (_, at) => `Oculus_${at}.jpg\n`).join(''));
     if (verb === 'stat') return ok('4096\n');
     if (verb === 'pull') return ok('1 file pulled');
     return ok();
@@ -36,7 +36,7 @@ function quest(log: string[]) {
 }
 const take = (log: string[], window = { windowMs: 60 }) => {
   const adb = quest(log);
-  return adb.link.captureScreenshot(SERIAL, 'unused.jpg', { pollMs: 1, syncPollMs: 5, syncWindowMs: window.windowMs }).then(reading => ({ ...adb, reading }));
+  return adb.link.captureScreenshot(SERIAL, 'unused.jpg', { pollMs: 1, syncPollMs: 5, syncWindowMs: window.windowMs }).then(async ({ mediaSync }) => ({ ...adb, reading: await mediaSync }));
 };
 
 test('sync on: the preference, the upload and when it came are read after the file is removed', async () => {
@@ -96,7 +96,7 @@ test('a log that cannot be read, or has no clock, reads as unread and never thro
 });
 
 // The service: the note is due once sync was read as on, shown until Got it, saved on this PC.
-const headsetPhoto = (file: string, mediaSync: MediaSyncReading): HeadsetPhoto => ({ stereo: false, mode: 'mr', file, mediaSync });
+const headsetPhoto = (file: string, mediaSync: Promise<MediaSyncReading>): HeadsetPhoto => ({ stereo: false, mode: 'mr', file, mediaSync });
 async function service(t: TestContext, readings: MediaSyncReading[], userRoot?: string) {
   const root = userRoot ?? await temporaryDirectory(t, { prefix: 'user' });
   const workspace = await temporaryDirectory(t, { prefix: 'ws' });
@@ -106,7 +106,7 @@ async function service(t: TestContext, readings: MediaSyncReading[], userRoot?: 
     workspace, userRoot: root,
     run: () => ({ phase: 'running', projectId: 'demo', projectName: 'Demo', platform: 'headset' }),
     capturePreviewPage: async () => new Uint8Array(), captureHostPage: async () => ({ stereo: false }),
-    captureHeadset: async target => { const file = target.replace(/\.png$/, '.jpg'); await (await import('node:fs/promises')).writeFile(file, jpg); return headsetPhoto(file, next.shift()!); },
+    captureHeadset: async target => { const file = target.replace(/\.png$/, '.jpg'); await (await import('node:fs/promises')).writeFile(file, jpg); return headsetPhoto(file, Promise.resolve(next.shift()!)); },
     mediaSyncWindow: async () => null, openFolder: async () => undefined,
   });
   return { shots, root };
@@ -116,12 +116,12 @@ const reading = (preference: MediaSyncReading['preference']): MediaSyncReading =
 test('the Recordings note is due after a capture read as sync on, until Got it, and then not again', async t => {
   const { shots, root } = await service(t, [reading('on'), reading('on')]);
   assert.equal((await shots.list()).mediaSyncNote, false, 'nothing is shown before any capture');
-  const record = await shots.capture();
+  const record = await shots.capture({ waitForMediaSync: true });
   assert.equal(record.mediaSync?.preference, 'on');
   assert.equal((await shots.list()).mediaSyncNote, true);
   await shots.acknowledgeMediaSyncNote();
   assert.equal((await shots.list()).mediaSyncNote, false);
-  await shots.capture();
+  await shots.capture({ waitForMediaSync: true });
   assert.equal((await shots.list()).mediaSyncNote, false, 'a later on reading does not bring it back');
   const again = (await service(t, [], root)).shots;
   assert.equal((await again.list()).mediaSyncNote, false, 'Got it is saved on this PC, not in the session');
@@ -129,7 +129,38 @@ test('the Recordings note is due after a capture read as sync on, until Got it, 
 
 test('no note when sync reads off or unread', async t => {
   const { shots } = await service(t, [reading('off'), reading('unread')]);
-  await shots.capture();
-  await shots.capture();
+  await shots.capture({ waitForMediaSync: true });
+  await shots.capture({ waitForMediaSync: true });
   assert.equal((await shots.list()).mediaSyncNote, false);
+});
+
+// Intent (captain, on XR2-1124's pull request): a silent Quest log must never hold what the person sees. The photo is finished when it is
+// saved and pulled; the reading runs on its own and ends with the run.
+test('with a silent log the photo is finished at once and the reading follows on its own', async () => {
+  const adb = quest([]);
+  const started = Date.now();
+  const { mediaSync } = await adb.link.captureScreenshot(SERIAL, 'unused.jpg', { pollMs: 1, syncPollMs: 100, syncWindowMs: 1_500 });
+  assert.ok(Date.now() - started < 80, 'the photo does not wait for the reading');
+  assert.equal(adb.calls.filter(call => call.includes('-T')).length, 0, 'no log read has happened when the photo returns');
+  assert.equal((await mediaSync).preference, 'unread');
+  assert.ok(adb.calls.filter(call => call.includes('-T')).length > 1);
+});
+
+test('two photos in quick succession keep their own readings', async () => {
+  const log = [line(1, 'I MetaCamSync: media_sync_started'), line(3.5, 'I MetaCamSync: media_sync_started')];
+  const adb = quest(log, [0, 2]);
+  const first = await adb.link.captureScreenshot(SERIAL, 'a.jpg', { pollMs: 1, syncPollMs: 20, syncWindowMs: 300 });
+  const second = await adb.link.captureScreenshot(SERIAL, 'b.jpg', { pollMs: 1, syncPollMs: 20, syncWindowMs: 300 });
+  const [one, two] = await Promise.all([first.mediaSync, second.mediaSync]);
+  assert.deepEqual(one.events.map(event => event.seconds), [1], 'the first photo ends where the second began');
+  assert.deepEqual(two.events.map(event => event.seconds), [1.5]);
+});
+
+test('ending the run ends a reading that is still running, with what it had', async () => {
+  const adb = quest([]);
+  const { mediaSync } = await adb.link.captureScreenshot(SERIAL, 'unused.jpg', { pollMs: 1, syncPollMs: 50, syncWindowMs: 30_000 });
+  adb.link.cancelMediaSync();
+  const started = Date.now();
+  assert.equal((await mediaSync).preference, 'unread');
+  assert.ok(Date.now() - started < 500, 'it ended long before its 30 s window');
 });

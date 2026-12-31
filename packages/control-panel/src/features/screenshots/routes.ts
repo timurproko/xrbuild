@@ -23,7 +23,11 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       res.end(bytes);
       return { handled: true };
     }
-    if (key === 'POST capture') { sendJson(res, 200, await service.capture()); return { handled: true }; }
+    if (key === 'POST capture') {
+      const body = await readJson<{ waitForMediaSync?: unknown }>(req).catch(() => ({} as { waitForMediaSync?: unknown }));
+      sendJson(res, 200, await service.capture({ waitForMediaSync: body.waitForMediaSync === true }));
+      return { handled: true };
+    }
     if (key === 'POST media-sync-note-ack') { await service.acknowledgeMediaSyncNote(); sendJson(res, 200, { acknowledged: true }); return { handled: true }; }
     if (key === 'GET media-sync') {
       const since = url.searchParams.get('since'), until = url.searchParams.get('until'), removed = url.searchParams.get('removedAfter');

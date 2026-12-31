@@ -606,7 +606,7 @@ export class Panel {
       nativeHandPolicy: () => this.nativeHandPolicy, clearNativeHandPolicy: () => { this.nativeHandPolicy = null; }, nativeHandSocket: () => this.nativeHandSocket,
       takeControllerAssets: () => { const assets = this.controllerAssets; this.controllerAssets = null; return assets; },
       setControllerAssetsCleanup: cleanup => { this.controllerAssetsCleanup = cleanup; },
-      clearHeadsetShot: () => { this.headsetShot = null; }, cancelHeadsetEyes: () => this.headsetEyes.cancel(),
+      clearHeadsetShot: () => { this.headsetShot?.link.cancelMediaSync(); this.headsetShot = null; }, cancelHeadsetEyes: () => this.headsetEyes.cancel(),
       clearPreviewProjection: () => { this.previewProjection = null; }, clearActiveRun: () => { this.activeRun = null; }, clearRunSettings: () => this.settingsFeature.clear(),
     });
     this.settingsFeature = new SettingsService({
@@ -3555,6 +3555,8 @@ export class Panel {
 
   beginDisposal(): void {
     this.disposing = true;
+    this.headsetShot?.link.cancelMediaSync();
+    this.lastHeadsetShot?.link.cancelMediaSync();
     this.clearHeadsetWarm();
     this.rebuild.closeKeeper();
     this.appAi.close();

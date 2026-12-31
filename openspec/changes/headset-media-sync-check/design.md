@@ -10,4 +10,4 @@
 - The test reads each photo's window again through a panel route that answers the same fixed words, so an upload after the
   photo step's 8 s still counts.
 - The note state (seen, Got it) is one small file in the user profile's recordings folder, so Got it is per PC.
-- A silent headset log makes each photo wait the full 8 s, because nothing ends the poll.
+- The reading never holds the photo: it runs after the photo is saved and pulled, ends when the run or panel ends, and ends at the next capture's clock so two photos never share a line. Only the Headset stereo photos test asks the capture route to wait for it.
