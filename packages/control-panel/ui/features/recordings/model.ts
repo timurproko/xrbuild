@@ -1,5 +1,5 @@
 // What the Recordings drawer knows: the photos and the takes it lists, the run's capture state, and the filters. One store
-// feeds the drawer, its viewers and each run bar's capture slot, so they never disagree.
+// feeds the drawer, its viewer and each run bar's capture slot, so they never disagree.
 import { useSyncExternalStore } from 'react';
 
 export const PLATFORMS = ['browser', 'desktop', 'station', 'headset'] as const;
@@ -7,12 +7,12 @@ export const PLATFORM_LABELS: Record<string, string> = { all: 'All platforms', b
 export const FORMAT_LABELS: Record<string, string> = { all: 'All formats', photo: 'Photo', hands: 'Hands', input: 'App input' };
 
 export interface Photo { id: string; app: string; appName: string; platform: string; layout: 'single' | 'sbs'; width: number; height: number; takenAt: number; origin: 'user' | 'workspace'; scene?: 'app'; mode?: 'mr' | 'vr'; mono?: string }
-/** The one fact the viewer shows under a photo's name, when there is one: why it has one eye, or that it holds only the app's scene. */
+/** The one fact a photo's tile tooltip adds, when there is one: why it has one eye, or that it holds only the app's scene. */
 export function photoFact(photo: Photo): string | undefined {
   if (photo.mono) return `Mono · ${photo.mono}`;
   return photo.scene === 'app' ? 'App scene only' : undefined;
 }
-/** What a photo is, for its tile's tooltip and the viewer's accessible name: the stereo mark is never shown for a mono photo, which says why it is mono. */
+/** What a photo is, for its tile's tooltip: the stereo mark is never shown for a mono photo, which says why it is mono. */
 export function photoDetail(photo: Photo): string {
   const fact = photoFact(photo);
   return fact ? `Photo · ${fact}` : 'Photo';
@@ -24,7 +24,6 @@ export interface HandsCapture {
   targets: { headerId: string; targetEpoch: number | string; eligible: boolean; reason: string; platform?: string; /** Per kind group: '' when that group can be recorded on its own, else why not. */ groups?: Record<string, string> }[];
   take: { id: string; headerId: string; elapsedMs: number; maxMs: number } | null;
 }
-export interface Playback { busy: boolean; phase: string; revision: number; selected?: { id: string } | null; positionMs?: number }
 
 /** One tile of the drawer: a photo or a take. A take with hands is Hands; one with only mouse input is App input. */
 export interface Item {
@@ -33,10 +32,10 @@ export interface Item {
 }
 
 export interface RecordingsState {
-  photos: Photo[]; photoCapture: PhotoCapture; takes: Take[]; handsCapture: HandsCapture | null; playback: Playback | null; playbackAvailable: boolean;
+  photos: Photo[]; photoCapture: PhotoCapture; takes: Take[]; handsCapture: HandsCapture | null;
   platform: string; format: string;
 }
-export const initial: RecordingsState = { photos: [], photoCapture: { available: false, platform: null, busy: false }, takes: [], handsCapture: null, playback: null, playbackAvailable: false, platform: 'all', format: 'all' };
+export const initial: RecordingsState = { photos: [], photoCapture: { available: false, platform: null, busy: false }, takes: [], handsCapture: null, platform: 'all', format: 'all' };
 
 export function createStore() {
   let state = initial;

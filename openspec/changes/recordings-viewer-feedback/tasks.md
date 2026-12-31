@@ -31,4 +31,4 @@
 
 ## 8. The full-screen viewer as the final design shows it
 
-- [ ] 8.1 Build the full-screen viewer one to one from the approved final design for photos, stereo photos and Hands takes, with the same components in every format, and cover it with browser tests.
+- [x] 8.1 Build the full-screen viewer one to one from the approved final design for photos, stereo photos and Hands takes, with the same components in every format, and cover it with browser tests.
