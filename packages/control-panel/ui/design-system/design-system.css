@@ -1036,11 +1036,14 @@ button.ds-setup-install::before { content: attr(data-desktop-size-label); visibi
 button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 / 1; }
 .ds-setup-group-header { display: grid; gap: var(--ds-space-8); margin-bottom: var(--ds-space-8); }
 .ds-setup-group-header h4, .ds-setup-card .ds-setup-heading > .ds-setup-label { margin: 0; color: var(--ds-text-primary); font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-semibold); }
-.ds-setup-checks { display: grid; margin: 0; padding: 0; list-style: none; }
-.ds-setup-checks .ds-setup-step { padding-block: var(--ds-space-8); align-items: center; }
-.ds-setup-checks .ds-setup-step:first-child { padding-top: 0; }
+.ds-setup-checks { display: grid; grid-auto-rows: 1fr; margin: 0; padding: 0; list-style: none; }
+.ds-setup-checks > .ds-setup-step { min-block-size: calc(var(--ds-header-control-h) + 1px); padding-block: var(--ds-space-4); align-items: center; box-sizing: border-box; }
+.ds-setup-checks > .ds-setup-step > :first-child { overflow-wrap: anywhere; }
+.ds-setup-checks > .ds-setup-step > :nth-child(2) { justify-self: end; }
 .ds-setup-checks .ds-setup-label { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
-.ds-setup-checks .ds-setup-step:last-child { border-bottom: 0; padding-bottom: 0; }
+.ds-setup-checks > .ds-setup-step:last-child { border-bottom-color: transparent; }
+:is(.ds-card, .card) > .ds-setup-checks:last-child { margin-block-start: calc(var(--card-block) - var(--ds-space-stack)); }
+:is(.ds-card, .card) > .ds-card-heading:has(+ .ds-setup-checks:last-child) { margin-block-end: 0; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ds-space-12) var(--ds-space-16); }
 .empty { color: var(--ds-text-secondary); padding: 28px; }
 .errors { color: var(--ds-error); margin: var(--ds-space-6) 0 0; padding-left: var(--card-inline); font-size: var(--ds-font-size-base); }
