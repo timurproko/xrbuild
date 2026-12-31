@@ -121,7 +121,12 @@ export interface SettingsActions {
   afterRender(card: HTMLElement): void;
   /** Shows the Plugins page with the Agents plugin selected. */
   restartPanel(): void;
+  /** Opens the Domain's package data folder in Explorer, or the nearest folder above it that exists, saying so. */
+  openDomainFolder(folder: DomainFolder): void;
 }
+
+/** What names a Windows package's data folder: its Domain (empty for none) and its package ID. */
+export interface DomainFolder { domain: string; packageId: string }
 
 export interface SettingsModel {
   ownerId: string;
@@ -131,8 +136,8 @@ export interface SettingsModel {
   features: string[];
   recovery: Recovery | null;
   presetsMenu: boolean;
-  /** The Domain field, on Desktop's Main tab; null where the platform has no Main. */
-  main: Extract<AppControl, { kind: 'text' }> | null;
+  /** The Domain field, on Desktop's Other tab (key `main`); null where the platform has no Other tab. `folder` names the data folder its hint shows. */
+  main: (Extract<AppControl, { kind: 'text' }> & { folder: DomainFolder | null }) | null;
   general: GeneralModel | null;
   mouse: MouseModel | null;
   pointer: PointerModel | null;

@@ -1,6 +1,7 @@
 import { defineFeature, type Route } from '../../platform/routes.ts';
 import { HttpError, readJson, sendJson } from '../../http.ts';
 import type { PackagingRoutePort } from './contracts.ts';
+import { checkedPackageStorage, type PackageStorage } from '../../package-storage.ts';
 
 export const packaging = defineFeature<PackagingRoutePort>('packaging', (service, route) => [
     route('GET', 'packages', 'independent', false, async ({ res }) => {
@@ -27,6 +28,13 @@ export const packaging = defineFeature<PackagingRoutePort>('packaging', (service
       if (typeof channel !== 'string' || !/^[a-z0-9-]+$/.test(channel)) throw new HttpError(400, 'valid package channel required');
       const opened = await service.openFolder(channel);
       sendJson(res, 200, { opened });
+      return { handled: true };
+    }),
+    route('POST', 'packages/open-data-folder', 'independent', false, async ({ req, res }) => {
+      const { domain, packageId } = await readJson<{ domain?: unknown; packageId?: unknown }>(req);
+      let storage: PackageStorage;
+      try { storage = checkedPackageStorage(domain, packageId); } catch (e) { throw new HttpError(400, (e as Error).message); }
+      sendJson(res, 200, await service.openDataFolder(storage));
       return { handled: true };
     }),
 ]);
