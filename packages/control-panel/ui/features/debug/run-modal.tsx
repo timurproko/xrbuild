@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Badge, Button, DragHandle, Flex, Input, Stack } from '../../design-system/components/index.ts';
 import { DialogCornerActions, DialogHeader, useFloatingDialog } from '../../design-system/composites/index.ts';
 import type { CheckItem, CheckRun } from '../../shared/models/debug-tests.ts';
+import { testDialogMessage } from './test-message.ts';
 
 export function RunModal({ run, spec, pending, stop, next, answer }: { run: Pick<CheckRun,'part'|'current'|'preparation'|'instruction'|'prompt'|'canAdvance'>; spec: Pick<CheckItem,'title'|'parts'>; pending:boolean; stop():void; next():void; answer(text:string):void }) {
   const [custom, setCustom] = useState(false), [text, setText] = useState('');
@@ -18,7 +19,7 @@ export function RunModal({ run, spec, pending, stop, next, answer }: { run: Pick
     </DialogHeader>
       <Stack><Flex gap={8} align="center"><Badge tone={blocked?"warn":"run"}>Running</Badge><span className="muted">{pos < 0 ? (run.part === 'all' ? 'All steps' : parts[0].name) : `Step ${pos+1} of ${parts.length}`}</span></Flex>
       {prep && <div><span className="ds-help">Preparation · {prep.current+1} of {prep.steps.length}</span><strong>{prep.steps[prep.current]}</strong></div>}
-      <p className="ds-dialog-instruction" role="status">{run.instruction}</p>
+      <p className="ds-dialog-instruction" role="status">{testDialogMessage(run.instruction, blocked, !!run.prompt && !blocked)}</p>
       {prep && <><ol className="ds-setup-checks" aria-label="Preparation progress">{prep.steps.map((name,i)=><li className="ds-setup-step" key={name} aria-current={i===prep.current?'step':undefined}><span>{i+1}. {name}</span>{i<prep.current?<Badge>Done</Badge>:i===prep.current?<Badge tone={blocked?'warn':'run'}>{blocked?'Not ready':'Running'}</Badge>:null}</li>)}</ol>{blocked && <p>The selected part has not started.</p>}</>}</Stack>
       {run.prompt && <Stack><Flex gap={8}>{run.prompt.choices.map(option=><Button size="lg" key={option} disabled={pending} onClick={()=>answer(option)}>{option}</Button>)}
       {!run.prompt.recovery && <Button size="lg" disabled={pending} onClick={()=>setCustom(true)}>Other</Button>}</Flex>
