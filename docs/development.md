@@ -741,7 +741,11 @@ startup reads settle (`page-loading.js`); when the browser supports a same-origi
 frame and **Restarting** status visible until then, without a fade. If the browser skips the transition or the view
 still is not ready after 20 seconds, the replacement shows loading feedback without a dialog. For Update, that
 feedback is the same **Restarting** status, not a Loading card. Without a retained frame, the active view can show its
-normal controls while plugin reads finish. The status clears after the active view's project and platform reads and
+normal controls while plugin reads finish. It draws them from what the page last knew: the last plugin list that carried
+its services (`panel.lastServices` in `ui/features/apps/loading.js`, saved also while a Rebuild is pending) gives the
+platforms, package fields, Build and Publish, and each extension's last console tabs and run controls
+(`panel.lastExtensions` in `ui/features/console/panel-extensions.js`) stand in, disabled, until the extension mounts.
+An extension the new panel no longer serves goes when that answer arrives. The status clears after the active view's project and platform reads and
 console contributions finish, including when the page resumes without a reload. This only applies to reloads
 the panel initiates; it does not intercept the browser’s Refresh command.
 While the product menu is open (or an item is hovered or focused), the panel also loads the sections a click would open (Apps,
