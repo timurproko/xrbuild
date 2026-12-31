@@ -12,7 +12,8 @@ function eventOf(label) {
     case 'headset asleep, put-on not sent': case 'proximity record not saved, put-on not sent': return { kind: 'put-on', acknowledged: false };
     case 'headset awake': return { kind: 'awake' };
     case 'VIEW sent': return { kind: 'launch' };
-    // Both are marked when the panel admits the page's first report, which is also when a cable Play hands the sensor back.
+    // Both are marked when the panel admits the page's first report. Play hands the sensor back then for Meta Browser's
+    // page, and for XR Build Dev's at its first immersive frame or when it gives way to Meta Browser.
     case 'loaded': return { kind: 'page', lane: 'XR Build Dev' };
     case 'manual page ready': return { kind: 'page', lane: 'Meta Browser' };
     case 'xr-requested': return { kind: 'xr-requested' };
