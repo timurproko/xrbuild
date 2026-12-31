@@ -36,8 +36,9 @@ Size codedSize(int pageWidth, int pageHeight, bool stereo, const std::string& fo
 int bitrateFor(int width, int height, const std::string& format);
 // Empty when FFmpeg's libraries are beside the host; otherwise why Video is off, in words for the person.
 std::string unavailable();
-// The formats a hardware encoder on this device opens, each opened once. Needs the libraries (unavailable() empty).
-std::vector<std::string> probeFormats(ID3D11Device* device);
+struct Offered { std::string format, encoder; };
+// The formats a hardware encoder on this device opens, each opened once, with the encoder that opened it. Needs the libraries (unavailable() empty).
+std::vector<Offered> probeFormats(ID3D11Device* device);
 
 struct Result {
   bool ok = false;

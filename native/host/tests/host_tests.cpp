@@ -1868,12 +1868,13 @@ static void testVideoRecorder() {
     std::printf("NOT PROVEN: no hardware D3D11 device here, so the live GPU recording was not run\n");
     g_liveNotProven++;
   } else {
-    const std::vector<std::string> offered = videorec::probeFormats(device.Get());
+    const std::vector<videorec::Offered> offered = videorec::probeFormats(device.Get());
     if (offered.empty()) { std::printf("NOT PROVEN: no hardware encoder here opens any format\n"); g_liveNotProven++; }
     constexpr int w = 1280, h = 360;
     auto page = makeTestPage(device.Get(), context.Get(), w, h);
     EXPECT(page != nullptr);
-    for (const std::string& format : offered) {
+    for (const videorec::Offered& entry : offered) {
+      const std::string& format = entry.format;
       if (!page) break;
       for (const bool stereo : {false, true}) {
         const std::wstring path = dir + L"\\" + std::wstring(format.begin(), format.end()) + (stereo ? L"-sbs.mp4" : L"-mono.mp4");

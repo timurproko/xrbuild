@@ -175,14 +175,14 @@ bool openEncoder(Pipeline* p, const std::string& name, Size size, int bitrate, s
 }
 
 // Opens the first encoder of the adapter that takes the format; `reason` names each one that refused.
-bool openFormat(Pipeline* p, ID3D11Device* device, const std::string& format, Size size, int bitrate, std::string* reason) {
+bool openFormat(Pipeline* p, ID3D11Device* device, const std::string& format, Size size, int bitrate, std::string* reason, std::string* encoder = nullptr) {
   if (!makeFrames(p, device, size, reason)) return false;
   const std::vector<std::string> names = encodersFor(vendorOf(device), format);
   if (names.empty()) { *reason = "No hardware encoder on this GPU makes " + format + "."; return false; }
   std::string tried;
   for (const std::string& name : names) {
     std::string why;
-    if (openEncoder(p, name, size, bitrate, &why)) { LOGI("[host] video encoder %s opened at %s", name.c_str(), pixels(size).c_str()); return true; }
+    if (openEncoder(p, name, size, bitrate, &why)) { if (encoder) *encoder = name; LOGI("[host] video encoder %s opened at %s", name.c_str(), pixels(size).c_str()); return true; }
     tried += (tried.empty() ? "" : " ") + why;
   }
   *reason = "No hardware encoder on this GPU opens " + format + ": " + tried;
@@ -285,14 +285,14 @@ std::string unavailable() {
   return why;
 }
 
-std::vector<std::string> probeFormats(ID3D11Device* device) {
-  std::vector<std::string> offered;
+std::vector<Offered> probeFormats(ID3D11Device* device) {
+  std::vector<Offered> offered;
   ComPtr<ID3D11Multithread> threads;
   if (device && SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&threads)))) threads->SetMultithreadProtected(TRUE);
   for (const std::string& format : allFormats()) {
     Pipeline p;
-    std::string why;
-    if (device && openFormat(&p, device, format, {kProbeWidth, kProbeHeight}, bitrateFor(kProbeWidth, kProbeHeight, format), &why)) offered.push_back(format);
+    std::string why, encoder;
+    if (device && openFormat(&p, device, format, {kProbeWidth, kProbeHeight}, bitrateFor(kProbeWidth, kProbeHeight, format), &why, &encoder)) offered.push_back({format, encoder});
     else LOGI("[host] video format %s not offered: %s", format.c_str(), why.c_str());
   }
   return offered;
