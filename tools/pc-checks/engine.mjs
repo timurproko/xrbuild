@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { collectAppearance, collectInputs, inputSteps } from './observations.mjs';
+import { askObservation, collectAppearance, collectInputs, inputSteps } from './observations.mjs';
 import { collectLive, liveResults } from './live.mjs';
 import { headsetWaitProgress, headsetWaitText, LaunchEnded, launchHeadset, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
@@ -165,13 +165,7 @@ function begin(options, part) {
   return true;
 }
 const sleep = ms => delay(ms, undefined, { signal: context().signal });
-const ask = async (question, choices, display) => {
-  const { answer, signal, log, ownedOnly } = context();
-  if (!answer) throw new Error(`Wearer observation required: ${question}`);
-  const observation = await answer(question, choices, signal, display);
-  log?.record(`${question} ${ownedOnly && !choices.includes(observation) ? 'Custom observation (local only)' : observation}`);
-  return observation;
-};
+const ask = (question, choices, display) => askObservation(context(), question, choices, display);
 
 // ---------------------------------------------------------------------------------------------------------------
 // The local XR Build panel. These are the routes the panel's own Run, Stop and hand timeline download use.

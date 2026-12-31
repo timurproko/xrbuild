@@ -1,6 +1,13 @@
 import { observeHeadset } from './immersive.mjs';
 import { dialogSettings } from './dialog-copy.mjs';
 
+export async function askObservation({ answer, signal, log, ownedOnly }, question, choices, display) {
+  if (!answer) throw new Error(`Wearer observation required: ${question}`);
+  const observation = await answer(question, choices, signal, display);
+  log?.record(`${question} ${ownedOnly && !choices.includes(observation) ? 'Custom observation (local only)' : observation}`);
+  return observation;
+}
+
 /**
  * The page's reading after the wearer's answer: pickup, aim and a live change need a sample after it, not the last second's pose.
  * `moved()` true (the person pressed Next) ends the wait with what the page last reported.
