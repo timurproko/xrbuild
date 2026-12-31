@@ -172,10 +172,10 @@ test('an Update that fails before it moves either checkout keeps the list read b
 // Source: a defect this change brought and fixed. The background list read and a held review's replan both fetch the
 // workspace's tracking ref, and Git refuses the second fetch while the first runs: the conflict review then showed "Could not
 // safely replan Update".
-test('a held review stops the background list read and waits for its Git before reading', async t => {
+test('the conflict review\'s replan stops the background list read and waits for its Git before fetching', async t => {
   const f = await fixture(t);
   await f.workspace.publish('shared.txt', 'two\n', 'chore(gitignore): drop rules for recordings kept outside the repo (#139)');
-  // The list read gives each Git command its stop signal; the review's commands carry none.
+  // The list read gives each Git command its stop signal; the replan's commands carry none.
   let listing = 0;
   const overlapped: string[] = [];
   const runner: GitRunner = async (args, cwd, opts) => {
@@ -197,7 +197,7 @@ test('a held review stops the background list read and waits for its Git before 
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   for (const end = Date.now() + 20_000; !listing; await sleep(50)) if (Date.now() > end) assert.fail('the list read fetches');
   const response = await fetch(new URL('/api/update/conflict/replan', server.url), { method: 'POST', headers: { origin: new URL(server.url).origin }, signal: AbortSignal.timeout(20_000) });
-  assert.equal(response.status, 200, 'the review reads');
+  assert.equal(response.status, 200, 'the replan reads');
   assert.deepEqual(overlapped, [], 'none of its Git ran while the list read fetched');
 });
 

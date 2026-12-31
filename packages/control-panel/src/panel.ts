@@ -725,7 +725,7 @@ export class Panel {
       runHandsForDiagnostics: () => this.runHandsForDiagnostics(), meshSetupInputs: this.meshSetupInputs,
       meshSetupAbort: () => this.meshSetupAbort, setMeshSetupAbort: value => { this.meshSetupAbort = value; },
       designSetupHelp: async () => this.designSetupHelp?.(), openSetupHelp: url => this.openSetupHelp(url), startJob: (...args) => this.startJob(...args) });
-    this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending || this.updateFeature.readingHeld,
+    this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending || this.updateFeature.replanning,
       status => events.emit('remote-update', status));
     this.updateFeature = new UpdateFeature({
       repo, workspace, deps: () => this.updateDeps,
@@ -1264,9 +1264,7 @@ export class Panel {
 
   private async readUpdateReview<T>(read: () => Promise<T>): Promise<T> {
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'Wait for Update to finish before reviewing conflicts');
-    // A held review fetches the workspace's tracking ref as the list read does, and Git refuses a second fetch of one ref while
-    // the first runs: passive discovery stops first, its list read with it, and waits while the review reads (its busy check).
-    const reading = (async () => { await this.remoteUpdates.pause(); await this.updateFeature.listReadEnded(); return read(); })();
+    const reading = read();
     this.updateFeature.trackHeldRead(reading);
     return reading;
   }
@@ -3454,13 +3452,15 @@ export class Panel {
         const lines: string[] = [];
         const context: JobContext = { line: text => lines.push(text), run: async () => { throw new Error('Review cannot run a build'); } };
         try {
-          const review = await this.readUpdateReview(async () => {
+          const review = await this.readUpdateReview(() => this.updateFeature.replan(() => this.remoteUpdates.pause(), async () => {
             const git = this.updateDeps.git ?? runGit;
             const result = await fastForward(this.workspace, context, { git, role: 'workspace', lfs: 'required', marker: WORKSPACE_MARKER, reviewOnly: true });
             return result.held?.length ? readHeldReview(this.workspace, git) : null;
-          });
+          }));
           sendJson(res, 200, { review, lines });
         } catch { throw new HttpError(409, 'Could not safely replan Update; inspect the workspace and try again'); }
+        // A check the replan held back runs now.
+        finally { void this.remoteUpdates.checkWhenStarted(); }
         return true;
       }
       case 'GET update/conflict/diff': {

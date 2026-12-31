@@ -50,6 +50,7 @@ export class UpdateFeature implements UpdateRoutePort {
   /** The newest read that covered an offer: a later read that failed does not take the list an offer opens. */
   private listed: IncomingRead | null = null;
   private updateMovedMs = 0;
+  private replans = 0;
   private incomingRead: { work: Promise<IncomingRead>; stop: AbortController; waiting: number } | null = null;
   private readonly pullNumbers: PullNumbers = new Map();
   private queuedReviewed: ReviewedCommits | undefined;
@@ -215,11 +216,23 @@ export class UpdateFeature implements UpdateRoutePort {
     return moved;
   }
 
-  /** A held review is reading: passive discovery waits, as its list read fetches the ref that review fetches. */
-  get readingHeld(): boolean { return this.heldReviewReads.size > 0; }
+  /** A held review's replan is running: passive discovery waits, as its list read fetches the ref the replan fetches. */
+  get replanning(): boolean { return this.replans > 0; }
 
-  /** Resolves once no list read runs. A dialog's read is waited for, not stopped: its dialog is still showing it. */
-  async listReadEnded(): Promise<void> { await this.incomingRead?.work.catch(() => {}); }
+  /**
+   * Runs a held review's replan, which fetches the workspace's tracking ref as the list read does, and Git refuses a second
+   * fetch of one ref while the first runs. `pause` stops passive discovery, and the list read no dialog waits for with it; a
+   * dialog's read is waited for. Discovery then waits, through its busy check, until the replan is done. The other held
+   * review reads only read local refs, and an Update click makes one of them, so they leave discovery alone.
+   */
+  async replan<T>(pause: () => Promise<void> | undefined, work: () => Promise<T>): Promise<T> {
+    this.replans++;
+    try {
+      await pause();
+      await this.incomingRead?.work.catch(() => {});
+      return await work();
+    } finally { this.replans--; }
+  }
 
   trackHeldRead(reading: Promise<unknown>): void {
     this.heldReviewReads.add(reading);
