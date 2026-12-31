@@ -44,6 +44,11 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
         return [...c.getImageData(x, y, 1, 1).data.slice(0, 3)];
       })()`) as number[];
     };
+    const shoot = async (name: string) => {
+      if (!process.env.XRB_EVIDENCE_DIR) return;
+      const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+      await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
+    };
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
@@ -52,6 +57,8 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await until(`document.querySelectorAll('${DRAWER} .shot-tile').length === 1`);
 
     const tile = `${DRAWER} .shot-tile`;
+    await sleep(500);
+    await shoot('recordings-tiles');
     assert.equal(await evaluate(`!!document.querySelector('${tile} .rec-badge[data-corner="top-right"] svg')`), true, 'the Video camera sits top right');
     assert.equal(await evaluate(`document.querySelector('${tile} .rec-badge[data-corner="bottom-left"]').getAttribute('aria-label')`), 'Stereo', 'the Stereo icon sits bottom left');
     assert.equal(await evaluate(`document.querySelector('${tile} .rec-badge[data-corner="bottom-right"]').textContent`), '0:02', 'the length sits bottom right');
@@ -63,6 +70,7 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     const eyes = `[...document.querySelectorAll('dialog.shot-viewer .ds-segmented button')].map(b=>[b.textContent,b.getAttribute('aria-pressed')])`;
     assert.deepEqual(await evaluate(eyes), [['Left', 'true'], ['Right', 'false'], ['Compare', 'false']]);
     await until(`document.querySelector('dialog.shot-viewer video').readyState >= 2`);
+    await shoot('viewer-left');
     const red = await edge('right');
     assert.ok(red[0] > 200 && red[2] < 40, `the left view shows only the left eye at its right edge: ${red}`);
     await evaluate(`document.querySelectorAll('dialog.shot-viewer .ds-segmented button')[1].click()`);
@@ -76,6 +84,7 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe video').length === 1 && !!document.querySelector('dialog.shot-viewer canvas.cp-eye-canvas')`);
     assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer video') === window.__clip`), true, 'switching to Compare does not reload the clip');
     await until(`(() => { const c = document.querySelector('dialog.shot-viewer canvas.cp-eye-canvas'); const d = c.getContext('2d').getImageData(c.width - 2, c.height / 2, 1, 1).data; return d[2] > 200 && d[0] < 40; })()`);
+    await shoot('viewer-compare');
     await evaluate(`document.querySelectorAll('dialog.shot-viewer .ds-segmented button')[0].click()`);
     await until(`!document.querySelector('dialog.shot-viewer canvas.cp-eye-canvas')`);
     assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer video') === window.__clip`), true, 'leaving Compare does not reload the clip either');
@@ -114,5 +123,6 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await until(`!!document.querySelector('dialog.shot-viewer[open] .rec-note[role=status]')`);
     assert.equal(await evaluate(`[...document.querySelectorAll('dialog.shot-viewer button')].find(b => b.textContent.trim() === 'Play').disabled`), true);
     assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Close"]').disabled`), false, 'closing stays possible');
+    await shoot('viewer-unreadable');
   });
 });

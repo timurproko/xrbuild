@@ -375,6 +375,8 @@ function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: str
   useEffect(() => { if (!recording) return; const timer = setInterval(() => tick(n => n + 1), 500); return () => clearInterval(timer); }, [recording]);
   const elapsed = clock(reading.current.ms + (recording ? Date.now() - reading.current.at : 0));
   useEffect(() => { setStatus?.(clip?.phase === 'starting' ? { text: 'Starting' } : clip?.phase === 'stopping' ? { text: 'Stopping' } : recording ? { text: saving ? 'Saving' : `Recording ${elapsed}`, tone: 'recording' } : saving || taking ? { text: 'Saving' } : null); }, [recording, saving, taking, elapsed, clip?.phase]);
+  // A new run starts on Photo: the mode chosen for the last app is not carried over to the next one.
+  useEffect(() => { if (!state.photoCapture.available && !recording) setMode('photo'); }, [state.photoCapture.available, recording]);
   const videoOff = mode === 'video' && !clipRecording && !clip?.available;
   const disabled = taking || saving || videoOff || (mode === 'photo' ? !state.photoCapture.available || state.photoCapture.busy : mode === 'hands' ? !recording && !target : false);
   const fail = (error: unknown) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message: (error as Error).message || 'Could not capture', tone: 'warn' });
