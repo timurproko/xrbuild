@@ -9,14 +9,12 @@ function Debug({ model }: SectionProps) {
       <SelectField label="Presets" {...layouts} />
       <CompactFields>
         <Field as="div" label={<span id="settings-debug-overlay-label">Overlay</span>}>
-          <span className="settings-debug-switch" data-tooltip={overlay.empty ? 'Choose a preset to show the overlay' : undefined}>
-            <Switch id="settings-debug-overlay" aria-labelledby="settings-debug-overlay-label" data-no-tooltip="" defaultChecked={overlay.on} disabled={overlay.empty} />
-          </span>
+          <Switch wrapperClassName="settings-debug-switch" hint={overlay.empty ? 'Choose a preset to show the overlay' : undefined} id="settings-debug-overlay"
+            aria-labelledby="settings-debug-overlay-label" data-no-tooltip="" defaultChecked={overlay.on} disabled={overlay.empty} />
         </Field>
         <Field as="div" label={<span id="settings-close-button-label">Close button</span>}>
-          <span className="settings-debug-switch" data-tooltip="An X in the top-right corner closes the app (fullscreen desktop runs and station builds)">
-            <Switch name="closeButton" id="settings-close-button" aria-labelledby="settings-close-button-label" data-no-tooltip="" defaultChecked={closeButton} />
-          </span>
+          <Switch wrapperClassName="settings-debug-switch" hint="An X in the top-right corner closes the app (fullscreen desktop runs and station builds)" name="closeButton"
+            id="settings-close-button" aria-labelledby="settings-close-button-label" data-no-tooltip="" defaultChecked={closeButton} />
         </Field>
       </CompactFields>
     </div>

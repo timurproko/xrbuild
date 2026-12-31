@@ -134,6 +134,108 @@ test('a switch says On or Off on its right unless it has side labels of its own'
   });
 });
 
+// Intent (the captain's request): a switch takes hover and click only on the switch itself. Before, the App card's and a
+// library's switches lit and toggled from their whole row (the setting's name and the empty space beside it), and every
+// switch lit from its state word. The empty space, the state word (On, Off, Perspective) and the name now do neither;
+// the track does both. The switch keeps its name for screen readers, Space, its disabled state and its tooltip.
+test('a switch takes hover and click only on its track, not beside it, on its state word or on its setting name', { skip, timeout: 90000 }, async t => {
+  const base = await panelUrl(t);
+  await withBrowser(async browser => {
+    const { evaluate, send } = browser;
+    await open(browser, `${base}/gallery/fixtures/settings-card.html?state=switches`);
+    const input = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`;
+    const hoverLine = await evaluate(`(() => { const probe = document.createElement('span'); probe.style.color = 'var(--ds-hover-line)'; document.body.append(probe);
+      const color = getComputedStyle(probe).color; probe.remove(); return color; })()`) as string;
+    const away = () => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+    const press = async ({ x, y }: { x: number; y: number }) => {
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    };
+    // What the pointer at a spot does to the switch: its border takes the hover line, the cursor there, and its state.
+    const read = (selector: string, { x, y }: { x: number; y: number }) => evaluate(`(() => { const box = ${input(selector)};
+      return { lit: getComputedStyle(box).borderTopColor === ${JSON.stringify(hoverLine)}, cursor: getComputedStyle(document.elementFromPoint(${x}, ${y})).cursor, checked: box.checked }; })()`) as Promise<{ lit: boolean; cursor: string; checked: boolean }>;
+    // The spots of a switch's row: the track, the word beside it, the empty space after them in its field and the setting's name.
+    const spots = async (selector: string) => {
+      await evaluate(`${input(selector)}.scrollIntoView({ block: 'center' })`);
+      return evaluate(`(() => { const box = ${input(selector)}, wrapper = box.closest('.ds-switch'), field = box.closest('.ds-field-label');
+        const centre = rect => ({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+        const word = [...wrapper.children].find(e => e !== box && e.getClientRects().length), name = document.createRange();
+        name.selectNodeContents(field.firstChild);
+        const track = box.getBoundingClientRect(), end = wrapper.getBoundingClientRect().right;
+        return { track: centre(track), word: centre(word.getBoundingClientRect()), beside: { x: (end + field.getBoundingClientRect().right) / 2, y: track.top + track.height / 2 },
+          name: centre(name.getBoundingClientRect()), label: field.firstChild.textContent,
+          card: box.closest('[data-settings-library]')?.dataset.settingsLibrary ?? (box.closest('.app-settings-card') ? 'app' : 'runtime') }; })()`) as Promise<Record<'track' | 'word' | 'beside' | 'name', { x: number; y: number }> & { label: string; card: string }>;
+    };
+    const switches = [
+      ['#sample-fullscreen', 'runtime', 'Fullscreen'],
+      ['#sample-camera', 'runtime', 'Camera'],
+      ['[name="appSettings.music"]', 'app', 'Music'],
+      ['[name="componentSettings.voice-assistant.developer"]', 'voice-assistant', 'Developer view'],
+    ];
+    for (const [selector, card, label] of switches) {
+      const at = await spots(selector), where = `${card} ${label}`;
+      assert.deepEqual([at.card, at.label], [card, label], `${where} is the switch expected`);
+      const was = (await read(selector, at.track)).checked;
+      for (const spot of ['beside', 'word', 'name'] as const) {
+        await away();
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at[spot] });
+        const hovered = await read(selector, at[spot]);
+        assert.equal(hovered.lit, false, `${where}: the pointer ${spot} the switch does not light it`);
+        assert.notEqual(hovered.cursor, 'pointer', `${where}: no pointer cursor ${spot} the switch`);
+        await press(at[spot]);
+        assert.equal((await read(selector, at[spot])).checked, was, `${where}: a click ${spot} the switch does not switch it`);
+      }
+      await away();
+      assert.equal((await read(selector, at.track)).lit, false, `${where}: at rest the switch is not lit`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at.track });
+      assert.deepEqual(await read(selector, at.track), { lit: true, cursor: 'pointer', checked: was }, `${where}: the pointer on the track lights it`);
+      await press(at.track);
+      assert.equal((await read(selector, at.track)).checked, !was, `${where}: a click on the track switches it`);
+    }
+
+    // The name screen readers hear: the setting's own label, on a control with the switch role.
+    const announced = async (selector: string) => {
+      const { root } = await send('DOM.getDocument', { depth: 0 });
+      const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector });
+      const { nodes } = await send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+      return [nodes[0].role.value, nodes[0].name.value];
+    };
+    assert.deepEqual(await announced('#sample-fullscreen'), ['switch', 'Fullscreen']);
+    assert.deepEqual(await announced('#sample-camera'), ['switch', 'Camera']);
+    assert.deepEqual(await announced('[name="appSettings.music"]'), ['switch', 'Music']);
+    assert.deepEqual(await announced('[name="componentSettings.voice-assistant.developer"]'), ['switch', 'Developer view']);
+
+    // Space on the focused switch still switches it.
+    const developer = '[name="componentSettings.voice-assistant.developer"]';
+    const before = await evaluate(`(${input(developer)}.focus(), ${input(developer)}.checked)`);
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32, ...(type === 'keyDown' ? { text: ' ' } : {}) });
+    assert.deepEqual(await evaluate(`[document.activeElement === ${input(developer)}, ${input(developer)}.checked]`), [true, !before], 'Space switches the focused switch');
+
+    // A switch's tooltip shows on the switch, not over the empty space beside it.
+    const tooltip = () => evaluate(`document.querySelector('.ds-tooltip')?.isConnected ? document.querySelector('.ds-tooltip').textContent : null`);
+    const tipped = async (expected: string) => {
+      for (let i = 0; i < 40 && await tooltip() !== expected; i++) await sleep(50);
+      return tooltip();
+    };
+    const fullscreen = await spots('#sample-fullscreen');
+    await away();
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...fullscreen.beside });
+    await sleep(600);
+    assert.equal(await tooltip(), null, 'no tooltip over the empty space beside Fullscreen');
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...fullscreen.track });
+    assert.equal(await tipped('Run borderless on the selected display.'), 'Run borderless on the selected display.', 'Fullscreen keeps its tooltip on the switch');
+
+    // A disabled switch (the Debug overlay with no preset chosen) neither lights nor switches, and says why on hover.
+    const overlay = '#settings-debug-overlay';
+    const disabled = await spots(overlay);
+    await away();
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...disabled.track });
+    assert.deepEqual(await read(overlay, disabled.track), { lit: false, cursor: 'default', checked: false }, 'a disabled switch does not light');
+    assert.equal(await tipped('Choose a preset to show the overlay'), 'Choose a preset to show the overlay', 'the disabled switch says why');
+    await press(disabled.track);
+    assert.equal((await read(overlay, disabled.track)).checked, false, 'a click does not switch a disabled switch');
+  });
+});
+
 // Intent (the App card folds to its own tabs): it folds to its own section tabs like Runtime, keeps its
 // fold and tab apart from Runtime's, and its sections follow a dragged tab order.
 test('the App card folds to its own section tabs and keeps its tab, fold and order apart from Runtime', { skip, timeout: 90000 }, async t => {

@@ -589,20 +589,20 @@ button.ds-drag-handle:active, [data-dragging] button.ds-drag-handle { cursor: gr
 .ds-segmented.ds-segmented-fill { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; overflow: visible; }
 .ds-segmented.ds-segmented-fill > button { min-width: 0; }
 .ds-segmented.ds-segmented-locked > button[aria-pressed="true"]:disabled { opacity: 1; }
-.ds-switch { display: inline-flex; align-items: center; gap: var(--ds-space-10); font-size: var(--ds-font-size-md); color: var(--ds-text-primary); cursor: pointer; white-space: nowrap; }
+.ds-switch { display: inline-flex; align-items: center; gap: var(--ds-space-10); font-size: var(--ds-font-size-md); color: var(--ds-text-primary); cursor: default; white-space: nowrap; }
 .ds-field-label > .ds-switch { justify-self: start; }
-.ds-switch input[type="checkbox"] { position: relative; width: 40px; height: 24px; border-radius: var(--ds-radius-pill); background: var(--ds-surface-subtle); border: 1px solid var(--ds-border-default); transition: background-color var(--ds-duration-fast); }
+.ds-switch input[type="checkbox"] { position: relative; width: 40px; height: 24px; border-radius: var(--ds-radius-pill); background: var(--ds-surface-subtle); border: 1px solid var(--ds-border-default); cursor: pointer; transition: background-color var(--ds-duration-fast); }
 .ds-switch input[type="checkbox"]::before { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border: 0; border-radius: var(--ds-radius-round); background: var(--ds-switch-thumb); box-shadow: var(--ds-shadow-thumb); opacity: 1; transform: none; transition: transform var(--ds-duration-fast), background-color var(--ds-duration-fast); }
 .ds-switch input[type="checkbox"]:focus:not(:focus-visible) { outline: none; }
 .ds-switch input[type="checkbox"]:checked { background: var(--ds-interactive); border-color: var(--ds-interactive); }
-/* A switch takes the same hover border as fields, dropdowns and the colour picker, on or off. */
-.ds-switch:hover input[type="checkbox"]:not(:disabled), .ds-switch input[type="checkbox"]:hover:not(:disabled) { border-color: var(--ds-hover-line); }
+/* Only the track takes the pointer, never its words or row (components/switch.tsx); it lights like fields, on or off. */
+.ds-switch input[type="checkbox"]:hover:not(:disabled) { border-color: var(--ds-hover-line); }
 .ds-switch input[type="checkbox"]:checked::before { transform: translateX(16px); background: var(--ds-switch-thumb); }
 /* Four distinct states. Off: grey track, white thumb left. On: accent track, white thumb right. A disabled switch keeps
    its white thumb where it is, so on and off still read plainly; the whole control fades uniformly (track and thumb),
    loses the thumb shadow and its label mutes, with the default cursor every disabled control has (a disabled slider
    too), so it never looks like a usable one. */
-.ds-switch:has(input[type="checkbox"]:disabled) { color: var(--ds-text-secondary); cursor: default; }
+.ds-switch:has(input[type="checkbox"]:disabled) { color: var(--ds-text-secondary); }
 .ds-switch input[type="checkbox"]:disabled { opacity: var(--ds-opacity-disabled); cursor: default; }
 .ds-switch input[type="checkbox"]:disabled::before { background: var(--ds-switch-thumb); box-shadow: none; }
 /* Side labels (switchWithSides): each position named beside the control, subordinate to the field's title: smaller,
@@ -617,7 +617,7 @@ button.ds-drag-handle:active, [data-dragging] button.ds-drag-handle { cursor: gr
 .ds-switch.ds-switch-reversed input[type="checkbox"] { transform: scaleX(-1); }
 .ds-switch.ds-switch-reversed input[type="checkbox"]:not(:checked) { background: var(--ds-interactive); border-color: var(--ds-interactive); }
 .ds-switch.ds-switch-reversed input[type="checkbox"]:checked { background: var(--ds-surface-subtle); border-color: var(--ds-border-default); }
-.ds-switch.ds-switch-reversed:hover input[type="checkbox"]:not(:disabled), .ds-switch.ds-switch-reversed input[type="checkbox"]:hover:not(:disabled) { border-color: var(--ds-hover-line); }
+.ds-switch.ds-switch-reversed input[type="checkbox"]:hover:not(:disabled) { border-color: var(--ds-hover-line); }
 .ds-toggle-pill, .ds-select-pill > .dropdown-btn { min-height: 26px; margin: 0; padding: 0 var(--ds-space-10) 0 var(--ds-space-8); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-pill); background: var(--ds-surface-subtle); color: var(--ds-text-primary); }
 .ds-toggle-pill.ds-toggle-pill-compact, .ds-select-pill > .dropdown-btn { gap: var(--ds-space-6); align-self: center; font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); color: var(--ds-text-secondary); }
 /* Inside a pill the box has no outline of its own, at rest or on hover: the pill outlines as a whole. Its darker fill

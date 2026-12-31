@@ -380,7 +380,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // imports or URLs.
   // Re-pinned (timeline): design-system.css adds the ds-timeline rules and the --ds-shadow-gap token for the gap around its
   // handles. Setup draws no timeline. Only those rules change: no markers (still none), visible text, imports or URLs.
-  'design-system.css': ['e55337d938c555dc67dde924cd7c57f2d9b7f38add936a5b14fef776b93f3bd8', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (switch answers only its track): the switch's hover border and pointer cursor move from its wrapper to its
+  // track, in five existing .ds-switch rules. Setup draws no switch. No markers (still none), visible text, imports or URLs.
+  'design-system.css': ['5239587480720862ae45c883941a2a837a0825afd9e06a96bf7e161c4cc5bfa9', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -450,7 +452,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // The app card's toolbar beside the Platform tabs takes the field control height; setup has no app card. No marker changes.
   // Re-pinned (rows on scaled screens): that toolbar takes the tabs' height from a zero-width strut built as they are, in
   // three rules; setup has no app card. No markers, visible text, imports or URLs change.
-  'style.css': ['774a92ddcc871972a6985bc0592d935f0ccad9112f84aebc2e7b1d3d9ff64204', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (switch answers only its track): .settings-debug-switch keeps only its row height, now on the switch's own
+  // wrapper; setup draws no Settings switch. No markers, visible text, imports or URLs change.
+  'style.css': ['60d4056914a3fda21e67c5509a17110524d93dc1db3bbe17c4e5bc64e83fa070', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

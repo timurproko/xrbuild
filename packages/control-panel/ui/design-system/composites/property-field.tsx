@@ -59,7 +59,7 @@ export function PropertyField({ property, surface = 'react' }: { property: Prope
   const { label, name, hint, hintAsWritten, title, error, disabled, attributes } = property;
   const link = (attributes ?? {}) as object;
   if (property.kind === 'boolean') {
-    return <FormField label={label} hint={hint} error={error} className={property.className}>
+    return <FormField as="div" label={label} hint={hint} error={error} className={property.className}>
       {property.controlled
         ? <Switch hint={title} name={name} aria-label={label} checked={property.checked} onChange={property.controlled.onChange} ref={property.controlled.ref} disabled={disabled} {...link} />
         : <Switch hint={title} name={name} aria-label={label} defaultChecked={property.checked} disabled={disabled} {...link} />}
