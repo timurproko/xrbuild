@@ -93,35 +93,50 @@ function compareRouteSpecificity(left: Route, right: Route): number {
   return rightSegments.length - leftSegments.length;
 }
 
+/** The path's segments as the old Panel matched them: each one decoded, then split again on its own slashes. */
+function decodedSegments(path: string): string[] {
+  return segments(path).flatMap(segment => decodeSegment(segment).split('/')).filter(Boolean);
+}
+
+/**
+ * Literal segments of a route that opts in to decodeLiterals match the decoded path, so an encoded separator
+ * (run%2Fstop) names the same route as run/stop. A route matched that way is not one of the independent reads: the
+ * old gate only let the plain segments through, so it waits for discovery as any other request does.
+ */
 export function match(routes: readonly Route[], method: string, path: string): RouteMatch | undefined {
-  const actual = segments(path);
+  const raw = segments(path), decoded = decodedSegments(path);
+  const actualFor = (route: Route) => route.decodeLiterals ? decoded : raw;
   const candidates = routes
     .filter(route => {
       if (route.method.toUpperCase() !== method.toUpperCase()) return false;
-      const pattern = segments(route.path);
+      const pattern = segments(route.path), actual = actualFor(route);
       const restIndex = pattern.findIndex(segment => segment.startsWith(':') && segment.endsWith('*'));
       if (restIndex === -1) return pattern.length === actual.length;
       return restIndex === pattern.length - 1 && actual.length > restIndex;
     })
     .sort(compareRouteSpecificity);
   for (const route of candidates) {
-    const pattern = segments(route.path);
+    const pattern = segments(route.path), actual = actualFor(route);
+    // Decoded segments are already decoded, so a parameter is read from them as they are.
+    const value = (segment: string) => route.decodeLiterals ? segment : decodeURIComponent(segment);
     const params: Record<string, string> = {};
     let matched = true;
     for (let index = 0; index < pattern.length; index += 1) {
       const expected = pattern[index]!;
       if (expected.startsWith(':') && expected.endsWith('*')) {
         // A rest parameter is nonempty, so the exact GET debug route stays outside debug/:path*.
-        try { params[expected.slice(1, -1)] = actual.slice(index).map(decodeURIComponent).join('/'); }
+        try { params[expected.slice(1, -1)] = actual.slice(index).map(value).join('/'); }
         catch { matched = false; }
         break;
       }
       if (expected.startsWith(':')) {
-        try { params[expected.slice(1)] = decodeURIComponent(actual[index]!); }
+        try { params[expected.slice(1)] = value(actual[index]!); }
         catch { matched = false; break; }
-      } else if (expected !== (route.decodeLiterals ? decodeSegment(actual[index]!) : actual[index]!)) { matched = false; break; }
+      } else if (expected !== actual[index]) { matched = false; break; }
     }
-    if (matched) return { route, params };
+    if (!matched) continue;
+    const separatorAlias = route.decodeLiterals === true && raw.some(segment => decodeSegment(segment).includes('/'));
+    return { route: separatorAlias && route.discovery === 'independent' ? { ...route, discovery: 'wait' } : route, params };
   }
   return undefined;
 }

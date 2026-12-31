@@ -1015,7 +1015,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       }
     }
 
-    if (parts[0] === 'preview') return servePreviewFile({ panel: panel.runRoutePorts.preview, method, url, parts, res, core, workspace, findProject, usable });
+    if (parts[0] === 'preview') return servePreviewFile({ panel: panel.previewFilePorts, method, url, parts, res, core, workspace, findProject, usable });
     if (method === 'GET' && ['/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js'].includes(url.pathname)) {
       // Fixed core viewer dependencies, including the WebGL module's relative dependency on three.core.js.
       const require = createRequire(path.join(core, 'packages', 'runtime', 'package.json'));

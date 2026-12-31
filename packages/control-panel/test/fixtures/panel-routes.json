@@ -140,7 +140,7 @@
   {
     "method": "GET",
     "path": "activity",
-    "feature": "platform",
+    "feature": "run",
     "discovery": "independent"
   },
   {
@@ -338,7 +338,7 @@
   {
     "method": "GET",
     "path": "events",
-    "feature": "platform",
+    "feature": "run",
     "discovery": "independent"
   },
   {
@@ -998,25 +998,25 @@
   {
     "method": "POST",
     "path": "activity",
-    "feature": "platform",
+    "feature": "run",
     "discovery": "sync"
   },
   {
     "method": "POST",
     "path": "activity/clear",
-    "feature": "platform",
+    "feature": "run",
     "discovery": "sync"
   },
   {
     "method": "POST",
     "path": "app-ai",
-    "feature": "platform",
+    "feature": "run",
     "discovery": "independent"
   },
   {
     "method": "POST",
     "path": "app-rendering",
-    "feature": "platform",
+    "feature": "run",
     "discovery": "independent"
   },
   {
@@ -1508,6 +1508,18 @@
   {
     "method": "POST",
     "path": "projects/bundled:archive/example/run",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/workspace:archive/example/preview",
+    "feature": "run",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "projects/workspace:archive/example/run",
     "feature": "run",
     "discovery": "sync"
   },

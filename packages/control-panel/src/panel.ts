@@ -113,7 +113,7 @@ import { discoverHandProviders, handProviderKey, webxrHandProvider, type HandPro
 import { compatibleLaunchUrl, launchParameters } from './launch-aliases.ts';
 import { isNativeLauncherDocument } from '@app/runtime/core';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
-import type { PreviewBuiltDocument, PreviewScope, RunRoutePorts } from './features/run/contracts.ts';
+import type { PreviewBuiltDocument, PreviewFilePorts, PreviewScope, RunRoutePorts } from './features/run/contracts.ts';
 import { correctionKey } from './hand-correction-state.ts';
 import { HandCorrectionArtifacts } from './hand-correction-artifacts.ts';
 import { HandsRunOverrides, isRunHandsId, type HandsRunContext } from './hands-run-overrides.ts';
@@ -545,8 +545,21 @@ export class Panel {
     releasePreviewProjection: scope => { if (this.previewProjection === scope) this.previewProjection = null; },
     liveHands: () => this.liveHands,
     stopRun: () => this.stopRun(),
-    preview: this,
     launchProject: (p, method, rest, req, res) => this.projectRoute(method, p, rest, req, res),
+  };
+  /** The panel's preview state and build that the preview file serving reads, bound by name rather than the whole Panel. */
+  readonly previewFilePorts: PreviewFilePorts = {
+    headsetControllerAssets: this.headsetControllerAssets.bind(this),
+    headsetPageCurrent: this.headsetPageCurrent.bind(this),
+    headsetBuiltPreview: this.headsetBuiltPreview.bind(this),
+    testBrowserDocument: this.testBrowserDocument.bind(this),
+    previewHandPolicy: this.previewHandPolicy.bind(this),
+    previewHeadset: this.previewHeadset.bind(this),
+    previewControllerMapping: this.previewControllerMapping.bind(this),
+    previewHandProfile: this.previewHandProfile.bind(this),
+    previewManifest: this.previewManifest.bind(this),
+    webBuild: this.webBuild.bind(this),
+    jobs: { wait: this.jobs.wait.bind(this.jobs) },
   };
   /** The app that runs, as it was admitted: the base of its live values until the run ends. */
   private activeRun: { projectId: string; manifest: Manifest } | null = null;
