@@ -928,9 +928,12 @@ bool exportEye(const std::wstring& input, const std::wstring& output, bool right
     bool locked2D = false;
     if (SUCCEEDED(buffer.As(&flat)) && SUCCEEDED(flat->Lock2D(&first, &pitch))) {
       locked2D = true;  // scanline 0 is the top row; a negative pitch walks up memory
-    } else if (pitch = stride, FAILED(buffer->Lock(&first, nullptr, &length))) {
-      why = "A picture of the video could not be read.";
-      break;
+    } else {
+      pitch = stride;  // a failed Lock2D may have written its own
+      if (FAILED(buffer->Lock(&first, nullptr, &length))) {
+        why = "A picture of the video could not be read.";
+        break;
+      }
     }
     const size_t pitchBytes = static_cast<size_t>(pitch < 0 ? -pitch : pitch);
     const bool exact = pitchBytes >= static_cast<size_t>(width) * 4 && (locked2D || length >= pitchBytes * (height - 1) + static_cast<size_t>(width) * 4);
