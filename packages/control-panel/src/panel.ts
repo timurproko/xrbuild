@@ -5,7 +5,6 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, renderingLaunchParameters, resolveCursorStyle, type RenderingChoice } from '@app/runtime';
 import { patchRenderIntent, renderDeliveryOptions, renderForRuntime, renderIntent, withRenderIntent, type RenderEdit, type RenderIntent } from '../ui/shared/models/render-settings.ts';
-import { cursorStyleChoices } from '@app/runtime/core';
 import { isAppVersion } from '@app/runtime/core';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -108,13 +107,13 @@ import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
 import { packagerFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type HeadsetDevelopmentRuntime, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type PackagerSetupStep, type RoleSelection } from './packagers.ts';
 import { runRegistryOf, type RunRegistry } from './run-declarations.ts';
 import { resolveRun } from '../ui/shared/models/run-resolver.ts';
-import { GOVERNOR_TUNING, isGovernorTuning, type GovernorTuning } from '../ui/shared/models/frame-governor-tuning.ts';
 import { selectPlatform, switchRunSettings } from '../ui/shared/models/platform-choice.ts';
 import { PackageList, packageOutput } from './packages.ts';
 import { discoverHandProviders, handProviderKey, webxrHandProvider, type HandProviderKey } from './hand-providers.ts';
 import { compatibleLaunchUrl, launchParameters } from './launch-aliases.ts';
 import { isNativeLauncherDocument } from '@app/runtime/core';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
+import type { RunRoutePorts } from './features/run/contracts.ts';
 import { correctionKey } from './hand-correction-state.ts';
 import { HandCorrectionArtifacts } from './hand-correction-artifacts.ts';
 import { HandsRunOverrides, isRunHandsId, type HandsRunContext } from './hands-run-overrides.ts';
@@ -539,6 +538,14 @@ export class Panel {
   private nativeHandObserver: { live: LiveHands; url: string; close: () => void } | null = null;
   private stopPackageWatch: () => void = () => {};
   private previewProjection: { route: string; token: string; session: string; fullscreen: boolean; projection: 'perspective' | 'orthographic'; projectId: string; handPolicy: 'off' | 'webxr'; /** A run on a headset: what its pages are stamped with. */ headset?: { inputs: XrInputs; controllers: StampedControllerMapping | null }; builtDocument?: { project: Project; entry: string; timing?: HeadsetRunTiming; testOwner?: object }; /** The app's address, once the window is proven to be on the chosen screen. */ release?: string } | null = null;
+  /** The run routes read and drive the run through these; the run members stay here until the run feature takes them. */
+  readonly runRoutePorts: RunRoutePorts = {
+    runner: this.runner,
+    previewProjection: () => this.previewProjection,
+    releasePreviewProjection: scope => { if (this.previewProjection === scope) this.previewProjection = null; },
+    liveHands: () => this.liveHands,
+    stopRun: () => this.stopRun(),
+  };
   /** The app that runs, as it was admitted: the base of its live values until the run ends. */
   private activeRun: { projectId: string; manifest: Manifest } | null = null;
   private readonly settingsFeature: SettingsService;
@@ -809,6 +816,16 @@ export class Panel {
   private controllerAssetsPreparing: Promise<string> | null = null;
   private controllerAssetsCleanup: Promise<void> = Promise.resolve();
   /** What a run was admitted with and every temporary change made in it go with the run. */
+  /** Stop the host, then end the run's preview and controller scope once the stop has settled. */
+  private async stopRun(): Promise<void> {
+    const projection = this.previewProjection, cleanup = this.headsetCleanup, preparing = this.controllerAssetsPreparing;
+    this.retireHeadset?.();
+    await this.runner.stop();
+    await preparing?.catch(() => {});
+    await cleanup;
+    if (this.previewProjection === projection) this.endRun();
+    await this.controllerAssetsCleanup;
+  }
   private endRun(): void { const assets = this.controllerAssets; this.controllerAssets = null; if (assets) this.controllerAssetsCleanup = fs.rm(assets.folder, { recursive: true, force: true, maxRetries: 3 }).catch(error => { log(`Controller asset cleanup failed: ${error.message}`); }); this.headsetShot = null; this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; this.activeRun = null; this.settingsFeature.clear(); }
   private async deliverRunHands(live: LiveHands): Promise<void> {
     if (this.nativeHandPolicy === null) return; // Browser consumer polls its existing run-bound channel.
@@ -3536,64 +3553,6 @@ export class Panel {
         sendJson(res, 202, jobSummary(this.startUpdateJob(token)));
         return true;
       }
-      case 'GET preview/hands': {
-        const q = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams, current = this.previewProjection, live = this.liveHands;
-        if (!current || !live || !this.runner.busy || q.get('route') !== current.route || q.get('token') !== current.token || q.get('session') !== current.session || q.get('project') !== current.projectId)
-          throw new HttpError(404, 'Hands preview scope is not active');
-        if (q.get('ack') === String(live.envelope.sequence) && q.get('revision') === live.envelope.revision) {
-          let correction; try { const raw = q.get('correction'); if (raw && raw.length <= 2048) correction = JSON.parse(raw); } catch { /* Invalid evidence cannot acknowledge correction. */ }
-          live.acknowledge({ runId: live.envelope.runId, sequence: live.envelope.sequence, revision: live.envelope.revision, ...(correction ? { correction } : {}) });
-        }
-        res.setHeader('cache-control', 'no-store'); sendJson(res, 200, live.envelope); return true;
-      }
-      case 'GET preview/hold': {
-        const query = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams, current = this.previewProjection;
-        if (!current || !this.runner.busy || query.get('token') !== current.token || query.get('session') !== current.session) throw new HttpError(404, 'The preview is not waiting');
-        res.setHeader('cache-control', 'no-store'); sendJson(res, 200, { href: current.release ?? null }); return true;
-      }
-      case 'GET preview/projection': {
-        const query = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams;
-        const current = this.previewProjection;
-        if (!current || query.get('route') !== current.route || query.get('token') !== current.token) throw new HttpError(404, 'preview projection scope is not active');
-        sendJson(res, 200, { route: current.route, projection: current.projection });
-        return true;
-      }
-      case 'POST preview/projection': {
-        const { route, token, projection } = await readJson<{ route?: string; token?: string; projection?: string }>(req);
-        const current = this.previewProjection;
-        if (!current || route !== current.route || token !== current.token) throw new HttpError(409, 'preview projection scope is not active');
-        if (projection !== 'perspective' && projection !== 'orthographic') throw new HttpError(400, 'preview projection is invalid');
-        try { this.runner.setPreviewView(projection === 'orthographic'); }
-        catch (error) { throw new HttpError(409, (error as Error).message); }
-        current.projection = projection;
-        sendJson(res, 200, { route, projection });
-        return true;
-      }
-      case 'POST preview/close': {
-        const { route, token, session } = await readJson<{ route?: string; token?: string; session?: string }>(req);
-        const current = this.previewProjection;
-        if (!current || !current.fullscreen || route !== current.route || token !== current.token || session !== current.session)
-          throw new HttpError(409, 'fullscreen preview scope is not active');
-        try { await this.runner.closePreview(); }
-        catch (error) { throw new HttpError(409, (error as Error).message); }
-        if (this.previewProjection === current) this.previewProjection = null;
-        sendJson(res, 200, { closed: true });
-        return true;
-      }
-      case 'GET cursor-styles':
-        // The runtime's cursor styles with their names, for an app's Runtime > Cursor.
-        sendJson(res, 200, cursorStyleChoices());
-        return true;
-      case 'GET run':
-        sendJson(res, 200, { state: this.runner.state(), log: this.runner.logLines() });
-        return true;
-      case 'POST run/pause': {
-        const body = await readJson<{ paused?: unknown }>(req);
-        if (typeof body?.paused !== 'boolean') throw new HttpError(400, 'paused must be a boolean');
-        try { await this.runner.setPaused(body.paused); } catch (error) { throw new HttpError(409, (error as Error).message); }
-        sendJson(res, 200, this.runner.state());
-        return true;
-      }
       case 'GET activity':
         sendJson(res, 200, { entries: this.activity.list() });
         return true;
@@ -3609,64 +3568,6 @@ export class Panel {
         this.activity.clear();
         sendJson(res, 200, { cleared: true });
         return true;
-      case 'POST run/clear-log':
-        this.runner.clearLog();
-        sendJson(res, 200, { cleared: true });
-        return true;
-      case 'POST run/stop-owned':
-      case 'POST run/stop': {
-        if (key === 'POST run/stop-owned') {
-          const body = await readJson<{ projectId?: unknown; startedMs?: unknown }>(req), current = this.runner.state();
-          if (!Number.isFinite(body.startedMs) || !body.projectId || body.projectId !== current.projectId || body.startedMs !== current.startedMs || current.phase === 'idle') throw new HttpError(409, 'The measured run is no longer active');
-        }
-        const projection = this.previewProjection, cleanup = this.headsetCleanup, preparing = this.controllerAssetsPreparing;
-        this.retireHeadset?.();
-        await this.runner.stop();
-        await preparing?.catch(() => {});
-        await cleanup;
-        if (this.previewProjection === projection) this.endRun();
-        await this.controllerAssetsCleanup;
-        sendJson(res, 200, this.runner.state());
-        return true;
-      }
-      case 'POST run/frame-governor': {
-        // Either the switch (`enabled`) or every stepper's value (`tuning`), for the run that drew the control.
-        const body = await readJson<{ projectId?: unknown; runEpoch?: unknown; enabled?: unknown; tuning?: Record<string, unknown> }>(req);
-        const tuning = body?.tuning && typeof body.tuning === 'object' && !Array.isArray(body.tuning)
-          && Object.keys(body.tuning).length === GOVERNOR_TUNING.length && GOVERNOR_TUNING.every(setting => isGovernorTuning(setting, body.tuning![setting.key]))
-          ? body.tuning as GovernorTuning : null;
-        if (typeof body?.projectId !== 'string' || typeof body.runEpoch !== 'string' || (typeof body.enabled === 'boolean') === (body.tuning !== undefined)
-          || (body.tuning !== undefined && !tuning))
-          throw new HttpError(400, 'Sync render with tracking needs the running project, run epoch and a boolean or every stepper value');
-        try { sendJson(res, 200, tuning ? await this.runner.setFrameGovernorTuning(body.projectId, body.runEpoch, tuning) : await this.runner.setFrameGovernor(body.projectId, body.runEpoch, body.enabled as boolean)); }
-        catch (error) { throw new HttpError(409, (error as Error).message); }
-        return true;
-      }
-      case 'POST run/cameras': {
-        const { enabled } = await readJson<{ enabled?: boolean }>(req);
-        if (typeof enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean');
-        try { await this.runner.setCameras(enabled); }
-        catch (e) { throw new HttpError(409, (e as Error).message); }
-        sendJson(res, 200, this.runner.state());
-        return true;
-      }
-      case 'POST run/view': {
-        const { flat } = await readJson<{ flat?: boolean }>(req);
-        try {
-          await this.runner.setView(flat === true);
-        } catch (e) {
-          throw new HttpError(409, (e as Error).message);
-        }
-        sendJson(res, 200, this.runner.state());
-        return true;
-      }
-      case 'POST run/stop-foreign': {
-        const { pid } = await readJson<{ pid?: number }>(req);
-        if (!pid || !this.runner.state().foreign.some((f) => f.pid === pid)) throw new HttpError(400, 'not a host reported as running elsewhere');
-        await this.runner.stopForeign(pid);
-        sendJson(res, 200, this.runner.state());
-        return true;
-      }
       case 'POST restart': {
         const checkRestart = () => {
           const kinds = this.jobs.active().map(job => job.kind), blocked = restartBlocker(kinds);

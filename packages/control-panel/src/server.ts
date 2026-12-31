@@ -7,7 +7,6 @@ import { IMMUTABLE_CACHE, revisionRoute, revisionedDocument } from './ui-revisio
 import { frontSupervisor, handleFrontLifetime, hiddenNodeInvocation } from './panel-front-lifecycle.ts';
 export { silentRestartInvocation } from './panel-front-lifecycle.ts';
 import { pluginEnvironment } from './plugin-api-location.ts';
-import { controllerMappingDocument } from './controller-mapping-document.ts';
 import { execFile, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { createRequire, stripTypeScriptTypes } from 'node:module';
@@ -38,19 +37,17 @@ import {
   type Project,
   readProject,
 } from './projects.ts';
-import { prependDocumentHead } from '@app/runtime/core';
-import { headsetEndedDocument } from '@app/runtime/headset-ended';
-import { headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
+import type { HeadsetReport } from './headset-startup.ts';
 import { Panel } from './panel.ts';
 import { adoptCorePublications } from './core-publication-adoption.ts';
 import { publisherUnconfigured } from './publishers.ts';
 import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embeddedManifestRevision } from './embedded-project-state.ts';
-import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-output.ts';
+import { effectiveProjectOutput } from './embedded-project-output.ts';
 import { discoverProjectCatalog, resolvePluginCatalog, scopedProjectFolder } from './extension-catalog.ts';
 import { projectComponentGroups, projectComponentErrors } from './component-settings.ts';
 import { readAppAiBody } from './app-ai.ts';
-import { bundledBuildPlan, resolveProjectOutput, requireProjectOutput, projectPreviewRoute, projectBuildRoot } from './project-build.ts';
-import { copyBundledProject, duplicateProject, projectFile, projectPath } from './embedded-projects.ts';
+import { bundledBuildPlan, resolveProjectOutput, projectPreviewRoute, projectBuildRoot } from './project-build.ts';
+import { copyBundledProject, duplicateProject, projectFile } from './embedded-projects.ts';
 import { projectIconSource } from './project-icons.ts';
 import { reviewWorkingCache } from './cache-maintenance.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
@@ -60,6 +57,7 @@ import type { ProviderSettingsOptions } from './project-provider-settings.ts';
 import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
 import { createPanelRoutes, type PanelFeaturePorts } from './features/index.ts';
+import { servePreviewFile } from './features/run/preview-file.ts';
 import { defaultSettingsPort, projectSettingsRoute, runSettingsProjectRoute } from './features/settings/routes.ts';
 import { deleteProjectIcon, readProjectIcon, saveProjectIcon, saveProjectManifest } from './features/projects/service.ts';
 import { developmentSnapshotRefusal } from './features/update/routes.ts';
@@ -75,10 +73,6 @@ import { dataDir } from './env.ts';
 import { DebugSession } from './debug-session.ts';
 import { CalibrationTools } from './calibration-tools.ts';
 import { readHandPresetsState, appHandPresetsList } from './hands-presets-state.ts';
-import { handPolicyDocument } from './hand-policy-document.ts';
-import { appSettingsDocument, renderingDocument, resolveAppSettings } from '@app/runtime';
-import { renderForRuntime } from '../ui/shared/models/render-settings.ts';
-import { previewNoticesDocument } from './preview-notices-document.ts';
 import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, openChromePolicyPage } from './browser-fullscreen-policy.ts';
 import { applyLayout, readLayout, readPlatformSlots, savePlatformSlots, validateLayout, type Layout } from './layout.ts';
 import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, ProjectRefused, writeEditorConfig } from './workspace.ts';
@@ -763,6 +757,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     plugins: panel.pluginRoutes,
     jobs: { jobs: panel.jobs, revision: () => panel.jobsRevision },
     hands: { sessions: panel.handSessions, tools: handsTools, page: panel.handsRouteService },
+    run: panel.runRoutePorts,
     projects: {
       list: async discoveryPending => {
         const publicationStatusRevision = panel.publicationStatusRevision;
@@ -1020,86 +1015,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       }
     }
 
-    if (parts[0] === 'preview') {
-      // /preview/[archive/]<project>/<file...>: a project's entry folder, for browser Run and the icon studio.
-      if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
-      const controllerAsset = panel.headsetControllerAssets(url.pathname);
-      if (controllerAsset) return serveStatic(res, controllerAsset.folder, controllerAsset.file);
-      const managedHeadset = url.searchParams.has('app-immersive-run');
-      const ended = () => {
-        res.writeHead(410, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        res.end(headsetEndedDocument());
-      };
-      if (managedHeadset && !panel.headsetPageCurrent(url)) return ended();
-      const document = async (p: Project, entry: string) => {
-        const timing = panel.headsetBuiltPreview(url)?.timing, started = performance.now();
-        const file = await projectFile({ ...p, dir: entry }, 'index.html');
-        const source = await fs.readFile(file, 'utf8');
-        timing?.mark('read Built HTML', started);
-        const stamp = performance.now(), policy = await panel.previewHandPolicy(p, url);
-        const headset = panel.previewHeadset(p, url);
-        let html = handPolicyDocument(source, policy, await panel.previewHandProfile(url, p), false, true, headset?.inputs);
-        const controllers = headset ? headset.controllers : await panel.previewControllerMapping(p);
-        if (controllers) html = controllerMappingDocument(html, controllers);
-        html = renderingDocument(html, renderForRuntime(await panel.previewManifest(p, url)));
-        const { appSettings, appSettingValues } = usable(p);
-        html = appSettingsDocument(html, resolveAppSettings(appSettings, appSettingValues));
-        if (managedHeadset && (!headset || !panel.headsetPageCurrent(url))) return ended();
-        if (headset) html = prependDocumentHead(html, headsetPreviewHead());
-        const body = previewNoticesDocument(html);
-        timing?.mark('stamp Built HTML', stamp);
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        res.end(body);
-      };
-      // An owned Built launch has already prepared this entry. Its document GET cannot start another build:
-      // it comes from the app window, not the diagnostic session that holds capture.
-      const admitted = managedHeadset ? panel.headsetBuiltPreview(url) : panel.testBrowserDocument(url);
-      if (admitted) return document(admitted.project, admitted.entry);
-      const decoded = parts.slice(1).map(decodeURIComponent);
-      const n = /^(?:(?:bundled|workspace):)?archive$/.test(decoded[0]) ? 2 : 1;
-      let p = await findProject(decoded.slice(0, n).join('/'));
-      let file = parts.slice(1 + n).join('/');
-      let bundledEntry: string | null = null;
-      if (p.origin === 'bundled') {
-        const marker = decodeURIComponent(parts[1 + n] ?? '');
-        const generation = marker.startsWith('@r-') ? marker.slice(1) : undefined;
-        if (generation !== undefined) {
-          if (!/^r-[a-zA-Z0-9]{6}$/.test(generation)) throw new HttpError(409, 'Invalid project output generation');
-          file = parts.slice(2 + n).join('/');
-        }
-        if (!generation && p.workingRoot) {
-          const done = await panel.jobs.wait(panel.webBuild(p));
-          if (done.state === 'failed') throw new HttpError(409, done.error ?? 'Project build failed');
-          p = await findProject(p.id);
-        }
-        let output;
-        const effectiveGeneration = p.workingRoot && generation ? path.join(effectiveOutputRoot(core, workspace, p), generation) : null;
-        if (effectiveGeneration) assertWritablePath(core, workspace, effectiveGeneration);
-        const oldGeneration = effectiveGeneration && !await fs.lstat(effectiveGeneration).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-        if (oldGeneration && p.productDir) {
-          const source = await readProject(p.productDir, p.id, p.section);
-          if (!source) throw new HttpError(409, 'Installed project is unavailable');
-          output = await requireProjectOutput(core, workspace, { ...source, origin: 'bundled', readOnly: true, key: p.key }, generation);
-        } else output = p.workingRoot ? await effectiveProjectOutput(core, workspace, p, generation) : await requireProjectOutput(core, workspace, p, generation);
-        bundledEntry = output.entry;
-        if (!generation && output.generation) {
-          res.writeHead(302, { location: `${projectPreviewRoute(p, output)}${file}${url.search}`, 'cache-control': 'no-store' }); res.end(); return;
-        }
-      }
-      if (p.origin !== 'bundled' && (!file || file === 'index.html')) {
-        const job = panel.webBuild(p);
-        const done = await panel.jobs.wait(job);
-        if (done.state === 'failed') throw new HttpError(400, done.error ?? 'the app build failed');
-      }
-      const entry = bundledEntry ?? await projectPath(p, usable(p).entry ?? defaultEntry(usable(p).kind));
-      if (p.origin === 'bundled') {
-        const relative = decodeURIComponent(file || 'index.html'), owner = { ...p, dir: entry };
-        const asset = await projectPath(owner, relative);
-        if ((await fs.stat(asset)).isDirectory()) await projectFile(owner, `${relative}/index.html`);
-      }
-      if ((!file || file === 'index.html') && !url.searchParams.has('app-icon')) return document(p, entry);
-      return serveStatic(res, entry, file);
-    }
+    if (parts[0] === 'preview') return servePreviewFile({ panel, method, url, parts, req, res, core, workspace, fileCache, findProject, usable });
     if (method === 'GET' && ['/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js'].includes(url.pathname)) {
       // Fixed core viewer dependencies, including the WebGL module's relative dependency on three.core.js.
       const require = createRequire(path.join(core, 'packages', 'runtime', 'package.json'));
@@ -1181,22 +1097,18 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       ready: panel.pluginDiscoveryReady(), finishingUpdatePlugins: panel.finishingUpdatePlugins, uiRevision: currentUiRevision() });
     // Only the separate preparation server serves this probe. A running panel has no preparation to report.
     if (is('GET', 'preparing')) throw new HttpError(404, 'no route GET /api/preparing');
-    // The shared header polls this in-memory snapshot, without log or plugin access.
-    if (is('GET', 'run', 'state')) return sendJson(res, 200, panel.runner.state());
     // These reads do not invoke plugin services. The stream and build list must stay available throughout a scan.
     const independentRead = method === 'GET' && (
-      api.length === 1 && ['packages', 'panel', 'events', 'run', 'host', 'activity', 'cursor-styles'].includes(api[0]!)
+      api.length === 1 && ['packages', 'panel', 'events', 'host', 'activity'].includes(api[0]!)
       || is('GET', 'controllers', 'mappings') || is('GET', 'projects', '*', 'icon')
       || api[1] !== undefined && /^(?:(?:bundled|workspace):)?archive$/.test(api[1]) && is('GET', 'projects', '*', '*', 'icon')
     );
-    // Git recovery, job cancellation, Stop and opening a file/folder in the shell are independent of discovery too. Stop
-    // must not wait for a scan or be refused by one: the page that pressed it shows Stopping while the others show the run.
+    // Git recovery, job cancellation and opening a file/folder in the shell are independent of discovery too.
     const opensShell = method === 'POST' && ['open-folder', 'open-manifest'].includes(api.at(-1)!);
-    const stopsRun = is('POST', 'run', 'stop');
     // Headset Play supplies its own combined fresh discovery/readiness gate before admission.
     const headsetPlay = is('POST', 'projects', '*', 'headset-run') ||
       (/^(?:(?:bundled|workspace):)?archive$/.test(api[1] ?? '') && is('POST', 'projects', '*', '*', 'headset-run'));
-    if (!routeMatch && !independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !stopsRun && !headsetPlay) {
+    if (!routeMatch && !independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !headsetPlay) {
       if (method === 'GET') {
         // Portable Run views check live capabilities and return a receipt, so they wait for the real scan unless a job
         // runs (Panel.readsUseLoadedServices): the scan cannot change those services then, and an action still checks the
