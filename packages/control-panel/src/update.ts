@@ -711,8 +711,7 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
 /**
  * Brings origin's default branch into each clone's remote-tracking ref and moves nothing else: no checkout, merge, marker or
  * file changes. A queued Update does this at once, while a running app still loads the core's and workspace's files.
- * A clone that cannot be fetched is reported on `line` and left to the Update that follows. `signal` ends its Git, and the
- * promise settles only once that Git has exited.
+ * A clone that cannot be fetched is reported on `line` and left to the Update that follows; `signal` stops it.
  */
 export async function fetchUpdateSources(workspace: string, line: (text: string) => void, deps: Pick<UpdateDeps, 'core' | 'git'> & { signal?: AbortSignal }): Promise<void> {
   const git = deps.git ?? runGit, signal = deps.signal;
@@ -725,10 +724,7 @@ export async function fetchUpdateSources(workspace: string, line: (text: string)
       if (advertised.code !== 0 || !branch || (await git(['check-ref-format', `refs/heads/${branch}`], dir, { signal })).code !== 0) { line(`Fetch skipped in ${dir}: origin has no usable default branch.`); continue; }
       const fetched = await git(['fetch', '--no-tags', '--no-recurse-submodules', 'origin', `refs/heads/${branch}:refs/remotes/origin/${branch}`], dir, { signal });
       line(fetched.code === 0 ? `Fetched origin/${branch} in ${dir}.` : `Fetch failed in ${dir}; Update retries it.`);
-    } catch (error) {
-      if (signal?.aborted) { line(`Fetch stopped in ${dir}.`); return; }
-      line(`Fetch failed in ${dir}: ${redactRemote((error as Error).message)}`);
-    }
+    } catch (error) { if (signal?.aborted) { line(`Fetch stopped in ${dir}.`); return; } line(`Fetch failed in ${dir}: ${redactRemote((error as Error).message)}`); }
   }
 }
 
