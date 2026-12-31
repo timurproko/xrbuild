@@ -23,7 +23,7 @@ export interface StatusBarModel {
   working: { hidden: boolean; tooltip?: string; label: string };
 }
 /** `shown`: the person keeps the tab in the bar (its checkbox in More is ticked). */
-export interface ConsoleTabView { id: string; label: string; shown: boolean; selected: boolean; current: boolean; tooltip: string; ariaLabel?: string; busy?: number; alert?: boolean }
+export interface ConsoleTabView { id: string; label: string; shown: boolean; selected: boolean; current: boolean; tooltip: string; ariaLabel?: string; busy?: number; alert?: boolean; disabled?: boolean }
 export interface StatusBarHandlers {
   more(): void;
   item(id: string): void;
@@ -54,7 +54,7 @@ function ConsoleTabs({ tabs, order, handlers }: { tabs: ConsoleTabView[]; order:
   const stop = shown.some(tab => tab.current) ? null : inSavedOrder(shown, order)[0].id;
   const models: TabModel[] = shown.map(tab => ({
     key: tab.id, label: tab.label, id: `activity-${tab.id}-tab`, panelId: `activity-${tab.id}`, className: 'ds-status-item ds-console-item',
-    selected: tab.selected, current: tab.current || tab.id === stop, ariaLabel: tab.ariaLabel, tooltip: tab.tooltip,
+    selected: tab.selected, current: tab.current || tab.id === stop, ariaLabel: tab.ariaLabel, tooltip: tab.tooltip, disabled: tab.disabled,
     props: { 'data-console-item': tab.id, onKeyDown: event => handlers.tabKey(event.nativeEvent, event.currentTarget) },
     content: <>
       <span>{tab.label}</span>
