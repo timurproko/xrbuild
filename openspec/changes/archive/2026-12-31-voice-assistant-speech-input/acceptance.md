@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-31-voice-assistant-speech-input/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-31-voice-assistant-speech-input/acceptance.md",
   "finalizedDate": "2026-12-31",
-  "specBaseSha": "28673e5b9eab0b959d111d6ae93b470745737f9c",
+  "specBaseSha": "f052fbaa6e15306bb3ecf76f2638a946a8ec17e9",
   "acceptanceScenarios": [
     "Recorded speech in five languages runs the same commands, with one action per finished sentence and none from partial words.",
     "A language that is turned off is heard and refused, and a fixed Spoken language refuses another language.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "A refused, missing or busy microphone is reported in the status line and listening does not start."
   ],
   "archiveDigest": "1ae911628eaa169e23e3018c5d47ceb50a5c1c92be8a40ebb9eb1cd4b359bf56",
-  "specDigest": "39a933cf3d12331f99b0c6b187709ae5b59599f1e087ce3b47b01a39564d34fc",
+  "specDigest": "0989311b89735eff605b029ba746859051cae31ff3e3a3a448ca03188f01f501",
   "tasksDigest": "8dc8c666bc563756e55cc8f3b5db8df95d3c3c8281b9c7dc9ec353c108bd2af5",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
