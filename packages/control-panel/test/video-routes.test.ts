@@ -96,6 +96,7 @@ test('a failed export answers with its reason and leaves nothing staged; a close
   });
   const refused = await fetch(`${base}/video-eye?id=${id}&eye=right`);
   assert.deepEqual([refused.status, (await refused.json() as { error: string }).error], [409, 'No H.264 encoder is available on this PC.']);
+  for (let waited = 0; waited < 2000 && (await fs.readdir(service.video.store.exportRoot)).length; waited += 20) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(await fs.readdir(service.video.store.exportRoot), []);
   const closed = new AbortController();
   const pending = fetch(`${base}/video-eye?id=${id}&eye=left`, { signal: closed.signal }).catch(() => null);
@@ -106,6 +107,16 @@ test('a failed export answers with its reason and leaves nothing staged; a close
   assert.ok(aborted, 'the export hears that the download closed');
   for (let waited = 0; waited < 2000 && (await fs.readdir(service.video.store.exportRoot)).length; waited += 20) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(await fs.readdir(service.video.store.exportRoot), []);
+});
+
+// Intent: review finding contain-video-storage. The clip being written is neither played nor exported while it is the active one.
+test('the active clip is not played or exported and a stopped one is', async t => {
+  const { base, id, service } = await serve(t, async (_input, output) => { await fs.writeFile(output, Buffer.from('eye')); });
+  let active: string | null = id;
+  Object.defineProperty(service.video, 'activeId', { get: () => active, configurable: true });
+  for (const url of [`${base}/video?id=${id}`, `${base}/video-eye?id=${id}&eye=left`]) assert.equal((await fetch(url)).status, 409, url);
+  active = null;
+  assert.equal((await fetch(`${base}/video?id=${id}`)).status, 200);
 });
 
 test('deleting a video removes its file and record', async t => {

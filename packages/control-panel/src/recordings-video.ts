@@ -32,6 +32,7 @@ export interface VideoRecord {
 
 const ID = /^[0-9]{8}-[0-9]{6}-[a-z]+-[0-9a-f]{4}$/;
 const STAGED = 'eye.mp4';
+const LEASE = 'lease';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const APP = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -41,6 +42,10 @@ export class VideoStore {
   readonly videoRoot: string;
   /** Which app folder holds each known clip, so a thumbnail or a seek reads one record and never the whole library. */
   private readonly where = new Map<string, string>();
+  /** Claims this process holds, so two callers in one process are as exclusive as two processes. */
+  private readonly claimed = new Set<string>();
+  /** The token of each staging folder this store made, so only its own exports are read or removed. */
+  private readonly leases = new Map<string, string>();
   constructor(userRoot: string = userProfileRoot()) { this.videoRoot = path.join(path.resolve(userRoot), 'recordings', 'video'); }
 
   private appDir(app: string): string {
@@ -55,23 +60,35 @@ export class VideoStore {
    */
   async exportPath(): Promise<string> {
     await this.ensureDirectory(this.exportRoot, this.libraryBase);
-    const directory = path.join(this.exportRoot, randomUUID());
+    const directory = path.join(this.exportRoot, randomUUID()), token = randomUUID();
     await fs.mkdir(directory);
+    // The lease names this store's own export: a folder it did not stage, or one that was replaced since, is never read or removed.
+    await fs.writeFile(path.join(directory, LEASE), token, { flag: 'wx' });
+    this.leases.set(directory, token);
     return path.join(directory, STAGED);
   }
   /** The staged file of `exportPath` once it is known to be a regular file in a real staging folder of the library: reading and sending go through it. */
   async stagedFile(file: string): Promise<string> {
-    const directory = this.stagingFolder(file);
-    await this.realDirectory(this.exportRoot);
-    await this.realDirectory(directory);
+    await this.leasedFolder(file);
     return this.regularFile(file);
   }
   /** Removes a staged export once its writer has ended; the caller has waited for that. A path that is not one this store staged is refused and left alone. */
   async releaseExport(file: string): Promise<void> {
     if (!file) return;
     let directory: string;
-    try { directory = this.stagingFolder(file); await this.realDirectory(this.exportRoot); await this.realDirectory(directory); } catch { return; }
+    try { directory = await this.leasedFolder(file); } catch { return; }
+    this.leases.delete(directory);
     await fs.rm(directory, { recursive: true, force: true });
+  }
+  /** The staging folder of `file` once the whole chain above it is real folders and its lease is this store's own. */
+  private async leasedFolder(file: string): Promise<string> {
+    const directory = this.stagingFolder(file), token = this.leases.get(directory);
+    await this.realDirectory(this.libraryBase);
+    await this.realDirectory(path.dirname(this.videoRoot));
+    await this.realDirectory(this.exportRoot);
+    await this.realDirectory(directory);
+    if (!token || await fs.readFile(await this.regularFile(path.join(directory, LEASE)), 'utf8') !== token) throw new Error('That is not an export this store staged.');
+    return directory;
   }
   private stagingFolder(file: string): string {
     const directory = path.dirname(file);
@@ -160,6 +177,13 @@ export class VideoStore {
    * null returned. A file that cannot be read is kept as it is, as a partial that says so; only a cut-short last fragment is trimmed.
    */
   async finish(record: VideoRecord, outcome: { durationMs?: number; width?: number; height?: number; stereo?: boolean; reason?: string }): Promise<VideoRecord | null> {
+    const release = await this.claim(record);
+    // Another process holds the right to end this clip: it ends it once, and this call leaves what it finds.
+    if (!release) return this.readRecord(record.app, record.id);
+    try { return await this.complete(record, outcome); } finally { await release(); }
+  }
+
+  private async complete(record: VideoRecord, outcome: { durationMs?: number; width?: number; height?: number; stereo?: boolean; reason?: string }): Promise<VideoRecord | null> {
     let file: string;
     try { file = await this.readablePath(record); } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') { await this.remove(record); return null; }
@@ -213,7 +237,7 @@ export class VideoStore {
   /**
    * Keeps what a clip whose writer has ended finished. A clip still marked `recording` belongs to the process that writes it (the
    * display host): it is left alone while that process exists, and while `active()` names it, which is read again under the claim.
-   * Only then is it cut to its last whole fragment, or removed when it is proven empty.
+   * Only then is it cut to its last whole fragment, or removed when it is proven empty. It takes the same claim as `finish`.
    */
   async recover(active: () => string | null = () => null): Promise<void> {
     for (const record of await this.scan()) {
@@ -224,28 +248,36 @@ export class VideoStore {
       try {
         // Re-read under the claim: another panel may have finished this clip, or this one begun it, since the scan.
         const current = await this.readRecord(record.app, record.id);
-        if (current?.state === 'recording' && current.id !== active() && !(current.owner !== undefined && alive(current.owner))) await this.finish(current, { reason: 'The recording was interrupted before it finished.' }).catch(() => null);
+        if (current?.state === 'recording' && current.id !== active() && !(current.owner !== undefined && alive(current.owner))) await this.complete(current, { reason: 'The recording was interrupted before it finished.' }).catch(() => null);
       } finally { await release(); }
     }
   }
 
   /**
-   * One recovery of a clip at a time across panels, and a claim ends with its holder. Each contender makes a claim file under a
-   * name of its own (`<id>.recovering.<time>-<pid>-<token>`), so removing a claim can only ever remove that holder's; claims whose
-   * process no longer exists are swept first. Once its own claim is in place the contender keeps the clip only if its name is the
-   * oldest of the live claims, so two contenders never both recover; the loser removes its own claim and leaves the clip.
+   * The one right to end a clip: a file `<id>.recovering` created exclusively and naming its holder's process, so exactly one
+   * contender can hold it and a late one cannot slip in ahead of a winner. It ends with its holder: a claim whose process is gone
+   * is moved aside by a single atomic rename (only one contender can win it) before the clip is claimed again. Settling a clip
+   * and recovering an abandoned one take the same claim.
    */
   private async claim(record: Pick<VideoRecord, 'app' | 'id'>): Promise<(() => Promise<void>) | null> {
-    const directory = this.appDir(record.app), prefix = `${record.id}.recovering.`;
-    const claims = async () => (await fs.readdir(directory)).filter(name => name.startsWith(prefix));
-    const holder = (name: string) => Number(name.slice(prefix.length).split('-')[1]);
-    for (const name of await claims()) if (!alive(holder(name))) await fs.rm(path.join(directory, name), { force: true });
-    const mine = `${prefix}${String(Date.now()).padStart(15, '0')}-${process.pid}-${randomUUID()}`;
-    await fs.writeFile(path.join(directory, mine), '', { flag: 'wx' });
-    const release = () => fs.rm(path.join(directory, mine), { force: true });
-    const first = (await claims()).filter(name => alive(holder(name))).sort()[0];
-    if (first !== mine) { await release(); return null; }
-    return release;
+    const file = path.join(this.appDir(record.app), `${record.id}.recovering`);
+    const key = file;
+    if (this.claimed.has(key)) return null;
+    this.claimed.add(key);
+    const give = () => { this.claimed.delete(key); return null; };
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try { await fs.writeFile(file, String(process.pid), { flag: 'wx' }); break; } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+          const holder = Number(await fs.readFile(file, 'utf8').catch(() => '0'));
+          if (attempt === 1 || (holder > 0 && alive(holder))) return give();
+          const aside = `${file}.${randomUUID()}.stale`;
+          if (!await fs.rename(file, aside).then(() => true, () => false)) continue;
+          await fs.rm(aside, { force: true });
+        }
+      }
+    } catch (error) { this.claimed.delete(key); throw error; }
+    return async () => { this.claimed.delete(key); await fs.rm(file, { force: true }); };
   }
 
   /** Every finished clip, newest first. Reading changes nothing: a clip still marked `recording` is not listed until it has been finished or recovered. */

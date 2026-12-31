@@ -76,20 +76,25 @@ test('a cancelled export rejects only after the host process has ended, and one 
   assert.equal(await fs.stat(pidFile).catch(() => null), null, 'the program was never started');
 });
 
-// Intent: XR2-979 review finding stream-eye-download. A program that could not be killed may still hold the output: an
-// 'error' event does not end the export, only the program's exit does; and the output is held to a byte budget.
-test('a program that cannot be stopped keeps the export open until it has exited', async t => {
+// Intent: XR2-979 review finding stream-eye-download. A program that could not be killed is not an exit: the export answers after
+// a grace so the download never hangs, but its output stays held (`closed`) until the program really exits.
+test('a program that cannot be stopped is answered after a grace and its output is released only when it exits', async t => {
   const { request } = await standIn(t, ``);
   const child = Object.assign(new EventEmitter(), { pid: 4242, stdout: new PassThrough(), kill: () => { setTimeout(() => child.emit('error', new Error('kill EPERM')), 5); return false; } });
   const cancel = new AbortController();
-  let settled = false;
-  const running = exportEye({ ...request, eye: 'left', signal: cancel.signal, spawn: (() => child) as never }).finally(() => { settled = true; });
-  running.catch(() => {});
+  let settled = false, exited = false;
+  const running = exportEye({ ...request, eye: 'left', signal: cancel.signal, killGraceMs: 150, spawn: (() => child) as never }).finally(() => { settled = true; });
+  const failure = running.catch(error => error as EyeExportError);
   cancel.abort();
   await new Promise(resolve => setTimeout(resolve, 60));
-  assert.equal(settled, false, 'a failed kill is not an exit');
+  assert.equal(settled, false, 'a failed kill is not an exit, and the grace has not run out');
+  const error = await failure;
+  assert.ok(error instanceof EyeExportError && /could not be stopped|cancelled/.test(error.message));
+  void error.closed.then(() => { exited = true; });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(exited, false, 'the output is still held while the program lives');
   child.emit('close', 0);
-  await assert.rejects(running, /cancelled|could not be stopped/);
+  await error.closed;
 });
 
 test('an output that passes its byte budget stops the host, and one inside it is left to finish', async t => {
@@ -107,4 +112,13 @@ test('an output that passes its byte budget stops the host, and one inside it is
     await new Promise(resolve => setTimeout(resolve, 120));
     console.log('@video ' + JSON.stringify({ event: 'exported', ok: true, reason: '' }));`);
   await exportEye({ ...small.request, eye: 'left', maxBytes: 20_000, pollMs: 20 });
+});
+
+// Intent: XR2-979 review finding stream-eye-download. An export that passes its budget and ends between two polls is still refused at the end.
+test('an export that passes its budget and finishes between two polls is refused', async t => {
+  const fast = await standIn(t, `
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(flag('export-out'), Buffer.alloc(30000));
+    console.log('@video ' + JSON.stringify({ event: 'exported', ok: true, reason: '' }));`);
+  await assert.rejects(exportEye({ ...fast.request, eye: 'left', maxBytes: 20_000, pollMs: 60_000 }), /grew past the free space/);
 });

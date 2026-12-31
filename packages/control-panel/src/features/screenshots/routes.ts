@@ -74,8 +74,14 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       sendJson(res, 200, { opened: true });
       return { handled: true };
     }
+    // A clip being written is neither played nor exported: its file is still growing under the host.
+    const finished = async () => {
+      const record = await clip();
+      if (record.state === 'recording' || record.id === service.video.activeId) throw new HttpError(409, 'Stop the recording before playing or saving it');
+      return record;
+    };
     if (key === 'GET video') {
-      const record = await clip(), file = await service.video.store.readablePath(record), size = (await fs.stat(file)).size;
+      const record = await finished(), file = await service.video.store.readablePath(record), size = (await fs.stat(file)).size;
       const header = { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff' };
       const asked = req.headers.range;
       const range = asked ? parseRange(asked, size) : { start: 0, end: size - 1 };
@@ -85,7 +91,7 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       return { handled: true };
     }
     if (key === 'GET video-eye') {
-      const record = await clip(), eye = url.searchParams.get('eye');
+      const record = await finished(), eye = url.searchParams.get('eye');
       if (eye !== 'left' && eye !== 'right') throw new HttpError(400, 'Choose the left or the right eye');
       if (record.layout !== 'sbs') throw new HttpError(409, 'This video has one view, not two eyes');
       // One staged export at a time bounds the disk it uses; a download that has already gone away starts none.
@@ -104,13 +110,18 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
         budget = free - EXPORT_RESERVE_BYTES;
         if (budget < (await fs.stat(input)).size) throw new HttpError(507, 'There is not enough free disk space to save one eye.');
       } catch (error) { exporting = false; if (out) await service.video.store.releaseExport(out); throw error; }
+      // The program's output is released only once the program has ended, which an answer given early (a program that would not stop) does not mean.
+      let ended: Promise<void> | null = null;
       try {
         await service.exportEye(input, out, eye, cancel.signal, budget);
         const staged = await service.video.store.stagedFile(out), size = (await fs.stat(staged)).size;
         res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': size, 'content-disposition': `attachment; filename="${record.id}-${eye}.mp4"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
         await pipeline(createReadStream(staged), res).catch(() => {});
-      } catch (error) { if (error instanceof EyeExportError) throw new HttpError(409, error.message); throw error; }
-      finally { exporting = false; await service.video.store.releaseExport(out); }
+      } catch (error) { if (error instanceof EyeExportError) { ended = error.closed; throw new HttpError(409, error.message); } throw error; }
+      finally {
+        const release = async () => { exporting = false; await service.video.store.releaseExport(out); };
+        if (ended) void ended.then(release); else await release();
+      }
       return { handled: true };
     }
     throw new HttpError(404, 'not found');

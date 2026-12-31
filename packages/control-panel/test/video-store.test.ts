@@ -39,37 +39,38 @@ test('a record write never reuses a planted temporary and leaves none behind', a
   assert.deepEqual((await fs.readdir(folder)).filter(name => name.endsWith('.tmp')), [`${record.id}.json.tmp`]);
 });
 
-// Intent: review finding recover-only-abandoned-clips. A claim lasts only as long as its holder: a live holder's clip is left
-// alone, a claim of a process that is gone is swept and the clip recovered, and no claim is left behind.
+// Intent: review finding recover-only-abandoned-clips. The right to end a clip lasts only as long as its holder: a live holder's
+// clip is left alone (by recovery and by a late settle alike), the claim of a process that is gone is taken over, and none is left behind.
 test('a clip claimed by a live panel is left alone and one claimed by a gone panel is recovered', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const record = await store.begin({ ...entry, owner: 2 ** 22 });
   await fs.copyFile(FIXTURE, store.filePath(record));
   const directory = path.join(store.videoRoot, 'cube');
-  const live = path.join(directory, `${record.id}.recovering.000000000000001-${process.ppid}-a`), gone = path.join(directory, `${record.id}.recovering.000000000000002-${2 ** 22}-b`);
-  await fs.writeFile(live, '');
-  await fs.writeFile(gone, '');
+  const claim = path.join(directory, `${record.id}.recovering`);
+  await fs.writeFile(claim, String(process.ppid));
   await store.recover();
   assert.deepEqual(await store.list(), [], 'a live holder keeps its clip');
-  assert.equal((await fs.readdir(directory)).includes(path.basename(gone)), false, 'the gone holder\'s claim was swept');
-  await fs.rm(live);
+  assert.equal((await store.finish(record, { durationMs: 1 }))?.state, 'recording', 'a late finish leaves the clip to the live holder');
+  assert.equal((await fs.readFile(claim, 'utf8')), String(process.ppid), 'the live holder\'s claim is not touched');
+  await fs.writeFile(claim, String(2 ** 22));
   await store.recover();
   assert.equal((await store.list())[0]?.state, 'partial');
-  assert.deepEqual((await fs.readdir(directory)).filter(name => name.includes('.recovering.')), []);
+  assert.deepEqual((await fs.readdir(directory)).filter(name => name.includes('.recovering')), []);
 });
 
 test('two recoveries at once finish a clip once and leave no claim', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const record = await store.begin({ ...entry, owner: 2 ** 22 });
   await fs.copyFile(FIXTURE, store.filePath(record));
-  const finish = VideoStore.prototype.finish;
+  const proto = VideoStore.prototype as unknown as { complete: (...args: unknown[]) => Promise<unknown> };
+  const complete = proto.complete;
   let finished = 0;
-  VideoStore.prototype.finish = async function (this: VideoStore, ...args: Parameters<typeof finish>) { finished++; await new Promise(resolve => setTimeout(resolve, 30)); return finish.apply(this, args); };
-  t.after(() => { VideoStore.prototype.finish = finish; });
+  proto.complete = async function (this: VideoStore, ...args: unknown[]) { finished++; await new Promise(resolve => setTimeout(resolve, 30)); return complete.apply(this, args); };
+  t.after(() => { proto.complete = complete; });
   await Promise.all([store.recover(), store.recover(), new VideoStore(user).recover()]);
   assert.equal(finished, 1);
   assert.equal((await store.list())[0]?.state, 'partial');
-  assert.deepEqual((await fs.readdir(path.join(store.videoRoot, 'cube'))).filter(name => name.includes('.recovering.')), []);
+  assert.deepEqual((await fs.readdir(path.join(store.videoRoot, 'cube'))).filter(name => name.includes('.recovering')), []);
 });
 
 // Intent: review finding contain-video-storage: a linked library base is refused, and a start refusal removes only its own record.
@@ -110,6 +111,29 @@ test('release removes only a folder this store staged', async t => {
   await store.releaseExport(second);
   assert.deepEqual(await fs.readdir(store.exportRoot), []);
 });
+// Intent: review finding contain-video-storage. A folder under the staging root that this store did not lease (a planted
+// one) and a staging root reached through a link are neither read nor removed.
+test('a staging folder with no lease of this store is neither read nor removed, and a linked staging root is refused', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
+  const mine = await store.exportPath();
+  const planted = path.join(store.exportRoot, '00000000-0000-4000-8000-000000000000');
+  await fs.mkdir(planted);
+  await fs.writeFile(path.join(planted, 'eye.mp4'), 'theirs');
+  await assert.rejects(store.stagedFile(path.join(planted, 'eye.mp4')));
+  await store.releaseExport(path.join(planted, 'eye.mp4'));
+  assert.equal(await fs.readFile(path.join(planted, 'eye.mp4'), 'utf8'), 'theirs');
+  await fs.writeFile(path.join(path.dirname(mine), 'lease'), 'someone else');
+  await fs.writeFile(mine, 'eye');
+  await assert.rejects(store.stagedFile(mine), 'a replaced lease is not this store\'s');
+  await store.releaseExport(mine);
+  assert.equal(await fs.readFile(mine, 'utf8'), 'eye');
+  const elsewhere = path.join(user, 'elsewhere');
+  await fs.mkdir(elsewhere);
+  await fs.rename(store.exportRoot, path.join(user, 'moved'));
+  await fs.symlink(elsewhere, store.exportRoot, 'junction');
+  await assert.rejects(store.stagedFile(mine));
+});
+
 test('a clip found through the cache is refused once its folder became a link', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const record = await store.begin(entry);
