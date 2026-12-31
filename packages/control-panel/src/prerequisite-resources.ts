@@ -230,6 +230,8 @@ import { digest, plainPath } from './package-content.ts';
 // data-page-shell-pending attribute and draws no page bar under it. The 53 added bytes are that attribute's name, twice;
 // the setup view never sets it. No visible text, import or URL is added; still no markers.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
+  // Re-pinned (Output list click): choose() in dropdown.js tells the page when a click lands on a disabled or removed field. Setup
+  // draws no dropdown that fires it; the bundle keeps its 34,247-byte length and empty marker inventory, and no text, import or URL changes.
   // Re-pinned (shared model in TypeScript): the setup bundle changes only minified local names (20 bytes, same length; no
   // identifier, import, URL or marker changes). Reviewed byte by byte against the bundle built from main.
   // Re-pinned (Refresh glyph): only the shared icon path changes; no identifiers, imports or URLs change.
@@ -267,7 +269,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // No imports, URLs or visible text change; the marker inventory stays empty.
   // Re-pinned (both of the above together): the bundle holds the size easing and the two chevron paths, 34,247 bytes; no
   // marker, visible text, import or URL changes.
-  'setup.mjs': ['6344817fdb915883860b9635e48ab99fde4c7db2275692bdf26d06de8e8475df', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'setup.mjs': ['0e1e45fa10510b0e36adf1a9c182d59f5c2e16ad41396e8f6c9b7f71d3edc91c', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
