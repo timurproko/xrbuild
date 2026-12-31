@@ -12,6 +12,8 @@ People should be able to operate an app by typing or saying what they want, with
 - Add a two-state test app made only of UI Kit's existing controls, with adapters that register them.
 - Add library parameter kinds: toggle, several-of and heading, and a `next-start` lock that the panel disables while the app runs and the server refuses to change.
 - Add the piece 1 settings to the App card's Voice Assistant section.
+- Understand common commands in the five languages by rules before the model is asked, using the names an app declares; a sentence the rules do not fully understand goes to the model unchanged. The model alone understood too few phrases.
+- Fetch the model runtime when the model loads and check each file against pinned SHA-256 digests, instead of installing npm packages whose file paths exceed what a Windows workspace holds.
 
 ## Capabilities
 

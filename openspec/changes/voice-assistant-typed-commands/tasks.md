@@ -13,6 +13,9 @@
 
 - [x] 3.1 Add FunctionGemma 270M in a Web Worker and add a developer view with typed input, a log and a replay of 120 phrases in five languages scored per language and command kind.
 
+- [x] 3.2 Read common commands in five languages by rules before the model and fall back to the model for anything not fully understood; tests cover running without the model, the fallback and no wrong answers over the replay and unseen phrases.
+- [x] 3.3 Fetch the model runtime when the model loads and refuse a file whose SHA-256 differs from the pinned release; tests cover a matching file, a changed file and a missing file.
+
 ## 4. Two-state test app
 
 - [x] 4.1 Build the test app from UI Kit's existing controls with adapters, and drive both states with typed commands in a browser-level test.
