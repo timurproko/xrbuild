@@ -43,11 +43,14 @@ async function panelWithClip(t: Parameters<typeof temporaryDirectory>[0], source
   const root = await temporaryDirectory(t, { prefix }), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
+  // The viewer journey needs no host rebuild, and the background keeper is the only thing that starts one here: keep it off for the panel's whole life, so no writer exists to outlive the scratch folder.
+  const keeperSetting = process.env.XRB_BACKGROUND_REBUILD;
+  process.env.XRB_BACKGROUND_REBUILD = 'off';
+  onTeardown(t, () => { if (keeperSetting === undefined) delete process.env.XRB_BACKGROUND_REBUILD; else process.env.XRB_BACKGROUND_REBUILD = keeperSetting; });
   const port = await freePort(), panel = createServer({ repo: REPO, workspace, port, recordingsRoot: await temporaryDirectory(t, { prefix: 'video-profile' }) });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
-  // The viewer journey does not need the host rebuild a project open starts: close the panel (no new admission), then stop and wait for every job before the scratch folder goes.
-  onTeardown(t, async () => { await panel.close(); await panel.panel.jobs.cancelBackground(30000); assert.deepEqual(panel.panel.jobs.active().map(j => j.kind), [], 'a job still ran after the panel closed'); });
+  onTeardown(t, async () => { await panel.close(); assert.deepEqual(panel.panel.jobs.active().map(j => j.kind), [], 'a job is still running after the panel closed'); });
   const store = panel.panel.screenshotService.video.store;
   const record = await store.begin({ app: 'sample', appName: 'Sample', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.now() - 60000 });
   await fs.copyFile(source, store.filePath(record));
