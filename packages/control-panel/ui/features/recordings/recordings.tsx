@@ -197,7 +197,8 @@ function HandsViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item
           <label>Out<Slider min={0} max={take.duration} step={0.1} value={span[1]} aria-label="Out" onChange={event => range(1, Number(event.target.value))} /></label>
         </div>
         <div className="rec-replay">
-          <button type="button" className="ds-button" disabled={webxr || !state.playbackAvailable || state.handsCapture?.busy} title={webxr ? 'Hands from a Browser or Headset run play in this viewer only; no running app accepts them as input' : state.playbackAvailable ? undefined : 'Start an eligible running app first'} onClick={() => void replay()}>Replay in running app</button>
+          <button type="button" className="ds-button" disabled={webxr || !state.playbackAvailable || state.handsCapture?.busy} title={state.playbackAvailable || webxr ? undefined : 'Start an eligible running app first'} onClick={() => void replay()}>Replay in running app</button>
+          {webxr ? <span className="rec-note">Replay is unavailable: this take is from a Browser or Headset WebXR page, and no running app accepts WebXR hands as input. It plays in this viewer only.</span> : null}
           {live ? <button type="button" className="ds-button" onClick={() => void stop()}>Stop</button> : null}
         </div>
       </div>

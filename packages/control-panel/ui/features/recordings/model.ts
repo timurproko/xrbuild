@@ -50,7 +50,7 @@ const knownPlatform = (value: string | undefined) => PLATFORMS.includes(value as
 export function itemsOf(state: Pick<RecordingsState, 'photos' | 'takes'>): Item[] {
   const items: Item[] = state.photos.map(photo => ({ key: `photo:${photo.id}`, type: 'photo', title: photo.appName, platform: knownPlatform(photo.platform), at: photo.takenAt, stereo: photo.layout === 'sbs', photo }));
   for (const take of state.takes) {
-    items.push({ key: `take:${take.id}`, type: take.kinds && !take.kinds.includes('hands') ? 'input' : 'hands', title: take.name, platform: knownPlatform(take.platform), at: Date.parse(take.createdUtc ?? '') || 0, stereo: false, take });
+    items.push({ key: `take:${take.id}`, type: take.kinds && !take.kinds.includes('hands') && !take.kinds.includes('webxr-hands') ? 'input' : 'hands', title: take.name, platform: knownPlatform(take.platform), at: Date.parse(take.createdUtc ?? '') || 0, stereo: false, take });
   }
   return items.sort((a, b) => b.at - a.at || (a.key < b.key ? 1 : -1));
 }
