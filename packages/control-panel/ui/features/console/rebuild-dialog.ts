@@ -86,12 +86,12 @@ export function reviewPresentation({ phase, read = null, cached = null, error = 
   const checked = agoText(read.checkedMs, now);
   if (!total && !unread.length && unfinished.length) return { state: 'idle', title: 'Finish the last update',
     message: `The last update did not finish its setup and rebuild for ${joinNames(unfinished.map(checkoutLabel))}. Update finishes it.`,
-    groups, ...none, update: 'ready', updateTip: 'Finish the setup and rebuild' };
+    groups, ...none, update: 'ready' };
   if (!total && !unread.length) return { state: 'done', title: 'Already up to date',
     message: `${joinNames(repos.map(checkoutLabel))} match origin/${repos[0].defaultBranch ?? 'main'}, checked ${checked}.`, groups, ...none, close: true };
   return { state: 'idle', title: total ? `${total} new change${total === 1 ? '' : 's'}` : 'No new changes',
     message: unread.length ? `Checked ${joinNames(repos.filter(repo => repo.state === 'ok').map(checkoutLabel))} ${checked}. ${joinNames(unread.map(checkoutLabel))} could not be read.` : `Checked origin ${checked}.`,
-    groups, ...none, retry: unread.length ? 'plain' : null, update: 'ready', updateTip: 'Apply exactly these changes, then rebuild' };
+    groups, ...none, retry: unread.length ? 'plain' : null, update: 'ready' };
 }
 
 /** The commit of each checkout a review listed: the one Update is pinned to. A checkout that could not be read has none. */
@@ -444,7 +444,6 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       close.hidden = !view.close; close.classList.add('primary');
       retry.hidden = !view.retry; retry.classList.toggle('primary', view.retry === 'primary');
       updateButton.hidden = !view.update;
-      if (view.updateTip) updateButton.dataset.tooltip = view.updateTip; else delete updateButton.dataset.tooltip;
       if (!dialog.open) dialog.showModal(); else eased();
     },
     render(job: RebuildJob | null, error = '', showFailure = false): RebuildPresentation {
