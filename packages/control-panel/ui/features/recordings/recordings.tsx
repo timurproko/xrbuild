@@ -54,10 +54,11 @@ function Pose({ skeleton, index }: { skeleton: Skeleton; index: number }) {
   </svg>;
 }
 
-function useSkeleton(host: Host, take: Take): Skeleton | null | undefined {
+function useSkeleton(host: Host | null, take: Take): Skeleton | null | undefined {
   const [value, setValue] = useState<Skeleton | null | undefined>(undefined);
   useEffect(() => {
     let live = true; setValue(undefined);
+    if (!host) return;
     host.request('skeleton', { method: 'POST', body: { id: take.id } }).then((next: Skeleton) => { if (live) setValue(next); }, () => { if (live) setValue(null); });
     return () => { live = false; };
   }, [host, take.id, take.revision]);

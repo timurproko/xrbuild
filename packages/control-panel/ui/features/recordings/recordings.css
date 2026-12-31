@@ -47,3 +47,5 @@ button.ds-run-button.shot-camera[data-mode="hands"] svg { width: calc(var(--ds-h
 .shots:has(> .empty-note:only-child) { display: flex; flex-direction: column; }
 .shots > .empty-note:only-child { flex: 1 1 auto; margin: 0; }
 #activity-recordings-center, [id$="-recordings-center"] { justify-content: center; gap: var(--ds-space-8); }
+/* The console header uses max-content sides, which would push the middle slot off center; equal sides keep the filters centered on the header. */
+.ds-console > .ds-tab-toolbar:has(> .ds-tab-toolbar-center > [id$="-recordings-center"]:not([hidden]):not(:empty)) { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }

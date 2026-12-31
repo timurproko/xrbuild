@@ -16,6 +16,7 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
   const workspace = await temporaryDirectory(t, { prefix: 'bundled-shots' });
   const profile = process.env.USERPROFILE; process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'shots-profile' }); t.after(() => { process.env.USERPROFILE = profile; });
   const port = await freePort(), server = createServer({ repo: REPO, workspace, port });
+  process.env.USERPROFILE = profile; // The panel read the temporary profile above; Chrome cannot start without the real one.
   onTeardown(t, () => server.close());
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   server.server.listen(port, '127.0.0.1');

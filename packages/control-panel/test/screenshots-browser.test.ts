@@ -38,6 +38,7 @@ async function fixture(t: TestContext, manifest: object = { name: 'Sample', kind
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify(manifest));
   const profile = process.env.USERPROFILE; process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'shots-profile' }); t.after(() => { process.env.USERPROFILE = profile; });
   const port = await freePort(), panel = createServer({ repo, workspace, port });
+  process.env.USERPROFILE = profile; // The panel read the temporary profile above; Chrome cannot start without the real one.
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
@@ -130,8 +131,8 @@ test('the run bar camera stays on screen on every frame while an app launches an
       await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
     };
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
-    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
-    await evaluate(`document.querySelector('#projects button').click()`);
+    await navigate(new URL('/', panel.url).href, `!!([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample')))`);
+    await evaluate(`([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample'))).click()`);
     const camera = `document.querySelector('#run-dock .ds-run-control button[aria-label="Take photo"]')`;
     const start = `document.querySelector('#run-dock button.ds-run-button[aria-label="Start"]')`;
     await until(`!!${camera} && !!${start} && !${start}.disabled`);
@@ -194,10 +195,10 @@ test('Screenshots with none yet says No screenshots yet, centered in the tab', {
     assert.ok(offset.x <= 2 && offset.y <= 2, `the empty text is centered (off by ${JSON.stringify(offset)})`);
     // Asked for: the platform dropdown is centered across the whole header, not just its middle slot.
     const dropdownOffset = await evaluate(`(() => {
-      const header = document.querySelector('#activity-plugin-bundled-hand-recorder-recordings-center').closest('.ds-tab-toolbar').getBoundingClientRect(), box = document.querySelector('#activity-plugin-bundled-hand-recorder-recordings-center .dropdown-btn').getBoundingClientRect();
-      return Math.abs(box.left + box.width / 2 - (header.left + header.width / 2));
+      const header = document.querySelector('#activity-plugin-bundled-hand-recorder-recordings-center').closest('.ds-tab-toolbar').getBoundingClientRect(), buttons = [...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings-center .dropdown-btn')].map(b => b.getBoundingClientRect()), left = buttons[0].left, right = buttons.at(-1).right;
+      return Math.abs((left + right) / 2 - (header.left + header.width / 2));
     })()`) as number;
-    assert.ok(dropdownOffset <= 2, `the platform dropdown is centered in the header (off by ${dropdownOffset}px)`);
+    assert.ok(dropdownOffset <= 2, `the two filter dropdowns are centered in the header (off by ${dropdownOffset}px)`);
     if (process.env.XRB_EVIDENCE_DIR) {
       const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, 'screenshots-empty.png'), Buffer.from(data, 'base64'));
