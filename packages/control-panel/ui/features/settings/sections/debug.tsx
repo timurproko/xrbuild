@@ -13,8 +13,8 @@ function Debug({ model }: SectionProps) {
             aria-labelledby="settings-debug-overlay-label" data-no-tooltip="" defaultChecked={overlay.on} disabled={overlay.empty} />
         </Field>
         <Field as="div" label={<span id="settings-close-button-label">Close button</span>}>
-          <Switch wrapperClassName="settings-debug-switch" hint="An X in the top-right corner closes the app (fullscreen desktop runs and station builds)" name="closeButton"
-            id="settings-close-button" aria-labelledby="settings-close-button-label" data-no-tooltip="" defaultChecked={closeButton} />
+          <Switch wrapperClassName="settings-debug-switch" name="closeButton" id="settings-close-button" aria-labelledby="settings-close-button-label"
+            hint="An X in the top-right corner closes the app (fullscreen desktop runs and station builds)" data-no-tooltip="" defaultChecked={closeButton} />
         </Field>
       </CompactFields>
     </div>
