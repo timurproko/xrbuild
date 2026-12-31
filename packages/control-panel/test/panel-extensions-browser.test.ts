@@ -47,14 +47,14 @@ test('unticking Recordings in Panels hides the header Record button, and ticking
   await withBrowser(async ({ navigate, evaluate }) => {
     const id = 'plugin-bundled-hand-recorder-recordings', url = server.url + 'hands/';
     // Hands keeps a second run control inside a hidden app bar; only the header's own control counts.
-    const record = `[...document.querySelectorAll('[data-panel-run-control]')].filter(h => !h.closest('[hidden]')).map(h => h.querySelector('.recorder-record')?.getClientRects().length > 0)`;
+    const record = `[...document.querySelectorAll('[data-panel-run-control]')].filter(h => !h.closest('[hidden]')).map(h => h.querySelector('.shot-camera')?.getClientRects().length > 0)`;
     const until = async (expression: string, message: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(40); } assert.fail(message); };
     const tick = () => evaluate(`(()=>{if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-show="${id}"]').click();return document.querySelector('[data-status-show="${id}"]').getAttribute('aria-checked')})()`);
-    await navigate(url, `!!document.querySelector('[data-console-item=${id}]') && !!document.querySelector('[data-panel-run-control] .recorder-record')`);
+    await navigate(url, `!!document.querySelector('[data-console-item=${id}]') && !!document.querySelector('[data-panel-run-control] .shot-camera')`);
     assert.deepEqual(await evaluate(record), [true], 'Recordings starts shown with its Record button');
     assert.equal(await tick(), 'false');
     assert.deepEqual(await evaluate(record), [false], 'unticked Recordings hides the Record button');
-    await navigate(url, `!!document.querySelector('[data-panel-run-control] .recorder-record')`);
+    await navigate(url, `!!document.querySelector('[data-panel-run-control] .shot-camera')`);
     assert.deepEqual(await evaluate(record), [false], 'the Record button stays hidden after a reload');
     assert.equal(await tick(), 'true');
     await until(`${record}.join() === 'true'`, 'ticked Recordings shows the Record button again');

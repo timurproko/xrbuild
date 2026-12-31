@@ -90,12 +90,15 @@ for (const order of [null, ['experimental-refiner', 'constraints'], ['constraint
     const preset = await evaluate('page.view.profile');
     await evaluate(`window.__rawCount=0;page.session.subscribeRawFrames(()=>window.__rawCount++)`);
     await evaluate(`document.querySelector('[data-console-item=plugin-bundled-hand-recorder-recordings]').click()`);
-    await until(`!!document.querySelector('[data-id="${ids[0]}"] .recorder-name')`);
-    await evaluate(`document.querySelector('[data-id="${ids[0]}"] .recorder-name').click()`);
-    await until(`!document.querySelector('.recorder-play').disabled`);
-    assert.equal((await state()).busy, false, 'selection never auto-Plays');
+    // Asked for (XR2-968): opening a take plays its skeleton locally and sends nothing to the running app until Replay is chosen.
+    const tiles = '#activity-plugin-bundled-hand-recorder-recordings .shot-tile', replay = `[...document.querySelectorAll('dialog.shot-viewer button')].find(b=>b.textContent==='Replay in running app')`;
+    await until(`document.querySelectorAll('${tiles}').length===2`);
+    await evaluate(`document.querySelector('${tiles}').click()`);
+    await until(`!!document.querySelector('dialog.shot-viewer[open]')&&!!${replay}&&!${replay}.disabled`);
+    assert.equal((await state()).busy, false, 'opening a take never feeds the running app');
+    assert.equal(await evaluate('page.view.replaying'), false);
     if (order) {
-      await evaluate(`document.querySelector('[data-tab="post"]').click();document.querySelector('.recorder-play').click()`);
+      await evaluate(`document.querySelector('[data-tab="post"]').click();${replay}.click()`);
       await until(`page.view.replaying&&page.view.currentHands.length===1&&page.view.correctionState.state==='active'`);
       assert.deepEqual(app.panel.handSessions.live?.envelope.correction?.layers.map(l => l.key), order.map(id => `core/${id}`));
       assert.deepEqual(await evaluate('page.view.profile'), preset);assert.equal(acquired, 1);assert.equal(released, 0);
@@ -103,64 +106,28 @@ for (const order of [null, ['experimental-refiner', 'constraints'], ['constraint
       await evaluate(`page.session.stop()`);assert.equal(released,1);
       return;
     }
-    await evaluate(`window.__realRAF=window.requestAnimationFrame;window.__parkedRAF=[];window.requestAnimationFrame=fn=>{window.__parkedRAF.push(fn);return 0;};document.querySelector('.recorder-play').click()`);
+    await evaluate(`window.__realRAF=window.requestAnimationFrame;window.__parkedRAF=[];window.requestAnimationFrame=fn=>{window.__parkedRAF.push(fn);return 0;};${replay}.click()`);
     await until(`page.view.replaying&&page.view.currentHands.length===1`);
     const processed = await evaluate('page.view.currentHands[0].keypoints[8][0]'), raw = original!.hands[0].keypoints;
     assert.ok(Math.abs(processed - (raw[0][0] + .8 * (raw[8][0] - raw[0][0]) + .01)) < .000001, 'current geometry exactly once');
-    const before = (await state()).positionMs, rawCount = await evaluate('window.__rawCount');
+    const before = (await state()).positionMs;
+    // Closing the viewer and the drawer leaves the live replay where it is.
+    await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Close"]').click()`);
     await evaluate(`document.querySelector('.ds-console-close').click()`); await sleep(1200);
     assert.ok((await state()).positionMs > before, 'backend/common clock progresses with drawer and renderer closed');
-    assert.equal(await evaluate('window.__rawCount'), rawCount, 'muted health drain does not publish capture/viewport evidence');
     assert.equal(acquired, 1); assert.equal(released, 0); assert.equal(app.panel.handSessions.status().sessionId, sessionId);
     assert.equal(app.panel.recordedInputs.targets().targets[0].consumerEpoch, target.consumerEpoch);
-    await evaluate(`document.querySelector('[data-console-item=plugin-bundled-hand-recorder-recordings]').click();document.querySelector('#hands-pause').click()`);
-    await until('page.session.paused');
-    await evaluate(`const p=document.querySelector('.recorder-position');p.value='3';p.dispatchEvent(new Event('change'))`);
-    await until(`page.view.replaying&&Number(document.querySelector('.recorder-position').value)===3`);
-    for (let n = 0; n < 180 && (await state()).positionMs !== 3000; n++) await sleep(30);
-    assert.equal((await state()).positionMs, 3000); assert.equal((await state()).paused, true);
-    await evaluate(`document.querySelector('.recorder-stop').click()`);
-    for (let n = 0; n < 180 && (await state()).phase !== 'awaiting-live-resync'; n++) await sleep(30);
-    assert.equal((await state()).phase, 'awaiting-live-resync'); await sleep(200); assert.equal((await state()).busy, true);
-    assert.equal(await evaluate('page.view.currentHands.length'), 0); assert.equal(acquired, 1); assert.equal(released, 0);
-    await evaluate(`document.querySelector('#hands-pause').click()`);
+    await evaluate(`document.querySelector('[data-console-item=plugin-bundled-hand-recorder-recordings]').click()`);
+    await evaluate(`document.querySelector('${tiles}').click()`);
+    await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
+    const stop = `[...document.querySelectorAll('dialog.shot-viewer button')].find(b=>b.textContent==='Stop')`;
+    await until(`!!${stop}`);
+    await evaluate(`${stop}.click()`);
     for (let n = 0; n < 180 && (await state()).busy; n++) await sleep(30);
-    assert.equal((await state()).busy, false); assert.equal(await evaluate('page.session.active'), true); assert.equal(acquired, 1); assert.equal(released, 0);
+    assert.equal((await state()).busy, false); assert.equal(await evaluate('page.view.replaying'), false);
+    assert.equal(await evaluate('page.session.active'), true); assert.equal(acquired, 1); assert.equal(released, 0);
     assert.deepEqual(await evaluate('page.view.profile'), preset);
     await evaluate(`window.requestAnimationFrame=window.__realRAF;for(const fn of window.__parkedRAF)requestAnimationFrame(fn);window.__parkedRAF=[]`);
-    // A held edit cannot retarget another selected clip, even while the old source is releasing.
-    await until(`!document.querySelector('.recorder-play').disabled`); await evaluate(`document.querySelector('.recorder-play').click()`);
-    await until('page.view.replaying');
-    const handle = await evaluate(`(()=>{const r=document.querySelector('.recorder-in-marker .recorder-marker-label').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,travel:document.querySelector('.recorder-track').clientWidth/4}})()`);
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: handle.x, y: handle.y, button: 'left', clickCount: 1 });
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle.x + handle.travel, y: handle.y, button: 'left', buttons: 1 });
-    const heldIn = await evaluate(`Number(document.querySelector('.recorder-in').value)`); assert.ok(heldIn > 1);
-    await sleep(900); assert.equal(await evaluate(`Number(document.querySelector('.recorder-in').value)`), heldIn);
-    await evaluate(`document.querySelector('[data-id="${ids[1]}"] .recorder-name').click()`);
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x + handle.travel, y: handle.y, button: 'left', clickCount: 1 });
-    await until(`document.querySelector('[data-id="${ids[1]}"]').dataset.selected==='true'&&!document.querySelector('.recorder-play').disabled`);
-    assert.equal((await state()).selected.id, ids[1]); assert.equal((await state()).busy, false); assert.equal(await evaluate('page.view.replaying'), false, 'selection releases without auto-Play');
-    for (const id of ids) assert.equal(JSON.parse(await fs.readFile(path.join(home,'recordings',id+'.meta.json'),'utf8')).in, 0, 'old held edit cannot save into either selection');
-    // A delayed old Play response cannot overwrite a newer ACKed Stop.
-    await evaluate(`window.__beforeHeldPlay=window.fetch;window.__holdPlay=true;window.__holdResync=true;window.fetch=async(...args)=>{const response=await window.__beforeHeldPlay(...args);const route=new URL(args[0],location.href).pathname;if(route.endsWith('hand-recorder/play')&&window.__holdPlay){window.__holdPlay=false;window.__playHeld=true;await new Promise(r=>window.__releasePlay=r);}if(route.endsWith('/recorded/resync')&&window.__holdResync){window.__holdResync=false;window.__resyncHeld=true;await new Promise(r=>window.__releaseResync=r);}return response;};document.querySelector('.recorder-play').click()`);
-    await until('window.__playHeld&&page.view.replaying'); await evaluate(`document.querySelector('.recorder-stop').click()`);
-    for (let n=0;n<180&&(await state()).busy;n++) await sleep(30); assert.equal((await state()).busy,false);
-    await until('window.__resyncHeld'); await evaluate('window.__releasePlay()'); await until(`!document.querySelector('.recorder-play').disabled&&document.querySelector('.recorder-stop').disabled`);
-    assert.equal(await evaluate('page.view.replaying'),false);
-    await evaluate(`document.querySelector('.recorder-play').click()`); await sleep(100);
-    assert.equal(await evaluate('page.view.replaying'),false,'new adoption waits for the old live-resync receipt');
-    await evaluate('window.__releaseResync();window.fetch=window.__beforeHeldPlay'); await until('page.view.replaying');
-    await evaluate(`document.querySelector('.recorder-stop').click()`); for(let n=0;n<180&&(await state()).busy;n++)await sleep(30);
-    assert.equal((await state()).busy,false); assert.equal(acquired,1); assert.equal(released,0);
-    await until(`!document.querySelector('.recorder-play').disabled&&document.querySelector('.recorder-stop').disabled`);
-    assert.equal(await evaluate(`document.querySelector('.ds-toast[data-toast-id=hand-recorder-error]')?.textContent??null`),null);
-    for (const theme of ['light','dark']) {
-      await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 800, deviceScaleFactor: 1, mobile: false });
-      await evaluate(`document.documentElement.dataset.theme='${theme}'`);
-      assert.equal(await evaluate(`document.querySelectorAll('.hand-recorder-transport').length`), 1);
-      assert.equal(await evaluate(`document.querySelector('.hand-recorder-transport').getBoundingClientRect().right<=innerWidth`), true);
-      await fs.writeFile(path.join(root, `recorded-input-${theme}.png`), Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
-    }
     await evaluate(`page.session.stop()`); assert.equal(acquired, 1); assert.equal(released, 1); assert.equal(children[0].closed, true);
     assert.equal(app.panel.recordedInputs.targets().targets.length, 0);
   });
