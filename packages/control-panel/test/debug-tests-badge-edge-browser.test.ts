@@ -34,9 +34,10 @@ test('Debug Tests: a part\'s Running and Done badges end at the right edge of Pr
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(location.protocol==='http:') localStorage.setItem('panel.selected','bundled:ui-kit');` });
     // A test only runs a part with a headset on, so the server's own state is read and given the run it reports while
     // the packaged UI Kit check is on its second step, its first done.
-    let spec: CheckItem | undefined;
-    const stop = on<{ requestId: string; request: { method: string } }>('Fetch.requestPaused', ({ requestId, request }) => void (async () => {
-      if (request.method !== 'GET') return send('Fetch.continueRequest', { requestId });
+    let spec: CheckItem | undefined, failure: unknown;
+    const handling = new Set<Promise<void>>();
+    const intercept = async ({ requestId, request }: { requestId: string; request: { method: string } }) => {
+      if (request.method !== 'GET') { await send('Fetch.continueRequest', { requestId }); return; }
       const { body, base64Encoded } = await send('Fetch.getResponseBody', { requestId });
       const state = JSON.parse(base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body) as TestState;
       spec = state.catalog.find(check => check.id === 'headset-package')!;
@@ -44,13 +45,22 @@ test('Debug Tests: a part\'s Running and Done badges end at the right edge of Pr
         status: 'Running', outcome: 'running', current: spec.parts[1].id, completed: [spec.parts[0].id], prompt: null,
         instruction: 'Keep the headset on while the app keeps serving.', attempt: 1, files: [] };
       await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify(state)).toString('base64') });
-    })());
-    t.after(stop);
+    };
+    // The page keeps polling while a run is active, so a poll can be paused here when the test ends. The test stops
+    // taking polls and waits for the ones it holds before the browser closes, which otherwise answers them with nothing.
+    const stop = on<{ requestId: string; request: { method: string } }>('Fetch.requestPaused', paused => {
+      const handled: Promise<void> = intercept(paused).catch(error => { failure ??= error; }).finally(() => handling.delete(handled));
+      handling.add(handled);
+    });
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/debug/tests', requestStage: 'Response' }] });
+    // One page for both widths: a navigation would cancel a poll the test is still holding.
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${panel.url}debug/#test`, `!!document.querySelector('dialog[aria-labelledby="test-run-title"][open]') && document.querySelectorAll('#test-results .ds-choice-list > button > .ds-flex > .state').length === 2`);
+    for (let i = 0; i < 100 && !await evaluate(`document.querySelector('[aria-label="Before Play"] [data-headset-status]')?.textContent === 'Disconnected'`); i++) await sleep(50);
     for (const width of [1280, 390]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
-      await navigate(`${panel.url}debug/?width=${width}#test`, `!!document.querySelector('dialog[aria-labelledby="test-run-title"][open]') && document.querySelectorAll('#test-results .ds-choice-list > button > .ds-flex > .state').length === 2`);
-      for (let i = 0; i < 100 && !await evaluate(`document.querySelector('[aria-label="Before Play"] [data-headset-status]')?.textContent === 'Disconnected'`); i++) await sleep(50);
+      await evaluate(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+      assert.equal(await evaluate('innerWidth'), width);
       const { checks, rows } = await evaluate(LAYOUT) as { checks: { label: string; right: number }[]; rows: PartRow[] };
       assert.deepEqual(checks.map(check => check.label), ['Ready', 'Disconnected'], `${width} px: Prerequisites shows UI Kit's Ready and the headset's state`);
       const edge = checks[0].right;
@@ -66,5 +76,9 @@ test('Debug Tests: a part\'s Running and Done badges end at the right edge of Pr
       assert.equal(new Set(texts.map(row => row.endRight)).size, 1, `${width} px: the part count and the seconds keep one right edge`);
       assert.ok(texts[0].endRight < edge, `${width} px: the part count and the seconds keep their inset from the edge`);
     }
+    stop();
+    await Promise.all(handling);
+    await send('Fetch.disable');
+    if (failure) throw failure;
   });
 });
