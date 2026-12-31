@@ -1,5 +1,5 @@
 // Browser host for published, owner-scoped panel contributions. No feature IDs here.
-import { iconSvg } from '../../design-system/design-system.js';
+import { iconSvg, recordingCounter } from '../../design-system/design-system.js';
 import { mountNameEditor } from '../shell/name-editor.js';
 import { confirmPanelAction } from './panel-extension-confirm.js';
 import { toast } from '../../design-system/enhancers/toast.js';
@@ -18,6 +18,18 @@ export function mountPanelExtensions(doc, drawer, origin) {
   const sessionClosed = () => !!doc.xrbSessionClosed || !!doc.xrbPanelRestarting;
   const quietNotice = Object.freeze({ close() {} });
   const rootAbort = new AbortController();
+  /**
+   * What a run contribution asks the status to show. `{ recordingMs }` is a recording's red counter (00:46, and 1:00:00 from
+   * an hour on), read out as Recording and the time; `{ saving: true }` is the red Saving that follows a recording or a
+   * photo; `{ text, tone }` is any other caption.
+   */
+  const runStatusOverride = value => {
+    if (value === null) return null;
+    if (Number.isFinite(value?.recordingMs) && value.recordingMs >= 0) { const text = recordingCounter(value.recordingMs); return { text, label: `Recording ${text}`, tone: 'recording' }; }
+    if (value?.saving === true) return { text: 'Saving', tone: 'recording' };
+    if (!value || typeof value.text !== 'string' || value.text.length > 100) throw new Error('Invalid run status');
+    return { text: value.text, tone: value.tone };
+  };
   /** `shown()` says whether the owner's run controls show now; 'ds-console-tab-shown' asks again. `behind`: follow the controls other owners put in the run bar (the camera follows Record), not Pause. */
   function runControl(mount, ownerSignal, shown, behind = false) {
     const slots = new Map();
@@ -42,9 +54,23 @@ export function mountPanelExtensions(doc, drawer, origin) {
         const paint = () => {
           const blocked = !target.active || terminal(base) || chip.dataset.tone === 'err';
           if (blocked) override = null;
-          const text = (override ? override.text : base).trim() || 'Ready';
-          last = text;
-          if (chip.textContent !== text) chip.textContent = text;
+          const text = (override ? override.text : base).trim() || 'Ready', label = override?.label;
+          if (label) {
+            // Only the counter is drawn; screen readers and the tooltip get the label, which says what it counts.
+            const [drawnPart, saidPart] = chip.childNodes;
+            if (chip.childNodes.length !== 2 || !drawnPart.classList?.contains('ds-run-status-value') || !saidPart.classList?.contains('ds-visually-hidden')) {
+              const value = doc.createElement('span'), spoken = doc.createElement('span');
+              value.className = 'ds-run-status-value'; value.setAttribute('aria-hidden', 'true'); spoken.className = 'ds-visually-hidden';
+              chip.replaceChildren(value, spoken);
+            }
+            if (chip.children[0].textContent !== text) chip.children[0].textContent = text;
+            if (chip.children[1].textContent !== label) chip.children[1].textContent = label;
+            chip.dataset.runStatusLabel = label;
+          } else {
+            if (chip.textContent !== text) chip.textContent = text;
+            delete chip.dataset.runStatusLabel;
+          }
+          last = chip.textContent;
           chip.classList.toggle('ds-extension-recording', !!override && override.tone === 'recording');
           chip.hidden = false; syncRunStatusTooltip(chip);
         };
@@ -58,17 +84,17 @@ export function mountPanelExtensions(doc, drawer, origin) {
         observer.observe(chip, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-tone', 'data-run-status-detail'] });
         const setStatus = value => {
           if (dead || abort.signal.aborted || ownerSignal.aborted || runControlTarget(host).generation !== target.generation) return;
-          if (value !== null && (!value || typeof value.text !== 'string' || value.text.length > 100)) throw new Error('Invalid run status');
+          const next = runStatusOverride(value);
           // Read synchronous core writes before the observer's microtask; a late callback cannot erase Stop/error.
           if (chip.textContent !== last) base = chip.textContent;
           if (target.active && (terminal(base) || chip.dataset.tone === 'err')) { setRunControlTarget(host, target.id, false); return; }
-          override = value; paint();
+          override = next; paint();
         };
         const entry = { element, target, stop() {
           if (dead) return;
           dead = true; abort.abort(); observer.disconnect();
           if (chip.textContent !== last) base = chip.textContent;
-          stop?.(); element.remove(); override = null; chip.textContent = base.trim() || 'Ready'; chip.hidden = false; chip.classList.remove('ds-extension-recording'); syncRunStatusTooltip(chip);
+          stop?.(); element.remove(); override = null; chip.textContent = base.trim() || 'Ready'; delete chip.dataset.runStatusLabel; chip.hidden = false; chip.classList.remove('ds-extension-recording'); syncRunStatusTooltip(chip);
         } };
         slots.set(host, entry); paint();
         Promise.resolve().then(() => dead ? undefined : mount({ element, setStatus, signal: abort.signal, target })).then(cleanup => {

@@ -1,6 +1,6 @@
 import assert from'node:assert/strict';import{readFileSync}from'node:fs';import test from'node:test';
 import { appSourceSync, pluginPagesSourceSync } from './app-source.ts';
-import{busyAfter,floatingHost,iconSvg,sentenceText,updateRebuildChip,updateRestartChip,lifecycleStatusLabel}from'../ui/design-system/design-system.js';
+import{busyAfter,floatingHost,iconSvg,sentenceText,updateRebuildChip,updateRestartChip,lifecycleStatusLabel,recordingCounter}from'../ui/design-system/design-system.js';
 import { designSystemSource } from './design-system-source.ts';
 const ui=new URL('../ui/',import.meta.url),html=readFileSync(new URL('pages/index.html',ui),'utf8'),system=readFileSync(new URL('design-system/design-system.css',ui),'utf8'),behavior=designSystemSource(),rebuild=readFileSync(new URL('features/console/rebuild-dialog.ts',ui),'utf8'),product=readFileSync(new URL('pages/style.css',ui),'utf8'),app=appSourceSync(),pluginPages=pluginPagesSourceSync(),consoleSource=readFileSync(new URL('features/console/console.ts',ui),'utf8'),askDialog=readFileSync(new URL('features/apps/ask-dialog.tsx',ui),'utf8');
 test('number steppers share dropdown chevron geometry and neutral hover colors',()=>{
@@ -63,6 +63,15 @@ test('lifecycle status captions are capitalised and retain initial, stopped and 
   assert.equal(lifecycleStatusLabel('idle',{startedMs:123}), 'Stopped');
   assert.equal(lifecycleStatusLabel('starting',{pageFps:60}), 'Running');
   for(const [phase,label] of Object.entries({'not-started':'Ready',starting:'Starting',waiting:'Waiting',running:'Running','no-hands':'No hands',rejected:'Dropped',stalled:'Stalled',stopping:'Stopping',stopped:'Stopped',failed:'Failed',cleanup:'Cleanup',occupied:'Busy'}))assert.equal(lifecycleStatusLabel(phase),label);
+});
+
+// Intent (the owner's ask): a recording's run status is the counter alone in the form 00:00, and an hour or more reads 1:00:00.
+test('the recording counter reads minutes and seconds, and hours from an hour on',()=>{
+  assert.equal(recordingCounter(0),'00:00');
+  assert.equal(recordingCounter(46999),'00:46','a second counts once it has passed');
+  assert.equal(recordingCounter(3599000),'59:59');
+  assert.equal(recordingCounter(3600000),'1:00:00');
+  assert.equal(recordingCounter(-500),'00:00');
 });
 
 test('the Apps footer uses a viewport cap only while pinned',()=>{

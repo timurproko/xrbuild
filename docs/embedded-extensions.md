@@ -266,12 +266,19 @@ The browser entry exports `version: 1` and `mount(host)` (or the object from `de
 and its toolbar actions and takes the width between them while it has content, the strip stays below the toolbar, the
 body scrolls, and core keeps
 status-bar opening, focus, resize and persisted order. Run mounting receives `element`, immutable
-`target: { id, generation, active }`, a target-generation `signal`, and `setStatus(null or { text, tone })`;
+`target: { id, generation, active }`, a target-generation `signal`, and `setStatus(value)` taking `null`, `{ text, tone }`, `{ recordingMs }` or `{ saving: true }`;
 core inserts it immediately after Pause on Apps/Hands/shared app headers. While an owner has console tabs and the
 person unticks every one of them under Panels in More, core hides that owner's run controls too. These identities
 describe the header's lifecycle, not raw-data eligibility or recorded-input admission. Stop/error or identity replacement aborts old mounts,
 clears overrides and fences delayed setters; a replacement with the same Running text still has a new generation.
 Target stop/error retains priority; `tone: "recording"` supplies the shared red status treatment.
+`{ recordingMs }` draws a capture's elapsed time as the red counter alone (`00:46`, `1:00:00` from an hour on, in
+equal-width digits) and keeps `Recording 00:46` for screen readers and the tooltip; `{ saving: true }` draws the same
+red `Saving` while a take or a photo is written. Every kind of capture uses these, so the header reads the same for each.
+
+A selected extension's service gets optional `context.capabilities.panelActivityV1` (`version: 1`,
+`append(text, level?)`): it adds one line to Logs under Panel, so an owner can say why something it ran ended. Lines
+stop once the owner's scope is closed.
 
 `host.session.closed` reflects shared closed/restarting state; `unreachable` records failed transport until a reachable
 response. `isUnavailable(error)` shares core's network/503/preparation classification. `session.poll(read, options)`

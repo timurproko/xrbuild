@@ -22,7 +22,12 @@ export interface PhotoCapture { available: boolean; platform: string | null; bus
 export interface HandsCapture {
   busy: boolean; phase: string; error?: string;
   targets: { headerId: string; targetEpoch: number | string; eligible: boolean; reason: string; platform?: string; /** Per kind group: '' when that group can be recorded on its own, else why not. */ groups?: Record<string, string> }[];
-  take: { id: string; headerId: string; elapsedMs: number; maxMs: number } | null;
+  /** The latest take. The Recorder keeps it after it is saved or fails, until the next one starts: only `phase` says it still runs. */
+  take: { id: string; headerId: string; elapsedMs: number; maxMs: number; paused?: boolean } | null;
+}
+/** The take that is still running: being armed, recording or being saved. */
+export function liveTake(capture: HandsCapture | null): HandsCapture['take'] {
+  return capture && ['arming', 'recording', 'saving'].includes(capture.phase) ? capture.take : null;
 }
 
 /** One tile of the drawer: a photo or a take. A take with hands is Hands; one with only mouse input is App input. */

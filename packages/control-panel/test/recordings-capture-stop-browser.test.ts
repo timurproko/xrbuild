@@ -1,0 +1,292 @@
+// Intent: the reported bug that pressing the capture button to stop a Hands take left it recording. However a take ends (the
+// capture button, the headset going quiet, the time limit or the app stopping), the capture button is ready again at once
+// and the next take and a photo work. The Recorder here is the real one, which keeps a saved take in its state.
+// Intent, asked with that fix: while Hands records, the run status shows only a red 00:00 counter, with "Recording 00:00"
+// for screen readers and the tooltip; a take or a photo being saved shows Saving in the same red; then the run's own status
+// returns, and the run control does not move.
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { VirtualPanel, WebXrHandStream, XR_JOINTS, type XrFrameLike, type XrInputSource } from '@app/runtime/testing';
+import { REPO } from '../src/env.ts';
+import { createServer } from '../src/server.ts';
+import { freePort } from '../src/host-runner.ts';
+import { mutateHandPresets, readHandPresetsState, writeHandPresetState } from '../src/hands-presets-state.ts';
+import { readUserPluginConfigState, writeUserPluginConfig } from '../src/plugin-config.ts';
+import { runSettingsClient } from './run-settings.client.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+
+/** One tracked hand: every joint has a pose, laid out along x from the wrist as a real hand's joints are, in metres. */
+function hand(handedness: 'left' | 'right', x: number): XrInputSource {
+  return { handedness, hand: { get: (name: string) => ({ x, name }) } } as unknown as XrInputSource;
+}
+const frameOf = (sources: XrInputSource[]): XrFrameLike => ({
+  session: { inputSources: sources, end: async () => {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true },
+  getViewerPose: () => null,
+  getJointPose: joint => {
+    const { x, name } = joint as { x: number; name: string };
+    return { transform: { position: { x: x + XR_JOINTS.indexOf(name) / 100, y: 1.3, z: -0.3 }, orientation: { x: 0, y: 0, z: 0, w: 1 } }, radius: 0.008 };
+  },
+});
+
+/**
+ * The run's page in an immersive session with both hands tracked, reporting through the runtime's own stream at 60 frames a
+ * second. Asleep, a headset draws no frames and sends nothing.
+ */
+function xrPage(address: string, origin: string) {
+  let asleep = false;
+  const send = (async (url: URL, init: RequestInit) => {
+    if (asleep) throw new TypeError('Failed to fetch');
+    return fetch(url, { ...init, headers: { origin } });
+  }) as typeof fetch;
+  const stream = new WebXrHandStream(address, { fetch: send }), panel = new VirtualPanel(), sources = [hand('left', -0.1), hand('right', 0.1)];
+  const timer = setInterval(() => { if (!asleep) stream.sample(frameOf(sources), null, panel, performance.now(), true); }, 16);
+  return { sleep() { asleep = true; }, wake() { asleep = false; }, close() { clearInterval(timer); stream.dispose(); } };
+}
+
+async function fixture(t: TestContext) {
+  const root = await temporaryDirectory(t, { prefix: 'capture-stop' }), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
+  await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist', target: 'webxr', inputs: ['hand'] }));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<h1>Sample</h1>');
+  const profile = process.env.USERPROFILE;
+  process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'capture-stop-profile' });
+  const port = await freePort(), server = createServer({ repo: REPO, workspace, port }), panel = server.panel as any, origin = `http://127.0.0.1:${port}`;
+  onTeardown(t, () => server.close());
+  try {
+    panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+    panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+    await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
+    // The Recorder puts takes in the person's own folder, which it reads once as it loads: here, the temporary one.
+    await fetch(new URL('/api/panel-extensions', origin), { headers: { origin } });
+    assert.equal(panel.extensions.has('bundled:hand-recorder'), true, 'the Recorder loaded');
+  } finally { process.env.USERPROFILE = profile; } // Chrome cannot start without the real one.
+  // A Hands preset whose tracker is the page's own WebXR hands, as a person picks it in Run.
+  const list = await mutateHandPresets(REPO, workspace, 'add', undefined, { name: 'Headset hands', revision: (await readHandPresetsState(REPO, workspace)).revision });
+  await writeHandPresetState(REPO, workspace, list.selected, list.revision, () => ({ provider: { owner: 'core', id: 'webxr' }, sizeFactor: 1 }));
+  await runSettingsClient(origin).choose('sample', { general: { inputs: ['hand'] }, hands: { presetId: list.selected } });
+  const launches: string[] = [];
+  let preview: (EventEmitter & { pid: number; exitCode: number | null }) | null = null;
+  panel.launchBrowser = async (address: string) => { launches.push(address); return (preview = Object.assign(new EventEmitter(), { pid: 43211, exitCode: null })); };
+  panel.runner.kill = async () => { if (preview) { preview.exitCode = 0; preview.emit('close', 0); } };
+  const fields = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/plugins/hand-recorder/xrb-plugin.json'), 'utf8')).config;
+  const pages: ReturnType<typeof xrPage>[] = [];
+  onTeardown(t, () => { for (const page of pages) page.close(); });
+  return {
+    panel, origin, launches,
+    recorder: () => panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as Promise<{ maxClipDurationSeconds: number; capture: { phase: string; take: { id: string } | null } }>,
+    /** The Recorder's Max clip duration, as saved under Plugins. */
+    limit: async (seconds: number) => { await writeUserPluginConfig(workspace, 'hand-recorder', fields, { maxClipDurationSeconds: seconds }, (await readUserPluginConfigState(workspace, 'hand-recorder', fields)).revision); },
+    page: () => { const page = xrPage(launches.at(-1)!, origin); pages.push(page); return page; },
+    /** The panel's activity lines (the Logs tab). */
+    lines: () => (panel.activity.list() as { text: string }[]).map(entry => entry.text),
+  };
+}
+
+type Session = { evaluate(expression: string): Promise<any>; send(method: string, params?: object): Promise<any> };
+const SLOT = `document.querySelector('#run-dock .ds-run-control .shot-camera')`;
+const CHIP = `document.querySelector('#run-dock .ds-run-status')`;
+/** The status as drawn: a text node or an element wider than a visually hidden one. */
+const DRAWN = `[...${CHIP}.childNodes].filter(n => n.nodeType === 3 || n.getBoundingClientRect().width > 1).map(n => n.textContent).join('').trim()`;
+/** What the Apps run bar shows: the capture button's label, pressed state and availability, and the status. */
+const BAR = `(() => { const slot = ${SLOT}, chip = ${CHIP}; return slot && { label: slot.getAttribute('aria-label'), pressed: slot.getAttribute('aria-pressed'), disabled: slot.disabled, mode: slot.dataset.mode, status: chip.textContent.trim() }; })()`;
+function runBar({ evaluate, send }: Session) {
+  const until = async (expr: string, what: string, ms = 10000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { if (await evaluate(expr)) return; await sleep(40); }
+    assert.fail(`${what}; the run bar shows ${JSON.stringify(await evaluate(BAR))}`);
+  };
+  const click = async (selector: string, button: 'left' | 'right' = 'left') => {
+    const { x, y } = await evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`) as { x: number; y: number };
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: 1 });
+  };
+  const bar = async () => await evaluate(BAR) as { label: string; pressed: string; disabled: boolean; mode: string; status: string };
+  return {
+    until, click, bar,
+    /** Picks Photo or Hands in the capture button's menu (a right-click), as a person does. */
+    mode: async (mode: 'photo' | 'hands') => {
+      if ((await bar()).mode === mode) return;
+      await click('#run-dock .ds-run-control .shot-camera', 'right');
+      const item = `[...document.querySelectorAll('#run-dock .rec-capture-menu [role=menuitemradio]')].find(b => b.textContent === ${JSON.stringify(mode === 'hands' ? 'Hands' : 'Photo')})`;
+      await until(`!!${item} && !${item}.closest('[role=menu]').hidden && !${item}.disabled`, `the menu offers ${mode}`);
+      await evaluate(`${item}.click()`);
+      await until(`${SLOT}.dataset.mode === ${JSON.stringify(mode)}`, `the button takes ${mode}`);
+    },
+  };
+}
+
+test('every way a Hands take ends leaves the capture button ready, and the next take and a photo work', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120000 }, async t => {
+  const f = await fixture(t);
+  await withBrowser(async session => {
+    const { evaluate, send, navigate } = session, ui = runBar(session);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/', f.origin).href, `!!([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample')))`);
+    await evaluate(`([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample'))).click()`);
+    const ready = `(() => { const b = ${BAR}; return b && b.label === 'Record hands' && b.pressed === 'false' && !b.disabled && b.status === 'Running'; })()`;
+    const start = async () => {
+      const launched = f.launches.length;
+      await ui.until(`!!document.querySelector('#run-dock button.ds-run-button[aria-label="Start"]:not(:disabled)')`, 'Start is offered');
+      await ui.click('#run-dock button.ds-run-button[aria-label="Start"]');
+      await ui.until(`${CHIP}.textContent.trim() === 'Running'`, 'the app runs');
+      assert.equal(f.launches.length, launched + 1, 'the run opened its page');
+      const page = f.page();
+      await ui.until(`!!${SLOT}`, 'the capture button shows');
+      await ui.mode('hands');
+      await ui.until(ready, 'Record hands is offered once the page reports hands', 15000);
+      return page;
+    };
+    /** Starts a take from the button and answers its id, read from the Recorder. */
+    const record = async () => {
+      await ui.until(ready, 'Record hands is offered');
+      await ui.click('#run-dock .ds-run-control .shot-camera');
+      await ui.until(`(() => { const b = ${BAR}; return b.label === 'Stop recording' && b.pressed === 'true' && !b.disabled; })()`, 'the button records and offers to stop');
+      const { capture } = await f.recorder();
+      assert.equal(capture.phase, 'recording');
+      return capture.take!.id;
+    };
+    /** Checks the Logs line for the take and answers the length it gives, in seconds. */
+    const ended = async (id: string, reason: string, partial: string) => {
+      const line = f.lines().find(text => text.startsWith(`Recorder: take ${id} ended`)) ?? '';
+      assert.match(line, new RegExp(`^Recorder: take ${id} ended by ${reason} after \\d+\\.\\d s \\(partial: ${partial}\\)$`), 'the Logs tab says how the take ended');
+      assert.equal((await f.recorder()).capture.take?.id, id, 'the Recorder keeps the saved take in its state');
+      return Number(/after (\S+) s/.exec(line)![1]);
+    };
+
+    let page = await start();
+    // The capture button.
+    let id = await record();
+    await sleep(1200);
+    await ui.click('#run-dock .ds-run-control .shot-camera');
+    await ui.until(ready, 'the button is ready again after it stopped the take');
+    const pressed = await ended(id, 'user', 'user-prefix');
+    assert.ok(pressed >= 1.2 && pressed < 10, `the take ran the 1.2 s before the press, not ${pressed} s`);
+
+    // The headset goes to sleep: its page sends nothing, and the take ends when its hands go stale.
+    id = await record();
+    page.sleep();
+    await ui.until(`(() => { const b = ${BAR}; return b.label === 'Record hands' && b.pressed === 'false' && b.status === 'Running'; })()`, 'the take ends while the headset sleeps');
+    await ended(id, 'source-stale', 'source-stale');
+    page.wake();
+    await ui.until(ready, 'the button is ready again once the headset wakes', 15000);
+
+    // The time limit.
+    await f.limit(5);
+    assert.equal((await f.recorder()).maxClipDurationSeconds, 5);
+    id = await record();
+    await ui.until(ready, 'the button is ready again after the take reached its limit', 15000);
+    assert.equal(await ended(id, 'maximum', 'maximum-prefix'), 5, 'the take ran exactly its limit');
+    await f.limit(120);
+
+    // The app stops.
+    id = await record();
+    await ui.click('#run-dock button.ds-run-button[aria-label="Stop"]');
+    await ui.until(`(() => { const b = ${BAR}; return b.label !== 'Stop recording' && b.pressed === 'false' && b.status === 'Stopped'; })()`, 'the take ends with the app');
+    await ended(id, 'target-stopped', 'target-stopped-prefix');
+    page.close();
+
+    // The next run records again, then takes a photo.
+    page = await start();
+    id = await record();
+    await sleep(1200);
+    await ui.click('#run-dock .ds-run-control .shot-camera');
+    await ui.until(ready, 'the button is ready again after the next take');
+    await ended(id, 'user', 'user-prefix');
+    const { data } = await send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 64, height: 40, scale: 1 } }) as { data: string };
+    f.panel.runner.capturePreviewPage = async () => Buffer.from(data, 'base64');
+    const photos = (await f.panel.screenshots.list()).length;
+    await ui.mode('photo');
+    await ui.until(`(() => { const b = ${BAR}; return b.label === 'Take photo' && !b.disabled; })()`, 'Take photo is offered');
+    await ui.click('#run-dock .ds-run-control .shot-camera');
+    await ui.until(`(() => { const b = ${BAR}; return b.label === 'Take photo' && !b.disabled && b.status === 'Running'; })()`, 'the photo is taken');
+    assert.equal((await f.panel.screenshots.list()).length, photos + 1, 'the photo is saved');
+    page.close();
+  });
+});
+
+test('the run status counts a Hands take in red and shows Saving in red for a take and a photo', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const f = await fixture(t);
+  await withBrowser(async session => {
+    const { evaluate, send, navigate, on } = session as Session & { on<T>(method: string, listener: (params: T) => void): () => void; navigate(url: string, ready: string): Promise<void> }, ui = runBar(session);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/', f.origin).href, `!!([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample')))`);
+    await evaluate(`([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample'))).click()`);
+    await ui.until(`!!document.querySelector('#run-dock button.ds-run-button[aria-label="Start"]:not(:disabled)')`, 'Start is offered');
+    await ui.click('#run-dock button.ds-run-button[aria-label="Start"]');
+    await ui.until(`${CHIP}.textContent.trim() === 'Running'`, 'the app runs');
+    const page = f.page();
+    await ui.mode('hands');
+    await ui.until(`(() => { const b = ${BAR}; return b.label === 'Record hands' && !b.disabled; })()`, 'Record hands is offered', 15000);
+
+    // The colours the design system names: the status reads red as recording does and green as a running app does.
+    const token = async (name: string) => await evaluate(`(() => { const p = document.createElement('span'); p.style.color = 'var(${name})'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()`) as string;
+    const red = await token('--ds-error'), green = await token('--ds-success');
+    assert.notEqual(red, green);
+    /** What the status shows (only what is drawn), what a screen reader and the tooltip say, its colour and the run control's place. */
+    const look = async () => await evaluate(`(() => {
+      const chip = ${CHIP}, control = chip.closest('.ds-run-control').getBoundingClientRect();
+      const drawn = ${DRAWN};
+      const spoken = [...chip.childNodes].filter(n => n.nodeType === 3 || n.getAttribute('aria-hidden') !== 'true').map(n => n.textContent).join('').trim();
+      return { drawn, spoken, tooltip: chip.getAttribute('data-tooltip'), color: getComputedStyle(chip).color, control: [control.left, control.width].map(Math.round) };
+    })()`) as { drawn: string; spoken: string; tooltip: string | null; color: string; control: number[] };
+    const shot = async (name: string) => {
+      if (!process.env.XRB_EVIDENCE_DIR) return;
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 700 }); // no hover look in the picture
+      const r = await evaluate(`(() => { const r = ${CHIP}.closest('.ds-run-control').getBoundingClientRect(); return { x: r.left - 24, y: r.top - 8, width: r.width + 48, height: r.height + 16 }; })()`) as { x: number; y: number; width: number; height: number };
+      const { data } = await send('Page.captureScreenshot', { format: 'png', clip: { ...r, scale: 2 } }) as { data: string };
+      await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
+    };
+    const running = await look();
+    assert.deepEqual([running.drawn, running.color], ['Running', green]);
+    await shot('status-1-running');
+
+    await ui.click('#run-dock .ds-run-control .shot-camera');
+    await ui.until(`/^00:0[1-9]$/.test(${DRAWN})`, 'the counter reaches its first second');
+    const counting = await look();
+    assert.match(counting.drawn, /^00:0[1-9]$/, 'only the counter shows, in minutes and seconds');
+    assert.equal(counting.spoken, `Recording ${counting.drawn}`, 'a screen reader hears Recording and the time');
+    assert.equal(counting.tooltip, `Recording ${counting.drawn}`, 'the tooltip says Recording and the time');
+    assert.equal(counting.color, red, 'the counter is red');
+    assert.deepEqual(counting.control, running.control, 'the run control does not move');
+    await shot('status-2-recording');
+
+    // Saving lasts as long as the Recorder takes to save; holding the stop request keeps it on screen.
+    const held: { requestId: string; request: { url: string } }[] = [];
+    const stopHearing = on<{ requestId: string; request: { url: string } }>('Fetch.requestPaused', event => { held.push(event); });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*capture-stop*' }, { urlPattern: '*/api/screenshots/capture*' }] });
+    await ui.click('#run-dock .ds-run-control .shot-camera');
+    await ui.until(`${CHIP}.textContent.trim() === 'Saving'`, 'a stopped take shows Saving');
+    const savingTake = await look();
+    assert.deepEqual([savingTake.drawn, savingTake.spoken, savingTake.color], ['Saving', 'Saving', red], 'Saving a take is red');
+    assert.deepEqual(savingTake.control, running.control, 'the run control does not move');
+    await shot('status-3-saving-take');
+    const release = async (what: string) => {
+      for (let i = 0; i < 100 && !held.some(event => event.request.url.includes(what)); i++) await sleep(40);
+      assert.ok(held.some(event => event.request.url.includes(what)), `the ${what} request was held`);
+      for (const event of held.splice(0)) await send('Fetch.continueRequest', { requestId: event.requestId });
+    };
+    await release('capture-stop');
+    await ui.until(`${CHIP}.textContent.trim() === 'Running'`, 'the run status returns once the take is saved');
+    assert.deepEqual(await look().then(l => [l.drawn, l.color, l.tooltip]), ['Running', green, null], 'the run status returns as it was');
+
+    const { data } = await send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 64, height: 40, scale: 1 } }) as { data: string };
+    f.panel.runner.capturePreviewPage = async () => Buffer.from(data, 'base64');
+    await ui.mode('photo');
+    await ui.click('#run-dock .ds-run-control .shot-camera');
+    await ui.until(`${CHIP}.textContent.trim() === 'Saving'`, 'a photo being saved shows Saving');
+    const savingPhoto = await look();
+    assert.deepEqual([savingPhoto.drawn, savingPhoto.color], ['Saving', red], 'Saving a photo is red');
+    assert.deepEqual(savingPhoto.control, running.control, 'the run control does not move');
+    await shot('status-4-saving-photo');
+    await release('screenshots/capture');
+    await ui.until(`${CHIP}.textContent.trim() === 'Running'`, 'the run status returns once the photo is saved');
+    stopHearing();
+    await send('Fetch.disable');
+    page.close();
+  });
+});
