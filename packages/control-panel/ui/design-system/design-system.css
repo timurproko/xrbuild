@@ -376,9 +376,8 @@ button.ds-sidebar-list-item:hover:not(:disabled), button.ds-media-card:hover:not
 button.ds-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]), button.ds-media-card[aria-current="true"] {
   border-color: color-mix(in srgb, var(--ds-interactive) 70%, var(--ds-border-default)); background: var(--ds-interactive-subtle); box-shadow: none;
 }
-/* A media card is the list card with its picture edge to edge under the border and its name and one fact below. Its fill,
-   radius, hovered and selected looks are the sidebar row's, from the rules above, and focus is the app's button ring
-   outside the card. */
+/* A media card is the list card with its picture edge to edge under the border and its name and one fact below. Fill,
+   radius, hover and selected are the sidebar row's (above); focus is the app's button ring outside the card. */
 button.ds-media-card { display: flex; flex-direction: column; align-self: start; min-width: 0; padding: 0; color: var(--ds-text-primary); }
 .ds-media-card > .ds-media-card-picture { display: block; border: 0; border-radius: 0; }
 .ds-media-card-picture > img { display: block; width: 100%; height: 100%; object-fit: cover; }
