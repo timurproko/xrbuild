@@ -53,7 +53,6 @@ export async function collectInputs(run, variant, io) {
 export async function collectAppearance(run, part, presets, io) {
   const { step, api, sleep, ask, reading, relaunch, advance } = io;
   const mode = part.id;
-  await ask('Look at your hands in the headset system menu. Bend your fingers and inspect the wrist edge, then return.', ['Reference seen','Reference unavailable']);
   // Naming no preset keeps the copy's saved Headset Hands choice, so the run uses what the app's Headset Hands tab shows.
   return relaunch(() => observeHeadset(run, { general: { mode, inputs: ['hand'] } }, api, sleep, step, async (read, settings, stop) => {
     // The tab's order: the app's choice, else the first listed preset, else the base default.
@@ -61,10 +60,13 @@ export async function collectAppearance(run, part, presets, io) {
     const flagged = stop.moved();
     reading({ ...settings, presetName, ...(flagged ? { movedOn: true } : {}) });
     if (mode !== settings.mode) throw new Error(`The requested ${mode.toUpperCase()} appearance is unavailable in this session.`);
+    // Every question waits for the app: asked before the launch, the reference left the wearer with the Quest's own hands and no app.
+    // Nothing reads the run until the last answer, so the Quest menu shown over the app cannot fail the step.
+    await ask('Open the Quest menu and look closely at its hands, then close it.', ['Reference seen','Reference unavailable']);
     const choices = ['Matches reference','Different','No hands','Could not compare'];
-    await ask(`Hands in ${mode.toUpperCase()}: bend your fingers. How do they look next to the Quest's own hands?`, choices);
-    await ask('Look at the wrist edge. How does it look next to the Quest\'s own hands?', choices);
-    for (const side of ['left','right']) await ask(`Touch a button with your ${side} hand. Did it respond?`, ['Responded','Did not respond','Could not tell']);
+    await ask(`In ${mode.toUpperCase()}, how do the app's fingers look next to the Quest's own hands?`, choices);
+    await ask('How does the app\'s wrist edge look next to the Quest\'s own hands?', choices);
+    for (const side of ['left','right']) await ask(`Does a button respond when you touch it with your ${side} hand?`, ['Responded','Did not respond','Could not tell']);
     if (stop.moved() && !flagged) reading({ ...settings, presetName, movedOn: true });
     return { preset: presetName, mode: settings.mode, observed: true, movedOn: stop.moved() };
   }, advance));

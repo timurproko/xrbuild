@@ -1781,7 +1781,10 @@ test('the selected cable part does not credit Play with the hand-back caused by 
 
 // XR2-984 found that Hand appearance (handlook) looked up workspace Hands presets named Meta OS, Skeleton and Off, which
 // nothing creates, so it stopped at its first step. It must run the copy with the preset the app's Headset Hands tab shows.
+// XR2-1146: its first question came before the launch, so the wearer saw only the Quest's own hands and no app. Every
+// question must follow its part's launch, and the Quest menu opened over the running app must not fail the step.
 // `presets`: GET /api/hands/presets as the panel answers it; `chosen`: the source app's saved Headset Hands choice.
+const HANDLOOK_REFERENCE = 'Open the Quest menu and look closely at its hands, then close it.';
 async function handlookCheck(t, { presets, chosen }) {
   const root = await temporaryDirectory(t, { prefix: 'pc-handlook' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
@@ -1789,8 +1792,9 @@ async function handlookCheck(t, { presets, chosen }) {
   fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
   const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
   const headset = { general: { mode: 'mr', inputs: ['hand', 'controller'] }, ...(chosen ? { hands: { presetId: chosen } } : {}) };
-  let phase = 'idle', startedMs = 0, copy, id, saved = { values: {}, revision: 'w0' };
-  const launches = [], readings = [], questions = [];
+  let phase = 'idle', startedMs = 0, copy, id, saved = { values: {}, revision: 'w0' }, menu = false;
+  // `events`: each part begun, each launch request and each question, in the order the panel saw them.
+  const launches = [], readings = [], events = [];
   const server = http.createServer(async (req, res) => {
     const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     const chunks = [];
@@ -1813,11 +1817,13 @@ async function handlookCheck(t, { presets, chosen }) {
     }
     if (route?.startsWith('/api/headset/device')) return send({ quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
-      launches.push(structuredClone(saved.values)); phase = 'running'; startedMs++;
+      launches.push(structuredClone(saved.values)); events.push('launch'); phase = 'running'; startedMs++;
       return send({ url: 'http://127.0.0.1:5321/' });
     }
     if (route === '/api/run/state') return send({ phase, projectId: id, startedMs });
-    if (route === '/api/run') return send({ state: { phase, projectId: id, startedMs, headset: { automatic: true, frameReady: true, stage: 'immersive', frameDocument: `document-${startedMs}` } }, log: [] });
+    // From the reference question over the running app until the next question, the frame lease reads lapsed the way
+    // the panel shows a lease the page has not renewed: frameReady false and no frame document.
+    if (route === '/api/run') return send({ state: { phase, projectId: id, startedMs, headset: { automatic: true, stage: 'immersive', ...(menu ? { frameReady: false } : { frameReady: true, frameDocument: `document-${startedMs}` }) } }, log: [] });
     if (route === '/api/run/stop-owned' && body.projectId === id && body.startedMs === startedMs) { phase = 'idle'; return send({ phase }); }
     if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
     return send({ error: `Unexpected ${req.method} ${route}` }, 404);
@@ -1827,22 +1833,23 @@ async function handlookCheck(t, { presets, chosen }) {
   const out = await temporaryDirectory(t, { prefix: 'pc-handlook-log' });
   const options = parseCommand(['handlook', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
   await executeCheck({ ...options, id: 'handlook-selection', part: 'all', platform: 'headset' }, {
-    ownedOnly: true, answer: async (question, choices) => { questions.push(question); return choices[0]; }, reading: row => readings.push(row),
+    ownedOnly: true, part: part => events.push(`part:${part}`), reading: row => readings.push(row),
+    answer: async (question, choices) => { events.push(question); menu = question === HANDLOOK_REFERENCE && phase === 'running'; return choices[0]; },
   });
-  return { launches, readings, questions, copy };
+  return { launches, readings, events, copy };
 }
 
-test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset Hands tab shows, and logs its name', async t => {
+test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset Hands tab shows, logs its name and asks only once the app is open', async t => {
   const none = await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }] });
   assert.deepEqual(none.launches.map(values => values.general), [{ mode: 'vr', inputs: ['hand'] }, { mode: 'mr', inputs: ['hand'] }]);
   assert.deepEqual(none.launches.map(values => values.hands), [undefined, undefined], 'no preset is named, so the run uses the base default');
   assert.deepEqual(none.readings.map(row => [row.mode, row.presetName]), [['vr', 'Default'], ['mr', 'Default']]);
   assert.ok(!fs.existsSync(none.copy), 'the disposable copy is removed');
-  const reference = 'Look at your hands in the headset system menu. Bend your fingers and inspect the wrist edge, then return.';
-  assert.deepEqual(none.questions, ['VR', 'MR'].flatMap(mode => [reference,
-    `Hands in ${mode}: bend your fingers. How do they look next to the Quest's own hands?`,
-    'Look at the wrist edge. How does it look next to the Quest\'s own hands?',
-    'Touch a button with your left hand. Did it respond?', 'Touch a button with your right hand. Did it respond?']));
+  assert.deepEqual(none.events, ['vr', 'mr'].flatMap(part => [`part:${part}`, 'launch', HANDLOOK_REFERENCE,
+    `In ${part.toUpperCase()}, how do the app's fingers look next to the Quest's own hands?`,
+    'How does the app\'s wrist edge look next to the Quest\'s own hands?',
+    'Does a button respond when you touch it with your left hand?', 'Does a button respond when you touch it with your right hand?']),
+  'each part launches the app before its first question, and a lapsed lease while the Quest menu is open does not end the step');
 
   const listed = [{ id: 'default', name: 'Default' }, { id: 'p-studio', name: 'Studio' }, { id: 'p-lab', name: 'Lab' }];
   const first = await handlookCheck(t, { presets: listed });
