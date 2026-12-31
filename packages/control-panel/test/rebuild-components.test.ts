@@ -15,11 +15,6 @@ import { fixture, git } from './helpers/update-fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { withReceipt } from './run-settings.client.ts';
 
-// Outside the managed test runner (a plain `node --test` focused check) a panel follows the person's saved Background
-// rebuild setting. With it on, a fixture panel rebuilds the components a test deleted or changed in a background job,
-// whose component lock fails that test's own Rebuild. Set unconditionally: no test here wants the background keeper.
-process.env.XRB_BACKGROUND_REBUILD = 'off';
-
 /** `reload` is the demo package's `xrBuild.reload`; `publisher` writes its module for a label (default: the plain one). */
 async function components(t: TestContext, options: { reload?: string | null; publisher?: (label: string) => string; tool?: boolean } = {}) {
   const f = await fixture(t), core = f.core.checkout, user = f.workspace.checkout;
