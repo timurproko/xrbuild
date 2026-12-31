@@ -8,7 +8,8 @@ export function RunModal({ run, spec, pending, stop, next, answer }: { run: Pick
   useEffect(()=>{setCustom(false);setText('');},[run.prompt?.id]);
   const parts = run.part === 'all' ? spec.parts : spec.parts.filter(p=>p.id === run.part), pos = parts.findIndex(p=>p.id === run.current);
   const prep = pos < 0 ? run.preparation : undefined, blocked = !!run.prompt?.recovery;
-  // The page dims behind the test, but its header stays live: its Stop and capture buttons work while the test runs.
+  // The page dims behind the test, but its header, status bar and drawer stay live: Stop, capture and Recordings work
+  // while the test runs.
   const dialog = useFloatingDialog();
   return <dialog className="ds-dialog ds-dialog-small" closedby="none" aria-labelledby="test-run-title" onCancel={e=>e.preventDefault()} ref={dialog}>
     <div className="ds-dialog-frame"><DialogHeader close={null}>

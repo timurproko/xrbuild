@@ -90,17 +90,18 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     assert.ok(await evaluate(`new Promise(resolve=>requestAnimationFrame(()=>resolve(!!document.querySelector('${modal}[open]'))))`),'Escape must not dismiss a rejoined run');
-    // The captain's asks: while a test runs the page is dimmed and takes no clicks below the header, whose Stop, capture
-    // and Running stay usable, and the header reads Stop and Running with no Pause. A modal dialog would block the header
-    // too, so the dialog is not modal; it joins the top layer instead, above the page's drawn scrollbars.
+    // The captain's asks: while a test runs the page is dimmed and takes no clicks between the header, whose Stop,
+    // capture and Running stay usable, and the status bar, and the header reads Stop and Running with no Pause. A modal
+    // dialog would block the header too, so the dialog is not modal; it joins the top layer instead, above the page's
+    // drawn scrollbars.
     assert.equal(await evaluate(`${dialog}.matches(':modal')`),false,'The test dialog must not be modal');
     assert.equal(await evaluate(`${dialog}.matches(':popover-open')`),true,'The test dialog is in the top layer');
     const opened = await rect(dialog), bar = await rect(header);
     assert.ok(opened.top >= bar.bottom,'The test dialog opens below the header, not over it');
     const stop = await rect(stopButton);
     assert.equal(await evaluate(`document.elementFromPoint(${stop.x},${stop.y})?.closest('.ds-run-button')===${stopButton}`),true,'The header Stop is on top and pressable during the test');
-    const scrim = await evaluate(`(()=>{const b=getComputedStyle(${dialog},'::backdrop'),probe=document.createElement('i');probe.style.background='var(--ds-surface-scrim)';document.body.append(probe);const token=getComputedStyle(probe).backgroundColor;probe.remove();return {top:parseFloat(b.top),bottom:b.bottom,color:b.backgroundColor,token};})()`) as {top:number;bottom:string;color:string;token:string};
-    assert.ok(Math.abs(scrim.top-bar.bottom)<1 && scrim.bottom==='0px',`The dimming starts at the header's bottom edge: ${JSON.stringify(scrim)}`);
+    const scrim = await evaluate(`(()=>{const b=getComputedStyle(${dialog},'::backdrop'),probe=document.createElement('i');probe.style.background='var(--ds-surface-scrim)';document.body.append(probe);const token=getComputedStyle(probe).backgroundColor;probe.remove();return {top:parseFloat(b.top),bottom:innerHeight-parseFloat(b.bottom),statusBar:document.querySelector('footer.ds-status-bar').getBoundingClientRect().top,color:b.backgroundColor,token};})()`) as {top:number;bottom:number;statusBar:number;color:string;token:string};
+    assert.ok(Math.abs(scrim.top-bar.bottom)<1 && Math.abs(scrim.bottom-scrim.statusBar)<1,`The dimming runs from the header's bottom edge to the status bar's top edge: ${JSON.stringify(scrim)}`);
     assert.equal(scrim.color,scrim.token,'The dimming is the app\'s dialog scrim');
     const search = await rect(`document.querySelector('[aria-label="Search cases"]')`);
     assert.deepEqual(await evaluate(`[!!${header}.closest('[inert]'),!!document.querySelector('[aria-label="Case catalog"]').closest('[inert]'),!!document.elementFromPoint(${search.x},${search.y})?.closest('[aria-label="Search cases"]')]`),[false,true,false],'The page below the header is inert while the test runs');
@@ -121,20 +122,20 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     const title = await rect(`${dialog}.querySelector('h3')`), from = {x:Math.round(title.left+10),y:Math.round(title.y)};
     await send('Input.dispatchMouseEvent',{type:'mouseMoved',...from});
     await send('Input.dispatchMouseEvent',{type:'mousePressed',...from,button:'left',clickCount:1});
-    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:from.x-200,y:from.y+40,button:'left'});
-    await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:from.x-200,y:from.y+40,button:'left',clickCount:1});
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:from.x-200,y:from.y+20,button:'left'});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:from.x-200,y:from.y+20,button:'left',clickCount:1});
     const dragged = await rect(dialog);
-    assert.deepEqual([Math.round(dragged.left-opened.left),Math.round(dragged.top-opened.top)],[-200,40]);
+    assert.deepEqual([Math.round(dragged.left-opened.left),Math.round(dragged.top-opened.top)],[-200,20]);
     // A next step that makes the dialog taller keeps it where it was put. Answering here would end this run: a retried
-    // preparation that fails again fails the run.
-    const room = 800 - 16 - dragged.bottom;
+    // preparation that fails again fails the run. The dialog keeps a margin above the status bar.
+    const room = (await rect(`document.querySelector('footer.ds-status-bar')`)).top - 16 - dragged.bottom;
     assert.ok(room >= 8, `room below the dragged dialog to grow into: ${room}`);
     await evaluate(`(async()=>{const next=document.createElement('div');next.id='next-step';next.textContent='A longer next step.';next.style.height='${Math.floor(room / 2)}px';${dialog}.append(next);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));})()`);
     assert.deepEqual(await rect(dialog).then(r=>[r.left,r.top]),[dragged.left,dragged.top]);
     await evaluate(`document.getElementById('next-step').remove()`);
     // The handle moves it too. Dragged by the handle over the Cases list's drawn scrollbar, the dialog stays above the
-    // bar wherever they overlap. The dimmed page, scrollbar layer included, ignores the pointer, so the layer is made
-    // live while the points are sampled: the order they are drawn in is what this checks.
+    // bar wherever they overlap. The dimmed page, its scrollbars included, ignores the pointer, so the bar is made live
+    // while the points are sampled: the order they are drawn in is what this checks.
     const casesBar = `[...document.querySelectorAll('.ds-scrollbar-y')].find(b=>!b.hidden&&document.getElementById(b.getAttribute('aria-controls'))?.closest('[aria-label="Case catalog"]'))`;
     await wait(evaluate,`!!(${casesBar})`);
     const grip = await rect(`${dialog}.querySelector('.ds-drag-handle')`), barBox = await rect(casesBar), shift = Math.round(barBox.x - 40 - dragged.left);
@@ -144,8 +145,9 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:grip.x+shift,y:grip.y,button:'left',clickCount:1});
     const overBar = await rect(dialog);
     assert.deepEqual([Math.round(overBar.left-dragged.left),Math.round(overBar.top-dragged.top)],[shift,0],'Dragged by its handle, the dialog follows the pointer');
-    const hits = await evaluate(`(()=>{const bar=${casesBar},layer=bar.closest('.ds-scrollbar-layer'),b=bar.getBoundingClientRect(),d=${dialog}.getBoundingClientRect(),x=(b.left+b.right)/2,hits=[];
-      layer.inert=false;for(let y=Math.max(b.top,d.top)+4;y<=Math.min(b.bottom,d.bottom)-4;y+=8)hits.push(document.elementFromPoint(x,y)?.closest('dialog')===${dialog});layer.inert=true;return hits;})()`) as boolean[];
+    assert.equal(await evaluate(`(${casesBar}).inert`),true,'The Cases list\'s scrollbar is part of the dimmed page');
+    const hits = await evaluate(`(()=>{const bar=${casesBar},b=bar.getBoundingClientRect(),d=${dialog}.getBoundingClientRect(),x=(b.left+b.right)/2,hits=[];
+      bar.inert=false;for(let y=Math.max(b.top,d.top)+4;y<=Math.min(b.bottom,d.bottom)-4;y+=8)hits.push(document.elementFromPoint(x,y)?.closest('dialog')===${dialog});bar.inert=true;return hits;})()`) as boolean[];
     assert.ok(hits.length > 4 && hits.every(Boolean),`The dialog, not the Cases scrollbar, lies under every point where they overlap: ${JSON.stringify(hits)}`);
     // Its arrow keys move it a margin's step.
     await evaluate(`${dialog}.querySelector('.ds-drag-handle').focus()`);
@@ -154,9 +156,9 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
       await send('Input.dispatchKeyEvent',{type:'keyUp',key,code:key,windowsVirtualKeyCode:code});
     }
     assert.deepEqual(await rect(dialog).then(r=>[Math.round(r.left-overBar.left),Math.round(r.top-overBar.top)]),[16,16],'The handle\'s arrow keys move the dialog');
-    // A smaller window pulls the dialog back inside it, still below the header.
+    // A smaller window pulls the dialog back inside it, still below the header and above the status bar.
     await send('Emulation.setDeviceMetricsOverride',{width:520,height:600,mobile:false,deviceScaleFactor:1});
-    await wait(evaluate,`(()=>{const r=${dialog}.getBoundingClientRect();return r.left>=16 && r.right<=innerWidth-16 && r.bottom<=innerHeight-16 && r.top>=${header}.getBoundingClientRect().bottom;})()`);
+    await wait(evaluate,`(()=>{const r=${dialog}.getBoundingClientRect();return r.left>=16 && r.right<=innerWidth-16 && r.bottom<=document.querySelector('footer.ds-status-bar').getBoundingClientRect().top-16 && r.top>=${header}.getBoundingClientRect().bottom;})()`);
     // Too short for all of it, the dialog scrolls inside: its band stays at the top and its drawn bar runs below the band.
     await wait(evaluate,`!!${dialog}.querySelector('.ds-scrollbar-y:not([hidden])')`);
     const inside = await evaluate(`(()=>{const d=${dialog};d.scrollTop=d.scrollHeight;return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{const r=e=>e.getBoundingClientRect(),head=r(d.querySelector('.ds-dialog-header')),bar=r(d.querySelector('.ds-scrollbar-y:not([hidden])'));
