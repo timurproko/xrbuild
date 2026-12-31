@@ -367,8 +367,7 @@ export class Runtime {
   private readonly xrOptions: XrOptions;
   private readonly xrPanel: VirtualPanel;
   private readonly xrHands = new XrHands();
-  /** Reports the session's hand joints to the panel for a Recorder take; inert on a page with no managed panel. */
-  private readonly xrHandStream = new WebXrHandStream(globalThis.location?.href ?? '');
+  private readonly xrHandStream = new WebXrHandStream(globalThis.location?.href ?? ''); // reports hand joints to the panel for a Recorder take; inert without a managed panel
   private readonly xrControllers = new XrControllers();
   private xrControllerStates: XrControllerState[] = [];
   private readonly heldControllers = new HeldControllers();
@@ -1732,10 +1731,7 @@ export class Runtime {
     if (!this.xrPanel.anchored) return false;
     if (pose) this.currentEyes = eyesInPanel(pose, this.xrPanel);
     const held = this.heldSides = this.heldControllers.update(frame.session, now, !this.disposed && this.xrInputs.hands && this.xrInputs.controllers);
-    if (!this.disposed) {
-      this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now, this.xrInputs.hands, held), now);
-      this.xrHandStream.sample(frame, space, this.xrPanel, now, this.xrInputs.hands, held);
-    }
+    if (!this.disposed) { this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now, this.xrInputs.hands, held), now); this.xrHandStream.sample(frame, space, this.xrPanel, now, this.xrInputs.hands, held); }
     this.xrControllerStates = this.disposed || !this.xrInputs.controllers ? [] : this.xrControllers.read(frame, space, this.xrPanel);
     this.xrHandRayStates = this.disposed || !handsAim(this.xrInputs) ? [] : this.xrHands.readRays(frame, space, this.xrPanel, held);
     return !!pose?.views.length;

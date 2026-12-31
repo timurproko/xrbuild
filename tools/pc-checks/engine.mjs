@@ -1179,12 +1179,7 @@ const RUNNERS = {
     return { phases: [], results: liveResults(rows) };
   },
   recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE }),
-  async 'webxr-hands'(run, options, step) {
-    const platform = options.platform ?? 'browser';
-    await RUNNERS.launch(run, { ...options, platform, part: 'open' }, step);
-    begin(options, 'capture');
-    return webxrHandsCheck(run, { step, api, sleep, move: MOVE, platform });
-  },
+  'webxr-hands': async (run, options, step) => { await RUNNERS.launch(run, { ...options, platform: options.platform ?? 'browser', part: 'open' }, step); begin(options, 'capture'); return webxrHandsCheck(run, { step, api, sleep, move: MOVE, platform: options.platform ?? 'browser' }); },
   async handlook(run, options, step) {
     const { presets } = await api(run.port, 'GET', '/api/hands/presets');
     const results = [];
