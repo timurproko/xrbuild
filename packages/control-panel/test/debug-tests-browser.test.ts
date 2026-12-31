@@ -219,30 +219,32 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
 });
 
 // The running-dialog follow-ups ask for one common right edge and concise copy for both known and unknown failures.
-test('Debug Test dialog aligns every status and replaces technical errors with plain sentences', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('Debug Test dialog aligns every status and shows only setting values and useful cues', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t,{prefix:'debug-test-dialog-layout'});
   const panel = createServer({ repo:REPO, workspace, diagnosticsDir:path.join(workspace,'diagnostics'), port:await freePort() });
   await new Promise<void>(resolve=>panel.server.listen(panel.port,'127.0.0.1',resolve)); t.after(()=>panel.close());
   await withBrowser(async ({ navigate,evaluate,send }) => {
     await send('Emulation.setDeviceMetricsOverride',{width:390,height:900,mobile:false,deviceScaleFactor:1});
-    for (const [state, label, message] of [
+    for (const [state, label, message, selection] of [
       ['running','Running','Building the test app'],
       ['conflict','Waiting','Choose Rebuild'],
       ['done','Done','Measurements recorded'],
       ['failed','Failed','See the log for details'],
+      ['render-scale','Running','Render scale: 150%','Anti-aliasing and Render scale while running'],
+      ['pointer','Waiting','Controller: Off\nWhen do the models disappear?','Live Pointer'],
     ]) {
       await navigate(`${panel.url}gallery/fixtures/dialogs.html?state=test-layout-${state}`, `!!document.querySelector('dialog[open] .ds-dialog-instruction')`);
       const reading = await evaluate(`(() => {
         const dialog=document.querySelector('dialog[open]'), bar=dialog.querySelector('.ds-setup-status'), selected=bar.firstElementChild,
           rows=[...dialog.querySelectorAll('[aria-label="Preparation progress"] > li')], right=e=>e.getBoundingClientRect().right;
-        return { message:dialog.querySelector('.ds-dialog-instruction').textContent,label:bar.lastElementChild.textContent,
+        return { message:dialog.querySelector('.ds-dialog-instruction').innerText,label:bar.lastElementChild.textContent,
           selected:selected.textContent, fits:dialog.scrollWidth<=dialog.clientWidth && right(selected)<bar.lastElementChild.getBoundingClientRect().left,
           rowHeights:rows.map(row=>row.getBoundingClientRect().height),
-          offsets:[...rows.map(row=>row.children[1]).filter(Boolean),...dialog.querySelectorAll('.ds-dialog-corner-actions button')].map(e=>right(e)-right(bar.lastElementChild)) };
+          offsets:[...rows.map(row=>row.children[1]).filter(Boolean),[...dialog.querySelectorAll('.ds-dialog-corner-actions button')].find(button=>button.textContent==='Stop test')].map(e=>right(e)-right(bar.lastElementChild)) };
       })()`) as { message:string;label:string;selected:string;fits:boolean;rowHeights:number[];offsets:number[] };
-      assert.equal(reading.selected,'Open the installed headset app and check that it still draws with Wi-Fi off');
+      assert.equal(reading.selected,selection ?? 'Open the installed headset app and check that it still draws with Wi-Fi off');
       assert.equal(reading.label,label); assert.equal(reading.message,message); assert.ok(reading.fits);
-      assert.equal(new Set(reading.rowHeights).size,1,`${state}: ${reading.rowHeights}`);
+      assert.equal(new Set(reading.rowHeights).size,selection ? 0 : 1,`${state}: ${reading.rowHeights}`);
       assert.ok(reading.offsets.every(offset=>Math.abs(offset)<=1),`${state} right edge offsets: ${reading.offsets}`);
     }
   });

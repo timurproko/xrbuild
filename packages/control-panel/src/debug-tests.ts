@@ -105,9 +105,10 @@ export class DebugTests {
       writes = writes.then(async () => { await archive.checkpoint(version, evidence, timeline, notes); await archive.save(version); }).catch(error => { journalError = error; this.cancel?.abort(); });
       this.ports.log(`${run.check}: ${run.instruction}`); this.ports.changed(run.id);
     };
-    const question = async (text: string, options: string[], recovery = false, accepted?: (answer: string) => void) => {
+    const question = async (text: string, options: string[], recovery = false, accepted?: (answer: string) => void, display?: { question: string; settings?: string }) => {
       signal.throwIfAborted();
-      run.prompt = { id: randomUUID(), question: text, choices: options, recovery }; run.instruction = text; run.displayInstruction = undefined; update(recovery ? 'recovery' : 'observation');
+      run.prompt = { id: randomUUID(), question: display?.question ?? text, choices: options, recovery, settings:display?.settings };
+      run.instruction = text; run.displayInstruction = display?.question; update(recovery ? 'recovery' : 'observation');
       let stop: () => void = () => {};
       try { return await new Promise<string>((resolve, reject) => {
         this.respond = answer => { resolve(answer); accepted?.(answer); };
@@ -135,15 +136,15 @@ export class DebugTests {
         }
         run.instruction = text; run.displayInstruction = displayInstruction; update(stageOf(text));
       },
-      answer: (text, options) => question(text, options, false, answer => {
+      answer: (text, options, _signal, display) => question(text, options, false, answer => {
         // Checkpoint on acceptance so a Stop can never discard an answer the panel acknowledged.
         const offered = options.includes(answer);
         if (['Could not tell','Could not compare','Reference unavailable'].includes(answer)) incomplete = true;
         if (!offered) privateAnswers.push({ observation:observations.length, answer });
         observations.push({ part:run.current, attempt:run.attempt, question:text, answer:offered ? answer : 'Custom observation (local only)' });
-        run.prompt = null; run.instruction = 'Answer saved. Preparing the next step.';
+        run.prompt = null; run.instruction = 'Answer saved. Preparing the next step.'; run.displayInstruction = undefined;
         update('answer');
-      }),
+      }, display),
       reading: (value,part) => {
         const evidence = shareReading(value);
         if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) incomplete = true;

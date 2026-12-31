@@ -11,7 +11,7 @@ export interface CheckIO {
   recover(reason: string): Promise<boolean>;
   completed(id: string): void;
   part(id: string): void; instruction(text: string, preparation?: string, displayInstruction?: string): void;
-  answer(question: string, choices: string[], signal: AbortSignal): Promise<string>;
+  answer(question: string, choices: string[], signal: AbortSignal, display?: { question: string; settings?: string }): Promise<string>;
   reading(value: Record<string, unknown>, part?: string): void;
   /** Offers Next while a wait or measurement runs; `signal` aborts when the person presses it, `end` withdraws the offer. */
   advance?(): { signal: AbortSignal; end(): void };

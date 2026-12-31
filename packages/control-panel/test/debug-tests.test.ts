@@ -187,7 +187,8 @@ test('Debug Tests keeps accepted questions and answers in JSON through Next and 
     ['wake','cable','headset','Is the headset off your head with its screen dark?','Ready to press Play'],
     ['connection','cable','headset','Put the headset back on. Continue when you see the home view.','Home view'],
     ['headset-package','library','headset','Open from library: is the app immersive with hands?','Yes'],
-    ['pointer-input','models','headset','Controller on: hold both controllers. Are the controller models in your hands?','In my hands'],
+    ['pointer-input','pointer','headset','Controller Off: the controller models should go, leaving their rays. When did it change?','Within a second'],
+
     ['handlook','vr','headset','Touch a button with your left hand. Did it respond?','Responded'],
     ['inputs','both','headset','Raise your hands, then press a controller trigger. What worked?','Controller also worked'],
     ['mode','all','headset',"Cable: was the room visible in MR and the app's own background in VR?",'Yes, both'],
@@ -197,11 +198,12 @@ test('Debug Tests keeps accepted questions and answers in JSON through Next and 
     ['eyewidth','visual','desktop','Look at thin edges, small text and your hand at Panel. What changed?','No difference'],
   ];
   const workspace = await temporaryDirectory(t,{prefix:'debug-test-answers'}), archive = new TestArchive(workspace), port = await freePort();
+  const pointerDisplay = {question:'When do the models disappear?', settings:'Controller: Off'};
   let notify = () => {};
   const tests = new DebugTests({ core:REPO, port, archive, busy:()=>false, changed:()=>notify(), log:()=>{}, available:async()=>true, hold:()=>()=>{} }, async (run, io) => {
     const fixture = fixtures.find(([check]) => check === run.check)!;
     if (run.part !== 'all') io.part(run.part);
-    await io.answer(fixture[3], [fixture[4]], io.signal);
+    await io.answer(fixture[3], [fixture[4]], io.signal, run.check==='pointer-input' ? pointerDisplay : undefined);
     io.signal.throwIfAborted();
     const next = io.advance!();
     try { await pause(60_000, undefined, { signal:AbortSignal.any([io.signal,next.signal]) }); }
@@ -234,7 +236,8 @@ test('Debug Tests keeps accepted questions and answers in JSON through Next and 
       assert.equal(start.status,202,`${check}: ${await start.clone().text()}`);
       const {id} = await start.json() as CheckRun;
       const prompt = await until(s=>s.active?.id===id ? s.active.prompt ?? undefined : undefined);
-      assert.equal(prompt.question,question);
+      // The short setting and wearer cue belong only in the dialog; the following report assertion owns the original question.
+      assert.deepEqual({question:prompt.question, settings:prompt.settings}, check==='pointer-input' ? {question:'When do the models disappear?', settings:'Controller: Off'} : {question, settings:undefined});
       const custom = check==='pointer-input' && end==='stop' ? 'Right model flickers near the edge' : null;
       assert.equal((await post('/answer',{run:id,prompt:prompt.id,answer:custom ?? answer})).status,200);
       if (end==='next') await until(s=>s.active?.canAdvance ? true : undefined);

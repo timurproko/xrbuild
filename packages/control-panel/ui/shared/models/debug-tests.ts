@@ -22,7 +22,7 @@ export interface CheckRun extends CheckSelection {
   displayInstruction?: string;
   stopRequested?: boolean;
   shareableLog?: boolean;
-  prompt: { id: string; question: string; choices: string[]; recovery?: boolean } | null;
+  prompt: { id: string; question: string; choices: string[]; recovery?: boolean; settings?: string } | null;
   files: RunFile[];
 }
 export interface TestState { busy: boolean; catalog: CheckItem[]; active: CheckRun | null; history: CheckRun[]; error: string | null; exe: { id: string; name: string } | null }

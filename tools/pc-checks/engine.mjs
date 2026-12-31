@@ -165,10 +165,10 @@ function begin(options, part) {
   return true;
 }
 const sleep = ms => delay(ms, undefined, { signal: context().signal });
-const ask = async (question, choices) => {
+const ask = async (question, choices, display) => {
   const { answer, signal, log, ownedOnly } = context();
   if (!answer) throw new Error(`Wearer observation required: ${question}`);
-  const observation = await answer(question, choices, signal);
+  const observation = await answer(question, choices, signal, display);
   log?.record(`${question} ${ownedOnly && !choices.includes(observation) ? 'Custom observation (local only)' : observation}`);
   return observation;
 };

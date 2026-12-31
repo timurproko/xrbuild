@@ -115,18 +115,18 @@ function debugTest(initiallyBlocked: boolean) {
 
 function debugTestLayout(status: string) {
   const root = createRoot(document.body.appendChild(document.createElement('div')));
-  const render = status === 'render-scale';
-  const part = render ? { id:'live', name:'Anti-aliasing and Render scale while running' } : { id:'offline', name:'Open the installed headset app and check that it still draws with Wi-Fi off' };
-  const spec = { title:render?'Headset Render variants':'Embedded Headset package', parts:[part] };
+  const render = status === 'render-scale', pointer = status === 'pointer';
+  const part = render ? { id:'live', name:'Anti-aliasing and Render scale while running' } : pointer ? {id:'pointer',name:'Live Pointer'} : { id:'offline', name:'Open the installed headset app and check that it still draws with Wi-Fi off' };
+  const spec = { title:render?'Headset Render variants':pointer?'Live Pointer and Input':'Embedded Headset package', parts:[part] };
   const buildFailure = 'POST /api/projects/pc-headset-package-43a8e41f-e45a-4da0-8c8d-a5a2cac4daf1/package answered 409: The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.';
   const unexpected = 'POST /api/projects/sample/package answered 502: Packaging operation ended without a result.';
-  const instruction = status === 'conflict' ? buildFailure : status === 'failed' ? unexpected : status === 'done' ? 'Measurements recorded.' : render ? 'changing Render scale to 150% while the app runs.' : 'Building the embedded test package.';
-  const displayInstruction = render ? 'Render scale: 150%' : undefined;
-  const prompt = status === 'conflict' ? { id:'prepare',question:instruction,choices:['Retry preparation','Save failure'],recovery:true } : null;
+  const instruction = status === 'conflict' ? buildFailure : status === 'failed' ? unexpected : status === 'done' ? 'Measurements recorded.' : render ? 'changing Render scale to 150% while the app runs.' : pointer ? 'Controller Off: the controller models should go, leaving their rays. When did it change?' : 'Building the embedded test package.';
+  const displayInstruction = render ? 'Render scale: 150%' : pointer ? 'When do the models disappear?' : undefined;
+  const prompt = pointer ? {id:'observe',question:displayInstruction!,choices:['Within a second','Took longer','Did not change','Could not tell'],settings:'Controller: Off'} : status === 'conflict' ? { id:'prepare',question:instruction,choices:['Retry preparation','Save failure'],recovery:true } : null;
   const outcome = status === 'done' ? 'recorded' : status === 'failed' ? 'failed' : 'running';
   const preparation = { steps:['Check Headset Setup','Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'],current:status === 'done' ? 4 : 2 };
   const close = () => root.unmount();
-  root.render(<RunModal spec={spec} run={{ part:part.id, current:render?part.id:null, preparation, instruction, displayInstruction, prompt, outcome, canAdvance:render }} pending={false} stop={close} next={close} answer={close} />);
+  root.render(<RunModal spec={spec} run={{ part:part.id, current:render||pointer?part.id:null, preparation, instruction, displayInstruction, prompt, outcome, canAdvance:render }} pending={false} stop={close} next={close} answer={close} />);
 }
 
 try {
