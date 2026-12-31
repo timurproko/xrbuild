@@ -38,6 +38,15 @@ export function readStreamHands(frame: XrFrameLike, space: unknown, panel: Virtu
   return (['left', 'right'] as const).flatMap(side => bySide.get(side) ?? []);
 }
 
+/** `crypto.randomUUID` exists only in secure contexts, and a headset page is often served over plain http; the id only has to tell one page's stream from another's. */
+function streamId(): string {
+  if (typeof crypto?.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (typeof crypto?.getRandomValues === 'function') crypto.getRandomValues(bytes); else for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 interface Options { now?: () => number; fetch?: typeof fetch; heartbeatMs?: number; flushMs?: number }
 
 /**
@@ -46,7 +55,7 @@ interface Options { now?: () => number; fetch?: typeof fetch; heartbeatMs?: numb
  */
 export class WebXrHandStream {
   private readonly endpoint: URL | null;
-  private readonly stream = crypto.randomUUID();
+  private readonly stream = streamId();
   private readonly now: () => number;
   private readonly send: typeof fetch;
   private readonly heartbeatMs: number;

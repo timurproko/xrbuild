@@ -160,3 +160,15 @@ test('a page with no managed panel address is inert', async () => {
   stream.end();
   stream.dispose();
 });
+
+test('a page without crypto.randomUUID (plain http) still gets a stream id the panel accepts', async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis.crypto, 'randomUUID');
+  Object.defineProperty(globalThis.crypto, 'randomUUID', { value: undefined, configurable: true });
+  try {
+    const h = harness();
+    h.stream.sample(frame([source('left', -0.1)]), null, anchored(), h.now, true);
+    await post(h);
+    assert.match(h.posts[0].stream, /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/);
+    h.stream.dispose();
+  } finally { if (original) Object.defineProperty(globalThis.crypto, 'randomUUID', original); }
+});
