@@ -53,6 +53,7 @@ import { readAppAiBody } from './app-ai.ts';
 import { bundledBuildPlan, resolveProjectOutput, requireProjectOutput, projectPreviewRoute, projectBuildRoot } from './project-build.ts';
 import { copyBundledProject, duplicateProject, projectFile, projectPath } from './embedded-projects.ts';
 import { projectIconSource } from './project-icons.ts';
+import { packageDataFolder } from './package-data-folder.ts';
 import { reviewWorkingCache } from './cache-maintenance.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { projectRunSettingsFile, readProjectRunSettings, withRunSettings } from './project-run-settings.ts';
@@ -855,6 +856,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await fs.mkdir(out, { recursive: true });
       panel.openInShell(out);
       return out;
+    }, openDataFolder: async storage => {
+      const found = await packageDataFolder(storage);
+      panel.openInShell(found.opened);
+      return found;
     } },
   };
   if (opts.projectPorts) {
@@ -1320,6 +1325,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await panel.dispose();
       // Other requests, such as a read that waited for a job dispose cancelled, end before close() reports the panel closed.
       await settleHandlers(handlers.keys(), 'Requests in progress');
+      // A request whose body is still unsent after those waits never reaches its handler's end, and a connection with an open
+      // request is not idle, so server.close() would wait on it forever. One with its body fully received is still being served.
+      for (const req of handlers.keys()) if (!req.complete) req.socket.destroy();
       server.closeIdleConnections();
       await closed;
     })();

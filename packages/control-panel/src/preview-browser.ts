@@ -8,6 +8,7 @@ import type { Readable, Writable } from 'node:stream';
 import { CdpPipe } from './cdp-pipe.ts';
 import { PANEL_DIR } from './env.ts';
 import type { Monitor } from './monitors.ts';
+import { HttpError } from './http.ts';
 import { identifiedMonitors, monitorUnavailable, type MonitorPlacement } from './run-local-bindings.ts';
 import { openBidiSession } from './webdriver-bidi.ts';
 
@@ -19,11 +20,14 @@ export interface PreviewLaunch {
   monitors(): Promise<Monitor[]>;
   /** The chosen screen's label, for a refusal. */
   label?: string;
-  window?: (pid: number) => Promise<PreviewWindowPlace>;
+  window?: (pid: number, device: string) => Promise<PreviewWindowPlace>;
   execute?: typeof execFile;
   start?: typeof spawn;
 }
 const WINDOW_DEADLINE_MS = 15_000;
+/** Finding the requesting browser runs PowerShell; a launch holds the panel's one-preview lock, so that step must end. */
+const LOCATE_DEADLINE_MS = 15_000;
+const misplaced = (label: string, why: string, reason: string) => new HttpError(409, `${label}: ${why}, so it was closed. Try again, or choose another monitor.`, { reason });
 
 /** How Screenshots reads each started preview's page as a PNG, set as its browser starts. */
 const pageCaptures = new WeakMap<ChildProcess, () => Promise<Buffer>>();
@@ -41,9 +45,9 @@ export async function browserEngine(executable: string): Promise<BrowserEngine> 
   try { await fs.access(path.join(path.dirname(executable), 'xul.dll')); return 'gecko'; } catch { return 'chromium'; }
 }
 
-export function previewWindowPlace(pid: number, execute: typeof execFile = execFile): Promise<PreviewWindowPlace> {
+export function previewWindowPlace(pid: number, device?: string, execute: typeof execFile = execFile): Promise<PreviewWindowPlace> {
   return new Promise(resolve => {
-    execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(PANEL_DIR, 'src/preview-window.ps1'), String(pid), String(WINDOW_DEADLINE_MS)],
+    execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(PANEL_DIR, 'src/preview-window.ps1'), String(pid), String(WINDOW_DEADLINE_MS), ...(device ? [device] : [])],
       { windowsHide: true, timeout: WINDOW_DEADLINE_MS + 10_000, encoding: 'utf8' }, (error, stdout) => {
         try {
           const found = JSON.parse(String(stdout).trim()) as { device?: unknown; reason?: unknown };
@@ -70,11 +74,35 @@ export async function launchPreviewBrowser(url: string, clientPort: number, plac
   const child = await openPreviewWindow(url, clientPort, wanted, fullscreen, execute, start, () => monitorUnavailable(label));
   let exited = !child.pid; child.once('exit', () => { exited = true; });
   launch.started(child);
-  const place = exited ? null : await window(child.pid!);
+  const place = exited ? null : await window(child.pid!, wanted);
+  if (exited) throw misplaced(label, 'the browser exited before its window appeared', 'preview-window-closed');
+  if (!place?.device) throw place && 'reason' in place && place.reason === 'ambiguous'
+    ? misplaced(label, 'the browser showed more than one window', 'preview-window-ambiguous')
+    : misplaced(label, `the browser window did not appear within ${WINDOW_DEADLINE_MS / 1000} seconds`, 'preview-window-missing');
   // The window's screen is compared with what that name means now: Windows can give it to another screen meanwhile.
-  const now = place?.device ? await screen() : null;
-  if (exited || !now || now.toUpperCase() !== place!.device!.toUpperCase()) throw monitorUnavailable(label);
+  const now = await screen();
+  if (!now) throw monitorUnavailable(label);
+  if (now.toUpperCase() !== place.device.toUpperCase()) throw misplaced(label, 'the browser window opened on a different monitor', 'preview-window-misplaced');
   return child;
+}
+
+/** One screen as Windows Forms reports it. */
+export interface ScreenBounds { device: string; primary: boolean; x: number; y: number; width: number; height: number }
+/**
+ * Where the chosen screen (or the primary one) lies in the coordinates Chromium's window position uses, with the main
+ * screen at 0,0. Screen.Bounds can mix physical origins with effective sizes on mixed-DPI desktops, so an origin is
+ * rebuilt from the effective widths and heights of the screens between it and the main screen. Null unless exactly one
+ * screen is chosen.
+ */
+export function previewScreenBox(screens: readonly ScreenBounds[] | undefined, device: string | null): { left: number; top: number; width: number; height: number } | null {
+  const all = (screens ?? []).filter(item => item && [item.x, item.y, item.width, item.height].every(Number.isFinite));
+  const chosen = all.filter(item => device ? item.device === device : item.primary), main = all.find(item => item.primary);
+  if (chosen.length !== 1 || !main) return null;
+  const at = chosen[0], sum = (list: readonly ScreenBounds[], size: 'width' | 'height') => list.reduce((total, item) => total + item[size], 0);
+  const sameRows = all.filter(item => item.y < at.y + at.height && item.y + item.height > at.y), sameColumns = all.filter(item => item.x < at.x + at.width && item.x + item.width > at.x);
+  const left = at.x > main.x ? sum(sameRows.filter(item => item.x >= main.x && item.x < at.x), 'width') : at.x < main.x ? -sum(sameRows.filter(item => item.x >= at.x && item.x < main.x), 'width') : 0;
+  const top = at.y > main.y ? sum(sameColumns.filter(item => item.y >= main.y && item.y < at.y), 'height') : at.y < main.y ? -sum(sameColumns.filter(item => item.y >= at.y && item.y < main.y), 'height') : 0;
+  return { left: Math.trunc(left), top: Math.trunc(top), width: Math.trunc(at.width), height: Math.trunc(at.height) };
 }
 
 function openPreviewWindow(url: string, clientPort: number, device: string | null, fullscreen: boolean, execute: typeof execFile, start: typeof spawn, missing?: () => Error): Promise<ChildProcess> {
@@ -83,29 +111,20 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
     'if ($p) {',
     '  $exe = (Get-CimInstance Win32_Process -Filter "ProcessId = $p").ExecutablePath;',
     '  Add-Type -AssemblyName System.Windows.Forms;',
-    '  $all = @([System.Windows.Forms.Screen]::AllScreens);',
-    // The chosen screen's current name comes as data; without exactly that screen there is no result and nothing starts.
-    '  $chosen = @(if ($env:XRB_PREVIEW_SCREEN) { $all | Where-Object { $_.DeviceName -eq $env:XRB_PREVIEW_SCREEN } } else { $all | Where-Object Primary });',
-    '  if ($chosen.Count -ne 1) { exit 0 }',
-    '  $bounds = $chosen[0].Bounds; $primary = @($all | Where-Object Primary)[0].Bounds;',
-    // Screen.Bounds can mix physical origins with effective sizes on mixed-DPI desktops. Chromium expects effective coordinates.
-    '  $horizontal = @($all | Where-Object { $_.Bounds.Y -lt ($bounds.Y + $bounds.Height) -and ($_.Bounds.Y + $_.Bounds.Height) -gt $bounds.Y });',
-    '  $vertical = @($all | Where-Object { $_.Bounds.X -lt ($bounds.X + $bounds.Width) -and ($_.Bounds.X + $_.Bounds.Width) -gt $bounds.X });',
-    '  $left = if ($bounds.X -gt $primary.X) { ($horizontal | Where-Object { $_.Bounds.X -ge $primary.X -and $_.Bounds.X -lt $bounds.X } | ForEach-Object { $_.Bounds.Width } | Measure-Object -Sum).Sum } elseif ($bounds.X -lt $primary.X) { -($horizontal | Where-Object { $_.Bounds.X -ge $bounds.X -and $_.Bounds.X -lt $primary.X } | ForEach-Object { $_.Bounds.Width } | Measure-Object -Sum).Sum } else { 0 };',
-    '  $top = if ($bounds.Y -gt $primary.Y) { ($vertical | Where-Object { $_.Bounds.Y -ge $primary.Y -and $_.Bounds.Y -lt $bounds.Y } | ForEach-Object { $_.Bounds.Height } | Measure-Object -Sum).Sum } elseif ($bounds.Y -lt $primary.Y) { -($vertical | Where-Object { $_.Bounds.Y -ge $bounds.Y -and $_.Bounds.Y -lt $primary.Y } | ForEach-Object { $_.Bounds.Height } | Measure-Object -Sum).Sum } else { 0 };',
-    '  [PSCustomObject]@{ executable = $exe; left = $left; top = $top; width = $bounds.Width; height = $bounds.Height } | ConvertTo-Json -Compress;',
+    '  $screens = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { [PSCustomObject]@{ device = $_.DeviceName; primary = $_.Primary; x = $_.Bounds.X; y = $_.Bounds.Y; width = $_.Bounds.Width; height = $_.Bounds.Height } });',
+    '  [PSCustomObject]@{ executable = $exe; screens = $screens } | ConvertTo-Json -Compress -Depth 3;',
     '}',
   ].join(' ');
   return new Promise((resolve, reject) => {
-    execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, env: { ...process.env, XRB_PREVIEW_SCREEN: device ?? '' } }, async (error, stdout) => {
-      let resolved: { executable?: string; left?: number; top?: number; width?: number; height?: number } | null = null;
+    execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: LOCATE_DEADLINE_MS, env: { ...process.env, XRB_PREVIEW_SCREEN: device ?? '' } }, async (error, stdout) => {
+      let resolved: { executable?: string; screens?: ScreenBounds[] } | null = null;
       try { resolved = JSON.parse(String(stdout ?? '').trim()); } catch { /* handled below */ }
-      const executable = resolved?.executable?.trim();
-      if (error || !executable) return reject(missing && !error ? missing() : new Error('cannot identify the requesting browser executable or display'));
+      const executable = resolved?.executable?.trim(), box = previewScreenBox(resolved?.screens, device);
+      if (error?.killed) return reject(new HttpError(409, `Finding the requesting browser took longer than ${LOCATE_DEADLINE_MS / 1000} seconds. Try again.`, { reason: 'preview-browser-timeout' }));
+      if (error || !executable || !box) return reject(missing && !error ? missing() : new Error('cannot identify the requesting browser executable or display'));
       try {
         const profile = path.join(os.tmpdir(), `xr-build-preview-${randomUUID()}`);
-        const screenLeft = Math.trunc(Number(resolved?.left) || 0), screenTop = Math.trunc(Number(resolved?.top) || 0);
-        const screenWidth = Math.max(320, Math.trunc(Number(resolved?.width) || 1520)), screenHeight = Math.max(240, Math.trunc(Number(resolved?.height) || 856));
+        const screenLeft = box.left, screenTop = box.top, screenWidth = Math.max(320, box.width || 1520), screenHeight = Math.max(240, box.height || 856);
         // Windowed browser previews match the native host's 1520 x 856 outer target, while retaining
         // a safety margin when the selected display is smaller.
         const width = fullscreen ? screenWidth : Math.max(320, Math.min(1520, screenWidth - 80));

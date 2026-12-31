@@ -365,9 +365,12 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (test dialog header band and lone dropdowns): design-system.css adds the shared drag handle, the floating
   // dialog's header band and backdrop inset, and a lone dropdown spanning its field-grid row. Setup draws no floating dialog,
   // drag handle or field grid. Only those rules change: no markers (still none), visible text, imports or URLs.
+  // Re-pinned (rows on scaled screens): segmented tabs in a labeled field take their height from the text line, padding
+  // and border, as inputs do, instead of the field height token. Setup draws no segmented field. Only that rule changes:
+  // no markers (still none), visible text, imports or URLs.
   // Re-pinned (Update review fits its list): the .ds-update-changes list drops its fixed height and the unused note rule
   // goes. Setup draws no Update review. Only those rules change: no markers (still none), visible text, imports or URLs.
-  'design-system.css': ['448c06c9f923db50c2aa5f0d5c276befa1af7fe9579f092e1c3f86e5135564cd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'design-system.css': ['e077c991450694b0db6983198fb28120f94056c69618303b814872b19c638c34', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -435,7 +438,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // The shared stylesheet now owns the folded chevron; removing its page rule changes no setup text or branded markers.
   // The card header and the revealed delete move to the shared stylesheet; only those page rules are removed. No marker changes.
   // The app card's toolbar beside the Platform tabs takes the field control height; setup has no app card. No marker changes.
-  'style.css': ['aea636f705670b19eba7b51789dbedf71c36b159899b0c8f0f25c971a792d025', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (rows on scaled screens): that toolbar takes the tabs' height from a zero-width strut built as they are, in
+  // three rules; setup has no app card. No markers, visible text, imports or URLs change.
+  'style.css': ['774a92ddcc871972a6985bc0592d935f0ccad9112f84aebc2e7b1d3d9ff64204', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

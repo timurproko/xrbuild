@@ -24,7 +24,7 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
       return { expanded: chevron.getAttribute('aria-expanded'), tabsShown: shown(list) && !list.hidden, titleShown: !card.querySelector('#component-settings-title').classList.contains('ds-visually-hidden'),
         tabs: [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.textContent.trim()), selected: card.querySelector('.settings-section-tabs [aria-selected="true"]')?.textContent.trim() ?? null,
         sections: [...card.querySelectorAll('#settings-sections > .component-settings-group')].filter(shown).map(g => g.dataset.settingsSection) }; })()`) as Promise<any>;
-    const stacked = { expanded: 'true', tabsShown: false, titleShown: true, tabs: ['Main', 'Display', 'Mouse', 'Hands', 'Render'], selected: 'Main', sections: ['main', 'general', 'mouse', 'hands', 'render'] };
+    const stacked = { expanded: 'true', tabsShown: false, titleShown: true, tabs: ['Other', 'Display', 'Mouse', 'Hands', 'Render'], selected: 'Other', sections: ['main', 'general', 'mouse', 'hands', 'render'] };
     assert.deepEqual(await view(), stacked, 'expanded: the Runtime title, every section stacked, no tabs');
     // The chips beside a dropdown (the Hands readiness): one line, centred on the dropdown box (not its label) within
     // 0.5px; what follows still clears it. A narrow window shows the chips that fit and '…'.
@@ -91,10 +91,10 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
       const heading = document.getElementById(app.getAttribute('aria-labelledby')), kit = app.querySelector('[data-settings-library="bundled:ui-kit"]');
       return { independent: app.matches('.card.app-settings-card:not([role="tabpanel"])') && app.getBoundingClientRect().top > settings.getBoundingClientRect().bottom,
         title: heading?.textContent.trim(), domainInApp: !!app.querySelector('[name="domain"]'), themeVisible: kit.querySelector('.dropdown-btn').checkVisibility() };
-    })()`), { independent: true, title: 'UI Kit', domainInApp: false, themeVisible: true }, 'Domain moved to Main, so the App card opens on the UI Kit section');
+    })()`), { independent: true, title: 'UI Kit', domainInApp: false, themeVisible: true }, 'Domain moved to Other, so the App card opens on the UI Kit section');
     // Home, End and wrapping stay within the platform tabs.
     await evaluate(`document.querySelector('.settings-section-tabs [aria-selected="true"]').focus()`);
-    for (const [key, code, keyCode, expected] of [['Home', 'Home', 36, 'Main'], ['End', 'End', 35, 'Render'], ['ArrowRight', 'ArrowRight', 39, 'Main'], ['ArrowLeft', 'ArrowLeft', 37, 'Render']] as const) {
+    for (const [key, code, keyCode, expected] of [['Home', 'Home', 36, 'Other'], ['End', 'End', 35, 'Render'], ['ArrowRight', 'ArrowRight', 39, 'Other'], ['ArrowLeft', 'ArrowLeft', 37, 'Render']] as const) {
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode });
       await until(`document.activeElement?.textContent.trim() === '${expected}' && document.activeElement.getAttribute('aria-selected') === 'true'`, `${key} selects and focuses ${expected}`);

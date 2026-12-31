@@ -15,7 +15,7 @@ process.env.XRB_BACKGROUND_REBUILD ||= 'off';
 
 // While Publish or Build waits for a rebuild, the Settings card below shows exactly the sections it shows otherwise:
 // the Run platform's on Run and Publish and the Build platform's on Build, never every section; the open section stays when switching tabs.
-const HEADSET_TABS = ['display', 'pointer', 'hands', 'render', 'controller'], STATION_TABS = ['main', 'display', 'mouse', 'hands', 'render'], UNKNOWN_TABS: string[] = [];
+const HEADSET_TABS = ['display', 'pointer', 'hands', 'render', 'controller'], STATION_TABS = ['other', 'display', 'mouse', 'hands', 'render'], UNKNOWN_TABS: string[] = [];
 
 test('a tab waiting for a rebuild shows the same Settings sections as otherwise', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async t => {
   const f = await componentSettingsFixture(t);
@@ -125,7 +125,7 @@ test('a tab waiting for a rebuild shows the same Settings sections as otherwise'
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     await show('display', false);
-    // Display and Publish have no Main tab, Build does: the section is chosen, so it is the one that stays open.
+    // Display and Publish have no Other tab, Build does: the section is chosen, so it is the one that stays open.
     await until(`!!document.querySelector('.component-settings-card .settings-section-tabs [data-tab="general"]')`, 'Runtime is open');
     await evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [data-tab="general"]').click()`);
     await until(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab === 'general'`, 'General is chosen');

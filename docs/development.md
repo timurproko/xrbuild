@@ -74,7 +74,9 @@ of its device path that no page, log, package or command line ever gets. The sta
 (`native/host/src/builtin_placement.cpp`) checks it before it creates, shows and loads anything, and answers with one
 `@monitor-placement` line; `src/host-runner.ts` keeps the run `starting` until that line and gives up after 10 seconds. A
 Browser run (`src/preview-browser.ts`) opens on the empty `ui/pages/preview-hold.html`, which gets the app's address only once
-`src/preview-window.ps1` finds that window on the chosen screen. A host older than this cannot answer: rebuild it.
+`src/preview-window.ps1` finds that window on the chosen screen, moving it there first when the browser opened it on another screen. A host older than this cannot answer: rebuild it.
+A Browser launch that is refused says which step failed (monitor gone, window never appeared, more than one window, window on
+another screen, browser search timed out) and writes `Browser launch of <app> refused (<reason>)` to the panel log.
 
 On the page, `ui/shared/models/run-settings-state.ts` holds the served view with the edits still being saved, writes them one at a time and
 hands out a receipt only when nothing is pending. `project.served` is the app as the panel sent it; `project.manifest` is that
@@ -784,8 +786,9 @@ recorded process generation is proven gone, and logs that recovery; live or unsa
 only report readiness and do not remove locks. Restart and Quit refuse active Rebuild, Update, system installers and
 queued or running publications, even with confirmation. Retry Restart or Quit after the publication ends. The
 More menu explains why Restart is unavailable while publication is active. More also disables Restart while an app runs,
-and Rebuild while an app or another Rebuild runs. Explicit shutdown cancels and drains
-its owned maintenance cleanup. A restart racing browser preflight is not shown as a failed build, and real Rebuild
+and Rebuild while an app or another Rebuild runs. A launch still starting or stopping blocks only Rebuild: Restart stops it
+cleanly, so a stuck launch can always be restarted. Otherwise both stay available even when nothing needs them. Explicit
+shutdown cancels and drains its owned maintenance cleanup. A restart racing browser preflight is not shown as a failed build, and real Rebuild
 failures wrap their full summary.
 
 Focused regression commands: `node --test packages/control-panel/test/dev-launch.test.ts packages/control-panel/test/dev-workspace.test.ts packages/control-panel/test/env.test.ts` and `node --test tools/panel-bootstrap/test/runtime.test.mjs`.
@@ -1020,10 +1023,12 @@ Host options use `--name=value` only (`--url=`, `--app-dir=`, `--display=`, `--i
 
 Logs: when the panel runs the host it passes `APP_HOST_DATA_DIR` (`%LOCALAPPDATA%\XRBuild`, where the browser cache stays) and
 `APP_HOST_LOG_DIR`, the workspace's `logs\apps\<app id>`, so each app keeps its own `host.log` and `cef.log`; the panel's own
-log is `logs\panel\control-panel.log` there. A new Windows package freezes the optional Domain of its admitted Desktop Run values (the Main tab, saved in Desktop Run presets, shared by
+log is `logs\panel\control-panel.log` there. A new Windows package freezes the optional Domain of its admitted Desktop Run values (the Other tab, saved in Desktop Run presets, shared by
 Station builds) and its package ID. An unassigned package uses `%LOCALAPPDATA%\Apps\<package ID>`; a package assigned a domain uses
 `%LOCALAPPDATA%\..\LocalLow\<domain>\<package ID>`. Windows resolves both known folders directly; the `..` notation is
-only a convenient way to show their relationship on a standard profile. A bare standalone host uses
+only a convenient way to show their relationship on a standard profile. The folder button inside Domain opens that folder,
+resolved the same way; until the package's first start makes it, it opens the nearest folder above it and says so, and it
+creates nothing. A bare standalone host uses
 `%LOCALAPPDATA%\Apps\Host`. Panel overrides keep their existing behavior. Windows Desktop and station package titles
 and IDs must not contain Cyrillic letters or exceed 64 UTF-8 bytes; Build reports the title when it rejects one.
 
