@@ -220,6 +220,10 @@ goes on from In, and with Repeat off it stops at Out, where Play starts again fr
 timeline; a drag or their arrow keys move them in 100 ms steps, at least 100 ms apart, and each move saves the take's
 range without rewriting its file. A take shorter than 10 seconds shows its time in tenths of a second.
 
+The viewer draws the hand on a canvas every display frame, blending the two recorded frames around the time, in a frame
+fixed for the whole take. The Recorder reads a take once to serve every frame as one table, keeps it while the file is
+unchanged (so In, Out and a new name do not read it again) and saves a small still beside the take for its tile.
+
 Opening the drawer or the viewer never starts hardware. A closed or restarting panel session pauses polling quietly.
 **Settings → Recorder → Max clip duration (seconds)** uses normal revision-safe plugin config, default **120**, integer
 range **5–600**, step **1**; it is not part of a hand preset.
