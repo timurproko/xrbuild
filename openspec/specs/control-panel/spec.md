@@ -6060,7 +6060,7 @@ The console SHALL offer a Screenshots panel in the Panels list of More. While th
 
 #### Scenario: Capture while an app runs
 - **WHEN** the person presses the camera while an app runs on Station
-- **THEN** a tile appears in the panel with the Station badge and the left eye as its picture
+- **THEN** a card appears in the panel with the left eye as its picture and the app's name and Station under it
 
 ### Requirement: Screenshot preview
 
