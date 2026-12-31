@@ -1,4 +1,5 @@
 import { observeHeadset } from './immersive.mjs';
+import { dialogSettings } from './dialog-copy.mjs';
 
 /**
  * The page's reading after the wearer's answer: pickup, aim and a live change need a sample after it, not the last second's pose.
@@ -33,9 +34,9 @@ export async function collectInputs(run, variant, io) {
       };
       if (style) {
         const name = { realistic: 'Realistic', simple: 'Simple ray', off: 'Off' }[style];
-        await ask(`${name}: point at a button. Styles switch automatically. Where is the dot?`, ['On target','Offset','No dot','Could not tell']);
+        await ask(`${name}: point at a button. Styles switch automatically. Where is the dot?`, ['On target','Offset','No dot','Could not tell'], {question:'Point at a button: where is the dot?'});
         await sample(`${name}: aim`);
-        await ask(`${name}: how does the dot look?`, ['Sharp','Blurred','No dot','Could not tell']);
+        await ask(`${name}: how does the dot look?`, ['Sharp','Blurred','No dot','Could not tell'], {question:'How does the dot look?'});
       } else if (variant.controllers) {
         await ask('Put both controllers down and raise your hands.', ['Hands raised','Could not tell']);
         await sample('Before pickup');
@@ -62,7 +63,7 @@ export async function collectAppearance(run, part, presets, io) {
     reading({ ...settings, presetName, ...(flagged ? { movedOn: true } : {}) });
     if (mode !== settings.mode) throw new Error(`The requested ${mode.toUpperCase()} appearance is unavailable in this session.`);
     const choices = ['Matches reference','Different','No hands','Could not compare'];
-    await ask(`Hands in ${mode.toUpperCase()}: bend your fingers. How do they look next to the Quest's own hands?`, choices);
+    await ask(`Hands in ${mode.toUpperCase()}: bend your fingers. How do they look next to the Quest's own hands?`, choices, {question:'Bend your fingers. Do they match the headset hands?', settings:dialogSettings(['Mode',mode.toUpperCase()])});
     await ask('Look at the wrist edge. How does it look next to the Quest\'s own hands?', choices);
     for (const side of ['left','right']) await ask(`Touch a button with your ${side} hand. Did it respond?`, ['Responded','Did not respond','Could not tell']);
     if (stop.moved() && !flagged) reading({ ...settings, presetName, movedOn: true });
