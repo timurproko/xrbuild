@@ -120,6 +120,15 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal(await post('capture'), 200, 'a photo may be taken while a clip records');
     assert.equal(starts, 1, 'the refused repeat started nothing');
     await shoot('slot-pressed-video', true);
+    // Intent: review finding keep-capture-status-readable. At a phone-sized panel the recording status keeps its place in the
+    // header: nothing else in it is covered by the run control, and the control stays inside the window.
+    await send('Emulation.setDeviceMetricsOverride', { width: 420, height: 760, deviceScaleFactor: 1, mobile: false });
+    await sleep(300);
+    assert.deepEqual(await evaluate(`(() => { const control = document.querySelector('[data-app-run-header]'), c = control.getBoundingClientRect();
+      const covered = [...control.parentElement.children].filter(e => e !== control && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').filter(e => { const r = e.getBoundingClientRect(); return r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top; }).map(e => e.className || e.tagName);
+      return { covered, inside: c.left >= 0 && c.right <= innerWidth, status: control.querySelector('.ds-run-status').textContent }; })()`), { covered: [], inside: true, status: /Recording 0:\d\d/.exec(await evaluate(`document.querySelector('${STATUS}').textContent`))?.[0] }, 'the recording status overlaps nothing at 420 px');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await sleep(300);
 
     // The run ends under the recording: the host's one outcome saves exactly one clip and the button is ready again.
     runner.set({ projectId: null, phase: 'idle' });
