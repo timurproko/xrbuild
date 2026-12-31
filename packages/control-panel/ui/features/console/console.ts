@@ -419,8 +419,9 @@ export function mountConsole(target: Document = document, { barView = null, orig
 
   doc.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !open || e.defaultPrevented) return;
-    // Esc belongs to an open dialog, menu or dropdown first.
-    if (doc.querySelector('dialog[open], .dropdown-list:not([hidden]), [role="menu"]:not([hidden])')) return;
+    // Esc belongs to an open dialog, menu or dropdown first. A floating dialog, a running Debug test's, ignores Esc and
+    // leaves the drawer beside it in use, so Esc still closes the drawer.
+    if (doc.querySelector('dialog[open]:not(.ds-dialog-floating), .dropdown-list:not([hidden]), [role="menu"]:not([hidden])')) return;
     e.preventDefault(); hide();
   });
   win.addEventListener('resize', () => { if (open) applyHeight(height); else publish(); });
