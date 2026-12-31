@@ -83,6 +83,7 @@
   --ds-shadow-thumb-hover: 0 0 0 1px var(--ds-interactive), 0 0 0 3px var(--ds-surface-raised), 0 0 0 4px var(--ds-border-hover);
   --ds-shadow-focus-offset: 0 0 0 3px var(--ds-surface-raised), 0 0 0 5px var(--ds-focus-ring);
   --ds-shadow-chosen: 0 0 0 2px var(--ds-surface-raised), 0 0 0 4px var(--ds-text-primary);
+  --ds-shadow-gap: 0 0 0 1px var(--ds-surface-raised);
   --ds-shadow-halo-success: 0 0 0 3px var(--ds-success-subtle); --ds-shadow-halo-warning: 0 0 0 3px var(--ds-warning-subtle);
   --ds-shadow-halo-error: 0 0 0 3px var(--ds-error-subtle); --ds-shadow-halo-rebuild: 0 0 0 3px var(--ds-rebuild-subtle);
   --ds-shadow-drop-top: inset 0 3px 0 var(--ds-interactive); --ds-shadow-drop-bottom: inset 0 -3px 0 var(--ds-interactive);
@@ -365,7 +366,7 @@ button.ds-sidebar-list-fold > .card-chevron { flex: none; }
 .ds-sidebar-list-items[hidden] { display: none; }
 .ds-sidebar-list-items { display: flex; flex-direction: column; gap: var(--ds-sidebar-list-gap); min-width: 0; }
 .ds-sidebar-list .ds-sidebar-list-empty { margin: 0; }
-button.ds-sidebar-list-item {
+button.ds-sidebar-list-item, button.ds-media-card {
   position: relative; width: 100%; text-align: left; padding: var(--ds-sidebar-list-gap) var(--ds-sidebar-list-item-inset);
   background: var(--ds-surface-subtle); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); overflow: hidden;
 }
@@ -376,10 +377,25 @@ button.ds-sidebar-list-item--details {
 .ds-sidebar-list-item--details > .text { min-width: 0; }
 .ds-sidebar-list-item--details .name { font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-base); display: flex; gap: var(--ds-space-6); align-items: center; }
 .ds-sidebar-list-item--details .meta { font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-button.ds-sidebar-list-item:hover:not(:disabled) { border-color: var(--ds-hover-line); }
+button.ds-sidebar-list-item:hover:not(:disabled), button.ds-media-card:hover:not(:disabled) { border-color: var(--ds-hover-line); }
 button.ds-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]) {
   border-color: color-mix(in srgb, var(--ds-interactive) 70%, var(--ds-border-default)); background: var(--ds-interactive-subtle); box-shadow: none;
 }
+/* A media card is the list card with its picture edge to edge under the border and its name and one fact below. Focus is
+   the app's button ring outside the card. Selected is a 2 px edge whole on every side, the border plus a 1 px line on a
+   layer over the picture and its marks, so it reads over a bright picture and a dark one alike. */
+button.ds-media-card { display: flex; flex-direction: column; align-self: start; min-width: 0; padding: 0; color: var(--ds-text-primary); }
+.ds-media-card > .ds-media-card-picture { display: block; border: 0; border-radius: 0; }
+.ds-media-card-picture > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ds-media-card-mark { position: absolute; z-index: var(--ds-z-overlap); display: inline-flex; align-items: center; justify-content: center; gap: var(--ds-space-4); min-width: 22px; height: 22px; padding: 0 var(--ds-space-4); border-radius: var(--ds-radius-sm); background: color-mix(in srgb, var(--ds-black) 60%, transparent); color: var(--ds-text-on-dark); }
+.ds-media-card-mark svg { width: 14px; height: 14px; }
+.ds-media-card-mark[data-corner="top-right"] { top: var(--ds-space-6); right: var(--ds-space-6); }
+.ds-media-card-mark[data-corner="bottom-right"] { right: var(--ds-space-6); bottom: var(--ds-space-6); padding: 0 var(--ds-space-6); font-size: var(--ds-font-size-xs); font-variant-numeric: tabular-nums; }
+.ds-media-card-line { display: flex; align-items: center; gap: var(--ds-space-8); min-width: 0; padding: var(--ds-space-8) var(--ds-space-12); line-height: var(--ds-line-height-normal); }
+.ds-media-card-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-base); }
+.ds-media-card-meta { flex: none; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); color: var(--ds-text-secondary); }
+button.ds-media-card[aria-current="true"], button.ds-media-card[aria-current="true"]:hover:not(:disabled) { border-color: var(--ds-interactive); background: var(--ds-interactive-subtle); }
+button.ds-media-card[aria-current="true"]::after { content: ""; position: absolute; inset: 0; z-index: var(--ds-z-sticky); border-radius: calc(var(--ds-radius-lg) - 1px); box-shadow: var(--ds-shadow-selected); pointer-events: none; }
 /* Compact rows: a long list of names as plain one-line rows, the selected one filled, instead of a card per row. */
 .ds-sidebar-list--compact { --ds-sidebar-list-gap: var(--ds-space-4); scroll-padding-block: calc(var(--ds-space-16) * 2); }
 .ds-sidebar-list--compact .ds-sidebar-list-section > .ds-sidebar-list-label { background: var(--ds-surface-raised); }
@@ -632,6 +648,25 @@ input.ds-range::-moz-range-track { box-sizing: border-box; width: 100%; height: 
 input.ds-range::-moz-range-progress { box-sizing: border-box; height: 4px; border: 1px solid var(--range-fill-color); border-radius: var(--ds-radius-xs); background: var(--range-fill-color); }
 input.ds-range:not([data-ds-range-fill])::-moz-range-progress { background: transparent; border-color: transparent; }
 input.ds-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: var(--ds-radius-round); background: var(--ds-interactive); box-shadow: var(--ds-shadow-ring); }
+/* Timeline: one track. --at, --in and --out are fractions of the length; 8 px is half the Slider's 16 px thumb, so every
+   mark sits where the thumb's centre would. */
+.ds-timeline { position: relative; height: 20px; --range-fill-color: color-mix(in srgb, var(--ds-interactive) 35%, var(--ds-surface-subtle)); --timeline-edge: color-mix(in srgb, var(--ds-text-secondary) 58%, var(--ds-border-default)); }
+.ds-timeline-track, .ds-timeline-kept, .ds-timeline-played { position: absolute; top: 8px; height: 4px; box-sizing: border-box; border-radius: var(--ds-radius-xs); pointer-events: none; }
+/* Outside In and Out the track is a faint line; between them it is the Slider's own track; from In to the position it is the Slider's fill. */
+.ds-timeline-track { left: 0; right: 0; background: var(--ds-border-default); }
+.ds-timeline-kept { left: calc(8px + (100% - 16px) * var(--in)); right: calc(8px + (100% - 16px) * (1 - var(--out))); border: 1px solid var(--timeline-edge); background: var(--ds-surface-raised); }
+.ds-timeline:not([data-range]) .ds-timeline-kept { left: 0; right: 0; }
+.ds-timeline-played { left: calc(8px + (100% - 16px) * var(--in)); width: max(0px, calc((100% - 16px) * (var(--at) - var(--in)))); border: 1px solid var(--timeline-edge); background: var(--range-fill-color); }
+.ds-timeline:not([data-range]) .ds-timeline-played { left: 0; width: calc(8px + (100% - 16px) * var(--at)); }
+.ds-timeline > input.ds-range { position: absolute; left: 0; right: 0; top: 2px; width: 100%; }
+.ds-timeline > input.ds-range::-webkit-slider-runnable-track { border-color: transparent; background: transparent; }
+.ds-timeline > input.ds-range::-moz-range-track { border-color: transparent; background: transparent; }
+/* In and Out: a 4 px bar the height of the row, 2 px taller than the thumb above and below, in a 12 px wide hit area. */
+.ds-timeline-handle { position: absolute; top: 0; left: calc(8px + (100% - 16px) * var(--edge)); width: 12px; height: 20px; margin-left: -6px; display: grid; place-items: center; cursor: ew-resize; touch-action: none; z-index: var(--ds-z-raised); }
+.ds-timeline-handle::before { content: ''; width: 4px; height: 20px; border-radius: var(--ds-radius-xs); background: var(--ds-text-primary); box-shadow: var(--ds-shadow-gap); }
+.ds-timeline-handle:hover::before { background: var(--ds-interactive); }
+.ds-timeline-handle:has(input:focus-visible)::before { background: var(--ds-interactive); box-shadow: var(--ds-shadow-focus-offset); }
+.ds-timeline-handle input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
 .ds-spinner { display: inline-block; width: 28px; height: 28px; flex: none; border-radius: var(--ds-radius-round); border: 3px solid var(--ds-border-default); border-top-color: currentColor; animation: ds-spin var(--ds-duration-spin) linear infinite; }
 .ds-spinner.ds-spinner-small { width: 13px; height: 13px; border-width: 2px; border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
 .ds-spinner.ds-spinner-accent { color: var(--ds-interactive); }

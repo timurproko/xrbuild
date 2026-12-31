@@ -7,6 +7,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { ScreenshotStore, imageSize, screenshotId } from '../src/screenshots.ts';
+import { ScreenshotService } from '../src/features/screenshots/service.ts';
+import { HostRunner } from '../src/host-runner.ts';
 
 // The bytes a PNG (4 x 2) and a JPEG (6 x 3) start with: signature, then the header that carries the size.
 const png = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.from('0000000400000002', 'hex'), Buffer.alloc(8)]);
@@ -85,4 +87,42 @@ test('photos an older workspace folder already holds are listed in place and sti
   assert.equal(store.imagePath(list[1]), path.join(folder, `${id}.png`));
   assert.equal(await store.remove(id), true);
   await assert.rejects(fs.access(path.join(folder, `${id}.png`)));
+});
+
+// Reported: a Desktop photo of an app run in 3D showed both eyes side by side with no Left, Right or Compare: "preview need
+// to be one eye with option to change eye or see comparison with line". The photo goes the real way: the panel asks a
+// running host over its control pipe, and the host (a script answering as app-host does) saves the page and says whether
+// its view was 3D. The platform does not decide it: Desktop and Station hosts give both eyes alike.
+test('a photo of a native run is side by side exactly when its host answers that the view was 3D, on Desktop and Station alike', async t => {
+  const entry = await temporaryDirectory(t, { prefix: 'shots-entry' });
+  await fs.writeFile(path.join(entry, 'index.html'), 'x');
+  const cases = [['desktop', true, 'sbs'], ['station', true, 'sbs'], ['desktop', false, 'single']] as const;
+  for (const [platform, stereo, layout] of cases) {
+    const host = path.join(await temporaryDirectory(t, { prefix: 'shots-host' }), 'host.mjs');
+    // app-host's answer to "c<id>,<path>": the PNG at <path>, then "@screenshot {id, ok, stereo}" with its view's stereo.
+    await fs.writeFile(host, `
+      import fs from 'node:fs';
+      import readline from 'node:readline';
+      console.log('@channel ws://127.0.0.1:1/?token=t');
+      console.log('@status ' + JSON.stringify({ uptimeS: 1, session: true, stereo: ${stereo}, frameGovernor: false, pageFps: 60, frameMs: 16.6, latencyMs: null, eyeW: 2, eyeH: 2, pageAgeMs: 10, handsHz: 0, handState: 'off', hands: 0, clients: 1 }));
+      readline.createInterface({ input: process.stdin }).on('line', line => {
+        if (line[0] !== 'c') return;
+        const comma = line.indexOf(',');
+        fs.writeFileSync(line.slice(comma + 1), Buffer.from('${png.toString('hex')}', 'hex'));
+        console.log('@screenshot ' + JSON.stringify({ id: line.slice(1, comma), ok: true, stereo: ${stereo} }));
+      });`);
+    const runner = new HostRunner(async () => [], async pid => { try { process.kill(pid); } catch { /* already gone */ } });
+    t.after(() => runner.stop(1000));
+    await runner.start({ projectId: 'apps/demo', projectName: 'Demo', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry, hostArgs: [host], screenshotPlatform: platform });
+    while (runner.state().phase !== 'running' || !runner.state().status) await new Promise(resolve => setTimeout(resolve, 10));
+    const service = new ScreenshotService({
+      workspace: await workspace(t), userRoot: await temporaryDirectory(t, { prefix: 'user' }),
+      run: () => runner.state(), captureHostPage: target => runner.captureHostPage(target),
+      capturePreviewPage: async () => { throw new Error('not a browser run'); }, captureHeadset: async () => { throw new Error('not a headset run'); }, openFolder: async () => {},
+    });
+    const record = await service.capture();
+    assert.deepEqual([record.platform, record.layout], [platform, layout], `${platform} with the view ${stereo ? 'in 3D' : 'in 2D'}`);
+    assert.deepEqual((await service.store.list()).map(r => r.layout), [layout], 'the stored record keeps it');
+    await runner.stop(1000);
+  }
 });

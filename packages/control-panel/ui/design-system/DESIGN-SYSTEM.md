@@ -130,6 +130,7 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | `Switch` | On and Off words (default), `sides` (with `reversed`), `bare` | checked, unchecked, disabled; controlled or uncontrolled |
 | `NumberInput` | `size` md, sm | `invalid`, disabled; steppers named "Increase <label>" |
 | `Slider` | `hue` draws the rainbow track and is never filled | disabled; arrow, Home, End and Page keys natively |
+| `Timeline` | position only, or `range` adds In and Out as two handles on the same track; all times in milliseconds | disabled; each handle drags with the pointer in 100 ms steps and has its own hidden In or Out range input for the keyboard |
 | `NumberSlider` | optional `unit`; controlled with `value` and `onChange(number)` or uncontrolled | disabled, `invalid`; one grid class, `ds-number-slider` |
 | `ColorField` | | disabled, `error` |
 | `CompactFields`, `packFields` | two or three fields to a column; `packFields` groups each run of switches and steppers | wraps the last field when the column is too narrow |
@@ -146,6 +147,7 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | `CodeBlock` | `variant` code or log; `area` fixes a short height beside `copy` | `copy` adds the copy action in the corner |
 | `Log`, `LogEntry` | `level` warn or err tints the line | `count` from 2 shows `×n`; `badge` names the source |
 | `Media` | | `empty` shows the no-feed words over the stage |
+| `MediaCard` | `ratio` shared by every card in a grid; `marks` top right, `corner` bottom right, `meta` after the name | `current` draws the 2 px selected edge; `empty` names a picture that cannot be drawn |
 | `Text`, `Help` | `variant` body, label, help, mono; `tone` default, muted, error | |
 
 `Field` and `Glyph` sit beside them. Each has its own library page (Button, Icon button, Field, Input, Select, Checkbox, Switch, Slider, Tabs, Badge, Stack and the rest) showing every variant, size and state above.

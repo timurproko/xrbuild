@@ -262,7 +262,12 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Update review size easing): panel-motion.js adds a dialog size easing that setup never calls, so it is
   // tree-shaken and the minifier only swaps two local names (T and B, 19 places). Same 33,799-byte length; no marker,
   // visible text, import or URL changes.
-  'setup.mjs': ['47bd265b5a785234fb29376e0089e846b5e82643056277aced120a282ebb6464', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (chevron-left and chevron-right glyphs): two icon paths are added to the shared icon table that setup bundles.
+  // Built without identifier minification, the bundles differ only by those two entries; minified, local names shift.
+  // No imports, URLs or visible text change; the marker inventory stays empty.
+  // Re-pinned (both of the above together): the bundle holds the size easing and the two chevron paths, 34,247 bytes; no
+  // marker, visible text, import or URL changes.
+  'setup.mjs': ['6344817fdb915883860b9635e48ab99fde4c7db2275692bdf26d06de8e8475df', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -370,7 +375,12 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // no markers (still none), visible text, imports or URLs.
   // Re-pinned (Update review fits its list): the .ds-update-changes list drops its fixed height and the unused note rule
   // goes. Setup draws no Update review. Only those rules change: no markers (still none), visible text, imports or URLs.
-  'design-system.css': ['e077c991450694b0db6983198fb28120f94056c69618303b814872b19c638c34', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (media card): design-system.css adds the ds-media-card rules and lists the card beside the sidebar list item
+  // in its base and hover rules. Setup draws no media card. Only those rules change: no markers (still none), visible text,
+  // imports or URLs.
+  // Re-pinned (timeline): design-system.css adds the ds-timeline rules and the --ds-shadow-gap token for the gap around its
+  // handles. Setup draws no timeline. Only those rules change: no markers (still none), visible text, imports or URLs.
+  'design-system.css': ['e55337d938c555dc67dde924cd7c57f2d9b7f38add936a5b14fef776b93f3bd8', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
