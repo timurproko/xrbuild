@@ -32,3 +32,10 @@ packages keep data, to saved settings, or to the tab order.
 ## Risks / Trade-offs
 
 - Resolving a known folder starts PowerShell, so the first press takes about a second; later presses reuse it.
+- Restart's status item sets `idleRuns: true`, so the status bar leaves it enabled when nothing needs it, with the idle
+  hover text Restart the panel. Update keeps `idleRuns: false`.
+- The console exposes `appStarted` beside `appRunning`: true only once the run is in its running phase, or while a Debug
+  test holds the host. Restart waits for `appStarted`; Rebuild still waits for `appRunning`. A launch that hangs while
+  starting or stopping is what a Restart has to get out of, and the panel's restart route stops such a host cleanly
+  first, because a manual Restart sends its confirmation. A Debug test keeps blocking Restart from its preparation on: it
+  owns the host for its whole run and is stopped from Debug Tests.
