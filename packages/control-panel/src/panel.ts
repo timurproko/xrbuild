@@ -726,7 +726,7 @@ export class Panel {
       runHandsForDiagnostics: () => this.runHandsForDiagnostics(), meshSetupInputs: this.meshSetupInputs,
       meshSetupAbort: () => this.meshSetupAbort, setMeshSetupAbort: value => { this.meshSetupAbort = value; },
       designSetupHelp: async () => this.designSetupHelp?.(), openSetupHelp: url => this.openSetupHelp(url), startJob: (...args) => this.startJob(...args) });
-    this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending,
+    this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending || this.updateFeature.replanning,
       status => events.emit('remote-update', status));
     this.updateFeature = new UpdateFeature({
       repo, workspace, deps: () => this.updateDeps,
@@ -746,6 +746,7 @@ export class Panel {
       desktopSetupBusy: () => this.desktopSetup.isBusy(), fetchSources: () => { void fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git }); },
       log: text => log(text), queuedRetryMs: () => QUEUED_UPDATE_RETRY_MS,
     });
+    this.remoteUpdates.prepare = (status, signal) => this.updateFeature.prepareOffer(status, signal);
     this.jobs.beforeStart = () => this.remoteUpdates.pause();
     this.jobs.on('end', (job: Job) => {
       void this.remoteUpdates.checkWhenStarted(job.kind === 'update');
@@ -768,12 +769,12 @@ export class Panel {
       if (j.state === 'running') this.clearHeadsetWarm();
       const finished = j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
       if (finished && j.kind === 'update') {
-        const tips: Partial<Record<'core' | 'workspace', RemoteTip>> = {};
-        for (const repo of (j.result as UpdateResult | undefined)?.repositories ?? []) {
+        const result = j.result as UpdateResult | undefined, tips: Partial<Record<'core' | 'workspace', RemoteTip>> = {};
+        for (const repo of result?.repositories ?? []) {
           if (repo.verifiedTip) for (const role of repo.roles) tips[role] = repo.verifiedTip;
         }
         // Job completion can immediately unlock Start. Publish the proven status before notifying the page.
-        this.remoteUpdates.recordApplied(tips);
+        this.remoteUpdates.recordApplied(tips, this.updateFeature.updateEnded(result));
       }
       events.emit('job', jobSummary(j));
       if (finished && j.kind === 'publication') this.publishing.publicationJobEnded();
@@ -3463,13 +3464,15 @@ export class Panel {
         const lines: string[] = [];
         const context: JobContext = { line: text => lines.push(text), run: async () => { throw new Error('Review cannot run a build'); } };
         try {
-          const review = await this.readUpdateReview(async () => {
+          const review = await this.readUpdateReview(() => this.updateFeature.replan(() => this.remoteUpdates.pause(), async () => {
             const git = this.updateDeps.git ?? runGit;
             const result = await fastForward(this.workspace, context, { git, role: 'workspace', lfs: 'required', marker: WORKSPACE_MARKER, reviewOnly: true });
             return result.held?.length ? readHeldReview(this.workspace, git) : null;
-          });
+          }));
           sendJson(res, 200, { review, lines });
         } catch { throw new HttpError(409, 'Could not safely replan Update; inspect the workspace and try again'); }
+        // A check the replan held back runs now.
+        finally { void this.remoteUpdates.checkWhenStarted(); }
         return true;
       }
       case 'GET update/conflict/diff': {

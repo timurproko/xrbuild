@@ -1,13 +1,14 @@
 import type { UpdateStatus, UpdateDeps, UpdateResult, LoadedUpdateRevisions } from '../../update.ts';
 import type { Job, JobContext, JobRunner } from '../../jobs.ts';
 import type { IncomingRead } from '../../update-incoming.ts';
+import type { RemoteUpdateStatus } from '../../remote-updates.ts';
 import type { ReviewedCommits } from './service.ts';
 
 export interface UpdateRoutePort {
   available(): unknown;
   status(): Promise<Partial<UpdateStatus> & { updating: boolean; queued: boolean }>;
   start(reviewed?: ReviewedCommits): Promise<{ status: number; body: unknown }>;
-  incoming(): IncomingRead | null;
+  incoming(): (IncomingRead & { ready?: true }) | null;
   readIncoming(leave: (stop: () => void) => void): Promise<IncomingRead>;
 }
 
@@ -17,7 +18,7 @@ export interface UpdateFeaturePorts {
   deps(): Partial<UpdateDeps>;
   panelOrigin(): { instanceId: string; endpoint: string } | undefined;
   instanceId(): string;
-  remoteStatus(): unknown;
+  remoteStatus(): RemoteUpdateStatus;
   restartPreparing(): boolean;
   log(text: string): void;
   queuedRetryMs(): number;
