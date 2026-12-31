@@ -373,7 +373,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // no markers (still none), visible text, imports or URLs.
   // Re-pinned (Update review fits its list): the .ds-update-changes list drops its fixed height and the unused note rule
   // goes. Setup draws no Update review. Only those rules change: no markers (still none), visible text, imports or URLs.
-  'design-system.css': ['e077c991450694b0db6983198fb28120f94056c69618303b814872b19c638c34', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (media card): design-system.css adds the ds-media-card rules and lists the card beside the sidebar list item
+  // in its base and hover rules. Setup draws no media card. Only those rules change: no markers (still none), visible text,
+  // imports or URLs.
+  'design-system.css': ['8e225ab10746d4ede157ae399b1919cec378ac0c4df7c4ac9f21423ad19e70b2', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
