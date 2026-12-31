@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,7 +7,8 @@ import { RecordingLibraries } from './library-set.mjs';
 import { clipLimit } from './format.mjs';
 import { RecordingPlayback } from './playback.mjs';
 import { createRecorderCapture } from './recorder-capture.mjs';
-import { sampleSkeleton } from './skeleton.mjs';
+import { encodeFrameTable, readFrameTable } from './frame-table.mjs';
+import { journalDirectory, readStill, removeVerifiedJournal, stillAnswer, writeStill } from './take-still.mjs';
 
 export async function createPanelExtension(context) {
   const api = await import(pathToFileURL(context.pluginApi).href);
@@ -31,16 +33,45 @@ export async function createPanelExtension(context) {
     return readerModule.openRecording(file);
   }
   if (capability?.version === 1) playback = new RecordingPlayback({ api, library, capability, signal: context.signal, currentTarget, openRecording });
-  // A take never changes once saved, so its skeleton is read once per revision and kept for the next look.
-  const skeletons = new Map();
+  // A saved take's bytes never change; In, Out and its name live in its metadata. Its frame table is therefore kept by the
+  // take file's identity, not the metadata revision, so an edit does not read the file again, and requests that arrive
+  // while it is being read share that one read. The oldest tables go when the kept text passes a bound.
+  const frameTables = new Map(), FRAME_TABLE_CHARS = 64 * 1024 * 1024;
+  let frameChars = 0;
   async function skeleton(id) {
-    const entry = await library.entry(id), key = `${entry.id}:${entry.revision}`;
-    if (!skeletons.has(key)) {
-      const reader = await openRecording(library.paths(id).raw);
-      try { skeletons.set(key, await sampleSkeleton(reader)); } finally { await reader.close(); }
-      if (skeletons.size > 24) skeletons.delete(skeletons.keys().next().value);
+    const entry = await library.entry(id), raw = library.paths(id).raw, stat = await fs.lstat(raw), key = `${entry.id}:${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+    let kept = frameTables.get(key);
+    if (kept) { frameTables.delete(key); frameTables.set(key, kept); }
+    else {
+      kept = { chars: 0, work: (async () => { const reader = await openRecording(raw); try { return encodeFrameTable(await readFrameTable(reader)); } finally { await reader.close(); } })() };
+      frameTables.set(key, kept);
+      kept.work.then(table => {
+        kept.chars = table.times.length + table.joints.length; frameChars += kept.chars;
+        for (const [oldKey, old] of frameTables) { if (frameChars <= FRAME_TABLE_CHARS || oldKey === key) break; frameChars -= old.chars; frameTables.delete(oldKey); }
+      }, () => frameTables.delete(key));
     }
-    return { id: entry.id, ...skeletons.get(key) };
+    return { id: entry.id, ...await kept.work };
+  }
+  // A tile reads only the small saved still. A take with none (one saved before stills existed) is read once to make it,
+  // one take at a time, and that read also removes the journal folder an older save left behind.
+  const stillJobs = new Map(); let stillQueue = Promise.resolve();
+  async function still(id) {
+    const entry = await library.entry(id), raw = library.paths(id).raw, root = path.dirname(raw);
+    const found = await readStill(raw), journal = await fs.lstat(journalDirectory(root, id)).then(() => true, () => false);
+    if (found && !journal) return stillAnswer(entry.id, found);
+    if (!stillJobs.has(id)) {
+      const job = stillQueue.then(async () => {
+        const reader = await openRecording(raw);
+        try {
+          const value = found ?? await writeStill(raw, reader);
+          // A tile is never refused for a journal that will not go; it is tried again the next time the tile is shown.
+          if (capture.activeId !== id) await removeVerifiedJournal(root, id, reader.hash).catch(() => {});
+          return value;
+        } finally { await reader.close(); }
+      });
+      stillQueue = job.catch(() => {}); stillJobs.set(id, job); job.then(() => stillJobs.delete(id), () => stillJobs.delete(id));
+    }
+    return stillAnswer(entry.id, await stillJobs.get(id));
   }
   async function settings() {
     const state = await api.readUserPluginConfigState(context.workspace, context.plugin.id, context.plugin.meta.config ?? []);
@@ -60,6 +91,7 @@ export async function createPanelExtension(context) {
             entries: entries.map(entry => state?.selected?.id === entry.id && playback?.rangeDraft ? { ...entry, in: state.selected.in, out: state.selected.out } : entry) };
         }
         if (action === 'skeleton' && method === 'POST') return await skeleton(body?.id);
+        if (action === 'still' && method === 'POST') return await still(body?.id);
         // Only a listed take has a file to show: the library refuses an unknown ID, a linked file or one outside its folders.
         if (action === 'file' && method === 'POST') { const entry = await library.entry(body?.id); return { id: entry.id, file: library.paths(entry.id).raw }; }
         if (action === 'capture-start' && method === 'POST') {

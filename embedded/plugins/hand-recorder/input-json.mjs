@@ -20,23 +20,47 @@ export function parseJSON(bytes) {
   let text, result;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); result = JSON.parse(text); }
   catch { throw new Error('Malformed recording JSON'); }
-  // JSON.parse alone accepts duplicate keys. Inspect the already syntax-checked token stream.
-  const stack = []; let depth = 0;
-  for (const match of text.matchAll(/"(?:[^"\\]|\\[\s\S])*"|[{}\[\]]/g)) {
-    const token = match[0];
-    if (token === '{' || token === '[') { demand(++depth <= INPUT_LIMITS.depth, 'JSON nesting exceeds bound'); stack.push(token === '{' ? new Set() : null); }
-    else if (token === '}' || token === ']') { stack.pop(); depth--; }
-    else if (/^\s*:/.test(text.slice(match.index + token.length))) {
-      const key = JSON.parse(token), keys = stack.at(-1); demand(keys && !keys.has(key) && !['__proto__','constructor','prototype'].includes(key), 'Duplicate or unsafe JSON key'); keys.add(key);
-    }
+  // JSON.parse alone accepts duplicate keys. The text is already syntax-checked, so a plain scan for strings and brackets
+  // finds each key (a string followed by a colon) without a regular expression pass over every token.
+  const stack = [], length = text.length; let depth = 0;
+  for (let i = 0; i < length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 34) {
+      let end = text.indexOf('"', i + 1);
+      for (;;) { let slashes = 0; while (text.charCodeAt(end - 1 - slashes) === 92) slashes++; if (slashes % 2 === 0) break; end = text.indexOf('"', end + 1); }
+      let next = end + 1; for (let d = text.charCodeAt(next); d === 32 || d === 10 || d === 13 || d === 9; d = text.charCodeAt(++next));
+      if (text.charCodeAt(next) === 58) {
+        const raw = text.slice(i + 1, end), key = raw.includes('\\') ? JSON.parse(text.slice(i, end + 1)) : raw, keys = stack.at(-1);
+        demand(keys && !keys.has(key) && key !== '__proto__' && key !== 'constructor' && key !== 'prototype', 'Duplicate or unsafe JSON key'); keys.add(key);
+      }
+      i = end;
+    } else if (c === 123 || c === 91) { demand(++depth <= INPUT_LIMITS.depth, 'JSON nesting exceeds bound'); stack.push(c === 123 ? new Set() : null); }
+    else if (c === 125 || c === 93) { stack.pop(); depth--; }
   }
   return result;
 }
+/**
+ * A forward JSON reader over a file in 64 KB blocks. With `hash`, every byte it reads is fed to it once and in order,
+ * so a caller that walks the whole file also gets its digest with no second read; that needs a cursor that only moves forward.
+ */
 export class JSONCursor {
-  constructor(handle, at = 0, end = Infinity) { this.handle = handle; this.at = at; this.end = end; this.base = -1; this.bytes = Buffer.alloc(0); }
-  async fill() { if (this.at >= this.end) return; if (this.at < this.base || this.at >= this.base + this.bytes.length) { const b = Buffer.alloc(Math.min(65536, this.end - this.at)); const { bytesRead } = await this.handle.read(b, 0, b.length, this.at); this.base = this.at; this.bytes = b.subarray(0, bytesRead); } }
+  constructor(handle, at = 0, end = Infinity, { hash = null } = {}) { this.handle = handle; this.at = at; this.end = end; this.base = -1; this.bytes = Buffer.alloc(0); this.hash = hash; this.hashed = at; }
+  async fill() {
+    if (this.at >= this.end) return;
+    if (this.at < this.base || this.at >= this.base + this.bytes.length) {
+      const b = Buffer.allocUnsafe(Math.min(65536, this.end - this.at)); const { bytesRead } = await this.handle.read(b, 0, b.length, this.at); this.base = this.at; this.bytes = b.subarray(0, bytesRead);
+      if (this.hash) { demand(this.base === this.hashed, 'Recording changed during hash'); this.hash.update(this.bytes); this.hashed += bytesRead; }
+    }
+  }
   async peek() { await this.fill(); return this.at >= this.end ? undefined : this.bytes[this.at - this.base]; }
-  async space() { while ([9,10,13,32].includes(await this.peek())) this.at++; }
+  async space() {
+    for (;;) {
+      await this.fill(); if (this.at >= this.end || !this.bytes.length) return;
+      const bytes = this.bytes; let i = this.at - this.base;
+      while (i < bytes.length) { const c = bytes[i]; if (c !== 32 && c !== 10 && c !== 13 && c !== 9) break; i++; }
+      this.at = this.base + i; if (i < bytes.length) return;
+    }
+  }
   async take(char) { await this.space(); demand(await this.peek() === char.charCodeAt(0), 'Malformed recording JSON'); this.at++; }
   async value(max = INPUT_LIMITS.eventBytes) {
     await this.space(); const start = this.at; let nesting = 0, string = false, escape = false, first = true, container = false, done = false; const chunks = [];
@@ -49,7 +73,7 @@ export class JSONCursor {
         else if (c === 34) string = true;
         else if (c === 123 || c === 91) { demand(++nesting <= INPUT_LIMITS.depth, 'JSON nesting exceeds bound'); }
         else if (c === 125 || c === 93) { if (!container) { done = true; break; } if (--nesting === 0) { i++; done = true; break; } }
-        else if (!container && [9,10,13,32,44].includes(c)) { done = true; break; }
+        else if (!container && (c === 9 || c === 10 || c === 13 || c === 32 || c === 44)) { done = true; break; }
       }
       if (i > offset) chunks.push(this.bytes.subarray(offset, i)); this.at = this.base + i;
       demand(this.at - start <= max, 'JSON value exceeds bound');

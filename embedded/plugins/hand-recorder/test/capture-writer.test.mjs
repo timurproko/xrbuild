@@ -65,7 +65,7 @@ test('maximum active duration, idle takes, descriptor isolation and disk errors 
 });
 
 test('finish joins an in-flight checkpoint before sealing and bounds pending controls',async t=>{
-  const w=await createCaptureWriter(await scratch(t),{tracks:[track()]});w.enqueue(candidate(event(track())),1);const cp=w.checkpoint(100);assert.throws(()=>w.checkpoint(101));const save=w.finish(1000);await cp;assert.equal((await save).duration,1);const m=JSON.parse(await fs.readFile(path.join(w.dir,'manifest.json'),'utf8'));assert.equal(m.checkpoint.durationMs,1000);assert.equal(m.released,true);
+  const w=await createCaptureWriter(await scratch(t),{tracks:[track()]});w.enqueue(candidate(event(track())),1);const cp=w.checkpoint(100);assert.throws(()=>w.checkpoint(101));const save=w.finish(1000);await cp;assert.equal((await save).duration,1);await assert.rejects(fs.stat(w.dir),{code:'ENOENT'},'the verified take no longer needs its journal folder');
 });
 
 test('storage errors retain journals and passive discovery does not recover',async t=>{

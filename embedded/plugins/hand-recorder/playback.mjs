@@ -8,7 +8,7 @@ const superseded = () => Object.assign(Error('Playback request superseded'), { s
 export class RecordingPlayback {
   constructor({ api, library, capability, openRecording, signal, currentTarget, now = () => performance.now() }) {
     Object.assign(this, { api, library, capability, openRecording, signal, currentTarget, now });
-    this.selected = null; this.reader = null; this.iterator = null; this.readWork = null; this.pump = null; this.lease = null;
+    this.verified = new Set(); this.selected = null; this.reader = null; this.iterator = null; this.readWork = null; this.pump = null; this.lease = null;
     this.generation = 0; this.revision = 0; this.commands = Promise.resolve(); this.executing = 0; this.opening = false; this.closed = false;
     this.positionMs = 0; this.reason = ''; this.rangeDraft = null; this.lastIntegrity = null; this.lastAdmitted = []; this.lastUnsupported = []; this.metrics = { pending: 0, lookahead: 0, maxPending: 0, maxLookahead: 0, reader: null };
     this.timer = setInterval(() => { if (!this.closed && !this.executing && this.lease) this.observe(); }, 25); this.timer.unref();
@@ -115,9 +115,15 @@ export class RecordingPlayback {
       const h = this.reader.header;
       if (h.id !== this.selected.id || !/^[a-f0-9]{64}$/.test(this.reader.hash) || Math.abs(h.durationMs - this.selected.duration * 1000) > .000001 || this.selected.out * 1000 > h.durationMs + .000001) throw Error('Recording metadata does not match the verified file');
       this.normalizer = playbackNormalizer(this.api, this.reader, target); this.frontierMode = target.inputFrontiers === 1; this.metrics.reader = this.reader.stats;
-      // Exhaust a single bounded iterator to verify every admitted normalized envelope before gating input.
-      this.iterator = this.reader.events({ trackIds: this.normalizer.admitted })[Symbol.asyncIterator]();
-      while (await this.next(generation)) {} await this.settleIterator(); this.check(generation);
+      // Exhaust a single bounded iterator to verify every admitted normalized envelope before gating input. What it verifies
+      // is fixed by the file's content hash and the target facts the normalizer reads, so a later Play of the same take
+      // on the same kind of target does not repeat it.
+      const verifiedKey = `${this.reader.hash}:${JSON.stringify([this.normalizer.admitted, target.supported, target.stateRecords, target.inputFrontiers, target.kindResults])}`;
+      if (!this.verified.has(verifiedKey)) {
+        this.iterator = this.reader.events({ trackIds: this.normalizer.admitted })[Symbol.asyncIterator]();
+        while (await this.next(generation)) {} await this.settleIterator(); this.check(generation);
+        this.verified.add(verifiedKey); if (this.verified.size > 32) this.verified.delete(this.verified.values().next().value);
+      }
       const current = await this.library.entry(this.selected.id); this.check(generation); if (current.revision !== this.selected.revision) throw Error('Recording changed; reload before playback');
       const inMs = this.selected.in * 1000, outMs = Math.min(h.durationMs, this.selected.out * 1000);
       const positionMs = this.positionMs >= outMs ? inMs : Math.max(inMs, this.positionMs), first = await this.peek(generation, positionMs, outMs);
