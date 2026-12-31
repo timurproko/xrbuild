@@ -21,7 +21,8 @@
       "inputs": [
         "**"
       ],
-      "light": true
+      "light": true,
+      "always": true
     },
     "node": {
       "name": "Node tests",
@@ -32,6 +33,13 @@
         "embedded/**",
         "native/plugin-sdk/**",
         "native/mesh-supervisor/**"
+      ],
+      "covers": [
+        "packages/*/**/*.test.{ts,tsx,mjs,js}",
+        "tools/**/*.test.{ts,mjs,js}"
+      ],
+      "ignore": [
+        "packages/control-panel/test/**"
       ]
     },
     "control-panel": {
@@ -51,15 +59,6 @@
       "ignore": [
         "packages/control-panel/test/prerequisite-producer.test.ts",
         "packages/control-panel/test/user-prerequisite.test.ts"
-      ],
-      "smoke": [
-        "packages/control-panel/test/app-panel-load-browser.test.ts",
-        "packages/control-panel/test/hands-page.test.ts",
-        "packages/control-panel/test/calibration-page.test.ts",
-        "packages/control-panel/test/console-browser.test.ts",
-        "packages/control-panel/test/dev-launch.test.ts",
-        "packages/control-panel/test/build-pipeline.test.ts",
-        "packages/control-panel/test/package-build-click-browser.test.ts"
       ]
     },
     "embedded": {
@@ -72,6 +71,11 @@
         "native/host/**",
         "native/plugin-sdk/**",
         "native/mesh-supervisor/**"
+      ],
+      "covers": [
+        "embedded/**/*.test.{ts,tsx,mjs,js}",
+        "packages/control-panel/test/native-build.fixture.ts",
+        "packages/control-panel/test/embedded-workflows.fixture.ts"
       ]
     },
     "public-build": {

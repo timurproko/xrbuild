@@ -37,7 +37,8 @@ type DocumentWithConsole = Document & { xrbConsole?: unknown; xrbStatusBar?: { s
 /** The API `mountConsole` returns, also `document.xrbConsole`. */
 export interface ConsoleApi {
   element: HTMLElement;
-  registerTab(tab: { id: string; label: string }): { body: HTMLElement; toolbar: HTMLElement; center: HTMLElement; strip: HTMLElement; show(): void; readonly inBar: boolean; dispose(): void };
+  /** `waiting`: a tab that stands in for one an extension has not mounted yet, shown disabled. */
+  registerTab(tab: { id: string; label: string; waiting?: boolean }): { body: HTMLElement; toolbar: HTMLElement; center: HTMLElement; strip: HTMLElement; show(): void; readonly inBar: boolean; dispose(): void };
   jobs: Map<number, ConsoleJob>;
   readonly latestMaintenance: MaintenanceSummary | null;
   jobsReady: Promise<void>; runReady: Promise<void>; activityReady: Promise<void>;
@@ -245,7 +246,7 @@ export function mountConsole(target: Document = document, { barView = null, orig
     layout.setAttribute('data-ds-console-layout', ''); doc.head.append(layout);
   }
   const win = doc.defaultView!;
-  const tabs: string[] = [...CONSOLE_TABS], labels: Record<string, string> = { ...TAB_LABELS }, contributions = new Set<string>();
+  const tabs: string[] = [...CONSOLE_TABS], labels: Record<string, string> = { ...TAB_LABELS }, contributions = new Set<string>(), waiting = new Set<string>();
   const drawer = doc.createElement('section');
   const $ = <T extends HTMLElement = HTMLElement>(sel: string) => drawer.querySelector<T>(sel)!;
   const tabButton = (id: string) => doc.getElementById(`activity-${id}-tab`);
@@ -345,7 +346,7 @@ export function mountConsole(target: Document = document, { barView = null, orig
     const busy = [...jobs.values()].filter(j => ['queued', 'running'].includes(j.state)).length;
     barView?.publishTabs(tabs.map((id): ConsoleTabView => {
       const shown = open && tab === id;
-      return { id, label: labels[id], shown: !hiddenTabs.has(id), selected: shown, current: tab === id, tooltip: `${shown ? 'Hide' : 'Show'} ${labels[id].toLowerCase()}`,
+      return { id, label: labels[id], shown: !hiddenTabs.has(id), selected: shown, current: tab === id, tooltip: `${shown ? 'Hide' : 'Show'} ${labels[id].toLowerCase()}`, disabled: waiting.has(id),
         ariaLabel: id === 'jobs' ? (busy ? `Jobs (${busy} active)` : 'Jobs') : id === 'log' ? (logAlert ? 'Logs (new errors)' : 'Logs') : undefined,
         busy: id === 'jobs' ? busy : undefined, alert: id === 'log' ? logAlert : undefined };
     }));
@@ -419,8 +420,9 @@ export function mountConsole(target: Document = document, { barView = null, orig
 
   doc.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !open || e.defaultPrevented) return;
-    // Esc belongs to an open dialog, menu or dropdown first.
-    if (doc.querySelector('dialog[open], .dropdown-list:not([hidden]), [role="menu"]:not([hidden])')) return;
+    // Esc belongs to an open dialog, menu or dropdown first. A floating dialog, a running Debug test's, ignores Esc and
+    // leaves the drawer beside it in use, so Esc still closes the drawer.
+    if (doc.querySelector('dialog[open]:not(.ds-dialog-floating), .dropdown-list:not([hidden]), [role="menu"]:not([hidden])')) return;
     e.preventDefault(); hide();
   });
   win.addEventListener('resize', () => { if (open) applyHeight(height); else publish(); });
@@ -698,18 +700,19 @@ export function mountConsole(target: Document = document, { barView = null, orig
   const api: Omit<ConsoleApi, 'dispose'> & Partial<Pick<ConsoleApi, 'dispose'>> = {
     element: drawer,
     /** Owned contribution mounts; only core controls drawer state and focus. */
-    registerTab({ id, label }: { id: string; label: string }) {
+    registerTab({ id, label, waiting: standsIn = false }: { id: string; label: string; waiting?: boolean }) {
       if (!/^[a-z][a-z0-9-]{0,80}$/.test(id) || tabs.includes(id) || typeof label !== 'string' || !label.trim() || label.length > 60) throw new Error('Invalid or duplicate console tab');
       tabs.push(id); labels[id] = label; contributions.add(id);
+      if (standsIn) waiting.add(id);
       publish();
       const panel = $(`#activity-${id}`), actions = $(`#activity-${id}-actions`), center = $(`#activity-${id}-center`), strip = $(`[data-console-strip="${id}"]`);
-      if (preferredTab === id) displayTab(id); else syncItems();
+      if (preferredTab === id && !standsIn) displayTab(id); else syncItems();
       return { body: panel, toolbar: actions, center, strip, show: () => show(id),
         get inBar() { return !hiddenTabs.has(id); },
         dispose() {
         if (!contributions.has(id)) return;
         if (tab === id) displayTab('log', doc.activeElement === tabButton(id) || drawer.contains(doc.activeElement));
-        tabs.splice(tabs.indexOf(id), 1); delete labels[id]; contributions.delete(id);
+        tabs.splice(tabs.indexOf(id), 1); delete labels[id]; contributions.delete(id); waiting.delete(id);
         publish(); syncItems();
       } };
     },

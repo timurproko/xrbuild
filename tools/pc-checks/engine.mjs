@@ -165,10 +165,10 @@ function begin(options, part) {
 }
 const sleep = ms => delay(ms, undefined, { signal: context().signal });
 const ask = async (question, choices) => {
-  const { answer, signal, log } = context();
+  const { answer, signal, log, ownedOnly } = context();
   if (!answer) throw new Error(`Wearer observation required: ${question}`);
   const observation = await answer(question, choices, signal);
-  log?.record(`${question} ${observation}`);
+  log?.record(`${question} ${ownedOnly && !choices.includes(observation) ? 'Custom observation (local only)' : observation}`);
   return observation;
 };
 
@@ -1936,10 +1936,9 @@ async function captureCheck(options) {
   const ports = options.port ? [options.port] : [...new Set([envPort, ...PANEL_PORTS].filter(Boolean))];
 
   log.say(`XR Build PC check: ${check.title} (${check.id}), about ${check.minutes} minutes: ${check.about(options.seconds ?? check.seconds)}.`);
-  // Where and when it ran is for the agent reading the log; the window keeps to what the person does.
   log.record(`Started ${startedAt.toString()}`);
-  log.record(`Computer ${os.hostname()} | Windows ${os.release()} | Node.js ${process.version}`);
-  log.say(`Log file: ${options.logFile}`);
+  log.record(`${context().ownedOnly ? '' : `Computer ${os.hostname()} | `}Windows ${os.release()} | Node.js ${process.version}`);
+  log.say(`Log file: ${context().ownedOnly ? path.basename(options.logFile) : options.logFile}`);
   log.say('The check leaves your saved settings as it found them.');
 
   let run = null, outcome = null, failure = null, sample = null;
@@ -1955,7 +1954,8 @@ async function captureCheck(options) {
       step('verifying the installed Windows package executable');
       const exe = options.exe ?? await context().chooseExe(context().signal);
       const results = await captureInstalledPackage(exe, {
-        seconds: secondsOf(check.id, options), waitSeconds: HANDS_WAIT_S, signal: context().signal, log, step, move: MOVE, reading: context().reading, prepared: () => begin(options, 'installed'),
+        seconds: secondsOf(check.id, options), waitSeconds: HANDS_WAIT_S, signal: context().signal, log, step, move: MOVE, reading: context().reading,
+        includeTranscript: !context().ownedOnly, prepared: () => begin(options, 'installed'),
       });
       outcome = { results };
       return;
@@ -1968,7 +1968,7 @@ async function captureCheck(options) {
       if (!context().chooseApp) throw new Error('The selected workspace app is unavailable.');
       panel = { ...panel, ...await context().chooseApp(panel.projects) };
     }
-    log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
+    log.say(context().ownedOnly ? `[${clock()}] Found the panel.` : `[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
     if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);
     log.say(`[${clock()}] XR Build core: ${await coreVersion(panel.core)}`);
     if (check.id === 'headset-package') context().instruction?.('Checking Headset Setup in the selected workspace.', prep.setup);
@@ -2038,8 +2038,8 @@ async function captureCheck(options) {
     if (pacing) log.say(pacing.join('\n'));
     log.say(LINE);
     for (const phase of outcome?.phases ?? []) { log.record(''); for (const line of sampleTable(phase)) log.record(line); }
-    for (const line of outcome?.appendix ?? []) log.record(line);
-    if (!installed) {
+    if (!context().ownedOnly) for (const line of outcome?.appendix ?? []) log.record(line);
+    if (!installed && !context().ownedOnly) {
       log.record('');
       log.record(`Panel lines of this run (${logs.panelLines.length}):`);
       for (const line of logs.panelLines) log.record(line);
@@ -2056,7 +2056,7 @@ async function captureCheck(options) {
       log.say(`[${clock()}] The check stopped: ${failure.message}`);
       log.say('Local file saved up to the stop:');
     } else log.say(`[${clock()}] Finished. Saved locally:`);
-    for (const file of files) log.say(`  ${file}`);
+    for (const file of files) log.say(`  ${context().ownedOnly ? path.basename(file) : file}`);
     if (putBack) log.say(putBack);
     // The last lines of the log, so a reader finds the answer without scrolling past the host log.
     for (const line of outcome?.closing ?? []) log.record(line);

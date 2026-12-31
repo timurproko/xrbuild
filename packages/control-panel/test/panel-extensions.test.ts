@@ -89,8 +89,42 @@ test('unresponsive activation times out, does not retry on polls, and cannot str
     await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
     assert.equal((await fetch(server.url + 'api/ping')).status, 200);
     f.probe.release!(); await until(() => f.probe.closes === 1);
+    // The released attempt has settled, so this read starts a fresh one; this fixture's factory hangs on every start.
     assert.equal((await server.panel.extensions.status()).extensions.length, 0);
   } finally { f.probe.release?.(); }
+});
+
+// Intent (XR2-1194): a Recordings item missing until restart after a slow start; a timeout must not outlive its late attempt.
+test('an activation that finishes after the limit is listed by the next status without a restart', { timeout: 20000 }, async t => {
+  const f = await fixture(t), token = path.basename(path.dirname(f.workspace));
+  const probe = { release: null as (() => void) | null, starts: 0, closes: 0 };
+  (globalThis as any)[token] = probe;
+  t.after(() => { delete (globalThis as any)[token]; });
+  await fs.writeFile(path.join(f.plugin, 'server.mjs'), `const p=globalThis[${JSON.stringify(token)}];p.gate??=new Promise(r=>p.release=r);export async function createPanelExtension(){p.starts++;await p.gate;return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},request(){return {}},close(){p.closes++}}}`);
+  try {
+    const slow = await f.service.status();
+    assert.equal(slow.extensions.length, 0); assert.match(slow.problems.join(), /activation timed out/);
+    assert.equal(f.service.needsRestart('workspace:example'), true, 'a still-running attempt keeps the restart hint');
+    await f.service.status(); assert.equal(probe.starts, 1, 'polls never stack a second attempt');
+    probe.release!(); await until(() => probe.closes === 1 && !f.service.needsRestart('workspace:example'));
+    const next = await f.service.status();
+    assert.equal(next.extensions.length, 1); assert.deepEqual(next.problems, []); assert.equal(probe.starts, 2);
+  } finally { probe.release?.(); }
+});
+
+test('the first extension read during a job reconciles instead of answering an empty list', async t => {
+  const f = await fixture(t), port = await freePort(), server = createServer({ repo: f.core, workspace: f.workspace, port });
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  onTeardown(t, () => server.close());
+  let release!: () => void;
+  const gate = new Promise<void>(r => { release = r; });
+  server.panel.jobs.start('run', null, 'Job running before any extension read', () => gate);
+  try {
+    const read = () => fetch(`http://127.0.0.1:${port}/api/panel-extensions`).then(r => r.json());
+    assert.equal((await read()).extensions.length, 1, 'first read reconciles although a job runs');
+    assert.equal((await read()).extensions.length, 1);
+  } finally { release(); }
 });
 
 test('selected extension activation is passive, once per owner, and routes contain no source paths', async t => {
