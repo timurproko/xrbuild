@@ -110,6 +110,7 @@ import { discoverHandProviders, handProviderKey, webxrHandProvider, type HandPro
 import { compatibleLaunchUrl, launchParameters } from './launch-aliases.ts';
 import { isNativeLauncherDocument } from '@app/runtime/core';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
+import { RunHandsDelivery, type NativeHandObserver } from './features/run/hands-delivery.ts';
 import { LaunchDescription } from './features/run/launch-description.ts';
 import type { PreviewBuiltDocument, PreviewFilePorts, PreviewScope, RunRoutePorts } from './features/run/contracts.ts';
 import { correctionKey } from './hand-correction-state.ts';
@@ -537,7 +538,7 @@ export class Panel {
   nativeHandSocket: typeof WebSocket = WebSocket;
   private liveHands: LiveHands | null = null;
   private correctionArtifacts = new HandCorrectionArtifacts();
-  private nativeHandObserver: { live: LiveHands; url: string; close: () => void } | null = null;
+  private nativeHandObserver: NativeHandObserver | null = null;
   private stopPackageWatch: () => void = () => {};
   private previewProjection: (PreviewScope & { handPolicy: 'off' | 'webxr'; /** A run on a headset: what its pages are stamped with. */ headset?: { inputs: XrInputs; controllers: StampedControllerMapping | null }; builtDocument?: PreviewBuiltDocument }) | null = null;
   /** The run routes read and drive the run through these; the run members stay here until the run feature takes them. */
@@ -567,6 +568,7 @@ export class Panel {
   /** The app that runs, as it was admitted: the base of its live values until the run ends. */
   private activeRun: { projectId: string; manifest: Manifest } | null = null;
   private readonly launchDescription: LaunchDescription;
+  private readonly runHandsDelivery: RunHandsDelivery;
   private readonly settingsFeature: SettingsService;
   private readonly projectRefreshFeature: ProjectWorkingCopyRefresh;
 
@@ -593,6 +595,18 @@ export class Panel {
         servicesPending: this.servicesPending, servicesProblem: this.servicesProblem, servicesNeedRestart: this.servicesNeedRestart,
         preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview,
       }),
+    });
+    this.runHandsDelivery = new RunHandsDelivery({
+      runner: this.runner, handSessions: () => this.handSessions, correctionArtifacts: this.correctionArtifacts,
+      activeHandPresetId: () => this.activeHandPresetId, sessionHandPresetId: () => this.sessionHandPresetId, activeHandSource: () => this.activeHandSource,
+      currentRunHands: () => this.currentRunHands(), requireRunHands: id => this.requireRunHands(id),
+      liveHands: () => this.liveHands, setLiveHandsField: live => { this.liveHands = live; }, setRunHands: run => { this.runHands = run; },
+      nativeHandObserver: () => this.nativeHandObserver, setNativeHandObserver: observer => { this.nativeHandObserver = observer; },
+      nativeHandPolicy: () => this.nativeHandPolicy, clearNativeHandPolicy: () => { this.nativeHandPolicy = null; }, nativeHandSocket: () => this.nativeHandSocket,
+      takeControllerAssets: () => { const assets = this.controllerAssets; this.controllerAssets = null; return assets; },
+      setControllerAssetsCleanup: cleanup => { this.controllerAssetsCleanup = cleanup; },
+      clearHeadsetShot: () => { this.headsetShot = null; }, cancelHeadsetEyes: () => this.headsetEyes.cancel(),
+      clearPreviewProjection: () => { this.previewProjection = null; }, clearActiveRun: () => { this.activeRun = null; }, clearRunSettings: () => this.settingsFeature.clear(),
     });
     this.settingsFeature = new SettingsService({
       core: repo, workspace, projects,
@@ -812,22 +826,8 @@ export class Panel {
     } catch { /* The label is advisory: a catalog that cannot be read leaves it unchanged. */ }
   }
 
-  private handsDelivery(presetId = 'default') {
-    const targets = [(this.activeHandPresetId === presetId || this.currentRunHands()?.id === presetId) && this.runner.busy && this.liveHands ? { target: 'App', delivery: this.liveHands.delivery, state: this.liveHands.deliveryState } : null,
-      this.sessionHandPresetId === presetId && this.handSessions.live ? { target: 'Hands', delivery: this.handSessions.live.delivery, state: this.handSessions.live.deliveryState } : null].filter((v): v is NonNullable<typeof v> => !!v);
-    const deliveryState = targets.some(t => t.state === 'failed') ? 'failed' : targets.some(t => t.state === 'pending') ? 'pending' : targets.length ? 'applied' : 'saved';
-    return { delivery: targets.length > 1 ? targets.map(t => `${t.target}: ${t.delivery}`).join('; ') : targets[0]?.delivery ?? 'Saved for next launch', deliveryState, targets };
-  }
-
-  private correctionDelivery(id: string) {
-    const live = this.sessionHandPresetId === id && this.handSessions.live ? this.handSessions.live : isRunHandsId(id) ? this.requireRunHands(id).live : this.activeHandPresetId === id && this.runner.busy ? this.liveHands : null;
-    if (!live) return null;
-    const e = live.envelope;
-    // The layers the run was told to apply, in run order, each by its key; every layer's card reads its own entry.
-    return { runId: e.runId, savedRevision: e.revision, layers: e.correction?.layers.map(l => l.key) ?? [],
-      outcome: live.correctionState?.status ?? null, requestedGeneration: e.sequence + 1, appliedGeneration: live.deliveryState === 'applied' ? e.sequence + 1 : 0,
-      phase: live.deliveryState === 'failed' ? 'Failed' : live.deliveryState === 'pending' ? 'Preparing' : 'Ready', reason: live.deliveryState === 'failed' ? live.delivery : '' };
-  }
+  private handsDelivery(presetId = 'default') { return this.runHandsDelivery.handsDelivery(presetId); }
+  private correctionDelivery(id: string) { return this.runHandsDelivery.correctionDelivery(id); }
   private async deliverCorrection(presetId: string, state: import('./hands-state.ts').HandsState): Promise<void> {
     const targets = [this.sessionHandPresetId === presetId ? this.handSessions.live : null, isRunHandsId(presetId) ? this.requireRunHands(presetId).live : this.activeHandPresetId === presetId && this.runner.busy ? this.liveHands : null];
     for (const live of targets) if (live) {
@@ -844,12 +844,7 @@ export class Panel {
   }
 
   private meshRunForPreset(id: string): HandMeshRun | null { return this.handsFeature.meshRunForPreset(id); }
-  private setLiveHands(live: LiveHands | null, postprocessing?: unknown, context?: HandsRunContext, correction?: unknown): void {
-    if (this.liveHands === live) return;
-    if (this.liveHands) this.correctionArtifacts.retire(this.liveHands.envelope.runId);
-    this.liveHands?.close(); this.nativeHandObserver?.close(); this.nativeHandObserver = null; this.liveHands = live;
-    this.runHands = live ? new HandsRunOverrides(live, this.activeHandSource, postprocessing, context ?? { projectId: '', projectName: 'Running app', presetId: this.activeHandPresetId, presetName: 'Default' }, correction) : null;
-  }
+  private setLiveHands(live: LiveHands | null, postprocessing?: unknown, context?: HandsRunContext, correction?: unknown): void { this.runHandsDelivery.setLiveHands(live, postprocessing, context, correction); }
   private controllerAssets: { route: string; folder: string } | null = null;
   private controllerAssetsPreparing: Promise<string> | null = null;
   private controllerAssetsCleanup: Promise<void> = Promise.resolve();
@@ -863,26 +858,9 @@ export class Panel {
     if (this.previewProjection === projection) this.endRun();
     await this.controllerAssetsCleanup;
   }
-  /** What a run was admitted with and every temporary change made in it go with the run. */
-  private endRun(): void { const assets = this.controllerAssets; this.controllerAssets = null; if (assets) this.controllerAssetsCleanup = fs.rm(assets.folder, { recursive: true, force: true, maxRetries: 3 }).catch(error => { log(`Controller asset cleanup failed: ${error.message}`); }); this.headsetShot = null; this.headsetEyes.cancel(); this.nativeHandPolicy = null; this.setLiveHands(null); this.previewProjection = null; this.activeRun = null; this.settingsFeature.clear(); }
-  private async deliverRunHands(live: LiveHands): Promise<void> {
-    if (this.nativeHandPolicy === null) return; // Browser consumer polls its existing run-bound channel.
-    const expected = live.envelope;
-    try {
-      const channel = this.runner.state().channelUrl;
-      if (!channel) throw new Error('Running host channel is unavailable. Retry or relaunch.');
-      live.acknowledge(await sendHandProfile(channel, expected, this.nativeHandSocket));
-    } catch (error) { if (live.envelope === expected) live.fail((error as Error).message); }
-  }
-
-  private syncNativeHandObserver(state: Pick<RunState, 'phase' | 'channelUrl'>): void {
-    const live = this.liveHands;
-    const url = live && this.nativeHandPolicy !== null && (state.phase === 'starting' || state.phase === 'running') ? state.channelUrl : null;
-    if (this.nativeHandObserver && (this.nativeHandObserver.live !== live || this.nativeHandObserver.url !== url)) {
-      this.nativeHandObserver.close(); this.nativeHandObserver = null;
-    }
-    if (live && url && !this.nativeHandObserver) this.nativeHandObserver = { live, url, close: observeHandProfile(url, live, this.nativeHandSocket) };
-  }
+  private endRun(): void { this.runHandsDelivery.endRun(); }
+  private deliverRunHands(live: LiveHands): Promise<void> { return this.runHandsDelivery.deliverRunHands(live); }
+  private syncNativeHandObserver(state: Pick<RunState, 'phase' | 'channelUrl'>): void { this.runHandsDelivery.syncNativeHandObserver(state); }
 
   /** Explicit Rebuild and automatic action preparation share this recipe. Discovery never installs. */
   rebuildDeps = { setupServices: setupEmbeddedServices, rebuildNative: rebuildHostInWorker,
