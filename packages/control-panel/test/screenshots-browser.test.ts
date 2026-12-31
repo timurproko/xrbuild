@@ -131,6 +131,87 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
   });
 });
 
+// Reported: "when i click more options menu not opens". Real presses and keys, since a menu drawn under the modal viewer
+// or closed by the click that opened it is still in the page: the menu must be the top element where it is drawn.
+test('More options in the full-screen viewer opens its menu above the viewer at a wide and a narrow window, Save works, and Escape closes the menu before the viewer', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel, seed } = await fixture(t);
+  await seed('station', 'sbs', 80, Date.now() - 60000);
+  const downloads = await temporaryDirectory(t, { prefix: 'shots-downloads' });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
+    const centre = (selector: string) => evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`) as Promise<{ x: number; y: number }>;
+    const press = async (selector: string) => {
+      const { x, y } = await centre(selector);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+      await evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
+    };
+    const key = async (name: 'Enter' | 'Escape') => {
+      const code = name === 'Enter' ? 13 : 27;
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code: name, windowsVirtualKeyCode: code, ...(name === 'Enter' ? { text: '\r' } : {}) });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code });
+      await evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
+    };
+    const shot = async (name: string) => {
+      if (!process.env.XRB_EVIDENCE_DIR) return;
+      const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+      await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
+    };
+    const menu = '[role="menu"][aria-label="Viewer actions"]', more = 'dialog.shot-viewer [aria-label="More actions"]';
+    const rows = `[...document.querySelectorAll('${menu} [role="menuitem"]')].map(i => i.textContent).join()`;
+    // Every row of the open menu is the element drawn at its own centre, and the whole menu is inside the window.
+    const onTop = `(() => { const m = document.querySelector('${menu}'); if (!m || m.hidden) return false; const box = m.getBoundingClientRect();
+      if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) return false;
+      return [...m.querySelectorAll('[role="menuitem"]')].every(i => { const r = i.getBoundingClientRect(); return i.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }); })()`;
+    await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+    const tile = '#activity-plugin-bundled-hand-recorder-recordings .shot-tile';
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
+    await evaluate(`document.querySelector('#projects button').click()`);
+    await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
+    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
+    await until(`!!document.querySelector('${tile}')`);
+    for (const [width, height] of [[1280, 760], [520, 720]]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))');
+      await press(tile);
+      await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
+
+      await press(more);
+      assert.equal(await evaluate(onTop), true, `at ${width} px the menu opens on the press and is drawn above the viewer`);
+      assert.equal(await evaluate(rows), 'Save left eye,Save right eye,Copy');
+      await shot(`viewer-menu-${width}`);
+      await press(more);
+      assert.equal(await evaluate(`document.querySelector('${menu}').hidden`), true, 'a second press on More options closes the menu');
+
+      // Keyboard: Enter opens the menu on its first row; Escape closes the menu and returns to the button, then closes the viewer.
+      await evaluate(`document.querySelector('${more}').focus()`);
+      await key('Enter');
+      assert.equal(await evaluate(onTop), true, `at ${width} px Enter opens the menu above the viewer`);
+      assert.equal(await evaluate(`document.activeElement.textContent`), 'Save left eye');
+      await key('Escape');
+      assert.equal(await evaluate(`document.querySelector('${menu}').hidden && !!document.querySelector('dialog.shot-viewer[open]') && document.activeElement === document.querySelector('${more}')`), true, 'the first Escape closes only the menu');
+      await key('Escape');
+      await until(`!document.querySelector('dialog.shot-viewer')`);
+    }
+
+    await press(tile);
+    await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
+    await press(more);
+    await press(`${menu} [role="menuitem"]:nth-child(2)`);
+    await until(`!!document.querySelector('${menu}').hidden`);
+    let saved = '';
+    for (let i = 0; i < 150 && !saved; i++) { saved = (await fs.readdir(downloads)).find(name => name.endsWith('.png')) ?? ''; if (!saved) await sleep(40); }
+    assert.equal(saved, 'Sample-right.png', 'Save right eye downloads the right eye');
+    // The fixture's right eye is pure blue and 40 x 40: the saved picture is that half at full resolution.
+    const picture = (await fs.readFile(path.join(downloads, saved))).toString('base64');
+    assert.deepEqual(await evaluate(`(async () => { const image = new Image(); image.src = 'data:image/png;base64,${picture}'; await image.decode();
+      const c = document.createElement('canvas'); c.width = image.width; c.height = image.height; const g = c.getContext('2d'); g.drawImage(image, 0, 0);
+      return [image.width, image.height, ...g.getImageData(image.width / 2, image.height / 2, 1, 1).data.slice(0, 3)]; })()`), [40, 40, 0, 0, 255]);
+  });
+});
+
 // Reported on a Headset run: the camera kept disappearing from the run bar while the app launched and ran, and its icon
 // was too big and should be 10% smaller. The camera used to move into the header's run control, hidden on the Apps page,
 // whenever either control redrew for a new run state. The Headset stages below are the ones a real Headset run reports.

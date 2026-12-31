@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
 import { createPortal } from 'react-dom';
 import { Badge, Button, Grid, Icon, IconButton, Media, Segmented, SegmentedButton, Select, Slider } from '../../design-system/components/index.ts';
-import { ContextMenu, EmptyState, MenuItem } from '../../design-system/composites/index.ts';
+import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, photoDetail, useStore, type Item, type Photo, type Store, type Take } from './model.ts';
 
@@ -88,15 +88,14 @@ function Tile({ item, ctx, onOpen, onMenu }: { item: Item; ctx: Context; onOpen(
   );
 }
 
+/** The viewer's three-dot menu is the shared Popover: a ContextMenu opened by a left click is closed again by the Apps page's document-wide click handler. */
 function ActionMenu({ onSave, onCopy, saveLabels }: { onSave(eye: Eye): void; onCopy?(): void; saveLabels: { eye: Eye; label: string }[] }) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  return <>
-    <IconButton icon="more-vertical" label="More actions" aria-haspopup="menu" onClick={event => { const r = (event.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.right, y: r.bottom }); }} />
-    <ContextMenu label="Viewer actions" at={at} onClose={() => setAt(null)}>
-      {saveLabels.map(save => <MenuItem key={save.eye} onClick={() => { setAt(null); onSave(save.eye); }}>{save.label}</MenuItem>)}
-      {onCopy ? <MenuItem onClick={() => { setAt(null); onCopy(); }}>Copy</MenuItem> : null}
-    </ContextMenu>
-  </>;
+  return <Popover icon="more-vertical" label="More actions" menuLabel="Viewer actions">
+    {close => <>
+      {saveLabels.map(save => <MenuItem key={save.eye} onClick={() => { close(); onSave(save.eye); }}>{save.label}</MenuItem>)}
+      {onCopy ? <MenuItem onClick={() => { close(); onCopy(); }}>Copy</MenuItem> : null}
+    </>}
+  </Popover>;
 }
 
 function Viewer({ label, title, platform, controls, actions, onClose, onStep, children, count }: { label: string; title: string; platform: string; controls?: React.ReactNode; actions?: React.ReactNode; onClose(): void; onStep(by: number): void; children: React.ReactNode; count: string }) {
