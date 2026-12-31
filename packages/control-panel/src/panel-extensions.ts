@@ -42,6 +42,7 @@ const validAgents = (value: unknown): value is AgentsServiceV1 => !!value && typ
   && ['availability', 'chat', 'image'].every(name => typeof (value as Record<string, unknown>)[name] === 'function');
 interface Loaded { identity: string; key: string; root: string; instance: PanelExtensionInstance; abort: AbortController; activity: object; descriptor: { key: string; entry: string; styles: string[]; api: string; version: number } }
 const EXPORT = 'panel-extension';
+const ACTIVATION_TIMEOUT = 'Panel extension activation timed out';
 const deadline = async (work: unknown, ms: number) => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try { await Promise.race([Promise.resolve(work), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Panel extension cleanup timed out')), ms); })]); }
@@ -57,7 +58,7 @@ async function activation<T>(work: Promise<T>, abort: AbortController): Promise<
       cancel = () => reject(new Error('Panel extension activation cancelled'));
       abort.signal.addEventListener('abort', cancel, { once: true });
       if (abort.signal.aborted) cancel();
-      timer = setTimeout(() => { reject(new Error('Panel extension activation timed out')); abort.abort(); }, 5000);
+      timer = setTimeout(() => { reject(new Error(ACTIVATION_TIMEOUT)); abort.abort(); }, 5000);
     })]);
   } finally { clearTimeout(timer); abort.signal.removeEventListener('abort', cancel); }
 }
@@ -72,6 +73,7 @@ export class PanelExtensions {
   private executed = new Map<string, string>();
   private failed = new Map<string, string>();
   private blocked = false;
+  private reconciled = false;
   private restartOwners = new Set<string>();
   private wanted = new Set<string>();
   private core: string;
@@ -85,6 +87,8 @@ export class PanelExtensions {
     for (const entry of this.loaded.values()) if (entry.key.slice(entry.key.indexOf(':') + 1) === AGENTS_PLUGIN_ID && validAgents(entry.instance.agents)) return entry.instance.agents;
     return null;
   }
+  /** Whether a first reconcile has completed; until then an empty status is not an answer. */
+  get hasReconciled() { return this.reconciled; }
   has(key: string) { return this.loaded.has(key); }
   needsRestart(key?: string): boolean {
     return key ? this.failed.has(key) || this.restartOwners.has(key) || this.blocked && this.executed.has(key)
@@ -144,8 +148,9 @@ export class PanelExtensions {
         if (this.closed || this.blocked) break;
         const abort = new AbortController(); this.pending.add(abort);
         let instance: PanelExtensionInstance | undefined;
+        let work: Promise<PanelExtensionInstance> | undefined;
         try {
-          const work = (async () => {
+          work = (async () => {
             this.executed.set(owner.key, identity);
             const module = await import(pathToFileURL(resolved.file).href);
             if (abort.signal.aborted) throw new Error('Panel extension activation cancelled');
@@ -168,12 +173,20 @@ export class PanelExtensions {
           const prefix = `/panel-extensions/${encodeURIComponent(owner.key)}/`;
           this.loaded.set(owner.key, { identity, key: owner.key, root: owner.sourceRoot, instance: ready, abort, activity: abort, descriptor: { key: owner.key, version: 1, entry: prefix + ready.browser.entry, styles: (ready.browser.styles ?? []).map(f => prefix + f), api: `/api/panel-extensions/${encodeURIComponent(owner.key)}/` } });
         } catch (error) {
-          this.failed.set(owner.key, `${(error as Error).message}; restart the panel`);
+          const message = `${(error as Error).message}; restart the panel`;
+          this.failed.set(owner.key, message);
+          // A timeout is transient: once the late attempt has settled, the next read activates again. While it
+          // runs the entry stays, so polls never stack a second attempt on a factory that ignores its signal.
+          if ((error as Error).message === ACTIVATION_TIMEOUT && work) {
+            const forgive = () => { if (this.failed.get(owner.key) === message) this.failed.delete(owner.key); };
+            work.then(forgive, forgive);
+          }
           abort.abort(); await this.cleanup(instance); throw error;
         }
         finally { this.pending.delete(abort); }
       } catch (error) { this.problems.push(`${owner.key}: ${(error as Error).message}`); }
     }
+    this.reconciled = true;
   }
   async status({ reconcile = true } = {}) {
     if (reconcile) await this.refresh();
