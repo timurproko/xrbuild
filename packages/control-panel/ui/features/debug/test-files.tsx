@@ -62,7 +62,7 @@ function ConfirmDelete({ name, close, confirm }: { name: string; close(): void; 
 function ResultRow({ run, scope, app, platform, remove, warn }: { run: CheckRun; scope: string; app: string; platform: string; remove(id: string): void; warn(text: string): void }) {
   const [open, setOpen] = useState(false), [text, setText] = useState<string | null>(null), [asking, ask] = useState(false);
   const look = OUTCOME[run.outcome], when = new Date(run.start).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  const name = `${scope} · ${app} · ${platform} · ${when}`;
+  const name = `${scope} Â· ${app} Â· ${platform} Â· ${when}`;
   const toggle = (now: boolean) => {
     setOpen(now);
     if (now && text === null) void testApi<{ text: string }>('/file', { run: run.id, artifact: 'report' }).then(value => setText(value.text)).catch(e => warn(e.message));
