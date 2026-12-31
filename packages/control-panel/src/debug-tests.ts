@@ -123,6 +123,8 @@ export class DebugTests {
         return { signal: press.signal, end: () => { if (this.next === press) this.next = null; run.canAdvance = false; update('advance-ended'); } };
       },
       completed: id=>{complete(id);update('completed:'+id);},
+      // The question, instruction or step that follows saves it.
+      substeps: state => { run.substeps = state ?? undefined; },
       part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; update('part:'+id); },
       instruction: (text, preparation) => {
         if (signal.aborted) return;
@@ -181,7 +183,7 @@ export class DebugTests {
           const reason = (error as Error).message; run.instruction = reason; update('failed');
           if (run.attempt > 1 || run.current || /could not confirm cancellation|could not remove|could not close/i.test(reason)) throw error;
           if (await question(reason, ['Retry preparation','Save failure'], true) !== 'Retry preparation') throw error;
-          run.attempt++; run.current = null; if (run.preparation) run.preparation.current = 0; run.instruction = 'Checking prerequisites again.'; update('retry');
+          run.attempt++; run.current = null; run.substeps = undefined; if (run.preparation) run.preparation.current = 0; run.instruction = 'Checking prerequisites again.'; update('retry');
         }
       }
     } catch (error) { run.outcome = signal.aborted ? 'stopped' : 'failed'; run.instruction = signal.aborted ? 'Stopped.' : (error as Error).message; }
@@ -189,7 +191,7 @@ export class DebugTests {
       this.note = null;
       // A Hands take still recording belongs to this run: it is saved before the run's report closes.
       await this.ports.endCaptures?.().catch(error => this.ports.log(`Could not end the capture: ${(error as Error).message}`));
-      run.prompt = null; update(run.outcome); await writes;
+      run.prompt = null; run.substeps = undefined; update(run.outcome); await writes;
       if (journalError) throw journalError;
       // A failed run keeps its reason and the panel's Output lines, so the report alone says why a headset check gave up.
       const output = this.ports.outputLines?.(run.start) ?? [];

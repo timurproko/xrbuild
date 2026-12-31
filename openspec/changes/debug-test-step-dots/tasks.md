@@ -5,9 +5,9 @@
 
 ## 2. Each test lists its substeps
 
-- [ ] 2.1 List each Debug test's substeps per step in `tools/pc-checks`, from the tables its runner loops over
-- [ ] 2.2 Follow each step's questions and instructions through its list in the engine and keep the position in the run
-- [ ] 2.3 Run each test's real sequence with stand-in answers against its list
+- [x] 2.1 List each Debug test's substeps per step in `tools/pc-checks`, from the tables its runner loops over
+- [x] 2.2 Follow each step's questions and instructions through its list in the engine and keep the position in the run
+- [x] 2.3 Run each test's real sequence with stand-in answers against its list
 
 ## 3. Dots show the substeps
 

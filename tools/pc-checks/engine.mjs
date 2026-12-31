@@ -14,6 +14,7 @@ import { MODE_LANES, NATIVE_STEP, matrixResults } from './mode-matrix.mjs';
 import { liveRenderLabel, liveSwitchUnavailableReason, renderChosen, renderDrawn, renderPatch, renderResults } from './render-results.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
 import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
+import { followSubsteps } from './substeps.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
@@ -1915,8 +1916,9 @@ const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
 export function executeCheck(options, interaction = {}) {
-  return execution.run({ ...interaction, check:options.check, jobs: new Map() }, () => captureCheck(options));
+  return execution.run({ ...followSubsteps(options, interaction), check:options.check, jobs: new Map() }, () => captureCheck(options));
 }
+
 
 async function captureCheck(options) {
   const check = CHECKS.find(c => c.id === options.check);
