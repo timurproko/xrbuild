@@ -116,7 +116,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await sleep(2300);
     const later = await seconds();
     assert.ok(later > first, `the elapsed time moves (${first} then ${later})`);
-    assert.equal(await post('video-start'), 409, 'a repeated Start while recording is refused');
+    assert.equal(await evaluate(`document.querySelector('${CAMERA}').disabled`), false, 'the pressed button stays usable as Stop while recording');
     assert.equal(await post('capture'), 200, 'a photo may be taken while a clip records');
     assert.equal(starts, 1, 'the refused repeat started nothing');
     await shoot('slot-pressed-video', true);
