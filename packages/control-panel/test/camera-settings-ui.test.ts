@@ -7,9 +7,10 @@ import { appSource } from './app-source.ts';
 const ui = path.resolve(import.meta.dirname, '../ui');
 
 test('project 2D mode replaces global camera settings and keeps the remaining controls explicit', async () => {
-  const [html, app, navigation, style, design, panel, server, fullscreenHtml, fullscreenApp] = await Promise.all([
+  const [html, app, navigation, style, design, panel, launchDescription, server, fullscreenHtml, fullscreenApp] = await Promise.all([
     ...['pages/index.html', 'pages/app.js', 'features/shell/navigation.js', 'pages/style.css', 'design-system/design-system.css'].map((file) => /(?:^|\/)app\.js$/.test(file) ? appSource() : fs.readFile(path.join(ui, file), 'utf8')),
     fs.readFile(path.resolve(import.meta.dirname, '../src/panel.ts'), 'utf8'),
+    fs.readFile(path.resolve(import.meta.dirname, '../src/features/run/launch-description.ts'), 'utf8'),
     fs.readFile(path.resolve(import.meta.dirname, '../src/server.ts'), 'utf8'),
     fs.readFile(path.join(ui, 'pages/fullscreen-preview.html'), 'utf8'),
     fs.readFile(path.join(ui, 'pages/fullscreen-preview.js'), 'utf8'),
@@ -21,7 +22,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.doesNotMatch(app, /camera-channel-options|camera-projection-options|Camera projection|saveCameraProjection|globalSettings/);
   assert.doesNotMatch(server, /readGlobalSettings|saveGlobalSettings|settings-changed/);
   assert.doesNotMatch(panel, /XRB_DISTRIBUTION_CHANNEL|XRB_CAMERA_PROJECTION|appBuildContext/);
-  assert.match(panel, /appEnv\(\)[\s\S]*XRB_CORE: this\.repo/);
+  assert.match(launchDescription, /appEnv\(\)[\s\S]*XRB_CORE: this\.ports\.repo/);
   assert.match(panel, /resolveRun\(\{ operation: 'host-runtime', backend: 'native', display: selection\.display, flat \}\)/);
   assert.match(panel, /--camera-projection=\$\{runtime\.cameraProjection\}/);
   assert.match(panel, /switchView: runtime\.external/);
