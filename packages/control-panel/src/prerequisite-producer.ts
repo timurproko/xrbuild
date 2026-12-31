@@ -371,7 +371,7 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Reviewed for PC video: video_recorder.cpp/.h add the GPU H.264 recorder and an offline single-eye export, presenter.cpp/.h tap
 // the page on the render thread, main.cpp gains the one-shot --export-eye command that runs before the app host starts and never
 // reaches prerequisite admission, and host_tests.cpp covers both. Setup resources, prerequisite admission, dependency pins and the host build recipe are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = '6c8c7536d13d1c527cf2856acdd7f082437293c7e1de3c7a9e65ad30ea35750d';
+export const REVIEWED_PREREQUISITE_PRODUCER = '3955f46258d12378c7182a3e65f3cd89d3485b6b505415ab778c0349dc409629';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

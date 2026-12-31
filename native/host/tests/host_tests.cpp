@@ -1855,7 +1855,7 @@ static void testVideoRecorder() {
   EXPECT(videorec::admit(3840, 1080, true).empty());
   // Too wide for the encoder at its own size: the paired 2560 x 720 step-down is the only candidate, never a split or one eye.
   EXPECT(videorec::admit(7680, 2160, true).empty());
-  EXPECT(videorec::candidateSizes(7680, 2160, true).size() == 1 && videorec::candidateSizes(7680, 2160, true)[0] == videorec::Size{2560, 720});
+  EXPECT(videorec::candidateSizes(7680, 2160, true).size() == 1 && videorec::candidateSizes(7680, 2160, true)[0] == (videorec::Size{2560, 720}));
   EXPECT(videorec::candidateSizes(3840, 1080, true).size() == 2 && videorec::candidateSizes(1280, 360, true).size() == 1);
   EXPECT(videorec::candidateSizes(1920, 1080, false).size() == 1 && videorec::candidateSizes(7680, 2160, false).empty());
   EXPECT(!videorec::admit(7680, 2160, false).empty());
