@@ -16,6 +16,16 @@ interface AppSection { key: string; title: string; draw(frame: SectionFrame, fir
 
 const APP_TITLE = 'App';
 
+/** A library's fields in runs: the settings before its first sub-heading, then each sub-heading with the settings under it. */
+function libraryGroups(fields: LibraryField[]) {
+  const groups: Array<{ heading?: Extract<LibraryField, { kind: 'heading' }>; fields: Exclude<LibraryField, { kind: 'heading' }>[] }> = [];
+  for (const field of fields) {
+    if (field.kind === 'heading') groups.push({ heading: field, fields: [] });
+    else { if (!groups.length) groups.push({ fields: [] }); groups[groups.length - 1].fields.push(field); }
+  }
+  return groups;
+}
+
 /** A library's ID in an element ID and a tab's key: anything but letters, digits, `_` and `-` becomes `-`. */
 const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
 
@@ -50,7 +60,17 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   for (const library of libraries) sections.push({ key: libraryKey(library.id), title: library.title, draw: (frame, first) => (
     <section key={library.id} {...frame} data-settings-library={library.id}>
       {!first ? <h3 className="ds-section-label">{library.title}</h3> : null}
-      <Grid className="settings-grid">{library.fields.map(field => <PropertyField key={field.kind === 'select' ? field.select.name : field.name} property={field} />)}</Grid>
+      {libraryGroups(library.fields).map((group, index) => {
+        const grid = <Grid className="settings-grid">{group.fields.map(field => <PropertyField key={field.kind === 'select' ? field.select.name : field.name} property={field} />)}</Grid>;
+        if (!group.heading) return <div key={`ungrouped-${index}`} className="settings-library-group">{grid}</div>;
+        const id = `${libraryKey(library.id)}-${group.heading.name}`;
+        return (
+          <section key={group.heading.name} className="ds-stack settings-subgroup ds-section-divider settings-library-group" aria-labelledby={id}>
+            <h3 className="ds-section-label" id={id} data-settings-heading={group.heading.name}>{group.heading.label}</h3>
+            {grid}
+          </section>
+        );
+      })}
     </section>
   ) });
   if (model.ai) {

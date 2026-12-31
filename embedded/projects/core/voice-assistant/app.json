@@ -1,0 +1,131 @@
+{
+  "name": "Voice Assistant",
+  "kind": "app",
+  "componentLibrary": {
+    "parameters": {
+      "understandingHeading": {
+        "type": "heading",
+        "label": "Understanding"
+      },
+      "unsure": {
+        "type": "choice",
+        "label": "When unsure",
+        "default": "ask",
+        "options": [
+          {
+            "value": "ask",
+            "label": "Ask which one"
+          },
+          {
+            "value": "show",
+            "label": "Show what it would do"
+          },
+          {
+            "value": "nothing",
+            "label": "Do nothing"
+          }
+        ]
+      },
+      "multi": {
+        "type": "toggle",
+        "label": "Several actions",
+        "default": "on"
+      },
+      "performanceHeading": {
+        "type": "heading",
+        "label": "Performance"
+      },
+      "device": {
+        "type": "choice",
+        "label": "Commands model on",
+        "default": "gpu",
+        "lock": "next-start",
+        "options": [
+          {
+            "value": "gpu",
+            "label": "Graphics card · 570 MB"
+          },
+          {
+            "value": "cpu",
+            "label": "Processor · 570 MB"
+          },
+          {
+            "value": "either",
+            "label": "Either · 570 MB"
+          }
+        ]
+      },
+      "load": {
+        "type": "choice",
+        "label": "Load models",
+        "default": "start",
+        "lock": "next-start",
+        "options": [
+          {
+            "value": "start",
+            "label": "When the app starts"
+          },
+          {
+            "value": "first-use",
+            "label": "On first use"
+          }
+        ]
+      },
+      "diagnosticsHeading": {
+        "type": "heading",
+        "label": "Diagnostics"
+      },
+      "developer": {
+        "type": "toggle",
+        "label": "Developer view",
+        "default": "off"
+      },
+      "keepText": {
+        "type": "toggle",
+        "label": "Keep transcripts in logs",
+        "default": "off"
+      }
+    }
+  },
+  "componentLibraries": {
+    "bundled:voice-assistant": {
+      "props": {
+        "unsure": "unsure",
+        "multi": "multi",
+        "device": "device",
+        "load": "load",
+        "developer": "developer",
+        "keepText": "keepText"
+      },
+      "defaults": {
+        "unsure": "ask",
+        "multi": "on",
+        "device": "gpu",
+        "load": "start",
+        "developer": "off",
+        "keepText": "off"
+      }
+    },
+    "bundled:ui-kit": {
+      "props": {
+        "theme": "theme",
+        "accentColor": "accentColor"
+      },
+      "defaults": {
+        "theme": "accent",
+        "accentColor": "#4a7dff"
+      }
+    }
+  },
+  "description": "Control an app by voice. Library with a test app of two states.",
+  "entry": "dist",
+  "scripts": {
+    "build": "build",
+    "dev": "dev"
+  },
+  "icon": "icon.png",
+  "iconColor": "blue",
+  "display": "desktop",
+  "inputs": [],
+  "fullscreen": false
+}

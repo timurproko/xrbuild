@@ -148,9 +148,9 @@ test('the Tests App list and its button show each app with the icon the Apps lis
   const server = await panel(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, mobile: false, deviceScaleFactor: 1 });
-    await navigate(server.url, `!document.body.classList.contains('workspace-pending') && document.querySelectorAll('.proj img[src]').length===3`);
+    await navigate(server.url, `!document.body.classList.contains('workspace-pending') && document.querySelectorAll('.proj img[src]').length===4`);
     const apps = await evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('.proj')).map(row=>[row.querySelector('.name').textContent,row.querySelector('img').getAttribute('src')]))`) as Record<string, string>;
-    assert.deepEqual(Object.keys(apps).sort(), ['Launcher', 'UI Kit', LONG_APP].sort());
+    assert.deepEqual(Object.keys(apps).sort(), ['Launcher', 'UI Kit', 'Voice Assistant', LONG_APP].sort());
     await navigate(testsPage(server), `!!document.querySelector('[name="test-app"]')?.closest('.dropdown').querySelector('.dropdown-btn img')`);
     const button = await evaluate(`(()=>{const img=document.querySelector('[name="test-app"]').closest('.dropdown').querySelector('.dropdown-btn').firstElementChild;return [img.nextElementSibling.textContent,img.getAttribute('src')];})()`) as [string, string];
     // Alone on its row, the App dropdown runs the Run card's full width, as the captain asked of every lone dropdown.
@@ -158,7 +158,7 @@ test('the Tests App list and its button show each app with the icon the Apps lis
     assert.equal(appWidth, rowWidth, 'the App dropdown fills its row');
     assert.equal(button[1], apps[button[0]], `the button shows ${button[0]} with its Apps icon`);
     await evaluate(`document.querySelector('[name="test-app"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
-    await until(evaluate, `document.querySelectorAll('.dropdown-list [role=option] img.ds-option-icon').length===3`);
+    await until(evaluate, `document.querySelectorAll('.dropdown-list [role=option] img.ds-option-icon').length===4`);
     assert.deepEqual(await evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('.dropdown-list [role=option]')).map(option=>[option.querySelector('.ds-option-label').textContent,option.querySelector('img.ds-option-icon').getAttribute('src')]))`), apps);
     await until(evaluate, `Array.from(document.querySelectorAll('.dropdown-list [role=option] img.ds-option-icon')).every(img=>img.complete&&img.naturalWidth>0)`);
   });

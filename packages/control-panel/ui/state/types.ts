@@ -91,8 +91,11 @@ export type AppControl =
   | { kind: 'number'; label: string; name: string; value: number | string; min: number; max: number; step: number; disabled?: boolean; title?: string; error: string | null };
 
 export type LibraryField =
-  | { kind: 'color'; label: string; name: string; value: string; error: string | null }
-  | { kind: 'select'; select: SelectModel & { label: string } };
+  | { kind: 'color'; label: string; name: string; value: string; error: string | null; disabled?: boolean }
+  | { kind: 'boolean'; label: string; name: string; checked: boolean; disabled?: boolean; title?: string; error: string | null }
+  | { kind: 'select'; select: SelectModel & { label: string } }
+  /** A sub-heading between a library's settings; it has no input. */
+  | { kind: 'heading'; label: string; name: string };
 
 export interface AppModel {
   /** The app's own settings: General (settings no section names), then each section its app.json declares. */

@@ -102,6 +102,8 @@ function textKeys(text) {
 
 /** Banned names in a text: [{ line, word }]. `banned` is a Set of hashes. */
 export function findNames(text, banned) {
+  // Package integrity digests are random base64: a banned short name can appear in one by chance and is no name.
+  text = text.replace(/\bsha(?:1|256|384|512)-[A-Za-z0-9+/]{20,}={0,2}/g, (digest) => ' '.repeat(digest.length));
   const hits = [];
   const lineStarts = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === '\n') lineStarts.push(i + 1);

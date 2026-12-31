@@ -2,8 +2,8 @@
 
 This is the core-owned, public embedded workspace. It includes **consolidated WebXR publisher** with local/explicit production
 destinations, **the Azure publisher** (off by default) for the user's own storage account website, **the authored hand provider/recording library and retained calibration/future-provider source**, including its nested package and tests, and
-**the explicitly configured headset launcher packager**. Seven standalone project groups preserve their core/archive placement:
-launcher, UI showcase, cube example and four archived capability-aware diagnostics. Portable defaults select desktop/no input;
+**the explicitly configured headset launcher packager**. Eight standalone project groups preserve their core/archive placement:
+launcher, UI showcase, Voice Assistant library, cube example and four archived capability-aware diagnostics. Portable defaults select desktop/no input;
 there are no live publication, package/signing or machine identities. Optional hardware remains an explicit choice. The independent user/private workspace
 is never enrolled here. Each additional source promotion requires an audited file/dependency
 allowlist and explicit export approval; a buildable package is not evidence of redistribution permission.

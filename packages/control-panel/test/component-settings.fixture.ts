@@ -14,7 +14,7 @@ export async function copyPanelRuntimeModules(core: string) {
   }
 }
 
-export async function componentSettingsFixture(t: TestContext, options: { libraryName?: string; launcher?: object; bundled?: object; plain?: object } = {}) {
+export async function componentSettingsFixture(t: TestContext, options: { libraryName?: string; launcher?: object; bundled?: object; plain?: object; libraries?: Record<string, object> } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'component-settings' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const writeProject = async (owner: string, name: string, extra = {}) => {
@@ -27,6 +27,8 @@ export async function componentSettingsFixture(t: TestContext, options: { librar
   const kit = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/ui-kit/app.json'), 'utf8'));
   const launcher = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/launcher/app.json'), 'utf8'));
   await writeProject(path.join(core, 'embedded'), 'ui-kit', { name: options.libraryName ?? 'UI Kit', componentLibrary: kit.componentLibrary });
+  // More libraries beside UI Kit, named by their folder: a folder `voice` is the library `bundled:voice`.
+  for (const [folder, componentLibrary] of Object.entries(options.libraries ?? {})) await writeProject(path.join(core, 'embedded'), folder, { name: folder, componentLibrary });
   // Hand input: Settings shows Hands (the preset) only for apps that take it.
   const hands = { inputs: ['mouse', 'keyboard', 'hand'] };
   const local = await writeProject(workspace, 'launcher', { componentLibraries: launcher.componentLibraries, description: 'Keep me', ...hands, ...options.launcher });
