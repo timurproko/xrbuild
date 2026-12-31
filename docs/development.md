@@ -827,7 +827,7 @@ finished and left it stale, waits for its areas to change after that job. A chec
 again after 5 s (the Headset frame report is a passive request too, and the Apps page's `servicesWait` ignores a service reload while only background jobs run, so Build and Publish stay pressable: Build does not wait for the setup check then), as does one that could not read an app's files for the moment (EBUSY and similar): that app is
 neither built nor released from its hold, and the other pieces go on. A restart a background job needs stays owed until a check finds the panel idle, then uses the quiet
 restart, at most once in two minutes. It is off in
-managed test runs (`XRB_TEST_RUN` with `XRB_TEST_ROOT`) unless `XRB_BACKGROUND_REBUILD=on`; `GET/POST
+test runs (any `node --test` process, managed or plain; a plain run ignores the saved setting) unless `XRB_BACKGROUND_REBUILD=on`; `GET/POST
 /api/background-rebuild` read and save the setting; `POST /api/background-rebuild/retry` forgets failed pieces and checks again. A real failure stays in Jobs and shows one dismissible toast with **Open logs** per distinct diagnostic until repaired; it adds no status item. Watched inputs changing during preparation supersede the job and schedule a new debounced check. Explicit Rebuild, Build and Publish still refuse mismatched inputs. Run, Build and Publish started over out-of-date components open no dialog; their step (`preparationStepText`) shows in the header caption or the button's spinner, and the progress dialog opens only on failure or from Jobs (`quietJobs`). Tests: `background-rebuild*.test.ts`, `background-failure.test.ts`.
 
 **More → Rebuild** (`POST /api/host/rebuild` with `{ "all": true }`) is the same job kind,
