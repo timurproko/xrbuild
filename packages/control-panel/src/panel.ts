@@ -3402,6 +3402,17 @@ export class Panel {
       run: () => this.runner.state(),
       capturePreviewPage: () => this.runner.capturePreviewPage(),
       captureHostPage: target => this.runner.captureHostPage(target),
+      videoHost: {
+        availability: () => this.runner.videoAvailability(),
+        start: file => this.runner.startHostVideo(file),
+        stop: () => this.runner.stopHostVideo(),
+        onStopped: listener => { this.runner.on('video-stopped', listener); return () => { this.runner.off('video-stopped', listener); }; },
+        onRunEnded: listener => {
+          const ended = () => { if (this.runner.state().phase !== 'running') listener(); };
+          this.runner.on('state', ended);
+          return () => { this.runner.off('state', ended); };
+        },
+      },
       captureHeadset: async target => {
         const quest = this.headsetShot;
         if (!quest) throw new HttpError(409, 'The headset is not connected to this run yet');

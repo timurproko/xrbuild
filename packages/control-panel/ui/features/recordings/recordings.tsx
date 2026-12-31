@@ -32,7 +32,7 @@ function shape(photo: Photo): React.CSSProperties {
 }
 /** Source columns of the eye's inner edge that stay out of view: the filter blends the other eye into them. */
 const EYE_CROP_PX = 1.5;
-function eyeCrop(photo: Photo): React.CSSProperties {
+function eyeCrop(photo: Shape): React.CSSProperties {
   const half = photo.width / 2;
   return { ['--eye-width' as string]: `${200 * half / (half - EYE_CROP_PX)}%`, ['--eye-shift' as string]: `${-100 * (half + EYE_CROP_PX) / (half - EYE_CROP_PX)}%` };
 }
@@ -325,11 +325,11 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
   const index = open ? shown.findIndex(item => item.key === open) : -1;
   const item = index >= 0 ? shown[index] : null;
   useEffect(() => { if (open && index < 0) setOpen(null); }, [open, index]);
-  const host = (target: Item) => target.photo ? ctx.photos : ctx.hands;
+  const host = (target: Item) => target.photo || target.video ? ctx.photos : ctx.hands;
   const fail = (message: string) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message, tone: 'warn' });
   const remove = async (target: Item) => {
     if (!await host(target).ui.confirm({ title: `Delete ${FORMAT_LABELS[target.type].toLowerCase()}`, message: target.title, ok: 'Delete', danger: true })) return;
-    try { await host(target).request('delete', { method: 'POST', body: { id: target.photo?.id ?? target.take!.id } }); if (open === target.key) setOpen(null); } catch (error) { fail((error as Error).message); }
+    try { await host(target).request(target.video ? 'video-delete' : 'delete', { method: 'POST', body: { id: target.photo?.id ?? target.video?.id ?? target.take!.id } }); if (open === target.key) setOpen(null); } catch (error) { fail((error as Error).message); }
   };
   const reveal = async (target: Item) => { try { await ctx.photos.request('open-folder', { method: 'POST', body: { id: target.photo?.id ?? '' } }); } catch (error) { fail((error as Error).message); } };
   const show = (key: string, arrow = 0) => { setArrived(arrow); setOpen(key); setCurrent(key); };
@@ -338,7 +338,7 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
   return <>
     {createPortal(<>
       <Select compact name="recordings-platform" value={state.platform} options={['all', ...PLATFORMS, 'unknown']} labels={PLATFORM_LABELS} buttonAttributes={{ 'aria-label': 'Platform' }} onChange={value => ctx.store.set({ platform: value })} />
-      <Select compact name="recordings-format" value={state.format} options={['all', 'photo', 'hands']} labels={FORMAT_LABELS} buttonAttributes={{ 'aria-label': 'Format' }} onChange={value => ctx.store.set({ format: value })} />
+      <Select compact name="recordings-format" value={state.format} options={['all', 'photo', 'video', 'hands']} labels={FORMAT_LABELS} buttonAttributes={{ 'aria-label': 'Format' }} onChange={value => ctx.store.set({ format: value })} />
     </>, center)}
     <div className="shots">
       {shown.length === 0
@@ -346,7 +346,7 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
         : <Grid columns="fill" minWidth={200}>{shown.map(next => <Tile key={next.key} item={next} ctx={ctx} current={next.key === current} onOpen={() => show(next.key)} onMenu={event => { event.preventDefault(); setMenu({ item: next, at: { x: event.clientX, y: event.clientY } }); }} />)}</Grid>}
     </div>
     <ContextMenu label="Recording actions" at={menu?.at ?? null} onClose={() => setMenu(null)}>
-      {menu?.item.photo ? <MenuItem onClick={() => { const target = menu.item; setMenu(null); void reveal(target); }}>Show in folder</MenuItem> : null}
+      {menu?.item.photo || menu?.item.video ? <MenuItem onClick={() => { const target = menu.item; setMenu(null); void reveal(target); }}>Show in folder</MenuItem> : null}
       <MenuItem tone="danger" onClick={() => { const target = menu!.item; setMenu(null); void remove(target); }}>Delete</MenuItem>
     </ContextMenu>
     {item?.photo ? <PhotoViewer key={item.key} ctx={ctx} item={item} place={place} onStep={step} onClose={() => setOpen(null)} /> : null}
@@ -356,36 +356,41 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
 
 /** The capture button of one run bar: one press takes a photo (or starts and stops Hands); a right-click, the menu key or a touch-hold picks the mode. */
 /** While a Debug Tests run is active its report notes each capture under the step it happened in; with no run active the panel answers 409 and nothing is noted. */
-const noteCapture = (kind: 'photo' | 'hands') => fetch('/api/debug/tests/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind }) }).catch(() => {});
+const noteCapture = (kind: 'photo' | 'video' | 'hands') => fetch('/api/debug/tests/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind }) }).catch(() => {});
 
 function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: string; tone?: string } | null): void }) {
   const state = useStore(ctx.store);
-  const [mode, setMode] = useState<'photo' | 'hands'>('photo');
+  const [mode, setMode] = useState<'photo' | 'video' | 'hands'>('photo');
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [taking, setTaking] = useState(false);
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null), held = useRef(false);
-  const capture = state.handsCapture, recording = !!capture?.take, saving = capture?.phase === 'saving';
+  const capture = state.handsCapture, handsRecording = !!capture?.take, handsSaving = capture?.phase === 'saving';
+  const clip = state.video, clipRecording = clip?.phase === 'recording', clipBusy = !!clip && (clip.phase === 'starting' || clip.phase === 'stopping' || clip.phase === 'saving');
+  const recording = handsRecording || clipRecording, saving = handsSaving || clipBusy;
   // Hands is offered on its own: a run that also takes Mouse input still records Hands when only Hands is chosen.
   const target = capture?.targets.find(t => t.groups ? t.groups.hands === '' : t.eligible);
   // The poll reports elapsed time every 2 s; between polls the clock runs from the last reading so the status counts each second.
   const reading = useRef({ at: Date.now(), ms: 0 }), [, tick] = useState(0);
-  useEffect(() => { reading.current = { at: Date.now(), ms: capture?.take?.elapsedMs ?? 0 }; }, [capture?.take?.id, capture?.take?.elapsedMs]);
+  useEffect(() => { reading.current = { at: Date.now(), ms: clipRecording ? clip!.elapsedMs : capture?.take?.elapsedMs ?? 0 }; }, [capture?.take?.id, capture?.take?.elapsedMs, clipRecording, clip?.elapsedMs]);
   useEffect(() => { if (!recording) return; const timer = setInterval(() => tick(n => n + 1), 500); return () => clearInterval(timer); }, [recording]);
   const elapsed = clock(reading.current.ms + (recording ? Date.now() - reading.current.at : 0));
-  useEffect(() => { setStatus?.(recording ? { text: saving ? 'Saving' : `Recording ${elapsed}`, tone: 'recording' } : taking ? { text: 'Saving' } : null); }, [recording, saving, taking, elapsed]);
-  const disabled = taking || saving || (mode === 'photo' ? !state.photoCapture.available || state.photoCapture.busy : !recording && !target);
+  useEffect(() => { setStatus?.(clip?.phase === 'starting' ? { text: 'Starting' } : clip?.phase === 'stopping' ? { text: 'Stopping' } : recording ? { text: saving ? 'Saving' : `Recording ${elapsed}`, tone: 'recording' } : saving || taking ? { text: 'Saving' } : null); }, [recording, saving, taking, elapsed, clip?.phase]);
+  const videoOff = mode === 'video' && !clipRecording && !clip?.available;
+  const disabled = taking || saving || videoOff || (mode === 'photo' ? !state.photoCapture.available || state.photoCapture.busy : mode === 'hands' ? !recording && !target : false);
   const fail = (error: unknown) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message: (error as Error).message || 'Could not capture', tone: 'warn' });
   const press = async () => {
     if (held.current) { held.current = false; return; }
     setTaking(true);
     try {
-      if (recording) { await ctx.hands.request('capture-stop', { method: 'POST', body: { takeId: capture!.take!.id } }); await ctx.refresh(); }
+      if (clipRecording) { await ctx.photos.request('video-stop', { method: 'POST', body: {} }); await ctx.refresh(); }
+      else if (handsRecording) { await ctx.hands.request('capture-stop', { method: 'POST', body: { takeId: capture!.take!.id } }); await ctx.refresh(); }
       else if (mode === 'photo') { await ctx.photos.request('capture', { method: 'POST', body: {} }); void noteCapture('photo'); await ctx.refresh(); }
+      else if (mode === 'video') { await ctx.photos.request('video-start', { method: 'POST', body: {} }); void noteCapture('video'); await ctx.refresh(); }
       else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch, only: 'hands' } }); void noteCapture('hands'); await ctx.refresh(); }
     } catch (error) { fail(error); } finally { setTaking(false); }
   };
   const openMenu = (x: number, y: number) => { if (!recording) setMenu({ x, y }); };
-  const label = recording ? 'Stop recording' : mode === 'hands' ? 'Record hands' : 'Take photo';
+  const label = recording ? 'Stop recording' : mode === 'hands' ? 'Record hands' : mode === 'video' ? 'Record video' : 'Take photo';
   return <>
     <button type="button" className={`ds-run-button shot-camera${recording ? ' recorder-record' : ''}`} aria-label={label} aria-pressed={recording} aria-haspopup="menu" data-tooltip={label} disabled={disabled} data-mode={mode}
       onClick={() => void press()}
@@ -393,10 +398,11 @@ function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: str
       onKeyDown={event => { if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom); } }}
       onPointerDown={(event: ReactPointer<HTMLButtonElement>) => { if (event.pointerType !== 'touch') return; held.current = false; hold.current = setTimeout(() => { held.current = true; openMenu(event.clientX, event.clientY); }, 500); }}
       onPointerUp={() => { if (hold.current) clearTimeout(hold.current); }} onPointerCancel={() => { if (hold.current) clearTimeout(hold.current); }}>
-      <Icon name={recording || mode === 'hands' ? 'hand-filled' : 'camera'} />
+      <Icon name={clipRecording || (mode === 'video' && !handsRecording) ? 'video-camera' : handsRecording || mode === 'hands' ? 'hand-filled' : 'camera'} />
     </button>
     <ContextMenu label="Capture" className="rec-capture-menu" at={menu} onClose={() => setMenu(null)}>
       <MenuItem checked={mode === 'photo'} onClick={() => { setMenu(null); setMode('photo'); }}>Photo</MenuItem>
+      <MenuItem checked={mode === 'video'} disabled={!clip?.available} title={clip?.available ? undefined : clip?.reason ?? undefined} onClick={() => { setMenu(null); setMode('video'); }}>Video</MenuItem>
       <MenuItem checked={mode === 'hands'} disabled={!target} onClick={() => { setMenu(null); setMode('hands'); }}>Hands</MenuItem>
     </ContextMenu>
   </>;

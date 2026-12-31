@@ -38,6 +38,7 @@
 #include "plugins.h"
 #include "providers.h"
 #include "status_report.h"
+#include "video_recorder.h"
 #include "xrb_plugin.h"
 
 #include <cstddef>
@@ -1736,6 +1737,97 @@ static void testSharedDataFolder() {
   std::filesystem::remove_all(root, ec);
 }
 
+// The sizes the video recorder admits, and a real Media Foundation encode of synthetic frames to a fragmented MP4.
+static std::vector<std::pair<std::string, size_t>> topLevelBoxes(const std::vector<uint8_t>& bytes, size_t* complete) {
+  std::vector<std::pair<std::string, size_t>> boxes;
+  size_t at = 0;
+  while (at + 8 <= bytes.size()) {
+    const size_t size = (size_t(bytes[at]) << 24) | (size_t(bytes[at + 1]) << 16) | (size_t(bytes[at + 2]) << 8) | bytes[at + 3];
+    if (size < 8 || at + size > bytes.size()) break;
+    boxes.emplace_back(std::string(reinterpret_cast<const char*>(&bytes[at + 4]), 4), at);
+    at += size;
+  }
+  *complete = at;
+  return boxes;
+}
+
+static std::vector<uint8_t> readAll(const std::wstring& path) {
+  std::vector<uint8_t> bytes;
+  if (FILE* f = _wfopen(path.c_str(), L"rb")) {
+    uint8_t chunk[65536];
+    for (size_t n; (n = fread(chunk, 1, sizeof chunk, f)) > 0;) bytes.insert(bytes.end(), chunk, chunk + n);
+    fclose(f);
+  }
+  return bytes;
+}
+
+static void testVideoRecorder() {
+  EXPECT(videorec::fitSize(1923, 1081, false).width == 1922 && videorec::fitSize(1923, 1081, false).height == 1080);
+  EXPECT(videorec::fitSize(3843, 1081, true).width == 3840);
+  EXPECT(videorec::admit(3840, 1080, true).empty());
+  EXPECT(!videorec::admit(7680, 2160, true).empty());   // 4K per eye side by side is larger than the encoder takes
+  EXPECT(!videorec::admit(8, 8, false).empty());
+  EXPECT(videorec::bitrateFor(1920, 1080) == 9331200);
+  EXPECT(videorec::bitrateFor(3840, 1080) == 18662400);
+  EXPECT(videorec::bitrateFor(64, 64) == 2000000 && videorec::bitrateFor(4096, 2304) == 40000000);
+
+  const std::wstring dir = (std::filesystem::temp_directory_path() / L"xrb-video-test").wstring();
+  std::filesystem::create_directories(dir);
+  for (const bool stereo : {false, true}) {
+    const int w = stereo ? 1280 : 640, h = 360;
+    const std::wstring path = dir + (stereo ? L"\\sbs.mp4" : L"\\mono.mp4");
+    videorec::Recorder rec;
+    std::string reason;
+    if (!rec.start(path, w, h, stereo, &reason)) {
+      // A machine without an H.264 encoder cannot run this check; say so, never pass it.
+      printf("SKIPPED video encode (%s): %s\n", stereo ? "stereo" : "mono", reason.c_str());
+      continue;
+    }
+    std::vector<uint8_t> frame(size_t(w) * h * 4);
+    bool ok = true;
+    for (int i = 0; i < 150; i++) {
+      for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+          uint8_t* p = &frame[(size_t(y) * w + x) * 4];
+          p[0] = uint8_t(x * 255 / w); p[1] = uint8_t(y * 255 / h); p[2] = uint8_t(i * 2); p[3] = 255;
+        }
+      ok = rec.write(frame.data(), w * 4, w, h, true, 1000.0 + i * (1000.0 / 30), &reason) && ok;
+    }
+    EXPECT(ok);
+    // A page that changed size ends the clip instead of writing a frame of another size.
+    std::vector<uint8_t> wide(size_t(w + 400) * h * 4);
+    EXPECT(!rec.write(wide.data(), (w + 400) * 4, w + 400, h, true, 5000, &reason) && reason.find("size changed") != std::string::npos);
+    const videorec::Result result = rec.stop(6100.0);
+    EXPECT(result.ok);
+    EXPECT(result.frames == 150 && result.width == w && result.height == h);
+    EXPECT(std::fabs(result.durationMs - 5000.0) < 200.0);
+    const std::vector<uint8_t> bytes = readAll(path);
+    size_t complete = 0;
+    const auto boxes = topLevelBoxes(bytes, &complete);
+    EXPECT(!boxes.empty() && boxes[0].first == "ftyp");
+    size_t moofs = 0, firstPairEnd = 0;
+    bool moov = false;
+    for (size_t i = 0; i < boxes.size(); i++) {
+      if (boxes[i].first == "moov") moov = true;
+      if (boxes[i].first == "moof") { moofs++; if (!firstPairEnd && i + 1 < boxes.size()) firstPairEnd = i + 2 < boxes.size() ? boxes[i + 2].second : complete; }
+    }
+    EXPECT(moov && moofs >= 2);   // fragments written as it went, not one index at the end
+    EXPECT(complete == bytes.size());
+    // The coded size is in the avc1 sample entry: both eyes wide for a stereo page.
+    size_t avc = 0;
+    for (size_t i = 0; i + 40 < bytes.size() && !avc; i++) if (memcmp(&bytes[i], "avc1", 4) == 0) avc = i;
+    EXPECT(avc != 0 && int(bytes[avc + 4 + 24]) * 256 + bytes[avc + 4 + 25] == w && int(bytes[avc + 4 + 26]) * 256 + bytes[avc + 4 + 27] == h);
+    // A file cut inside its last fragment still holds every fragment before it.
+    std::vector<uint8_t> cut(bytes.begin(), bytes.begin() + (firstPairEnd + 7));
+    size_t cutComplete = 0;
+    const auto cutBoxes = topLevelBoxes(cut, &cutComplete);
+    EXPECT(cutBoxes.size() >= 4 && cutBoxes[0].first == "ftyp" && cutComplete == firstPairEnd);
+  }
+  std::string tooBig;
+  EXPECT(!videorec::Recorder().start(dir + L"\\none.mp4", 9000, 1080, false, &tooBig) && !tooBig.empty());
+  std::filesystem::remove_all(dir);
+}
+
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "args") {
     testArgs();
@@ -1779,6 +1871,7 @@ int main(int argc, char** argv) {
   testChannelV2();
   testDisplayDelay();
   testRecordReplay();
+  testVideoRecorder();
   testPluginCatalog();
   testHostConfig();
   testMonitorPlacement();

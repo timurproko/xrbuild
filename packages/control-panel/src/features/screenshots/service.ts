@@ -3,6 +3,8 @@ import { HttpError } from '../../http.ts';
 import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord, type ScreenshotPlatform } from '../../screenshots.ts';
 import { EYE_FALLBACKS, type EyeFallback } from '../../headset-eye-capture.ts';
 import type { ScreenshotRoutePort } from './contracts.ts';
+import { VideoService, freeBytesOf, type VideoHostPort, type VideoStatus } from './video-service.ts';
+import type { VideoRecord } from '../../recordings-video.ts';
 
 export interface ScreenshotRun { phase: string; projectId: string | null; projectName?: string; platform?: ScreenshotPlatform; }
 export interface ScreenshotPorts {
@@ -15,15 +17,27 @@ export interface ScreenshotPorts {
   /** Both eyes of one headset frame, written to `target` as a side-by-side PNG; or, with the reason it could not, the single system photo written to `file`. */
   captureHeadset(target: string): Promise<{ stereo: true; mode: 'mr' | 'vr' } | { stereo: false; why: EyeFallback; file: string }>;
   openFolder(path: string, file?: string): Promise<void>;
+  /** The display host's video recorder; without it video is unavailable on every platform. */
+  videoHost?: VideoHostPort;
+  videoPollMs?: number;
+  videoEndGraceMs?: number;
+  videoFreeBytes?(directory: string): Promise<number>;
 }
 
 export class ScreenshotService implements ScreenshotRoutePort {
   readonly store: ScreenshotStore;
+  readonly video: VideoService;
   private busy = false;
 
   private readonly ports: ScreenshotPorts;
 
-  constructor(ports: ScreenshotPorts) { this.ports = ports; this.store = new ScreenshotStore(ports.workspace, ports.userRoot); }
+  constructor(ports: ScreenshotPorts) { this.ports = ports; this.store = new ScreenshotStore(ports.workspace, ports.userRoot);
+    this.video = new VideoService({
+      userRoot: ports.userRoot, run: ports.run, pollMs: ports.videoPollMs, endGraceMs: ports.videoEndGraceMs,
+      host: ports.videoHost ?? { availability: () => 'This build cannot record video.', start: () => Promise.reject(new Error('This build cannot record video.')), stop: () => Promise.reject(new Error('No video is being recorded')), onStopped: () => () => {}, onRunEnded: () => () => {} },
+      freeBytes: ports.videoFreeBytes ?? freeBytesOf,
+    });
+  }
 
   async capture(): Promise<ScreenshotRecord> {
     const run = this.ports.run();
@@ -53,10 +67,12 @@ export class ScreenshotService implements ScreenshotRoutePort {
     } finally { this.busy = false; }
   }
 
-  async list(): Promise<{ screenshots: ScreenshotRecord[]; capture: { available: boolean; platform: ScreenshotPlatform | null; busy: boolean } }> {
+  async list(): Promise<{ screenshots: ScreenshotRecord[]; videos: VideoRecord[]; video: VideoStatus; capture: { available: boolean; platform: ScreenshotPlatform | null; busy: boolean } }> {
     const run = this.ports.run();
-    return { screenshots: await this.store.list(), capture: { available: run.phase === 'running' && !!run.platform, platform: run.phase === 'running' ? run.platform ?? null : null, busy: this.busy } };
+    return { screenshots: await this.store.list(), videos: await this.video.list(), video: this.video.status(), capture: { available: run.phase === 'running' && !!run.platform, platform: run.phase === 'running' ? run.platform ?? null : null, busy: this.busy } };
   }
 
   openFolder(record: ScreenshotRecord | null): Promise<void> { return this.ports.openFolder(this.store.photoRoot, record ? this.store.imagePath(record) : undefined); }
+
+  openVideoFolder(record: VideoRecord | null): Promise<void> { return this.ports.openFolder(this.video.store.videoRoot, record ? this.video.store.filePath(record) : undefined); }
 }

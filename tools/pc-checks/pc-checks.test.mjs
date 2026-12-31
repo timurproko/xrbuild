@@ -632,6 +632,52 @@ for (const offered of [true, false]) test(`the recordings check stores a photo a
   }
 });
 
+// XR2-968 pc-capture: the Video part records through the Recordings library and reads the clip back by byte range; a stereo
+// clip also exports each eye. A clip the library cannot start says why instead of failing the check.
+for (const layout of ['single', 'sbs']) test(`the recordings Video part records, reads the ${layout === 'sbs' ? 'stereo' : 'one-view'} clip back by byte range${layout === 'sbs' ? ' and exports each eye' : ''}`, async t => {
+  const out = await temporaryDirectory(t, { prefix: 'pc-checks-video' });
+  const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' });
+  fs.mkdirSync(path.join(local, 'XRBuild', 'logs'), { recursive: true });
+  const calls = [];
+  let phase = 'idle';
+  const clip = { id: '20261231-100000-desktop-ab12', width: layout === 'sbs' ? 3840 : 1920, height: 1080, layout, platform: 'desktop', durationMs: 6100, state: 'complete' };
+  const ftyp = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(12)]);
+  const server = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+      const url = new URL(req.url, 'http://127.0.0.1');
+      calls.push(`${req.method} ${url.pathname}${url.search}`);
+      const status = { stereo: layout === 'sbs', eyeW: 1920, eyeH: 1080, pageFpsCap: 60, frameGovernor: false, pageFps: 60, handsHz: 23, hands: 1, handState: 'running' };
+      if (url.pathname === '/api/ping') return send({ app: 'ds-control-panel', repo: null, workspace: 'stand-in' });
+      if (url.pathname === '/api/projects') return send({ projects: [{ id: 'launcher', manifest: { name: 'Launcher' } }] });
+      if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs: Date.now(), capture: { epoch: 'e' }, status });
+      if (url.pathname === '/api/projects/launcher/portable-run') return send({ platform: 'desktop', receipt: 'receipt' });
+      if (url.pathname === '/api/projects/launcher/run' && req.method === 'POST') { phase = 'running'; return send({}); }
+      if (url.pathname === '/api/run/stop') { phase = 'idle'; return send({}); }
+      if (url.pathname === '/api/run') return send({ log: [] });
+      if (url.pathname === '/api/screenshots/video-start') return send({ id: clip.id });
+      if (url.pathname === '/api/screenshots/video-stop') return send(clip);
+      if (url.pathname === '/api/screenshots/list') return send({ screenshots: [], videos: [clip], capture: { available: true, platform: 'desktop', busy: false } });
+      if (url.pathname === '/api/screenshots/video') { res.writeHead(206, { 'content-type': 'video/mp4' }); return res.end(ftyp); }
+      if (url.pathname === '/api/screenshots/video-eye') { res.writeHead(200, { 'content-type': 'video/mp4' }); return res.end(Buffer.alloc(4096, 1)); }
+      send({ error: `no ${url.pathname}` }, 404);
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const saved = { local: process.env.LOCALAPPDATA, unattended: process.env.XRB_PC_CHECKS_UNATTENDED };
+  process.env.LOCALAPPDATA = local;
+  process.env.XRB_PC_CHECKS_UNATTENDED = '1';
+  t.after(() => { for (const [name, value] of [['LOCALAPPDATA', saved.local], ['XRB_PC_CHECKS_UNATTENDED', saved.unattended]]) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
+  const files = await executeCheck({ check: 'recordings', id: 'video', part: 'video', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false });
+  const text = fs.readFileSync(files[0], 'utf8');
+  assert.match(text, new RegExp(`Video: complete 6\\.1 s at ${layout === 'sbs' ? '3840' : '1920'}x1080 ${layout} desktop; opened again by byte range\\.`));
+  assert.ok(!calls.some(call => call.includes('hand-recorder')), 'the Video part leaves photos and Hands alone');
+  if (layout === 'sbs') for (const eye of ['left', 'right']) assert.match(text, new RegExp(`Video ${eye} eye: exported, 4096 bytes\\.`));
+  else assert.ok(!calls.some(call => call.includes('video-eye')), 'a one-view clip has no eyes to export');
+});
+
 // The shake check (XR2-660 part pc-check-hand-shake). Its fixture is the PC's two Dec 25 check 10 hand timelines, trimmed to
 // the tracker wrist of the hand seen most and each draw's sample and display time (packages/sdk/test/data/trim-timelines.mjs).
 // XR2-660's lab scripts (bins.ts, ahead.ts) read the same timelines: the hand tracker's wrist jitter rose from 0.5 mm still to 3.7 mm

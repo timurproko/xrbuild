@@ -1,0 +1,103 @@
+// What the panel reads of a recorded MP4 without decoding it: its top-level boxes, its fragments and their length. The host
+// writes a fragmented MP4 (`moov`, then `moof` + `mdat` pairs), so a file that was cut short still holds every fragment that
+// was finished, and `recoverFragments` keeps exactly those.
+import fs from 'node:fs/promises';
+
+export interface Box { type: string; start: number; size: number; headerSize: number }
+
+/** The top-level boxes of the file that are fully on disk, in order; reading stops at the first one that is cut short. */
+export async function readTopLevel(handle: fs.FileHandle, fileSize: number): Promise<{ boxes: Box[]; validEnd: number }> {
+  const boxes: Box[] = [];
+  const head = Buffer.alloc(16);
+  let at = 0;
+  while (at + 8 <= fileSize) {
+    await handle.read(head, 0, 16, at);
+    let size = head.readUInt32BE(0), headerSize = 8;
+    const type = head.toString('latin1', 4, 8);
+    if (size === 1) { size = Number(head.readBigUInt64BE(8)); headerSize = 16; }
+    else if (size === 0) size = fileSize - at;
+    if (size < headerSize || at + size > fileSize) break;
+    boxes.push({ type, start: at, size, headerSize });
+    at += size;
+  }
+  return { boxes, validEnd: at };
+}
+
+/** The children of a box held in `bytes`, one level down. */
+export function children(bytes: Buffer, from: number, to: number): Box[] {
+  const found: Box[] = [];
+  let at = from;
+  while (at + 8 <= to) {
+    const size = bytes.readUInt32BE(at);
+    if (size < 8 || at + size > to) break;
+    found.push({ type: bytes.toString('latin1', at + 4, at + 8), start: at, size, headerSize: 8 });
+    at += size;
+  }
+  return found;
+}
+
+const find = (bytes: Buffer, parent: Box, type: string) => children(bytes, parent.start + parent.headerSize, parent.start + parent.size).find(box => box.type === type);
+
+export interface Fragments { timescale: number; fragments: number; durationMs: number; width: number; height: number; keepBytes: number }
+
+/**
+ * Reads the movie header's time scale and size, then adds up the sample durations of every complete `moof` + `mdat` pair.
+ * `keepBytes` is where the file ends once an unfinished last fragment is dropped.
+ */
+export async function inspectFragments(file: string): Promise<Fragments | null> {
+  const handle = await fs.open(file, 'r');
+  try {
+    const { size } = await handle.stat();
+    const { boxes } = await readTopLevel(handle, size);
+    const moov = boxes.find(box => box.type === 'moov');
+    if (!moov || moov.size > 4 * 1024 * 1024) return null;
+    const movie = Buffer.alloc(moov.size);
+    await handle.read(movie, 0, moov.size, moov.start);
+    const trak = find(movie, { ...moov, start: 0 }, 'trak');
+    const mdia = trak && find(movie, trak, 'mdia'), mdhd = mdia && find(movie, mdia, 'mdhd'), tkhd = trak && find(movie, trak, 'tkhd');
+    if (!mdhd || !tkhd) return null;
+    const timescale = movie.readUInt32BE(mdhd.start + 8 + (movie[mdhd.start + 8] === 1 ? 20 : 12));
+    const wide = movie[tkhd.start + 8] === 1;
+    const width = movie.readUInt32BE(tkhd.start + 8 + (wide ? 88 : 76)) / 65536, height = movie.readUInt32BE(tkhd.start + 8 + (wide ? 92 : 80)) / 65536;
+    const mvex = find(movie, { ...moov, start: 0 }, 'mvex'), trex = mvex && find(movie, mvex, 'trex');
+    const trexDuration = trex ? movie.readUInt32BE(trex.start + 8 + 12) : 0;
+    let ticks = 0, fragments = 0, keepBytes = moov.start + moov.size;
+    for (let i = 0; i < boxes.length - 1; i++) {
+      const moof = boxes[i], data = boxes[i + 1];
+      if (moof.type !== 'moof' || data.type !== 'mdat' || moof.size > 1024 * 1024) continue;
+      const bytes = Buffer.alloc(moof.size);
+      await handle.read(bytes, 0, moof.size, moof.start);
+      const traf = find(bytes, { ...moof, start: 0 }, 'traf');
+      if (!traf) continue;
+      const tfhd = find(bytes, traf, 'tfhd'), trun = find(bytes, traf, 'trun');
+      if (!trun) continue;
+      let defaultDuration = trexDuration;
+      if (tfhd) {
+        const flags = bytes.readUInt32BE(tfhd.start + 8) & 0xffffff;
+        let p = tfhd.start + 16;
+        if (flags & 0x1) p += 8;
+        if (flags & 0x2) p += 4;
+        if (flags & 0x8) defaultDuration = bytes.readUInt32BE(p);
+      }
+      const flags = bytes.readUInt32BE(trun.start + 8) & 0xffffff, count = bytes.readUInt32BE(trun.start + 12);
+      let p = trun.start + 16;
+      if (flags & 0x1) p += 4;
+      if (flags & 0x4) p += 4;
+      const per = ((flags & 0x100) ? 4 : 0) + ((flags & 0x200) ? 4 : 0) + ((flags & 0x400) ? 4 : 0) + ((flags & 0x800) ? 4 : 0);
+      if (flags & 0x100) for (let n = 0; n < count; n++) ticks += bytes.readUInt32BE(p + n * per);
+      else ticks += count * defaultDuration;
+      fragments++;
+      keepBytes = data.start + data.size;
+    }
+    return { timescale, fragments, durationMs: timescale ? ticks * 1000 / timescale : 0, width, height, keepBytes };
+  } finally { await handle.close(); }
+}
+
+/** Drops an unfinished last fragment so the file ends on a whole box; null when no fragment is left to play. */
+export async function recoverFragments(file: string): Promise<Fragments | null> {
+  const found = await inspectFragments(file).catch(() => null);
+  if (!found || found.fragments === 0) return null;
+  const { size } = await fs.stat(file);
+  if (found.keepBytes < size) await fs.truncate(file, found.keepBytes);
+  return found;
+}

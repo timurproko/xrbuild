@@ -91,6 +91,14 @@ class Presenter {
   // Saves the current page texture (both eyes side by side) as a PNG. For diagnostics.
   // keepAlpha: write the page's transparency (straight alpha), else an opaque image.
   bool savePagePng(const std::wstring& path, bool keepAlpha = false);
+  // One page frame handed to the video tap: BGRA or RGBA rows as the page texture holds them, at host-clock `timeMs`.
+  struct TapFrame { const uint8_t* pixels; int pitch, width, height; bool bgra; double timeMs; };
+  // Starts (or, with an empty sink, ends) a tap on the page texture for video. Each page frame is copied on the GPU into a
+  // small ring of staging textures and read back once its copy finished, so reading never stalls the GPU. `sink` returns
+  // false when it wants no more frames. Render thread only.
+  void setPageTap(std::function<bool(const TapFrame&)> sink);
+  // Hands the sink every frame whose copy is done; with `wait`, also the ones still copying.
+  void drainPageTap(bool wait);
   void pumpMessages();
   void closeWindow();  // destroy native parent while CEF child-window observers are still alive
 
@@ -113,6 +121,12 @@ class Presenter {
   void pollTimelineCopies();
   void bracketTimelineCopy(uint32_t copyId);
   void queuePageFrame();
+  void tapPage();
+  struct TapSlot { Microsoft::WRL::ComPtr<ID3D11Texture2D> texture; double timeMs = 0; int width = 0, height = 0; DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN; bool full = false; };
+  std::function<bool(const TapFrame&)> tap_;
+  std::array<TapSlot, 3> tapSlots_{};
+  size_t tapNext_ = 0, tapOldest_ = 0;
+  double tapLastMs_ = -1e9;
   handtimeline::Trace* timeline_ = nullptr;
   std::unique_ptr<pageturn::Frames> pageFrames_;
   std::atomic<bool> startedAfterPass_{false};

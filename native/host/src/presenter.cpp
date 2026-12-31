@@ -361,6 +361,7 @@ void Presenter::copySharedTexture(HANDLE handle) {
     timing_->image = handtimeline::ImageCopy::submitted(copyId, sd.Width, sd.Height, pageW_, pageH_);
     timeline_->put({handtimeline::copy, copyId, paintId, timing_->image.whole, 0, channel::hostTimeMs()});
   }
+  tapPage();
   frames_++;
   sharedFrames_++;
 }
@@ -372,6 +373,7 @@ void Presenter::copySoftwareFrame(const void* bgra, int w, int h) {
   ctx_->UpdateSubresource(page_.Get(), 0, nullptr, bgra, (UINT)w * 4, 0);
   queuePageFrame();
   displayDelay_.copied(channel::hostTimeMs());
+  tapPage();
   frames_++;
   softwareFrames_++;
 }
@@ -533,6 +535,58 @@ HRESULT Presenter::tracedPresent(bool black) {
   const double qpcMs = stats.SyncQPCTime.QuadPart * (1000.0 / freq.QuadPart);
   timeline_->put({handtimeline::sync, matched, stats.PresentCount, stats.PresentRefreshCount, stats.SyncRefreshCount, qpcMs, end});
   return result;
+}
+
+void Presenter::setPageTap(std::function<bool(const TapFrame&)> sink) {
+  if (!sink) drainPageTap(true);
+  tap_ = std::move(sink);
+  for (auto& slot : tapSlots_) slot.full = false;
+  tapNext_ = tapOldest_ = 0;
+  tapLastMs_ = -1e9;
+}
+
+void Presenter::tapPage() {
+  if (!tap_ || !page_) return;
+  drainPageTap(false);
+  if (!tap_) return;
+  const double now = channel::hostTimeMs();
+  if (now - tapLastMs_ < 1000.0 / 30 * 0.9) return;
+  TapSlot& slot = tapSlots_[tapNext_];
+  if (slot.full) return;  // the encoder is behind: this frame is dropped, never queued without bound
+  D3D11_TEXTURE2D_DESC d{};
+  page_->GetDesc(&d);
+  if (d.Format != DXGI_FORMAT_B8G8R8A8_UNORM && d.Format != DXGI_FORMAT_R8G8B8A8_UNORM) return;
+  if (!slot.texture || slot.width != (int)d.Width || slot.height != (int)d.Height || slot.format != d.Format) {
+    d.BindFlags = 0;
+    d.MiscFlags = 0;
+    d.Usage = D3D11_USAGE_STAGING;
+    d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    slot.texture.Reset();
+    if (FAILED(dev_->CreateTexture2D(&d, nullptr, &slot.texture))) return;
+    slot.width = (int)d.Width;
+    slot.height = (int)d.Height;
+    slot.format = d.Format;
+  }
+  ctx_->CopyResource(slot.texture.Get(), page_.Get());
+  slot.timeMs = now;
+  slot.full = true;
+  tapLastMs_ = now;
+  tapNext_ = (tapNext_ + 1) % tapSlots_.size();
+}
+
+void Presenter::drainPageTap(bool wait) {
+  while (tapSlots_[tapOldest_].full) {
+    TapSlot& slot = tapSlots_[tapOldest_];
+    D3D11_MAPPED_SUBRESOURCE map{};
+    const HRESULT hr = ctx_->Map(slot.texture.Get(), 0, D3D11_MAP_READ, wait ? 0 : D3D11_MAP_FLAG_DO_NOT_WAIT, &map);
+    if (hr == DXGI_ERROR_WAS_STILL_DRAWING) break;
+    if (SUCCEEDED(hr)) {
+      if (tap_ && !tap_({static_cast<const uint8_t*>(map.pData), (int)map.RowPitch, slot.width, slot.height, slot.format == DXGI_FORMAT_B8G8R8A8_UNORM, slot.timeMs})) tap_ = nullptr;
+      ctx_->Unmap(slot.texture.Get(), 0);
+    }
+    slot.full = false;
+    tapOldest_ = (tapOldest_ + 1) % tapSlots_.size();
+  }
 }
 
 bool Presenter::savePagePng(const std::wstring& path, bool keepAlpha) {

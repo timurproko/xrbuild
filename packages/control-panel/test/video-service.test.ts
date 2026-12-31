@@ -1,0 +1,137 @@
+// Intent: XR2-968 pc-capture. One video at a time per run: Desktop and Station record through the display host, Browser and
+// Headset stay off with a reason, a clip is kept when it ends early (host answer, run end, a full disk, a panel restart)
+// and says why, and a clip with no playable fragment never becomes a tile. The fake host writes the real ffmpeg fixture
+// where the real one writes its MP4.
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { VideoService, type HostVideoStop, type VideoHostPort } from '../src/features/screenshots/video-service.ts';
+import type { ScreenshotRun } from '../src/features/screenshots/service.ts';
+import type { ScreenshotPlatform } from '../src/screenshots.ts';
+
+const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4');
+
+function setup(t: TestContext, platform: ScreenshotPlatform = 'station') {
+  const state = { run: { phase: 'running', projectId: 'bundled:cube', projectName: 'Cube', platform } as ScreenshotRun, free: 100 * 1024 ** 3, stopAnswer: { ok: true, durationMs: 2000, width: 320, height: 120, stereo: true } as HostVideoStop, noFile: false, hostUnavailable: null as string | null };
+  const listeners = { stopped: new Set<(a: HostVideoStop) => void>(), ended: new Set<() => void>() };
+  let file = '';
+  const host: VideoHostPort = {
+    availability: () => state.hostUnavailable,
+    start: async target => { file = target; if (!state.noFile) await fs.copyFile(FIXTURE, target); return { width: 320, height: 120, stereo: platform === 'station', bitrate: 2_000_000 }; },
+    stop: async () => state.stopAnswer,
+    onStopped: listener => { listeners.stopped.add(listener); return () => listeners.stopped.delete(listener); },
+    onRunEnded: listener => { listeners.ended.add(listener); return () => listeners.ended.delete(listener); },
+  };
+  return temporaryDirectory(t, { prefix: 'video-svc' }).then(userRoot => {
+    const service = new VideoService({ userRoot, run: () => state.run, host, freeBytes: async () => state.free, pollMs: 20, endGraceMs: 10 });
+    t.after(() => { for (const listener of listeners.ended) listener(); });
+    return { service, state, listeners, userRoot, file: () => file };
+  });
+}
+
+test('Stop keeps a complete stereo clip of the run in the user folder, listed newest first', async t => {
+  const { service, userRoot, file } = await setup(t);
+  const record = await service.start();
+  assert.equal(service.status().phase, 'recording');
+  const done = await service.stop();
+  assert.deepEqual([done.state, done.layout, done.platform, done.width, done.height, done.durationMs], ['complete', 'sbs', 'station', 320, 120, 2000]);
+  assert.equal(file().startsWith(path.join(userRoot, 'recordings', 'video', 'bundled-cube')), true);
+  assert.deepEqual((await service.list()).map(r => r.id), [record.id]);
+  assert.equal(service.status().phase, 'idle');
+});
+
+test('Desktop video is one view, not a stereo pair', async t => {
+  const { service } = await setup(t, 'desktop');
+  await service.start();
+  assert.equal((await service.stop()).layout, 'single');
+});
+
+test('Browser and Headset video stay off with their reason, and nothing is written', async t => {
+  for (const platform of ['browser', 'headset'] as const) {
+    const { service, userRoot } = await setup(t, platform);
+    const status = service.status();
+    assert.equal(status.available, false);
+    assert.match(status.reason ?? '', /off until/);
+    await assert.rejects(service.start(), /off until/);
+    assert.deepEqual(await fs.readdir(userRoot), []);
+  }
+});
+
+test('a host that cannot record, no running app and a nearly full disk each refuse with their reason', async t => {
+  const { service, state } = await setup(t);
+  state.hostUnavailable = 'This display host was built before video recording.';
+  await assert.rejects(service.start(), /built before video/);
+  state.hostUnavailable = null;
+  state.free = 1024 ** 3 - 1;
+  await assert.rejects(service.start(), /Less than 1 GB/);
+  state.free = 10 * 1024 ** 3;
+  state.run = { phase: 'idle', projectId: null };
+  await assert.rejects(service.start(), /Start an app first/);
+  assert.deepEqual(await service.list(), []);
+});
+
+test('only one clip records at a time', async t => {
+  const { service } = await setup(t);
+  await service.start();
+  await assert.rejects(service.start(), /already being recorded/);
+  await service.stop();
+});
+
+test('when the host ends the clip itself the clip is kept as a partial with the host\'s reason', async t => {
+  const { service, listeners } = await setup(t);
+  const record = await service.start();
+  for (const listener of listeners.stopped) listener({ ok: true, durationMs: 1500, width: 320, height: 120, stereo: true, reason: "The app's size changed while recording." });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  const [kept] = await service.list();
+  assert.deepEqual([kept.id, kept.state, kept.reason, kept.durationMs], [record.id, 'partial', "The app's size changed while recording.", 1500]);
+});
+
+test('when the run ends without the host answering, what is on disk is kept as a partial', async t => {
+  const { service, listeners, file } = await setup(t);
+  await service.start();
+  const whole = await fs.readFile(file());
+  await fs.writeFile(file(), whole.subarray(0, whole.lastIndexOf(Buffer.from('mdat')) + 20));
+  for (const listener of listeners.ended) listener();
+  await new Promise(resolve => setTimeout(resolve, 40));
+  const [kept] = await service.list();
+  assert.deepEqual([kept.state, kept.reason], ['partial', 'The app ended before the recording was stopped.']);
+  assert.ok(kept.durationMs >= 1400 && kept.durationMs <= 1600, `the three whole fragments last about 1.5 s, not ${kept.durationMs}`);
+});
+
+test('a disk that fills ends the clip with a reason and keeps what was written', async t => {
+  const { service, state } = await setup(t);
+  await service.start();
+  state.free = 256 * 1024 ** 2;
+  await new Promise(resolve => setTimeout(resolve, 80));
+  assert.equal(service.status().phase, 'recording', 'exactly 256 MiB free keeps recording');
+  state.free = 256 * 1024 ** 2 - 1;
+  await new Promise(resolve => setTimeout(resolve, 80));
+  const [kept] = await service.list();
+  assert.deepEqual([kept.state, kept.reason], ['partial', 'The disk was almost full.']);
+  assert.equal(service.status().phase, 'idle');
+});
+
+test('a clip with no frame is refused with the host\'s reason and leaves no tile', async t => {
+  const { service, state, userRoot } = await setup(t);
+  state.noFile = true;
+  state.stopAnswer = { ok: false, reason: 'No frame arrived before the recording stopped.' };
+  await service.start();
+  await assert.rejects(service.stop(), /Nothing was recorded: No frame arrived/);
+  assert.deepEqual(await service.list(), []);
+  assert.deepEqual(await fs.readdir(path.join(userRoot, 'recordings', 'video', 'bundled-cube')), []);
+});
+
+test('a clip the panel never finished is kept up to its last whole fragment on the next look, and an empty one is dropped', async t => {
+  const { service } = await setup(t);
+  const store = service.store;
+  const cut = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T10:00:00Z') });
+  const whole = await fs.readFile(FIXTURE);
+  await fs.writeFile(store.filePath(cut), whole.subarray(0, whole.lastIndexOf(Buffer.from('mdat')) + 20));
+  const empty = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T11:00:00Z') });
+  await fs.writeFile(store.filePath(empty), whole.subarray(0, 100));
+  const listed = await service.list();
+  assert.deepEqual(listed.map(r => [r.id, r.state, r.reason]), [[cut.id, 'partial', 'The recording was interrupted before it finished.']]);
+  await assert.rejects(fs.access(store.filePath(empty)));
+});

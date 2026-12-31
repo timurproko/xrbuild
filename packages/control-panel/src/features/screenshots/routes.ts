@@ -1,8 +1,24 @@
 import fs from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import os from 'node:os';
+import nodePath from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
+import { exportEye, EyeExportError } from '../../mp4-eye.ts';
 import type { Route } from '../../platform/routes.ts';
 import { defineRoute } from '../../platform/routes.ts';
 import { HttpError, readJson, sendJson } from '../../http.ts';
 import type { ScreenshotRoutePort } from './contracts.ts';
+
+/** `bytes=a-b`, `a-` or `-n` against a file of `size` bytes; null when the header is malformed or outside the file. */
+export function parseRange(header: string, size: number): { start: number; end: number } | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match || (!match[1] && !match[2]) || size <= 0) return null;
+  let start: number, end: number;
+  if (!match[1]) { start = Math.max(0, size - Number(match[2])); end = size - 1; }
+  else { start = Number(match[1]); end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1; }
+  return start > end || start >= size ? null : { start, end };
+}
 
 export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
   const handle: Route['handle'] = async ({ method, path, req, res }) => {
@@ -36,11 +52,62 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       sendJson(res, 200, { opened: true });
       return { handled: true };
     }
+    const clip = async () => {
+      const id = method === 'GET' ? url.searchParams.get('id') : (await readJson<{ id?: unknown }>(req)).id;
+      const record = typeof id === 'string' ? await service.video.store.find(id, service.video.activeId) : null;
+      if (!record) throw new HttpError(404, 'That video is no longer there');
+      return record;
+    };
+    if (key === 'POST video-start') { sendJson(res, 200, await service.video.start()); return { handled: true }; }
+    if (key === 'POST video-stop') { sendJson(res, 200, await service.video.stop()); return { handled: true }; }
+    if (key === 'POST video-delete') {
+      const record = await clip();
+      if (record.id === service.video.activeId) throw new HttpError(409, 'Stop the recording before deleting it');
+      await service.video.store.remove(record);
+      sendJson(res, 200, { deleted: record.id });
+      return { handled: true };
+    }
+    if (key === 'POST video-open-folder') {
+      const record = await clip();
+      await service.openVideoFolder(record);
+      sendJson(res, 200, { opened: true });
+      return { handled: true };
+    }
+    if (key === 'GET video') {
+      const record = await clip(), file = service.video.store.filePath(record), size = (await fs.stat(file)).size;
+      const header = { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'cache-control': 'private, no-cache', 'x-content-type-options': 'nosniff' };
+      const asked = req.headers.range;
+      const range = asked ? parseRange(asked, size) : { start: 0, end: size - 1 };
+      if (!range) { res.writeHead(416, { ...header, 'content-range': `bytes */${size}` }); res.end(); return { handled: true }; }
+      res.writeHead(asked ? 206 : 200, { ...header, 'content-length': range.end - range.start + 1, ...(asked ? { 'content-range': `bytes ${range.start}-${range.end}/${size}` } : {}) });
+      await pipeline(createReadStream(file, { start: range.start, end: range.end }), res).catch(() => {});
+      return { handled: true };
+    }
+    if (key === 'GET video-eye') {
+      const record = await clip(), eye = url.searchParams.get('eye');
+      if (eye !== 'left' && eye !== 'right') throw new HttpError(400, 'Choose the left or the right eye');
+      if (record.layout !== 'sbs') throw new HttpError(409, 'This video has one view, not two eyes');
+      const out = nodePath.join(os.tmpdir(), `xrb-eye-${randomUUID()}.mp4`);
+      try {
+        await exportEye(service.video.store.filePath(record), out, eye);
+        const size = (await fs.stat(out)).size;
+        res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': size, 'content-disposition': `attachment; filename="${record.id}-${eye}.mp4"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+        await pipeline(createReadStream(out), res).catch(() => {});
+      } catch (error) { if (error instanceof EyeExportError) throw new HttpError(409, error.message); throw error; }
+      finally { await fs.rm(out, { force: true }); }
+      return { handled: true };
+    }
     throw new HttpError(404, 'not found');
   };
   return [defineRoute('GET', 'screenshots/list', 'screenshots', 'wait', false, handle),
     defineRoute('GET', 'screenshots/image', 'screenshots', 'wait', false, handle),
     defineRoute('POST', 'screenshots/capture', 'screenshots', 'sync', false, handle),
     defineRoute('POST', 'screenshots/delete', 'screenshots', 'sync', false, handle),
-    defineRoute('POST', 'screenshots/open-folder', 'screenshots', 'independent', false, handle)];
+    defineRoute('POST', 'screenshots/open-folder', 'screenshots', 'independent', false, handle),
+    defineRoute('POST', 'screenshots/video-start', 'screenshots', 'sync', false, handle),
+    defineRoute('POST', 'screenshots/video-stop', 'screenshots', 'sync', false, handle),
+    defineRoute('POST', 'screenshots/video-delete', 'screenshots', 'sync', false, handle),
+    defineRoute('POST', 'screenshots/video-open-folder', 'screenshots', 'independent', false, handle),
+    defineRoute('GET', 'screenshots/video', 'screenshots', 'wait', false, handle),
+    defineRoute('GET', 'screenshots/video-eye', 'screenshots', 'wait', false, handle)];
 }

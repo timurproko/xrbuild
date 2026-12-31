@@ -77,7 +77,7 @@ export const CHECKS = [
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable copy on the Quest in every lane (Cable and Wi-Fi, XR Build Dev and Meta Browser by hand, Dev server and Built), switches VR to MR and back by itself in each, holds each appearance for ${s} s and compares with a native VR session; a lane this Quest cannot run is skipped and named`, minutes: 30 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts a disposable Dev server copy on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
   { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
-  { id: 'recordings', number: 24, debugOnly: true, title: 'Recorder photo and Hands', minutes: 3, about: () => 'takes a photo of the running app and, where the app supports it, a short Hands recording while you move a hand; reads both back from the Recordings library and says what was stored' },
+  { id: 'recordings', number: 24, debugOnly: true, title: 'Recorder photo, Hands and video', minutes: 4, about: () => 'takes a photo of the running app, where the app supports it a short Hands recording while you move a hand, and a 6 second video; reads each back from the Recordings library and says what was stored' },
   { id: 'eyes', number: 25, debugOnly: true, title: 'Headset stereo photos', seconds: 5, about: s => `takes a Recordings photo in VR, MR and VR again on the Quest over the cable and over Wi-Fi (XR Build Dev, Dev server), each with a magenta box only the left eye can draw and a cyan box only the right eye can draw, and says per photo whether the eyes differ, which side each box landed in and how much of each eye is transparent; ${s} s per appearance`, minutes: 10 },
   { id: 'webxr-hands', number: 26, debugOnly: true, title: 'WebXR Hands recording', minutes: 15, about: () => 'records a short Hands take in the Browser (ending that run mid-take) and in VR and MR on the Quest over Cable and Wi-Fi, reads each back and logs a refused source with its reason; a lane this Quest cannot run is skipped and named' },
   { id: 'handlook', number: 20, title: 'Hand appearance', minutes: 6, about: () => 'compares hand appearance and touch in VR and MR' },
@@ -919,7 +919,7 @@ const RUNNERS = {
     }
     return { phases: [], results: liveResults(rows) };
   },
-  recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE }),
+  recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE, wants: part => wants(options, part), begin: part => begin(options, part) }),
   eyes: (run, options, step) => eyesCheck(run, options, { step, api, begin, withRelaunch, seconds: secondsOf('eyes', options) }),
   'webxr-hands': async (run, options, step) => (await import('./webxr-hands-check.mjs')).webxrHandsCheck(run, options, { step, api, sleep, begin, withRelaunch, move: MOVE, launchBrowser: () => RUNNERS.launch(run, { ...options, platform: 'browser', part: 'open' }, step) }),
   async handlook(run, options, step) {

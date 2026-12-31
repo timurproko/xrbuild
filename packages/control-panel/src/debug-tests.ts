@@ -207,8 +207,8 @@ export class DebugTests {
     if (route === '/pick') { if (this.active || this.pending) throw new HttpError(409,'A test is running.'); sendJson(res,200,await this.pick()); }
     else if (route === '/start') sendJson(res,202,await this.start(body));
     else if (route === '/capture') {
-      if (!this.active || !this.note || body.kind !== 'photo' && body.kind !== 'hands') throw new HttpError(409,'No test is running to note a capture in.');
-      this.note(body.kind === 'photo' ? 'Photo' : 'Hands'); sendJson(res,200,{ noted:true });
+      if (!this.active || !this.note || body.kind !== 'photo' && body.kind !== 'video' && body.kind !== 'hands') throw new HttpError(409,'No test is running to note a capture in.');
+      this.note(body.kind === 'photo' ? 'Photo' : body.kind === 'video' ? 'Video' : 'Hands'); sendJson(res,200,{ noted:true });
     }
     else if (route === '/answer' || route === '/stop' || route === '/next') {
       const run = this.active; if (!run || body.run !== run.id) throw new HttpError(409,'This run is no longer active.');

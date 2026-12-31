@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 
 export const PLATFORMS = ['browser', 'desktop', 'station', 'headset'] as const;
 export const PLATFORM_LABELS: Record<string, string> = { all: 'All platforms', browser: 'Browser', desktop: 'Desktop', station: 'Station', headset: 'Headset', unknown: 'Unknown' };
-export const FORMAT_LABELS: Record<string, string> = { all: 'All formats', photo: 'Photo', hands: 'Hands', input: 'App input' };
+export const FORMAT_LABELS: Record<string, string> = { all: 'All formats', photo: 'Photo', hands: 'Hands', video: 'Video', input: 'App input' };
 
 export interface Photo { id: string; app: string; appName: string; platform: string; layout: 'single' | 'sbs'; width: number; height: number; takenAt: number; origin: 'user' | 'workspace'; scene?: 'app'; mode?: 'mr' | 'vr'; mono?: string }
 /** The one fact a photo's tile tooltip adds, when there is one: why it has one eye, or that it holds only the app's scene. */
@@ -17,6 +17,8 @@ export function photoDetail(photo: Photo): string {
   const fact = photoFact(photo);
   return fact ? `Photo · ${fact}` : 'Photo';
 }
+export interface Video { id: string; app: string; appName: string; platform: string; layout: 'single' | 'sbs'; width: number; height: number; takenAt: number; durationMs: number; state: 'recording' | 'complete' | 'partial'; reason?: string }
+export interface VideoStatus { phase: 'idle' | 'starting' | 'recording' | 'stopping' | 'saving'; id: string | null; elapsedMs: number; available: boolean; reason: string | null; stereo: boolean }
 export interface Take { id: string; name: string; duration: number; in: number; out: number; revision: string; createdUtc?: string; kinds?: string[]; platform?: string; origin?: 'user' | 'workspace' }
 export interface PhotoCapture { available: boolean; platform: string | null; busy: boolean }
 export interface HandsCapture {
@@ -27,8 +29,8 @@ export interface HandsCapture {
 
 /** One tile of the drawer: a photo or a take. A take with hands is Hands; one with only mouse input is App input. */
 export interface Item {
-  key: string; type: 'photo' | 'hands' | 'input'; title: string; platform: string; at: number; stereo: boolean;
-  photo?: Photo; take?: Take;
+  key: string; type: 'photo' | 'video' | 'hands' | 'input'; title: string; platform: string; at: number; stereo: boolean;
+  photo?: Photo; video?: Video; take?: Take;
 }
 
 export interface RecordingsState {
@@ -51,8 +53,9 @@ export const useStore = (store: Store) => useSyncExternalStore(store.subscribe, 
 
 const knownPlatform = (value: string | undefined) => PLATFORMS.includes(value as typeof PLATFORMS[number]) ? value as string : 'unknown';
 
-export function itemsOf(state: Pick<RecordingsState, 'photos' | 'takes'>): Item[] {
+export function itemsOf(state: Pick<RecordingsState, 'photos' | 'videos' | 'takes'>): Item[] {
   const items: Item[] = state.photos.map(photo => ({ key: `photo:${photo.id}`, type: 'photo', title: photo.appName, platform: knownPlatform(photo.platform), at: photo.takenAt, stereo: photo.layout === 'sbs', photo }));
+  for (const video of state.videos) items.push({ key: `video:${video.id}`, type: 'video', title: video.appName, platform: knownPlatform(video.platform), at: video.takenAt, stereo: video.layout === 'sbs', video });
   for (const take of state.takes) {
     items.push({ key: `take:${take.id}`, type: take.kinds && !take.kinds.includes('hands') && !take.kinds.includes('webxr-hands') ? 'input' : 'hands', title: take.name, platform: knownPlatform(take.platform), at: Date.parse(take.createdUtc ?? '') || 0, stereo: false, take });
   }

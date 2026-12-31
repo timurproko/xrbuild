@@ -62,6 +62,7 @@
 #include "presenter.h"
 #include "providers.h"
 #include "status_report.h"
+#include "video_recorder.h"
 
 #include <mutex>
 
@@ -1067,6 +1068,22 @@ int main() {
         ? GetStdHandle(STD_INPUT_HANDLE) : nullptr;
     if (governorPipe && GetFileType(governorPipe) != FILE_TYPE_PIPE) governorPipe = nullptr;
     std::string governorCommands;
+    // A video of the page, started and stopped by the panel ("v<id>,<path>" and "x<id>"). The page tap hands frames to the
+    // recorder on this thread; a recorder that cannot go on (the page changed size, the disk filled) ends the clip at the
+    // next pass and the panel is told why.
+    videorec::Recorder videoRecorder;
+    std::string videoId, videoLostReason;
+    bool videoLost = false;
+    bool videoStereo = false;
+    const auto videoAnswer = [](const nlohmann::json& answer) { printf("@video %s\n", answer.dump().c_str()); fflush(stdout); };
+    const auto finishVideo = [&](const std::string& why) {
+      presenter.setPageTap(nullptr);
+      const videorec::Result result = videoRecorder.stop(channel::hostTimeMs());
+      LOGI("[host] video %s: %llu frames, %.0f ms", result.ok ? "saved" : "FAILED", static_cast<unsigned long long>(result.frames), result.durationMs);
+      videoAnswer({{"id", videoId}, {"event", "stopped"}, {"ok", result.ok}, {"frames", result.frames}, {"durationMs", result.durationMs}, {"width", result.width}, {"height", result.height}, {"stereo", videoStereo}, {"reason", result.ok ? why : (why.empty() ? result.reason : why)}});
+      videoId.clear();
+      videoLost = false;
+    };
     bool firstFrameLogged = false;
     ULONGLONG lastPresentMs = 0, nextModeLogMs = 0, nextPageLogMs = 0, nextPaintLogMs = 1, paintLogAtMs = 0;
     long long paintedBefore = 0;
@@ -1228,6 +1245,45 @@ int main() {
                   printf("@screenshot %s\n", nlohmann::json{{"id", line.substr(0, comma)}, {"ok", saved}, {"stereo", stereo}}.dump().c_str());
                   fflush(stdout);
                 }
+              } else if (command == 'v' || command == 'x') {
+                // "v<id>,<utf-8 path>\n" starts a video of the page, "x<id>\n" ends it; both answer "@video {json}".
+                const size_t end = governorCommands.find('\n');
+                if (end == std::string::npos) {
+                  if (governorCommands.size() > 1100) governorCommands.clear();
+                  break;
+                }
+                const std::string line = governorCommands.substr(1, end - 1);
+                governorCommands.erase(0, end + 1);
+                const size_t comma = command == 'v' ? line.find(',') : line.size();
+                bool plainId = comma != std::string::npos && comma > 0 && comma <= 32;
+                for (size_t i = 0; plainId && i < comma; i++) plainId = std::isalnum(static_cast<unsigned char>(line[i])) != 0;
+                if (!plainId) {
+                  // A line that names no id gets no answer; the panel's own timeout ends the request.
+                } else if (command == 'x') {
+                  if (!videoId.empty() && videoId == line) finishVideo("");
+                  else videoAnswer({{"id", line}, {"event", "stopped"}, {"ok", false}, {"reason", "No video with that id is recording."}});
+                } else {
+                  const std::string id = line.substr(0, comma);
+                  std::string reason;
+                  if (!videoId.empty()) reason = "A video is already recording.";
+                  else if (!presenter.hasFrame()) reason = "The app has not drawn a frame yet.";
+                  else if (comma + 1 >= line.size()) reason = "The video path is missing.";
+                  else if (videoRecorder.start(widen(line.substr(comma + 1)), pageW, pageH, stereo, &reason)) {
+                    videoId = id;
+                    videoStereo = stereo;
+                    videoLost = false;
+                    presenter.setPageTap([&](const Presenter::TapFrame& frame) {
+                      std::string why;
+                      if (videoRecorder.write(frame.pixels, frame.pitch, frame.width, frame.height, frame.bgra, frame.timeMs, &why)) return true;
+                      videoLost = true;
+                      videoLostReason = why;
+                      return false;
+                    });
+                    const videorec::Size size = videoRecorder.size();
+                    videoAnswer({{"id", id}, {"event", "started"}, {"ok", true}, {"width", size.width}, {"height", size.height}, {"stereo", stereo}, {"bitrate", videoRecorder.bitrate()}});
+                  }
+                  if (!reason.empty()) videoAnswer({{"id", id}, {"event", "started"}, {"ok", false}, {"reason", reason}});
+                }
               } else {
                 governorCommands.erase(0, 1);
               }
@@ -1238,6 +1294,7 @@ int main() {
             }
           }
         }
+        if (!videoId.empty()) { presenter.drainPageTap(false); if (videoLost) finishVideo(videoLostReason); }
         framegov::Change change;
         const double tickAt = channel::hostTimeMs();
         const bool moved = governor.enabled() && governor.tick(tickAt, &change, framegov::Pacing{externalFrames && pacer.following(), externalFrames && pacer.holdsCuts()});
@@ -1332,6 +1389,7 @@ int main() {
             st.frameGovernorTargetHz = governor.tuning().targetHz;
             st.frameGovernorStepFps = governor.tuning().stepFps;
             st.debugShortcut = debugShortcut.text;
+            st.videoCapture = true;
           }
           if (statusDue) {
             nextStatusMs += 1000;
@@ -1382,6 +1440,7 @@ int main() {
     for (auto& input : inputs) if (*input) input->api->stop(input->self);  // releases every input device
     inputsStopped = true;
     if (platform) platform.api->stop(platform.self);
+    if (!videoId.empty()) finishVideo("The app stopped.");
     recorder.close();
     machineTopic.stop();
     chan.stop();
