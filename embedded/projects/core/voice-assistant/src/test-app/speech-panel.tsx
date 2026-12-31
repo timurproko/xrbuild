@@ -5,7 +5,10 @@ import { MICROPHONE_MESSAGES } from '../speech/capture.ts';
 import { languageName } from '../speech/language.ts';
 import type { SpeechSnapshot } from '../speech/controller.ts';
 
-const Y = { status: -0.145, heard: -0.162, result: -0.179 };
+const Y = { status: -0.145, heard: -0.162, result: -0.179, choices: -0.205 };
+
+/** Long captions keep the width of the grid: the heard words keep their end, the rest their start. */
+const clip = (text: string, most: number, end = false) => text.length <= most ? text : end ? `…${text.slice(-(most - 1))}` : `${text.slice(0, most - 1)}…`;
 
 /** What the voice is doing, in one plain line. */
 export function statusLine(speech: SpeechSnapshot, listening: 'continuous' | 'push'): string {
@@ -39,12 +42,12 @@ export function SpeechPanel() {
   const result = feedback && speech.result ? speech.result : null;
   const on = speech.state !== 'off' && speech.state !== 'blocked';
   return <>
-    <Button title={on ? 'Microphone on' : 'Microphone off'} shape="round" text="" icon={Mic} enabled={voice} position={[-0.19, -0.162, 0]}
+    <Button title={on ? 'Microphone on' : 'Microphone off'} shape="round" text="" icon={Mic} enabled={voice} position={[-0.19, -0.168, 0]}
       onClick={() => { void controller.press(); }} onRelease={() => { void controller.release(); }} />
-    <Label text={status} align="left" tone="muted" size={0.008} position={[-0.155, Y.status, 0]} />
-    {heard ? <Label text={`Heard: ${heard}`} align="left" size={0.0095} position={[-0.155, Y.heard, 0]} /> : null}
-    {result ? <Label text={result.text} align="left" tone={result.kind === 'ran' || result.kind === 'undone' ? undefined : 'muted'} size={0.0095} position={[-0.155, Y.result, 0]} /> : null}
+    <Label text={clip(status, 92)} align="left" tone="muted" size={0.008} position={[-0.155, Y.status, 0]} />
+    {heard ? <Label text={clip(`Heard: ${heard}`, 64, true)} align="left" size={0.0095} position={[-0.155, Y.heard, 0]} /> : null}
+    {result ? <Label text={clip(result.text, 72)} align="left" tone={result.kind === 'ran' || result.kind === 'undone' ? undefined : 'muted'} size={0.0095} position={[-0.155, Y.result, 0]} /> : null}
     {result?.kind === 'clarify' && result.candidates ? result.candidates.slice(0, 3).map((candidate, index) =>
-      <Button key={candidate.id} title={candidate.label} shape="pill" text={candidate.label} position={[-0.1 + index * 0.1, -0.115, 0]} onClick={() => { void assistant.handle(candidate.label, 'typed'); }} />) : null}
+      <Button key={candidate.id} title={candidate.label} shape="pill" compact text={clip(candidate.label, 16)} position={[-0.1 + index * 0.1, Y.choices, 0]} onClick={() => { void assistant.handle(candidate.label, 'typed'); }} />) : null}
   </>;
 }

@@ -27,8 +27,11 @@ const FIRST: Picked = { color: String(spec(design, 'color').initial), size: Numb
 const COLUMN = [-0.13, 0.04, 0.17] as const;
 const ROW = { title: 0.127, summary: 0.104, flat: 0.054, round: -0.041, actions: -0.121 } as const;
 const FLAT_TITLE = 0.031, ROUND_TITLE = 0.046;
-/** The grid's half extents with its labels, and the space kept clear at the window's edges. */
-const HALF = { width: 0.211, height: 0.136 }, EDGE = 0.02;
+/**
+ * The grid and the speech lines under it, as one block: its half extents, the height its centre sits below the grid's, and the
+ * space kept clear at the window's edges. The block is moved up by that height so it scales about its own centre.
+ */
+const HALF = { width: 0.211, height: 0.178 }, CENTER = -0.0395, EDGE = 0.02;
 const quiet = (control: Control) => { control.status.visible = false; };
 
 export interface TestSceneProps { theme?: UiKitThemeSelection; accentColor?: string }
@@ -54,7 +57,7 @@ function FitShown({ children }: { children: ReactNode }) {
     const scale = Math.min(1, (shown.widthM * metre / 2 - EDGE) / HALF.width, (shown.heightM * metre / 2 - EDGE) / HALF.height);
     group.current?.scale.setScalar(Math.max(0.01, scale));
   });
-  return <group ref={group}>{children}</group>;
+  return <group ref={group}><group position={[0, -CENTER, 0]}>{children}</group></group>;
 }
 
 function TestContent() {
