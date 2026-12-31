@@ -2055,8 +2055,8 @@ export class Panel {
   }
   /** A refusal reaches only the page that pressed Play; this line is what a shared panel log can show of it. */
   private loggedLaunchRefusal(p: Project, headset: boolean, error: unknown): unknown {
-    const reason = (error as { details?: { reason?: unknown } }).details?.reason;
-    log(`[panel] ${headset ? 'Headset' : 'Browser'} launch of ${p.id} refused (${typeof reason === 'string' ? reason : 'error'}): ${(error as Error).message}`);
+    const details = (error as { details?: { reason?: unknown; log?: unknown } }).details, reason = details?.reason;
+    log(`[panel] ${headset ? 'Headset' : 'Browser'} launch of ${p.id} refused (${typeof reason === 'string' ? reason : 'error'}): ${typeof details?.log === 'string' ? details.log : (error as Error).message}`);
     return error;
   }
   private async startPreview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: number; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset }, prepared?: JobContext): Promise<string | Job> {
@@ -2169,12 +2169,12 @@ export class Panel {
     try {
       const open = async (address: string, started: (child: ChildProcess) => void) => {
         const monitors = () => this.monitors();
-        if (placement.kind === 'primary') return this.launchBrowser(address, clientPort, placement, fullscreen, { started, monitors });
+        if (placement.kind === 'primary') return this.launchBrowser(address, clientPort, placement, fullscreen, { started, monitors, log: line => log(`[panel] ${line}`) });
         // A chosen screen: the window opens on an empty page and gets the app's address only once it is proven to be there.
         const hold = new URL('/pages/preview-hold.html', this.panelUrl!);
         hold.searchParams.set('token', token);
         hold.searchParams.set('session', session);
-        const child = await this.launchBrowser(hold.href, clientPort, placement, fullscreen, { started, monitors, label: settings.bindings.monitorLabel });
+        const child = await this.launchBrowser(hold.href, clientPort, placement, fullscreen, { started, monitors, label: settings.bindings.monitorLabel, log: line => log(`[panel] ${line}`) });
         const current = this.previewProjection;
         if (current?.token !== token || current.session !== session) throw new Error('The preview was stopped');
         current.release = address;
@@ -3416,6 +3416,13 @@ export class Panel {
       openFolder: async (folder, file) => {
         if (file) spawn('explorer.exe', [`/select,${file}`], { detached: true, stdio: 'ignore' }).unref();
         else { await fs.mkdir(folder, { recursive: true }); this.openInShell(folder); }
+      },
+      // The Recorder owns its library: it answers only for a take it lists, from its own folders.
+      takeFile: async id => {
+        try {
+          const found = await this.extensions.invoke('bundled:hand-recorder', 'file', 'POST', { id }) as { file?: unknown } | undefined;
+          return typeof found?.file === 'string' ? found.file : null;
+        } catch (error) { throw new HttpError((error as { status?: number }).status ?? 409, (error as Error).message); }
       },
     });
   }
