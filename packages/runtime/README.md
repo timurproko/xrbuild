@@ -130,6 +130,14 @@ layer, again whenever they change while the session runs, Foveation sets its fix
 passes do not run there. A workspace app's `runtime/` copy must include this runtime version for the settings to
 apply.
 
+## Window shape
+
+A mono view covers its window without stretching, so a window wider or narrower than the display crops the panel's
+top and bottom or its sides. `runtime.visibleDisplay()` gives the part of the panel the window shows now, in metres
+(`widthM`, `heightM`); 3D and headset views show all of it. A screen-sized layout that scales itself to fit inside it
+is never cut off by the window's shape. The desktop window re-renders the page at its new size after it is resized,
+as a browser does, unless the display, `--eye-res` or a side by side 3D view fixes the page size.
+
 ## AI
 
 ```ts

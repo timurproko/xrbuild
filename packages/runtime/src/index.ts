@@ -1621,8 +1621,12 @@ export class Runtime {
     return median(this.deliveryMs.slice(-Math.max(1, Math.round(this.channel?.hands?.trackingHz ?? 60))));
   }
 
-  /** Physical part of the panel currently visible after mono cover-cropping. */
-  private visibleDisplay(): DisplayInfo {
+  /**
+   * The part of the panel the window shows now, in metres. A mono view covers its window without stretching, so a window
+   * wider or narrower than the display crops the panel's top and bottom or its sides; 3D and headset views show all of it.
+   * A screen-sized layout that fits inside this is never cut off by the window's shape.
+   */
+  visibleDisplay(): DisplayInfo {
     if (this.stereo || this.presenting) return this.display;
     const size = this.view.viewSize();
     const viewportWidth = globalThis.innerWidth ?? this.host?.eye.width ?? size.width;

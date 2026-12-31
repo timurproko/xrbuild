@@ -9,7 +9,7 @@ async function testRequest(route: string, body?: Record<string,unknown>) {
   const response = await fetch('/api/debug/tests'+route, { cache:'no-store', ...(body ? {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)} : {}) });
   if (!response.ok) {
     const value = await response.json().catch(() => null);
-    throw new Error(value?.error || `HTTP ${response.status}`);
+    throw Object.assign(new Error(value?.error || `HTTP ${response.status}`), { status: response.status });
   }
   return response;
 }

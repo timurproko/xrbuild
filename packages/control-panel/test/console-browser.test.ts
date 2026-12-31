@@ -7,7 +7,8 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
-import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_GPU_EXIT, HARMLESS_BROWSER_LINES } from './chromium-log-lines.fixture.ts';
+import { withBrowser, sleep, EVENTS_OPEN } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 async function fixture(t: TestContext, realRepo = false) {
@@ -496,6 +497,24 @@ test('the Logs dot clears when a new run empties the log list while Logs is not 
     assert.equal(await evaluate(`document.querySelector('[data-console-item="log"]').getAttribute('aria-label')`), 'Logs', 'an empty log list leaves no unread error to mark');
     await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
     assert.equal(await evaluate(`document.querySelector('#log-empty')?.textContent`), 'No logs yet.', 'Logs opens on the empty list');
+  });
+});
+// Intent: the Logs dot lights only for errors of the app or XR Build, not for the embedded browser's own harmless startup
+// lines, while a real browser error still lights it. Source: the dot lit after every desktop run on a Windows PC.
+test("the browser's harmless startup lines leave the Logs dot off, and a real browser error lights it", { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const panel = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
+    const dot = `!document.querySelector('[data-console-item="log"] .ds-console-alert').hidden`;
+    await navigate(panel.url, ready, { loading: true });
+    await until(EVENTS_OPEN);
+    await evaluate(`document.querySelector('[data-console-item="jobs"]').click()`);
+    for (const line of HARMLESS_BROWSER_LINES) panel.panel.runner.emit('log', line);
+    // The status bar draws the dot synchronously as a line arrives, so once the last line's row is drawn the dot is final.
+    await until(`[...document.querySelectorAll('#run-log .entry')].some(e=>e.textContent.includes(${JSON.stringify(HARMLESS_BROWSER_LINES.at(-1))}))`);
+    assert.equal(await evaluate(dot), false, 'the harmless lines arrived while Logs was unseen and lit nothing');
+    panel.panel.runner.emit('log', BROWSER_GPU_EXIT);
+    await until(dot);
   });
 });
 

@@ -229,9 +229,13 @@ async function packageLinksReady(root: string, entries: Awaited<ReturnType<typeo
 async function writePackageGraphStamp(root: string): Promise<void> {
   const file = path.join(root, PACKAGE_GRAPH_STAMP);
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, `${packageGraphFingerprint(await readPackageGraph(root))}\n`, 'utf8');
+  const graph = await readPackageGraph(root);
+  await fs.writeFile(file, `${packageGraphFingerprint(graph)}\n${packageGraphFingerprint(packagerGraph(graph))}\n`, 'utf8');
 }
-export async function packageGraphReady(root: string): Promise<boolean> {
+/** The package files outside app projects (projects/*): all a plugin packager can load. An app's own packages install inside its build job. */
+function packagerGraph(entries: Awaited<ReturnType<typeof readPackageGraph>>) { return entries.filter(({ file }) => file.split(path.sep)[0] !== 'projects'); }
+/** `packagers` compares only what a package request needs; a stamp written before it existed has one line and falls back to the full graph. */
+export async function packageGraphReady(root: string, scope: 'all' | 'packagers' = 'all'): Promise<boolean> {
   if (!await fs.access(path.join(root, 'node_modules')).then(() => true, () => false)) return false;
   const lock = await fs.readFile(path.join(root, 'pnpm-lock.yaml'), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (lock !== null) {
@@ -240,8 +244,9 @@ export async function packageGraphReady(root: string): Promise<boolean> {
   }
   const stamp = await fs.readFile(path.join(root, PACKAGE_GRAPH_STAMP), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (stamp === null) return false;
-  const graph = await readPackageGraph(root);
-  return stamp.trim() === packageGraphFingerprint(graph) && await packageLinksReady(root, graph, lock === null ? undefined : lockImporters(lock));
+  const [all, packagers] = stamp.trim().split(/\r?\n/);
+  const full = await readPackageGraph(root), graph = scope === 'packagers' && packagers ? packagerGraph(full) : full;
+  return (graph === full ? all : packagers) === packageGraphFingerprint(graph) && await packageLinksReady(root, graph, lock === null ? undefined : lockImporters(lock));
 }
 
 /** Temporary run settings by kind; each kind is validated by its own endpoint and read by its own delivery. */
@@ -726,7 +731,7 @@ export class Panel {
       runHandsForDiagnostics: () => this.runHandsForDiagnostics(), meshSetupInputs: this.meshSetupInputs,
       meshSetupAbort: () => this.meshSetupAbort, setMeshSetupAbort: value => { this.meshSetupAbort = value; },
       designSetupHelp: async () => this.designSetupHelp?.(), openSetupHelp: url => this.openSetupHelp(url), startJob: (...args) => this.startJob(...args) });
-    this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending,
+    this.remoteUpdates = new RemoteUpdates(repo, workspace, () => this.jobs.active().length > 0 || this.runner.busy || this.restartPending || this.updateFeature.replanning,
       status => events.emit('remote-update', status));
     this.updateFeature = new UpdateFeature({
       repo, workspace, deps: () => this.updateDeps,
@@ -746,6 +751,7 @@ export class Panel {
       desktopSetupBusy: () => this.desktopSetup.isBusy(), fetchSources: () => { void fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git }); },
       log: text => log(text), queuedRetryMs: () => QUEUED_UPDATE_RETRY_MS,
     });
+    this.remoteUpdates.prepare = (status, signal) => this.updateFeature.prepareOffer(status, signal);
     this.jobs.beforeStart = () => this.remoteUpdates.pause();
     this.jobs.on('end', (job: Job) => {
       void this.remoteUpdates.checkWhenStarted(job.kind === 'update');
@@ -768,12 +774,12 @@ export class Panel {
       if (j.state === 'running') this.clearHeadsetWarm();
       const finished = j.state === 'done' || j.state === 'failed' || j.state === 'cancelled';
       if (finished && j.kind === 'update') {
-        const tips: Partial<Record<'core' | 'workspace', RemoteTip>> = {};
-        for (const repo of (j.result as UpdateResult | undefined)?.repositories ?? []) {
+        const result = j.result as UpdateResult | undefined, tips: Partial<Record<'core' | 'workspace', RemoteTip>> = {};
+        for (const repo of result?.repositories ?? []) {
           if (repo.verifiedTip) for (const role of repo.roles) tips[role] = repo.verifiedTip;
         }
         // Job completion can immediately unlock Start. Publish the proven status before notifying the page.
-        this.remoteUpdates.recordApplied(tips);
+        this.remoteUpdates.recordApplied(tips, this.updateFeature.updateEnded(result));
       }
       events.emit('job', jobSummary(j));
       if (finished && j.kind === 'publication') this.publishing.publicationJobEnded();
@@ -872,9 +878,9 @@ export class Panel {
     installWorkspace: (ctx: Pick<JobContext, 'run' | 'line' | 'jobId'>) => this.ensurePackageRoot(this.workspace, ctx) };
 
   /** The workspace's installed packages no longer match its lockfile or package manifests, so plugin packagers may not load. */
-  private async workspacePackagesStale(): Promise<boolean> {
+  private async workspacePackagesStale(scope: 'all' | 'packagers' = 'all'): Promise<boolean> {
     if (!await fs.access(path.join(this.workspace, 'package.json')).then(() => true, () => false)) return false;
-    try { return !await packageGraphReady(this.workspace); } catch { return true; }
+    try { return !await packageGraphReady(this.workspace, scope); } catch { return true; }
   }
   private preparingRebuild = false;
   private exclusivePreparationJob: number | undefined;
@@ -905,7 +911,7 @@ export class Panel {
     return new PreparationList<JobContext, DeliveryNeeds>([
       {
         id: 'workspace-packages', label: 'workspace packages', exclusive: true,
-        check: async request => ['notice', 'startup', 'rebuild', 'package'].includes(request.action) && await this.workspacePackagesStale()
+        check: async request => ['notice', 'startup', 'rebuild', 'package'].includes(request.action) && await this.workspacePackagesStale(request.action === 'package' ? 'packagers' : 'all')
           ? { ready: false, reason: 'The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.' } : READY,
         // Rebuild or an explicit isolated startup installs them; startup exits before the serving child loads modules.
         preparedBy: request => request.action === 'rebuild' || request.action === 'startup',
@@ -3231,8 +3237,11 @@ export class Panel {
     return projectMove(this.repo, this.workspace, this.projects, p, toArchive);
   }
 
-  deleteProject(p: Project): Promise<void> {
-    return projectDelete(p, { core: this.repo, workspace: this.workspace, projects: this.projects, refuseIfBusy: id => this.refuseIfBusy(id) });
+  /** Removing an app takes its package files out of the graph; a workspace that was installed before stays installed, so no Rebuild is asked for. */
+  async deleteProject(p: Project): Promise<void> {
+    const ready = await packageGraphReady(this.workspace).catch(() => false);
+    await projectDelete(p, { core: this.repo, workspace: this.workspace, projects: this.projects, refuseIfBusy: id => this.refuseIfBusy(id) });
+    if (ready && !this.workspaceInstalls.size && !await packageGraphReady(this.workspace).catch(() => false)) await writePackageGraphStamp(this.workspace);
   }
 
   /** Opens a folder in Explorer or a file in its default app, in front of the browser (open-folder.ps1). */
@@ -3463,13 +3472,15 @@ export class Panel {
         const lines: string[] = [];
         const context: JobContext = { line: text => lines.push(text), run: async () => { throw new Error('Review cannot run a build'); } };
         try {
-          const review = await this.readUpdateReview(async () => {
+          const review = await this.readUpdateReview(() => this.updateFeature.replan(() => this.remoteUpdates.pause(), async () => {
             const git = this.updateDeps.git ?? runGit;
             const result = await fastForward(this.workspace, context, { git, role: 'workspace', lfs: 'required', marker: WORKSPACE_MARKER, reviewOnly: true });
             return result.held?.length ? readHeldReview(this.workspace, git) : null;
-          });
+          }));
           sendJson(res, 200, { review, lines });
         } catch { throw new HttpError(409, 'Could not safely replan Update; inspect the workspace and try again'); }
+        // A check the replan held back runs now.
+        finally { void this.remoteUpdates.checkWhenStarted(); }
         return true;
       }
       case 'GET update/conflict/diff': {

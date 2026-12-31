@@ -17,7 +17,9 @@ import { fixture, git } from './helpers/update-fixture.ts';
 // body and no disabled Update, and it grows into the list without a jump; a checkout with nothing new is not listed; the
 // line under the title is "Checked origin just now." with no counts; Details opens in the inset block Jobs uses, with its
 // copy button, scrolling inside it.
-test('Update checks in the small dialog, lists only what is new and starts, pinned to the listed commits, only on Update', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180_000 }, async t => {
+// The owner's ask after that: the Update badge shows only with its list read and opens on it at once, so the checking step
+// belongs to an Update opened with no list read, here from a maintenance link while discovery cannot reach origin.
+test('Update with no list checks in the small dialog, lists only what is new and starts, pinned to the listed commits, only on Update', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180_000 }, async t => {
   const f = await fixture(t);
   // Long enough that Details has to scroll inside its block.
   const notes = ['Shows what comes before Update runs.', '', ...Array.from({ length: 40 }, (_, line) => `Line ${line + 1} of the description.`)].join('\n');
@@ -28,17 +30,20 @@ test('Update checks in the small dialog, lists only what is new and starts, pinn
   onTeardown(t, () => server.close());
   panel.updateDeps = { git: f.runner, outputsReady: async () => true };
   panel.restartActivities = () => ['Test holds the idle restart'];
+  // Discovery stays offline, so no badge and no list read, until the test brings Workspace's change.
+  const discover = panel.remoteUpdates.git;
+  panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
-  await panel.remoteUpdates.check();
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     // The easing is skipped under reduced motion, which hosted Windows runners report; the test asks for motion itself.
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
-    // The page holds the check while the test reads the checking state, records each size easing of the Update dialog, and
-    // records what Copy writes.
+    // The page holds the check while the test reads the checking state (from the start on a page opened by the Update
+    // maintenance link, which checks as it loads), records each size easing of the Update dialog, and records what Copy writes.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
       const request = window.fetch;
       window.holdCheck = () => { window.checkHeld = new Promise(resolve => { window.releaseCheck = () => { window.checkHeld = null; resolve(); }; }); };
+      if (new URLSearchParams(location.search).get('maintenance') === 'update') window.holdCheck();
       window.fetch = async (url, init) => {
         const route = new URL(url, location.href).pathname;
         if (route === '/api/host') return Response.json({exists: true, outdated: false, componentsNeedRebuild: false, appsNeedRebuild: []});
@@ -77,12 +82,11 @@ test('Update checks in the small dialog, lists only what is new and starts, pinn
     const shoot = async (name: string) => { if (shots) await writeFile(path.join(shots, `${name}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); };
     // The settled size: a still frame is the size the easing ends at.
     const settled = `!${dialog}.getAnimations().length`;
-    await navigate(server.url, `${update}?.checkVisibility()`);
+    const maintenance = new URL('?maintenance=update', server.url).href;
 
     // While it checks: the small progress dialog, its spinner, title and one line, and the corner X; no list and no buttons.
-    await evaluate('window.holdCheck()');
-    await evaluate(`${update}.click()`);
-    await until(titled('Checking for updates'), 'the check opens the small dialog');
+    await navigate(maintenance, titled('Checking for updates'));
+    assert.equal(await evaluate(`${update}.checkVisibility()`), false, 'no badge without an offer');
     assert.deepEqual(await evaluate(shown), {
       open: true, title: 'Checking for updates', message: 'Refreshing from origin…', headings: [], rows: [], buttons: [], primary: [],
       listVisible: false, corner: true, width: 430,
@@ -96,9 +100,7 @@ test('Update checks in the small dialog, lists only what is new and starts, pinn
     assert.equal(panel.jobs.active().length, 0);
 
     // The list: only Core, which has a change; Workspace has nothing new and no heading.
-    await evaluate('window.holdCheck(); window.dialogEasings.length = 0');
-    await evaluate(`${update}.click()`);
-    await until(titled('Checking for updates'), 'the check opens again');
+    await navigate(maintenance, titled('Checking for updates'));
     await evaluate('window.releaseCheck()');
     await until(`${titled('1 new change')} && ${settled}`, 'the list replaces the check');
     const review = await evaluate(shown);
@@ -131,8 +133,12 @@ test('Update checks in the small dialog, lists only what is new and starts, pinn
     assert.equal(panel.jobs.active().length, 0);
     assert.deepEqual({ core: f.core.head(), workspace: f.workspace.head() }, before, 'closing changed nothing');
 
-    // Once Workspace has a change too, both are listed, Core then Workspace; Escape closes the review.
+    // Once Workspace has a change too, discovery finds both and the badge offers them; both are listed, Core then Workspace;
+    // Escape closes the review.
     const workspaceTip = await f.workspace.publish('shared.txt', 'two\n', 'fix(workspace): keep the details folded (#42)');
+    panel.remoteUpdates.git = discover;
+    await panel.remoteUpdates.check(true);
+    await until(`${update}.checkVisibility()`, 'the badge offers both checkouts');
     await evaluate(`${update}.click()`);
     await until(titled('2 new changes'), 'the review lists both checkouts');
     assert.deepEqual(await evaluate(`(${shown}).headings`), ['Core · 1 new', 'Workspace · 1 new']);
@@ -141,7 +147,9 @@ test('Update checks in the small dialog, lists only what is new and starts, pinn
     await until(`!${dialog}.open`, 'Escape closes the review');
     assert.deepEqual({ core: f.core.head(), workspace: f.workspace.head() }, before, 'Escape changed nothing');
 
-    // A change merged after the review waits for the next Update.
+    // A change merged after the review waits for the next Update. The badge opens on the list it has and reads origin again
+    // behind it; that read is held, so the later commit cannot reach the list before Update is pressed on it.
+    await evaluate('window.holdCheck()');
     await evaluate(`${update}.click()`);
     await until(titled('2 new changes'), 'the review opens once more');
     const later = await f.core.publish('other.txt', 'two\n', 'feat(core): merged after the review (#43)');
