@@ -42,7 +42,6 @@ try {
   let source = stripTypeScriptTypes(await fs.readFile(baseline, 'utf8'), { mode: 'strip' });
   source = source.replace(/from 'file:[^']+(hand-mesh-(?:protocol|motion))\.ts'/g, `from '${origin}/sdk/$1.js'`);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
     await navigate(app.url + 'hands/', `document.body?.dataset.handsView === 'ready'`);
     await evaluate(`(async()=>{
       window.THREE=await import('three'); window.openHand=${openHand.toString()}; window.poseAt=${poseAt.toString()};

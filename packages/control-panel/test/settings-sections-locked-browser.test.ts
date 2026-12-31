@@ -9,6 +9,10 @@ const packager = (name: string, label: string, target?: 'webxr') => ({ name, lab
   identityFields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
   validate: () => [], build: async () => { throw new Error('fixture: no build'); } });
 
+// The panel's own background rebuild, which the test runner turns off, reloads the plugin services when it finishes and clears the
+// lock set below; started outside the runner it would race the test.
+process.env.XRB_BACKGROUND_REBUILD ||= 'off';
+
 // While Publish or Build waits for a rebuild, the Settings card below shows exactly the sections it shows otherwise:
 // the Run platform's on Run and Publish and the Build platform's on Build, never every section; the open section stays when switching tabs.
 const HEADSET_TABS = ['display', 'pointer', 'hands', 'render', 'controller'], STATION_TABS = ['main', 'display', 'mouse', 'hands', 'render'], UNKNOWN_TABS: string[] = [];
@@ -47,6 +51,7 @@ test('a tab waiting for a rebuild shows the same Settings sections as otherwise'
       return card ? [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.textContent.trim().toLowerCase()) : []; })()`) as Promise<string[]>;
     const openTab = () => evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab ?? null`) as Promise<string | null>;
     const show = async (surface: 'display' | 'publish' | 'build', locked = false, scope?: string) => {
+      await until(`!!document.querySelector('[data-surface="${surface}"]')`, `the ${surface} tab is drawn`);
       await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
       // Waiting, the tab's action is disabled and says why; the tab itself is drawn as otherwise.
