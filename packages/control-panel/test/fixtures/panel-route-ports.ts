@@ -38,7 +38,7 @@ export function testPanelFeaturePorts(): PanelFeaturePorts {
       getPackagers: () => assert.fail('route inventory and policy tests must not invoke feature ports'), projectCatalog: unused,
       copyProject: unused, duplicateProject: unused, saveManifest: unused, readIcon: unused, saveIcon: unused, deleteIcon: unused,
       projectsChanged: unused, log: unused, deleteProject: unused, moveProject: unused, migrateRuntime: unused, handTimeline: unused,
-      reviewCache: unused, cleanupCache: unused, route: unused,
+      reviewCache: unused, cleanupCache: unused, route: unused, launchRun: unused,
     },
     rebuild: {
       backgroundRebuildState: unused, setBackgroundRebuild: unused, retryBackgroundRebuild: unused, hostRebuildRefusal: unused,

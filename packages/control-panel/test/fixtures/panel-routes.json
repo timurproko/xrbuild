@@ -1454,7 +1454,7 @@
   {
     "method": "POST",
     "path": "projects/example/preview",
-    "feature": "run",
+    "feature": "projects",
     "discovery": "sync"
   },
   {
@@ -1484,43 +1484,43 @@
   {
     "method": "POST",
     "path": "projects/example/run",
-    "feature": "run",
+    "feature": "projects",
     "discovery": "sync"
   },
   {
     "method": "POST",
     "path": "projects/archive/example/preview",
-    "feature": "run",
+    "feature": "projects",
     "discovery": "sync"
   },
   {
     "method": "POST",
     "path": "projects/archive/example/run",
-    "feature": "run",
+    "feature": "projects",
     "discovery": "sync"
   },
   {
     "method": "POST",
     "path": "projects/bundled:archive/example/preview",
-    "feature": "run",
+    "feature": "projects",
     "discovery": "sync"
   },
   {
     "method": "POST",
     "path": "projects/bundled:archive/example/run",
-    "feature": "run",
+    "feature": "projects",
     "discovery": "sync"
   },
   {
     "method": "POST",
     "path": "projects/workspace:archive/example/preview",
-    "feature": "run",
+    "feature": "projects",
     "discovery": "sync"
   },
   {
     "method": "POST",
     "path": "projects/workspace:archive/example/run",
-    "feature": "run",
+    "feature": "projects",
     "discovery": "sync"
   },
   {

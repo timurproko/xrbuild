@@ -548,18 +548,19 @@ export class Panel {
     launchProject: (p, method, rest, req, res) => this.projectRoute(method, p, rest, req, res),
   };
   /** The panel's preview state and build that the preview file serving reads, bound by name rather than the whole Panel. */
+  // Each port reads the method when it is called, so a replaced method (a test seam) is the one that answers.
   readonly previewFilePorts: PreviewFilePorts = {
-    headsetControllerAssets: this.headsetControllerAssets.bind(this),
-    headsetPageCurrent: this.headsetPageCurrent.bind(this),
-    headsetBuiltPreview: this.headsetBuiltPreview.bind(this),
-    testBrowserDocument: this.testBrowserDocument.bind(this),
-    previewHandPolicy: this.previewHandPolicy.bind(this),
-    previewHeadset: this.previewHeadset.bind(this),
-    previewControllerMapping: this.previewControllerMapping.bind(this),
-    previewHandProfile: this.previewHandProfile.bind(this),
-    previewManifest: this.previewManifest.bind(this),
-    webBuild: this.webBuild.bind(this),
-    jobs: { wait: this.jobs.wait.bind(this.jobs) },
+    headsetControllerAssets: pathname => this.headsetControllerAssets(pathname),
+    headsetPageCurrent: address => this.headsetPageCurrent(address),
+    headsetBuiltPreview: address => this.headsetBuiltPreview(address),
+    testBrowserDocument: address => this.testBrowserDocument(address),
+    previewHandPolicy: (p, url) => this.previewHandPolicy(p, url),
+    previewHeadset: (p, url) => this.previewHeadset(p, url),
+    previewControllerMapping: p => this.previewControllerMapping(p),
+    previewHandProfile: (url, project) => this.previewHandProfile(url, project),
+    previewManifest: (p, url) => this.previewManifest(p, url),
+    webBuild: (p, timing) => this.webBuild(p, timing),
+    jobs: { wait: job => this.jobs.wait(job) },
   };
   /** The app that runs, as it was admitted: the base of its live values until the run ends. */
   private activeRun: { projectId: string; manifest: Manifest } | null = null;

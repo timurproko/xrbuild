@@ -35,9 +35,7 @@ export interface RunRoutePorts {
   liveHands(): Pick<LiveHands, 'envelope' | 'acknowledge'> | null;
   /** Stop the run and the work its preview and headset left behind, then end the run's scope. */
   stopRun(): Promise<void>;
-  /** The projects feature's lookup, read per request so its test seam still applies. */
-  resolveProject(id: string, method: string, rest: string[]): Promise<Project>;
-  /** The launch core of a project's browser preview or Run, which stays in the Panel until the launch move. */
+  /** The launch core of a project's browser preview or Run, which stays in the Panel until the launch move. The projects feature hands it each launch once it has normalized the project id. */
   launchProject(p: Project, method: string, rest: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean>;
 }
 

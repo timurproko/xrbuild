@@ -6,11 +6,6 @@ import type { RunRoutePorts } from './contracts.ts';
 
 const HANDLED = { handled: true as const };
 
-// A project's browser preview and Run are POSTs under the projects router's own prefixes and lookup. The prefix
-// normalization is the projects router's: an archive prefix takes the next segment as the project id.
-const PROJECT_LAUNCHES = ['preview', 'run'] as const;
-const PROJECT_PREFIXES = [undefined, 'archive', 'bundled:archive', 'workspace:archive'] as const;
-const ARCHIVE_PREFIX = /^(?:bundled:|workspace:)?archive$/;
 
 
 export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
@@ -65,10 +60,11 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
     sendJson(res, 200, cursorStyleChoices());
     return HANDLED;
   }),
-  route('GET', 'run/state', 'independent', false, ({ res }) => {
+  // The server read this one by its plain segments, so an encoded separator does not name it.
+  { ...route('GET', 'run/state', 'independent', false, ({ res }) => {
     sendJson(res, 200, ports.runner.state());
     return HANDLED;
-  }),
+  }), decodeLiterals: 'segments' as const },
   route('GET', 'run', 'independent', false, ({ res }) => {
     sendJson(res, 200, { state: ports.runner.state(), log: ports.runner.logLines() });
     return HANDLED;
@@ -128,17 +124,6 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
     sendJson(res, 200, ports.runner.state());
     return HANDLED;
   }),
-  ...PROJECT_LAUNCHES.flatMap(action => PROJECT_PREFIXES.map(prefix => {
-    const path = prefix ? `projects/${prefix}/:project/${action}` : `projects/:project/${action}`;
-    return route('POST', path, 'sync', false, async ({ method, params, req, res }) => {
-      const id = prefix ? `${prefix}/${params.project ?? ''}` : params.project ?? '';
-      // projects/archive/run names the archived project archive/run with no action, as the projects router resolves it:
-      // it is never a launch of a project called archive, and the route then answers as an unhandled request.
-      if (!prefix && ARCHIVE_PREFIX.test(id)) { await ports.resolveProject(`${id}/${action}`, method, []); return undefined; }
-      const project = await ports.resolveProject(id, method, [action]);
-      return await ports.launchProject(project, method, [action], req, res) ? HANDLED : undefined;
-    });
-  })),
   route('POST', 'run/stop-foreign', 'sync', false, async ({ req, res }) => {
     const { pid } = await readJson<{ pid?: number }>(req);
     if (!pid || !ports.runner.state().foreign.some((f) => f.pid === pid)) throw new HttpError(400, 'not a host reported as running elsewhere');
@@ -146,4 +131,4 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
     sendJson(res, 200, ports.runner.state());
     return HANDLED;
   }),
-], { decodeLiterals: true });
+], { decodeLiterals: 'joined' });

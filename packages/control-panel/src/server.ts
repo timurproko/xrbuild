@@ -757,8 +757,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     plugins: panel.pluginRoutes,
     jobs: { jobs: panel.jobs, revision: () => panel.jobsRevision },
     hands: { sessions: panel.handSessions, tools: handsTools, page: panel.handsRouteService },
-    run: { ...panel.runRoutePorts, resolveProject: (id, method, rest) => featurePorts.projects.resolve(id, method, rest) },
+    run: panel.runRoutePorts,
     projects: {
+      launchRun: (project, method, rest, req, res) => panel.runRoutePorts.launchProject(project, method, rest, req, res),
       list: async discoveryPending => {
         const publicationStatusRevision = panel.publicationStatusRevision;
         const catalog = await discoverProjectCatalog(core, workspace, projects);
