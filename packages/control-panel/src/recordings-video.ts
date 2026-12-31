@@ -159,7 +159,7 @@ export class VideoStore {
    * Ends a clip: `complete`, or `partial` with the reason it stopped early. A file with no fragment at all is removed and
    * null returned. A file that cannot be read is kept as it is, as a partial that says so; only a cut-short last fragment is trimmed.
    */
-  async finish(record: VideoRecord, outcome: { durationMs?: number; width?: number; height?: number; reason?: string }): Promise<VideoRecord | null> {
+  async finish(record: VideoRecord, outcome: { durationMs?: number; width?: number; height?: number; stereo?: boolean; reason?: string }): Promise<VideoRecord | null> {
     let file: string;
     try { file = await this.readablePath(record); } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') { await this.remove(record); return null; }
@@ -168,7 +168,7 @@ export class VideoStore {
     let found;
     try { found = await recoverFragments(file); } catch (error) { return this.keep(record, `${outcome.reason ? `${outcome.reason} ` : ''}The video file could not be checked (${(error as Error).message}).`); }
     if (!found) { await this.remove(record); return null; }
-    const done: VideoRecord = { ...record, durationMs: Math.round(found.durationMs > 0 ? found.durationMs : outcome.durationMs ?? 0), width: found.width || outcome.width || record.width, height: found.height || outcome.height || record.height, state: outcome.reason ? 'partial' : 'complete' };
+    const done: VideoRecord = { ...record, layout: outcome.stereo ? 'sbs' : record.layout, durationMs: Math.round(found.durationMs > 0 ? found.durationMs : outcome.durationMs ?? 0), width: found.width || outcome.width || record.width, height: found.height || outcome.height || record.height, state: outcome.reason ? 'partial' : 'complete' };
     delete done.owner;
     if (outcome.reason) done.reason = outcome.reason; else delete done.reason;
     await this.write(done);

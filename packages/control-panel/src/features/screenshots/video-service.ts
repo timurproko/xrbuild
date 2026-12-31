@@ -154,12 +154,15 @@ export class VideoService {
       if (current.timer) clearInterval(current.timer);
       try {
         await current.writing?.catch(() => {});
-        if (current.discard) {
+        // Playable footage the host closed is kept even when the request that asked for it gave up: the terminal outcome decides.
+        const playable = answer.ok && (answer.frames ?? 0) > 0;
+        if (current.discard && !playable) {
           await (current.opened ? this.store.remove(current.record) : this.store.removeReservation(current.record)).catch(() => {});
           throw new HttpError(409, current.discard);
         }
-        const reason = current.reason || answer.reason || (answer.ok ? undefined : 'The recording ended unexpectedly.');
-        const kept = await this.store.finish(current.record, { durationMs: answer.durationMs, width: answer.width, height: answer.height, reason });
+        const reason = current.reason || current.discard || answer.reason || (answer.ok ? undefined : 'The recording ended unexpectedly.');
+        // The layout comes from the terminal answer, which the host sends in the same turn as its start acknowledgement.
+        const kept = await this.store.finish(current.record, { durationMs: answer.durationMs, width: answer.width, height: answer.height, stereo: answer.stereo, reason });
         if (!kept) throw new HttpError(409, `Nothing was recorded${answer.reason ? `: ${answer.reason}` : ''}`);
         return kept;
       } finally { if (this.current === current) this.current = null; }
