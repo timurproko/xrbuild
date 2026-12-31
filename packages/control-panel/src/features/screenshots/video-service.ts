@@ -8,11 +8,11 @@ import type { ScreenshotPlatform } from '../../screenshots.ts';
 import { VideoStore, type VideoRecord } from '../../recordings-video.ts';
 import type { ScreenshotRun } from './service.ts';
 
-export interface HostVideoStop { ok: boolean; frames?: number; durationMs?: number; width?: number; height?: number; stereo?: boolean; reason?: string }
+export interface HostVideoStop { ok: boolean; frames?: number; dropped?: number; durationMs?: number; width?: number; height?: number; stereo?: boolean; reason?: string }
 /** One clip in the display host, from its start request to its one terminal outcome. */
 export interface HostClip {
   /** Resolves once the host's encoder accepted a first real frame; rejects with why when the clip ended without one. */
-  opened: Promise<{ width: number; height: number; stereo: boolean; bitrate: number }>;
+  opened: Promise<{ width: number; height: number; stereo: boolean }>;
   /** Resolves once, never rejects, when the clip's writer is gone: the host answered the clip's end, or the host process ended. */
   closed: Promise<HostVideoStop>;
   /** Asks the host to close the clip, whatever state it is in; its outcome is `closed`. Repeating changes nothing. */
@@ -51,7 +51,7 @@ const UNAVAILABLE: Partial<Record<ScreenshotPlatform, string>> = {
   headset: 'Headset video is off until a wearer-view recording is verified on a headset.',
 };
 
-interface Active { owner: object | null; record: VideoRecord; phase: VideoPhase; startedAt: number; stereo: boolean; handle: HostClip; done: Promise<VideoRecord>; timer?: ReturnType<typeof setInterval>; reason?: string; discard?: string; writing?: Promise<unknown>; opened?: boolean; settling?: Promise<VideoRecord> }
+interface Active { record: VideoRecord; phase: VideoPhase; startedAt: number; stereo: boolean; handle: HostClip; done: Promise<VideoRecord>; timer?: ReturnType<typeof setInterval>; reason?: string; discard?: string; writing?: Promise<unknown>; opened?: boolean; settling?: Promise<VideoRecord> }
 
 export class VideoService {
   readonly store: VideoStore;
@@ -97,7 +97,7 @@ export class VideoService {
       throw error instanceof HttpError ? error : new HttpError(409, (error as Error).message);
     }
     // The clip's one terminal outcome settles it, whatever else happens to this request.
-    const current: Active = { owner, record, phase: 'starting', startedAt: Date.now(), stereo: false, handle, done: undefined as unknown as Promise<VideoRecord> };
+    const current: Active = { record, phase: 'starting', startedAt: Date.now(), stereo: false, handle, done: undefined as unknown as Promise<VideoRecord> };
     current.done = handle.closed.then(answer => this.settle(current, answer));
     current.done.catch(() => {});
     this.current = current;
@@ -162,7 +162,7 @@ export class VideoService {
         }
         const reason = current.reason || current.discard || answer.reason || (answer.ok ? undefined : 'The recording ended unexpectedly.');
         // The layout comes from the terminal answer, which the host sends in the same turn as its start acknowledgement.
-        const kept = await this.store.finish(current.record, { durationMs: answer.durationMs, width: answer.width, height: answer.height, stereo: answer.stereo, reason });
+        const kept = await this.store.finish(current.record, { durationMs: answer.durationMs, width: answer.width, height: answer.height, stereo: answer.stereo, dropped: answer.dropped, reason });
         if (!kept) throw new HttpError(409, `Nothing was recorded${answer.reason ? `: ${answer.reason}` : ''}`);
         return kept;
       } finally { if (this.current === current) this.current = null; }

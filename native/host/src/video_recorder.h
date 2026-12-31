@@ -77,8 +77,6 @@ class Recorder {
   // True once each time the worker opened a size (the first, and each step-down): the app loop submits the page again so a quiet
   // page, which never repaints, gets its first frame at that size.
   bool takeFrameRequest();
-  // True once the worker has released its writer (or none ever ran).
-  bool finished() const;
   // The destructor then does not wait for the worker; used by a caller that already spent one shared deadline.
   void abandon();
   // Converts the page on the GPU into an encoder surface and queues it; frames closer than one frame period to the last
@@ -143,6 +141,7 @@ struct ClipProbe {
   unsigned char colours[3][3] = {};  // first, middle, last picture: the selected eye's average R, G, B
 };
 
-bool exportEye(const std::wstring& input, const std::wstring& output, bool rightEye, std::string* reason, int timeoutMs = 240000, ClipProbe* probe = nullptr);
+bool exportEye(const std::wstring& input, const std::wstring& output, bool rightEye, std::string* reason, int timeoutMs = 240000, ClipProbe* probe = nullptr, bool wholePicture = false);
+// `wholePicture` re-encodes the picture itself, not one half of it: the Debug Tests video check reads a clip, or an exported eye, the same way.
 
 }  // namespace videorec

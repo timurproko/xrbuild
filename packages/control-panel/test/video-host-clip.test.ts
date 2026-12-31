@@ -32,14 +32,14 @@ test('a clip stopped as soon as its first frame went in opens and closes from on
   const { runner, idOf, start } = fixture();
   const clip = start();
   runner.videoAnswered({ id: idOf(), event: 'stopped', ok: true, frames: 31, durationMs: 1033, width: 1280, height: 360, stereo: false });
-  assert.deepEqual(await clip.opened, { width: 1280, height: 360, stereo: false, bitrate: 0 });
+  assert.deepEqual(await clip.opened, { width: 1280, height: 360, stereo: false });
   assert.deepEqual(await clip.closed, { ok: true, frames: 31, durationMs: 1033, width: 1280, height: 360, stereo: false });
 });
 
 test('a repeated Stop and an answer for another clip change nothing; only the clip\'s own terminal answer closes it', async () => {
   const { runner, idOf, lines, settled, start } = fixture();
   const clip = start();
-  runner.videoAnswered({ id: idOf(), event: 'started', ok: true, width: 2560, height: 720, stereo: true, bitrate: 8_000_000 });
+  runner.videoAnswered({ id: idOf(), event: 'started', ok: true, width: 2560, height: 720, stereo: true });
   assert.equal((await clip.opened).height, 720);
   clip.stop(); clip.stop();
   runner.videoAnswered({ id: 'someotherclip', event: 'stopped', ok: true, frames: 5 });
@@ -55,7 +55,7 @@ test('a repeated Stop and an answer for another clip change nothing; only the cl
 test('a Stop on a dead pipe leaves the clip open until the host process ends', async () => {
   const { runner, child, stdin, lines, idOf, settled, start } = fixture();
   const clip = start();
-  runner.videoAnswered({ id: idOf(), event: 'started', ok: true, width: 1280, height: 360, stereo: false, bitrate: 2_000_000 });
+  runner.videoAnswered({ id: idOf(), event: 'started', ok: true, width: 1280, height: 360, stereo: false });
   await clip.opened;
   stdin.destroy();
   clip.stop();

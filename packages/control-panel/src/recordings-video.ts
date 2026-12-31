@@ -24,6 +24,8 @@ export interface VideoRecord {
   file: string;
   durationMs: number;
   state: VideoState;
+  /** Frames the host had to leave out while recording because the encoder was busy. */
+  dropped?: number;
   /** Why a partial clip ends where it does. */
   reason?: string;
   /** The panel process that writes a clip still marked `recording`. */
@@ -176,14 +178,14 @@ export class VideoStore {
    * Ends a clip: `complete`, or `partial` with the reason it stopped early. A file with no fragment at all is removed and
    * null returned. A file that cannot be read is kept as it is, as a partial that says so; only a cut-short last fragment is trimmed.
    */
-  async finish(record: VideoRecord, outcome: { durationMs?: number; width?: number; height?: number; stereo?: boolean; reason?: string }): Promise<VideoRecord | null> {
+  async finish(record: VideoRecord, outcome: { durationMs?: number; width?: number; height?: number; stereo?: boolean; dropped?: number; reason?: string }): Promise<VideoRecord | null> {
     const release = await this.claim(record);
     // Another process holds the right to end this clip: it ends it once, and this call leaves what it finds.
     if (!release) return this.readRecord(record.app, record.id);
     try { return await this.complete(record, outcome); } finally { await release(); }
   }
 
-  private async complete(record: VideoRecord, outcome: { durationMs?: number; width?: number; height?: number; stereo?: boolean; reason?: string }): Promise<VideoRecord | null> {
+  private async complete(record: VideoRecord, outcome: { durationMs?: number; width?: number; height?: number; stereo?: boolean; dropped?: number; reason?: string }): Promise<VideoRecord | null> {
     let file: string;
     try { file = await this.readablePath(record); } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') { await this.remove(record); return null; }
@@ -194,6 +196,7 @@ export class VideoStore {
     if (!found) { await this.remove(record); return null; }
     const done: VideoRecord = { ...record, layout: outcome.stereo ? 'sbs' : record.layout, durationMs: Math.round(found.durationMs > 0 ? found.durationMs : outcome.durationMs ?? 0), width: found.width || outcome.width || record.width, height: found.height || outcome.height || record.height, state: outcome.reason ? 'partial' : 'complete' };
     delete done.owner;
+    if (outcome.dropped) done.dropped = outcome.dropped;
     if (outcome.reason) done.reason = outcome.reason; else delete done.reason;
     await this.write(done);
     return done;

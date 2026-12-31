@@ -2063,6 +2063,17 @@ static void testVideoRecorder() {
     for (int c = 0; c < 3; c++) apart = (std::max)(apart, std::abs(static_cast<int>(probes[0].colours[0][c]) - static_cast<int>(probes[1].colours[0][c])));
     EXPECT(apart > 40);
     EXPECT(readAll(path) == before);  // the source is never touched
+    // Intent: review finding build-approved-station-comparison. An exported eye is read back through the same decode as a source
+    // clip: reading the saved left eye whole gives the colour the source's left half decoded to, so the file a person saves is what is checked.
+    {
+      videorec::ClipProbe saved;
+      std::string why;
+      EXPECT(videorec::exportEye(dir + L"\\left.mp4", dir + L"\\left-read.mp4", false, &why, 240000, &saved, true) && why.empty());
+      EXPECT(saved.pictures >= stamps.size());
+      for (int c = 0; c < 3; c++) EXPECT(std::abs(static_cast<int>(saved.colours[0][c]) - static_cast<int>(probes[0].colours[0][c])) <= 8);
+      Decoded again;
+      EXPECT(decodeAll(dir + L"\\left-read.mp4", false, &again) && again.w == 640 && isColour(again.top.front(), 255, 0, 0));
+    }
     std::string slow;
     EXPECT(!videorec::exportEye(path, dir + L"\\late.mp4", true, &slow, 0) && slow.find("too long") != std::string::npos && !std::filesystem::exists(dir + L"\\late.mp4"));
     std::string refused;

@@ -644,7 +644,8 @@ for (const switchable of [true, false]) test(`the recordings Video part ${switch
   const views = [];
   const clips = { flat: { id: '20261231-100000-station-ab12', width: 1920, height: 1080, layout: 'single', platform: 'station', durationMs: 6100, state: 'complete' }, deep: { id: '20261231-100100-station-cd34', width: 3840, height: 1080, layout: 'sbs', platform: 'station', durationMs: 6100, state: 'complete' } };
   const clip = () => flat ? clips.flat : clips.deep, taken = [];
-  let recording = false;
+  // Each start is a clip of its own, as the panel's are; one still recording is listed only once it has ended.
+  let recording = false, pending = null, starts = 0;
   const ftyp = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(12)]);
   const server = http.createServer((req, res) => {
     let body = '';
@@ -659,12 +660,12 @@ for (const switchable of [true, false]) test(`the recordings Video part ${switch
       if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs: Date.now(), capture: { epoch: 'e' }, status });
       if (url.pathname === '/api/projects/launcher/portable-run') return send({ platform: 'desktop', receipt: 'receipt' });
       if (url.pathname === '/api/projects/launcher/run' && req.method === 'POST') { phase = 'running'; return send({}); }
-      if (url.pathname === '/api/run/stop') { phase = 'idle'; return send({}); }
+      if (url.pathname === '/api/run/stop') { phase = 'idle'; if (pending) { taken.push(pending); pending = null; recording = false; } return send({}); }
       if (url.pathname === '/api/run') return send({ log: [] });
       if (url.pathname === '/api/run/view' && req.method === 'POST') { if (!switchable) return send({ error: 'its display has no switchable session' }, 409); flat = JSON.parse(body).flat === true; views.push(flat ? '2D' : '3D'); return send({}); }
-      if (url.pathname === '/api/screenshots/video-start') { recording = true; taken.push(clip()); return send({ id: clip().id }); }
-      if (url.pathname === '/api/screenshots/video-stop') { recording = false; return send(clip()); }
-      if (url.pathname === '/api/screenshots/list') return send({ screenshots: [], videos: taken, video: { phase: 'idle' }, capture: { available: true, platform: 'desktop', busy: false } });
+      if (url.pathname === '/api/screenshots/video-start') { recording = true; pending = { ...clip(), id: `${clip().id.slice(0, -4)}${String(++starts).padStart(4, '0')}` }; return send({ id: pending.id }); }
+      if (url.pathname === '/api/screenshots/video-stop') { recording = false; const stopped = pending; taken.push(pending); pending = null; return send(stopped); }
+      if (url.pathname === '/api/screenshots/list') return send({ screenshots: [], videos: taken, video: { phase: pending ? 'recording' : 'idle' }, capture: { available: true, platform: 'desktop', busy: false } });
       if (url.pathname === '/api/screenshots/video') { res.writeHead(206, { 'content-type': 'video/mp4' }); return res.end(ftyp); }
       if (url.pathname === '/api/screenshots/video-eye') { res.writeHead(200, { 'content-type': 'video/mp4' }); return res.end(Buffer.concat([ftyp, Buffer.alloc(4072, url.searchParams.get('eye') === 'left' ? 1 : 2)])); }
       send({ error: `no ${url.pathname}` }, 404);
@@ -686,16 +687,16 @@ for (const switchable of [true, false]) test(`the recordings Video part ${switch
     return;
   }
   assert.deepEqual(views, ['2D', '3D', '2D'], 'the last view change is the resize while recording');
-  assert.match(text, /Video 2D: complete 6\.1 s at 1920x1080 single station; opened again by byte range\./);
-  assert.match(text, /Video 2D: one view, so there is no eye to export\./);
-  assert.match(text, /Video 3D: complete 6\.1 s at 3840x1080 sbs station; opened again by byte range\./);
+  assert.match(text, /Video 2D: complete 6\.1 s at 1920x1080 single station\./);
+  assert.match(text, /Video 3D: complete 6\.1 s at 3840x1080 sbs station\./);
+  for (const view of ['2D', '3D']) assert.match(text, new RegExp(`Video ${view} range: the first 1 KiB by byte range is the stored bytes\\.`));
+  for (const view of ['2D', '3D']) assert.match(text, new RegExp(`Video ${view} stored bytes: unchanged by reading and exporting\\.`));
   for (const eye of ['left', 'right']) assert.match(text, new RegExp(`Video 3D ${eye} eye: exported`));
   assert.equal(calls.filter(call => call.includes('video-eye')).length, 2, 'only the stereo clip has eyes to export');
   for (const view of ['2D', '3D']) assert.match(text, new RegExp(`Video ${view} page rate: 60\\.0 fps with recording off, 57\\.0 fps with it on \\(-3\\.0 fps\\)`));
-  assert.match(text, /Video 3D eyes: the left and right exports differ\./);
   assert.match(text, /Video teardown: no recording is left running\./);
-  assert.match(text, /Video resize: the clip is complete, 6\.1 s/);
-  assert.match(text, /Video app end: the clip was saved as complete, 6\.1 s; no duplicate clip; no recording is left running\./);
+  assert.match(text, /Video resize: the clip is complete, 6\.1 s.*the recorder is idle/);
+  assert.match(text, /Video app end: the clip was saved as complete, 6\.1 s; no duplicate clip; the recorder is idle\./);
   assert.match(text, /Video 3D decoded: not read \(the panel did not name the host program\)\./, 'a header-only file is never read as decoded');
   assert.match(text, /Video 3D source: the app kept its mode and size while it was recorded\./);
 });

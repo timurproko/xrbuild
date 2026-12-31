@@ -541,8 +541,6 @@ HRESULT Presenter::tracedPresent(bool black) {
 
 void Presenter::setPageTap(std::function<bool(ID3D11Device*, ID3D11DeviceContext*, ID3D11Texture2D*, double)> sink) {
   tap_ = std::move(sink);
-  // The page already drawn is the clip's first frame: an app that never repaints would otherwise record nothing.
-  if (tap_) tapPage();
 }
 
 void Presenter::retapPage() { tapPage(); }

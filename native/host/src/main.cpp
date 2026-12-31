@@ -134,7 +134,7 @@ int main() {
   if (int code = CefExecuteProcess(cefArgs, cefApp, nullptr); code >= 0) return code;
   // Only the browser process gets here: plugins are never loaded into CEF's sub-processes.
 
-  // --export-eye=left|right --export-in=<mp4> --export-out=<mp4>: re-encodes one eye of a recorded clip and exits. The control
+  // --export-eye=left|right|whole --export-in=<mp4> --export-out=<mp4>: re-encodes one eye of a recorded clip and exits. The control
   // panel runs it as its own process, so a saved clip can be exported with no app running.
   if (std::wstring eyeFlag, inFlag, outFlag; rawFlag(argc, argv, L"export-eye", &eyeFlag)) {
     rawFlag(argc, argv, L"export-in", &inFlag);
@@ -142,7 +142,7 @@ int main() {
     std::string why;
     videorec::ClipProbe probe;
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    const bool ok = (eyeFlag == L"left" || eyeFlag == L"right") && !inFlag.empty() && !outFlag.empty() && videorec::exportEye(inFlag, outFlag, eyeFlag == L"right", &why, 240000, &probe);
+    const bool ok = (eyeFlag == L"left" || eyeFlag == L"right" || eyeFlag == L"whole") && !inFlag.empty() && !outFlag.empty() && videorec::exportEye(inFlag, outFlag, eyeFlag == L"right", &why, 240000, &probe, eyeFlag == L"whole");
     if (SUCCEEDED(com)) CoUninitialize();
     const std::string reason = ok ? std::string() : why.empty() ? std::string("The export needs an eye, an input and an output.") : why;
     printf("@video %s\n", nlohmann::json{{"event", "exported"}, {"ok", ok}, {"reason", reason}, {"pictures", probe.pictures}, {"firstMs", probe.firstMs}, {"lastMs", probe.lastMs}, {"widestGapMs", probe.widestGapMs}, {"seekedMs", probe.seekedMs}, {"first", probe.colours[0]}, {"middle", probe.colours[1]}, {"last", probe.colours[2]}}.dump().c_str());
@@ -1123,7 +1123,7 @@ int main() {
       if (!video->opened && video->rec->proven()) {
         video->opened = true;
         const videorec::Mode mode = video->rec->mode();
-        videoAnswer({{"id", video->id}, {"event", "started"}, {"ok", true}, {"width", mode.size.width}, {"height", mode.size.height}, {"stereo", video->stereo}, {"bitrate", mode.bitrate}, {"paired", mode.paired}});
+        videoAnswer({{"id", video->id}, {"event", "started"}, {"ok", true}, {"width", mode.size.width}, {"height", mode.size.height}, {"stereo", video->stereo}});
       }
       if (video->lost) videoStop(video->lostReason);
     };
@@ -1317,7 +1317,7 @@ int main() {
                     video->id = id;
                     video->stereo = stereo;
                     video->rec = std::move(rec);
-                    // Installing the tap submits the page already drawn; the recorder ignores it until an encoder is open.
+                    // A page that never repaints is submitted again each time the recorder asks for it (serviceVideo).
                     presenter.setPageTap([&](ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* page, double timeMs) {
                       std::string why;
                       if (video && video->rec->write({device, context, page, timeMs}, &why)) return true;

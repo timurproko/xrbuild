@@ -686,7 +686,6 @@ bool Recorder::takeFrameRequest() {
   return true;
 }
 
-bool Recorder::finished() const { if (!core_) return true; std::lock_guard<std::mutex> hold(core_->lock); return core_->done; }
 
 void Recorder::abandon() { abandoned_ = true; }
 
@@ -858,7 +857,7 @@ bool rowsFit(const unsigned char* base, size_t span, const unsigned char* first,
   return low >= 0 && high <= static_cast<int64_t>(span);
 }
 
-bool exportEye(const std::wstring& input, const std::wstring& output, bool rightEye, std::string* reason, int timeoutMs, ClipProbe* probe) {
+bool exportEye(const std::wstring& input, const std::wstring& output, bool rightEye, std::string* reason, int timeoutMs, ClipProbe* probe, bool wholePicture) {
   ComScope com;
   if (!com.usable()) { *reason = "COM could not start (" + hex(com.hr) + ")."; return false; }
   MfScope mf;
@@ -903,7 +902,7 @@ bool exportEye(const std::wstring& input, const std::wstring& output, bool right
   };
   std::string why;
   if (!negotiated(&why)) { *reason = why; return false; }
-  const int eye = static_cast<int>(width / 2);
+  const int eye = static_cast<int>(wholePicture ? width : width / 2);
   const int rows = static_cast<int>(height - height % 2);
   BgraWriter writer;
   if (!writer.open(output, eye, rows, &why)) { *reason = why; return false; }
@@ -956,7 +955,7 @@ bool exportEye(const std::wstring& input, const std::wstring& output, bool right
     if (exact) {
       for (int y = 0; y < rows; y++) {
         const BYTE* row = locked2D ? first + static_cast<ptrdiff_t>(y) * pitch : first + static_cast<size_t>(pitch < 0 ? decodedHeight - 1 - y : y) * pitchBytes;
-        memcpy(crop.data() + static_cast<size_t>(y) * eye * 4, row + (rightEye ? static_cast<size_t>(eye) * 4 : 0), static_cast<size_t>(eye) * 4);
+        memcpy(crop.data() + static_cast<size_t>(y) * eye * 4, row + (rightEye && !wholePicture ? static_cast<size_t>(eye) * 4 : 0), static_cast<size_t>(eye) * 4);
       }
     }
     if (locked2D) flat->Unlock2D(); else buffer->Unlock();

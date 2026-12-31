@@ -31,7 +31,7 @@ function setup(t: TestContext, platform: ScreenshotPlatform = 'station', timing:
       const closed = new Promise<HostVideoStop>(resolve => { close = resolve; });
       state.closeClip = close;
       const opened = state.openHangs ? new Promise<never>(() => {}) : state.openRefused ? Promise.reject(new Error(state.openRefused))
-        : (async () => { if (!state.noFile) await fs.copyFile(FIXTURE, target); return { width: 320, height: 120, stereo: state.displayStereo ?? platform === 'station', bitrate: 2_000_000 }; })();
+        : (async () => { if (!state.noFile) await fs.copyFile(FIXTURE, target); return { width: 320, height: 120, stereo: state.displayStereo ?? platform === 'station'}; })();
       opened.catch(() => {});
       if (state.openRefused) close({ ok: false, reason: state.openRefused });
       return { opened, closed, stop: () => { state.stops++; if (!state.stopHangs) close(state.stopAnswer); } };

@@ -9,7 +9,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   const recorder = '/api/panel-extensions/bundled%3Ahand-recorder/';
   step(`starting ${run.label} with its saved settings. The first start after an update can take a few minutes.`);
   await run.start({ handTimeline: false });
-  const results = [];
+  const results = [], used = new Set();
   if (wants('capture')) { begin('capture'); await photoAndHands(); }
   if (wants('video')) { begin('video'); await video(); }
   return { phases: [], results };
@@ -27,8 +27,8 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
       await recordOne(name, shown.status);
     }
     if (reached) await lossAndEnd();  // a display that never reached a view records nothing
-    const idle = await api(run.port, 'GET', '/api/screenshots/list').then(list => list.video ?? { phase: 'idle' }).catch(error => ({ error: error.message }));
-    results.push(idle.error ? `Video teardown: not checked (${idle.error}).` : `Video teardown: ${idle.phase === 'idle' ? 'no recording is left running' : `still ${idle.phase}`}.`);
+    const left = phaseOf(await listed());
+    results.push(`Video teardown: ${left === 'idle' ? 'no recording is left running' : left === 'not read' ? 'not checked, the library could not be read' : `still ${left}`}.`);
   }
 
   // The display answers the switch asynchronously, so the view is read back from the run's own status until it reports the asked mode and a picture size.
@@ -64,6 +64,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     step(`recording the running app as a video for 6 seconds in ${name}.`);
     const started = await api(run.port, 'POST', '/api/screenshots/video-start', {}).catch(error => ({ error: error.message }));
     if (started.error) { results.push(`${tag}: not recorded (${started.error}).`); return; }
+    if (!fresh(tag, started.id)) return;
     const on = await pageRate(6);
     const after = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
     results.push(`${tag} source: ${after && after.stereo === shown.stereo && after.eyeW === shown.eyeW && after.eyeH === shown.eyeH ? 'the app kept its mode and size while it was recorded' : 'the app changed its mode or size while it was recorded'}.`);
@@ -76,23 +77,11 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const clip = library.videos.find(entry => entry.id === started.id);
     if (!clip) { results.push(`${tag}: not listed in Recordings after it stopped.`); return; }
     const shape = `${clip.width}x${clip.height} ${clip.layout ?? 'single'} ${clip.platform ?? ''}`.trim();
-    const ranged = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/video?id=${encodeURIComponent(clip.id)}`, { headers: { range: 'bytes=0-1023' } });
-    const head = ranged.ok ? Buffer.from(await ranged.arrayBuffer()) : Buffer.alloc(0);
-    const played = ranged.status === 206 && head.subarray(4, 8).toString() === 'ftyp';
-    results.push(`${tag}: ${clip.state} ${(clip.durationMs / 1000).toFixed(1)} s at ${shape}${clip.reason ? ` (${clip.reason})` : ''}; ${played ? 'opened again by byte range' : `could not be opened by byte range (status ${ranged.status})`}.`);
+    results.push(`${tag}: ${clip.state} ${(clip.durationMs / 1000).toFixed(1)} s at ${shape}${clip.reason ? ` (${clip.reason})` : ''}.`);
     // Actual mode, in one place: what the encoder was asked for against what the display showed.
     const wide = shown.stereo ? shown.eyeW * 2 : shown.eyeW;
     results.push(`${tag} mode: ${clip.width === wide && clip.height === shown.eyeH ? 'the display\'s own size' : `stepped down to ${clip.width}x${clip.height} from ${wide}x${shown.eyeH}`}; ${(clip.durationMs / 1000).toFixed(1)} s kept for a 6 s recording.`);
-    await decodeBack(tag, clip, photoHalves);
-    if (clip.layout !== 'sbs') { results.push(`${tag}: one view, so there is no eye to export.`); return; }
-    const digests = {};
-    for (const eye of ['left', 'right']) {
-      const exported = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/video-eye?id=${encodeURIComponent(clip.id)}&eye=${eye}`);
-      const body = exported.ok ? Buffer.from(await exported.arrayBuffer()) : Buffer.alloc(0);
-      digests[eye] = createHash('sha256').update(body).digest('hex');
-      results.push(`${tag} ${eye} eye: ${body.subarray(4, 8).toString() === 'ftyp' ? `exported, ${body.byteLength} bytes` : `could not be exported (status ${exported.status})`}.`);
-    }
-    if (digests.left && digests.right) results.push(`${tag} eyes: ${digests.left === digests.right ? 'the left and right exports are identical, so the two eyes were not told apart' : 'the left and right exports differ'}.`);
+    await readBack(tag, clip, photoHalves);
   }
 
   // The photo taken just before a stereo clip: each half's colour is what the clip's matching eye is read against.
@@ -104,45 +93,76 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     } catch { return null; }
   }
 
-  // Decoded by the host's own decoder: pictures, cadence, a seek and the colour of each eye.
-  async function decodeBack(tag, clip, photoHalves) {
+  function sha(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
+
+  // One readback path, by the host's own decoder: a mono clip is decoded as it is stored, and each eye of a stereo clip is
+  // downloaded through the panel's own export and decoded as the file the person would save. The stored bytes are compared
+  // before and after, so reading the clip back, or exporting from it, never changes it.
+  async function readBack(tag, clip, photoHalves) {
+    const base = `http://127.0.0.1:${run.port}/api/screenshots`;
     const host = await api(run.port, 'GET', '/api/host').catch(() => ({}));
-    const whole = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/video?id=${encodeURIComponent(clip.id)}`);
-    if (!host.exe || !whole.ok) { results.push(`${tag} decoded: not read (${host.exe ? `the clip could not be fetched, status ${whole.status}` : 'the panel did not name the host program'}).`); return; }
-    const bytes = Buffer.from(await whole.arrayBuffer());
-    const left = await probeClip(host.exe, bytes, 'left');
-    const right = clip.layout === 'sbs' ? await probeClip(host.exe, bytes, 'right') : null;
-    if (left.error || right?.error) { results.push(`${tag} decoded: the host could not decode it (${left.error ?? right.error}).`); return; }
-    results.push(...describeProbe(tag, clip, left, right, photoHalves));
+    const whole = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`);
+    if (!whole.ok) { results.push(`${tag} decoded: not read (the clip could not be fetched, status ${whole.status}).`); return; }
+    const stored = Buffer.from(await whole.arrayBuffer());
+    const ranged = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`, { headers: { range: 'bytes=0-1023' } });
+    const head = ranged.ok ? Buffer.from(await ranged.arrayBuffer()) : Buffer.alloc(0);
+    results.push(`${tag} range: ${ranged.status === 206 && head.equals(stored.subarray(0, 1024)) ? 'the first 1 KiB by byte range is the stored bytes' : `byte range did not return the stored bytes (status ${ranged.status})`}.`);
+    const eyes = [];
+    if (clip.layout !== 'sbs') eyes.push({ label: 'picture', bytes: stored });
+    else for (const eye of ['left', 'right']) {
+      const exported = await fetch(`${base}/video-eye?id=${encodeURIComponent(clip.id)}&eye=${eye}`);
+      if (!exported.ok) { results.push(`${tag} ${eye} eye: could not be exported (status ${exported.status}).`); return; }
+      const body = Buffer.from(await exported.arrayBuffer());
+      results.push(`${tag} ${eye} eye: exported, ${body.byteLength} bytes.`);
+      eyes.push({ label: eye, bytes: body });
+    }
+    const probes = [];
+    if (host.exe) for (const entry of eyes) probes.push(await probeClip(host.exe, entry.bytes, 'whole'));
+    const failed = probes.find(probe => probe.error);
+    if (!host.exe) results.push(`${tag} decoded: not read (the panel did not name the host program).`);
+    else if (failed) results.push(`${tag} decoded: the host could not decode it (${failed.error}).`);
+    else results.push(...describeProbe(tag, clip, probes[0], probes[1] ?? null, photoHalves));
+    const again = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`);
+    const after = again.ok ? Buffer.from(await again.arrayBuffer()) : Buffer.alloc(0);
+    results.push(`${tag} stored bytes: ${sha(after) === sha(stored) ? 'unchanged by reading and exporting' : 'changed while the clip was read back'}.`);
   }
 
-  async function listed() { return api(run.port, 'GET', '/api/screenshots/list').catch(() => ({ videos: [] })); }
+  // The library as the panel lists it, or null when it could not be read: an unread library is never taken for an empty one.
+  async function listed() { return api(run.port, 'GET', '/api/screenshots/list').catch(() => null); }
+  function phaseOf(library) { return library === null ? 'not read' : library.video?.phase ?? 'idle'; }
+
+  // A clip id the panel already gave out is not a new clip: the check says so instead of reading the old one as this recording's.
+    function fresh(tag, id) { const again = used.has(id); used.add(id); if (again) results.push(`${tag}: the panel gave back a clip id it had already used.`); return !again; }
 
   // Loss or resize while recording (the display changes view, so the picture changes size), then the app ending during a recording.
   async function lossAndEnd() {
     const started = await api(run.port, 'POST', '/api/screenshots/video-start', {}).catch(error => ({ error: error.message }));
     if (started.error) { results.push(`Video resize: not tested (${started.error}).`); return; }
+    if (!fresh('Video resize', started.id)) return;
     await sleep(2000);
     step('changing the display view while the video records.');
     const switched = await api(run.port, 'POST', '/api/run/view', { flat: true }).catch(error => ({ error: error.message }));
     await sleep(3000);
     const stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).catch(error => ({ error: error.message }));
-    const clip = (await listed()).videos.find(entry => entry.id === started.id);
-    results.push(`Video resize: ${switched.error ? `the display could not change view (${switched.error})` : clip ? `the clip is ${clip.state}, ${(clip.durationMs / 1000).toFixed(1)} s${clip.reason ? ` (${clip.reason})` : ''}` : 'no clip was kept'}${stopped.error ? `; stopping answered ${stopped.error}` : ''}.`);
+    const library = await listed(), clip = library?.videos.find(entry => entry.id === started.id);
+    results.push(`Video resize: ${switched.error ? `the display could not change view (${switched.error})` : library === null ? 'the library could not be read afterwards' : clip ? `the clip is ${clip.state}, ${(clip.durationMs / 1000).toFixed(1)} s${clip.reason ? ` (${clip.reason})` : ''}` : 'no clip was kept'}${stopped.error ? `; stopping answered ${stopped.error}` : ''}; the recorder is ${phaseOf(library)}.`);
     step('closing the app while a video records.');
     const second = await api(run.port, 'POST', '/api/screenshots/video-start', {}).catch(error => ({ error: error.message }));
     if (second.error) { results.push(`Video app end: not tested (${second.error}).`); return; }
+    if (!fresh('Video app end', second.id)) return;
     await sleep(2000);
-    const clipsBefore = (await listed()).videos.length;
+    const before = await listed();
+    if (before === null) { results.push('Video app end: not tested, the library could not be read before the app closed.'); return; }
     await run.stopRun();
-    let ended = null;
+    let ended = null, after = null;
     for (let i = 0; i < 20 && !ended; i++) {
-      const found = (await listed()).videos.find(entry => entry.id === second.id);
+      after = await listed();
+      const found = after?.videos.find(entry => entry.id === second.id);
       if (found && found.state !== 'recording') ended = found; else await sleep(500);
     }
-    const after = await listed();
+    if (after === null) { results.push('Video app end: not checked, the library could not be read afterwards.'); return; }
     const saved = ended ? `the clip was saved as ${ended.state}, ${(ended.durationMs / 1000).toFixed(1)} s${ended.reason ? ` (${ended.reason})` : ''}` : 'the clip was not saved after the app closed';
-    results.push(`Video app end: ${saved}; ${after.videos.length === clipsBefore ? 'no duplicate clip' : `${after.videos.length - clipsBefore} clips were added`}; ${after.video?.phase === 'recording' ? 'a recording is still running' : 'no recording is left running'}.`);
+    results.push(`Video app end: ${saved}; ${after.videos.length === before.videos.length + (ended ? 1 : 0) ? 'no duplicate clip' : `${after.videos.length - before.videos.length} clips were added`}; the recorder is ${phaseOf(after)}.`);
   }
 
   async function photoAndHands() {

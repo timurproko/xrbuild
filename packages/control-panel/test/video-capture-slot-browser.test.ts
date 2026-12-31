@@ -43,7 +43,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     availability: () => null,
     start: (file): HostClip => {
       starts++;
-      const opened = fs.copyFile(FIXTURE, file).then(() => ({ width: 320, height: 120, stereo: true, bitrate: 2_000_000 }));
+      const opened = fs.copyFile(FIXTURE, file).then(() => ({ width: 320, height: 120, stereo: true}));
       let close!: (answer: HostVideoStop) => void;
       const closed = new Promise<HostVideoStop>(resolve => { close = resolve; });
       closeClip = close;
