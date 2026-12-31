@@ -1,0 +1,61 @@
+// Explicit real-host lane (nightly Host build and tests job, and ci-lanes.yml lane native). Press Run through the real panel server
+// with the built app-host.exe, the way the panel starts it (stdout and stdin pipes, windowsHide), until the host's first @status
+// line, then Stop, and check that no host process is left.
+// Intent (XR2-1125 part desktop-launch-fails-fast): Run reports the app as running only once the real host is up, and a windowed app
+// on a chosen monitor is really visible although the panel starts the host with its window hidden.
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import test from 'node:test';
+import { REPO } from '../src/env.ts';
+import { resolvedHostPaths } from '../src/host-artifacts.ts';
+import { runOperationFixture } from './run-operation.fixture.ts';
+
+const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
+const enabled = process.platform === 'win32' && !!workspace;
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const powershell = (script: string) => new Promise<string>(resolve => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 60_000 }, (_error, out) => resolve(String(out ?? '').trim())));
+const visibleWindows = async (pid: number) => Number(await powershell(`Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Visible {
+  private delegate bool Callback(IntPtr window, IntPtr parameter);
+  [DllImport("user32.dll")] private static extern bool EnumWindows(Callback callback, IntPtr parameter);
+  [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+  [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+  public static int Count(int pid) { int n = 0; EnumWindows((w, p) => { uint owner; GetWindowThreadProcessId(w, out owner); if (owner == (uint)pid && IsWindowVisible(w)) n++; return true; }, IntPtr.Zero); return n; }
+}
+'@
+[Visible]::Count(${pid})`));
+const hostsLeft = async (exe: string) => Number(await powershell(`@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq '${exe.replaceAll('/', '\\').replaceAll("'", "''")}' }).Count`));
+
+async function realHostRun(t: test.TestContext, chooseMonitor: boolean) {
+  const f = await runOperationFixture(t), host = (await resolvedHostPaths(REPO, workspace!)).exe;
+  assert.ok(host, 'the built host is required in this explicit lane');
+  if (chooseMonitor) {
+    const monitors = (await f.client.request('GET', '/api/monitors')).json.monitors as Array<{ handle: string }>;
+    if (!monitors?.length) return null;
+    const view = await f.client.view('desk');
+    const picked = await f.client.request('PUT', '/api/projects/desk/portable-run', { action: 'monitor', platform: view.platform, revision: view.workingRevision, handle: monitors[0].handle });
+    assert.equal(picked.status, 200, JSON.stringify(picked.json));
+  }
+  f.panel.runner.start = (request: object) => f.start({ ...request, hostExe: host, acquisitionHelper: undefined });
+  const reply = await f.client.act('desk', 'run', { mode: 'built' });
+  if (reply.status === 202) { const job = await f.done(reply.json.id); assert.equal(job.state, 'done', job.error); }
+  else assert.equal(reply.status, 200, JSON.stringify(reply.json));
+  const runner = f.panel.runner, { pid } = runner.state() as { pid: number };
+  const stop = async () => { await f.client.request('POST', '/api/run/stop', {}); };
+  t.after(async () => { await stop().catch(() => {}); });
+  return { f, runner, pid, host, stop };
+}
+
+for (const chooseMonitor of [false, true]) test(`Run ${chooseMonitor ? 'on a chosen monitor' : 'on the primary monitor'} through the server reaches the first status line with the real host, then Stop leaves no process`, { skip: !enabled, timeout: 180_000 }, async t => {
+  const run = await realHostRun(t, chooseMonitor);
+  if (!run) return t.skip('the runner reports no monitor to choose');
+  const { runner, pid, host, stop } = run;
+  assert.equal(runner.state().phase, 'running');
+  assert.ok(runner.state().status, 'running starts at the host\'s first status line');
+  assert.ok(await visibleWindows(pid) > 0, 'the host\'s window is visible although the panel started it hidden');
+  await stop();
+  assert.equal(runner.state().phase, 'idle');
+  for (let i = 0; i < 100 && await hostsLeft(host) > 0; i++) await sleep(100);
+  assert.equal(await hostsLeft(host), 0, 'no host process is left after Stop');
+});
