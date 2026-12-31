@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-31-desktop-launch-fails-fast/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-31-desktop-launch-fails-fast/acceptance.md",
   "finalizedDate": "2026-12-31",
-  "specBaseSha": "a7c66f0a41932fe505c9863015364ca40f8e7a99",
+  "specBaseSha": "6993666f3c17866a3a213221f4882063bc83734f",
   "acceptanceScenarios": [
     "A host that exits at once fails Play within a second with the host's own reason.",
     "A host that never prints a status line is closed at the limit and reported as such.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "A main page that cannot load ends the launch with that reason instead of a black window."
   ],
   "archiveDigest": "b474cde252627e5f7712a01cc99f7648af801b6f3c2179a38a1b788e7bd156cd",
-  "specDigest": "61f9859443c5fe46e3b5585a5aef52668fb9e5097ca3b8d1af483937fe0d43ad",
+  "specDigest": "bc0079dadbfd41d3da2f8c2e38137b2daafd1efdb2c6c1d6dda507768fdb8549",
   "tasksDigest": "70a446ad600814199dd20c81aeb89e8455b003d91436a0886a80a00158876f99",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
