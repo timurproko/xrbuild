@@ -12,7 +12,7 @@ export interface HeadsetPointerChoice { controllerModels: 'off' | 'simple' | 're
 /** Where a run started from the panel reads these while it runs: the same managed launch scope as its cursor. */
 export function headsetPointerEndpoint(href: string): URL | null {
   const endpoint = componentSettingsEndpoint(href);
-  if (endpoint) endpoint.pathname = '/api/headset-pointer';
+  if (endpoint) { endpoint.pathname = '/api/headset-pointer'; endpoint.searchParams.set('eyes', '1'); }
   return endpoint;
 }
 

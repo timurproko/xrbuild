@@ -48,8 +48,29 @@ export function topDown(read: Uint8Array, width: number, height: number): EyePix
   return { width, height, data };
 }
 
+/** Three's own convention for an XR array camera: layer 1 is drawn by the left view only, layer 2 by the right. */
+const EYE_LAYER = { left: 1, right: 2 } as const;
+/** The colours of the test-only eye markers, one per eye (read back by tools/pc-checks/eye-halves.mjs). */
+export const EYE_MARKER_COLORS = { left: 0xff00ff, right: 0x00ffff } as const;
+
+/**
+ * Test-only: puts one small box 0.8 m ahead of the head in each eye's own layer, so the left box can only come from the left
+ * view and the right box from the right. Returns what removes them again.
+ */
+export function addEyeMarkers(scene: THREE.Scene, views: { left: EyeView; right: EyeView }): () => void {
+  const left = new THREE.Vector3().setFromMatrixPosition(views.left.matrixWorld), right = new THREE.Vector3().setFromMatrixPosition(views.right.matrixWorld);
+  const ahead = new THREE.Vector3(0, 0, -1).transformDirection(views.left.matrixWorld), at = left.add(right).multiplyScalar(0.5).addScaledVector(ahead, 0.8);
+  const boxes = (['left', 'right'] as const).map(eye => {
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), new THREE.MeshBasicMaterial({ color: EYE_MARKER_COLORS[eye], toneMapped: false }));
+    box.layers.set(EYE_LAYER[eye]); box.position.copy(at); scene.add(box);
+    return box;
+  });
+  return () => { for (const box of boxes) { scene.remove(box); box.geometry.dispose(); (box.material as THREE.Material).dispose(); } };
+}
+
 function drawEye(renderer: THREE.WebGLRenderer, scene: THREE.Scene, view: EyeView, target: THREE.WebGLRenderTarget): EyePixels {
   const camera = new THREE.PerspectiveCamera();
+  camera.layers.enable(EYE_LAYER[view.eye]);
   camera.matrixAutoUpdate = false; camera.matrixWorldAutoUpdate = false;
   camera.matrixWorld.copy(view.matrixWorld); camera.matrixWorldInverse.copy(view.matrixWorld).invert();
   camera.projectionMatrix.copy(view.projectionMatrix); camera.projectionMatrixInverse.copy(view.projectionMatrix).invert();
@@ -65,14 +86,15 @@ function drawEye(renderer: THREE.WebGLRenderer, scene: THREE.Scene, view: EyeVie
  * The scene of this frame through both eyes. XR rendering is switched off for the two offscreen draws and restored. The
  * caller sets the scene background (transparent in passthrough) and clipping planes as for the frame it just drew.
  */
-export function drawEyes(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: { left: EyeView; right: EyeView }): EyePixels {
+export function drawEyes(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: { left: EyeView; right: EyeView }, markers = false): EyePixels {
   const { width, height } = views.left.viewport;
   const target = new THREE.WebGLRenderTarget(width, height, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: true });
   target.texture.colorSpace = THREE.SRGBColorSpace;
   const xr = renderer.xr.enabled, previousTarget = renderer.getRenderTarget();
   renderer.xr.enabled = false;
+  const removeMarkers = markers ? addEyeMarkers(scene, views) : null;
   try { return packEyes(drawEye(renderer, scene, views.left, target), drawEye(renderer, scene, views.right, target)); }
-  finally { renderer.xr.enabled = xr; renderer.setRenderTarget(previousTarget); target.dispose(); }
+  finally { removeMarkers?.(); renderer.xr.enabled = xr; renderer.setRenderTarget(previousTarget); target.dispose(); }
 }
 
 export interface EyeUpload { requestId: string; mode: 'mr' | 'vr'; separationMm: number; width: number; height: number }
@@ -96,7 +118,7 @@ export async function encodePng(pixels: EyePixels): Promise<Blob> {
 }
 
 /** Why the page could not take the capture, said to the panel so the person is not left waiting for its timeout. */
-export type EyeRefusal = 'no-views' | 'same-view' | 'failed';
+export type EyeRefusal = 'no-session' | 'paused' | 'no-views' | 'same-view' | 'failed';
 
 /** Tells the panel this request will not get a capture. */
 export async function refuseEyeCapture(href: string, requestId: string, reason: EyeRefusal, send: typeof fetch = globalThis.fetch): Promise<void> {
@@ -121,6 +143,8 @@ export interface EyeRequestInput {
   /** the room shows behind the app: the scene is drawn over transparency */
   transparent: boolean;
   clipping: THREE.Plane[];
+  /** test-only: draw one box per eye, each in that eye's own layer */
+  markers?: boolean;
 }
 
 /**
@@ -140,7 +164,7 @@ export function answerEyeRequest(input: EyeRequestInput): void {
   try {
     if (input.transparent) { scene.background = null; renderer.setClearAlpha(0); }
     renderer.clippingPlanes = input.clipping;
-    pixels = drawEyes(renderer, scene, views);
+    pixels = drawEyes(renderer, scene, views, input.markers);
   } catch { void refuseEyeCapture(href, requestId, 'failed'); return; }
   finally { scene.background = background; renderer.setClearAlpha(clearAlpha); renderer.clippingPlanes = clipping; }
   const upload = { requestId, mode: input.mixed ? 'mr' as const : 'vr' as const, separationMm: views.separationMm, width: pixels.width, height: pixels.height };

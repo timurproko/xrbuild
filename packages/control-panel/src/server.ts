@@ -1242,6 +1242,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // The Controller models, Hand ray and pointer look a running headset page reads live, behind the same run scope.
     if (is('GET', 'headset-pointer')) {
       if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset pointer scope is not active');
+      // Only a page that can answer a still says so; the photo path reads that to fall back to the system photo at once.
+      if (url.searchParams.get('eyes') === '1') panel.headsetEyes.seen();
       const choice = panel.headsetPointer(await findProject(url.searchParams.get('project')!));
       if (!choice || !panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset pointer scope is not active');
       res.setHeader('cache-control', 'no-store');

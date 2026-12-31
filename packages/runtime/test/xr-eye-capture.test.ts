@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { eyeUploadUrl, eyeViews, packEyes, topDown, type EyePixels } from '../src/xr-eye-capture.ts';
+import { addEyeMarkers, eyeUploadUrl, eyeViews, packEyes, topDown, type EyePixels } from '../src/xr-eye-capture.ts';
 
 // Intent: a Headset photo holds two distinct eyes of one frame, left then right (task: Quest stereo photos).
 const solid = (width: number, height: number, rgba: [number, number, number, number]): EyePixels => ({ width, height, data: Uint8ClampedArray.from({ length: width * height * 4 }, (_, i) => rgba[i % 4]!) });
@@ -47,4 +47,16 @@ test('eyeViews reports one view drawn twice as no separation, so the capture is 
 test('the upload names its request, mode and size in the managed endpoint\'s query', () => {
   const url = eyeUploadUrl(new URL('http://127.0.0.1:5173/api/headset-eyes?project=launcher&run=r1'), { requestId: 'a'.repeat(8), mode: 'mr', separationMm: 63.04, width: 3360, height: 1760 });
   assert.deepEqual([url.searchParams.get('project'), url.searchParams.get('mode'), url.searchParams.get('separationMm'), url.searchParams.get('width'), url.searchParams.get('height')], ['launcher', 'mr', '63.0', '3360', '1760']);
+});
+
+// Intent (captain, XR2-980): Debug Tests tells a real left/right route from one view drawn twice with a box only one eye can see.
+test('the test-only eye markers are one box per eye, each in its own eye layer, 0.8 m ahead of the head, and are removed again', () => {
+  const views = eyeViews([camera(-0.032), camera(0.032)], ['left', 'right'])!, scene = new THREE.Scene();
+  const remove = addEyeMarkers(scene, views);
+  const [left, right] = scene.children as THREE.Mesh[];
+  const sees = (eye: 1 | 2, mesh: THREE.Mesh) => { const cam = new THREE.PerspectiveCamera(); cam.layers.enable(eye); return cam.layers.test(mesh.layers); };
+  assert.deepEqual([sees(1, left!), sees(2, left!), sees(1, right!), sees(2, right!)], [true, false, false, true]);
+  assert.deepEqual([left!.position.x, left!.position.y, left!.position.z].map(v => Math.round(v * 1000) / 1000), [0, 1.6, -0.8]);
+  remove();
+  assert.equal(scene.children.length, 0);
 });

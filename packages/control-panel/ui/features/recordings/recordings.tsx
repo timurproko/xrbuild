@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { Badge, Button, Grid, Icon, IconButton, Media, Segmented, SegmentedButton, Select, Slider } from '../../design-system/components/index.ts';
 import { ContextMenu, EmptyState, MenuItem } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
-import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, useStore, type Item, type Photo, type Store, type Take } from './model.ts';
+import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, photoDetail, useStore, type Item, type Photo, type Store, type Take } from './model.ts';
 
 type Eye = 'left' | 'right';
 type View = Eye | 'compare';
@@ -76,7 +76,7 @@ function useSkeleton(host: Host | null, take: Take): Skeleton | null | undefined
 function Tile({ item, ctx, onOpen, onMenu }: { item: Item; ctx: Context; onOpen(): void; onMenu(event: MouseEvent): void }) {
   const skeleton = useSkeleton(item.take ? ctx.hands : null, item.take ?? ({ id: '', revision: '' } as Take));
   return (
-    <button type="button" className="shot-tile" onClick={onOpen} onContextMenu={onMenu} aria-label={`${item.title}, ${PLATFORM_LABELS[item.platform]}, ${FORMAT_LABELS[item.type]}`}>
+    <button type="button" className="shot-tile" onClick={onOpen} onContextMenu={onMenu} aria-label={`${item.title}, ${PLATFORM_LABELS[item.platform]}, ${FORMAT_LABELS[item.type]}`} title={item.photo ? photoDetail(item.photo) : undefined}>
       {item.photo
         ? <Frame photo={item.photo} src={ctx.photos.assetUrl(`image?id=${item.photo.id}`)} eye="left" tile />
         : <Media className="shot-frame rec-poster" style={{ aspectRatio: '16 / 9' }}>{skeleton && skeleton.poster !== null ? <Pose skeleton={skeleton} index={skeleton.poster} /> : null}</Media>}
@@ -133,7 +133,7 @@ function PhotoViewer({ ctx, item, count, onStep, onClose }: { ctx: Context; item
     catch (error) { fail((error as Error).message || 'Could not copy the image'); }
   };
   return (
-    <Viewer label={photo.scene === 'app' ? 'Photo · App scene only' : 'Photo'} title={item.title} platform={item.platform} count={count} onClose={onClose} onStep={onStep}
+    <Viewer label={photoDetail(photo)} title={item.title} platform={item.platform} count={count} onClose={onClose} onStep={onStep}
       controls={stereo ? <Segmented label="View"><SegmentedButton selected={view === 'left'} onClick={() => setView('left')}>Left</SegmentedButton><SegmentedButton selected={view === 'right'} onClick={() => setView('right')}>Right</SegmentedButton><SegmentedButton selected={view === 'compare'} onClick={() => setView('compare')}>Compare</SegmentedButton></Segmented> : null}
       actions={<ActionMenu onSave={save} onCopy={() => void copy()} saveLabels={stereo ? [{ eye: 'left', label: 'Save left eye' }, { eye: 'right', label: 'Save right eye' }] : [{ eye: 'left', label: 'Save' }]} />}>
       {view === 'compare'

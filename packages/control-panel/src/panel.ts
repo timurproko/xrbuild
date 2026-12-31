@@ -83,7 +83,7 @@ import { effectiveSettings, settingInUseText, handStatusText, type PluginSetting
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, scopedProjectFolder, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import type { ScreenshotRecord } from './screenshots.ts';
-import { HeadsetEyeBroker } from './headset-eye-capture.ts';
+import { EyeFallbackError, HeadsetEyeBroker } from './headset-eye-capture.ts';
 import { ScreenshotService } from './features/screenshots/service.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { UpdateFeature } from './features/update/service.ts';
@@ -3474,12 +3474,22 @@ export class Panel {
       capturePreviewPage: () => this.runner.capturePreviewPage(),
       captureHostPage: target => this.runner.captureHostPage(target),
       captureHeadset: async target => {
-        if (!this.headsetShot) throw new HttpError(409, 'The headset is not connected to this run yet');
+        const quest = this.headsetShot;
+        if (!quest) throw new HttpError(409, 'The headset is not connected to this run yet');
         // The Meta capture service's Both Eyes route is not proven to give separate synchronized eyes, so it is not used: the
-        // running page draws its own scene through each eye of one frame.
-        const shot = await this.headsetEyes.request();
-        await fs.writeFile(target, shot.bytes);
-        return { mode: shot.mode };
+        // running page draws its own scene through each eye of one frame. When it cannot, the photo is the single system
+        // photo this panel always took, saved as mono with the reason.
+        try {
+          const shot = await this.headsetEyes.request();
+          await fs.writeFile(target, shot.bytes);
+          return { stereo: true, mode: shot.mode };
+        } catch (error) {
+          if (!(error instanceof EyeFallbackError)) throw error;
+          const file = target.replace(/\.png$/, '.jpg');
+          try { await quest.link.captureScreenshot(quest.serial, file); }
+          catch (failure) { throw failure instanceof HeadsetError ? new HttpError(409, failure.message) : failure; }
+          return { stereo: false, why: error.why, file };
+        }
       },
       openFolder: async (folder, file) => {
         if (file) spawn('explorer.exe', [`/select,${file}`], { detached: true, stdio: 'ignore' }).unref();
