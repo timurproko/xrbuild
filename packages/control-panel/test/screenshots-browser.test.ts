@@ -8,6 +8,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { test, type TestContext } from 'node:test';
+import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
@@ -32,8 +33,8 @@ function stereoPng(width: number, height: number): Buffer {
 }
 
 async function fixture(t: TestContext, manifest: object = { name: 'Sample', kind: 'app', entry: 'dist' }) {
-  const root = await temporaryDirectory(t, { prefix: 'shots-ui' }), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
-  await fs.mkdir(repo); await fs.mkdir(project, { recursive: true });
+  const root = await temporaryDirectory(t, { prefix: 'shots-ui' }), repo = REPO, workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
+  await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify(manifest));
   const profile = process.env.USERPROFILE; process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'shots-profile' }); t.after(() => { process.env.USERPROFILE = profile; });
   const port = await freePort(), panel = createServer({ repo, workspace, port });
@@ -77,7 +78,7 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
     await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile')].find(t=>t.textContent.includes('Station')).click()`);
     await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
     const eyes = `[...document.querySelectorAll('dialog.shot-viewer .ds-segmented button')].map(b=>[b.textContent,b.getAttribute('aria-pressed')])`;
-    assert.deepEqual(await evaluate(eyes), [['Left eye', 'true'], ['Right eye', 'false']]);
+    assert.deepEqual(await evaluate(eyes), [['Left', 'true'], ['Right', 'false'], ['Compare', 'false']]);
     assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer .shot-count').textContent`), '2 of 2');
     await shot('preview-left');
     await evaluate(`document.querySelectorAll('dialog.shot-viewer .ds-segmented button')[1].click()`);
@@ -87,7 +88,7 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
     await until(`!document.querySelector('dialog.shot-viewer')`);
     await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile')].find(t=>t.textContent.includes('Station')).click()`);
     await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
-    assert.deepEqual(await evaluate(eyes), [['Left eye', 'false'], ['Right eye', 'true']], 'the eye choice is remembered between previews');
+    assert.deepEqual(await evaluate(eyes), [['Left', 'false'], ['Right', 'true'], ['Compare', 'false']], 'the eye choice is remembered between previews');
     await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Previous screenshot"], dialog.shot-viewer [aria-label="Next screenshot"]') && 0`);
     await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Close"]').click()`);
 
@@ -100,11 +101,11 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
 
     // The Panels checkbox governs both the tab and the camera.
     await evaluate(`document.querySelector('[data-status-menu="more"]').click()`);
-    await evaluate(`document.querySelector('[data-status-show="screenshots"]').click()`);
+    await evaluate(`document.querySelector('[data-status-show="plugin-bundled-hand-recorder-recordings"]').click()`);
     await until(`${camera}.closest('.ds-run-extension').hidden === true`);
     assert.equal(await evaluate(`!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`), true, 'the tab leaves the status bar');
     await shot('panel-off');
-    await evaluate(`document.querySelector('[data-status-show="screenshots"]').click()`);
+    await evaluate(`document.querySelector('[data-status-show="plugin-bundled-hand-recorder-recordings"]').click()`);
     await until(`${camera}.closest('.ds-run-extension').hidden === false`);
   });
 });
