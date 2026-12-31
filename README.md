@@ -128,7 +128,7 @@ Core native binaries live in the git-ignored `.cache/native-deps/` folder (downl
 `pnpm fetch-deps` fills it and checks every file against a pinned SHA-256. A checkout that still has fetched
 entries in `third_party/` gets them moved there, without a new download, the first time `pnpm fetch-deps`,
 `pnpm worktree add` or the panel runs. A CMake build folder you configured by hand keeps the old cached path:
-delete its `CMakeCache.txt` or pass `-DXRB_THIRD_PARTY=` once. The core needs only two public downloads
+delete its `CMakeCache.txt` or pass `-DXRB_THIRD_PARTY=` once. The core needs only three public downloads
 ([`tools/fetch-deps/sources.mjs`](tools/fetch-deps/sources.mjs), pinned in
 [`tools/fetch-deps/deps.lock.json`](tools/fetch-deps/deps.lock.json)):
 
@@ -136,6 +136,7 @@ delete its `CMakeCache.txt` or pass `-DXRB_THIRD_PARTY=` once. The core needs on
 |---|---|---|
 | `cef/` | CEF 151 (Chromium 151) minimal, Windows x64 | cef-builds.spotifycdn.com |
 | `nlohmann/` | nlohmann/json 3.12.0 | GitHub release |
+| `ffmpeg/` | FFmpeg 9.1, LGPL shared build (DLLs, `ffmpeg.exe`, `ffprobe.exe`); the display host loads its DLLs on first video and ships them with its own `ffmpeg/` folder | BtbN FFmpeg-Builds GitHub release |
 
 ```text
 pnpm fetch-deps

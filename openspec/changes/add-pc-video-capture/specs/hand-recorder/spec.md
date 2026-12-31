@@ -24,7 +24,7 @@ The capture slot's context menu SHALL offer Video beside Photo and Hands. While 
 
 ### Requirement: Stereo video shows one eye
 
-A side-by-side stereo clip SHALL keep both eyes in one H.264 timeline. Its tile and viewer SHALL show the left eye by default, the viewer SHALL switch between Left, Right and Compare, and the Save menu SHALL save either eye as an MP4 whose picture is that eye alone.
+A side-by-side stereo clip SHALL keep both eyes in one timeline. Its tile and viewer SHALL show the left eye by default, the viewer SHALL switch between Left, Right and Compare, and the Save menu SHALL save either eye as an MP4, in the clip's own format, whose picture is that eye alone.
 
 #### Scenario: Save one eye
 - **WHEN** a person chooses Save right eye on a stereo clip
@@ -32,8 +32,16 @@ A side-by-side stereo clip SHALL keep both eyes in one H.264 timeline. Its tile 
 
 ### Requirement: Recoverable, bounded video files
 
-A clip SHALL be written as fragments while it records and kept with a reason when it ends early. A clip left unfinished SHALL be recovered to its last whole fragment, or removed when none was written. Recording SHALL not start below 1 GiB free and SHALL end saved when under 256 MiB remains.
+A clip SHALL be written as fragments while it records and kept with a reason when it ends early. The clip's file SHALL decide its record: one whole fragment or more keeps it and none removes it, its width, length and eye layout are read from the file, and two panels finishing one clip SHALL leave one identical record. A clip whose writer process still runs SHALL not be finished by another. Recording SHALL not start below 1 GiB free and SHALL end saved when under 256 MiB remains.
 
 #### Scenario: Disk nearly full
 - **WHEN** free space falls below 256 MiB during a recording
 - **THEN** the recording stops, the clip stays playable and says the disk was almost full
+
+### Requirement: Video format setting
+
+The Recorder's settings SHALL offer a Video format choice (MP4 · H.264 by default, HEVC and AV1) that lists only the formats this PC's GPU records, applies to the next video, and keeps a saved format that is no longer offered visible as not offered.
+
+#### Scenario: Format the GPU cannot record
+- **WHEN** a GPU has no hardware AV1 encoder
+- **THEN** AV1 is not listed, and a video started in a format that no longer opens is refused with the reason
