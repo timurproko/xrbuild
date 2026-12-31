@@ -48,6 +48,8 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <wrl/client.h>
+// rpcndr.h (via objbase.h) defines `small` as `char`, which breaks the older tests that use it as a name.
+#undef small
 #include <cstdlib>
 #include "xrb_plugin.h"
 
@@ -1779,6 +1781,8 @@ struct Decoded {
 
 // Every decoded picture of an MP4: its time and two pixels, through the same Media Foundation path a player takes. Bounded by
 // `limit` reads. `rightQuarter` samples three quarters of the way across instead of one quarter.
+// Reads every picture back through the layout the decoder negotiated, never an assumed one: padded rows, a bottom-up stride
+// and rows below the picture are all honoured, so a marker's place is independent of how the decoder lays its pictures out.
 static bool decodeAll(const std::wstring& path, bool rightQuarter, Decoded* out, int limit = 4000) {
   Microsoft::WRL::ComPtr<IMFAttributes> attributes;
   MFCreateAttributes(&attributes, 1);
@@ -1792,30 +1796,46 @@ static bool decodeAll(const std::wstring& path, bool rightQuarter, Decoded* out,
   MFCreateMediaType(&want);
   want->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
   want->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
-  want->SetUINT32(MF_MT_DEFAULT_STRIDE, out->w * 4);
   if (FAILED(reader->SetCurrentMediaType(video, nullptr, want.Get()))) return false;
+  UINT32 codedW = 0, codedH = 0;
+  LONG stride = 0;
+  const auto negotiate = [&]() {
+    Microsoft::WRL::ComPtr<IMFMediaType> got;
+    if (FAILED(reader->GetCurrentMediaType(video, &got)) || FAILED(MFGetAttributeSize(got.Get(), MF_MT_FRAME_SIZE, &codedW, &codedH)) || codedW != out->w || codedH < out->h) return false;
+    stride = static_cast<LONG>(static_cast<INT32>(MFGetAttributeUINT32(got.Get(), MF_MT_DEFAULT_STRIDE, codedW * 4)));
+    return true;
+  };
+  if (!negotiate()) return false;
   for (int reads = 0; reads < limit; reads++) {
     DWORD flags = 0;
     LONGLONG stamp = 0;
     Microsoft::WRL::ComPtr<IMFSample> sample;
     if (FAILED(reader->ReadSample(video, 0, nullptr, &flags, &stamp, &sample))) return false;
     if (flags & MF_SOURCE_READERF_ENDOFSTREAM) return !out->stamps.empty();
+    if ((flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) && !negotiate()) return false;
     if (!sample) continue;
     Microsoft::WRL::ComPtr<IMFMediaBuffer> buffer;
-    BYTE* data = nullptr;
+    if (FAILED(sample->ConvertToContiguousBuffer(&buffer))) return false;
+    Microsoft::WRL::ComPtr<IMF2DBuffer> flat;
+    BYTE* first = nullptr;
+    LONG pitch = stride;
     DWORD length = 0;
-    if (FAILED(sample->ConvertToContiguousBuffer(&buffer)) || FAILED(buffer->Lock(&data, nullptr, &length))) return false;
-    const bool whole = length >= size_t(out->w) * 4 * out->h;
+    const bool twoD = SUCCEEDED(buffer.As(&flat)) && SUCCEEDED(flat->Lock2D(&first, &pitch));
+    if (!twoD && FAILED(buffer->Lock(&first, nullptr, &length))) return false;
+    const size_t step = static_cast<size_t>(pitch < 0 ? -static_cast<int64_t>(pitch) : pitch);
+    const bool whole = step >= size_t(out->w) * 4 && (twoD || length >= step * (codedH - 1) + size_t(out->w) * 4);
     if (whole) {
+      // Row 0 is the top of the picture: a 2D lock already walks the right way, a flat bottom-up buffer starts at its last row.
+      const auto at = [&](size_t row, size_t x) { return twoD ? first + static_cast<ptrdiff_t>(row) * pitch + x * 4 : first + (pitch < 0 ? codedH - 1 - row : row) * step + x * 4; };
       const size_t x = rightQuarter ? out->w * 3 / 4 : out->w / 4;
       std::array<uint8_t, 4> t{}, b{};
-      memcpy(t.data(), data + (size_t(out->h / 4) * out->w + x) * 4, 4);
-      memcpy(b.data(), data + (size_t(out->h * 3 / 4) * out->w + x) * 4, 4);
+      memcpy(t.data(), at(out->h / 4, x), 4);
+      memcpy(b.data(), at(out->h * 3 / 4, x), 4);
       out->stamps.push_back(stamp);
       out->top.push_back(t);
       out->bottom.push_back(b);
     }
-    buffer->Unlock();
+    if (twoD) flat->Unlock2D(); else buffer->Unlock();
     if (!whole) return false;
   }
   return false;
@@ -1879,12 +1899,21 @@ static void testVideoRecorder() {
     for (const bool right : {false, true}) {
       const std::wstring out = dir + (right ? L"\\right.mp4" : L"\\left.mp4");
       std::string why;
-      EXPECT(videorec::exportEye(path, out, right, &why) && why.empty());
+      const bool exported = videorec::exportEye(path, out, right, &why);
+      if (!exported) std::printf("exportEye refused: %s\n", why.c_str());
+      EXPECT(exported && why.empty());
       Decoded eye;
       const bool decoded = decodeAll(out, false, &eye);
-      EXPECT(decoded && eye.w == 640 && eye.h == 360 && eye.stamps.size() == stamps.size());
-      if (!decoded || eye.stamps.size() != stamps.size()) continue;
-      for (size_t i = 0; i < stamps.size(); i++) EXPECT(std::llabs(eye.stamps[i] - stamps[i]) < 5000);  // every time, the one second gap included
+      // The decoder fills the one second gap with held pictures, so a clip decodes to more pictures than it holds samples:
+      // what must hold is that every written picture time is decoded, and that nothing runs before the first or past the last.
+      EXPECT(decoded && eye.w == 640 && eye.h == 360 && eye.stamps.size() >= stamps.size());
+      if (!decoded) continue;
+      for (const LONGLONG written : stamps) {
+        bool found = false;
+        for (const LONGLONG got : eye.stamps) found = found || std::llabs(got - written) < 5000;
+        EXPECT(found);
+      }
+      EXPECT(std::llabs(eye.stamps.front() - stamps.front()) < 5000 && eye.stamps.back() < stamps.back() + 2 * 333333);
       EXPECT(isColour(eye.top.front(), right ? 0 : 255, 0, right ? 255 : 0));
       EXPECT(isColour(eye.top.back(), right ? 255 : 255, right ? 0 : 255, right ? 255 : 0));
       EXPECT(isColour(eye.bottom.front(), 0, 255, right ? 255 : 0) && isColour(eye.bottom.back(), 0, 255, right ? 255 : 0));
@@ -1907,7 +1936,9 @@ static void testVideoRecorder() {
       FILE* f = _wfopen((dir + L"\\cut.mp4").c_str(), L"wb");
       if (f) { fwrite(cut.data(), 1, cut.size(), f); fclose(f); }
       Decoded recovered;
-      EXPECT(decodeAll(dir + L"\\cut.mp4", false, &recovered) && recovered.stamps.size() > 0 && recovered.stamps.size() < stamps.size());
+      Decoded whole;
+      EXPECT(decodeAll(path, false, &whole));
+      EXPECT(decodeAll(dir + L"\\cut.mp4", false, &recovered) && recovered.stamps.size() > 0 && recovered.stamps.size() < whole.stamps.size());
     }
   }
 

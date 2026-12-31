@@ -156,8 +156,9 @@ void setColorSpace(IMFMediaType* type) {
   type->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
 }
 
-// A writer for NV12 GPU surfaces on a hardware H.264 encoder. Converters are disabled so nothing is copied, converted or
-// encoded in software behind the caller's back; a writer whose encoder is not hardware is refused.
+// A writer for NV12 GPU surfaces on a hardware H.264 encoder. The sink writer refuses to be created with hardware transforms
+// and MF_READWRITE_DISABLE_CONVERTERS together (E_INVALIDARG), so the guarantee is checked afterwards: the stream's first
+// transform must be the hardware encoder itself, so no converter or software encoder sits in front of it.
 bool openSink(Sink* sink, const std::wstring& path, Size size, int bitrate, IMFDXGIDeviceManager* manager, std::string* why) {
   HRESULT hr = MFCreateFile(MF_ACCESSMODE_WRITE, MF_OPENMODE_FAIL_IF_EXIST, MF_FILEFLAGS_NONE, path.c_str(), &sink->stream);
   if (FAILED(hr)) {
@@ -169,7 +170,6 @@ bool openSink(Sink* sink, const std::wstring& path, Size size, int bitrate, IMFD
   ComPtr<IMFAttributes> attributes;
   if (FAILED(MFCreateAttributes(&attributes, 6))) { *why = "Media Foundation could not start."; return false; }
   attributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
-  attributes->SetUINT32(MF_READWRITE_DISABLE_CONVERTERS, TRUE);
   attributes->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, TRUE);
   attributes->SetUnknown(MF_SINK_WRITER_D3D_MANAGER, manager);
   attributes->SetUnknown(MF_SINK_WRITER_ASYNC_CALLBACK, sink->events.Get());
@@ -203,14 +203,12 @@ bool openSink(Sink* sink, const std::wstring& path, Size size, int bitrate, IMFD
   ComPtr<IMFSinkWriterEx> ex;
   bool hardware = false;
   if (SUCCEEDED(sink->writer.As(&ex))) {
-    for (DWORD i = 0; i < 4 && !hardware; i++) {
-      GUID category{};
-      ComPtr<IMFTransform> transform;
-      if (FAILED(ex->GetTransformForStream(sink->index, i, &category, &transform))) break;
-      ComPtr<IMFAttributes> traits;
-      UINT32 length = 0;
-      hardware = category == MFT_CATEGORY_VIDEO_ENCODER && SUCCEEDED(transform->GetAttributes(&traits)) && SUCCEEDED(traits->GetStringLength(MFT_ENUM_HARDWARE_URL_Attribute, &length));
-    }
+    GUID category{};
+    ComPtr<IMFTransform> transform;
+    ComPtr<IMFAttributes> traits;
+    UINT32 length = 0;
+    hardware = SUCCEEDED(ex->GetTransformForStream(sink->index, 0, &category, &transform)) && category == MFT_CATEGORY_VIDEO_ENCODER &&
+               SUCCEEDED(transform->GetAttributes(&traits)) && SUCCEEDED(traits->GetStringLength(MFT_ENUM_HARDWARE_URL_Attribute, &length));
   }
   if (!hardware) { *why = "The H.264 encoder Windows chose for " + pixels(size) + " is not a hardware encoder."; return false; }
   return true;
@@ -870,12 +868,14 @@ bool exportEye(const std::wstring& input, const std::wstring& output, bool right
   if (FAILED(reader->SetCurrentMediaType(video, nullptr, want.Get()))) { *reason = "The video could not be decoded to pictures."; return false; }
   // The layout the decoder really negotiated, read again after every type change: only these sizes and this stride are trusted.
   LONG stride = 0;
+  UINT32 decodedHeight = height;  // the decoder may pad the coded rows below the picture (360 -> 368); the picture is the top rows
   const auto negotiated = [&](std::string* why) {
     ComPtr<IMFMediaType> got;
     GUID subtype{};
     UINT32 w = 0, h = 0;
     if (FAILED(reader->GetCurrentMediaType(video, &got)) || FAILED(got->GetGUID(MF_MT_SUBTYPE, &subtype)) || FAILED(MFGetAttributeSize(got.Get(), MF_MT_FRAME_SIZE, &w, &h))) { *why = "The video's decoded format could not be read."; return false; }
-    if (subtype != MFVideoFormat_RGB32 || w != width || h != height) { *why = "The video changed size or format while it played."; return false; }
+    if (subtype != MFVideoFormat_RGB32 || w != width || h < height || h > height + 16) { *why = "The video changed size or format while it played (" + std::to_string(w) + " x " + std::to_string(h) + " instead of " + std::to_string(width) + " x " + std::to_string(height) + ", " + (subtype == MFVideoFormat_RGB32 ? "RGB32" : "another format") + ")."; return false; }
+    decodedHeight = h;
     LONG next = 0;
     if (FAILED(MFGetStrideForBitmapInfoHeader(subtype.Data1, w, &next))) next = static_cast<LONG>(w * 4);
     stride = static_cast<LONG>(static_cast<INT32>(MFGetAttributeUINT32(got.Get(), MF_MT_DEFAULT_STRIDE, static_cast<UINT32>(next))));
@@ -920,10 +920,10 @@ bool exportEye(const std::wstring& input, const std::wstring& output, bool right
     // A pitch beyond any padded row of the widest picture is a decoder fault, not a layout to follow.
     const size_t pitchBytes = pitch == (std::numeric_limits<LONG>::min)() ? SIZE_MAX : static_cast<size_t>(pitch < 0 ? -static_cast<int64_t>(pitch) : pitch);
     if (pitchBytes > static_cast<size_t>(kMaxWidth) * 4 * 2) { why = "A picture of the video has an unusable row length."; if (locked2D) flat->Unlock2D(); else buffer->Unlock(); break; }
-    const bool exact = pitchBytes >= static_cast<size_t>(width) * 4 && (locked2D || length >= pitchBytes * (height - 1) + static_cast<size_t>(width) * 4);
+    const bool exact = pitchBytes >= static_cast<size_t>(width) * 4 && (locked2D || length >= pitchBytes * (decodedHeight - 1) + static_cast<size_t>(width) * 4);
     if (exact) {
       for (int y = 0; y < rows; y++) {
-        const BYTE* row = locked2D ? first + static_cast<ptrdiff_t>(y) * pitch : first + static_cast<size_t>(pitch < 0 ? height - 1 - y : y) * pitchBytes;
+        const BYTE* row = locked2D ? first + static_cast<ptrdiff_t>(y) * pitch : first + static_cast<size_t>(pitch < 0 ? decodedHeight - 1 - y : y) * pitchBytes;
         memcpy(crop.data() + static_cast<size_t>(y) * eye * 4, row + (rightEye ? static_cast<size_t>(eye) * 4 : 0), static_cast<size_t>(eye) * 4);
       }
     }
