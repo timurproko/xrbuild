@@ -1933,7 +1933,6 @@ async function captureCheck(options) {
   const ports = options.port ? [options.port] : [...new Set([envPort, ...PANEL_PORTS].filter(Boolean))];
 
   log.say(`XR Build PC check: ${check.title} (${check.id}), about ${check.minutes} minutes: ${check.about(options.seconds ?? check.seconds)}.`);
-  // Where and when it ran is for the agent reading the log; the window keeps to what the person does.
   log.record(`Started ${startedAt.toString()}`);
   log.record(`${context().ownedOnly ? '' : `Computer ${os.hostname()} | `}Windows ${os.release()} | Node.js ${process.version}`);
   log.say(`Log file: ${context().ownedOnly ? path.basename(options.logFile) : options.logFile}`);
