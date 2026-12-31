@@ -39,6 +39,6 @@ export function drawDropdown(owner:Element,search?:{empty:string;mount(row:HTMLE
 export function hexToHsv(hex:string):[number,number,number];
 export function hsvToHex(h:number,s:number,v:number):string;
 export function closeColorPopover():void;
-export function openColorPopover(anchor:HTMLElement,options?:{value?:string;onInput?:(hex:string)=>void;onClose?:(hex:string)=>void}):{pop:HTMLElement;anchor:HTMLElement;close():void}|null;
+export function openColorPopover(anchor:HTMLElement,options?:{value?:string;onInput?:(hex:string)=>void;onClose?:(hex:string)=>void;paused?:()=>boolean}):{pop:HTMLElement;anchor:HTMLElement;close():void}|null;
 
 export function setRunStatus(element: HTMLElement, label: string, detail?: string): void;

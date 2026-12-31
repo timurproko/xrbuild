@@ -62,7 +62,7 @@ test('core Hands compiles the hand shaders ahead of the first hand on a GPU and 
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.linkedPrograms=0;for(const C of [WebGLRenderingContext,WebGL2RenderingContext]){const link=C.prototype.linkProgram;C.prototype.linkProgram=function(program){linkedPrograms++;return link.call(this,program)};}` });
     await navigate(`${panel.url}hands/`, `document.body?.dataset.handsView==='ready'`);
     const { first, compileMs, renderer } = await evaluate(`(async () => {
-      const view = (await import('/pages/hands.js')).handsPage.view, frame = ${JSON.stringify(frame)}, nextFrame = () => new Promise(requestAnimationFrame);
+      const view = (await import('/pages/hands.ts')).handsPage.view, frame = ${JSON.stringify(frame)}, nextFrame = () => new Promise(requestAnimationFrame);
       await nextFrame(); await nextFrame();
       const idle = view.handsCompiled;
       if (!await view.setProfile({ sizeFactor: 1, offsetMm: { x: 0, y: 0, z: 0 } })) throw Error('Hands did not apply the profile');

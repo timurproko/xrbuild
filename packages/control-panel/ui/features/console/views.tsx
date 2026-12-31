@@ -1,4 +1,4 @@
-// What status-bar.js, console.js, rebuild-dialog.js, name-editor.js and session-closed.js draw with. console-views.js loads this module in the browser.
+// What status-bar.js, console.ts, rebuild-dialog.ts, name-editor.js and session-closed.js draw with. console-views.js loads this module in the browser.
 export { drawStatusBar } from './status-bar.tsx';
 export { drawConsole } from './drawer.tsx';
 export { drawRebuildDialog } from './rebuild-dialog-view.tsx';

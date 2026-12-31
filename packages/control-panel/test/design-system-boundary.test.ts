@@ -44,7 +44,7 @@ test('a store, a feature, a controller or a page imported from a primitive is na
     "import { Hands } from '../hands/page.tsx';",
     "import { SettingsCard } from '../settings-card.tsx';",
     "import { renderDetail } from '../../apps/detail.js';",
-    "import { openConsole } from '../../console.js';",
+    "import { openConsole } from '../../console.ts';",
     "import { Button } from './button.tsx';",
     "import { useRef } from 'react';",
     "const later = import('../sections/app.tsx');",
@@ -52,6 +52,6 @@ test('a store, a feature, a controller or a page imported from a primitive is na
   ].join('\n');
   assert.deepEqual(violations('x.tsx', source), [
     'x.tsx:1 imports ../store.ts', 'x.tsx:2 imports ../panel-store.ts', 'x.tsx:3 imports ../hands/page.tsx', 'x.tsx:4 imports ../settings-card.tsx',
-    'x.tsx:5 imports ../../apps/detail.js', 'x.tsx:6 imports ../../console.js', 'x.tsx:9 imports ../sections/app.tsx',
+    'x.tsx:5 imports ../../apps/detail.js', 'x.tsx:6 imports ../../console.ts', 'x.tsx:9 imports ../sections/app.tsx',
   ]);
 });

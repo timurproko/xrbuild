@@ -96,7 +96,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /state\.packageSetupChecks\.get\(key\) !== request\) return null/, 'outdated prerequisite responses cannot repaint the selected Platform');
   assert.match(app, /if \(acceptTerms && !\(await ask\([\s\S]*link: status\.termsUrl[\s\S]*Accept and install/, 'third-party terms require explicit consent and a link');
   assert.match(app, /showProgressDialog\('setup', job\)/, 'installation gets its own live-log progress state');
-  const consoleSource = await fs.readFile(path.join(ui, 'features/console/console.js'), 'utf8');
+  const consoleSource = await fs.readFile(path.join(ui, 'features/console/console.ts'), 'utf8');
   assert.match(consoleSource, /const \{ jobs: list, latestMaintenance[^}]*\} = await get\('\/api\/jobs'\);[\s\S]*?for \(const j of list\) jobs\.set\(j\.id, snapshotJob\(j, jobs\.get\(j\.id\)\)\);/, 'reloading restores queued and running jobs through the snapshot merge');
   const { mergeJobSnapshot } = await import('../ui/shared/models/job-lines.ts');
   const savedJob = { id: 1, instance: 'job-1', kind: 'package', state: 'running', lines: ['pipeline: stage'] };
@@ -104,8 +104,8 @@ test('Publish and Build separate publication from package actions without a stan
   assert.deepEqual(mergeJobSnapshot(savedJob, { ...savedJob, instance: 'job-2', lines: ['another job'] }).lines, savedJob.lines, 'old panel output cannot be adopted by a new job');
   assert.match(app, /console: \{ jobs: state\.jobs, events: false \}/, 'the console fills the page\'s own jobs store');
   assert.match(app, /j\.kind === 'packager-setup' && j\.state === 'running'/, 'a restored setup job disables duplicate setup actions');
-  assert.match(await fs.readFile(path.join(ui, 'features/console/console.js'), 'utf8'), /const JOB_TONES = \{ queued: 'warn', running: 'accent'/, 'the console exposes queued publication jobs separately from running work');
-  assert.match(await fs.readFile(path.join(ui, 'features/console/console.js'), 'utf8'), /const pill = \{ queued: 'busy', running: 'live'/, 'queued jobs use a distinct non-running state');
+  assert.match(await fs.readFile(path.join(ui, 'features/console/console.ts'), 'utf8'), /const JOB_TONES(?:: Record<string, string>)? = \{ queued: 'warn', running: 'accent'/, 'the console exposes queued publication jobs separately from running work');
+  assert.match(await fs.readFile(path.join(ui, 'features/console/console.ts'), 'utf8'), /const pill(?:: Record<string, Tone>)? = \{ queued: 'busy', running: 'live'/, 'queued jobs use a distinct non-running state');
   assert.match(app, /\[\.\.\.statuses\]\.map\(\(\[publisher, status\]\) => effectivePublicationStatus\(p, publisher, status\)\?\.state\)/, 'idle sidebar publication state includes optimistic completion instead of waiting for polling');
   assert.match(app, /state\.jobs\.set\(job\.id,[\s\S]*renderJobsSoon\(\);[\s\S]*renderProjects\(\);[\s\S]*renderDetail\(\);/, 'an accepted publication request paints its sidebar job state immediately');
   assert.match(app, /state\.publicationOverrides\.set\(key, override\);[\s\S]*renderProjects\(\);[\s\S]*renderDetail\(true\)/, 'successful publication completion paints the final sidebar state before publisher polling');
@@ -167,7 +167,7 @@ test('eligible project context menus force rebuild and record its job without op
     assert.deepEqual(JSON.parse(JSON.stringify(jobs.get(job.id))), { ...job, lines: retainedLines },
       'a refused request preserves existing job output');
   }
-  const consoleSource = await fs.readFile(path.join(ui, 'features/console/console.js'), 'utf8');
+  const consoleSource = await fs.readFile(path.join(ui, 'features/console/console.ts'), 'utf8');
   assert.match(app, /const openJobInActivity = \(jobId\) => activity\.showJob\(jobId\);/, 'opening a job opens the console on it');
   assert.match(consoleSource, /show\('jobs'\); renderJobs\(\);\r?\n    win\.requestAnimationFrame\(\(\) => \{[\s\S]*list\.scrollTop \+= card\.getBoundingClientRect\(\)\.top - list\.getBoundingClientRect\(\)\.top;[\s\S]*card\.scrollIntoView\(\{ block: 'nearest' \}\);/,
     'opening a job aligns its card header and status with the top of the Jobs viewport (behaviour: console-browser.test.ts)');

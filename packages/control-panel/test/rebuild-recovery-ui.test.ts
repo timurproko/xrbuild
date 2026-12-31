@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { rebuildPresentation, updateFailureNotice } from '../ui/features/console/rebuild-dialog.js';
+import { rebuildPresentation, updateFailureNotice } from '../ui/features/console/rebuild-dialog.ts';
 import { updateRebuildChip } from '../ui/design-system/design-system.js';
 import { isUiModule, serveUiModule, serveVendorModule } from '../src/ui-modules.ts';
 import { withBrowser } from './browser-fixture.ts';
@@ -29,7 +29,7 @@ test('a divergence after fetch shows reconciliation, not remote access advice', 
 });
 
 const recoveryFiles = async () => new Map(await Promise.all([
-  'features/console/rebuild-dialog.js', 'features/console/update-notice.js', 'features/console/console-views.js', 'design-system/enhancers/error-dialog.js', 'shared/models/job-lines.ts', 'design-system/enhancers/job-log.js', 'design-system/enhancers/toast.js', 'design-system/design-system.js', 'shared/react-root.js', 'shared/progress-autoclose.js', 'design-system/enhancers/menu-keyboard.js',
+  'features/console/rebuild-dialog.ts', 'features/console/update-notice.js', 'features/console/console-views.js', 'design-system/enhancers/error-dialog.js', 'shared/models/job-lines.ts', 'design-system/enhancers/job-log.js', 'design-system/enhancers/toast.js', 'design-system/design-system.js', 'shared/react-root.js', 'shared/progress-autoclose.js', 'design-system/enhancers/menu-keyboard.js',
   'design-system/enhancers/dom-controls.js', 'design-system/enhancers/range-control.js', 'design-system/enhancers/tab-reorder.js', 'design-system/enhancers/dropdown.js', 'design-system/enhancers/icons.js', 'design-system/enhancers/floating.js', 'design-system/enhancers/tooltips.js', 'design-system/enhancers/tabs.js', 'design-system/enhancers/panel-motion.js', 'design-system/enhancers/identity-chips.js', 'design-system/enhancers/field-text.js', 'design-system/enhancers/number-steppers.js', 'design-system/enhancers/color-popover.js', 'design-system/enhancers/run-status.js', 'design-system/enhancers/sidebar-splitter.js', 'design-system/enhancers/horizontal-drop.js', 'design-system/enhancers/scrollbars.js', 'design-system/enhancers/workspace-layout.js', 'design-system/design-system.css',
 ].map(async name => [name, await fs.readFile(path.resolve(import.meta.dirname, '../ui', name), 'utf8')] as const)));
 
@@ -56,7 +56,7 @@ test('shared progress offers Retry or Restart in place, preserving failed output
     await withBrowser(async browser => {
       await browser.navigate(origin, 'document.body');
       await browser.evaluate(`(async()=>{
-        const {rebuildProgressDialog}=await import('/features/console/rebuild-dialog.js');
+        const {rebuildProgressDialog}=await import('/features/console/rebuild-dialog.ts');
         window.progress=rebuildProgressDialog();
         window.restartPresses=0;
         progress.setRecovery({retry:()=>document.body.dataset.retried='yes',restart:()=>{window.restartPresses++;document.body.dataset.restarted='yes';}});
@@ -133,7 +133,7 @@ test('an Update that failed only by keeping the workspace on its branch offers n
     await withBrowser(async browser => {
       await browser.navigate(origin, 'document.body');
       await browser.evaluate(`(async()=>{
-        const {rebuildProgressDialog}=await import('/features/console/rebuild-dialog.js');
+        const {rebuildProgressDialog}=await import('/features/console/rebuild-dialog.ts');
         window.progress=rebuildProgressDialog();
         progress.setRecovery({retry:()=>{},restart:()=>{}});
       })()`);
@@ -172,7 +172,7 @@ test('job dialogs offer Retry only after a failure or cancel, never after a succ
     await withBrowser(async browser => {
       await browser.navigate(origin, 'document.body');
       await browser.evaluate(`(async()=>{
-        const {rebuildProgressDialog}=await import('/features/console/rebuild-dialog.js');
+        const {rebuildProgressDialog}=await import('/features/console/rebuild-dialog.ts');
         window.progress=rebuildProgressDialog();
         progress.setRecovery({retry:()=>{},restart:()=>{}});
       })()`);

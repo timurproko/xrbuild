@@ -3,7 +3,7 @@ import { mountSectionPrerender } from '../shell/section-prerender.js';
 import { menuKeyboard, renderNavigationMenu, requestedNavigation, restartPanelInPlace, shouldReportNavigationError } from '../shell/navigation.js';
 import { activityText, displayJobLines, failureSummary, mergeJobSnapshot, progressText, queuedJobText, sameJobInstance } from '../../shared/models/job-lines.ts';
 import { setProgressTitle } from '../../design-system/design-system.js';
-import { rebuildHostInPlace, updateInPlace, jobLineProgress } from '../console/rebuild-dialog.js';
+import { rebuildHostInPlace, updateInPlace, jobLineProgress } from '../console/rebuild-dialog.ts';
 import { followLog, installJobLogCopy, readJobLog } from '../../design-system/enhancers/job-log.js';
 import { $, state } from './core.js';
 import { renderPanelFreshness } from './host-run.js';

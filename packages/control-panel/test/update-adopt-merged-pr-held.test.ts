@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fastForward, runUpdateCommand, workspaceUpdateStatus } from '../src/update.ts';
 import { heldWorkspaceEntry, updateDetails } from '../ui/features/console/update-notice.js';
-import { updateFailureNotice } from '../ui/features/console/rebuild-dialog.js';
+import { updateFailureNotice } from '../ui/features/console/rebuild-dialog.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
 import { backupOf, base, commit, file, forward, logs, read, refs, seed, seedSource, source, squash, update, write } from './update-adopt-merged-pr.fixture.ts';
 

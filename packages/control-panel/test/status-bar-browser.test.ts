@@ -212,7 +212,7 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
           if(route==='/api/panel')return Promise.resolve(Response.json({outdated:${outdated}}));
           if(route==='/api/restart'){__restarts.push(JSON.parse(init.body));return Promise.resolve(Response.json({error:'busy'},{status:409}));}
           return original(url,init);};
-        const {rebuildHostInPlace}=await import('/features/console/rebuild-dialog.js');await rebuildHostInPlace(location.origin);})()`);
+        const {rebuildHostInPlace}=await import('/features/console/rebuild-dialog.ts');await rebuildHostInPlace(location.origin);})()`);
       for (let i = 0; i < 60 && (await evaluate(`__restarts.length`)) < expected; i++) await sleep(50);
       await sleep(200);
       assert.deepEqual(await evaluate(`__restarts`), expected ? [{ confirm: false, ifIdle: true, expectedInstanceId: panel.panel.instanceId }] : [], `rebuild ${JSON.stringify(result)} with the panel ${outdated ? 'outdated' : 'current'}`);
@@ -353,7 +353,7 @@ test('a Debug test blocks Restart and Rebuild and queues Update as a running app
       if(route==='/api/host/setup')return Promise.resolve(Response.json({canBuild:true}));
       if(route==='/api/update'&&init?.method==='POST'){__updatePosted=true;return new Promise(()=>{});}
       return realFetch(url,init);};
-      void import('/features/console/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin));`);
+      void import('/features/console/rebuild-dialog.ts').then(({updateInPlace})=>updateInPlace(location.origin));`);
     for(let i=0;i<100&&!await evaluate('window.__updatePosted');i++)await sleep(30);
     assert.equal(await evaluate('window.__updatePosted'),true,'Update reached the panel');
     assert.equal(await evaluate(`document.querySelector('dialog[open]')?.className ?? ''`),'','Update opens no dialog while the test holds the host');

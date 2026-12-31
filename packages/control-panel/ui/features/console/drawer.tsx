@@ -1,5 +1,5 @@
 // The console drawer above the status bar: the resize handle, the toolbar (title, filter chips, clear and hide) and the
-// Jobs, Logs and Debug panels. console.js owns the data, the filters and the live events and publishes a model of what
+// Jobs, Logs and Debug panels. console.ts owns the data, the filters and the live events and publishes a model of what
 // shows; this file draws it with the ids, classes and data attributes the panel reads.
 import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { flushSync } from 'react-dom';

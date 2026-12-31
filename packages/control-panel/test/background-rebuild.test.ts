@@ -24,14 +24,18 @@ function host(stale: () => Piece[], outcome: (piece: Piece) => PieceOutcome = ()
   return { state, fake };
 }
 
-test('a change schedules a check after the quiet time of the last change, never before (the user asked for about 2 s)', async () => {
+test('a change schedules a check after the quiet time of the last change, never before (the user asked for about 2 s)', async t => {
   assert.equal(BACKGROUND_QUIET_MS, 2000);
+  // Mocked time: a real 50 ms wait can overshoot the 80 ms quiet time on a busy machine and land the second change after it.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // A check reaches stale() after awaiting idle(); an immediate runs once those promises have settled.
+  const checked = () => new Promise(resolve => setImmediate(resolve));
   let checks = 0;
   const { fake } = host(() => { checks++; return []; });
   const keeper = new BackgroundKeeper(fake, 80);
-  keeper.touch('core'); await settle(50); keeper.touch('core'); await settle(50);
+  keeper.touch('core'); t.mock.timers.tick(50); keeper.touch('core'); t.mock.timers.tick(50); await checked();
   assert.equal(checks, 0, 'a second change inside the quiet time restarts the wait');
-  await settle(100);
+  t.mock.timers.tick(30); await checked();
   assert.equal(checks, 1);
   keeper.close();
 });

@@ -49,6 +49,8 @@ export async function applyRuntimeSettings(p, values) {
   // Shown at once: a render before the app answers (a status or run event) keeps the new value, never the old one.
   const ticket = edits.begin(values.componentSettings);
   show();
+  // The card's own redraws (a fold, an AI settings read) reuse its last model, which would put the old value back.
+  redrawSettingsCard();
   try {
     const result = await api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, { run: startedMs, componentSettings: ticket.send });
     edits.accept(ticket, result?.componentSettings ?? {});

@@ -1,6 +1,6 @@
 import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from '../../design-system/design-system.js';
 import { whenShown } from '../../shared/prerender.js';
-import { followStartedJobInPlace, reserveJobProgress } from '../console/rebuild-dialog.js';
+import { followStartedJobInPlace, reserveJobProgress } from '../console/rebuild-dialog.ts';
 
 /** Explicit background diagnostics only. Never reads or launches the Apps selection. */
 export function mountDebugRun(root, { notify = () => {}, fetch: request = globalThis.fetch } = {}) {

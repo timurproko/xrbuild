@@ -72,7 +72,7 @@ for (const presetName of ['Default', 'Mesh preset']) test(`Hands keeps preset ${
     await assert.rejects(fs.stat(path.join(workspace, 'config/hands/presets.json')), /ENOENT/, 'opening runtime Hands does not import or mutate presets');
     const toggle = async (index: number, expected: boolean) => {
       await evaluate(`document.querySelectorAll('#hands-display-choices input')[${index}].click()`);
-      await until(evaluate, `(async()=>{const {handsPage}=await import('/pages/hands.js');return handsPage.snapshot.drawing?.${index ? 'mesh' : 'skeleton'}===${expected}})()`);
+      await until(evaluate, `(async()=>{const {handsPage}=await import('/pages/hands.ts');return handsPage.snapshot.drawing?.${index ? 'mesh' : 'skeleton'}===${expected}})()`);
     };
     await toggle(1, false); assert.equal(sent.at(-1).drawing.mesh, false); assert.equal(sent.at(-1).drawing.skeleton, true);
     await toggle(1, true); assert.equal(sent.at(-1).drawing.mesh, true);
@@ -89,11 +89,11 @@ for (const presetName of ['Default', 'Mesh preset']) test(`Hands keeps preset ${
     await until(evaluate, `document.querySelector('#hands-adjustments-root').dataset.dirty==='false' && document.querySelector('#hands-adjustments-root').dataset.saving==='false'`);
     assert.equal(panel.liveHands.envelope.profile.offsetMm.x, 32);
     await evaluate(`(()=>{const e=document.querySelector('#hands-mesh-brightness-range');e.value='.6';e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-    await until(evaluate, `(async()=>{const {handsPage}=await import('/pages/hands.js');return handsPage.snapshot.drawing?.meshStyle?.brightness===.6})()`);
+    await until(evaluate, `(async()=>{const {handsPage}=await import('/pages/hands.ts');return handsPage.snapshot.drawing?.meshStyle?.brightness===.6})()`);
     assert.equal(await evaluate(`localStorage.getItem('xrb.hands.meshBrightness')`), '1');
     const beforeDrag = sent.length;
     await evaluate(`(()=>{const e=document.querySelector('#hands-mesh-brightness-range');for(const v of ['.5','.7','.8']){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));}})()`);
-    await until(evaluate, `(async()=>{const {handsPage}=await import('/pages/hands.js');return handsPage.snapshot.drawing?.meshStyle?.brightness===.8})()`);
+    await until(evaluate, `(async()=>{const {handsPage}=await import('/pages/hands.ts');return handsPage.snapshot.drawing?.meshStyle?.brightness===.8})()`);
     assert.equal(sent.length, beforeDrag + 1, 'rapid drawing edits coalesce to the latest value');
     assert.equal(await fs.readFile(path.join(workspace, 'config/hands/profile.json'), 'utf8'), original);
     // Leave an unfinished runtime adjustment and an open color popover across Stop: neither may save into idle state.

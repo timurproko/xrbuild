@@ -1,5 +1,5 @@
 import { api, report, settingsWriter, renderSettingsStatus } from '../api.js';
-import { reserveJobProgress, followStartedJobInPlace } from '../../console/rebuild-dialog.js';
+import { reserveJobProgress, followStartedJobInPlace } from '../../console/rebuild-dialog.ts';
 import { state } from '../core.js';
 import { renderDetail } from '../workflow.js';
 import { renderRun } from '../host-run.js';

@@ -14,7 +14,7 @@ import { appSettingTabs } from '../../shared/models/app-setting-sections.ts';
 import { mountControllerIsland } from '../hands/controller-mapping.js';
 import { platformCapabilities } from '../../shared/models/platform-declarations.ts';
 import { hideSettingsCard, showSettingsCard } from '../settings/settings-card.tsx';
-import { followStartedJobInPlace, reserveJobProgress } from '../console/rebuild-dialog.js';
+import { followStartedJobInPlace, reserveJobProgress } from '../console/rebuild-dialog.ts';
 import { isRestartingResponse } from '../shell/navigation.js';
 import { isPanelNetworkError } from '../../shared/models/panel-availability.ts';
 import { currentHandPresetBadge, handsOffered, handsRunOnPlatform, isHeadset, platformFlow, preferenceId, projectById, projectRunning, projectSurface, refreshHandPresetStatus, representProject, runOverrides, runProject, savedManifest, selected, watchStatusFields } from './detail.js';

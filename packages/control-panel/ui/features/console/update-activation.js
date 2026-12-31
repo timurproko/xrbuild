@@ -26,7 +26,7 @@ export function observeUpdateActivation(doc, origin, reload) {
     recovery.reachable = reachable;
     if (recovery.code === 'rebuild-required' && reachable) {
       show({ title: 'Rebuild needed', message: 'Components changed. Rebuild, then restart.', tone: 'err', timeoutMs: 0,
-        action: { label: 'Rebuild', sendsToPanel: true, onClick: () => { void import('./rebuild-dialog.js').then(({ rebuildHostInPlace }) => rebuildHostInPlace(origin)); } } });
+        action: { label: 'Rebuild', sendsToPanel: true, onClick: () => { void import('./rebuild-dialog.ts').then(({ rebuildHostInPlace }) => rebuildHostInPlace(origin)); } } });
       return;
     }
     const instruction = reachable ? 'Choose Restart to try again.' : 'Relaunch the panel using the same shortcut or command, then reload this tab.';

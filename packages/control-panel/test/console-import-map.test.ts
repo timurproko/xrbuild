@@ -21,7 +21,7 @@ function reachesConsoleViews(file: string, seen = new Set<string>()): boolean {
   if (seen.has(file) || !existsSync(file)) return false;
   seen.add(file);
   if (path.basename(file) === 'console-views.js') return true;
-  if (!/\.(?:js|mjs)$/.test(file)) return false;
+  if (!/\.(?:js|mjs|ts|tsx)$/.test(file)) return false;
   const text = readFileSync(file, 'utf8');
   const specifiers = [...text.matchAll(/^\s*(?:import|export)\b[^'"\n]*?(?:from\s*)?['"]([^'"]+)['"]/gm)].map(match => match[1]!);
   return specifiers.some(spec => (spec.startsWith('.') || spec.startsWith('/')) && reachesConsoleViews(spec.startsWith('/') ? path.join(ui, spec) : path.resolve(path.dirname(file), spec), seen));
