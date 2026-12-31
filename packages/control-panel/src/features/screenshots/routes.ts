@@ -96,6 +96,9 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       try {
         input = await service.video.store.readablePath(record);
         out = await service.video.store.exportPath();
+        // One eye is never larger than the clip it comes from; refuse before staging what the disk cannot hold.
+        const free = await fs.statfs(nodePath.dirname(out)).then(stat => stat.bavail * stat.bsize, () => Infinity);
+        if (free < (await fs.stat(input)).size) throw new HttpError(507, 'There is not enough free disk space to save one eye.');
       } catch (error) { exporting = false; if (out) await service.video.store.releaseExport(out); throw error; }
       try {
         await service.exportEye(input, out, eye, cancel.signal);

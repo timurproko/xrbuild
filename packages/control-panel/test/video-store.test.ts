@@ -68,3 +68,18 @@ test('a recovery that finds its claim replaced by another panel leaves that pane
   await store.recover();
   assert.equal(await fs.readFile(claim, 'utf8'), other);
 });
+
+// Intent: review finding contain-video-storage: the sweep removes only stale files this store named.
+test('the export sweep removes a stale staged export and leaves a file it did not name', async t => {
+  const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
+  const staged = await store.exportPath();
+  await store.releaseExport(staged);
+  const stale = path.join(store.exportRoot, '123e4567-e89b-12d3-a456-426614174000.mp4'), foreign = path.join(store.exportRoot, 'notes.txt');
+  await fs.writeFile(stale, 'x');
+  await fs.writeFile(foreign, 'x');
+  const old = new Date(Date.now() - 7_200_000);
+  await fs.utimes(stale, old, old);
+  await fs.utimes(foreign, old, old);
+  await store.sweepExports();
+  assert.deepEqual(await fs.readdir(store.exportRoot), ['notes.txt']);
+});

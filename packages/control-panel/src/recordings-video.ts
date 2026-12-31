@@ -64,7 +64,7 @@ export class VideoStore {
     try { await this.realDirectory(path.dirname(this.videoRoot)); await this.realDirectory(this.exportRoot); } catch { return; }
     for (const name of await fs.readdir(this.exportRoot).catch(() => [] as string[])) {
       const file = path.join(this.exportRoot, name);
-      if (this.staged.has(file)) continue;
+      if (this.staged.has(file) || !/^[0-9a-f-]{36}\.mp4$/.test(name)) continue;  // only names this store gave out
       const stat = await fs.lstat(file).catch(() => null);
       if (stat?.isFile() && Date.now() - stat.mtimeMs > olderThanMs) await fs.rm(file, { force: true });
     }
