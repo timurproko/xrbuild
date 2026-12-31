@@ -11,7 +11,7 @@ export interface Take { id: string; name: string; duration: number; in: number; 
 export interface PhotoCapture { available: boolean; platform: string | null; busy: boolean }
 export interface HandsCapture {
   busy: boolean; phase: string; error?: string;
-  targets: { headerId: string; targetEpoch: number | string; eligible: boolean; reason: string; platform?: string }[];
+  targets: { headerId: string; targetEpoch: number | string; eligible: boolean; reason: string; platform?: string; /** Per kind group: '' when that group can be recorded on its own, else why not. */ groups?: Record<string, string> }[];
   take: { id: string; headerId: string; elapsedMs: number; maxMs: number } | null;
 }
 export interface Playback { busy: boolean; phase: string; revision: number; selected?: { id: string } | null; positionMs?: number }

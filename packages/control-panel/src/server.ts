@@ -891,10 +891,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const report = method === 'POST' && url.pathname === '/api/app-rendering';
     // Like the rendering report, a run's AI call is a scoped POST from a managed app page, not a panel write.
     const aiCall = method === 'POST' && url.pathname === '/api/app-ai';
+    const handsReport = method === 'POST' && url.pathname === '/api/app-hands';
     const headsetReport = method === 'POST' && url.pathname === '/api/headset/frame';
-    const reject = checkRequest(report || aiCall || headsetReport ? 'GET' : method, req.headers, port);
+    const reject = checkRequest(report || aiCall || handsReport || headsetReport ? 'GET' : method, req.headers, port);
     if (reject) throw new HttpError(403, reject);
-    if (report || aiCall) {
+    if (report || aiCall || handsReport) {
       const origin = managedAppOrigin(req.headers.origin);
       if (!origin) throw new HttpError(403, 'Origin is not a managed app origin');
       res.setHeader('access-control-allow-origin', origin);
@@ -949,6 +950,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       panel.reportRenderingBaseline(url.searchParams, body);
       res.writeHead(204, { 'cache-control': 'no-store' }).end();
       return;
+    }
+
+    if (handsReport) {
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App hands scope is not active');
+      const raw = await readBody(req, 256 * 1024);
+      let body: unknown;
+      try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'Invalid WebXR hand report'); }
+      return sendJson(res, 200, panel.reportAppHands(url.searchParams, body));
     }
 
     if (aiCall) {

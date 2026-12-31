@@ -16,13 +16,13 @@ export async function recordingsCheck(run, { step, api, sleep, move }) {
   results.push(`Photo: ${stored ? `${stored.width}x${stored.height} ${stored.layout ?? 'single'} ${stored.platform ?? ''}`.trim() : 'not listed in Recordings'}; ${bytes > 0 ? `opened again, ${bytes} bytes` : 'could not be opened again'}.`);
   step('looking for a Hands recording target in the running app.');
   const before = await api(run.port, 'GET', recorder + 'state');
-  const target = before.capture?.targets?.find(entry => entry.eligible);
+  const target = before.capture?.targets?.find(entry => entry.groups ? entry.groups.hands === '' : entry.eligible);
   if (!target) {
     results.push(`Hands: not offered by this app (${before.capture?.targets?.[0]?.reason || 'no recording target'}).`);
     return { phases: [], results };
   }
   step(`recording Hands for 5 seconds. ${move}`);
-  await api(run.port, 'POST', recorder + 'capture-start', { commandId: randomUUID(), headerId: target.headerId, targetEpoch: target.targetEpoch });
+  await api(run.port, 'POST', recorder + 'capture-start', { commandId: randomUUID(), headerId: target.headerId, targetEpoch: target.targetEpoch, only: 'hands' });
   await sleep(5000);
   const active = (await api(run.port, 'GET', recorder + 'state')).capture?.take;
   if (!active) { results.push('Hands: the recording ended before it was stopped.'); return { phases: [], results }; }

@@ -14,6 +14,10 @@ export type XrMode = 'immersive-ar' | 'immersive-vr';
 
 export interface XrPose {
   transform: { position: { x: number; y: number; z: number }; orientation: { x: number; y: number; z: number; w: number } };
+  /** XRJointPose only: the joint's radius in metres. */
+  radius?: number;
+  /** The system estimated this position rather than tracking it. */
+  emulatedPosition?: boolean;
 }
 export interface XrView extends XrPose {
   eye: 'left' | 'right' | 'none';
@@ -235,6 +239,8 @@ export class VirtualPanel {
   /** reference space -> panel frame */
   readonly toPanel = new THREE.Matrix4();
   anchored = false;
+  /** Counts each placement or move of the panel in the session's space; a reading of the panel frame belongs to one epoch. */
+  epoch = 0;
   private readonly distanceM: number;
   private readonly dropM: number;
   /** metres added to the anchoring distance by moving the panel (kept by a recenter) */
@@ -257,6 +263,7 @@ export class VirtualPanel {
     this.pose.compose(centre, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
     this.toPanel.copy(this.pose).invert();
     this.anchored = true;
+    this.epoch++;
   }
 
   /** Distance in front of the head the panel is anchored at, metres. */
@@ -274,6 +281,7 @@ export class VirtualPanel {
     const moved = next - this.distance;
     if (moved === 0) return 0;
     this.offsetM += moved;
+    this.epoch++;
     if (this.anchored) {
       // The panel faces the head along its +z: farther is -z in its own frame.
       this.pose.multiply(new THREE.Matrix4().makeTranslation(0, 0, -moved));

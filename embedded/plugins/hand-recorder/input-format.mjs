@@ -2,7 +2,7 @@
 import { UUID, MAX_CLIP_BYTES, MAX_SAMPLES, validateHeader, validateSample, rawJSON } from './format.mjs';
 import { boundedJSONSize } from './input-bounds.mjs';
 export const INPUT_LIMITS = Object.freeze({ bytes: MAX_CLIP_BYTES, events: MAX_SAMPLES, tracks: 16, eventBytes: 2 * 1024 * 1024, descriptorBytes: 128 * 1024, depth: 32, indexEntries: 16384, queueBytes: 8 * 1024 * 1024, queueRecords: 256 });
-export const SCHEMAS = Object.freeze({ hands: 'provider-hands-v1', mouse: 'app-mouse-v1', keyboard: 'app-keyboard-v1' });
+export const SCHEMAS = Object.freeze({ hands: 'provider-hands-v1', mouse: 'app-mouse-v1', keyboard: 'app-keyboard-v1', 'webxr-hands': 'webxr-hands-v1' });
 export function demand(ok, message = 'Invalid input recording') { if (!ok) throw new Error(message); }
 export const finite = n => typeof n === 'number' && Number.isFinite(n);
 export const integer = n => Number.isSafeInteger(n) && n >= 0;
@@ -28,11 +28,11 @@ export function validateTrack(t) {
   demand(label(t.trackId) && Object.hasOwn(SCHEMAS, t.kind)); fields(t.schema, ['id','version']); demand(t.schema.id === SCHEMAS[t.kind] && t.schema.version === 1);
   fields(t.source, ['owner','id','sourceEpoch','trackEpoch'], ['sessionId','providerVersion']); demand(['owner','id','sourceEpoch','trackEpoch'].every(k => label(t.source[k])) && Object.entries(t.source).every(([k,v]) => k === 'providerVersion' && v === null || label(v)));
   fields(t.capture, ['stage','fidelity']); demand(label(t.capture.stage) && label(t.capture.fidelity));
-  demand(t.units === ({ hands: 'panel-metres:x-right,y-up,z-viewer', mouse: 'normalized-surface', keyboard: 'utf16' })[t.kind]);
+  demand(t.units === ({ hands: 'panel-metres:x-right,y-up,z-viewer', 'webxr-hands': 'panel-metres:x-right,y-up,z-viewer', mouse: 'normalized-surface', keyboard: 'utf16' })[t.kind]);
   fields(t.clock, ['domain','mappings']); demand(label(t.clock.domain) && Array.isArray(t.clock.mappings) && t.clock.mappings.length > 0 && t.clock.mappings.length <= 128);
   let segment = -1; for (const m of t.clock.mappings) { mapping(m); demand(m.segment > segment); segment = m.segment; }
   fields(t.bounds, ['eventBytes','stateItems','textBytes']); const b = t.bounds;
-  demand(integer(b.eventBytes) && b.eventBytes > 0 && b.eventBytes <= ({ hands: INPUT_LIMITS.eventBytes, mouse: 16384, keyboard: 131072 })[t.kind] && integer(b.stateItems) && b.stateItems <= 256 && integer(b.textBytes) && b.textBytes <= (t.kind === 'keyboard' ? 65536 : 0));
+  demand(integer(b.eventBytes) && b.eventBytes > 0 && b.eventBytes <= ({ hands: INPUT_LIMITS.eventBytes, 'webxr-hands': 65536, mouse: 16384, keyboard: 131072 })[t.kind] && integer(b.stateItems) && b.stateItems <= 256 && integer(b.textBytes) && b.textBytes <= (t.kind === 'keyboard' ? 65536 : 0));
   state(t.initialState, b.stateItems);
   return t;
 }
@@ -43,7 +43,7 @@ export function validateInputHeader(h) {
   fields(h.timeline, ['clock','pausedTime','latenessMs']); demand(h.timeline.clock === 'active-monotonic' && h.timeline.pausedTime === 'excluded' && time(h.timeline.latenessMs) && h.timeline.latenessMs <= 1000);
   return h;
 }
-export const progress = () => ({ sequence: 0, offset: -1, clip: 0, sample: null, transaction: null });
+export const progress = () => ({ webxr: null, sequence: 0, offset: -1, clip: 0, sample: null, transaction: null });
 export function validateEvent(track, e, p = progress(), duration = Infinity) {
   boundedJSONSize(e, track.bounds.eventBytes);
   fields(e, ['trackId','trackSequence','clipSequence','offsetMs','sourceSequence','clocks','uncertaintyMs','origin','data']);
@@ -62,6 +62,21 @@ export function validateEvent(track, e, p = progress(), duration = Infinity) {
     fields(d.sample.frame.capabilities, ['pinch','grab','palm']);
     demand(Array.isArray(d.sample.frame.hands) && d.sample.frame.hands.length <= 255); for (const hand of d.sample.frame.hands) fields(hand, ['id','handedness','grabbing','pinch','keypoints','scores','pinchPositions','grabPosition','palm']);
     validateSample(d.sample, p.sample); demand(e.sourceSequence === d.sample.sequence && e.clocks.captureMs === d.sample.captureTimeMs && e.clocks.publishMs === d.sample.publishTimeMs); p.sample = { sequence: d.sample.sequence, captureTimeMs: d.sample.captureTimeMs, publishTimeMs: d.sample.publishTimeMs };
+  } else if (track.kind === 'webxr-hands') {
+    // A WebXR page's own joint poses: validity per joint, no scores or gestures, since WebXR supplies none.
+    fields(d, ['type','sample']); demand(d.type === 'webxr-hands');
+    const x = d.sample; fields(x, ['sequence','captureTimeMs','frameEpoch','hands']);
+    demand(integer(x.sequence) && x.sequence > 0 && time(x.captureTimeMs) && integer(x.frameEpoch) && Array.isArray(x.hands) && x.hands.length <= 2 && new Set(x.hands.map(h => h?.handedness)).size === x.hands.length);
+    for (const hand of x.hands) {
+      fields(hand, ['handedness','joints']); demand(['left','right'].includes(hand.handedness) && Array.isArray(hand.joints) && hand.joints.length === 21);
+      for (const j of hand.joints) {
+        fields(j, ['valid','position'], ['radius','emulated']); demand(typeof j.valid === 'boolean' && (j.radius === undefined || time(j.radius)) && (j.emulated === undefined || typeof j.emulated === 'boolean'));
+        if (j.valid) demand(Array.isArray(j.position) && j.position.length === 3 && j.position.every(finite)); else demand(j.position === null);
+      }
+    }
+    const old = p.webxr; demand(!old || x.sequence > old.sequence && x.captureTimeMs >= old.captureTimeMs && x.frameEpoch >= old.frameEpoch, 'WebXR hand samples out of order');
+    demand(e.sourceSequence === x.sequence && e.clocks.captureMs === x.captureTimeMs && e.clocks.publishMs === null);
+    p.webxr = { sequence: x.sequence, captureTimeMs: x.captureTimeMs, frameEpoch: x.frameEpoch };
   } else if (track.kind === 'mouse') {
     fields(d, ['type','pointerId','button','buttons','modifiers','mode','x','y','viewport'], ['wheel']);
     demand(['move','down','up','wheel','lost-capture'].includes(d.type) && integer(d.pointerId) && Number.isInteger(d.button) && d.button >= -1 && d.button <= 4 && integer(d.buttons) && d.buttons <= 31 && integer(d.modifiers) && d.modifiers <= 31 && d.mode === 'absolute' && finite(d.x) && finite(d.y));
@@ -75,7 +90,7 @@ export function validateEvent(track, e, p = progress(), duration = Infinity) {
   } else {
     fields(d, ['type','code','key','layout','location','repeat','modifiers']); demand(['down','up'].includes(d.type) && label(d.code) && typeof d.key === 'string' && d.key.length <= 160 && (d.layout === null || label(d.layout)) && integer(d.location) && d.location <= 3 && typeof d.repeat === 'boolean' && (!d.repeat || d.type === 'down') && integer(d.modifiers) && d.modifiers <= 31);
   }
-  const sourceTime = track.kind === 'hands' ? e.clocks.captureMs : e.clocks.publishMs ?? e.clocks.arrivalMs;
+  const sourceTime = track.kind === 'hands' || track.kind === 'webxr-hands' ? e.clocks.captureMs : e.clocks.publishMs ?? e.clocks.arrivalMs;
   if (d.type === 'clock-segment') p.mapping = d.mapping;
   const map = p.mapping ?? track.clock.mappings.filter(m => sourceTime !== null && m.sourceOriginMs <= sourceTime).at(-1);
   if (sourceTime !== null) { demand(map, 'Missing source clock mapping'); demand(Math.abs(sourceTime - map.sourceOriginMs + map.offsetOriginMs - e.offsetMs) <= (map.uncertaintyMs ?? 0) + (e.uncertaintyMs ?? 0) + 0.001, 'Invalid source clock mapping'); }

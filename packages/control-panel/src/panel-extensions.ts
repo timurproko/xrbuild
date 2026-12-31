@@ -10,12 +10,13 @@ import { pluginServiceContext, type PluginServiceContext } from './plugin-servic
 import { HttpError, readJson, sendJson } from './http.ts';
 import type { InputCaptureTargetsV1 } from './capture-targets.ts';
 import type { RawHandPublicationsV1 } from './raw-hand-publications.ts';
+import type { WebXrHandPublicationsV1 } from './webxr-hand-publications.ts';
 import type { DeliveredAppInputV1 } from './delivered-app-input.ts';
 import type { RecordedInputV1 } from '@app/runtime/recorded-input';
 import type { InputActivityV1 } from './recorded-input.ts';
 import { AGENTS_PLUGIN_ID, type AgentsServiceV1, type AppAiStorage } from './agents-contract.ts';
 export interface PanelExtensionCapabilityScope { readonly owner: string; readonly workspace: string; readonly signal: AbortSignal }
-export type PanelExtensionCapabilities = Readonly<Record<string, unknown> & { deliveredAppInputV1?: DeliveredAppInputV1; inputCaptureTargetsV1?: InputCaptureTargetsV1; rawHandPublicationsV1?: RawHandPublicationsV1; recordedInputV1?: RecordedInputV1; inputActivityV1?: InputActivityV1; appAiStorageV1?(appId: string): Promise<AppAiStorage | undefined> }>;
+export type PanelExtensionCapabilities = Readonly<Record<string, unknown> & { deliveredAppInputV1?: DeliveredAppInputV1; inputCaptureTargetsV1?: InputCaptureTargetsV1; rawHandPublicationsV1?: RawHandPublicationsV1; webxrHandPublicationsV1?: WebXrHandPublicationsV1; recordedInputV1?: RecordedInputV1; inputActivityV1?: InputActivityV1; appAiStorageV1?(appId: string): Promise<AppAiStorage | undefined> }>;
 
 export const PANEL_EXTENSION_VERSION = 1;
 export class PanelExtensionError extends Error {
