@@ -25,9 +25,9 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
   const runner = server.panel.runner, idle = runner.state();
   const link = new HeadsetLink({ run: null, wifi: { read: async () => null, write: async () => assert.fail('Wi-Fi setup is not part of this test') } });
   server.panel['headsetShot'] = { link, serial: 'fixture' };
-  let jpeg: Buffer;
-  // Use Chrome to encode each bundled icon as a real JPEG in place of collecting a room image from a Quest.
-  t.mock.method(link, 'captureScreenshot', async (_serial: string, file: string) => fs.writeFile(file, jpeg));
+  let png: Buffer;
+  // Use Chrome to encode each bundled icon twice side by side as a real PNG, in place of the headset page's two eyes.
+  t.mock.method(server.panel.headsetEyes, 'request', async () => ({ bytes: png, mode: 'mr' as const, separationMm: 63, width: 0, height: 0 }));
 
   const proof = process.env.XRB_PROOF_DIR;
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -59,10 +59,10 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         await evaluate(`if (${project}.getAttribute('aria-current') !== 'true') ${project}.click()`);
         await until(() => evaluate(`Boolean(${camera}?.getClientRects().length && !${camera}.disabled && document.querySelector('#run-dock button[aria-label="Stop"]'))`), `${name} run camera is enabled`);
         const icon = await fs.readFile(path.join(source, 'icon.png'), 'base64');
-        jpeg = Buffer.from(await evaluate(`(async () => {
+        png = Buffer.from(await evaluate(`(async () => {
           const image = new Image(); image.src = 'data:image/png;base64,${icon}'; await image.decode();
-          const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
-          canvas.getContext('2d').drawImage(image, 0, 0); return canvas.toDataURL('image/jpeg').split(',')[1];
+          const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth * 2; canvas.height = image.naturalHeight;
+          const context = canvas.getContext('2d'); context.drawImage(image, 0, 0); context.drawImage(image, image.naturalWidth, 0); return canvas.toDataURL('image/png').split(',')[1];
         })()`), 'base64');
         await evaluate(`if (${drawer}.getAttribute('aria-selected') !== 'true') ${drawer}.click(); ${camera}.click()`);
         const tile = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .shot-tile')].find(tile => tile.querySelector('.shot-name').textContent === ${JSON.stringify(name)})`;
@@ -74,7 +74,8 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         assert.equal(await evaluate(`(${tile}).querySelector('.shot-line .state').textContent`), 'Headset');
         const shot = (await server.panel.screenshots.list()).find(shot => shot.appName === name);
         assert.ok(shot, `${name} screenshot was saved in the workspace`);
-        assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(shot)), jpeg);
+        assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(shot)), png);
+        assert.deepEqual([shot.layout, shot.scene, shot.mode], ['sbs', 'app', 'mr']);
         if (proof) {
           await fs.mkdir(proof, { recursive: true });
           const { data } = await send('Page.captureScreenshot', { format: 'png' });
