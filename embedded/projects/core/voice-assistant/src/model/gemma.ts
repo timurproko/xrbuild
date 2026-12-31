@@ -1,16 +1,17 @@
 import type { CommandsModel, VoiceContext, ToolDeclaration } from '../types.ts';
 import { SYSTEM_PROMPT } from '../assistant.ts';
+import { loadRuntime } from './runtime.ts';
 
 /** The commands model: Google's FunctionGemma 270M, converted for ONNX Runtime. */
 export const MODEL_ID = 'onnx-community/functiongemma-270m-it-ONNX';
 
 export interface GemmaOptions {
   /** Every device runs the half-precision weights (570 MB): the 4-bit files (446 and 821 MB) answer with garbage calls. */
-  device: 'webgpu' | 'wasm' | 'cpu' | 'dml';
+  device: 'webgpu' | 'wasm';
   dtype?: 'q4f16' | 'q4' | 'fp16';
   progress?(event: { file?: string; loaded?: number; total?: number; status: string }): void;
-  /** Where the ONNX Runtime WebAssembly files are served from; without it the library fetches them from a public CDN. */
-  wasm?: { mjs: string; wasm: string };
+  /** A server holding the model runtime under its npm paths; a test or a mirror uses it in place of the public one. The files are checked either way. */
+  runtimeHost?: string;
   cacheDir?: string;
   /** A folder (or URL prefix) holding `onnx-community/functiongemma-270m-it-ONNX/`; without it the files come from the public model host. */
   localModelPath?: string;
@@ -19,13 +20,12 @@ export interface GemmaOptions {
   maxNewTokens?: number;
 }
 
-const DEVICE_DTYPE = { webgpu: 'fp16', wasm: 'fp16', cpu: 'fp16', dml: 'fp16' } as const;
+const DEVICE_DTYPE = { webgpu: 'fp16', wasm: 'fp16' } as const;
 
-/** Loads the model in this thread (a worker, or Node for the accuracy run) and answers sentences. */
+/** Loads the model in this thread (a worker) and answers sentences. */
 export async function loadGemma(options: GemmaOptions): Promise<CommandsModel & { device: string }> {
-  const transformers = await import('@huggingface/transformers');
-  const { env, AutoTokenizer, AutoModelForCausalLM } = transformers;
-  if (options.wasm && env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = options.wasm;
+  const { transformers: { env, AutoTokenizer, AutoModelForCausalLM }, wasm } = await loadRuntime(options.runtimeHost);
+  if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = wasm;
   if (options.cacheDir) env.cacheDir = options.cacheDir;
   if (options.localModelPath) { env.localModelPath = options.localModelPath; env.allowLocalModels = true; env.allowRemoteModels = false; }
   if (options.modelHost) env.remoteHost = options.modelHost;
@@ -44,6 +44,6 @@ export async function loadGemma(options: GemmaOptions): Promise<CommandsModel & 
       const output = tokenizer.batch_decode((generated as { slice(...args: unknown[]): unknown }).slice(null, [promptLength, null]), { skip_special_tokens: false })[0];
       return { output, ms };
     },
-    dispose() { void (model as { dispose?(): Promise<void> }).dispose?.(); },
+    dispose() { void model.dispose?.(); },
   };
 }

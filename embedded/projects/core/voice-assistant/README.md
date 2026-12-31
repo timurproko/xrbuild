@@ -18,7 +18,11 @@ typed commands only; the microphone, speech recognition and language detection c
 `parser` reads the model's function call text, `context` describes the visible controls compactly, `vocabulary` builds
 one function per control, `validator` accepts a call only for a visible, enabled control and a value inside its range,
 and `executor` runs the same handler a click calls. One sentence is one undo step; a button press cannot be taken back.
-The model (FunctionGemma 270M, half-precision weights, 570 MB) runs in a Web Worker so the page keeps drawing.
+`fixed-phrases` reads common commands in English, Russian, Ukrainian, Polish and German before the model is asked, from
+the labels and aliases the app declared; a sentence it does not fully understand goes to the model, and a value several
+controls offer is left to the validator to ask about. The model (FunctionGemma 270M, half-precision weights, 570 MB) runs
+in a Web Worker so the page keeps drawing. Its runtime (transformers.js and ONNX Runtime Web) is fetched when the model
+loads and checked against the SHA-256 digests in `src/model/runtime.ts`; no npm package carries it.
 
 ## Test app and developer view
 

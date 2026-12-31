@@ -6,6 +6,7 @@ import { buildTools, expandCall } from './vocabulary.ts';
 import { parseCalls } from './parser.ts';
 import { checkCalls, describe, normalize } from './validator.ts';
 import { Executor } from './executor.ts';
+import { matchFixedPhrase } from './fixed-phrases.ts';
 
 /** The line FunctionGemma was trained to read ahead of the functions; the screen reaches the model as those functions. */
 export const SYSTEM_PROMPT = 'You are a model that can do function calling with the following functions';
@@ -26,23 +27,29 @@ type Pending =
   | { kind: 'clarify'; calls: RawCall[]; ambiguity: Ambiguity }
   | { kind: 'proposal'; actions: CheckedAction[] };
 
-export interface VoiceAssistantOptions { registry: VoiceRegistry; model: CommandsModel; settings?: Partial<VoiceSettings> }
+export interface VoiceAssistantOptions {
+  registry: VoiceRegistry; model: CommandsModel; settings?: Partial<VoiceSettings>;
+  /** Understand common commands by rules before asking the model. On unless the caller measures the model alone. */
+  fixedPhrases?: boolean;
+}
 
 /**
- * One sentence in, a checked action out: build the screen's context, ask the commands model, read its calls, check them,
- * run them on the same path as a click, and say what happened. Dictation into a focused text field skips the model.
+ * One sentence in, a checked action out: read it by rules when it is a common command, else build the screen's context, ask
+ * the commands model and read its calls; check them, run them on the same path as a click, and say what happened. Dictation into a focused text field skips the model.
  */
 export class VoiceAssistant {
   readonly registry: VoiceRegistry;
   readonly executor: Executor;
   settings: VoiceSettings;
   private model: CommandsModel;
+  private readonly fixed: boolean;
   private pending: Pending | null = null;
   private readonly listeners = new Set<(event: VoiceEvent) => void>();
 
   constructor(options: VoiceAssistantOptions) {
     this.registry = options.registry;
     this.model = options.model;
+    this.fixed = options.fixedPhrases ?? true;
     this.settings = { ...DEFAULT_SETTINGS, ...options.settings };
     this.executor = new Executor(this.registry);
   }
@@ -95,6 +102,12 @@ export class VoiceAssistant {
     if (context.dictation) {
       if (DONE.has(word)) { this.registry.setFocus(undefined); return this.decline('Finished writing'); }
       return this.checkAndRun([{ name: 'fill', args: { control: context.dictation, text: sentence } }]);
+    }
+    const matched = this.fixed ? matchFixedPhrase(sentence, this.registry) : undefined;
+    if (matched) {
+      const calls = this.settings.multi ? matched : matched.slice(0, 1);
+      this.emit({ type: 'matched', calls });
+      return this.checkAndRun(calls);
     }
     const screen = contextText(context);
     this.emit({ type: 'context', context, text: screen });

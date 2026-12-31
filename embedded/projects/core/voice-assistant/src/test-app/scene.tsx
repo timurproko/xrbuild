@@ -9,6 +9,9 @@ import { START_OVER, sceneSpec, type SceneId } from './spec.ts';
 
 const design = sceneSpec('design'), review = sceneSpec('review');
 const spec = (scene: typeof design, id: string) => scene.controls.find(control => control.id === id)!;
+const everyControl = [...design.controls, ...review.controls];
+const aliases = (id: string) => everyControl.find(control => control.id === id)?.aliases;
+const optionAliases = (id: string) => design.controls.find(control => control.id === id)!.options!.map(option => option.aliases ?? []);
 const names = (id: string) => spec(design, id).options!.map(option => option.label);
 const keys = (id: string) => spec(design, id).options!.map(option => option.value);
 
@@ -50,23 +53,23 @@ function TestContent() {
     <Label text={scene === 'design' ? design.title : review.title} position={[0, 0.16, 0]} />
     <Label text={summary} position={[0, 0.135, 0]} />
     {scene === 'design' ? <group key={`design-${round}`}>
-      <VoiceSegmented voiceId="color" title="Color" options={names('color')} values={keys('color')} initialIndex={keys('color').indexOf(picked.color)} position={[-0.12, 0.07, 0]}
+      <VoiceSegmented voiceId="color" voiceAliases={aliases("color")} optionAliases={optionAliases("color")} title="Color" options={names('color')} values={keys('color')} initialIndex={keys('color').indexOf(picked.color)} position={[-0.12, 0.07, 0]}
         onChange={event => change({ color: keys('color')[event.index as number] })} />
-      <VoiceSlider voiceId="size" title="Size" range={spec(design, 'size').range} value={picked.size / 100} length={0.13} position={[0.12, 0.07, 0]}
+      <VoiceSlider voiceId="size" voiceAliases={aliases("size")} title="Size" range={spec(design, 'size').range} value={picked.size / 100} length={0.13} position={[0.12, 0.07, 0]}
         onChange={event => change({ size: Math.round((event.value as number) * 100) })} />
-      <VoiceSegmented voiceId="ribbon" title="Ribbon" options={names('ribbon')} values={keys('ribbon')} initialIndex={keys('ribbon').indexOf(picked.ribbon)} position={[-0.12, 0]}
+      <VoiceSegmented voiceId="ribbon" voiceAliases={aliases("ribbon")} optionAliases={optionAliases("ribbon")} title="Ribbon" options={names('ribbon')} values={keys('ribbon')} initialIndex={keys('ribbon').indexOf(picked.ribbon)} position={[-0.12, 0]}
         onChange={event => change({ ribbon: keys('ribbon')[event.index as number] })} />
-      <VoiceSwitch voiceId="gift-wrap" title="Gift wrap" position={[0.04, 0, 0]} initialOn={picked.wrap} onChange={event => change({ wrap: event.on as boolean })} />
-      <VoiceDial voiceId="glow" title="Glow" range={spec(design, 'glow').range} position={[0.15, 0, 0]} onChange={event => change({ glow: Math.round((event.value as number) * 100) })} />
-      <VoiceTrackball voiceId="turn" title="Turn" radius={0.04} position={[-0.04, -0.08, 0.02]} onAxis={axis => change({ turn: axis })} />
-      <VoiceButton voiceId="next" title="Next" text="Next" shape="pill" position={[0.12, -0.08, 0]} onClick={() => setScene('review')} />
+      <VoiceSwitch voiceId="gift-wrap" voiceAliases={aliases("gift-wrap")} title="Gift wrap" position={[0.04, 0, 0]} initialOn={picked.wrap} onChange={event => change({ wrap: event.on as boolean })} />
+      <VoiceDial voiceId="glow" voiceAliases={aliases("glow")} title="Glow" range={spec(design, 'glow').range} position={[0.15, 0, 0]} onChange={event => change({ glow: Math.round((event.value as number) * 100) })} />
+      <VoiceTrackball voiceId="turn" voiceAliases={aliases("turn")} title="Turn" radius={0.04} position={[-0.04, -0.08, 0.02]} onAxis={axis => change({ turn: axis })} />
+      <VoiceButton voiceId="next" voiceAliases={aliases("next")} title="Next" text="Next" shape="pill" position={[0.12, -0.08, 0]} onClick={() => setScene('review')} />
     </group> : <group key={`review-${round}`}>
-      <VoiceSlider voiceId="quantity" title="Quantity" range={spec(review, 'quantity').range} steps={5} value={0} length={0.13} position={[-0.1, 0.05, 0]}
+      <VoiceSlider voiceId="quantity" voiceAliases={aliases("quantity")} title="Quantity" range={spec(review, 'quantity').range} steps={5} value={0} length={0.13} position={[-0.1, 0.05, 0]}
         onChange={event => change({ quantity: (event.step as number) + 1 })} />
-      <VoiceSwitch voiceId="gift-card" title="Gift card" position={[0.12, 0.05, 0]} initialOn={picked.card} onChange={event => change({ card: event.on as boolean })} />
-      <VoiceButton voiceId="back" title="Back" text="Back" shape="pill" position={[-0.1, -0.05, 0]} onClick={() => setScene('design')} />
-      <VoiceButton voiceId="order" title="Order" text="Order" shape="pill" position={[0.1, -0.05, 0]} onClick={event => confirmation.current?.open(event.source as 'hand' | 'mouse')} />
-      <VoiceDialog voiceId="confirmation" title="Order placed" text="Thank you. Your gift is on its way." ref={confirmation} />
+      <VoiceSwitch voiceId="gift-card" voiceAliases={aliases("gift-card")} title="Gift card" position={[0.12, 0.05, 0]} initialOn={picked.card} onChange={event => change({ card: event.on as boolean })} />
+      <VoiceButton voiceId="back" voiceAliases={aliases("back")} title="Back" text="Back" shape="pill" position={[-0.1, -0.05, 0]} onClick={() => setScene('design')} />
+      <VoiceButton voiceId="order" voiceAliases={aliases("order")} title="Order" text="Order" shape="pill" position={[0.1, -0.05, 0]} onClick={event => confirmation.current?.open(event.source as 'hand' | 'mouse')} />
+      <VoiceDialog voiceId="confirmation" voiceAliases={aliases("confirmation")} title="Order placed" text="Thank you. Your gift is on its way." ref={confirmation} />
     </group>}
   </>;
 }

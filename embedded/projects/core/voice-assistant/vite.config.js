@@ -11,7 +11,7 @@ export default defineConfig({
   plugins: [react(), appIcon, appAssets()],
   define: { 'import.meta.env.VITE_APP_COMPONENTS': JSON.stringify({ componentLibraries, componentSettings }) },
   base: './', resolve: { dedupe: ['@app/runtime', 'three', 'react', 'react-dom', '@react-three/fiber'] },
-  // The commands model runs in a module worker; its runtime files are bundled, so no model code is fetched from a CDN.
+  // The commands model runs in a module worker; its runtime is fetched and checked when the model loads, so no npm package carries it.
   worker: { format: 'es' },
   build: { target: 'es2022' },
 });

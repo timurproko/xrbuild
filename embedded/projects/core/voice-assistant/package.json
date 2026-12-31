@@ -16,10 +16,8 @@
   "dependencies": {
     "@app/runtime": "workspace:*",
     "@app/ui-components": "workspace:*",
-    "@huggingface/transformers": "4.4.0",
     "@react-three/fiber": "9.8.2",
     "lucide": "1.54.0",
-    "onnxruntime-web": "1.31.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "0.188.0"

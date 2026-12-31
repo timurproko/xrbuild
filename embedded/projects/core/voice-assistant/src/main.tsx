@@ -24,10 +24,11 @@ let voice = fromSettings(settings.props);
 
 // A test serves the model files itself; only a page on this machine may point the model at another host.
 const modelHost = loopback ? query.get('voice-models') ?? undefined : undefined;
+const runtimeHost = loopback ? query.get('voice-runtime') ?? undefined : undefined;
 const dtype = loopback ? (query.get('voice-dtype') as 'q4f16' | 'q4' | 'fp16' | null) ?? undefined : undefined;
 
 let modelStatus: ModelStatus = { state: 'idle' };
-const model = createWorkerModel({ device: voice.device, modelHost, dtype, onStatus: status => { modelStatus = status; } });
+const model = createWorkerModel({ device: voice.device, modelHost, runtimeHost, dtype, onStatus: status => { modelStatus = status; } });
 const assistant = new VoiceAssistant({ registry: new VoiceRegistry(), model, settings: voice });
 // Which models load, and where, is read once at the start: a change to those settings applies at the next start.
 if (voice.load === 'start') void model.load();

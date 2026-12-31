@@ -7,6 +7,8 @@ export interface WorkerModelOptions {
   device: VoiceSettings['device'];
   /** A server holding the model files; without it they come from the public model host. */
   modelHost?: string;
+  /** A server holding the model runtime (transformers.js and ONNX Runtime Web) under its npm paths; without it the public one. */
+  runtimeHost?: string;
   /** The weights' precision; the default is the one the device runs best. */
   dtype?: 'q4f16' | 'q4' | 'fp16';
   onStatus?(status: ModelStatus): void;
@@ -49,7 +51,7 @@ export function createWorkerModel(options: WorkerModelOptions): CommandsModel & 
     // A page with no Web Worker or a worker that cannot start is a failed model, shown as one, not an unhandled rejection.
     try {
       for (const device of DEVICES[options.device]) {
-        const reply = await request({ type: 'load', id: ++serial, options: { device, modelHost: options.modelHost, dtype: options.dtype } },
+        const reply = await request({ type: 'load', id: ++serial, options: { device, modelHost: options.modelHost, runtimeHost: options.runtimeHost, dtype: options.dtype } },
           progress => { if (progress.type === 'progress' && progress.total) set({ state: 'loading', loaded: progress.loaded, total: progress.total }); });
         if (reply.type === 'ready') { set({ state: 'ready', device: reply.device, loadMs: reply.loadMs }); return status; }
         if (reply.type === 'error') failure = reply.message;

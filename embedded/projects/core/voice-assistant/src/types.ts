@@ -29,6 +29,7 @@ export interface VoiceControl {
   kind: ControlKind;
   /** The name written on screen, which is also what the model reads. */
   label: string;
+  /** Other names people say, in any language. Each also matches as the start of a word, so "wrap" covers "wrapped" and "wrapping". */
   aliases?: readonly string[];
   options?: readonly ControlOption[];
   range?: ControlRange;
@@ -57,6 +58,8 @@ export interface VoiceAction {
   /** What it does, in one plain sentence: the model reads it. */
   description: string;
   parameters?: Record<string, CustomActionParameter>;
+  /** Names people say for it. An action without parameters that has names is also understood without the model. */
+  aliases?: readonly string[];
   perform(args: Record<string, string | number>): void;
   /** Puts things back. An action without it is refused by Undo and says so. */
   undo?(args: Record<string, string | number>): void;
@@ -100,6 +103,7 @@ export type VoiceEvent =
   | { type: 'heard'; text: string; source: 'typed' | 'replay' | 'speech' }
   | { type: 'context'; context: VoiceContext; text: string }
   | { type: 'model'; output: string; ms: number }
+  | { type: 'matched'; calls: RawCall[] }
   | { type: 'calls'; calls: RawCall[] }
   | { type: 'checked'; result: CheckResult }
   | { type: 'ran'; descriptions: string[] }

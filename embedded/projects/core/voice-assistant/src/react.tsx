@@ -44,10 +44,10 @@ export function useVoiceAction(action: VoiceAction): void {
   const assistant = useVoiceAssistant();
   const latest = useRef(action);
   latest.current = action;
-  const key = JSON.stringify([action.id, action.description, action.parameters]);
+  const key = JSON.stringify([action.id, action.description, action.parameters, action.aliases]);
   useLayoutEffect(() => {
     if (!assistant) return;
-    return assistant.registry.registerAction({ id: latest.current.id, description: latest.current.description, parameters: latest.current.parameters,
+    return assistant.registry.registerAction({ id: latest.current.id, description: latest.current.description, parameters: latest.current.parameters, aliases: latest.current.aliases,
       perform: args => latest.current.perform(args), undo: latest.current.undo ? args => latest.current.undo!(args) : undefined });
   }, [assistant, key]);
 }

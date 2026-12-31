@@ -26,6 +26,7 @@ export function DeveloperView({ assistant, status, onClose }: { assistant: Voice
   const [busy, setBusy] = useState(false);
   const [declared, setDeclared] = useState(0);
   const [replay, setReplay] = useState<{ results: PhraseResult[]; running: boolean; done: number; total: number } | null>(null);
+  const [rules, setRules] = useState(true);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => assistant.subscribe(event => setLog(entries => [...entries.slice(-199), { at: performance.now(), event }])), [assistant]);
   useEffect(() => assistant.registry.subscribe(() => setDeclared(n => n + 1)), [assistant]);
@@ -40,7 +41,7 @@ export function DeveloperView({ assistant, status, onClose }: { assistant: Voice
     abort.current = new AbortController();
     setReplay({ results: [], running: true, done: 0, total: phrases.length });
     // The replay uses the model the app runs, on the test app held in memory, so the live screen is never touched.
-    const results = await runReplay(assistant.commands, phrases, { signal: abort.current.signal,
+    const results = await runReplay(assistant.commands, phrases, { signal: abort.current.signal, fixedPhrases: rules,
       onResult: (_result, done) => setReplay(current => current && { ...current, done }) });
     setReplay({ results, running: false, done: results.length, total: phrases.length });
     // For the console and for a test that reads every phrase's result, not only the totals.
@@ -76,6 +77,7 @@ export function DeveloperView({ assistant, status, onClose }: { assistant: Voice
     <div style={{ marginTop: 10 }}>
       <button style={small} data-voice="replay" disabled={replay?.running} onClick={() => void runSet(PHRASES)}>Replay {PHRASES.length} phrases</button>{' '}
       <button style={small} data-voice="replay-unseen" disabled={replay?.running} onClick={() => void runSet(UNSEEN_PHRASES)}>Replay {UNSEEN_PHRASES.length} unseen phrases</button>{' '}
+      <label style={{ marginRight: 8 }}><input type="checkbox" data-voice="replay-rules" checked={rules} disabled={replay?.running} onChange={event => setRules(event.target.checked)} /> Fixed phrases first</label>
       {replay?.running ? <button style={small} onClick={() => abort.current?.abort()}>Stop</button> : null}{' '}
       {replay ? <span data-voice="replay-progress">{replay.done} / {replay.total}</span> : null}
     </div>
@@ -89,6 +91,7 @@ function LogLine({ entry }: { entry: Entry }) {
     case 'heard': return <div style={{ color: '#8fb4ff' }}>› {event.text}</div>;
     case 'context': return <details><summary>context ({event.context.controls.length} controls)</summary><pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{event.text}</pre></details>;
     case 'model': return <div>model {Math.round(event.ms)} ms: <code>{event.output}</code></div>;
+    case 'matched': return <div>fixed phrase: {event.calls.map(call => `${call.name}(${Object.entries(call.args).map(([k, v]) => `${k}=${v}`).join(', ')})`).join('; ')}</div>;
     case 'calls': return <div>calls: {event.calls.map(call => `${call.name}(${Object.entries(call.args).map(([k, v]) => `${k}=${v}`).join(', ')})`).join('; ') || 'none'}</div>;
     case 'checked': return <div>check: {event.result.actions.length} accepted · {event.result.refused.length} refused · {event.result.ambiguous.length} unsure{event.result.refused.map((r, i) => <div key={i} style={{ color: '#e6b36a' }}>  refused: {r.reason}</div>)}{event.result.actions.map((a, i) => <div key={i}>  accepted: {describe(a)}</div>)}</div>;
     case 'ran': return <div style={{ color: '#7bd88f' }}>ran: {event.descriptions.join('; ')}</div>;
@@ -111,7 +114,7 @@ function Table({ summary }: { summary: ReturnType<typeof summarize> }) {
         <td style={cell}>{percent(summary.byKind[kind])}%</td></tr>)}
       <tr data-voice="totals"><td style={{ ...cell, textAlign: 'left' }}>all kinds</td>
         {LANGUAGES.map(l => <td key={l} style={{ ...cell, color: percent(summary.byLanguage[l]) >= bar(l) ? '#7bd88f' : '#ff8a8a' }}>{percent(summary.byLanguage[l])}%</td>)}<td style={cell}></td></tr>
-      <tr><td style={{ ...cell, textAlign: 'left' }} colSpan={7}>model time per sentence: mean {Math.round(summary.latency.meanMs)} ms · p95 {Math.round(summary.latency.p95Ms)} ms · max {Math.round(summary.latency.maxMs)} ms</td></tr>
+      <tr><td style={{ ...cell, textAlign: 'left' }} colSpan={7}>{summary.byRules} of {Object.values(summary.byLanguage).reduce((n, t) => n + t.total, 0)} sentences understood by fixed phrases · model time per sentence: mean {Math.round(summary.latency.meanMs)} ms · p95 {Math.round(summary.latency.p95Ms)} ms · max {Math.round(summary.latency.maxMs)} ms</td></tr>
     </tbody>
   </table>;
 }

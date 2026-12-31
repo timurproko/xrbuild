@@ -7,6 +7,7 @@ export { buildTools, BUILT_IN_FUNCTIONS, POINTER_WORD, RECENT_WORD } from './voc
 export { parseCalls } from './parser.ts';
 export { checkCalls, describe, normalize } from './validator.ts';
 export { Executor } from './executor.ts';
+export { matchFixedPhrase } from './fixed-phrases.ts';
 export { VoiceAssistant, SYSTEM_PROMPT, type Outcome } from './assistant.ts';
 export { componentLibrary, readVoiceSettings } from './settings.ts';
 export { VoiceAssistantProvider, useVoiceAssistant, useVoiceControl, useVoiceAction, useVoiceScene, type VoiceControlDeclaration } from './react.tsx';
