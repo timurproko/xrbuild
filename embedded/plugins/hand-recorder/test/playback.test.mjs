@@ -154,3 +154,14 @@ test('writer-finalized incomplete prefix retains verified frontier and larger su
   assert.throws(() => playbackNormalizer(api, reader, { ...target, stateRecords: undefined }), /state\/budget/);
   assert.throws(() => playbackNormalizer(api, { tracks: [{ ...h, clock: { ...h.clock, mappings: Array.from({ length: 128 }, (_, segment) => ({ ...h.clock.mappings[0], segment })) } }] }, target), /input-bound/);
 });
+
+// Intent: XR2-1127 extras, Play's preflight keeps the shared codec's checks but no longer copies an event whose result it discards.
+test('the preflight judges a parsed event in place with the codec\'s checks, refusing exactly what delivery refuses', { skip: !apiFile }, async t => {
+  const api = await import(pathToFileURL(apiFile).href), h = rawTrack(), reader = { tracks: [h] };
+  const normalizer = playbackNormalizer(api, reader, { ...target, supported: target.supported });
+  const good = event(h, 5, 1, 1), bad = event(h, 5, 2, 2), broken = JSON.parse(JSON.stringify(bad)); broken.data.sample.frame.hands = [{ id: 1 }];
+  assert.equal(normalizer.judge(good), undefined, 'the verdict is all it gives: no copy is built for it');
+  assert.ok(Object.isFrozen(normalizer.event(good).data) && normalizer.event(good).data !== good.data, 'delivery still hands out its own frozen, owned copy');
+  assert.throws(() => normalizer.judge(broken)); assert.throws(() => normalizer.event(broken));
+  assert.throws(() => normalizer.judge({ ...good, trackId: 'other' }), /Unadmitted/);
+});

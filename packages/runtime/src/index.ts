@@ -241,7 +241,7 @@ export class Runtime {
   private authoredRendering: RenderingChoice;
   private managedRendering: { overrides: RenderingChoice; reporter: ReturnType<typeof appRenderingReporter> } | null = null;
   private xrReadbackPending = false;
-  private readonly eyeStill = new EyeStill(() => ({ renderer: this.renderer, mixed: this.xrMode === 'immersive-ar', opaque: this.xrOutput.switchable && this.xrOutput.appearance === 'vr', passthroughBackground: this.xrOptions.passthroughBackground !== false, clipping: panelCropPlanes(this.view.panel, this.display) }));
+  private readonly eyeStill = new EyeStill(() => ({ renderer: this.renderer, mixed: this.xrMode === 'immersive-ar', opaque: this.xrOutput.switchable && this.xrOutput.appearance === 'vr', passthroughBackground: this.xrOptions.passthroughBackground !== false, clipping: panelCropPlanes(this.view.panel, this.display), renderScale: this._rendering.renderScale }));
   private drawnXrRendering: XrReadback | null = null;
   private readonly xrLayer: XrLayerBinding;
   private readonly legacyResolutionScale: number | undefined;

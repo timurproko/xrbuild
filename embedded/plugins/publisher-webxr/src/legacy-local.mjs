@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
-import {contextPaths,plain,readJson,writeJson,exclusive} from './ownership.mjs';
+import {contextPaths,plain,readJson,writeJson,exclusive,removeHeldFolder} from './ownership.mjs';
 import {tree,copy,inventory,catalog} from './local-service.mjs';
 const ID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 function card(value){if(value===undefined)return{};if(!value||typeof value.name!=='string'||!value.name.trim()||value.name.length>120||typeof value.description!=='string'||value.description.length>400||typeof value.icon?.default!=='boolean'||typeof value.icon?.model!=='boolean'||!/^[a-z][a-z0-9-]{0,31}$/.test(value.icon.color??'')||!/^[a-z][a-z0-9-]{0,31}$/.test(value.icon.shape??''))throw Error('Legacy publication card is invalid; preserve it');return{card:{name:value.name,description:value.description,icon:{default:value.icon.default,model:value.icon.model,color:value.icon.color,shape:value.icon.shape}}};}
@@ -97,12 +97,12 @@ export async function retireLegacyLocal(context,{revision,confirm}={}){
     return{outcomes:[first.absent?{item:first.item,result:'removed',reason:'already-absent'}:{item:first.item,result:'kept',reason:keptBecause(first.reasons),reasons:first.reasons}]};}
   return exclusive(first.target,async()=>{
     const r=await retirement(context),outcomes=[];if(r.revision!==revision)throw Error('Legacy publications changed; review again');
-    for(const folder of r.leftovers)outcomes.push(await fs.rm(folder,{recursive:true,maxRetries:3}).then(()=>({item:r.item+':retired',result:'removed',reason:'recovered-interrupted-removal'}),error=>({item:r.item+':retired',result:'failed',reason:'removal-error',error:error.message,pending:true})));
+    for(const folder of r.leftovers){const left=await removeHeldFolder(context,folder);outcomes.push(left?{item:r.item+':retired',result:'failed',reason:'removal-error',error:left.error.message,pending:true}:{item:r.item+':retired',result:'removed',reason:'recovered-interrupted-removal'});}
     if(r.absent)return{outcomes:[...outcomes,{item:r.item,result:'removed',reason:'already-absent'}]};
     if(r.reasons.length)return{outcomes:[...outcomes,{item:r.item,result:'kept',reason:keptBecause(r.reasons),reasons:r.reasons}]};
     // Renamed out of the legacy path first, so an interrupted delete never leaves a half store the old service could read.
     const retired=path.join(path.dirname(r.source),'local-publication.retired-'+randomUUID());await fs.rename(r.source,retired);
-    return fs.rm(retired,{recursive:true,maxRetries:3}).then(()=>({outcomes:[...outcomes,{item:r.item,result:'removed',reason:'imported-and-equivalent'}]}),
-      error=>({outcomes:[...outcomes,{item:r.item,result:'failed',reason:'removal-error',error:error.message,pending:true}]}));
+    const left=await removeHeldFolder(context,retired);
+    return{outcomes:[...outcomes,left?{item:r.item,result:'failed',reason:'removal-error',error:left.error.message,pending:true}:{item:r.item,result:'removed',reason:'imported-and-equivalent'}]};
   });
 }

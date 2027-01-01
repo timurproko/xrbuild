@@ -2,7 +2,7 @@
 // keeping each hand under its own number and letting a joint leave and arrive at the middle of the gap.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { JOINT_FLOATS, decodeTable, drawPose, frameIndexAt, newPose, poseAt, stillTable, type FrameTable } from '../ui/features/recordings/hand-canvas.ts';
+import { JOINT_FLOATS, decodeTable, loadTable, drawPose, frameIndexAt, newPose, poseAt, stillTable, type FrameTable } from '../ui/features/recordings/hand-canvas.ts';
 
 const b64 = (view: Float32Array | Float64Array | Uint32Array) => Buffer.from(view.buffer, view.byteOffset, view.byteLength).toString('base64');
 /** Frames 10 ms apart. `frames[i]` lists that frame's hands as [hand number, wrist x, joint-1 x]; NaN leaves the joint untracked. */
@@ -112,4 +112,46 @@ test('each hand track is blended between its own events and drawn with the other
   const decoded = decodeTable({ durationMs: 1000, bones: [], count: 2, entries: 2, view: { x0: 0, y0: 0, size: 1 }, tracks: [track(0), track(5)] });
   assert.equal(decoded.parts?.length, 2); assert.equal(decoded.widest, 2);
   assert.throws(() => decodeTable({ durationMs: 1000, bones: [], count: 3, entries: 2, view: null, tracks: [track(0), track(5)] }), /incomplete/);
+});
+
+// Intent: XR2-1127 extras, the viewer receives a very large take's frames part by part from one build and they are the whole table.
+/** The route's whole answer for `table` (every track's arrays as base64) and the same take as it answers when sent in parts of `partBytes`. */
+function serve(table: { durationMs: number; tracks: FrameTable[] }, partBytes: number, log: any[] = []) {
+  const fields = ['times', 'offsets', 'ids', 'joints'] as const, arrays = table.tracks.flatMap(own => fields.map(name => Buffer.from(own[name].buffer, own[name].byteOffset, own[name].byteLength)));
+  const stream = Buffer.concat(arrays), parts = Math.ceil(stream.length / partBytes), shape = (own: FrameTable) => ({ durationMs: own.durationMs, bones: own.bones, count: own.count, entries: own.entries, view: own.view, sizes: fields.map(name => own[name].byteLength) });
+  return async (body: { id: string; build?: string; part?: number }) => {
+    log.push(body);
+    if (body.build === undefined) return table.tracks.length === 1 ? { id: body.id, batched: { build: 'b1', parts, partBytes }, ...shape(table.tracks[0]) }
+      : { id: body.id, batched: { build: 'b1', parts, partBytes }, durationMs: table.durationMs, bones: [[0, 1]], count: table.tracks.reduce((n, own) => n + own.count, 0), entries: table.tracks.reduce((n, own) => n + own.entries, 0), view: null, tracks: table.tracks.map(shape) };
+    if (body.build !== 'b1') throw new Error('Recording changed; reload');
+    return { id: body.id, build: 'b1', part: body.part, data: stream.subarray(body.part! * partBytes, (body.part! + 1) * partBytes).toString('base64') };
+  };
+}
+test('a take sent in parts is put together into the table the whole answer gives, float32 and every frame, across track and array boundaries', async () => {
+  const one = build([[[1, 0.1, 5]], [[1, 0.2, 6], [2, 0.3, 7]], [[2, 0.4, 8]]]), other = build([[[3, 1.5, 9]], [[3, 1.75, 10]]]);
+  for (const bytes of [1, 7, 64, 100000]) {
+    const single = await loadTable(serve({ durationMs: 20, tracks: [one] }, bytes), 'take'), twin = await loadTable(serve({ durationMs: 20, tracks: [one, other] }, bytes), 'take');
+    for (const [got, want] of [[single, one], [twin.parts![0], one], [twin.parts![1], other]] as const) {
+      assert.deepEqual([got.times, got.offsets, got.ids], [want.times, want.offsets, want.ids]);
+      assert.ok(Buffer.from(got.joints.buffer).equals(Buffer.from(want.joints.buffer)), 'the joints are the same float32 bytes, NaN included');
+      assert.equal(got.count, want.count); assert.equal(got.widest, want.widest);
+    }
+    assert.equal(twin.count, 5); assert.equal(twin.entries, 6);
+  }
+});
+test('a build lost between parts starts the take again once, a second loss is an error, and a viewer that moved on asks for no more', async () => {
+  const table = build([[[1, 0.1, 5]], [[1, 0.2, 6]]]), log: any[] = [], inner = serve({ durationMs: 10, tracks: [table] }, 16, log);
+  let builds = 0, failOnce = true;
+  const lossy = async (body: any) => { if (!body.build) builds++; const lose = !!body.build && failOnce && body.part === 2; if (lose) failOnce = false; return inner(lose ? { ...body, build: 'gone' } : body); };
+  const loaded = await loadTable(lossy, 'take'); assert.equal(builds, 2, 'one more start'); assert.equal(loaded.count, 2);
+  await assert.rejects(loadTable(async body => { if (body.build) throw new Error('Recording changed; reload'); return inner(body); }, 'take'), /Recording changed/);
+  log.length = 0; let asked = 0; const sent: any[] = [];
+  await assert.rejects(loadTable(async body => { sent.push(body); if (!body.release) asked++; return inner(body); }, 'take', () => asked >= 2), /Stopped/);
+  assert.equal(asked, 2, 'the first answer and one part, then no more');
+  assert.deepEqual(sent.at(-1), { id: 'take', build: 'b1', release: true }, 'and the transfer is given up');
+  sent.length = 0; await assert.rejects(loadTable(async body => { sent.push(body); if (body.part === 1) throw new Error('network'); return inner(body); }, 'take'), /network/);
+  assert.deepEqual(sent.at(-1), { id: 'take', build: 'b1', release: true }, 'a part that fails on the way gives the transfer up too');
+  sent.length = 0; await assert.rejects(loadTable(async body => { sent.push(body); return inner(body); }, 'take', () => sent.length > 0), /Stopped/);
+  assert.deepEqual(sent.map(body => [body.build ?? null, body.part ?? null, body.release ?? null]), [[null, null, null], ['b1', null, true]], 'a first answer that arrives after the switch is given up without a part');
+  await assert.rejects(loadTable(async body => body.build ? { ...(await inner(body)), data: 'AAAA' } : inner(body), 'take'), /incomplete/, 'a part that does not fill its arrays is refused');
 });
