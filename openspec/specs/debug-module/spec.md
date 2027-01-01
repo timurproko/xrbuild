@@ -996,7 +996,24 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: A wearer observation
 - **WHEN** a running part needs an answer
-- **THEN** the dialog shows the active part, progress and an actionable question while the state remains Running
+- **THEN** the dialog's title names the active part, with Running and the test's step count, such as Step 2 of 3, directly below it, and an actionable question below them while the state remains Running
+
+#### Scenario: The substeps of a step
+- **WHEN** the running step gives the person more than one question or instruction to act on
+- **THEN** a row of small dots above its instruction shows each of them as done, current or still to come, and a screen reader reads it as Part 2 of 4
+- **AND** the row's length is fixed when the step starts, or before its first substep when the step learns it then, and the row never grows or moves back, fills a substep the run skips and keeps one dot for a question asked again
+
+#### Scenario: No dots for one substep or preparation
+- **WHEN** the running step has a single question or instruction, or the test is still preparing
+- **THEN** no dots show, and preparation keeps its numbered checklist under Prepare test
+
+#### Scenario: A relaunch question keeps the dots
+- **WHEN** a running step asks whether to relaunch the step or save the failure
+- **THEN** the dots stay as they were, and after a relaunch only the dots of the substeps it runs again turn back to still to come
+
+#### Scenario: A long title beside the header buttons
+- **WHEN** a step with a long title, such as Anti-aliasing and Render scale while running, runs in a narrow window
+- **THEN** the title wraps beside Next and Stop test, which have the answers' size and style, and at the narrowest widths the buttons move under the title, with nothing overlapped or cut
 
 #### Scenario: Incompatible platform
 - **WHEN** the selected test cannot start because something the person must do or have is missing
@@ -1046,7 +1063,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: The test dialog shows it can be moved
 - **WHEN** a test is running
-- **THEN** its dialog has the Debug widgets' six-dot handle centred on its top edge, on a header band, darker than the body, that holds the test's name, its title and the Next and Stop test buttons
+- **THEN** its dialog has the Debug widgets' six-dot handle centred on its top edge, on a header band, darker than the body, that holds the test's name, its title, Running with the step count, and the Next and Stop test buttons
 - **AND** a drag that starts on the band or the handle never selects text, the question's text can still be selected, and the handle's arrow keys move the dialog
 
 #### Scenario: The page waits behind a running test
