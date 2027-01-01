@@ -1,12 +1,13 @@
 // The Voice microphone check (Debug Tests only; docs/pc-checks.md): the chosen app, a Voice Assistant app, runs on the Quest
 // and the wearer says what its status line reads and whether spoken words reached it. Only the wearer can hear the room.
 import { observeHeadset } from './immersive.mjs';
+import { YES_NO, yesNoOther } from './answers.mjs';
 
 /** What each step asks, in order. The answers are kept in the report; the log holds the session each was asked in. */
 export const VOICE_STEPS = [
-  { label: 'Microphone', question: 'Allow the microphone if the headset asks. What does the status line under the panel say?', choices: ['Listening', 'Microphone refused', 'Loading speech models', 'Could not tell'], display: { question: 'Allow the microphone: what does the status line say?' } },
-  { label: 'Speech', question: 'Say "continue" aloud. Do the words appear under the status line, and does the app go to the next step?', choices: ['Words shown and it moved on', 'Words shown, nothing happened', 'Nothing heard', 'Could not tell'], display: { question: 'Say "continue": do the words show and the app move on?' } },
-  { label: 'Push to talk', question: 'Hold the V key or the microphone button on the panel and say "go back". Did it go back while you held it?', choices: ['Went back', 'Words shown, nothing happened', 'Nothing heard', 'Could not tell'], display: { question: 'Hold V and say "go back": did it go back while you held it?' } },
+  { label: 'Microphone', question: 'Allow the microphone if the headset asks. Does the status line under the panel say Listening?', choices: yesNoOther('The status line can say a refusal or a loading message that only the wearer can read in the headset.'), display: { question: 'Allow the microphone: does the status line say Listening?' } },
+  { label: 'Speech', question: 'Say "continue" aloud. Do the words appear under the status line, and does the app go to the next step?', choices: YES_NO, display: { question: 'Say "continue": do the words show and the app move on?' } },
+  { label: 'Push to talk', question: 'Hold the V key or the microphone button on the panel and say "go back". Did it go back while you held it?', choices: YES_NO, display: { question: 'Hold V and say "go back": did it go back while you held it?' } },
 ];
 
 export async function collectVoice(run, io) {

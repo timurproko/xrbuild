@@ -37,7 +37,7 @@ test('every Debug test question reaches the dialog in short words of its own, ne
     asked.push({ where: row.question, question: row.question, display: row.display?.question });
   for (const question of [APPEARANCE.metaHands, APPEARANCE.wrist, APPEARANCE.fingers, APPEARANCE.skeleton, APPEARANCE.touch('right')])
     asked.push({ where: 'observations.mjs', question });
-  assert.ok(asked.length > 60, `found ${asked.length} questions`);
+  assert.ok(asked.length > 50, `found ${asked.length} questions`);
   for (const { where, question, display } of asked) {
     const shown = display ?? testDialogMessage(question, false, true);
     assert.ok(shown.length <= 64, `${where}: "${question}" shows as "${shown}", ${shown.length} characters`);

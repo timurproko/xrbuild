@@ -401,6 +401,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       }
       events.emit('projects-changed',{});
     }}, opts.legacyDiagnosticsDir),
+    appRun: () => { const s = panel.runner.state(); return { phase: s.phase, platform: s.platform, paused: !!s.paused, startedMs: s.startedMs, headset: s.headset ? { enterBlocked: !!s.headset.enterBlocked, frameReady: !!s.headset.frameReady } : null, status: { pageFps: (s.status as { pageFps?: number | null } | null)?.pageFps ?? null } }; },
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
     hold: browser => panel.acquireTestCapture(browser), requester: requestingProgram,
     // A test's installs run from its Prerequisites before Play, through the same Headset setup rows and XR Build Dev

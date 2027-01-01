@@ -2,7 +2,7 @@
 // While a Debug test runs, the page header's run control holds Stop, then Next step, then the camera and Running. Stop
 // ends the test in every state, preparation and Not ready included, on Desktop and Headset tests alike; Next step ends a
 // wait or measurement, enabled only while the step can move on and no question is open, and disabled in place otherwise
-// so the group does not move. Both are reached by keyboard. Between tests the control shows Start with no Next step.
+// so the group does not move. Both are reached by keyboard. Between tests the control shows Start and Next step disabled, and the bar keeps one width and place in every state and state word.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -48,11 +48,12 @@ const CONTROL = `(() => {
     return { label: button.getAttribute('aria-label'), tooltip: button.dataset.tooltip, shown, disabled: button.disabled, left: Math.round(r.left), top: Math.round(r.top),
       onTop: shown && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === button, inert: !!button.closest('[inert]'), tabIndex: button.tabIndex };
   });
-  const order = Array.from(document.querySelector('#test-run-controls .ds-run-control').children, child =>
+  const order = Array.from(document.querySelector('#test-run-controls .ds-run-control').children).map(child =>
     child.matches('.ds-run-button') ? child.getAttribute('aria-label') : child.matches('.ds-run-extension') ? 'capture' : child.matches('.ds-run-status') ? 'status' : child.tagName);
-  return { title, buttons, order };
+  const bar = document.querySelector('#test-run-controls .ds-run-control').getBoundingClientRect();
+  return { title, buttons, order, bar: { left: Math.round(bar.left), top: Math.round(bar.top), width: Math.round(bar.width) } };
 })()`;
-type Control = { title: string | null; order: string[]; buttons: { label: string; tooltip: string; shown: boolean; disabled: boolean; left: number; top: number; onTop: boolean; inert: boolean; tabIndex: number }[] };
+type Control = { title: string | null; order: string[]; bar: { left: number; top: number; width: number }; buttons: { label: string; tooltip: string; shown: boolean; disabled: boolean; left: number; top: number; onTop: boolean; inert: boolean; tabIndex: number }[] };
 
 test('Debug Tests: Stop and Next step sit in the header\'s run control in every test state, and a keyboard presses both', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'dt-header-controls' });
@@ -95,6 +96,7 @@ test('Debug Tests: Stop and Next step sit in the header\'s run control in every 
         // Each width loads its own page: the same address with only its #fragment would stay on the page already shown.
         await navigate(`${panel.url}debug/?width=${width}#test`, `!!document.querySelector('dialog[aria-labelledby="test-run-title"][open]')`);
         let place: { left: number; top: number } | null = null;
+        const bars: { what: string; left: number; top: number; width: number }[] = [];
         for (const state of STATES) {
           tests.active = state.run; changed();
           await until(`document.querySelector('dialog[aria-labelledby="test-run-title"][open] .ds-dialog-title')?.textContent === ${JSON.stringify(state.title)} && document.querySelector('#test-run-controls button[aria-label="Next step"]')?.disabled === ${!state.next}`, `${width} px, ${state.what}: the dialog and Next step follow the run`);
@@ -106,6 +108,7 @@ test('Debug Tests: Stop and Next step sit in the header\'s run control in every 
           assert.deepEqual([next.label, next.tooltip, next.shown, next.disabled, next.inert], ['Next step', 'Next step', true, !state.next, false], `${width} px, ${state.what}: Next step is shown, ${state.next ? 'enabled' : 'disabled in place'}`);
           if (state.next) assert.deepEqual([next.onTop, next.tabIndex], [true, 0], `${width} px, ${state.what}: Next step is on top and in the tab order`);
           place ??= { left: next.left, top: next.top };
+          bars.push({ what: state.what, ...control.bar });
           assert.deepEqual({ left: next.left, top: next.top }, place, `${width} px, ${state.what}: Next step keeps its place`);
         }
         // From Stop, Tab reaches Next step and Enter presses it; Stop is pressed by keyboard the same way.
@@ -126,7 +129,15 @@ test('Debug Tests: Stop and Next step sit in the header\'s run control in every 
         tests.active = null; changed();
         await until(`!document.querySelector('dialog[aria-labelledby="test-run-title"][open]')`, `${width} px: the run ends`);
         const idle = await evaluate(CONTROL) as Control;
-        assert.deepEqual(idle.buttons.map(button => [button.label, button.shown]), [['Start', true], ['Next step', false]], `${width} px: between tests Next step is hidden`);
+        assert.deepEqual(idle.buttons.map(button => [button.label, button.shown, button.disabled]), [['Start', true, false], ['Next step', true, true]], `${width} px: between tests Next step is shown and disabled`);
+        assert.equal(await evaluate(`document.querySelector('#test-run-controls button[aria-label="Next step"]').getAttribute('aria-describedby')`), 'test-next-reason', `${width} px: the disabled Next step names its reason`);
+        assert.match(await evaluate(`document.getElementById('test-next-reason')?.textContent ?? ''`) as string, /while a test runs/, `${width} px: the reason reads aloud`);
+        // The bar is the same width and place idle, launching, running and stopping, whichever word the state shows.
+        for (const word of ['Ready', 'Launching', 'Running', 'Stopping']) {
+          await evaluate(`document.querySelector('#test-run-controls .ds-run-status-text').textContent = ${JSON.stringify(word)}`);
+          bars.push({ what: `idle reading ${word}`, ...(await evaluate(CONTROL) as Control).bar });
+        }
+        assert.deepEqual(bars.filter(bar => bar.width !== bars[0].width || bar.left !== bars[0].left || bar.top !== bars[0].top), [], `${width} px: the bar keeps one width and place: ${JSON.stringify(bars)}`);
       }
     } finally { answering = false; await Promise.all(replies); }
     if (failure) throw failure;

@@ -11,11 +11,11 @@ import type { CheckRun, TestState } from '../ui/shared/models/debug-tests.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('Debug Tests saves an Other answer from the dialog in the displayed and zipped JSON', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t => {
+test('Debug Tests saves an Other answer (typed in What did you see?) from the dialog in the displayed and zipped JSON', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t => {
   const workspace=await temporaryDirectory(t,{prefix:'debug-test-other'}), diagnosticsDir=path.join(workspace,'diagnostics');
   const question='Is the newly opened app visible and drawing?', answer='Flickers at the edge';
   const server=createServer({repo:REPO,workspace,diagnosticsDir,port:await freePort(),debugTestRunner:async (_run,io)=>{
-    io.part('open'); await io.answer(question,['Visible'],io.signal);
+    io.part('open'); await io.answer(question,['Yes','No','Other'],io.signal);
     await new Promise<void>((_,reject)=>io.signal.addEventListener('abort',()=>reject(new Error('Stopped')),{once:true}));
     return [];
   }});
@@ -28,11 +28,11 @@ test('Debug Tests saves an Other answer from the dialog in the displayed and zip
     await navigate(server.url+'debug/#test',`!!document.querySelector('dialog[open]')`);
     await wait(evaluate,`[...document.querySelectorAll('dialog button')].some(b=>b.textContent.trim()==='Other')`);
     await evaluate(`[...document.querySelectorAll('dialog button')].find(b=>b.textContent.trim()==='Other').click()`);
-    await wait(evaluate,`!!document.querySelector('input[aria-label="Other observation"]')`);
-    await evaluate(`document.querySelector('input[aria-label="Other observation"]').focus()`);
+    await wait(evaluate,`!!document.querySelector('input[aria-label="What did you see?"]')`);
+    await evaluate(`document.querySelector('input[aria-label="What did you see?"]').focus()`);
     await send('Input.insertText',{text:answer});
     await evaluate(`[...document.querySelectorAll('dialog button')].find(b=>b.textContent.trim()==='Record').click()`);
-    await wait(evaluate,`!document.querySelector('input[aria-label="Other observation"]')`);
+    await wait(evaluate,`!document.querySelector('input[aria-label="What did you see?"]')`);
     assert.equal((await post('stop',{run:id})).status,200);
     await wait(evaluate,`!document.querySelector('dialog[aria-labelledby="test-run-title"]')`);
     await evaluate(`[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent.includes('Results')).click()`);

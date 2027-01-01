@@ -6,7 +6,7 @@
 import { LIVE_STEPS } from './live.mjs';
 import { MODE_PARTS } from './mode-matrix.mjs';
 import { APPEARANCE, stylesOf } from './observations.mjs';
-import { partsFor } from './parts.mjs';
+import { partsFor, selectedParts } from './parts.mjs';
 import { INPUT_VARIANTS } from './summaries.mjs';
 
 const say = (start, flags = {}) => ({ start, ...flags });
@@ -23,7 +23,7 @@ const RECORDING = [say('recording the cameras for '), ...['Hold your hand still'
 const LISTS = {
   inputs(part) {
     const variant = INPUT_VARIANTS[partsFor('inputs').findIndex(p => p.id === part)], start = say(`${variant.name}: starting`);
-    if (variant.controllers && !variant.hands) return [start, ...stylesOf(variant).flatMap(style => [say(`${STYLES[style]}: point at a button.`), say(`${STYLES[style]}: how does the dot look?`)])];
+    if (variant.controllers && !variant.hands) return [start, ...stylesOf(variant).flatMap(style => [say(`${STYLES[style]}: point at a button.`), say(`${STYLES[style]}: is the dot sharp?`)])];
     if (variant.controllers) return [start, say('Put both controllers down and raise your hands.'), say('Pick up one controller and touch a button with your other hand.')];
     return [start, say('Raise your hands, then press a controller trigger.')];
   },
@@ -40,23 +40,22 @@ const LISTS = {
     const link = LINKS[part];
     return [say(`${link}: starting`), skippable(`${link} MR: recording Hands`), switchTo('VR'), skippable(`${link} VR: recording Hands`), switchTo('MR')];
   },
-  wake: () => [say('Take the headset off and let it fall asleep.'), say('Is the headset off your head with its screen dark?'), say('The panel confirmed a draw.'),
+  wake: () => [say('Take the headset off and let it fall asleep.'), skippable('Is the headset off your head with its screen dark?'), say('The panel confirmed a draw.'),
     skippable('Put the headset on. Does the app still draw?')],
-  headset: part => part === 'wifi' ? [say('Unplug the cable, then continue.')] : [],
+  headset: part => part === 'wifi' ? [say('Unplug the USB cable from the Quest')] : [],
   launch: (part, { platform }) => platform === 'browser' ? [say(BROWSER_OPEN)] : [],
   'headset-package': part => ({ library: [say('First launch: can you see the room')], offline: [say('Offline launch: can you see the room')] })[part] ?? [],
+  // One row for the whole test: each step's list follows the one before it (see substepTracker).
   connection: part => ({
-    cable: [say('Plug the Quest into this PC by USB'), say('Leave the cable in. Continue when the screen goes dark.'), say('Wake the screen without putting on the headset.'), skippable('Put on the headset, then continue.'), say('Unplug the USB cable from the Quest.'), say('Plug the USB cable back into the Quest.')],
-    // The power-button press is asked only when Play waits long for the Quest over Wi-Fi.
-    wifi: [say('This PC remembers no Quest over Wi-Fi yet.', { lead: true }), say('Unplug the USB cable, take the headset off'),
-      skippable('Play is still waiting for the Quest over Wi-Fi.'), skippable('Put the headset on. Is the app open and drawing?')],
-    recovery: [say('Plug the Quest in by USB and leave it off your head.'), skippable('Recovery: WiFi Play with the cable in'), skippable('Cable is still Disconnected.')],
+    cable: [say('Cable: reading the Quest awake'), say('Cable: waiting for sleep'), say('Cable: waking the Quest'), say('Cable: Play with the cable in'), say('Put on the headset')],
+    recovery: [say('Recovery: Cable'), say('Recovery: WiFi Play with the cable in'), skippable('Recovery: pressing the Disconnected')],
+    wifi: [say('Unplug the USB cable from the Quest'), say('Wi-Fi: waiting for sleep'), say('Wi-Fi: app open, nobody wearing it'), say('Put on the headset'), say('Wi-Fi: plug the USB cable back into the Quest')],
   })[part],
   'pointer-input': part => [say(`${partsFor('pointer-input').find(p => p.id === part).name}: starting`), ...LIVE_STEPS[part].map(step => say(step.question))],
   record: part => part === 'capture' ? RECORDING : [],
   turn: part => part === 'capture' ? RECORDING : [],
   tune: part => part === 'capture' ? RECORDING : [],
-  eyewidth: part => part === 'visual' ? [say('Look at thin edges, small text and your hand at ')] : [],
+  eyewidth: part => part === 'visual' ? [say('Do thin edges, small text and your hand look the same')] : [],
 };
 
 /** The substeps of one step of a check, for the run's options (the platform decides App launch's). */
@@ -72,14 +71,21 @@ export const matches = (entry, text) => typeof entry.start === 'string' ? text.s
  * substep) or null for a step with no list, before the text that moved it reaches the panel.
  */
 function substepTracker(check, options, report) {
-  let step = null, list = [], current = -1, fixed = true, relaunched = false;
-  const send = () => report(list.length ? { count: list.length, current } : null);
+  let step = null, list = [], current = -1, fixed = true, relaunched = false, before = 0, total = 0;
+  const send = () => report(total ? { count: total, current: before + current } : list.length ? { count: list.length, current } : null);
   return {
     part(id) {
       // App launch's own step inside WebXR Hands' Browser step is not one of WebXR Hands' steps, and Headset VR and MR
       // begins its lane again for the lane's second saved Mode, which is the same step.
       if (id === step || !partsFor(check).some(part => part.id === id)) return;
       step = id; list = substepsFor(check, id, options); current = -1; relaunched = false; fixed = !list[0]?.lead;
+      // Quest connection draws one row for the chosen steps together.
+      if (check === 'connection') {
+        before = 0; total = 0;
+        for (const one of selectedParts(check, options.part).map(part => part.id ?? part)) { const size = substepsFor(check, one, options).length; if (one === id) before = total; total += size; }
+        report({ count: total, current: before - 1 });
+        return;
+      }
       report(fixed && list.length ? { count: list.length, current } : null);
     },
     text(text) {

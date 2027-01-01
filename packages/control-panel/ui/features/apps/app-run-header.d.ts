@@ -1,0 +1,1 @@
+export declare function appRunStatusLabel(run: { phase?: string; platform?: string; paused?: boolean; startedMs?: number | null; step?: string; headset?: { enterBlocked?: boolean; frameReady?: boolean } | null; status?: { pageFps?: number | null } | null } | null | undefined, status?: { pageFps?: number | null } | null): string;

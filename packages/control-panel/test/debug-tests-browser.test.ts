@@ -85,7 +85,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     assert.deepEqual(preparation,['1. Prepare UI Kit and check USBNot ready','2. Build the headset package','3. Transfer and install','4. Verify the installed package']);
     // The captain's ask: "lets not have stop next button here". The dialog holds only the answers; Stop and Next step are
     // in the header's run control, Next disabled while the preparation question waits for its answer.
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('dialog[open] button:not(.ds-drag-handle)'),b=>b.textContent)`),['Retry preparation','Save failure']);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('dialog[open] button:not(.ds-drag-handle):not(.ds-dialog-resize)'),b=>b.textContent)`),['Retry preparation','Save failure']);
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#test-run-controls .ds-run-control > .ds-run-button'),b=>[b.getAttribute('aria-label'),b.disabled,!!b.getClientRects().length])`),[['Stop',false,true],['Next step',true,true]]);
   });
   // Rejoining from a fresh browser has no prior user activation, so Chrome may send a non-cancelable close request.
@@ -128,7 +128,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
       return {centre:Math.round(r(handle).x+r(handle).width/2-(r(d).x+r(d).width/2)),aboveTitle:r(handle).bottom<=r(d.querySelector('h3')).top,inBand:r(handle).top>=r(head).top,grip:handle.innerHTML===Object.assign(document.createElement('template'),{innerHTML:iconSvg('grip')}).innerHTML,label:handle.getAttribute('aria-label'),
         surface:s.backgroundColor===getComputedStyle(document.body).backgroundColor,select:s.userSelect,cursor:s.cursor,fullWidth:Math.round(r(head).width)===d.clientWidth};})()`);
     assert.deepEqual(band,{centre:0,aboveTitle:true,inBand:true,grip:true,label:'Move the test dialog; use arrow keys',surface:true,select:'none',cursor:'grab',fullWidth:true});
-    assert.deepEqual(await evaluate(`[${stopButton}.getAttribute('aria-label'),document.querySelector('#test-run-controls [role=status]').textContent,Array.from(${header}.querySelectorAll('.ds-run-pause')).filter(b=>b.getClientRects().length).length]`),['Stop','Running',0]);
+    assert.deepEqual(await evaluate(`[${stopButton}.getAttribute('aria-label'),document.querySelector('#test-run-controls [role=status]').textContent,Array.from(${header}.querySelectorAll('.ds-run-pause')).filter(b=>b.getClientRects().length).length]`),['Stop','Launching',0]);
     // The captain's ask for capture during a test: the shared capture slot sits in this control, between Stop and Next step
     // and the status.
     await wait(evaluate,`!!document.querySelector('#test-run-controls .ds-run-extension .shot-camera')`);

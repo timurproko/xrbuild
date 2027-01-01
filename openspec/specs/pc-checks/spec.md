@@ -481,31 +481,35 @@ Check 20, `handlook`, SHALL have VR and MR parts. Both SHALL start the disposabl
 
 ### Requirement: The Quest connection check records the headset link in one Debug log
 
-Debug Tests SHALL offer a Quest connection check whose Cable, Wi-Fi and Recovery steps run in any order into one log. Each step SHALL read the Run badge's status, the adb device list and the Quest's power every 3 s, with serials and addresses replaced by labels. The check SHALL only read adb and Windows: it SHALL NOT restart the adb server, reconnect a device beyond the badge's own refresh, or change a Windows device.
+Debug Tests SHALL offer a Quest connection check whose Cable, Cable after Wi-Fi and Wi-Fi steps run in that order or alone into one log. The panel SHALL sleep, wake and read the Quest over adb itself: it waits up to 60 s for the Quest's own sleep and then sends the sleep keyevent, and wakes it with the wake keyevent, then Meta's put-on broadcast with the sensor handed back, using the power button only as a fallback. Each step SHALL read the Run badge's status, the adb device list and the Quest's power every 3 s, with serials and addresses replaced by labels. The check SHALL NOT restart the adb server, reconnect a device beyond the badge's own refresh, or change a Windows device. In All steps the person SHALL act four times: the Cable look, the unplug, the Wi-Fi look and the replug.
 
-#### Scenario: Cable through idle, sleep, wake, Play and unplug
-- **WHEN** the Cable step runs on a plugged-in Quest that remains off the head through idle, sleep, wake and Play, unplugged and plugged back in
-- **THEN** the log tags every read with its leg, and the results say whether the badge left Connected while plugged in, read Asleep when power independently reported awake, and whether Play over the cable was refused only after the unplug
+#### Scenario: Cable through idle, sleep, wake and Play
+- **WHEN** the Cable step runs on a plugged-in Quest that remains off the head
+- **THEN** the log tags every read with its leg, the panel sleeps and wakes the Quest, and the results say whether the badge left Connected while plugged in, read Asleep when power reported awake, and what slept and woke the Quest
 
-#### Scenario: The app draws after the unworn Cable hold
-- **WHEN** Cable Play reaches the Quest and it remains off-head for ten seconds
-- **THEN** the wearer puts it on once, and the log says whether the app drew and whether Enter was needed, without claiming continuous off-head frames
+#### Scenario: The Cable look
+- **WHEN** Cable Play reaches the Quest and the Quest sleeps
+- **THEN** the person puts the headset on and answers one Yes or No, and the log says from the panel whether the app drew and whether Enter was asked
+
+#### Scenario: Unplug and replug are read
+- **WHEN** the Wi-Fi step asks for the unplug or the replug
+- **THEN** the step moves on by itself when adb shows Cable Disconnected or Connected, and asks Yes or No only when adb cannot be read
 
 #### Scenario: Wi-Fi Play on a sleeping Quest
-- **WHEN** the Wi-Fi step presses Play over Wi-Fi on an unplugged Quest whose screen is dark
-- **THEN** the log records whether Play waited for the Quest, woke it and opened the app, and asks for the one wearer observation after a fresh draw when the Cable step did not already use it
+- **WHEN** the Wi-Fi step presses Play over Wi-Fi on an unplugged, sleeping Quest
+- **THEN** the log records whether Play waited, woke the Quest and opened the app; the app then stays unworn for 30 s with the run phase, frame lease and power read every second before the person's look is asked
 
 #### Scenario: A Cable miss after Wi-Fi with the cable in
-- **WHEN** Cable reads Disconnected after a Wi-Fi Play in the Recovery step while the cable stays in
-- **THEN** the log places the miss as the panel's, USB debugging, the adb and driver path, below adb or unknown from that moment's adb list and Windows device list before the Disconnected press, then records whether the press brought Cable back, whether Play then reaches the Quest and what Wi-Fi reads
+- **WHEN** Cable reads Disconnected after a Wi-Fi Play in the Cable after Wi-Fi step while the cable stays in
+- **THEN** the log places the miss before the Disconnected press, then records whether the press brought Cable back and whether Play then reaches the Quest
 
 #### Scenario: The miss does not recur
-- **WHEN** Cable reads Connected after the Recovery step's Wi-Fi Play
-- **THEN** the results say the miss did not recur and its cause and recovery are unverified, and say when that Play found ADB over Wi-Fi already on so the leg that can cause the miss did not run
+- **WHEN** Cable reads Connected after the Cable after Wi-Fi step's Wi-Fi Play
+- **THEN** the results say the miss did not recur and its cause and recovery are unverified
 
 #### Scenario: A timed wait names what it observes
-- **WHEN** a Cable, Wi-Fi or Recovery step waits for a set time or for a reading after an answer
-- **THEN** the test dialog shows the observation in progress in a few words, such as `Cable: asleep` or `Cable: unplugged`, instead of `Getting the next step ready`, with its time counting down beside it as `0:20 left` or `0:20 at most`, and the waits keep their lengths and verdicts
+- **WHEN** a step waits for a set time or for a reading
+- **THEN** the dialog shows the observation in progress in a few words with its time counting down, says nothing is needed from the person, and offers no buttons
 
 ### Requirement: The live Pointer and Input test changes settings while the headset app runs
 
@@ -647,9 +651,9 @@ Each Debug test SHALL list, for each of its steps, the questions and the instruc
 - **WHEN** a test's step runs its real sequence with stand-in answers
 - **THEN** each question and each listed instruction reaches its substep in list order, no question falls outside the list, and a substep is passed over only when the list marks it as one the run may skip
 
-#### Scenario: A count the step learns as it starts
-- **WHEN** the Quest connection test's Wi-Fi step finds that this PC remembers no Quest over Wi-Fi
-- **THEN** its list starts with the setup question, and otherwise holds only the unplug and the put-on questions, fixed before the first of them is asked
+#### Scenario: One row for the whole test
+- **WHEN** the Quest connection test runs its chosen steps
+- **THEN** the window draws one row of dots for all of them, finished dots green, without groups
 
 #### Scenario: A question asked again
 - **WHEN** a step asks the same question again, such as Eye width's comparison after Switch width
@@ -873,3 +877,24 @@ A failed embedded headset package job SHALL record its final state, error and ev
 #### Scenario: Package request is refused
 - **WHEN** the package request is refused before a job starts
 - **THEN** the run log and saved failure archive retain the redacted refusal status and error
+
+### Requirement: Every Debug Test question is answered Yes or No
+Each Debug Test question SHALL be worded so Yes answers it with the expected result, and its buttons SHALL be Yes and No. A third button, Other, with a "What did you see?" field, SHALL exist only where a real outcome fits neither and the panel cannot read it, and the code SHALL state why. Results saved with earlier answers SHALL stay readable.
+
+#### Scenario: A question offers other buttons
+- **WHEN** a question offers buttons other than Yes and No, or Other without a stated reason
+- **THEN** the answers check fails
+
+### Requirement: The test header keeps one bar and shows the run's phase
+The Debug Tests header SHALL always hold the Next step button, disabled while idle, so the bar keeps one width and place in every state. It SHALL show Launching, in the amber the Apps page uses, while a test starts or opens its app, Running in green, and Stopping in amber until the stop finished, and the window's corner dot SHALL follow the same phases from the source the Apps page uses, staying amber when the test needs the person.
+
+#### Scenario: The bar does not move
+- **WHEN** a test is idle, launching, running and stopping
+- **THEN** the bar's width and place are the same in each state
+
+### Requirement: Results can be deleted all at once
+The Results tab's menu SHALL end with a danger item, Delete all results, disabled while the list is empty or a test runs. It SHALL ask in the confirmation modal how many results of which test go, then delete exactly the results the tab lists, with their reports, logs and ZIPs, only inside the results folder and never through a link. A result whose files cannot be deleted SHALL stay listed and be named.
+
+#### Scenario: Another test's results stay
+- **WHEN** all results of one test are deleted
+- **THEN** the results of other tests remain

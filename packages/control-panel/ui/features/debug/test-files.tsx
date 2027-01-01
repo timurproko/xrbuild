@@ -84,6 +84,13 @@ function ResultRow({ run, scope, app, platform, remove, warn }: { run: CheckRun;
     {fallback && <Notice message={<Flex direction="column" align="start" gap={4}><span>{fallback.reason}</span><Button size="sm" onClick={() => void downloadFile(run.id, fallback.file).catch(e => warn(e.message))}>Download {fallback.file.name}</Button></Flex>} />}</>} />
     {asking && <ConfirmDelete name={name} close={() => ask(false)} confirm={() => { ask(false); remove(run.id); }} />}</>;
 }
+/** The confirmation for deleting every result this tab lists: how many, of which test, and that it cannot be undone. */
+export function ConfirmDeleteAll({ count, test, close, confirm }: { count: number; test: string; close(): void; confirm(): void }) {
+  return <dialog className="ds-dialog ds-dialog-small" aria-labelledby="test-delete-all-title" ref={d => { if (d && !d.open) d.showModal(); }} onClose={close}>
+    <Dialog title="Delete all results?" titleId="test-delete-all-title" close={null} description={`${count === 1 ? '1 result' : `${count} results`} of ${test} will be permanently deleted with their reports, logs and ZIPs. This cannot be undone.`}
+      actions={<DialogActions><Button action onClick={close}>Cancel</Button><Button action variant="danger" onClick={confirm}>Delete all</Button></DialogActions>} />
+  </dialog>;
+}
 export function TestHistory({ runs, spec, appName, targets, remove, warn }: { runs: CheckRun[]; spec: CheckItem; appName(id: string): string; targets: Record<string,string>; remove(id: string): void; warn(text: string): void }) {
   return runs.length ? <ItemList output aria-label="Results">{runs.map(run => <ResultRow key={run.id} run={run} scope={run.part === 'all' ? 'All steps' : spec.parts.find(p => p.id === run.part)?.name ?? run.part}
     app={run.app ? appName(run.app) : run.appLabel ?? spec.title} platform={targets[run.platform] ?? run.platform} remove={remove} warn={warn} />)}</ItemList> : <EmptyState as="p">Run this test to see its results.</EmptyState>;

@@ -248,6 +248,22 @@ export class TestArchive {
       await this.tidyLegacy();
     });
   }
+  /**
+   * Deletes every saved result of one test, each as `remove` does (its folder inside the results folder, never through a
+   * link). A result whose files cannot be deleted stays listed; its id is returned in `failed` with the reason.
+   */
+  async removeAll(check: string) {
+    if (!checkId.test(check)) throw new HttpError(400, 'Invalid test.');
+    return this.serial(async () => {
+      const rows = await this.index(), locals = await this.locals(), gone = new Set<string>(), failed: { run: string; reason: string }[] = [];
+      for (const row of rows.filter(row => row.check === check)) {
+        try { await this.discard(row); gone.add(row.run); } catch (error) { failed.push({ run: row.run, reason: (error as Error).message }); }
+      }
+      await this.writeIndexes(rows.filter(row => !gone.has(row.run)), locals.filter(run => !gone.has(run.id)));
+      await this.tidyLegacy();
+      return { deleted: gone.size, failed };
+    });
+  }
   private async discard(row: PublishedRun) {
     if (!uuid.test(row.run)) return;
     const folders = checkId.test(row.check) ? [this.folder({ id: row.run, check: row.check })] : [];

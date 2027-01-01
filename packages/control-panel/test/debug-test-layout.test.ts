@@ -146,3 +146,26 @@ test('Debug Tests reads saved results again only after a run ends or a result is
   await archive.remove(second);
   assert.deepEqual(await archive.history(), []);
 });
+
+test('Delete all results removes every saved result of one test with its folder, keeps other tests\' results, and keeps a result whose files cannot go', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'debug-test-delete-all' }), archive = new TestArchive(root);
+  const finish = async (check: string) => {
+    const run: CheckRun = { id: randomUUID(), check, part: 'all', platform: 'desktop', app: 'bundled:ui-kit', start: Date.now(), build: 'unavailable', status: 'Running', outcome: 'running', current: null, completed: [], instruction: '', attempt: 1 } as CheckRun;
+    const lease = await archive.lock();
+    try { await archive.begin(run); await archive.finish({ ...run, status: 'Done', outcome: 'recorded' }, [], []); } finally { await lease.release(); }
+    return run.id;
+  };
+  const [a, b, other] = [await finish('recordings'), await finish('recordings'), await finish('sync')];
+  const stuck = await finish('recordings');
+  const real = fs.rm.bind(fs);
+  const refuse = t.mock.method(fs, 'rm', (target: string, options: object) => String(target).includes(stuck) ? Promise.reject(new Error('The file is in use.')) : real(target, options));
+  const { deleted, failed } = await archive.removeAll('recordings');
+  assert.equal(deleted, 2);
+  assert.deepEqual(failed.map(item => [item.run, item.reason]), [[stuck, 'The file is in use.']]);
+  assert.deepEqual((await archive.history()).map(run => run.id).sort(), [other, stuck].sort(), 'the other test and the failed result stay listed');
+  await gone(path.join(root, 'recordings', a)); await gone(path.join(root, 'recordings', b));
+  refuse.mock.restore();
+  assert.equal((await archive.removeAll('recordings')).deleted, 1);
+  assert.deepEqual((await archive.history()).map(run => run.id), [other]);
+  await assert.rejects(() => archive.removeAll('../outside'), /Invalid test/);
+});

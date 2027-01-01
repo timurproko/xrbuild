@@ -63,7 +63,7 @@ test('the eyewidth results give both rates and the drawn size at Full and at Pan
     'Panel     page 60.0 fps (lowest 59.9) | hands 0.0 fps (lowest 0.0) | a hand seen in 0 of 40 s | drawn 1494x1681 per eye',
     'Panel minus Full (medians): page +0.0 fps | hands +0.0 fps',
     'The display shows 1494 of each 2988-pixel eye, so Panel draws 50% of the pixels Full draws.',
-    'What you saw at Panel: edges shimmer a little at Panel',
+    'What you saw at Full and Panel: edges shimmer a little at Panel',
   ]);
 });
 
@@ -76,16 +76,16 @@ test('the eyewidth results say why Panel drew no fewer pixels than Full', () => 
     eyeWidthFaults({ panel: ignored, report: { page: 1494, shown: 1494 } }), eyeWidthFaults({ panel: ignored, report: null })], [['Panel did not take effect.'], [], [], []]);
   assert.deepEqual(tail({ page: 1494, shown: 1494 }), [
     "This display shows each eye at the page's whole width (1494 px), so Panel draws the same as Full here.",
-    'What you saw at Panel: not asked (unattended run).',
+    'What you saw at Full and Panel: not asked (unattended run).',
   ]);
   assert.deepEqual(tail(null), [
     'The page did not say how wide the display shows each eye, so Panel drew the whole width like Full. Update XR Build, then run this again.',
-    'What you saw at Panel: not asked (unattended run).',
+    'What you saw at Full and Panel: not asked (unattended run).',
   ]);
   assert.deepEqual(tail({ page: 2988, shown: 1494 }, labPhase('Panel', [2988, 1681], labPanel.samples.map(s => s.pageFps))), [
     'The display shows 1494 of each 2988-pixel eye, so Panel draws 50% of the pixels Full draws.',
     'Panel did not take effect: the page kept drawing 2988x1681 per eye.',
-    'What you saw at Panel: not asked (unattended run).',
+    'What you saw at Full and Panel: not asked (unattended run).',
   ]);
 });
 
@@ -2245,7 +2245,7 @@ test('Next ends the wait before a frame: the step still asks its questions and i
     answer: async (question, choices) => { questions.push(question); return choices[0]; },
     reading: row => readings.push(row),
   });
-  assert.deepEqual(questions, ['Raise your hands, then press a controller trigger. What worked?']);
+  assert.deepEqual(questions, ['Raise your hands, then press a controller trigger. Did only the hands work?']);
   assert.equal(readings.length, 1);
   assert.equal(readings[0].movedOn, true);
   assert.equal(readings[0].document, null);
@@ -2612,7 +2612,7 @@ test('Live Pointer asks whether the dot is on the tip of a hand ray and a contro
   const tip = ray => `Point a ${ray} ray at a button and hold it there, then lean back about 30 cm. Is the dot on the tip of the ray?`;
   assert.equal(asks[asks.indexOf('Put the controllers down and raise your hands. Is there a ray from each hand?') + 1], tip('hand'), 'asked while the hands\' rays are on');
   assert.match(asks[asks.indexOf(tip('controller')) - 1], /^Dot both: /, 'asked once the controllers\' rays and dots are both on');
-  for (const ray of ['hand', 'controller']) assert.deepEqual(choices[tip(ray)], ['On the tip', 'Away from the tip', 'No dot', 'Could not tell']);
+  for (const ray of ['hand', 'controller']) assert.deepEqual(choices[tip(ray)], ['Yes', 'No']);
   assert.match(log, /Hand ray dot on tip: 2:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim, drawn 475 mm from the ray's tip \(WRONG: away from the tip\)/);
   assert.match(log, /Controller ray dot on tip: .*, dot on a control 4 mm from aim, drawn 475 mm from the ray's tip \(WRONG: away from the tip\)/);
   // XR2-1204: the stray dot is the test's own result broken, so the run fails, naming it once at its farthest.
@@ -2650,7 +2650,7 @@ test('Voice microphone in the headset starts one run, asks what the status line 
   assert.equal(starts.length, 1);
   assert.deepEqual(puts, [], 'the check changes no setting while the app runs');
   assert.deepEqual(events.filter(line => line.startsWith('ask ')).map(line => line.slice(4).split(/[.?]/)[0]), ['Allow the microphone if the headset asks', 'Say "continue" aloud', 'Hold the V key or the microphone button on the panel and say "go back"']);
-  assert.deepEqual(choices['Allow the microphone if the headset asks. What does the status line under the panel say?'], ['Listening', 'Microphone refused', 'Loading speech models', 'Could not tell']);
+  assert.deepEqual(choices['Allow the microphone if the headset asks. Does the status line under the panel say Listening?'], ['Yes', 'No', 'Other']);
   assert.deepEqual(readings.map(row => row.label), ['Microphone', 'Speech', 'Push to talk']);
   assert.equal(copyLeft, false);
 });

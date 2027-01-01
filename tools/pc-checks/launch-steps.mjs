@@ -3,6 +3,7 @@
 // launch-readings.mjs into the report. A step that fails still ends with its readings; the test fails after the last step.
 import { randomUUID } from 'node:crypto';
 import * as readings from './launch-readings.mjs';
+import { YES_NO, isYes } from './answers.mjs';
 
 const POLL_MS = 100;
 // Longer than the panel's own 15 s search for the browser window, so a late start after Stop is seen.
@@ -153,7 +154,7 @@ export async function launchCheck(run, options, deps, probes = readings) {
       context().reading?.({ label: part.id === 'open' ? 'Open' : 'Relaunch', document: String(previous), ...(opened.moved ? { movedOn: true } : {}) });
       if (!opened.failure && !opened.moved && platform === 'browser') {
         if (context().answer) {
-          if (await ask('Is the newly opened app visible and drawing?', ['Visible', 'Not visible', 'Could not tell']) !== 'Visible') fail(`${label}: the new browser view was not confirmed.`);
+          if (!isYes(await ask('Is the newly opened app visible and drawing?', YES_NO))) fail(`${label}: the new browser view was not confirmed.`);
         } else run.note('Unattended run: the person\'s answer that the browser view is visible is skipped.');
       }
       if (opened.failure) { results.push(`${label}: refused (${opened.failure.reason}).`); }

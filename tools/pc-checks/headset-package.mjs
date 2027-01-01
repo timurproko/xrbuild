@@ -9,6 +9,7 @@ import { ADB_MISSING, prep } from './parts.mjs';
 import { movable } from './next.mjs';
 import { countedPause } from './waits.mjs';
 import { diagnosticText } from './diagnostics.mjs';
+import { checkChoices, YES_NO, isYes } from './answers.mjs';
 
 const execAdb = promisify(execFile);
 export const headsetPackageIdentity = Object.freeze({ id:'dev.embeddedcheck.app', title:'Embedded Check', version:'1.0.0' });
@@ -165,7 +166,7 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
       throw new Error('A new resumed WebXRCustomTabActivity was not found in the test app task.');
     };
     const observe=async label=>{
-      if (!answer || (await answer(`${label}: can you see the room and your hands in the app?`, ['Yes','No','Could not tell'])).toLowerCase() !== 'yes') throw new Error(`${label}: wearer did not confirm MR with hands.`);
+      if (!answer || !isYes(await answer(`${label}: can you see the room and your hands in the app?`, checkChoices(`${label}: can you see the room and your hands in the app?`, YES_NO)))) throw new Error(`${label}: wearer did not confirm MR with hands.`);
       return `${label}: wearer confirmed MR with hands.`;
     };
     const wear=async()=>{
