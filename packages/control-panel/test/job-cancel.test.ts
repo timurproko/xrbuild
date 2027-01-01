@@ -81,8 +81,8 @@ test('a Run being prepared can be cancelled: its step stops and the job ends can
     assert.equal(ended.error, 'Run cancelled');
   }
   assert.equal(cancellableJob({ cancellable: true }), true);
-  const panel = await fs.readFile(path.resolve(import.meta.dirname, '../src/panel.ts'), 'utf8');
-  assert.equal((panel.match(/this\.cancellableLaunch\(ctx,/g) ?? []).length, 4, 'every Run job stops what it started when cancelled');
+  const sources = await Promise.all(['panel.ts', 'features/run/launch-core.ts'].map(file => fs.readFile(path.resolve(import.meta.dirname, '../src', file), 'utf8')));
+  assert.equal((sources.join('\n').match(/(?:this|h)\.cancellableLaunch\(ctx,/g) ?? []).length, 4, 'every Run job stops what it started when cancelled');
 });
 
 test('cancel contract: every job kind can be cancelled unless it states why; queued jobs always can', async () => {

@@ -1,5 +1,5 @@
 // Rebuild: the host and workspace apps are brought up to date, and the background keeper does it while the panel is idle.
-// The panel reaches it through RebuildPort (contracts.ts); the shared build helpers stay in the panel behind that port.
+// The panel reaches it through RebuildPort (contracts.ts).
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { BackgroundKeeper, backgroundRebuildEnabled, readBackgroundRebuildSetting, writeBackgroundRebuildSetting, type KeeperHost, type Piece, type PieceOutcome, type WatchRoot } from '../../background-rebuild.ts';
@@ -11,12 +11,13 @@ import { assertEditableProject } from '../../project-access.ts';
 import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, editedCoreCopies, refreshCoreCopies } from '../../core-copies.ts';
 import { headsetStep, type HeadsetRunTiming } from '../../headset-run-timing.ts';
 import { resolvedHostFreshness } from '../../host-build.ts';
-import { unreadableNow, type BuildInputs } from '../../build-inputs.ts';
+import { unreadableNow } from '../../build-inputs.ts';
 import { discoverProjectCatalog } from '../../extension-catalog.ts';
 import { staticSourcesMatchBaseline } from '../../embedded-source-refresh.ts';
 import { effectiveProjectOutput } from '../../embedded-project-output.ts';
 import { receiptMatchesOutput, verifyBuildReceipt } from '../../publication.ts';
-import { readProject, type Manifest, type Project } from '../../projects.ts';
+import type { Manifest, Project } from '../../projects.ts';
+import { BrowserBuild } from './browser-build.ts';
 import type { DesktopSetupBody, RebuildPort, RebuildPreparationRequest, RebuildRoutePort } from './contracts.ts';
 
 /** The preparation entries the keeper rebuilds in the background, and the watched areas whose change retries them. */
@@ -49,7 +50,18 @@ export class RebuildService implements RebuildRoutePort {
   /** Workspace apps that need Rebuild, for the status bar's indicator (read in the background, at most once a minute). */
   readonly appStatus: AppStatus = { apps: [], at: 0, reading: null, stale: false, fresh: false, incomplete: false };
 
-  constructor(port: RebuildPort) { this.port = port; }
+  /** An app's browser build; publishing, packaging and a headset Run use it through this service. */
+  readonly browserBuild: BrowserBuild;
+
+  constructor(port: RebuildPort) {
+    this.port = port;
+    this.browserBuild = new BrowserBuild({
+      paths: () => port.paths(), editableManifest: p => port.editableManifest(p), entryOf: (p, m) => port.entryOf(p, m), writableRoot: p => port.writableRoot(p),
+      appRunning: id => port.appRunning(id), ensureInstalled: (...args) => port.ensureInstalled(...args), appEnv: () => port.appEnv(),
+      prepareProject: p => port.prepareProject(p), waitForJob: job => port.waitForJob(job),
+      ensureBrowserBuild: (p, m, ctx) => this.ensureBrowserBuild(p, m, ctx), webBuild: p => this.webBuild(p),
+    });
+  }
 
   /** The keeper, while background rebuilds are on; for tests that check its state. */
   get backgroundKeeper(): BackgroundKeeper | null { return this.keeper; }
@@ -272,7 +284,7 @@ export class RebuildService implements RebuildRoutePort {
       const differences = edited.map(copyDifference);
       reasons = reasons.filter(reason => !differences.includes(reason));
     }
-    try { await verifyBuildReceipt(workspace, p.id, p.manifestMtimeMs, this.port.entryOf(p, p.manifest!), undefined, await this.port.buildInputsOf(p, p.manifest!)); }
+    try { await verifyBuildReceipt(workspace, p.id, p.manifestMtimeMs, this.port.entryOf(p, p.manifest!), undefined, await this.browserBuild.buildInputsOf(p, p.manifest!)); }
     catch (error) {
       // Files that cannot be read now say nothing about the build: the check fails rather than ask for Rebuild.
       if (unreadableNow(error)) throw error;
@@ -311,7 +323,7 @@ export class RebuildService implements RebuildRoutePort {
         line(`rebuilding (${reasons.join('; ')}).`);
         const appCtx: JobContext = { ...(ctx.signal ? { signal: ctx.signal } : {}), line, run: (cmd, args, opts) => ctx.run(cmd, args, opts) };
         const copies = await this.refreshAppCoreCopies(p, appCtx, { keepEdited: !!options.background });
-        await this.port.rebuildBrowserOutput(p, this.port.editableManifest(p), appCtx, { unfrozen: copies.dependenciesChanged, refresh: copies.refreshed.length > 0 });
+        await this.browserBuild.rebuildBrowserOutput(p, this.port.editableManifest(p), appCtx, { unfrozen: copies.dependenciesChanged, refresh: copies.refreshed.length > 0 });
         await completeCoreCopiesInstall(repo, this.port.writableRoot(p), p);
         line('rebuilt.');
         out.rebuilt.push(name);
@@ -374,9 +386,9 @@ export class RebuildService implements RebuildRoutePort {
   /** Makes an app's browser output current: a matching receipt is reused, otherwise the app is built (or its output recorded when it has no script). */
   async ensureBrowserBuild(p: Project, m: Manifest, ctx: JobContext, requireScriptOnStale = false, timing?: HeadsetRunTiming): Promise<void> {
     const { repo, workspace } = this.port.paths();
-    await headsetStep(timing, 'check build manifest', () => this.port.checkEffectiveManifest(p));
+    await headsetStep(timing, 'check build manifest', () => this.browserBuild.checkEffectiveManifest(p));
     const entry = this.port.entryOf(p, m);
-    const inputs = await headsetStep(timing, 'scan build inputs', () => this.port.buildInputsOf(p, m));
+    const inputs = await headsetStep(timing, 'scan build inputs', () => this.browserBuild.buildInputsOf(p, m));
     let receiptError: Error | null = null;
     try {
       await headsetStep(timing, 'verify build receipt', () => verifyBuildReceipt(workspace, p.id, p.manifestMtimeMs, entry, undefined, inputs));
@@ -385,8 +397,8 @@ export class RebuildService implements RebuildRoutePort {
       receiptError = error as Error;
     }
     if (!receiptError) {
-      if (await this.port.finalizeBrowserOutput(p, m)) {
-        await this.port.recordBrowserBuild(p, entry, inputs);
+      if (await this.browserBuild.finalizeBrowserOutput(p, m)) {
+        await this.browserBuild.recordBrowserBuild(p, entry, inputs);
         ctx.line('Updated the current successful build with the project favicon.');
       } else ctx.line('The current successful build is unchanged; using it.');
       return;
@@ -397,12 +409,12 @@ export class RebuildService implements RebuildRoutePort {
       // (a publication draft, for example). Changed or unrecorded output is still refused for publication.
       if (!exists || (requireScriptOnStale && !(await receiptMatchesOutput(workspace, p.id, entry)) && !(await staticSourcesMatchBaseline(p)))) throw new Error(`A current build is required, but ${p.id} has no build script.`);
       ctx.line('No build script is configured; using and recording the existing app output.');
-      if (await this.port.finalizeBrowserOutput(p, m)) ctx.line('Applied the project icon as the browser favicon.');
-      await this.port.recordBrowserBuild(p, entry, inputs);
+      if (await this.browserBuild.finalizeBrowserOutput(p, m)) ctx.line('Applied the project icon as the browser favicon.');
+      await this.browserBuild.recordBrowserBuild(p, entry, inputs);
       return;
     }
     ctx.line(`The build is not current (${receiptError.message}). Building now.`);
-    await headsetStep(timing, 'rebuild stale output', () => this.port.rebuildBrowserOutput(p, m, ctx));
+    await headsetStep(timing, 'rebuild stale output', () => this.browserBuild.rebuildBrowserOutput(p, m, ctx));
   }
 
   webBuild(p: Project, timing?: HeadsetRunTiming): Job {
@@ -424,7 +436,7 @@ export class RebuildService implements RebuildRoutePort {
       if (this.port.runnerProjectId() === p.id) throw new HttpError(409, `${p.id} is running: stop it first`);
       return this.port.startJob('web-build', p.id, `Rebuild: ${m.name}`, async ctx => {
         const effective = await this.port.prepareProject(p);
-        await this.port.rebuildBrowserOutput(effective, this.port.editableManifest(effective), ctx);
+        await this.browserBuild.rebuildBrowserOutput(effective, this.port.editableManifest(effective), ctx);
       });
     }
     const { repo } = this.port.paths();
@@ -433,7 +445,7 @@ export class RebuildService implements RebuildRoutePort {
     if (!m.scripts?.build) throw new HttpError(409, `${p.id} has no build script`);
     return this.port.startJob('web-build', p.id, `Rebuild: ${m.name}`, async (ctx) => {
       const copies = await this.refreshAppCoreCopies(p, ctx);
-      await this.port.rebuildBrowserOutput(p, m, ctx, { unfrozen: copies.dependenciesChanged, refresh: copies.refreshed.length > 0 });
+      await this.browserBuild.rebuildBrowserOutput(p, m, ctx, { unfrozen: copies.dependenciesChanged, refresh: copies.refreshed.length > 0 });
       // Only now is the install after a refresh done; an interrupted one is repeated (unfrozen if needed) next time.
       if (!p.workingRoot && p.origin !== 'bundled') await completeCoreCopiesInstall(repo, this.port.writableRoot(p), p);
     });

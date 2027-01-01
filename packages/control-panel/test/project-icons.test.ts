@@ -35,7 +35,7 @@ test('catalog capability is read from refreshed project state before a developme
   panel.prepareProject = async () => ({ ...p, manifest: { ...p.manifest, catalog: true } });
   (panel as any).ensureDevInstalled = async () => {};
   let prepared = false;
-  panel.prepareCatalogIcons = async effective => { assert.equal(effective.manifest?.catalog, true); prepared = true; };
+  panel.rebuild.browserBuild.prepareCatalogIcons = async effective => { assert.equal(effective.manifest?.catalog, true); prepared = true; };
   panel.runner.startPreview = async () => { assert.equal(prepared, true); };
   await panel.preview(p, 'dev', 'fixture-preview-token', { clientPort: 0 });
 });
@@ -53,10 +53,10 @@ test('only explicit catalog launch prepares active authored icons; ordinary laun
   const launcher = await make('core/catalog'); await make('core/model'); await make('unsorted/fresh', true); await make('archive/old');
   const panel = new Panel(REPO, root, new EventHub());
   const built: string[] = [];
-  panel.webBuild = ((p: any) => { built.push(p.id); return { state: 'done' }; }) as any;
+  panel.rebuild.webBuild = ((p: any) => { built.push(p.id); return { state: 'done' }; }) as any;
   panel.jobs.wait = (async job => job) as any;
-  await panel.prepareCatalogIcons(launcher); assert.deepEqual(built, []);
+  await panel.rebuild.browserBuild.prepareCatalogIcons(launcher); assert.deepEqual(built, []);
   launcher.manifest!.catalog = true;
-  await panel.prepareCatalogIcons(launcher);
+  await panel.rebuild.browserBuild.prepareCatalogIcons(launcher);
   assert.ok(built.includes('model')); assert.ok(!built.includes('fresh')); assert.ok(!built.includes('archive/old'));
 });

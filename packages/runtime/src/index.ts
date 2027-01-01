@@ -357,7 +357,7 @@ export class Runtime {
 
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
     this.renderer = renderer;
-    this.xrLayer = new XrLayerBinding(renderer, () => this._rendering);
+    this.xrLayer = new XrLayerBinding(renderer, () => this._rendering, () => typeof document !== 'undefined' && !!document.querySelector?.('meta[name=app-xr-no-depth]'));
     this.handShaders = new HandVisualPrecompile(renderer, this.handsObject);
     // A right click is app input: the browser's context menu never opens over the app (browser, desktop and 3D display).
     this.restoreContextMenu = suppressContextMenu(renderer.domElement.ownerDocument);

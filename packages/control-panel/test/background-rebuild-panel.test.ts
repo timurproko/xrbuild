@@ -15,7 +15,6 @@ import { componentSettingsFixture } from './component-settings.fixture.ts';
 
 type Internals = {
   keeper: BackgroundKeeper | null;
-  executeBrowserBuild: (p: { dir: string }, m: unknown, job: JobContext) => Promise<void>;
   appsNeedingRebuild(): Promise<string[]>;
   preparingNativeRun: boolean;
   updateQueued: boolean;
@@ -44,7 +43,7 @@ async function workspaceLab(t: import('node:test').TestContext) {
   // The apps step is under test: the host, plugin and component entries have their own tests.
   Object.defineProperty(panel, 'preparations', { configurable: true, get: () => new PreparationList([]) });
   const state = { builds: 0, behavior: 'build' as 'build' | 'fail' | 'busy' | 'wait', entered: null as null | (() => void) };
-  internals.executeBrowserBuild = async (p, _m, job) => {
+  (panel.rebuild.browserBuild as unknown as { executeBrowserBuild: (p: { dir: string }, m: unknown, job: JobContext) => Promise<void> }).executeBrowserBuild = async (p, _m, job) => {
     state.builds++;
     if (state.behavior === 'fail') throw new Error('the bundler failed');
     if (state.behavior === 'busy') throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });

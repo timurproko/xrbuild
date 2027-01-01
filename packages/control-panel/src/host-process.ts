@@ -79,6 +79,30 @@ export async function taskkill(pid: number, force: boolean, hidden = false): Pro
   await new Promise<void>((resolve) => execFile('taskkill.exe', args, { windowsHide: true, timeout: 15_000 }, () => resolve()));
 }
 
+const CLOSE_RETRY_MS = 500;
+
+/**
+ * A clean close sent before the host has its window is refused and never reaches it, so it is sent again every
+ * CLOSE_RETRY_MS until the process exits (even while its cleanup still runs) or the grace ends. Each try is raced
+ * against both, since the hidden-host close can take up to 15 s. Returns whether the process exited in time.
+ */
+export async function closeUntilGone(kill: typeof taskkill, pid: number, hidden: boolean, graceMs: number, exited: Promise<unknown>, alive: () => boolean = () => true): Promise<boolean> {
+  let gone = false;
+  const goneSignal = exited.then(() => { gone = true; return true; });
+  const timers: Array<ReturnType<typeof setTimeout>> = [];
+  const wait = (ms: number) => new Promise<false>(resolve => { timers.push(setTimeout(() => resolve(false), ms)); });
+  const until = Date.now() + graceMs;
+  try {
+    while (!gone && alive() && Date.now() < until) {
+      await Promise.race([kill(pid, false, hidden), goneSignal, wait(until - Date.now())]);
+      if (!gone) await Promise.race([goneSignal, wait(Math.min(CLOSE_RETRY_MS, Math.max(0, until - Date.now())))]);
+    }
+    return gone || !alive();
+  } finally {
+    timers.forEach(clearTimeout);
+  }
+}
+
 /**
  * Hosts running outside the panel: processes whose exe folder holds libcef.dll and a plugins
  * folder or app.json (repo builds and installed packages). CEF helpers (same exe, child of a

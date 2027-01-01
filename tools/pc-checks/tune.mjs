@@ -28,6 +28,12 @@ export function tensorrtState(runs) {
   return { ran: null, text: 'not known: some TensorRT runs name no engine in their notes' };
 }
 
+/**
+ * Why a replay's TensorRT runs are no reading of TensorRT, as short sentences: a run bench:hands saw fall back to CUDA measured
+ * CUDA under TensorRT's name. `runs` are the replay's runs, each with its engine and its result file.
+ */
+export const tensorrtGaps = runs => tensorrtState(runs.map(r => ({ engine: r.engine, notes: r.result?.notes ?? [] }))).ran === false ? ['TensorRT fell back to CUDA.'] : [];
+
 /** The engines to read a verdict from, best first: TensorRT is what ships once it runs, so it decides when it did. */
 const engineOrder = ran => (ran === true ? ['TensorRT', 'CUDA'] : ['CUDA', 'TensorRT']);
 

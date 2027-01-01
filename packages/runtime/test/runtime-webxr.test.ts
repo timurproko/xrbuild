@@ -1357,7 +1357,7 @@ test('headset Foveation applies before activation and reports only drawn project
   draw(); await settleReports();
   assert.deepEqual(reports.at(-1), { supported: true, readback: {
     contextAntialias: false, layer: 'projection', width: 3360, height: 1760, foveation: 0, foveationSupported: true,
-    framebufferScale: 1.5, chosen: { antialias: 'auto', renderScale: 1.5, foveation: 0 },
+    framebufferScale: 1.5, multisampledRenderToTexture: false, chosen: { antialias: 'auto', renderScale: 1.5, foveation: 0 },
   } });
 
   runtime.setRendering({ foveation: 1 }); await settleReports();

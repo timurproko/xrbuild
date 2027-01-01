@@ -75,3 +75,22 @@ test('a check that names its own result broken fails with what it found, and one
   const clean = await finish(body);
   assert.deepEqual([clean.saved.outcome, clean.report.reason], ['recorded', undefined]);
 });
+
+// The ask (XR2-1238): a run that took no valid reading reads incomplete, with what was not valid as its reason, and a broken
+// result still fails it. A check names those readings as its measurements' missing; these are what the Headset stereo photos
+// test gives for a mono fallback photo and a VR photo with neither box seen (eyes-check.test.mjs owns that it does).
+test('a check that names readings that are not valid reads incomplete with them, and failed when it also names a broken result', async t => {
+  let outcome: { faults?: string[]; missing?: string[] } = {};
+  const finish = await debugTests(t, async (run, io) => { io.part(run.part); io.measurements({ phases:[], ...outcome }); return []; });
+  const body = {check:'eyes',part:'cable',platform:'headset',app:'bundled:ui-kit'};
+  const missing = ['Cable MR: Mono photo.', 'Cable VR (back): No box seen.'];
+  outcome = { missing };
+  const gap = await finish(body);
+  assert.deepEqual([gap.saved.outcome, gap.report.outcome, gap.report.reason], ['incomplete', 'incomplete', 'Cable MR: Mono photo. Cable VR (back): No box seen.']);
+  outcome = { missing, faults:['Cable VR (at start): One view drawn twice.'] };
+  const broken = await finish(body);
+  assert.deepEqual([broken.saved.outcome, broken.report.reason], ['failed', 'Cable VR (at start): One view drawn twice.']);
+  outcome = {};
+  const clean = await finish(body);
+  assert.deepEqual([clean.saved.outcome, clean.report.reason], ['recorded', undefined]);
+});

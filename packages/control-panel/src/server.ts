@@ -503,6 +503,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     },
     settings: settingsPort,
     update: panel.updateRoutePort,
+    platform: panel.panelStatusPort,
     packaging: { packages: panel.packages, openFolder: async channel => {
       const out = path.join(panel.workspace, 'builds', channel);
       await fs.mkdir(out, { recursive: true });

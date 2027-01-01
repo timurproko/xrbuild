@@ -752,6 +752,24 @@
   },
   {
     "method": "GET",
+    "path": "update/conflict",
+    "feature": "update",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "update/conflict/diff",
+    "feature": "update",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
+    "path": "update/conflict/backup-diff",
+    "feature": "update",
+    "discovery": "independent"
+  },
+  {
+    "method": "GET",
     "path": "workspace",
     "feature": "workspace",
     "discovery": "independent"
@@ -1025,6 +1043,12 @@
     "path": "app-ai",
     "feature": "run",
     "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "app-hands",
+    "feature": "hands",
+    "discovery": "sync"
   },
   {
     "method": "POST",
@@ -1659,6 +1683,18 @@
   {
     "method": "POST",
     "path": "update/incoming",
+    "feature": "update",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "update/conflict",
+    "feature": "update",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "update/conflict/replan",
     "feature": "update",
     "discovery": "independent"
   },

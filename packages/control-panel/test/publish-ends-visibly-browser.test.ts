@@ -26,7 +26,7 @@ test('Publish follows its job: a failure shows the reason and Retry; a success s
   let gate = new Promise<void>(r => { release = r; });
   panel.panel.awaitPublicationStatus = true;
   // The browser build is not what this checks: the built output is the fixture's dist.
-  (panel.panel as any).ensureBrowserBuild = async () => {}; (panel.panel as any).rebuildBrowserOutput = async () => {};
+  (panel.panel as any).ensureBrowserBuild = async () => {}; panel.panel.rebuild.browserBuild.rebuildBrowserOutput = async () => {};
   (panel.panel as any).publicationApp = async () => path.join(project, 'dist');
   panel.panel.publicationStatusMaxAgeMs = 0;
   panel.panel.publishers = { found: [{ dir: workspace, publisher: {

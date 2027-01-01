@@ -23,6 +23,7 @@ function unusedPluginPort(): PluginRoutePort {
 
 export function testPanelFeaturePorts(): PanelFeaturePorts {
   return {
+    platform: { freshness: unused, pluginRestartNeeded: unused, instanceId: unused, updateActivation: unused, updateQueued: unused },
     debug: { status: unused, topics: unused, tests: unused, session: unused, overlay: unused, tools: unused },
     calibration: { status: unused, handle: unused },
     panelExtensions: { handle: unused },

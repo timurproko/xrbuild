@@ -39,7 +39,7 @@ test('the apps step of Rebuild rebuilds every workspace app that needs it, skips
   const lines: string[] = [];
   const ctx: JobContext = { line: text => lines.push(text), run: async () => { throw new Error('not used'); } };
   // The real per-app Rebuild runs pnpm; this test runs only the app's build script.
-  (panel as unknown as { executeBrowserBuild: (p: { dir: string }, m: unknown, job: JobContext) => Promise<void> }).executeBrowserBuild = async (p, _m, job) => {
+  (panel.rebuild.browserBuild as unknown as { executeBrowserBuild: (p: { dir: string }, m: unknown, job: JobContext) => Promise<void> }).executeBrowserBuild = async (p, _m, job) => {
     const { execFileSync } = await import('node:child_process');
     try { execFileSync(process.execPath, ['build.mjs'], { cwd: p.dir, stdio: 'pipe' }); }
     catch (error) { job.line(String((error as { stderr?: Buffer }).stderr ?? '')); throw new Error('build failed'); }
@@ -79,7 +79,7 @@ test('a change only in the core runtime makes a workspace app with a current bui
   t.after(() => panel.dispose());
   const step = panel.rebuild.rebuildStaleApps.bind(panel.rebuild);
   const lines: string[] = [], ctx: JobContext = { line:text=>lines.push(text), run:async()=>{ throw new Error('not used'); } };
-  (panel as unknown as { executeBrowserBuild(p: { dir:string }): Promise<void> }).executeBrowserBuild = async p => {
+  (panel.rebuild.browserBuild as unknown as { executeBrowserBuild(p: { dir:string }): Promise<void> }).executeBrowserBuild = async p => {
     const version = await fs.readFile(path.join(p.dir, 'runtime/src/stereo.ts'), 'utf8');
     await fs.mkdir(path.join(p.dir, 'dist'), { recursive:true });
     await fs.writeFile(path.join(p.dir, 'dist/index.html'), `<html><body>${version}</body></html>`);

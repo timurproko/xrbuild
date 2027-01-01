@@ -21,7 +21,7 @@ test('normal embedded workflow builds the real public launcher with frozen publi
   const p = (await discoverProjectCatalog(REPO, workspace, projects)).projects.find(p => p.key === 'bundled:launcher')!.project;
   assert.ok(p.manifest?.scripts?.build);
   const panel = new Panel(REPO, workspace, new EventHub(), projects);
-  await panel.prepareCatalogIcons(p);
+  await panel.rebuild.browserBuild.prepareCatalogIcons(p);
   const iconJobs = panel.jobs.list().filter(job => job.projectId === 'bundled:ui-kit');
   assert.ok(iconJobs.length > 0, 'cold catalog preparation builds the authored UI Kit icon');
   for (const iconJob of iconJobs) assert.equal(iconJob.state, 'done', iconJob.error ?? iconJob.lines.join('\n'));

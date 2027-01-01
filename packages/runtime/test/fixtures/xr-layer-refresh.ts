@@ -78,7 +78,8 @@ class BaseLayer {
 class ProjectionLayer {
   textureWidth: number;
   textureHeight: number;
-  ignoreDepthValues = false;
+  // A projection layer made without a depth format ignores depth values, as a browser's does.
+  ignoreDepthValues: boolean;
   fixedFoveation = 1;
   foveationAtFirstDraw: number | null = null;
   destroyed = false;
@@ -86,6 +87,7 @@ class ProjectionLayer {
   depthStencilTexture: WebGLTexture;
   constructor(gl: WebGL2RenderingContext, init: { scaleFactor?: number; depthFormat?: number }) {
     const scale = init.scaleFactor ?? 1;
+    this.ignoreDepthValues = init.depthFormat == null;
     this.textureWidth = Math.round(2 * eye * scale);
     this.textureHeight = Math.round(eye * scale);
     const texture = (format: number) => {
@@ -208,6 +210,62 @@ async function run(path: 'projection' | 'base') {
   }
 }
 
-export default async function layerRefresh() {
+/**
+ * How three.js draws into a projection layer for one Anti-aliasing and depth choice, measured by the blits it makes in the last
+ * frame. The multisample extension is a stand-in over plain WebGL2 calls, so the path does not depend on the browser's.
+ */
+async function drawPath(options: { antialias: 'auto' | 'off' | 'on'; marker: boolean }) {
+  const session = new Session();
+  Object.defineProperty(navigator, 'xr', { value: { isSessionSupported: async () => true, requestSession: async () => session }, configurable: true });
+  Object.defineProperty(globalThis, 'XRWebGLLayer', { value: BaseLayer, configurable: true });
+  const canvas = document.createElement('canvas');
+  const gl = canvas.getContext('webgl2', { antialias: rendererOptions().antialias, powerPreference: 'high-performance' })!;
+  Object.defineProperty(globalThis, 'XRWebGLBinding', { value: bindingFor(gl), configurable: true, writable: true });
+  const extension = {
+    framebufferTexture2DMultisampleEXT: (target: number, attachment: number, textarget: number, texture: WebGLTexture | null, level: number) => gl.framebufferTexture2D(target, attachment, textarget, texture, level),
+    renderbufferStorageMultisampleEXT: (target: number, samples: number, format: number, width: number, height: number) => gl.renderbufferStorageMultisample(target, samples, format, width, height),
+  };
+  const getExtension = gl.getExtension.bind(gl);
+  gl.getExtension = ((name: string) => name === 'WEBGL_multisampled_render_to_texture' ? extension : getExtension(name)) as typeof gl.getExtension;
+  let blits = 0;
+  const blit = gl.blitFramebuffer.bind(gl);
+  gl.blitFramebuffer = (...args: Parameters<typeof gl.blitFramebuffer>) => { blits++; blit(...args); };
+  const marker = document.createElement('meta');
+  if (options.marker) { marker.name = 'app-xr-no-depth'; document.head.append(marker); }
+  const renderer = new THREE.WebGLRenderer({ canvas, context: gl, ...rendererOptions() });
+  Object.defineProperty(gl, 'makeXRCompatible', { value: async () => {} });
+  const app = createApp(renderer, { projection: 'orthographic', handVisual: false, runtime: { mouse: false, rendering: { antialias: options.antialias }, xr: { mode: 'immersive-vr', button: false } } });
+  const last = () => { blits = 0; session.frame(); return blits; };
+  const reading = () => {
+    const r = app.runtime.xrReadback();
+    return r && { ignoreDepthValues: r.ignoreDepthValues ?? null, multisampledRenderToTexture: r.multisampledRenderToTexture ?? null, drawPath: r.drawPath ?? null, width: r.width };
+  };
+  const settle = async (width: number) => {
+    for (let i = 0; i < 40 && reading()?.width !== width; i++) { session.frame(); await new Promise(resolve => setTimeout(resolve, 0)); }
+    session.frame();
+  };
+  try {
+    for (let n = 0; n < 50 && !app.runtime.xrMode; n++) await new Promise(resolve => setTimeout(resolve, 10));
+    await app.runtime.enterXR();
+    await settle(2 * eye);
+    const startup = { ...reading(), blits: last() };
+    app.runtime.setRendering({ renderScale: 1.5 });
+    await settle(3 * eye);
+    const remade = { ...reading(), blits: last() };
+    await app.runtime.exitXR();
+    return { startup, remade };
+  } finally {
+    app.dispose();
+    renderer.dispose();
+    marker.remove();
+  }
+}
+
+export default async function layerRefresh(which?: 'draw-paths') {
+  if (which === 'draw-paths') return {
+    keepsDepth: await drawPath({ antialias: 'auto', marker: false }),
+    off: await drawPath({ antialias: 'off', marker: false }),
+    withoutDepth: await drawPath({ antialias: 'on', marker: true }),
+  };
   return { projection: await run('projection'), base: await run('base') };
 }
