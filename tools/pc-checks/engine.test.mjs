@@ -2216,6 +2216,18 @@ test('a full headset test run logs every wait stage without a step number and en
   }
 });
 
+// Headset stereo photos logged "Step 12 of 11": its total still counted two live switches on each link where it makes four.
+// Every numbered line of a full run must carry one total, and the count must end on it.
+test('a full Headset stereo photos run numbers its steps against one total and ends on Step N of N: results', async t => {
+  const switchable = { ...QUEST_DRAWN, headset: { ...QUEST_DRAWN.headset, modeAvailable: true } };
+  const panel = await questPanel(t, { launch: 'immediate', check: 'eyes', part: 'all', seconds: 1, states: [switchable] });
+  const [file] = await panel.run({ instruction: () => {}, answer: async (question, choices) => choices[0], reading: () => {} });
+  const steps = [...fs.readFileSync(file, 'utf8').matchAll(/Step (\d+) of (\d+): (.*)/g)];
+  assert.deepEqual(new Set(steps.map(step => step[2])), new Set(['13']), steps.map(step => step[0]).join(' | '));
+  assert.deepEqual(steps.map(step => Number(step[1])), Array.from({ length: 13 }, (_, i) => i + 1));
+  assert.equal(steps.at(-1)[3].trim(), 'results');
+});
+
 test('when the launch ends, the recovery question shows the panel\'s own reason, not the general one', async t => {
   const reason = 'XR Build Dev could not start immersive mode (XR Build Dev stopped making startup progress). Quest is offline.';
   const panel = await questPanel(t, { launch: 'immediate', states: [QUEST_OPENING, { phase: 'idle', warning: reason }] });

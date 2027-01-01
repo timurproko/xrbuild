@@ -167,25 +167,27 @@ test('Quest connection\'s Recovery reaches its first round\'s substeps in order 
 });
 
 // Intent: during each timed Cable wait the screen names the observation in progress in a few words, so the answer just
-// given does not stay on screen through it; the waits keep their lengths. The dialog shows a running step's display
-// text, so the display text is what the test reads.
-test('each answer in the Cable step is followed on screen by the Cable observation in progress and its length', { timeout: 30000 }, async () => {
+// given does not stay on screen through it, and counts the wait down with what comes when it is out (waits.mjs); the waits
+// keep their lengths. The dialog shows a running step's display text, so the display text is what the test reads.
+test('each answer in the Cable step is followed on screen by the Cable observation in progress and its count', { timeout: 30000 }, async () => {
   const { run, readers, io } = standIn(), shown = [];
   const times = { pollMs: 20, readMs: 1000, idleS: 0.2, offS: 0, legS: 1, settleS: 1, restartS: 2, playAnswerS: 5, wifiAloneS: 2, lagS: 0.05 };
-  await connectionCheck(run, { ...io, begin: part => part === 'cable', instruction: (text, display) => shown.push(display),
-    ask: async (question, choices) => { shown.push(`? ${question}`); return choices[0]; } }, { readers, times });
+  await connectionCheck(run, { ...io, begin: part => part === 'cable', instruction: (text, display, wait) => {
+    if (wait) assert.ok(wait.until > Date.now() - 1000 && wait.until <= Date.now() + 1000, `${display} counts from its own length`);
+    shown.push(wait ? `${display} | ${wait.upTo ? 'at most' : 'left'} | ${wait.then}` : display);
+  }, ask: async (question, choices) => { shown.push(`? ${question}`); return choices[0]; } }, { readers, times });
   assert.deepEqual(shown, [
     '? Plug the Quest into this PC by USB. Leave it off your head and wake its screen.',
-    'Cable: settling, 0.05s', 'Cable: idle, 0.2s',
+    'Cable: settling | left | Reading the Quest idle.', 'Cable: idle | left | Your turn next.',
     '? Leave the cable in. Continue when the screen goes dark.',
-    'Cable: asleep, 1s',
+    'Cable: asleep | left | Your turn next.',
     '? Wake the screen without putting on the headset.',
-    'Cable: settling, 0.05s', 'Cable: awake, 1s', 'Cable: Play with the cable in',
-    'Cable: headset off, 0s', '? Put on the headset, then continue.',
+    'Cable: settling | left | Reading the Quest awake.', 'Cable: awake | left | Pressing Play over the cable.', 'Cable: Play with the cable in',
+    'Cable: headset off', '? Put on the headset, then continue.', 'Cable: headset on | at most | No frame yet. Stopping the app.',
     '? Unplug the USB cable from the Quest. Continue once it is out.',
-    'Cable: unplugged, up to 1s', 'Cable: Play unplugged',
+    'Cable: unplugged | at most | Still reads a Quest. Pressing Play.', 'Cable: Play unplugged',
     '? Plug the USB cable back into the Quest. Continue once it is in.',
-    'Cable: replugged, up to 1s',
+    'Cable: replugged | at most | Still Disconnected. Reading why.',
   ]);
 });
 

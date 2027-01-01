@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
-import { Badge, Button, CodeBlock, Flex, IconButton, Input, Item, ItemList, Notice, SelectField, Stack, type Tone } from '../../design-system/components/index.ts';
+import { Badge, Button, CodeBlock, Flex, IconButton, Input, Item, ItemList, Notice, SelectField, Stack } from '../../design-system/components/index.ts';
 import { Dialog, DialogActions, EmptyState } from '../../design-system/composites/index.ts';
 import { copyWithStatus, showCopyStatus } from '../../design-system/enhancers/job-log.js';
 import { duration } from '../../shared/duration.ts';
 import { resultFiles, type CheckItem, type CheckRun, type RunFile } from '../../shared/models/debug-tests.ts';
+import { OUTCOME } from './step-labels.ts';
 
 async function testRequest(route: string, body?: Record<string,unknown>) {
   const response = await fetch('/api/debug/tests'+route, { cache:'no-store', ...(body ? {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)} : {}) });
@@ -22,12 +23,6 @@ async function downloadFile(run: string, file: RunFile) {
   link.href = url; link.download = file.name; document.body.append(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-// A run's outcome draws its row as Jobs draws a job's: the stripe and pill tone, and a word. A run the person stopped is
-// grey, as a cancelled job is.
-const OUTCOME: Record<CheckRun['outcome'], { tone: Tone; word: string }> = {
-  recorded: { tone: 'ok', word: 'done' }, failed: { tone: 'err', word: 'failed' }, interrupted: { tone: 'err', word: 'interrupted' },
-  stopped: { tone: 'neutral', word: 'stopped' }, incomplete: { tone: 'warn', word: 'incomplete' }, running: { tone: 'run', word: 'running' },
-};
 type CopyFallback = { file: RunFile; reason: string } | null;
 /** Puts one saved file of a run on the Windows clipboard with the Copied pill on its button, or keeps why it could not. */
 function useFileCopy(run: CheckRun) {
@@ -51,11 +46,12 @@ function useFileCopy(run: CheckRun) {
 }
 // A run's ZIP holds every file the run saved, so it is the one row; a run saved without a ZIP offers its files one by one.
 function SavedFiles({ run, copy, warn }: { run: CheckRun; copy(button: HTMLButtonElement, file: RunFile): Promise<void>; warn(text: string): void }) {
+  // The ZIP is copied with the result's own copy button; a run saved without one copies each of its files here.
   const zip = run.files.filter(file => file.id === 'archive');
   return <ul className="ds-setup-checks ds-setup-even" aria-label="Saved files">{(zip.length ? zip : resultFiles(run.files)).map(file =>
     <li className="ds-setup-step" key={file.id}><span className="ds-setup-label mono">{file.name}</span>
       <Flex align="center" gap={4} wrap={false}>
-        <IconButton icon="copy" label={`Copy file ${file.name}`} tooltip="Copy file" onClick={event => void copy(event.currentTarget, file)} />
+        {!zip.length && <IconButton icon="copy" label={`Copy file ${file.name}`} tooltip="Copy file" onClick={event => void copy(event.currentTarget, file)} />}
         <IconButton icon="folder" label={`Show ${file.name} in Explorer`} tooltip="Show in Explorer" onClick={() => void testApi('/locate',{run:run.id,artifact:file.id}).catch(e => warn(e.message))} />
       </Flex></li>)}</ul>;
 }
@@ -68,6 +64,7 @@ function ConfirmDelete({ name, close, confirm }: { name: string; close(): void; 
 function ResultRow({ run, scope, app, platform, remove, warn }: { run: CheckRun; scope: string; app: string; platform: string; remove(id: string): void; warn(text: string): void }) {
   const [open, setOpen] = useState(false), [text, setText] = useState<string | null>(null), [asking, ask] = useState(false);
   const { fallback, copy } = useFileCopy(run), zip = run.files.find(file => file.id === 'archive');
+  // A run's outcome draws its row as Jobs draws a job's: the stripe and badge tone, and a word; a stopped run is grey.
   const look = OUTCOME[run.outcome], when = new Date(run.start).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const name = `${scope} · ${app} · ${platform} · ${when}`;
   const toggle = (now: boolean) => {

@@ -87,13 +87,15 @@ test('Debug Tests copies actual report, check log and ZIP files for Explorer and
       };
       await wait(`!!document.querySelector('[data-run="${id}"] summary')`);
       const artifact = (await archive.history())[0].files.find(file => file.id === 'archive')!, name = artifact.name;
-      // The closed row's Copy, then the report's one ZIP row, each put the run's ZIP on the clipboard.
-      const copies = [`[data-run="${id}"] [aria-label^="Copy ZIP of result "]`, `[aria-label="Copy file ${name}"]`];
-      for (const [index, selector] of copies.entries()) {
+      // The result's one Copy puts the run's ZIP on the clipboard with the row closed, then with its report open, where the
+      // ZIP row has no Copy of its own.
+      const selector = `[data-run="${id}"] [aria-label^="Copy ZIP of result "]`;
+      for (const index of [0, 1]) {
         if (index === 1) {
           await evaluate(`document.querySelector('[data-run="${id}"] summary').click()`);
           await wait(`document.querySelectorAll('[aria-label="Saved files"] li').length===1`);
           assert.deepEqual(await evaluate(`[...document.querySelectorAll('[aria-label="Saved files"] li span.ds-setup-label')].map(e=>e.textContent)`),[name],'the ZIP is the report\'s only file row');
+          assert.deepEqual(await evaluate(`[...document.querySelectorAll('[aria-label="Saved files"] li button')].map(e=>e.getAttribute('aria-label'))`),[`Show ${name} in Explorer`]);
         }
         await evaluate(`(() => { const button=document.querySelector(${JSON.stringify(selector)}); button.click(); button.click(); })()`);
         await wait(`!!document.querySelector(${JSON.stringify(selector)}).parentElement.querySelector('.ds-copy-pill.is-shown')`);

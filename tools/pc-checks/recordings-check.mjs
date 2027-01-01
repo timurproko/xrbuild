@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { readEyeHalves } from './eye-halves.mjs';
 import { recordingTake, takeLength as shown } from './webxr-hands-check.mjs';
+import { countedPause } from './waits.mjs';
 
 /**
  * Each result also reaches the report as a reading, a Photo and a Hands recording, each saying whether it was stored and
@@ -40,7 +41,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, reading = (
   }
   step(`recording Hands for 5 seconds. ${move}`);
   await api(run.port, 'POST', recorder + 'capture-start', { commandId: randomUUID(), headerId: target.headerId, targetEpoch: target.targetEpoch, only: 'hands' });
-  await sleep(5000);
+  await countedPause(5, 'Reading the take back.', sleep);
   const active = recordingTake((await api(run.port, 'GET', recorder + 'state')).capture);
   if (!active) return hands('Hands: the recording ended before it was stopped.', { reason: 'The recording ended before it was stopped.' });
   await api(run.port, 'POST', recorder + 'capture-stop', { takeId: active.id });

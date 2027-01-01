@@ -21,13 +21,14 @@ const FOVEATION = 'Foveation 0 at startup, then 1 and 0 while running';
 
 test('Debug Tests shows every step\'s latest result whichever step is selected, after a reload, and not once deleted', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'debug-tests-step-labels' }), diagnosticsDir = path.join(workspace, 'diagnostics');
-  // Three results saved by the panel's own archive, oldest first: an All steps run that failed on step 03 after 01 and 02,
-  // a Render scale 150% run the person stopped, and step 05 done.
+  // Three results saved by the panel's own archive with each step's own result, oldest first: an All steps run that failed
+  // on step 03 after 01 and 02, a Render scale 150% run the person stopped, and step 05 done.
   const archive = new TestArchive(diagnosticsDir), ids: string[] = [];
   let start = Date.now() - 3600000;
-  for (const [part, outcome, current, completed] of [['all', 'failed', 'aa-off', ['auto', 'aa-on']], ['scale-150', 'stopped', 'scale-150', []], ['foveation-live', 'recorded', 'foveation-live', ['foveation-live']]] as const) {
+  for (const [part, outcome, current, completed, steps] of [['all', 'failed', 'aa-off', ['auto', 'aa-on'], { auto: 'recorded', 'aa-on': 'recorded', 'aa-off': 'failed' }],
+    ['scale-150', 'stopped', 'scale-150', [], { 'scale-150': 'stopped' }], ['foveation-live', 'recorded', 'foveation-live', ['foveation-live'], { 'foveation-live': 'recorded' }]] as const) {
     const run: CheckRun = { id: randomUUID(), check: 'render', part, platform: 'headset', app: 'bundled:ui-kit', build: 'unavailable', start: start += 600000,
-      status: 'Running', outcome, current, completed: [...completed], instruction: '', attempt: 1, prompt: null, files: [] };
+      status: 'Running', outcome, current, completed: [...completed], steps: { ...steps }, instruction: '', attempt: 1, prompt: null, files: [] };
     await archive.begin(run); await archive.finish({ ...run, status: 'Done' }, [], []);
     ids.push(run.id);
   }

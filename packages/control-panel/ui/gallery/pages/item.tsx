@@ -18,7 +18,7 @@ export default definePage({
       <Notice message="Add a key to use Anthropic." value={<Button size="sm">Add key</Button>} /><div><Button size="sm">Default model</Button></div></Stack> },
     { label: 'With body', node: <Item tone="err" title="Failed" value={<Badge tone="err">Failed</Badge>} body={<details><summary>output</summary><CodeBlock variant="log">Build failed.</CodeBlock></details>} /> },
     { label: 'Output list', node: <ItemList output aria-label="Results"><Item tone="neutral" title="All steps" detail="UI Kit · Headset · Dec 30, 12:05 PM"
-      value={<><IconButton icon="trash" tone="danger" className="ds-item-reveal" label="Delete result" tooltip="Delete" /><Badge tone="neutral">stopped</Badge></>}
+      value={<><IconButton icon="trash" tone="danger" className="ds-item-reveal" label="Delete result" tooltip="Delete" /><Badge tone="neutral">Stopped</Badge></>}
       body={<details open><summary>report<span className="job-time">1m 32s</span></summary><CodeBlock variant="log">Stopped during Controllers only.</CodeBlock></details>} /></ItemList> },
   ],
   usage: {

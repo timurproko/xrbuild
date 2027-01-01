@@ -2,6 +2,7 @@ import { observeHeadset } from './immersive.mjs';
 import { dialogSettings } from './dialog-copy.mjs';
 import { switchHeadsetModes } from './mode-check.mjs';
 import { seenWhile } from './summaries.mjs';
+import { countedPause } from './waits.mjs';
 
 export async function askObservation({ answer, signal, log, ownedOnly }, question, choices, display) {
   if (!answer) throw new Error(`Wearer observation required: ${question}`);
@@ -111,7 +112,7 @@ export async function collectAppearance(run, part, presets, io, lookSeconds) {
         hold: async target => {
           if (target !== 'vr') return;
           step(mesh === false ? 'Bend your fingers and touch a button with each hand in VR.' : 'Look at both hands and touch a button with each hand in VR.');
-          await sleep(lookSeconds * 1000);
+          await countedPause(lookSeconds, 'Switching back to MR.', sleep);
         },
       });
       if (swaps.length !== 2) {

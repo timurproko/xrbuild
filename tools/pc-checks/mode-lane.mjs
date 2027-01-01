@@ -2,11 +2,12 @@ import { switchHeadsetModes } from './mode-check.mjs';
 import { liveSwitchUnavailableReason } from './render-results.mjs';
 import { framesBetween, reportGap } from './mode-matrix.mjs';
 import { questReason } from './parts.mjs';
+import { countDown } from './waits.mjs';
 
 // A current document can still have old stats. Count only new frame reports inside the worn hold.
-async function sampleHold(run, document, seconds, next) {
+async function sampleHold(run, document, seconds, next, then) {
   let baseline = null, drops = null, lastDrops = null, lastSeen = null;
-  const reports = [], end = Date.now() + seconds * 1000;
+  const reports = [], end = Date.now() + seconds * 1000, count = countDown(seconds, then);
   while (Date.now() < end && !next.moved()) {
     const state = await run.state();
     if (state.projectId !== run.project.id || state.startedMs !== run.startedMs || state.phase !== 'running' || !state.headset?.frameReady || state.headset.frameDocument !== document) throw new Error('The headset stopped drawing during the lane measurement.');
@@ -19,6 +20,7 @@ async function sampleHold(run, document, seconds, next) {
     }
     await next.pause(Math.min(1000, Math.max(0, end - Date.now())));
   }
+  count.end();
   // What the hold saw of the reports, so a missing reading can name which link lost them.
   const seen = { first: reports[0]?.seq ?? null, last: reports.at(-1)?.seq ?? null, received: reports.length, lastSeen,
     dropped: (lastDrops?.count ?? 0) - (drops?.count ?? 0), largest: lastDrops?.largest ?? 0, limit: lastDrops?.limit ?? null };
@@ -57,7 +59,7 @@ export async function runHeadsetLane(run, lane, seconds, step, { api, launchHead
       if (next.moved()) return;
       if (worn) step(`${row.name}: holding ${mode.toUpperCase()} for ${seconds} s.`);
       const reading = await during?.(mode, name);
-      const held = worn ? await sampleHold(run, drawn.frameDocument, seconds, next) : null;
+      const held = worn ? await sampleHold(run, drawn.frameDocument, seconds, next, name === 'MR (back)' ? 'Stopping the app.' : 'Switching the mode.') : null;
       row.phases.push({ name, mode, ...(reading ? { reading } : {}), samples: [], frames: held?.frames ?? null, ...(held ? { reports: held.seen } : {}) });
     };
     let switches = [];

@@ -111,5 +111,5 @@ export function testDialogMessage(text: string, error: boolean, question: boolea
   // contain identifiers and local details, so it is never shown.
   const line = text.trim().replace(/\s+/g, ' ');
   if (question && line) return line[0].toUpperCase() + line.slice(1).replace(/\.$/, '');
-  return 'Test in progress';
+  return 'Running';
 }
