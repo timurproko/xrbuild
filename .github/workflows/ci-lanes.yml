@@ -169,7 +169,7 @@ jobs:
           if (-not $browser) { throw 'Chrome is required for the Browser launch check' }
           $env:XRB_TEST_BROWSER = $browser
           node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/preview-launch-real.fixture.ts
-      - if: ${{ !cancelled() && inputs.lane == 'native' }}
+      - if: inputs.lane == 'native'
         run: pnpm host --workspace=.artifacts/native-ci --plugins-only
       - name: Real host launch through the panel server
         if: inputs.lane == 'native'
@@ -178,7 +178,7 @@ jobs:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
           XRB_TEST_ROOT: ${{ runner.temp }}/host-launch-native
       - name: App launch steps with the real host
-        if: ${{ !cancelled() && inputs.lane == 'native' }}
+        if: inputs.lane == 'native'
         run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/launch-readings-native.fixture.ts
         env:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci

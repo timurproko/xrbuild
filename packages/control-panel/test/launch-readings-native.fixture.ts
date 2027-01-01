@@ -9,7 +9,7 @@ import { REPO } from '../src/env.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { runOperationFixture } from './run-operation.fixture.ts';
 // @ts-ignore the pc-checks engine is plain JavaScript
-import { executeCheck } from '../../../tools/pc-checks/engine.mjs';
+import { executeCheck } from '@xr-build/pc-checks/engine';
 
 const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
 const enabled = process.platform === 'win32' && !!workspace;
