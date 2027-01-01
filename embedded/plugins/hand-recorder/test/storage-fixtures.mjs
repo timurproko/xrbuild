@@ -1,5 +1,6 @@
+import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SCHEMAS, INPUT_LIMITS } from '../input-format.mjs';
 if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
 const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
@@ -16,3 +17,15 @@ export function event(t = track(), offset = 0, sequence = 1, clipSequence = sequ
 }
 export function header(durationMs = 1000, complete = true) { return { kind: 'xrbuild-input-session', version: 3, id: ID, createdUtc: '2026-12-11T12:00:00.000Z', durationMs, complete, stopReason: complete ? 'user' : 'recovered-prefix', integrity: { endMs: durationMs, reason: complete ? null : 'recovered-prefix' }, timeline: { clock: 'active-monotonic', pausedTime: 'excluded', latenessMs: 100 } }; }
 export function scratch(t) { return temporaryDirectory(t, { prefix: 'storage' }); }
+/**
+ * For the rest of the test, every file's ID is what a Windows volume gives once its records have been reused often: 2^62 + n,
+ * one n per file. Read as a number, as a plain stat gives it, the first 512 of them are all 2^62, so two different files look like
+ * one; read as a bigint, each file keeps its own.
+ */
+export async function roundedFileIds(t) {
+  const ids = new Map(), wide = real => { const key = `${real.dev}:${real.ino}`; if (!ids.has(key)) ids.set(key, (1n << 62n) + BigInt(ids.size)); return ids.get(key); };
+  const rounded = (stat, real, options) => { const id = wide(real); stat.ino = options?.bigint ? id : Number(id); return stat; };
+  for (const name of ['lstat', 'stat']) { const read = fs[name]; t.mock.method(fs, name, async (target, options) => rounded(await read(target, options), await read(target, { bigint: true }), options)); }
+  const handle = await fs.open(fileURLToPath(import.meta.url), 'r'), proto = Object.getPrototypeOf(handle), read = proto.stat; await handle.close();
+  t.mock.method(proto, 'stat', async function (options) { return rounded(await read.call(this, options), await read.call(this, { bigint: true }), options); });
+}

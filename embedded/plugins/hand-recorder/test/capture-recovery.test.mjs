@@ -11,7 +11,7 @@ import { RecordingLibrary } from '../library.mjs';
 import { openRecording } from '../input-reader.mjs';
 import { assembleAndPublish } from '../capture-publish.mjs';
 import { boundedJSON,atomicJSON,appendRecord } from '../capture-journal.mjs';
-import { track,event,scratch } from './storage-fixtures.mjs';
+import { track,event,scratch,roundedFileIds } from './storage-fixtures.mjs';
 import { main } from '../recover.mjs';
 const candidate=e=>{const{clipSequence,...c}=e;return c;};
 async function child(home,phase){const p=spawn(process.execPath,[fileURLToPath(new URL('./capture-crash.fixture.mjs',import.meta.url)),home,phase],{stdio:['ignore','pipe','pipe']});let error='';p.stderr.on('data',b=>error+=b);const code=await new Promise((resolve,reject)=>{p.once('error',reject);p.once('exit',resolve);});assert.equal(code,0,error);return(await fs.readFile(path.join(home,'take-id'),'utf8')).trim();}
@@ -71,4 +71,8 @@ test('hardlinks, hash conflict, arbitrary paths and zero-duration prefixes refus
   const home=await scratch(t),w=await createCaptureWriter(home,{tracks:[track()]});await w.abandon();await assert.rejects(recoverCapture(home,w.id),/No usable/);
   const home2=await scratch(t),w2=await createCaptureWriter(home2,{tracks:[track()]});await w2.checkpoint(100);await w2.abandon();await fs.link(path.join(w2.dir,'track-0.journal'),path.join(home2,'linked'));await assert.rejects(recoverCapture(home2,w2.id),/single-link/);
   const home3=await scratch(t),id=await child(home3,'raw-before-meta');await fs.appendFile(path.join(home3,'recordings',id+'.json'),' ');await assert.rejects(recoverCapture(home3,id),/hash conflict/);
+  // A raw file with a second link and another file at the staging name: that file is not the raw's link and is left, even when the two files' 64-bit IDs read as the same number.
+  const home4=await scratch(t),id4=await child(home4,'raw-before-meta'),dir4=path.join(home4,'recordings','.partial-'+id4),staging=path.join(dir4,'assembled.json');
+  await fs.link(path.join(home4,'recordings',id4+'.json'),path.join(home4,'second-link'));await fs.writeFile(staging,'foreign');await roundedFileIds(t);
+  await assert.rejects(assembleAndPublish(home4,dir4,await manifest(dir4)),/Foreign raw link/);assert.equal(await fs.readFile(staging,'utf8'),'foreign');
 });
