@@ -1,23 +1,28 @@
 import { switchHeadsetModes } from './mode-check.mjs';
 import { liveSwitchUnavailableReason } from './render-results.mjs';
-import { framesBetween } from './mode-matrix.mjs';
+import { framesBetween, reportGap } from './mode-matrix.mjs';
 import { questReason } from './parts.mjs';
 
 // A current document can still have old stats. Count only new frame reports inside the worn hold.
 async function sampleHold(run, document, seconds, next) {
-  let baseline = null;
+  let baseline = null, drops = null, lastDrops = null, lastSeen = null;
   const reports = [], end = Date.now() + seconds * 1000;
   while (Date.now() < end && !next.moved()) {
     const state = await run.state();
     if (state.projectId !== run.project.id || state.startedMs !== run.startedMs || state.phase !== 'running' || !state.headset?.frameReady || state.headset.frameDocument !== document) throw new Error('The headset stopped drawing during the lane measurement.');
     const frames = state.headset.frames;
+    lastDrops = state.headset.frameDrops ?? null; drops ??= lastDrops ?? { count: 0 };
+    lastSeen = frames?.seq ?? null;
     if (frames) {
       baseline ??= frames.seq;
       if ((reports.at(-1)?.seq ?? baseline) < frames.seq) reports.push(frames);
     }
     await next.pause(Math.min(1000, Math.max(0, end - Date.now())));
   }
-  return reports.length > 1 ? framesBetween(reports[0], reports.at(-1)) : null;
+  // What the hold saw of the reports, so a missing reading can name which link lost them.
+  const seen = { first: reports[0]?.seq ?? null, last: reports.at(-1)?.seq ?? null, received: reports.length, lastSeen,
+    dropped: (lastDrops?.count ?? 0) - (drops?.count ?? 0), largest: lastDrops?.largest ?? 0, limit: lastDrops?.limit ?? null };
+  return { frames: reports.length > 1 ? framesBetween(reports[0], reports.at(-1)) : null, seen };
 }
 
 /** A disposable session starts in MR and changes appearance live. Capture steps do not report performance. */
@@ -52,7 +57,8 @@ export async function runHeadsetLane(run, lane, seconds, step, { api, launchHead
       if (next.moved()) return;
       if (worn) step(`${row.name}: holding ${mode.toUpperCase()} for ${seconds} s.`);
       const reading = await during?.(mode, name);
-      row.phases.push({ name, mode, ...(reading ? { reading } : {}), samples: [], frames: worn ? await sampleHold(run, drawn.frameDocument, seconds, next) : null });
+      const held = worn ? await sampleHold(run, drawn.frameDocument, seconds, next) : null;
+      row.phases.push({ name, mode, ...(reading ? { reading } : {}), samples: [], frames: held?.frames ?? null, ...(held ? { reports: held.seen } : {}) });
     };
     let switches = [];
     if (available && !next.moved() && (!measure || worn)) {
@@ -64,8 +70,8 @@ export async function runHeadsetLane(run, lane, seconds, step, { api, launchHead
     const final = await run.state(), stillRunning = final.projectId === run.project.id && final.startedMs === run.startedMs && final.phase === 'running' && final.headset?.frameDocument === drawn.frameDocument && final.headset?.frameReady;
     const measured = worn && stillRunning && !next.moved() && switches.length === targets.length && row.phases.every(phase => phase.frames?.counts.some(count => count > 0));
     if (measured) for (const change of switches) context().reading?.({ label: 'Live Output', lane: through, document: drawn.frameDocument, ...change });
-    if (!measured) for (const phase of row.phases) phase.frames = null;
-    return { ...row, drawn: true, through, switches: measured ? switches : [], fellBack: !!now.mrFallback, measured,
+    const gap = row.phases.map(phase => phase.frames ? '' : reportGap(phase.reports)).find(Boolean);
+    return { ...row, drawn: true, through, ...(measured || !gap ? {} : { gap }), switches: measured ? switches : [], fellBack: !!now.mrFallback, measured,
       unavailable: available ? null : now.mrFallback ? 'MR fell back to VR.' : liveSwitchUnavailableReason(now.modeUnavailableReason ?? 'not reported'),
       stillRunning, ...(next.moved() ? { movedOn: true } : {}) };
   } finally {

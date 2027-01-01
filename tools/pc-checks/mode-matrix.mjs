@@ -55,6 +55,14 @@ const read = s => !s ? 'no frame-time reading' : s.source === 'frames'
   ? `frame time p50 ${ms(s.p50)} / p95 ${ms(s.p95)} / p99 ${ms(s.p99)} over ${s.count} frames, refresh ${s.refresh} Hz (${s.refreshFrom}), missed frames ${s.missed} (${(s.missedShare * 100).toFixed(1)}% of ${s.count + s.missed}), ${s.slow} frames over 1.5 intervals`
   : `frame time p50 ${ms(s.p50)} / p95 ${ms(s.p95)} / p99 ${ms(s.p99)} over ${s.count} per-second readings (the page sent no frame histogram), refresh ${s.refresh} Hz (${s.refreshFrom}), missed frames ${s.missed} (${(s.missedShare * 100).toFixed(1)}% of ${s.refresh * s.count}), ${s.slow} of ${s.count} s over 1.5 intervals`;
 
+/** Which link lost a hold's frame reports, in a few words, from the reports the hold saw. */
+export function reportGap(seen) {
+  if (!seen) return '';
+  if (seen.lastSeen === null && !seen.dropped) return "the page sent no frame report (marker or tracked frames missing)";
+  if (seen.dropped > 0) return `XR Build Dev's gateway dropped ${seen.dropped} frame reports over its ${seen.limit}-byte limit (largest ${seen.largest} bytes); the last one the panel received was #${seen.lastSeen ?? 'none'}`;
+  return seen.received < 2 ? `frame reports stopped at #${seen.lastSeen}` : '';
+}
+
 const pooled = (row, mode) => {
   const phases = (row.phases ?? []).filter(p => p.mode === mode), hists = phases.map(p => p.frames).filter(Boolean);
   return summarize(phases.flatMap(p => p.samples), hists.length ? merge(hists) : null);
@@ -75,7 +83,7 @@ export function matrixResults(rows, native = null) {
     lines.push(`  ${row.name}: ${row.through}${through}${row.fellBack ? ', MR was not available and fell back to VR' : ''}${row.stillRunning ? '' : ', but the run had ended when it was read'}`);
     if (row.switches?.length) for (const change of row.switches) lines.push(`    Live switch to ${change.mode.toUpperCase()}: confirmed in ${change.elapsedMs} ms`);
     else if (!row.movedOn) lines.push(`    Live switch timings not measured: ${row.unavailable ?? 'no complete worn reading'}`);
-    for (const phase of row.phases ?? []) lines.push(`    ${phase.name}: ${read(summarize(phase.samples, phase.frames))}`);
+    for (const phase of row.phases ?? []) lines.push(`    ${phase.name}: ${read(summarize(phase.samples, phase.frames))}${phase.frames || !reportGap(phase.reports) ? '' : `: ${reportGap(phase.reports)}`}`);
   }
   lines.push('');
   if (!native) lines.push('Native VR comparison: the Native VR reference step did not run in this log, so the alpha-blend session is not compared.');

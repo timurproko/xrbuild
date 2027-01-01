@@ -1112,7 +1112,7 @@ const RUNNERS = {
         finish: context().answer ? () => ask('Did VR show the app background, and is the room visible again in MR?', ['Yes, both', 'The room was missing in MR', "The app's background was missing in VR", 'Could not tell'], { question: 'Did VR show the app and MR show the room again?' }) : null,
       }));
       if (row.skipped) context().reading?.({ label: 'Output', skipped: true, link: lane.connection, server: lane.server });
-      const missing = row.skipped ? [row.skipped] : row.measured ? [] : ['No verified wearer frame-time comparison.'];
+      const missing = row.skipped ? [row.skipped] : row.measured ? [] : [row.gap ? `No frame-time reading: ${row.gap}.` : 'No verified wearer frame-time comparison.'];
       return { phases: [], results: matrixResults([row]), missing };
     } finally { fs.writeFileSync(run.headsetSource, original); }
   },
