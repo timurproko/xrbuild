@@ -61,10 +61,11 @@ export class XrEnvironment {
     this.show();
   }
 
-  /** Only an unanswered draw of this session and inside its own deadline is painted; anything else is the last confirmed color. */
+  /** Only the newest draw, if it is of this session and inside its own deadline, is painted; older draws stay only to be settled, and anything else is the last confirmed color. */
   private show(): void {
-    const now = performance.now();
-    this.color = (this.inSession ? this.awaiting.filter(entry => entry.session === this.started && now <= entry.until).at(-1)?.color : undefined) ?? this.known;
+    const newest = this.awaiting.at(-1);
+    const live = this.inSession && newest && newest.session === this.started && performance.now() <= newest.until;
+    this.color = live ? newest.color : this.known;
   }
 
   /** What one poll read. A reply of another session changes nothing: neither its pick nor its omission. */

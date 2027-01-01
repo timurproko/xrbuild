@@ -157,12 +157,24 @@ test('a counted answer still settles a draw after the conservative deadline, a p
   env.reply({ environment: ask('a', '#111111', 1000), session: 1, polledAt: 0 });
   now = 900; env.beforeFrame(true); env.afterFrame(() => {}, true);
   assert.equal(env.shown, '#111111');
-  // A poll that began after the local cutoff, read before the host counted the report, still names the old color.
+  // A poll that began after the local cutoff and before the host counted the report omits the draw.
   now = 1100; env.reply({ session: 1, polledAt: 1100 });
   assert.equal(env.shown, '#000000', 'the tentative color stops showing at its deadline');
   now = 60000; env.settle('a', true);
   env.beforeFrame(true);
   assert.equal(env.shown, '#111111', 'the counted answer, however late, is the confirmed color on the next frame, with no corrective poll');
+  // A slower outbound poll gave the newer draw the earlier local cutoff; the older draw must not come back.
+  const two = new XrEnvironment();
+  now = 0; two.enter({ color: '#000000' }); inSession(two);
+  two.reply({ environment: ask('a', '#111111', 7000), session: 1, polledAt: 0 });
+  now = 100; two.beforeFrame(true); two.afterFrame(() => {}, true);
+  two.reply({ environment: ask('b', '#222222', 6400), session: 1, polledAt: 100 });
+  now = 200; two.beforeFrame(true); two.afterFrame(() => {}, true);
+  assert.equal(two.shown, '#222222');
+  now = 6600; two.beforeFrame(true);
+  assert.equal(two.shown, '#000000', 'the expired newest draw falls back to the confirmed color, never the superseded older draw');
+  two.settle('b', true); two.beforeFrame(true);
+  assert.equal(two.shown, '#222222', 'both draws stay reconcilable by their answers');
   const none = new XrEnvironment();
   none.enter({ color: '#000000' }); inSession(none);
   now = 0; none.reply({ environment: ask('b', '#222222', 1000), session: 1, polledAt: 0 });
