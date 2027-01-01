@@ -219,9 +219,9 @@ test('collapsed Hands Display gives a yellow layer badge a named dot immediately
         flushSync(() => root.render(createElement(DisplayWidget)));
         installTooltips(document);
         window.meshDisplay = (text, tone, collapsed = false) => publishDisplay({ collapsed, value: ['skeleton'], toggle() {},
-          setCollapsed: state => meshDisplay(text, tone, state), groups: [
-          { heading: 'Skeleton', choices: [{ key: 'skeleton', label: 'Skeleton', fullName: 'Skeleton', ready: true, badge: null }] },
-          { heading: 'Hand mesh', choices: [{ key: 'mesh', label: 'MANO', fullName: 'MANO', ready: text !== 'Prerequisite', badge: text ? { text, tone } : null }] },
+          setCollapsed: state => meshDisplay(text, tone, state), choices: [
+          { key: 'skeleton', label: 'Skeleton', fullName: 'Skeleton', ready: true, badge: null },
+          { key: 'mesh', label: 'MANO', fullName: 'MANO', ready: text !== 'Prerequisite', badge: text ? { text, tone } : null },
         ] });
         meshDisplay('Prerequisite', 'busy');
       })()`);
@@ -308,7 +308,7 @@ test('a post-processing layer at work shows after its name in Display, and Displ
   assert.doesNotMatch(await handsMarkup(), /hands-view-activity/, 'no separate viewport label');
   // Every Display row keeps a badge slot: the mesh row shows the layer's state, the skeleton row the tracking state.
   assert.match(js, /const tracking = snapshot\?\.runtime \? \(snapshot\.handState === 'running' \? \{ text: 'Running', tone: 'ok' \} : null\) : displayTracking;/, 'managed Hands uses native provider status; standalone Hands keeps its acquisition status');
-  assert.match(js, /choice\('raw', skeletonName\(\), true, tracking\), \.\.\.\(displayFirst \? \[choice\('layer', displayFirst\.label, true, null\)\] : \[\]\), choice\('skeleton', displayCorrection\.label, true, null\)\] : \[choice\('skeleton', skeletonName\(\), true, tracking\)\]/, 'tracking stays on the provider row, each skeleton layer row is drawing-only, the mesh keeps its own state');
+  assert.match(js, /choice\('skeleton', 'Skeleton', true, tracking, chain \? `\$\{skeletonName\(\)\} after \$\{chain\}` : skeletonName\(\)\)/, 'tracking stays on the one Skeleton row, whose hover text names the chain; the mesh keeps its own state');
   assert.match(js, /choice\('mesh', handMeshDisplayName\(displayLayer\.label\), displayLayer\.ready, displayActivity, handMeshDisplayName\(displayLayer\.label\)\)/);
   assert.match(await fs.readFile(path.join(ui, 'features/hands/display.tsx'), 'utf8'), /<span className="hands-display-slot">\s*<span className="hands-display-state" data-tone=\{choice\.badge\?\.tone \?\? ''\} data-empty=\{choice\.badge \? undefined : ''\}>/, 'every row holds its badge slot');
   assert.match(post, /const shown = !cardHidden && p && label;\s*onActivity\(shown \? \{ text: label, tone \} : null\);/, 'any layer state, not only work or failure, reaches Display');
@@ -321,10 +321,10 @@ test('a post-processing layer at work shows after its name in Display, and Displ
   assert.match(visual, /this\.meshVisual\.update\(surfaces, panel, this\.style\);[\s\S]{0,120}?if \(!this\.displayMesh\) this\.meshVisual\.visible = false;/);
 });
 
-test('the Display box groups the skeleton provider and the short mesh layer name', async () => {
+test('the Display box lists Skeleton and the short mesh layer name', async () => {
   const js = await fs.readFile(path.resolve(import.meta.dirname, '../ui/pages/hands.ts'), 'utf8'), layersJs = await fs.readFile(path.resolve(import.meta.dirname, '../ui/features/hands/hands-layers.js'), 'utf8');
-  assert.match(js, /const skeletons = displayCorrection \? \[choice\('raw', skeletonName\(\), true, tracking\), \.\.\.\(displayFirst \? \[choice\('layer', displayFirst\.label, true, null\)\] : \[\]\), choice\('skeleton', displayCorrection\.label, true, null\)/, 'with skeleton layers on, the provider row is the uncorrected skeleton and each enabled layer adds its own row under its name, the last one last');
-  assert.match(js, /const groups = \[\{ heading: 'Skeleton', choices: skeletons \},\s*\.\.\.\(displayLayer \? \[\{ heading: 'Hand mesh',/, 'provider and mesh groups are preserved');
+  assert.match(js, /const choices = \[choice\('skeleton', 'Skeleton', true, tracking,[^\n]*\n\s*\.\.\.\(displayLayer \? \[choice\('mesh', /, 'the Display box lists Skeleton, then the mesh, with no group headings');
+  assert.doesNotMatch(js, /heading: 'Skeleton'|heading: 'Hand mesh'/, 'no group headings');
   assert.match(layersJs, /name: handMeshDisplayName/, 'the layer picker shares the same presentation');
   assert.deepEqual(['SOMA hand mesh', 'MANO HAND Mesh', 'SOMA', 'Surface', 'Hand mesh', 'Hand mesh demo'].map(handMeshDisplayName), ['SOMA', 'MANO', 'SOMA', 'Surface', 'Hand mesh', 'Hand mesh demo']);
 });
@@ -352,7 +352,7 @@ test('one Add layer picker lists Skeleton, then a line and Hand mesh, and hands 
   assert.ok(!defaults.includes('#facc15'), 'no layer defaults to yellow');
   // Intent (owner's ask): the colour swatch sits in the card header just before the on/off switch, with no Color title.
   const card = await renderHands('postprocessing.tsx', 'PostprocessingForm', { correction: true });
-  assert.match(card, /<button type="button" aria-haspopup="dialog" id="hands-correction-color" data-corrective-swatch="" class="ds-swatch"[^>]*><\/button><span class="ds-switch hands-mesh-layer-switch">/, 'the swatch comes right before the layer switch');
+  assert.match(card, /<button type="button" aria-haspopup="dialog" id="hands-correction-color" data-corrective-swatch="" class="ds-swatch"[^>]*><\/button><span class="ds-switch ds-switch-on-off hands-mesh-layer-switch">/, 'the swatch comes right before the layer switch');
   assert.doesNotMatch(card, />Color</, 'the card has no Color title');
   assert.match(js, /view\?\.setLayerColors\?\.\(\{ last: layerColors\[layerOrder\.last\], first: layerColors\[layerOrder\.first\] \}\)/, 'each layer\'s chosen colour reaches the view');
   assert.match(await handsMarkup(), /data-tab="post"[^>]*data-tab-label="Layers"/, 'the tab is named Layers');

@@ -443,6 +443,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     setAppearance: (appearance, force = false) => patchLayer({ appearance: { ...layer.model().appearance, ...appearance } }, force),
     setSwatch: color => patchLayer({ swatch: { color } }),
     setAxes: axes => patchLayer({ axes: { ...layer.model().axes, ...axes } }),
+    setInput: input => patchLayer({ input: { ...layer.model().input, ...input } }),
     get presetReady() { return !!snapshot && !snapshot.problem; }, refresh, reload: () => { void read(true); }, dispose() {
     if (disposed) return;
     disposed = true; epoch++; if (timer) clearInterval(timer); events.abort(); stepperDispose(); disposeForm();

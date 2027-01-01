@@ -3,11 +3,11 @@
 // what each control shows into its store (state/hands-adjustments-store.ts) and takes a person's edits back through the
 // store's callbacks; the data attributes on the controls are the markup tests and styles know them by.
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { Checkbox, Field, NumberSlider, Section, Stack, Swatch, Tabs, type TabModel } from '../../design-system/components/index.ts';
+import { Checkbox, Field, NumberSlider, Section, Stack, Swatch, Switch, Tabs, type TabModel } from '../../design-system/components/index.ts';
 import { positionFloating } from '../../design-system/design-system.js';
 import { Menu, MenuItem, Recovery } from '../../design-system/composites/index.ts';
 import { mountInto } from '../../shared/mount.tsx';
-import { DisplayToggles, PageDisplayToggles } from './display.tsx';
+import { usePageSkeleton } from './display.tsx';
 import { readControl, useNativeControl, type ControlReading } from '../../shared/native-control.ts';
 import { useHandsPage } from '../../state/hands-page-store.ts';
 import { ADJUST_FIELDS, adjustField, createAdjustmentsStore, type AdjustFieldSpec, type AdjustmentsCallbacks, type AdjustmentsModel, type AdjustmentsStore } from '../../state/hands-adjustments-store.ts';
@@ -62,11 +62,17 @@ function ShowToggle({ model, spec }: { model: AdjustmentsModel; spec: AdjustFiel
   return <Checkbox label={label} data-field={key} ref={control} checked={model.fields[key]!.checked} disabled={!model.ready} onChange={event => model.on.input(key, readControl(event.currentTarget), 'field')} />;
 }
 
-/** The dialog's Display switches: the skeleton, and the mesh layer when there is one. */
-function DisplayRow({ model }: { model: AdjustmentsModel }) {
-  if (!model.display) return null;
-  const choices = model.display.map(choice => ({ key: choice.key, label: choice.label, hint: choice.hint, checked: choice.checked, disabled: !choice.ready }));
-  return <div className="ds-field-label"><DisplayToggles choices={choices} onToggle={model.on.display} data-hands-adjust-display="" /></div>;
+/**
+ * The Skeleton heading's switch, at its right end as the Pointer tab's Controller switch is, with its On or Off word. On the
+ * Hands page it is the Display box's Skeleton checkbox under another face (one `skeleton` choice); in the Apps dialog it is
+ * the dialog's skeleton choice. A layer never adds a switch or a checkbox here.
+ */
+function SkeletonSwitch({ model, setup }: { model: AdjustmentsModel; setup: boolean }) {
+  const page = usePageSkeleton();
+  const dialog = model.display?.find(choice => choice.key === 'skeleton');
+  const shown = setup ? page?.shown ?? model.skeletonOn : dialog?.checked ?? model.skeletonOn;
+  const set = (on: boolean) => { if (setup) page?.set(on); else model.on.display('skeleton', on); };
+  return <Switch aria-label="Show skeleton" data-skeleton-shown="" hint="Shows the skeleton in the Hands view, the same choice as Skeleton in the Display box" checked={shown} onChange={event => set(event.currentTarget.checked)} />;
 }
 
 /**
@@ -83,17 +89,17 @@ export function AdjustmentsForm({ prefix, setup, store }: { prefix: string; setu
           {TRANSFORM.map(spec => <NumberRow key={spec.key} spec={spec} model={model} />)}
         </Section>
         <Section className="ds-sidebar-section" role="tabpanel" id={`${prefix}-panel-appearance`} aria-labelledby={`${prefix}-tab-appearance`} hidden={tab !== 'appearance'}>
-          {setup ? <PageDisplayToggles /> : <DisplayRow model={model} />}
-          {/* The skeleton's own options; dimmed and inert while the skeleton is not displayed. */}
-          <div className={`hands-skeleton-group${model.skeletonOn ? '' : ' is-disabled'}`} data-skeleton-group inert={!model.skeletonOn}>
-            <h2 className="hands-skeleton-heading">Skeleton</h2>
-            <Field as="div" label="Show">
-              <div className="hands-display-toggles" data-display-toggles role="group" aria-label="Show">
-                {SHOW.map(spec => <ShowToggle key={spec.key} model={model} spec={spec} />)}
-              </div>
-            </Field>
-            {SKELETON.map(spec => <NumberRow key={spec.key} spec={spec} model={model} />)}
-          </div>
+          <Section title="Skeleton" headingClass="label" headingAction={<SkeletonSwitch model={model} setup={setup} />} className="hands-skeleton-section">
+            {/* The skeleton's own options; dimmed and inert while the skeleton is not displayed. */}
+            <div className={`hands-skeleton-group${model.skeletonOn ? '' : ' is-disabled'}`} data-skeleton-group inert={!model.skeletonOn}>
+              <Field as="div" label="Show">
+                <div className="hands-display-toggles" data-display-toggles role="group" aria-label="Show">
+                  {SHOW.map(spec => <ShowToggle key={spec.key} model={model} spec={spec} />)}
+                </div>
+              </Field>
+              {SKELETON.map(spec => <NumberRow key={spec.key} spec={spec} model={model} />)}
+            </div>
+          </Section>
         </Section>
         <Recovery className="ds-stack hands-adjustments-recovery" data-recovery="" discardOnly hidden={!recovery.discard} withMessage message={recovery.text} messageAttributes={{ 'data-status': '' }}
           retryAttributes={{ 'data-action': 'retry' }} discardAttributes={{ 'data-action': 'discard' }} discard={recovery.discard} busy={recovery.busy} onRetry={on.retry} onDiscard={on.discard} />
