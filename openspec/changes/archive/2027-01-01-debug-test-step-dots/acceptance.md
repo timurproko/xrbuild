@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-01-debug-test-step-dots/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-01-debug-test-step-dots/acceptance.md",
   "finalizedDate": "2027-01-01",
-  "specBaseSha": "d359c1aa906247d34f441420d542ff11a528a7ec",
+  "specBaseSha": "19e3ae5dbfb3f870c8cb77cc54e5117a400a3bd9",
   "acceptanceScenarios": [
     "In the Quest connection test's Wi-Fi step, the dialog reads Running and Step 2 of 3 under the title, and the dots show the first part done and the second current, with \"Part 2 of 4\" for a screen reader.",
     "Next and Stop test match an answer button's size, font and padding.",
@@ -27,7 +27,7 @@ The maintainer integration decision accepts these scenarios:
     "Each test's real sequence, run with stand-in answers, reaches its substeps in list order; the row never grows or moves back, and a relaunch turns back only the substeps it runs again."
   ],
   "archiveDigest": "9c1600a47a50d7fd30c3a9cb233a91721c4a98bac8d1bdc8288bad42890c52e4",
-  "specDigest": "82f9094c406b4b45d1820999da2a4356dd695797411432ab0072f847b14c484d",
+  "specDigest": "7d4d13cc5b0866e23bf03cf5f52768fcec5e48cdcef522b515cb5f246c4de64e",
   "tasksDigest": "d396d25e3fdc39871b4fbb18a2774a764a14606a563d62f4af578147bcc5d567",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
