@@ -15,6 +15,7 @@ import { createCaptureWriter as createJsonWriter } from './legacy-json-writer.mj
 import { SCHEMAS } from '../input-format.mjs';
 import { MAGIC, crc32, headFrame, frameChunk, encodeBody, encodeRecord, newMemory, decodeRecords } from '../take-codec.mjs';
 import os from 'node:os';
+import { createRequire } from 'node:module';
 import { track, event, scratch } from './storage-fixtures.mjs';
 
 const candidate = e => { const { clipSequence, ...rest } = e; return rest; };
@@ -77,8 +78,8 @@ test('native hand frames keep handedness, pinch, grab, palm and scores as float3
 
 // The Desktop workload is the repository's tracker recording (5,615 frames in 78 s, 2,212 of them empty), cut at 60 s.
 const rigEvents = async function* (track) {
-  const { readHandsRecording } = await import(pathToFileURL(path.join(process.env.XRB_CORE, 'packages/runtime/test/recording.ts')).href);
-  const frames = readHandsRecording(path.join(process.env.XRB_CORE, 'packages/sdk/test/data/rig-2026-10-08.hands')), start = frames[0].captureTimeMs; let count = 0;
+  const { readHandsRecording, recordingDataRoot } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing')).href);
+  const frames = readHandsRecording(fileURLToPath(new URL('rig-2026-10-08.hands', recordingDataRoot))), start = frames[0].captureTimeMs; let count = 0;
   for (const frame of frames) {
     const offsetMs = frame.captureTimeMs - start, capture = 1000 + offsetMs, publish = 1000 + frame.hostTimeMs - start; if (offsetMs >= 59000) return;
     yield { trackId: track.trackId, trackSequence: ++count, offsetMs, sourceSequence: count, clocks: { captureMs: capture, publishMs: publish, arrivalMs: publish }, uncertaintyMs: null, origin: 'physical', data: { type: 'publication', sample: { sequence: count, captureTimeMs: capture, publishTimeMs: publish, frame: { type: 2, version: 2, seq: frame.seq, captureTimeMs: capture, hostTimeMs: publish, trackingHz: frame.trackingHz, capabilities: frame.capabilities, hands: frame.hands } } } };
