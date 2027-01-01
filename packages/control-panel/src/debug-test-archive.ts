@@ -3,7 +3,11 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { HttpError } from './http.ts';
 import { plainDirectoryParents, takeExclusiveLock } from './private-storage.ts';
-import type { CheckRun, RunFile } from '../ui/shared/models/debug-tests.ts';
+import { fileStamp } from '@xr-build/pc-checks/engine';
+import { legacyDiagnosticLog } from './debug-test-diagnostics.ts';
+import { parseHandTimeline } from './hand-timeline.ts';
+import { writeFolderZip } from './zip-writer.ts';
+import { isSharedResult, isTestLog, isTestTimeline, type CheckRun, type RunFile } from '../ui/shared/models/debug-tests.ts';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const keepMs = 30 * 24 * 3600000;
@@ -27,13 +31,14 @@ async function readJson<T>(file: string, missing: T): Promise<T> {
   try { return JSON.parse(await textFile(file)) as T; }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return missing; throw error; }
 }
-async function atomic(file: string, value: unknown) {
+async function atomicText(file: string, text: string) {
   await plainDirectoryParents(path.dirname(file));
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${randomUUID()}.tmp`;
-  try { await fs.writeFile(temp, JSON.stringify(value, null, 2), { flag: 'wx', mode: 0o600 }); await fs.rename(temp, file); }
+  try { await fs.writeFile(temp, text, { flag: 'wx', mode: 0o600 }); await fs.rename(temp, file); }
   finally { await fs.rm(temp, { force: true }); }
 }
+const atomic = (file: string, value: unknown) => atomicText(file, JSON.stringify(value, null, 2));
 export interface PublishedRun { source: string; run: string; check: string; scope: string; app: string; build: string; platform: string; start: number; finalized: number; outcome: string; artifacts: string[]; manifest?: {id:string;bytes:number;sha256:string}[] }
 export class TestArchive {
   readonly publicRoot: string;
@@ -123,23 +128,47 @@ export class TestArchive {
     const partial = await readJson(path.join(this.folder(active),'evidence.json'), {observations:[],events:[]}).catch(e=>{if(e instanceof SyntaxError)return {observations:[],events:[]};throw e;});
     await this.finish(run, partial.observations, partial.events);
   }
-  checkpoint(run: CheckRun, observations: unknown[], events: {at:number;stage:string}[]) { return atomic(path.join(this.folder(run.id),'evidence.json'), {observations,events}); }
+  checkpoint(run: CheckRun, observations: unknown[], events: {at:number;stage:string}[]) {
+    return atomic(path.join(this.folder(run.id),'evidence.json'), { observations, events });
+  }
   async index() { return readJson<PublishedRun[]>(path.join(this.publicRoot, 'index.json'), []); }
   async history() {
     const index = await this.index();
-    return (await Promise.all(index.filter(row => row.finalized >= Date.now() - keepMs).slice(0, 100).map(async row => {
-      const run = await readJson<CheckRun | null>(path.join(this.folder(row.run), 'journal.json'), null);
-      return run && { ...run, finalized: row.finalized };
-    }))).filter((run): run is CheckRun & { finalized: number } => !!run && run.status === 'Done');
+    return (await Promise.all(index.filter(row => row.finalized >= Date.now() - keepMs).slice(0, 100).map(row => this.finalizedRun(row))))
+      .filter(run => run !== null);
+  }
+  private artifactFolder(run: string, location?: RunFile['location']) {
+    return location === 'test-runs' ? path.join(this.publicRoot, run) : this.folder(run);
+  }
+  private async finalizedRun(row: PublishedRun) {
+    const run = await readJson<CheckRun | null>(path.join(this.folder(row.run), 'journal.json'), null);
+    if (!run || run.status !== 'Done' || run.id !== row.run) return null;
+    const files: RunFile[] = [{ id:'archive', name:`pc-check-${row.check}-${fileStamp(new Date(row.start))}.zip` }, ...run.files];
+    // Older journals did not list every saved export. Read only known diagnostic outputs within the two finalized roots.
+    for (const location of ['test-runs','test-captures'] as const) {
+      const folder = this.artifactFolder(row.run, location);
+      await plainDirectoryParents(folder);
+      const entries = await fs.readdir(folder, {withFileTypes:true}).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      });
+      for (const entry of entries) {
+        const name = entry.name;
+        if (!entry.isFile() || !isSharedResult({id:'',name}) || files.some(file => file.name === name && (file.location ?? 'test-captures') === location)) continue;
+        files.push({id:`${location}:${name}`,name,location});
+      }
+    }
+    return {...run,finalized:row.finalized,files};
   }
   async finish(run: CheckRun, observations: unknown[], events: { at: number; stage: string }[], notes: { reason?: string; output?: { at: number; line: string }[] } = {}) {
     const source = await this.source(), root = this.folder(run.id), now = Date.now();
     const report: PublishedRun = { source, run: run.id, check: run.check, scope: run.part, app: appReference(run.app), build: run.build, platform: run.platform, start: run.start, finalized: now, outcome: run.outcome, artifacts: ['report'] };
-    const files: RunFile[] = [{ id: 'report', name: 'report.json', reference: `xrbuild-log://v1/${source}/${run.id}/report` }];
+    const reference = `xrbuild-log://v1/${source}/${run.id}/report`;
+    const files: RunFile[] = [{ id: 'report', name: 'report.json', reference }];
     for (const entry of await fs.readdir(root, { withFileTypes: true })) {
-      if (entry.isFile() && (captureName.test(entry.name) || entry.name === 'observations.txt')) files.push({ id: `local-${files.length}`, name: entry.name });
+      if (entry.isFile() && (isTestLog(entry.name) || captureName.test(entry.name) || entry.name === 'observations.txt')) files.push({ id: `local-${files.length}`, name: entry.name });
     }
-    const payload = { ...report, completed: run.completed, attempts: run.attempt, ...notes, observations, events };
+    const payload = { ...report, reference, completed: run.completed, attempts: run.attempt, ...notes, observations, events };
     const bytes = Buffer.from(JSON.stringify(payload, null, 2));
     if (bytes.length > 2*1024*1024) throw new Error('Report exceeds publication limit.');
     await atomic(path.join(this.publicRoot, run.id, 'report.json'), payload);
@@ -176,11 +205,46 @@ export class TestArchive {
     }
     if (rows.length || retained.length) await atomic(path.join(this.publicRoot,'index.json'),retained);
   }
-  async file(runId: string, artifact: string, content: boolean) {
-    const run = (await this.history()).find(row => row.id === runId);
-    const file = run?.files.find(file => file.id === artifact);
-    if (!file || !run || (artifact !== 'report' && file.name !== 'observations.txt' && !captureName.test(file.name))) throw new Error('The saved diagnostic file was not found.');
-    const full = artifact === 'report' ? path.join(this.publicRoot, run.id, 'report.json') : path.join(this.folder(run.id), file.name);
+  async file(runId: string, artifact: string, content: boolean, share = false): Promise<{ full: string; name: string; text?: string }> {
+    return this.serial(async () => {
+      const row = (await this.index()).find(row => row.run === runId && row.finalized >= Date.now() - keepMs);
+      const run = row ? await this.finalizedRun(row) : null;
+      const file = run?.files.find(file => file.id === artifact);
+      if (!file || !run || (artifact !== 'archive' && !isSharedResult(file) && !captureName.test(file.name))) throw new HttpError(404, 'The saved diagnostic file was not found.');
+      if (artifact === 'archive' && !content) return this.zip(run, file.name);
+      return this.savedFile(run, file, content, share);
+    });
+  }
+  private async zip(run: CheckRun, name: string) {
+    const folder = this.folder(run.id);
+    await plainDirectoryParents(folder);
+    const full = path.join(folder, name);
+    const stage = path.join(folder, `.zip-${randomUUID()}`);
+    await fs.mkdir(stage);
+    try {
+      const entries = path.join(stage, 'entries'), zip = path.join(stage, 'archive.zip');
+      await fs.mkdir(entries);
+      const files = run.files.filter(isSharedResult);
+      const counts = new Map<string, number>();
+      for (const {name} of files) counts.set(name.toLowerCase(), (counts.get(name.toLowerCase()) ?? 0) + 1);
+      for (const file of files) {
+        const member = await this.savedFile(run, file, false, true);
+        const location = file.id === 'report' ? 'test-runs' : file.location ?? 'test-captures';
+        const directory = (counts.get(member.name.toLowerCase()) ?? 0) > 1 ? path.join(entries, location) : entries;
+        await fs.mkdir(directory, {recursive:true});
+        const target = path.join(directory, member.name), stamp = new Date(run.start);
+        await fs.copyFile(member.full, target, fs.constants.COPYFILE_EXCL);
+        await fs.utimes(target, stamp, stamp);
+      }
+      await writeFolderZip(entries, zip);
+      await fs.rename(zip, full);
+      return { full, name };
+    } finally { await fs.rm(stage, { recursive:true, force:true }); }
+  }
+  private async savedFile(run: CheckRun, file: RunFile, content: boolean, share: boolean): Promise<{ full: string; name: string; text?: string }> {
+    const artifact = file.id;
+    if (share && !isSharedResult(file)) throw new HttpError(403, 'Only shareable test artifacts can be copied or downloaded.');
+    const full = artifact === 'report' ? path.join(this.publicRoot, run.id, 'report.json') : path.join(this.artifactFolder(run.id, file.location), file.name);
     await plainDirectoryParents(path.dirname(full));
     const stat = await fs.lstat(full);
     if (!stat.isFile() || stat.nlink !== 1) throw new Error('The exact file is no longer available.');
@@ -189,8 +253,34 @@ export class TestArchive {
       const manifest = (await this.index()).find(row=>row.run===run.id)?.manifest?.find(item=>item.id==='report');
       const text = await textFile(full);
       if (!manifest || manifest.bytes !== Buffer.byteLength(text) || createHash('sha256').update(text).digest('hex') !== manifest.sha256) throw new HttpError(409,'The report no longer matches the saved manifest.');
-      return {full, ...(content ? {text} : {})};
+      const report = JSON.parse(text) as { reference?: string };
+      if (share && !report.reference) {
+        const enriched = { ...report, reference: file.reference };
+        const shared = path.join(this.folder(run.id), 'shared', 'report.json');
+        await atomic(shared, enriched);
+        return { full: shared, name: 'report.json', ...(content ? { text: JSON.stringify(enriched, null, 2) } : {}) };
+      }
+      return { full, name: 'report.json', ...(content ? {text} : {}) };
     }
-    return { full };
+    if (share && (file.name === 'observations.txt' || isTestTimeline(file.name) || !run.shareableLog)) {
+      const shared = path.join(this.folder(run.id), 'shared', file.location ?? 'test-captures', file.name);
+      // A timeline export carries its numeric readings, not the app name or machine details in its wrapper.
+      if (isTestTimeline(file.name)) {
+        await atomic(shared, parseHandTimeline(Buffer.from(await textFile(full, 13 * 1024 * 1024))));
+      } else {
+        const observations = await this.shareableObservations(run);
+        const text = file.name === 'observations.txt' ? observations.map(({question,answer})=>`${question}\n${answer}\n`).join('')
+          : legacyDiagnosticLog(await textFile(full, 64 * 1024 * 1024), observations);
+        await atomicText(shared, text);
+      }
+      return { full: shared, name: file.name };
+    }
+    return { full, name: file.name };
+  }
+  private async shareableObservations(run: CheckRun) {
+    const report = await this.savedFile(run, run.files.find(file => file.id === 'report')!, true, true);
+    const { observations } = JSON.parse(report.text!) as { observations?: { question?: string; answer?: string }[] };
+    return (observations ?? []).flatMap(({ question, answer }) =>
+      typeof question === 'string' && typeof answer === 'string' && question !== 'Capture taken' ? [{question,answer}] : []);
   }
 }

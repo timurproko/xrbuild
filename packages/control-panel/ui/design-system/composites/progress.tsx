@@ -11,7 +11,8 @@ export interface ProgressStatusProps {
   className?: string;
   /** The job's state: a spinner while it runs, then a check or an error mark. */
   state?: ProgressState;
-  /** The icon of the `idle` state: a job that has not started and waits for a choice. */
+  /** The icon of the `idle` state: a job that has not started and waits for a choice; a circled one (`arrow-down-circle`)
+   *  matches the check and error marks. */
   idleIcon?: XrbIconName;
   /** A fixed icon instead of a job's state (a setup checklist, a stopped session). */
   icon?: XrbIconName;
@@ -76,7 +77,7 @@ export interface ProgressDialogProps {
 export function ProgressDialog({ parts, state = 'running', title, message, output, outputLabel = 'Build output', storage, closeTooltip = 'Close (the job keeps running)', retry, restart, review }: ProgressDialogProps) {
   const autoclose = useAutoclose(storage ?? null);
   return <>
-    <ProgressStatus state={state} idleIcon={review ? 'arrow-down' : undefined} iconAttributes={parts.status} title={title} titleAttributes={parts.title} message={message} messageAttributes={parts.message} messageRole="status">
+    <ProgressStatus state={state} idleIcon={review ? 'arrow-down-circle' : undefined} iconAttributes={parts.status} title={title} titleAttributes={parts.title} message={message} messageAttributes={parts.message} messageRole="status">
       <DialogClose attributes={{ ...parts.close, 'data-tooltip': closeTooltip }} />
     </ProgressStatus>
     <CodeBlock variant="log" aria-label={outputLabel} {...(parts.output as object)} copy={{ label: 'Copy job log', ...(parts.copy as object) }}>{output}</CodeBlock>

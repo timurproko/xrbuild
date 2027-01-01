@@ -2086,7 +2086,7 @@ test("Next cuts a wait short once pressed, and the run's own Stop still ends it 
 // runs, asks the wearer after each change and reads back after Stop that the saved Run settings did not change.
 // `leaky` stands for a panel that writes a live change into the saved settings and keeps it after Stop. `strayDot` stands
 // for a page that draws the dot away from its ray's tip: 475 mm is what the runtime's stand-in of that fault reads.
-async function liveCheck(t, { part = 'all', leaky = false, strayDot = false, press = null } = {}) {
+async function liveCheck(t, { part = 'all', leaky = false, strayDot = false, press = null, check = 'pointer-input' } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'pc-live' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
@@ -2144,7 +2144,7 @@ async function liveCheck(t, { part = 'all', leaky = false, strayDot = false, pre
   t.after(() => new Promise(resolve => server.close(resolve)));
   const out = await temporaryDirectory(t, { prefix: 'pc-live-log' });
   // The options Debug Tests passes (packages/control-panel/src/debug-tests.ts): the console does not offer this test.
-  const options = { check: 'pointer-input', id: 'live-selection', part, platform: 'headset', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null };
+  const options = { check, id: 'live-selection', part, platform: 'headset', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null };
   const [file] = await executeCheck(options, {
     ownedOnly: true, reading: row => readings.push(row),
     answer: async (question, offered) => { events.push(`ask ${question}`); choices[question] = offered; press?.abort(); return offered[0]; },
@@ -2220,4 +2220,16 @@ test('Live Input selected by itself starts one run and makes only its own change
   assert.deepEqual(starts.map(values => values.general.inputs), [['controller']]);
   assert.deepEqual(puts.map(body => body.headset), [{ hands: true }, { controllers: false }, { controllers: true }]);
   assert.equal(readings.some(row => row.saved), false);
+});
+
+// The ask: a Debug Tests check on the Quest for a Voice Assistant app, where only the wearer can say whether the microphone
+// opened and whether spoken words reached the app. It asks three questions on one run of the disposable copy and changes nothing.
+test('Voice microphone in the headset starts one run, asks what the status line says and whether speech and Push to talk worked, and removes its copy', async t => {
+  const { starts, puts, events, choices, readings, copyLeft } = await liveCheck(t, { check: 'voice-microphone', part: 'headset' });
+  assert.equal(starts.length, 1);
+  assert.deepEqual(puts, [], 'the check changes no setting while the app runs');
+  assert.deepEqual(events.filter(line => line.startsWith('ask ')).map(line => line.slice(4).split(/[.?]/)[0]), ['Allow the microphone if the headset asks', 'Say "continue" aloud', 'Hold the V key or the microphone button on the panel and say "go back"']);
+  assert.deepEqual(choices['Allow the microphone if the headset asks. What does the status line under the panel say?'], ['Listening', 'Microphone refused', 'Loading speech models', 'Could not tell']);
+  assert.deepEqual(readings.map(row => row.label), ['Microphone', 'Speech', 'Push to talk']);
+  assert.equal(copyLeft, false);
 });

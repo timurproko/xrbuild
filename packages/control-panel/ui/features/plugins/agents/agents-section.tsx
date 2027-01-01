@@ -3,6 +3,7 @@ import { Badge, Button, DataTable, Help, IconButton, Notice, Select, SelectActio
 import { MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
 import type { AgentsAnswer, AgentsFieldDecl, AgentsState, AppAiStorage, KeyResult, KeyStorageOption, ProviderCatalogEntry, ProviderKey, ProviderState, RelayDevice } from '../../../../src/agents-contract.ts';
+import { dateTime } from '../../../shared/date-time.ts';
 import { rememberAgentsSettings, savedAgentsSettings } from '../settings-snapshot.ts';
 import { agentsRequest, announceAgentsOffers } from './agents-api.ts';
 import { KeyDialog } from './key-dialog.tsx';
@@ -64,8 +65,8 @@ async function readAgents(owner: string, storage: AppAiStorage, signal: AbortSig
 }
 
 const testedAt = (iso?: string) => {
-  const date = iso ? new Date(iso) : null;
-  return date && !Number.isNaN(+date) ? date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const ms = iso ? Date.parse(iso) : NaN;
+  return Number.isNaN(ms) ? '' : dateTime(ms);
 };
 
 /** Fields an adapter declares, drawn by the shared renderer in one grid; a committed edit reports `{ [key]: value }`. */

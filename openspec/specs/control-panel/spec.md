@@ -2099,17 +2099,29 @@ A failed packager artifact plan SHALL retain its original error and name up to e
 - **WHEN** a failed plan probes protocol names, unsafe paths or more than eight unlisted input names
 - **THEN** diagnostics omit invalid names and bound valid reported names without changing inventory values or allowing writes
 
-### Requirement: Debug Overlay switch answers only its pill
+### Requirement: A switch answers only its track
 
-The app Settings Debug Overlay switch SHALL toggle and show its hover border only when the pointer is on the switch itself. Its field title and the empty space beside the switch SHALL neither toggle it nor highlight it. The switch SHALL keep its geometry, its accessible name from the Overlay title, keyboard toggling and its focus indicator.
+Every switch SHALL toggle, show its hover border and show the pointer cursor only while the pointer is on its track. Its words (On, Off or a mode such as Perspective), its setting's name and the empty space beside it SHALL neither toggle it nor highlight it, and SHALL keep the default cursor. The switch SHALL keep its geometry, its accessible name, keyboard toggling, its focus indicator, its disabled state and its tooltip.
 
 #### Scenario: Pointer outside the pill
 - **WHEN** the person hovers or clicks the Overlay title or the empty row beside the switch
 - **THEN** the switch keeps its state and its resting border
 
+#### Scenario: Pointer on a switch's words or row
+- **WHEN** the person hovers or clicks the empty space beside a switch, its On, Off or mode word, or its setting's name in Runtime, the App card or a library's settings
+- **THEN** the switch keeps its state and its resting border, and the pointer keeps the default cursor
+
 #### Scenario: Pointer or keyboard on the switch
 - **WHEN** the person clicks the switch or focuses it and presses Space
-- **THEN** it toggles as before, keeps its Overlay accessible name and shows its focus indicator only for keyboard use
+- **THEN** it toggles as before, keeps its accessible name and shows its focus indicator only for keyboard use
+
+#### Scenario: Tooltip on the switch alone
+- **WHEN** the person rests the pointer on Fullscreen's switch, then on the empty space beside it
+- **THEN** its tooltip shows on the switch and not beside it
+
+#### Scenario: Disabled switch
+- **WHEN** the Debug Overlay switch is disabled because no preset is chosen and the person hovers or clicks its track
+- **THEN** it shows no hover border, keeps the default cursor and its state, and its tooltip still asks for a preset
 
 ### Requirement: Restart and open pages follow an external preparation
 
@@ -5116,6 +5128,10 @@ The panel SHALL lay out switches and number steppers (compact fields) two or thr
 - **WHEN** a switch has a dropdown or another wide field on each side
 - **THEN** it keeps a column of its own
 
+#### Scenario: A lone dropdown
+- **WHEN** a two-column field grid ends with a dropdown that has no field beside it, such as Debug Tests' App or Desktop Render's Eye width
+- **THEN** that dropdown fills one column, as wide as a paired dropdown, and leaves the other column empty
+
 ### Requirement: A narrow column wraps its compact fields
 
 A column too narrow for its compact fields SHALL wrap the last onto the next line, as wide as the others, instead of clipping it.
@@ -5863,7 +5879,7 @@ The panel SHALL close a file it serves when the page that asked for it goes away
 
 ### Requirement: The app card keeps its last known values while plugin services reload
 
-While the panel reloads its plugin services, or a problem leaves them empty, the Apps page SHALL keep each app's last complete packaging and publication facts, including after the page reloads, and SHALL change them only when a complete answer differs. Only Build and Publish SHALL wait, disabled and saying Refreshing, until the services return.
+While the panel reloads its plugin services, or a problem leaves them empty, the Apps page SHALL keep its last complete platforms and each app's last complete packaging and publication facts, including after the page reloads and while a Rebuild is pending, and SHALL change them only when a complete answer differs. Only Build and Publish SHALL wait, disabled and saying Refreshing, until the services return.
 
 #### Scenario: Plugin services reload
 - **GIVEN** a Station app shows Build with Station, Desktop and Headset, Embedded, its package title and version, and two builds
@@ -5874,6 +5890,11 @@ While the panel reloads its plugin services, or a problem leaves them empty, the
 - **GIVEN** the page has shown the app's card once
 - **WHEN** the page is reopened while the plugin services are still absent
 - **THEN** it shows the same tabs, platforms, title, version and builds as before
+
+#### Scenario: Update restart while a Rebuild is pending
+- **GIVEN** a Station app shows its Build tab while the workspace has a Rebuild pending
+- **WHEN** an Update restarts the panel, keeping the page's document or reloading it, and the new panel is still loading its plugin services
+- **THEN** the page shows the Run, Publish and Build tabs, Desktop and Station with Station chosen, Embedded, the package title and version and Build in the same places as before the Update
 
 ### Requirement: A library page holds its blocks in one card of tabs
 
@@ -5933,7 +5954,7 @@ Automatic refresh SHALL replace only core copies without changes of their own. A
 
 ### Requirement: Background rebuilds are quiet and switchable
 
-A missing desktop prerequisite SHALL skip the native step in the background without a message. A needed panel restart SHALL use the quiet restart, at most once in two minutes. A setting SHALL turn background rebuilds off, and managed test runs SHALL default to off.
+A missing desktop prerequisite SHALL skip the native step in the background without a message. A needed panel restart SHALL use the quiet restart, at most once in two minutes. A setting SHALL turn background rebuilds off, and any node:test process, managed or plain, SHALL default to off; a plain node:test process SHALL NOT read the person's saved setting.
 
 #### Scenario: No desktop toolchain
 - **WHEN** the native piece is stale and the build tool is missing
@@ -5942,6 +5963,10 @@ A missing desktop prerequisite SHALL skip the native step in the background with
 #### Scenario: Setting off
 - **WHEN** the setting is off
 - **THEN** no background job starts
+
+#### Scenario: Plain node:test run
+- **WHEN** a test file runs under plain `node --test` with the person's saved setting on
+- **THEN** no background job starts unless `XRB_BACKGROUND_REBUILD=on` is set
 
 ### Requirement: Background jobs add no labels, dialogs or locks
 
@@ -6601,18 +6626,34 @@ From a Debug test's preparation to its end, failure or stop, the control panel S
 - **WHEN** the Debug test ends, fails or is stopped
 - **THEN** Restart and Rebuild become available again on every page
 
-### Requirement: A dropdown alone on its row fills it
+### Requirement: A Desktop run is running only once its host reports
 
-In a two-column field grid, a bare dropdown left alone on the last row SHALL run the grid's full width. A field with a status beside it that runs the full row SHALL NOT count toward the pairs. Dropdowns in pairs, dropdowns with a status or actions beside them, and other controls SHALL keep their cell.
+On Desktop, a run SHALL read Launching until the host's first status line and Running from it. Until then the launch SHALL end at the first of that line, the host's exit, Stop or a limit of 60 s.
 
-#### Scenario: A lone dropdown
-- **WHEN** a two-column field grid ends with a dropdown that has no field beside it, such as Desktop Render's Eye width or Debug Tests' App
-- **THEN** that dropdown is as wide as the grid, and the dropdowns paired above it keep half
+#### Scenario: A host that never reports
+- **WHEN** the host prints no status line within the limit
+- **THEN** the host is closed gently, forced after 20 s, and the launch says it reported no status
 
-#### Scenario: A pair
-- **WHEN** the grid's last row holds two dropdowns
-- **THEN** each keeps half the row
+#### Scenario: A main page that cannot load
+- **WHEN** the host reports that its main page could not load, before or within 15 s after its first status line
+- **THEN** the launch ends with that reason and the host is closed
 
-#### Scenario: After a full-row field with a status
-- **WHEN** a field with a status beside it runs the full row of the grid, and three dropdowns follow
-- **THEN** the first two share a row and the third fills its own
+### Requirement: A host that ends before it reports fails the launch with its own reason
+
+A host that ends before its first status line SHALL fail the launch at once with its own error line or, without one, its exit code in plain words: another host is running (code 3, whenever it exits), the app's storage cannot be used (code 4), a crash code, or a program that could not start.
+
+#### Scenario: A host that exits at once
+- **WHEN** the host process ends before its first status line
+- **THEN** Play fails with the host's reason, the run bar returns to Play with that message and no host is left
+
+#### Scenario: Another host blocks the launch
+- **WHEN** the host ends with code 3
+- **THEN** the message names each other host and its Stop button asks it to close first and ends it by force after 20 s
+
+### Requirement: A held host window is shown although the panel started the host hidden
+
+The host SHALL show its window when it is told to, also when the panel started it with a hidden window and the window was held until its monitor was checked.
+
+#### Scenario: A windowed app on a chosen monitor
+- **WHEN** a windowed app runs on a chosen monitor and the host has proved its monitor
+- **THEN** the app's window is visible on that monitor

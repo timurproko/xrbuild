@@ -13,12 +13,15 @@
 dialog.shot-viewer { width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; display: none; flex-direction: column; background: var(--ds-surface-page); }
 dialog.shot-viewer[open] { display: flex; }
 
-/* Header: one 28 px row on every format, so its height is 8 + 28 + 8 px plus the line under it. */
-.shot-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); align-items: center; gap: var(--ds-space-8); padding: var(--ds-space-8) var(--ds-space-12); border-bottom: 1px solid var(--ds-border-default); }
+/* Header: the main header's height as measured (--ds-app-bar-height), its line included, and its inline padding, so the
+   name starts where "XR Build" does and the last button ends where the main header's last control does. */
+.shot-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); align-items: center; gap: var(--ds-space-8); height: var(--ds-app-bar-height, var(--top-h)); padding: 0 var(--ds-workspace-inline); border-bottom: 1px solid var(--ds-border-default); }
 .shot-bar > * { height: 28px; }
-/* The name and the platform badge share the row. Where both do not fit, the badge wraps out of the 28 px row and is clipped; the name then takes the row and shortens with an ellipsis. */
-.shot-title { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 0 var(--ds-space-6); min-width: 0; overflow: hidden; }
-.shot-title strong { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 28px; }
+/* The name is set as "XR Build" is (.ds-brand) in a row exactly one such line high, so the two share a centre and a
+   baseline. The platform badge shares the row; where both do not fit, it wraps out of the row and is clipped, and the
+   name takes the row and shortens with an ellipsis. */
+.shot-title { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 0 var(--ds-space-6); height: calc(var(--ds-font-size-lg) * var(--ds-line-height-normal)); min-width: 0; overflow: hidden; }
+.shot-title strong { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shot-title .state { flex: none; }
 .shot-eyes { display: flex; align-items: center; justify-content: center; }
 .shot-eyes .ds-secondary-tabs { flex-wrap: nowrap; }
@@ -41,29 +44,41 @@ dialog.shot-viewer:focus, dialog.shot-viewer:focus-visible { outline: none; }
 /* A Hands take has no shape of its own: the pose takes the stage and keeps clear of the bar. */
 .shot-stage > .rec-skeleton { box-sizing: border-box; width: 100%; height: 100%; padding: var(--ds-space-24) var(--ds-space-24) 96px; }
 
-/* The bar over the stage: the Hands page's Display card surface, with the popover shadow so it parts from a picture of its own tone. */
-.shot-overlay { position: absolute; left: 50%; bottom: var(--ds-space-12); transform: translateX(-50%); z-index: var(--ds-z-raised); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--ds-space-6); max-width: calc(100% - 2 * var(--ds-space-12)); padding: var(--ds-space-8); background: color-mix(in srgb, var(--ds-surface-raised) 92%, transparent); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); box-shadow: var(--ds-shadow-popover); transition: opacity var(--ds-duration-slow); }
+/* The bar over the stage: the Hands page's Display card surface, with the popover shadow so it parts from a picture of its
+   own tone. It is opaque, so the Compare line and the picture never show through it. */
+.shot-overlay { position: absolute; left: 50%; bottom: var(--ds-space-12); transform: translateX(-50%); z-index: var(--ds-z-raised); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--ds-space-6); max-width: calc(100% - 2 * var(--ds-space-12)); padding: var(--ds-space-8); background: var(--ds-surface-raised); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); box-shadow: var(--ds-shadow-popover); transition: opacity var(--ds-duration-slow); }
 .shot-overlay[data-transport] { width: min(720px, calc(100% - 2 * var(--ds-space-12))); }
 .shot-overlay-row { display: flex; align-items: center; justify-content: center; }
 /* With a timeline the row is three columns, so Previous, the count and Next stay at the middle of the stage on every format. */
 .shot-overlay[data-transport] .shot-overlay-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: var(--ds-space-8); }
-.shot-play { grid-column: 1; justify-self: start; }
+.shot-transport { grid-column: 1; justify-self: start; display: flex; align-items: center; gap: var(--ds-space-4); }
 .shot-nav { grid-column: 2; display: flex; align-items: center; justify-content: center; gap: var(--ds-space-4); padding: 0; }
 .shot-count { min-width: 5em; text-align: center; font-variant-numeric: tabular-nums; color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); white-space: nowrap; }
 .shot-time { grid-column: 3; justify-self: end; font-variant-numeric: tabular-nums; color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); white-space: nowrap; }
 /* Idle: after 2.5 s without input the bar and the pointer leave the stage; any input brings them back. */
 dialog.shot-viewer[data-idle] .shot-overlay { opacity: 0; pointer-events: none; }
-dialog.shot-viewer[data-idle] .shot-stage { cursor: none; }
+dialog.shot-viewer[data-idle] :is(.shot-stage, .cp-wipe-grip) { cursor: none; }
 
-/* Compare: the right eye shows from the divider on. A white line with a dark edge shows over bright and dark pictures alike; the handle is a round raised surface with two chevron icons centred in it. */
-.cp-wipe { position: relative; }
+/* Compare: the left eye shows up to the divider and the right eye from it on, each clipped to its side, so a picture
+   with no background never shows the other eye through it. A white line with a dark edge shows over bright and dark
+   pictures alike; the handle is a round raised surface with two chevron icons centred in it. The compare box is its own
+   layer (z-index 0), so its line, handle and grip all pass under the bar. */
+.cp-wipe { position: relative; z-index: 0; }
 .cp-wipe .shot-frame { position: absolute; inset: 0; height: 100%; }
+.cp-wipe .shot-frame:not(.cp-wipe-over) { clip-path: inset(0 calc(100% - var(--wipe)) 0 0); }
 .cp-wipe .cp-wipe-over { clip-path: inset(0 0 0 var(--wipe)); }
-.cp-wipe-slider { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; opacity: .01; width: 100%; height: 100%; cursor: ew-resize; }
+/* What a pointer drags and a key moves: the picture's full height and the handle's 32 px width, centred on the line. Its
+   look is drawn on the handle: the button's hover and pressed fills, and the focus ring. */
+.cp-wipe-grip { position: absolute; top: 0; bottom: 0; left: var(--wipe); width: 32px; margin-left: -16px; z-index: 1; }
+.cp-wipe-grip:focus-visible { background: none; }
+dialog.shot-viewer[data-resizing], dialog.shot-viewer[data-resizing] * { cursor: col-resize !important; user-select: none; }
 .cp-wipe-line { position: absolute; top: 0; bottom: 0; left: var(--wipe); width: 2px; margin-left: -1px; background: var(--ds-text-on-dark); box-shadow: 0 0 0 1px var(--ds-alpha-black-30); pointer-events: none; }
 .cp-wipe-handle { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--ds-radius-round); border: 1px solid var(--ds-border-default); background: var(--ds-surface-raised); color: var(--ds-text-primary); box-shadow: var(--ds-shadow-thumb); }
 .cp-wipe-handle svg { flex: none; width: 14px; height: 14px; margin: 0 -2px; }
-.cp-wipe:has(.cp-wipe-slider:focus-visible) .cp-wipe-handle { box-shadow: var(--ds-shadow-focus-offset); }
+.cp-wipe:has(.cp-wipe-grip:hover) .cp-wipe-handle { background: color-mix(in srgb, var(--ds-interactive) 12%, var(--ds-surface-raised)); border-color: var(--ds-interactive); }
+/* Pressed outranks hover, which stays on the grip through the drag. */
+dialog.shot-viewer[data-resizing] .cp-wipe .cp-wipe-handle { background: color-mix(in srgb, var(--ds-interactive) 22%, var(--ds-surface-raised)); border-color: var(--ds-interactive); }
+.cp-wipe:has(.cp-wipe-grip:focus-visible) .cp-wipe-handle { box-shadow: var(--ds-shadow-focus-offset); }
 .cp-wipe-tag { position: absolute; top: var(--ds-space-8); padding: 1px 5px; border-radius: var(--ds-radius-sm); background: color-mix(in srgb, var(--ds-surface-page) 87%, transparent); color: var(--ds-text-primary); font-size: var(--ds-font-size-xs); pointer-events: none; z-index: 1; }
 .cp-wipe-tag[data-side="left"] { left: var(--ds-space-8); } .cp-wipe-tag[data-side="right"] { right: var(--ds-space-8); }
 
@@ -80,3 +95,6 @@ button.ds-run-button.shot-camera:is([data-mode="hands"], .recorder-record) svg {
 .ds-console > .ds-tab-toolbar:has(> .ds-tab-toolbar-center > [id$="-recordings-center"]:not([hidden]):not(:empty)) { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
 
 .rec-capture-menu button[aria-checked="true"]::after { content: '✓'; color: var(--ds-interactive); margin-left: var(--ds-space-12); }
+
+/* The one-time note about the headset keeping a copy: title, text and Got it stacked above the grid. */
+.rec-sync-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ds-space-6); margin-block-end: var(--ds-space-10); }
