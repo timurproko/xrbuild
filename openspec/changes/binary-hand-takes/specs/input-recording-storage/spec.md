@@ -26,6 +26,48 @@ New recordings SHALL be saved as a binary take file with extension `.xrtake` and
 
 ## MODIFIED Requirements
 
+### Requirement: Versioned separately stored tracks
+
+A recording SHALL use xrbuild-input-session version 3 with a UUID, finite duration in milliseconds, source provenance and independently versioned typed tracks, stored as readable JSON (version 3) or, for new recordings, in the binary take container that carries the same header, tracks and events. Each track SHALL store its own payloads separately and map samples onto one shared timeline. Unknown versions or codecs SHALL fail explicitly. No recorded profile SHALL control playback.
+
+#### Scenario: Mixed take
+- **WHEN** a clip contains hands, mouse and keyboard samples
+- **THEN** each kind's payloads are stored in separate tracks and can be iterated independently without a format change or whole-clip loading
+- **AND** one range and duration apply to their shared timeline
+
+#### Scenario: Unsupported or malformed data
+- **WHEN** input declares an unknown codec, mismatched source identity, nonfinite value, invalid sample reference or playback-settings authority
+- **THEN** storage validation refuses it rather than relabelling or silently omitting that input
+
+### Requirement: Explicit recoverable partials
+
+A binary take is its own journal: every complete synced chunk is a checksummed prefix, and recovery publishes that file in place without a `.partial` folder. Owned journals of older captures SHALL retain checksummed bounded prefixes and durable generation/phase checkpoints. Recovery SHALL require an explicit action and established owner inactivity or explicit scoped offline confirmation. It SHALL preserve an honest incomplete reason, never invent input or silently reclaim unknown locks. Passive inventory SHALL NOT recover, promote or delete partials, except as Verified journals are removed states.
+
+#### Scenario: Torn journal after crash
+- **WHEN** explicit recovery finds a torn or invalid tail after a valid prefix
+- **THEN** it can publish only the verified usable prefix as incomplete, retaining original evidence and recovery provenance
+- **AND** it preserves damaged journals until explicit cleanup
+
+#### Scenario: Active or uncertain owner
+- **WHEN** a take is owned by a live process, ownership is unverifiable or the manifest/lock generation changed
+- **THEN** ordinary recovery refuses rather than taking over its files
+
+#### Scenario: Repeated recovery after commit
+- **WHEN** recovery is repeated after metadata publication but before journal cleanup
+- **THEN** it returns the same committed item after identity/hash checks without another UUID or row
+
+### Requirement: Existing library identity and privacy
+
+Storage SHALL remain under the server-resolved integration home's recordings directory with an immutable UUID take file (`.xrtake` for new recordings, JSON for older ones, each named by its metadata's format) and version-one metadata using seconds for name/range/duration. Technical plugin/config identity SHALL remain hand-recorder. Input and partials, including typed text, SHALL stay local and excluded from logs, packages, exports and product fixtures.
+
+#### Scenario: Isolated home and existing settings
+- **WHEN** the storage foundation is used with a different project root or an isolated integration home
+- **THEN** only that integration home's recordings child is used and existing duration settings, names and ranges retain their identity and units
+
+#### Scenario: Build or diagnostics
+- **WHEN** an app is packaged/exported or storage reports an error
+- **THEN** no recording payload, typed data, credential or private input is copied into output or routine logs
+
 ### Requirement: One-pass reading of a saved take
 
 Opening a saved take SHALL read its raw file once, in blocks, to index it, run every check and compute its content hash, with the same interface and the same refusals as reading it in separate passes. A consumer MAY ask to see each checked event during that pass, so it need not read the file again. The file is read again only in the cases the scenarios name.

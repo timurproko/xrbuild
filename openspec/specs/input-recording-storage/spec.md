@@ -8,7 +8,7 @@ Stores local app-input clips as independently typed tracks on a shared timeline,
 
 ### Requirement: Versioned separately stored tracks
 
-A recording SHALL use readable xrbuild-input-session version 3 JSON with a UUID, finite duration in milliseconds, source provenance and independently versioned typed tracks. Each track SHALL store its own payloads separately and map samples onto one shared timeline. Unknown versions or codecs SHALL fail explicitly. No recorded profile SHALL control playback.
+A recording SHALL use xrbuild-input-session version 3 with a UUID, finite duration in milliseconds, source provenance and independently versioned typed tracks, stored as readable JSON (version 3) or, for new recordings, in the binary take container that carries the same header, tracks and events. Each track SHALL store its own payloads separately and map samples onto one shared timeline. Unknown versions or codecs SHALL fail explicitly. No recorded profile SHALL control playback.
 
 #### Scenario: Mixed take
 - **WHEN** a clip contains hands, mouse and keyboard samples
@@ -89,7 +89,7 @@ Finalization SHALL be idempotent per take, preserve immutable UUID raw files and
 
 ### Requirement: Explicit recoverable partials
 
-Owned journals SHALL retain checksummed bounded prefixes and durable generation/phase checkpoints. Recovery SHALL require an explicit action and established owner inactivity or explicit scoped offline confirmation. It SHALL preserve an honest incomplete reason, never invent input or silently reclaim unknown locks. Passive inventory SHALL NOT recover, promote or delete partials, except as Verified journals are removed states.
+A binary take is its own journal: every complete synced chunk is a checksummed prefix, and recovery publishes that file in place without a `.partial` folder. Owned journals of older captures SHALL retain checksummed bounded prefixes and durable generation/phase checkpoints. Recovery SHALL require an explicit action and established owner inactivity or explicit scoped offline confirmation. It SHALL preserve an honest incomplete reason, never invent input or silently reclaim unknown locks. Passive inventory SHALL NOT recover, promote or delete partials, except as Verified journals are removed states.
 
 #### Scenario: Torn journal after crash
 - **WHEN** explicit recovery finds a torn or invalid tail after a valid prefix
@@ -106,7 +106,7 @@ Owned journals SHALL retain checksummed bounded prefixes and durable generation/
 
 ### Requirement: Existing library identity and privacy
 
-Storage SHALL remain under the server-resolved integration home's recordings directory with immutable UUID JSON and version-one metadata using seconds for name/range/duration. Technical plugin/config identity SHALL remain hand-recorder. Input and partials, including typed text, SHALL stay local and excluded from logs, packages, exports and product fixtures.
+Storage SHALL remain under the server-resolved integration home's recordings directory with an immutable UUID take file (`.xrtake` for new recordings, JSON for older ones, each named by its metadata's format) and version-one metadata using seconds for name/range/duration. Technical plugin/config identity SHALL remain hand-recorder. Input and partials, including typed text, SHALL stay local and excluded from logs, packages, exports and product fixtures.
 
 #### Scenario: Isolated home and existing settings
 - **WHEN** the storage foundation is used with a different project root or an isolated integration home

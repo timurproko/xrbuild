@@ -21,7 +21,8 @@ export class RecordingLibraries {
     }
     throw new LibraryError('Recording no longer exists', 404);
   }
-  paths(id) { return (this.#owners.get(id) ?? this.current).paths(id); }
+  paths(id, format) { return (this.#owners.get(id) ?? this.current).paths(id, format); }
+  rawFile(entry) { return (this.#owners.get(entry.id) ?? this.current).rawFile(entry); }
   async entry(id) { const library = await this.resolve(id); return this.#tag(await library.entry(id), library); }
   async list() {
     const merged = [];

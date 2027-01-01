@@ -95,7 +95,7 @@ export async function createPanelExtension(context) {
     return job;
   }
   async function skeleton(id) {
-    const entry = await library.entry(id), raw = library.paths(id).raw, key = identityKey(entry.id, await fs.lstat(raw));
+    const entry = await library.entry(id), raw = library.rawFile(entry), key = identityKey(entry.id, await fs.lstat(raw));
     const kept = tablesDone.get(key);
     if (kept) { tablesDone.delete(key); tablesDone.set(key, kept); return { id: entry.id, ...kept.body }; }
     if (!tablesPending.has(key)) {
@@ -133,7 +133,7 @@ export async function createPanelExtension(context) {
     }
   })();
   async function still(id) {
-    const entry = await library.entry(id), raw = library.paths(id).raw, key = identityKey(entry.id, await fs.lstat(raw));
+    const entry = await library.entry(id), raw = library.rawFile(entry), key = identityKey(entry.id, await fs.lstat(raw));
     const found = await readStill(raw);
     if (found) { void tidy(id, raw, key); return stillAnswer(entry.id, found); }
     if (tablesPending.has(key)) { await tablesPending.get(key).catch(() => {}); const made = await readStill(raw); if (made) return stillAnswer(entry.id, made); }
@@ -161,7 +161,7 @@ export async function createPanelExtension(context) {
         if (action === 'skeleton' && method === 'POST') return await skeleton(body?.id);
         if (action === 'still' && method === 'POST') return await still(body?.id);
         // Only a listed take has a file to show: the library refuses an unknown ID, a linked file or one outside its folders.
-        if (action === 'file' && method === 'POST') { const entry = await library.entry(body?.id); return { id: entry.id, file: library.paths(entry.id).raw }; }
+        if (action === 'file' && method === 'POST') { const entry = await library.entry(body?.id); return { id: entry.id, file: library.rawFile(entry) }; }
         if (action === 'capture-start' && method === 'POST') {
           await settings();
           if (playback?.busy) throw new api.PanelExtensionError('Finish playback before recording', 409);

@@ -106,6 +106,7 @@ export function validateFrameEvent(track, e, p) {
   const c = e.clocks, s = e.data.sample;
   demand((c.arrivalMs === null || time(c.arrivalMs)) && (e.uncertaintyMs === null || time(e.uncertaintyMs)) && time(c.captureMs), 'Invalid take record');
   if (track.kind === 'hands') {
+    demand(e.data.type === 'publication' && s.frame.hands.length <= 255, 'Invalid take record');
     const f = s.frame, seen = new Set();
     demand(s.sequence >= 1 && Number.isSafeInteger(s.sequence) && time(s.captureTimeMs) && finite(s.publishTimeMs) && f.hostTimeMs >= f.captureTimeMs && finite(f.trackingHz) && f.trackingHz >= 0 && f.trackingHz <= 1000, 'Invalid take record');
     for (const hand of f.hands) {
@@ -114,7 +115,7 @@ export function validateFrameEvent(track, e, p) {
     const old = p.sample; demand(!old || s.sequence > old.sequence && s.captureTimeMs >= old.captureTimeMs && s.publishTimeMs >= old.publishTimeMs, 'Invalid or out-of-order raw observation');
     p.sample = { sequence: s.sequence, captureTimeMs: s.captureTimeMs, publishTimeMs: s.publishTimeMs };
   } else {
-    demand(integer(s.sequence) && s.sequence > 0 && integer(s.frameEpoch) && (s.hands.length < 2 || s.hands[0].handedness !== s.hands[1].handedness), 'Invalid take record');
+    demand(track.kind === 'webxr-hands' && e.data.type === 'webxr-hands' && s.hands.length <= 2 && integer(s.sequence) && s.sequence > 0 && integer(s.frameEpoch) && (s.hands.length < 2 || s.hands[0].handedness !== s.hands[1].handedness), 'Invalid take record');
     for (const hand of s.hands) for (const joint of hand.joints) demand(joint.radius === undefined || joint.radius >= 0, 'Invalid take record');
     const old = p.webxr; demand(!old || s.sequence > old.sequence && s.captureTimeMs >= old.captureTimeMs && s.frameEpoch >= old.frameEpoch, 'WebXR hand samples out of order');
     p.webxr = { sequence: s.sequence, captureTimeMs: s.captureTimeMs, frameEpoch: s.frameEpoch };

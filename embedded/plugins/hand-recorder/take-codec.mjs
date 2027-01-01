@@ -2,7 +2,10 @@
 //
 //   file   = MAGIC, u32 headLength, head JSON, u32 crc32(head), chunk*, [index]
 //   chunk  = "CHNK", u32 compressedLength, u32 rawLength, u32 eventCount, u32 crc32(compressed), deflate-raw(records)
-//   index  = "XIDX", u32 length, u32 crc32(json), json { chunks, events, final }
+//   index  = "XIDX", u32 length, u32 crc32(json), json { chunks, events, final }, then the seal "XEND", u32 length of that json
+//
+// The seal alone tells a finished file from one cut short: a file that ends with it is refused if anything in it is damaged,
+// and a file without it is read up to its last intact chunk.
 //
 // A chunk holds the events of one second in global clip order and stands alone: the radius memory below restarts in each one,
 // so a chunk decodes with no other. Native hand frames and WebXR hand frames are stored as float32 tables; every other
@@ -12,8 +15,12 @@ import { demand, INPUT_LIMITS } from './input-format.mjs';
 import { parseJSON } from './input-json.mjs';
 
 export const MAGIC = Buffer.from('XRTAKE4\n');
-export const CHUNK_TAG = 'CHNK', INDEX_TAG = 'XIDX', CHUNK_HEADER = 20, MAX_CHUNK_BYTES = 128 * 1024 * 1024;
-export const crc32 = bytes => zlib.crc32(bytes);
+export const CHUNK_TAG = 'CHNK', INDEX_TAG = 'XIDX', SEAL_TAG = 'XEND', SEAL_BYTES = 8, CHUNK_HEADER = 20;
+/** A chunk's records, inflated, stay within this; the writer closes a chunk before it would pass it. */
+export const MAX_CHUNK_BYTES = 8 * 1024 * 1024, MAX_CHUNK_PAYLOAD = MAX_CHUNK_BYTES + 65536, CHUNK_TARGET_BYTES = 1024 * 1024;
+const CRC_TABLE = (() => { const table = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ c >>> 1 : c >>> 1; table[n] = c >>> 0; } return table; })();
+/** CRC-32 (zlib's), written out because `zlib.crc32` is missing before Node 22.2. */
+export function crc32(bytes) { let c = 0xffffffff; for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ c >>> 8; return (c ^ 0xffffffff) >>> 0; }
 
 const ORIGINS = ['physical', 'boundary', 'cleanup'], JOINTS = 21;
 const SIDE = 0, HANDS = 1, WEBXR = 2;
@@ -70,9 +77,9 @@ export function encodeBody(track, event) {
   if (kind === HANDS) {
     const frame = sample.frame;
     out.f64(sample.captureTimeMs); out.f64(sample.publishTimeMs); out.f64(sample.sequence); out.u32(frame.seq); out.f64(frame.trackingHz);
-    out.u8((frame.capabilities.pinch ? 1 : 0) | (frame.capabilities.grab ? 2 : 0) | (frame.capabilities.palm ? 4 : 0)); out.u8(frame.hands.length);
+    out.u8((frame.capabilities.pinch ? 1 : 0) | (frame.capabilities.grab ? 2 : 0) | (frame.capabilities.palm ? 4 : 0) | (Object.is(frame.seq, -0) ? 8 : 0)); out.u8(frame.hands.length);
     for (const hand of frame.hands) {
-      out.i32(hand.id); out.u8(hand.handedness + 1); out.u8((hand.grabbing ? 1 : 0) | hand.pinch.reduce((bits, on, index) => bits | (on ? 2 << index : 0), 0));
+      out.i32(hand.id); out.u8(hand.handedness + 1); out.u8((hand.grabbing ? 1 : 0) | hand.pinch.reduce((bits, on, index) => bits | (on ? 2 << index : 0), 0) | (Object.is(hand.id, -0) ? 32 : 0) | (Object.is(hand.handedness, -0) ? 64 : 0));
       for (const point of hand.keypoints) out.vec(point);
       for (const score of hand.scores) out.f32(score);
       for (const point of hand.pinchPositions) out.vec(point);
@@ -125,23 +132,25 @@ export function decodeRecords(raw, tracks, count) {
   const input = new In(raw), events = new Array(count), trackAt = new Uint8Array(count), kindAt = new Uint8Array(count), ends = new Array(count), memory = newMemory();
   try {
     for (let i = 0; i < count; i++) {
-      const kind = input.u8(), index = input.u8(); demand(index < tracks.length, 'Malformed take record');
+      const start = input.n, kind = input.u8(), index = input.u8(); demand(index < tracks.length, 'Malformed take record');
+      const budget = tracks[index].bounds.eventBytes;
       let event;
       if (kind === SIDE) {
-        const json = parseJSON(input.take(input.u32())); demand(json && json.trackId === tracks[index].trackId, 'Malformed take record'); event = json;
+        const length = input.u32(); demand(length <= budget, 'Malformed take record'); const json = parseJSON(input.take(length)); demand(json && json.trackId === tracks[index].trackId, 'Malformed take record'); event = json;
       } else {
         const trackSequence = input.u32(), clipSequence = input.u32(), offsetMs = input.f64(), flags = input.u8();
         const arrivalMs = flags & 1 ? input.f64() : null, uncertaintyMs = flags & 2 ? input.f64() : null, origin = ORIGINS[flags >> 2 & 3]; demand(origin, 'Malformed take record');
         if (kind === HANDS) {
-          const captureTimeMs = input.f64(), publishTimeMs = input.f64(), sequence = input.f64(), seq = input.u32(), trackingHz = input.f64(), caps = input.u8(), n = input.u8(), hands = new Array(n);
+          demand(tracks[index].kind === 'hands', 'Malformed take record');
+          const captureTimeMs = input.f64(), publishTimeMs = input.f64(), sequence = input.f64(), seqValue = input.u32(), trackingHz = input.f64(), caps = input.u8(), n = input.u8(), hands = new Array(n), seq = seqValue === 0 && caps & 8 ? -0 : seqValue;
           for (let h = 0; h < n; h++) {
-            const id = input.i32(), handedness = input.u8() - 1, bits = input.u8();
+            const idValue = input.i32(), handednessValue = input.u8() - 1, bits = input.u8(), id = idValue === 0 && bits & 32 ? -0 : idValue, handedness = handednessValue === 0 && bits & 64 ? -0 : handednessValue;
             hands[h] = { id, handedness, grabbing: (bits & 1) === 1, pinch: [(bits & 2) !== 0, (bits & 4) !== 0, (bits & 8) !== 0, (bits & 16) !== 0], keypoints: input.vecs(JOINTS), scores: input.floats(JOINTS), pinchPositions: input.vecs(4), grabPosition: input.vec(), palm: input.vecs(4) };
           }
           event = { trackId: tracks[index].trackId, trackSequence, clipSequence, offsetMs, sourceSequence: sequence, clocks: { captureMs: captureTimeMs, publishMs: publishTimeMs, arrivalMs }, uncertaintyMs, origin, data: { type: 'publication', sample: { sequence, captureTimeMs, publishTimeMs, frame: { type: 2, version: 2, seq, hostTimeMs: publishTimeMs, captureTimeMs, trackingHz, capabilities: { pinch: (caps & 1) !== 0, grab: (caps & 2) !== 0, palm: (caps & 4) !== 0 }, hands } } } };
         } else {
-          demand(kind === WEBXR, 'Malformed take record');
-          const captureTimeMs = input.f64(), sequence = input.f64(), frameEpoch = input.f64(), n = input.u8(), shapes = new Array(n);
+          demand(kind === WEBXR && tracks[index].kind === 'webxr-hands', 'Malformed take record');
+          const captureTimeMs = input.f64(), sequence = input.f64(), frameEpoch = input.f64(), n = input.u8(), shapes = new Array(n); demand(n <= 2, 'Malformed take record');
           for (let h = 0; h < n; h++) { const side = input.u8(), valid = input.u32(); demand(side < 2, 'Malformed take record'); shapes[h] = { side, valid, positions: input.vecs(popcount(valid)) }; }
           const hands = new Array(n);
           for (let h = 0; h < n; h++) {
@@ -161,7 +170,7 @@ export function decodeRecords(raw, tracks, count) {
         }
         event.trackId = tracks[index].trackId;
       }
-      events[i] = event; trackAt[i] = index; kindAt[i] = kind; ends[i] = input.n;
+      demand(input.n - start <= budget, 'Malformed take record'); events[i] = event; trackAt[i] = index; kindAt[i] = kind; ends[i] = input.n;
     }
   } catch (error) { throw new Error(error?.message?.startsWith('Malformed') || error?.message?.startsWith('Duplicate') ? error.message : 'Malformed take chunk'); }
   demand(input.n === raw.length, 'Malformed take chunk');
@@ -170,7 +179,7 @@ export function decodeRecords(raw, tracks, count) {
 
 /** A chunk frame for the records `raw`: its header and its deflate-raw payload. */
 export async function frameChunk(raw, count) {
-  demand(raw.length <= MAX_CHUNK_BYTES, 'Take chunk exceeds its bound');
+  demand(raw.length > 0 && raw.length <= MAX_CHUNK_BYTES, 'Take chunk exceeds its bound');
   const payload = await new Promise((resolve, reject) => zlib.deflateRaw(raw, { level: 6 }, (error, result) => error ? reject(error) : resolve(result)));
   const header = Buffer.alloc(CHUNK_HEADER); header.write(CHUNK_TAG, 0, 'latin1'); header.writeUInt32LE(payload.length, 4); header.writeUInt32LE(raw.length, 8); header.writeUInt32LE(count, 12); header.writeUInt32LE(crc32(payload), 16);
   return { frame: Buffer.concat([header, payload]), compressed: payload.length };
@@ -185,6 +194,9 @@ export function headFrame(head) {
   const json = Buffer.from(compactJSON(head)), out = Buffer.alloc(8 + 4 + json.length + 4); MAGIC.copy(out, 0); out.writeUInt32LE(json.length, 8); json.copy(out, 12); out.writeUInt32LE(crc32(json), 12 + json.length); return out;
 }
 export function indexFrame(index) {
-  const json = Buffer.from(compactJSON(index)), out = Buffer.alloc(12 + json.length); out.write(INDEX_TAG, 0, 'latin1'); out.writeUInt32LE(json.length, 4); out.writeUInt32LE(crc32(json), 8); json.copy(out, 12); return out;
+  const json = Buffer.from(compactJSON(index)), out = Buffer.alloc(12 + json.length + SEAL_BYTES); out.write(INDEX_TAG, 0, 'latin1'); out.writeUInt32LE(json.length, 4); out.writeUInt32LE(crc32(json), 8); json.copy(out, 12);
+  out.write(SEAL_TAG, 12 + json.length, 'latin1'); out.writeUInt32LE(json.length, 16 + json.length); return out;
 }
+/** Whether the last bytes of a file are a seal. */
+export const isSeal = tail => tail.length === SEAL_BYTES && tail.toString('latin1', 0, 4) === SEAL_TAG;
 export const HEAD_LIMIT = INPUT_LIMITS.descriptorBytes * INPUT_LIMITS.tracks + 131072;

@@ -7,9 +7,8 @@ import { ordinaryDirectory, regular } from './input-json.mjs';
 import { boundedJSON, validateManifest, journalPath, journalRecord, JOURNAL_MAX } from './capture-journal.mjs';
 import { assembleAndPublish, persistManifest } from './capture-publish.mjs';
 import { openRecording } from './input-reader.mjs';
-import { RecordingLibrary } from './library.mjs';
+import { RecordingLibrary, handsPlace } from './library.mjs';
 import { publishTake } from './capture-writer.mjs';
-import { readTakeHead } from './take-reader.mjs';
 function alive(pid) { try { process.kill(pid,0); return true; } catch(e) { if(e.code==='ESRCH') return false; throw new Error('Owner liveness is unknown'); } }
 async function prefix(dir,m) {
   const streams=[];let total=0;
@@ -28,22 +27,39 @@ async function prefix(dir,m) {
   } finally {await Promise.all(streams.map(s=>s.h.close()));}
 }
 /**
- * A binary take is its own journal, so recovery only publishes what is already in the file: every complete chunk, read as an
- * interrupted take. A take whose owner may still be writing it, or that is on another computer, is refused as a journal is.
+ * A binary take is its own journal, so recovery only publishes what is already in the file. The file is opened once, and the
+ * checks of who may still be writing it are made on that same opened file. A finished take (sealed) has no writer left, so
+ * it is published whoever still runs; one that was cut short is refused while its owner may be alive or is on another computer.
  */
 async function recoverTake(library,files,id,offlineGeneration) {
+  const pinned=await regular(files.take);
   const meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
-  if(meta)return library.entry(id);
-  const head=await readTakeHead(files.take);demand(head.id===id,'Recording ID conflict');
-  if(head.owner){
-    const local=head.owner.host===os.hostname();
-    if(local)demand(!alive(head.owner.pid),'Recording owner is alive (including possible PID reuse)');
-    else demand(offlineGeneration===id,'Owner is unverifiable; explicit offline generation required');
+  if(meta){
+    // A visible take is returned only when its metadata really describes this file.
+    const entry=await library.entry(id);demand(entry.format==='xrtake','Published recording metadata conflict');
+    const reader=await openRecording(files.take);
+    try{demand(reader.header.id===id&&entry.createdUtc===reader.header.createdUtc&&entry.duration===reader.header.durationMs/1000,'Published recording metadata conflict');}finally{await reader.close();}
+    return entry;
   }
-  return publishTake(library,files,{id,name:'Recovered take',platform:head.platform});
+  return publishTake(library,files,{id,pinned,authorize:async reader=>{
+    demand(reader.header.id===id,'Recording ID conflict');
+    if(reader.stats.sealed)return;
+    const owner=reader.origin.owner;
+    if(owner.host===os.hostname())demand(!alive(owner.pid),'Recording owner is alive (including possible PID reuse)');
+    else demand(offlineGeneration===id,'Owner is unverifiable; explicit offline generation required');
+  }});
+}
+/** The library that holds `id`: the folder the panel saves Hands takes in, or else the flat one older versions used. */
+async function locate(home,id) {
+  const places=typeof home==='string'?[handsPlace(home),home]:[home];
+  for(const place of places){
+    const library=new RecordingLibrary(place);
+    for(const name of [id+'.xrtake',id+'.meta.json',id+'.json','.partial-'+id])if(await fs.lstat(path.join(library.root,name)).then(()=>true,()=>false))return place;
+  }
+  return places.at(-1);
 }
 export async function recoverCapture(home,id,{offlineGeneration=null}={}) {
-  demand(typeof id==='string'&&UUID.test(id),'Recovery requires a UUID');const library=new RecordingLibrary(home),dir=path.join(library.root,'.partial-'+id);
+  demand(typeof id==='string'&&UUID.test(id),'Recovery requires a UUID');home=await locate(home,id);const library=new RecordingLibrary(home),dir=path.join(library.root,'.partial-'+id);
   const binary=library.paths(id);if(await fs.lstat(binary.take).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;}))return recoverTake(library,binary,id,offlineGeneration);
   await ordinaryDirectory(dir);
   const manifestFile=path.join(dir,'manifest.json'),snapshot=await boundedJSON(manifestFile),m=validateManifest(snapshot.value,id);m.tracks.forEach(validateTrack);

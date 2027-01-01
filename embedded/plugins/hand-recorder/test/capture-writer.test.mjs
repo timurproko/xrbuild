@@ -29,7 +29,7 @@ test('orphan sidecars refuse before raw publication, even with plausible matchin
   for(const duration of [600,1]){
     const home=await scratch(t),w=await createCaptureWriter(home,{tracks:[track()]});w.enqueue(candidate(event(track())),1);const files=new RecordingLibrary(home).paths(w.id);
     const foreign=JSON.stringify({version:1,id:w.id,name:'FOREIGN',duration,in:0,out:duration,createdUtc:'2026-12-11T12:00:00.000Z'});await fs.writeFile(files.meta,foreign);
-    await assert.rejects(w.finish(1000),/metadata conflict/);assert.equal(await fs.readFile(files.meta,'utf8'),foreign);
+    await assert.rejects(w.finish(1000),/metadata conflict/);await assert.rejects(fs.access(files.json),{code:'ENOENT'});await assert.rejects(new RecordingLibrary(home).entry(w.id),{code:'ENOENT'},'a foreign sidecar does not make the capture visible');assert.equal(await fs.readFile(files.meta,'utf8'),foreign);
   }
 });
 
@@ -57,6 +57,11 @@ test('1000-Hz movement remains bounded and 255-hand event sizing is measured',as
 test('short writes are retried; zero writes fail; foreign UUID bytes never overwritten',async t=>{
   let result='';await writeAll({async write(b,at,n){const size=Math.min(n,2);result+=b.subarray(at,at+size).toString();return{bytesWritten:size};}},Buffer.from('abcdef'));assert.equal(result,'abcdef');await assert.rejects(writeAll({async write(){return{bytesWritten:0};}},Buffer.from('a')));
   const home=await scratch(t),h=track(),w=await createCaptureWriter(home,{tracks:[h]});await w.abandon();const id='22222222-2222-4222-8222-222222222222',raw=path.join(home,'recordings',id+'.json');await fs.writeFile(raw,'foreign');await assert.rejects(createCaptureWriter(home,{tracks:[h],id}),/already exists/);assert.equal(await fs.readFile(raw,'utf8'),'foreign');assert.deepEqual(await new RecordingLibrary(home).list(),[]);
+  const late=await createCaptureWriter(home,{tracks:[h]});late.enqueue(candidate(event(h)),1);const mine=new RecordingLibrary(home).paths(late.id).json;await fs.writeFile(mine,'foreign');await assert.rejects(late.finish(1000),/already exists/);assert.equal(await fs.readFile(mine,'utf8'),'foreign');assert.deepEqual(await new RecordingLibrary(home).list(),[],'a UUID taken after the capture began is never overwritten or listed');
+});
+test('writeAll retries short writes at the position it was given and fails on a write of nothing',async()=>{
+  const seen=[];await writeAll({async write(b,at,n,position){const size=Math.min(n,3);seen.push([at,position]);return{bytesWritten:size};}},Buffer.from('abcdefg'),100);assert.deepEqual(seen,[[0,100],[3,103],[6,106]]);
+  await assert.rejects(writeAll({async write(){return{bytesWritten:0};}},Buffer.from('a'),5),/Short storage write/);
 });
 test('maximum active duration, idle takes, descriptor isolation and disk errors are explicit',async t=>{
   const h=track(),home=await scratch(t),w=await createCaptureWriter(home,{tracks:[h],maxDurationSeconds:600});h.trackId='changed-after-arm';assert.ok(w.enqueue(candidate(event(track())),1));const entry=await w.finish(600000);assert.equal(entry.duration,600);

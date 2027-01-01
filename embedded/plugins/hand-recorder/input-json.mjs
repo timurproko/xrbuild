@@ -97,4 +97,5 @@ export async function hashHandle(handle, size) {
   const hash = createHash('sha256'), b = Buffer.alloc(65536);
   for (let at = 0; at < size;) { const { bytesRead } = await handle.read(b, 0, Math.min(b.length, size - at), at); demand(bytesRead > 0, 'Recording changed during hash'); hash.update(b.subarray(0, bytesRead)); at += bytesRead; } return hash.digest('hex');
 }
-export async function writeAll(handle, bytes) { let at = 0; while (at < bytes.length) { const r = await handle.write(bytes, at, bytes.length - at, null); demand(r.bytesWritten > 0, 'Short storage write'); at += r.bytesWritten; } }
+/** Writes all of `bytes`, at `position` in the file when given, else where the handle stands, retrying short writes. */
+export async function writeAll(handle, bytes, position = null) { let at = 0; while (at < bytes.length) { const r = await handle.write(bytes, at, bytes.length - at, position === null ? null : position + at); demand(r.bytesWritten > 0, 'Short storage write'); at += r.bytesWritten; } }

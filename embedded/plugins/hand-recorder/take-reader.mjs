@@ -2,63 +2,63 @@
 // once: it hashes the file, checks every chunk's checksum, decodes and validates every event, and hands each to `observe`.
 // Only chunk positions and the few checkpoint states are kept; `events()` decodes the chunks it needs again, which is
 // milliseconds per second of take, so playback holds no more than two chunks' events at a time.
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { UUID } from './format.mjs';
 import { INPUT_LIMITS, demand, label, progress, validateEvent, validateFrameEvent, validateInputHeader, validateTrack, owned } from './input-format.mjs';
 import { regular, same, parseJSON } from './input-json.mjs';
-import { MAGIC, CHUNK_TAG, INDEX_TAG, CHUNK_HEADER, MAX_CHUNK_BYTES, HEAD_LIMIT, crc32, decodeRecords, inflateChunk, freezeDeep } from './take-codec.mjs';
+import { MAGIC, CHUNK_TAG, INDEX_TAG, SEAL_BYTES, CHUNK_HEADER, MAX_CHUNK_BYTES, MAX_CHUNK_PAYLOAD, HEAD_LIMIT, crc32, isSeal, decodeRecords, inflateChunk, freezeDeep } from './take-codec.mjs';
 
-/** Forward reader of a file in blocks of at least 1 MB, each byte hashed once in order. */
+/** Forward reader of a file in blocks of at least 1 MB, each byte hashed once in order. It starts from the bytes already read. */
 class Scanner {
-  constructor(handle, size, hash) { this.handle = handle; this.size = size; this.hash = hash; this.buf = Buffer.alloc(0); this.off = 0; this.filePos = 0; this.at = 0; }
+  constructor(handle, size, hash, lead) { this.handle = handle; this.size = size; this.hash = hash; this.buf = lead; this.off = 0; this.filePos = lead.length; this.at = 0; this.last = lead.subarray(-SEAL_BYTES); hash.update(lead); }
+  #seen(block) { this.hash.update(block); this.last = Buffer.concat([this.last, block]).subarray(-SEAL_BYTES); }
   async take(n) {
     if (this.at + n > this.size) return null;
     if (this.buf.length - this.off < n) {
       const want = Math.min(this.size - this.filePos, Math.max(n - (this.buf.length - this.off), 1 << 20)), block = Buffer.allocUnsafe(want);
       let got = 0; while (got < want) { const { bytesRead } = await this.handle.read(block, got, want - got, this.filePos + got); demand(bytesRead > 0, 'Recording changed during hash'); got += bytesRead; }
-      this.hash.update(block); this.filePos += want; this.buf = Buffer.concat([this.buf.subarray(this.off), block]); this.off = 0;
+      this.#seen(block); this.filePos += want; this.buf = Buffer.concat([this.buf.subarray(this.off), block]); this.off = 0;
     }
     const out = this.buf.subarray(this.off, this.off + n); this.off += n; this.at += n; return out;
   }
   /** Reads and hashes whatever follows, so the digest always covers the whole file. */
-  async finish() { while (this.filePos < this.size) { const block = Buffer.allocUnsafe(Math.min(1 << 20, this.size - this.filePos)), { bytesRead } = await this.handle.read(block, 0, block.length, this.filePos); demand(bytesRead > 0, 'Recording changed during hash'); this.hash.update(block.subarray(0, bytesRead)); this.filePos += bytesRead; } }
+  async finish() { while (this.filePos < this.size) { const block = Buffer.allocUnsafe(Math.min(1 << 20, this.size - this.filePos)), { bytesRead } = await this.handle.read(block, 0, block.length, this.filePos); demand(bytesRead > 0, 'Recording changed during hash'); this.#seen(block.subarray(0, bytesRead)); this.filePos += bytesRead; } }
 }
 
 function checkedHead(head) {
   demand(head && Object.getPrototypeOf(head) === Object.prototype && head.format === 'xrbuild-input-take' && head.version === 4 && typeof head.id === 'string' && UUID.test(head.id) && label(head.createdUtc), 'Unsupported take header');
   demand(head.timeline && head.timeline.clock === 'active-monotonic' && head.timeline.pausedTime === 'excluded' && Number.isFinite(head.timeline.latenessMs) && head.timeline.latenessMs >= 0 && head.timeline.latenessMs <= 1000, 'Unsupported take header');
   demand(Array.isArray(head.tracks) && head.tracks.length > 0 && head.tracks.length <= INPUT_LIMITS.tracks, 'No typed tracks');
+  const owner = head.owner; demand(owner && Number.isSafeInteger(owner.pid) && owner.pid > 0 && label(owner.startedAt) && label(owner.host), 'Unsupported take header');
   head.tracks.forEach(validateTrack); demand(new Set(head.tracks.map(t => t.trackId)).size === head.tracks.length, 'Duplicate track ID');
   return head;
 }
 
-export async function openBinaryTake({ absolute, stat, handle, observe }) {
+export async function openBinaryTake({ absolute, stat, handle, observe, lead }) {
   demand(same(stat, await handle.stat()), 'Recording changed during open');
-  const hasher = createHash('sha256'), scan = new Scanner(handle, stat.size, hasher);
+  const hasher = createHash('sha256'), scan = new Scanner(handle, stat.size, hasher, lead);
   demand((await scan.take(MAGIC.length))?.equals(MAGIC), 'Unsupported take file');
   const headLength = (await scan.take(4))?.readUInt32LE(0); demand(headLength > 0 && headLength <= HEAD_LIMIT, 'Take header exceeds its bound');
   const headBytes = await scan.take(headLength), headCrc = (await scan.take(4))?.readUInt32LE(0); demand(headBytes && crc32(headBytes) === headCrc, 'Take header checksum failure');
   const head = checkedHead(parseJSON(headBytes)), tracks = head.tracks.map(owned);
   const streams = tracks.map(track => ({ track, watch: undefined, p: progress(), checkpoints: [] })), chunks = [];
-  let total = 0, lastOffset = -1, lastClip = 0, index = null, torn = false;
+  let total = 0, lastOffset = -1, lastClip = 0, index = null, torn = false, indexCount = 0;
   for (;;) {
     const tagBytes = await scan.take(4); if (!tagBytes) { torn = scan.at < stat.size; break; }
     const tag = tagBytes.toString('latin1');
     if (tag === INDEX_TAG) {
       const header = await scan.take(8); if (!header) { torn = true; break; }
       const length = header.readUInt32LE(0), crc = header.readUInt32LE(4); demand(length <= INPUT_LIMITS.descriptorBytes + chunks.length * 512 + 65536, 'Take index exceeds its bound');
-      const json = await scan.take(length); if (!json || crc32(json) !== crc) { torn = true; break; }
-      index = parseJSON(json); demand(scan.at === stat.size, 'Trailing recording bytes'); break;
+      const json = await scan.take(length), seal = json && await scan.take(SEAL_BYTES); if (!json || !seal || crc32(json) !== crc || !isSeal(seal) || seal.readUInt32LE(4) !== length) { torn = true; break; }
+      demand(scan.at === stat.size, 'Trailing recording bytes'); index = parseJSON(json); break;
     }
     if (tag !== CHUNK_TAG) { torn = true; break; }
     const header = await scan.take(CHUNK_HEADER - 4); if (!header) { torn = true; break; }
     const meta = { compressed: header.readUInt32LE(0), raw: header.readUInt32LE(4), events: header.readUInt32LE(8), crc: header.readUInt32LE(12) };
-    demand(meta.raw <= MAX_CHUNK_BYTES && meta.compressed <= MAX_CHUNK_BYTES && meta.events > 0 && meta.events <= INPUT_LIMITS.events - total, 'Take chunk exceeds its bound');
+    demand(meta.raw > 0 && meta.raw <= MAX_CHUNK_BYTES && meta.compressed <= MAX_CHUNK_PAYLOAD && meta.events > 0 && meta.events <= meta.raw / 2 && meta.events <= INPUT_LIMITS.events - total, 'Take chunk exceeds its bound');
     const payload = await scan.take(meta.compressed); if (!payload) { torn = true; break; }
-    if (crc32(payload) !== meta.crc) { torn = true; break; }
-    const { events, trackAt, kindAt } = decodeRecords(inflateChunk(payload, meta), tracks, meta.events);
+    let inflated; try { inflated = inflateChunk(payload, meta); } catch { torn = true; break; }
+    const { events, trackAt, kindAt } = decodeRecords(inflated, tracks, meta.events);
     const entry = { at: scan.at - CHUNK_HEADER - meta.compressed, ...meta, firstMs: events[0].offsetMs, lastMs: events.at(-1).offsetMs, firstClip: events[0].clipSequence, lastClip: events.at(-1).clipSequence, trackFirst: tracks.map(() => null) };
     for (let i = 0; i < events.length; i++) {
       const event = events[i], stream = streams[trackAt[i]];
@@ -66,16 +66,15 @@ export async function openBinaryTake({ absolute, stat, handle, observe }) {
       if (kindAt[i] !== 0) validateFrameEvent(stream.track, event, stream.p); else validateEvent(stream.track, event, stream.p, Infinity);
       demand(event.offsetMs >= lastOffset && event.clipSequence > lastClip, 'Invalid global clip order'); lastOffset = event.offsetMs; lastClip = event.clipSequence;
       if (stream.watch === undefined) stream.watch = observe?.(stream.track) ?? null; stream.watch?.(event);
-      if (event.data.type === 'checkpoint') stream.checkpoints.push({ offsetMs: event.offsetMs, state: event.data.state });
+      if (event.data.type === 'checkpoint') { demand(++indexCount <= INPUT_LIMITS.indexEntries, 'Sparse index exceeds bound'); stream.checkpoints.push({ offsetMs: event.offsetMs, chunk: chunks.length, ordinal: i }); }
       if (entry.trackFirst[trackAt[i]] === null) entry.trackFirst[trackAt[i]] = event.offsetMs;
     }
     total += meta.events; chunks.push(entry);
   }
-  if (!index) {
-    // Cut short: a sealed take ends with its index, so every complete chunk stands and the torn tail is dropped.
-    demand(torn || scan.at === stat.size, 'Malformed take'); await scan.finish(); demand(chunks.length > 0 && total > 0, 'No usable recording prefix');
-  } else demand(!torn, 'Take is cut short');
   await scan.finish(); demand(scan.filePos === stat.size, 'Recording changed during hash'); const hash = hasher.digest('hex');
+  // Only a file that lacks the seal was cut short; damage in a sealed file is never read as a shorter take.
+  if (!index) { demand(!isSeal(scan.last), 'Sealed take is damaged'); demand(torn || scan.at === stat.size, 'Malformed take'); demand(chunks.length > 0 && total > 0, 'No usable recording prefix'); }
+  else demand(!torn, 'Take is cut short');
   let final;
   if (index) {
     demand(index && Array.isArray(index.chunks) && index.chunks.length === chunks.length && index.events === total && index.final && typeof index.final === 'object', 'Take index does not match its chunks');
@@ -130,26 +129,14 @@ export async function openBinaryTake({ absolute, stat, handle, observe }) {
   };
   await assertPinned();
   return {
-    header: owned(header), tracks: Object.freeze(tracks), hash, identity: Object.freeze({ dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs }),
-    stats: Object.freeze({ events: total, indexEntries: chunks.length, maxDecodedPayloads: 2, frontierCount: tracks.length }), events: merged, frontiers: () => timing,
+    origin: owned({ owner: head.owner, platform: head.platform ?? null, name: index?.final?.name ?? null }), header: owned(header), tracks: Object.freeze(tracks), hash, identity: Object.freeze({ dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs }),
+    stats: Object.freeze({ events: total, indexEntries: chunks.length, maxDecodedPayloads: 2, frontierCount: tracks.length, sealed: index !== null }), events: merged, frontiers: () => timing,
     async checkpoint(trackId, positionMs) {
       demand(!closed && !iterating && Number.isFinite(positionMs) && positionMs >= 0); await assertPinned(); const s = streams.find(s => s.track.trackId === trackId); demand(s, 'Unknown track');
       const hit = s.checkpoints.filter(i => i.offsetMs <= positionMs).at(-1);
       if (!hit) return { offsetMs: 0, state: s.track.initialState };
-      return owned({ offsetMs: hit.offsetMs, state: hit.state });
+      return owned({ offsetMs: hit.offsetMs, state: (await load(hit.chunk)).events[hit.ordinal].data.state });
     },
     async close() { if (!closed) { demand(!iterating, 'Finish reader iteration before closing'); closed = true; cache.clear(); await handle.close(); } },
   };
-}
-
-/** The head block of a take file: who wrote it, when, for which tracks. Nothing else is read. */
-export async function readTakeHead(file) {
-  const absolute = path.resolve(file); await regular(absolute); const handle = await fs.open(absolute, 'r');
-  try {
-    const lead = Buffer.alloc(12); const { bytesRead } = await handle.read(lead, 0, 12, 0);
-    demand(bytesRead === 12 && lead.subarray(0, MAGIC.length).equals(MAGIC), 'Unsupported take file');
-    const length = lead.readUInt32LE(8); demand(length > 0 && length <= HEAD_LIMIT, 'Take header exceeds its bound');
-    const body = Buffer.alloc(length + 4), read = await handle.read(body, 0, body.length, 12); demand(read.bytesRead === body.length && crc32(body.subarray(0, length)) === body.readUInt32LE(length), 'Take header checksum failure');
-    return checkedHead(parseJSON(body.subarray(0, length)));
-  } finally { await handle.close(); }
 }

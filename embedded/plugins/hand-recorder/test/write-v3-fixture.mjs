@@ -1,5 +1,6 @@
 // Owner-local synthetic fixture command. Cross-owner CEF tests invoke this process instead of
 // importing a private writer or constructing playback files themselves. Playback still uses the sole reader.
+// It writes JSON v3 takes through the test-only legacy writer, the format older versions saved; new takes are binary.
 import fs from 'node:fs/promises';
 import { createCaptureWriter } from './legacy-json-writer.mjs';
 const [home, planFile] = process.argv.slice(2);

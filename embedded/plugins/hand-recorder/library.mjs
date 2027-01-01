@@ -1,12 +1,11 @@
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { UUID, MAX_CLIP_BYTES } from './format.mjs';
 
 /** The platforms a take can come from; a take without one is shown as Unknown. */
 export const PLATFORMS = Object.freeze(['browser', 'desktop', 'station', 'headset']);
-export const TAKE_EXTENSION = '.xrtake';
+export const TAKE_EXTENSION = '.xrtake', TAKE_FORMAT = 'xrtake';
 export class LibraryError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
 const missing = e => { if (e.code === 'ENOENT') return null; throw e; };
 const revision = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -43,6 +42,7 @@ function checked(value, id) {
   if (!value || value.version !== 1 || value.id !== id || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 100 || /[\x00-\x1f]/.test(value.name) || !Number.isFinite(value.duration) || value.duration <= 0 || value.duration > 600 || !Number.isFinite(value.in) || !Number.isFinite(value.out) || value.in < 0 || value.in >= value.out || value.out > value.duration) throw new LibraryError('Invalid recording metadata');
   if(value.kinds!==undefined&&(!Array.isArray(value.kinds)||!value.kinds.length||value.kinds.length>16||new Set(value.kinds).size!==value.kinds.length||value.kinds.some(k=>!['hands','webxr-hands','mouse','keyboard'].includes(k))))throw new LibraryError('Invalid recording kind summary');
   if(value.platform!==undefined&&!PLATFORMS.includes(value.platform))throw new LibraryError('Invalid recording platform');
+  if(value.format!==undefined&&value.format!==TAKE_FORMAT)throw new LibraryError('Invalid recording format');
   return value;
 }
 /** Where new Hands takes are kept, under the person's own user folder: `<home>/recordings/hands`. */
@@ -58,18 +58,20 @@ export class RecordingLibrary {
     this.#sidecarOperations.set(file, work);
     return work.finally(() => { if (this.#sidecarOperations.get(file) === work) this.#sidecarOperations.delete(file); });
   }
-  paths(id) {
+  /** `format` is what the take's own metadata says it was committed as; without one the take is the JSON file older versions wrote. */
+  paths(id, format) {
     if (typeof id !== 'string' || !UUID.test(id)) throw new LibraryError('Invalid recording ID');
     const json = path.join(this.root, `${id}.json`), take = path.join(this.root, `${id}${TAKE_EXTENSION}`);
-    // A take is one file: the binary one when it exists, otherwise the JSON one older versions wrote.
-    return { raw: existsSync(take) ? take : json, take, meta: path.join(this.root, `${id}.meta.json`) };
+    return { raw: format === TAKE_FORMAT ? take : json, json, take, meta: path.join(this.root, `${id}.meta.json`) };
   }
+  /** The file a listed take is stored in. */
+  rawFile(entry) { return this.paths(entry.id, entry.format).raw; }
   async ensure(create = false) { return directory(this.root, create); }
   async entry(id) {
     const files = this.paths(id);
     if (!await this.ensure()) throw new LibraryError('Recording no longer exists', 404);
     const state = await this.#withSidecar(files.meta, () => metadata(files.meta)), value = checked(state.value, id);
-    await fileInfo(files.raw, MAX_CLIP_BYTES);
+    await fileInfo(this.paths(id, value.format).raw, MAX_CLIP_BYTES);
     return { ...value, revision: state.revision };
   }
   async list() {
@@ -97,7 +99,7 @@ export class RecordingLibrary {
       // An older take saved without createdUtc is listed with fileUtc, when its file was last written, so it can still be
       // dated. Only the list adds it: an edit writes entry() back, and must not store a time that was never recorded.
       const value = await this.entry(id);
-      result.push(value.createdUtc ? value : { ...value, fileUtc: (await fs.lstat(this.paths(id).raw)).mtime.toISOString() });
+      result.push(value.createdUtc ? value : { ...value, fileUtc: (await fs.lstat(this.rawFile(value))).mtime.toISOString() });
     }
     return result.sort((a, b) => String(b.createdUtc ?? '').localeCompare(String(a.createdUtc ?? '')) || a.id.localeCompare(b.id));
   }
@@ -121,7 +123,7 @@ export class RecordingLibrary {
   }
   /** Only the capture writer calls this after publishing a validated raw file. */
   async commit(value) {
-    const { raw } = this.paths(value.id);
+    const { raw } = this.paths(value.id, value.format);
     return this.locked(async () => {
       await fileInfo(raw, MAX_CLIP_BYTES);
       await this.writeMeta(value.id, value, false);
@@ -130,12 +132,11 @@ export class RecordingLibrary {
   }
   async edit(action, input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new LibraryError('Recording operation requires an ID and revision');
-    const files = this.paths(input.id);
     return this.locked(async () => {
       if (this.active() === input.id) throw new LibraryError('Finish this recording operation before changing the file', 409);
       const current = await this.entry(input.id);
       if (input.revision !== current.revision) throw new LibraryError('Recording changed; reload before editing', 409);
-      const value = { ...current }; delete value.revision;
+      const files = this.paths(current.id, current.format), value = { ...current }; delete value.revision;
       if (action === 'rename') {
         if (typeof input.name !== 'string' || input.name.length > 100 || /[\x00-\x1f]/.test(input.name)) throw new LibraryError('Name must contain at most 100 characters');
         if (!input.name.trim()) return current;

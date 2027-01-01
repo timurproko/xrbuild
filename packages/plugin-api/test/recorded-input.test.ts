@@ -65,6 +65,15 @@ test('bounded immutable JSON refuses accessors, cycles, prototypes and sparse ar
   const original = { nested: [1,2] }; const copy = recordedInputCopy(original); original.nested[0] = 9;
   assert.equal(copy.nested[0], 1); assert.throws(() => copy.nested.push(3));
 });
+test('the byte bound of a copied value is the exact size of its JSON, also for escaped keys and strings', () => {
+  const inherited = Object.create({ extra: { deep: 1 } }); inherited.own = 1;
+  const values: unknown[] = [{ '\u0001': '\u0001', '\u0002': '\u0002' }, ['\u0001'.repeat(5), '\u2028', '\u6587\u5b57'], { a: [1.5e-300, -0.000001, 123456789012345680000], b: [true, false, null], c: { d: {} } }, [], {}, 'x', -1.2345678901234567e-7];
+  for (const value of values) {
+    const exact = Buffer.byteLength(JSON.stringify(value));
+    assert.deepEqual(recordedInputCopy(value, exact), value); assert.throws(() => recordedInputCopy(value, exact - 1), /input-bound/);
+  }
+  assert.throws(() => recordedInputCopy(inherited));
+});
 test('independent future kind registration is bounded and does not advertise target support', () => {
   const c = new RecordedInputCodecs();
   c.register({ kind: 'fixture-controller', schema: 'axis-v1', maxBytes: 1024, validate: d => !!d && (d as any).axis === 0 });
