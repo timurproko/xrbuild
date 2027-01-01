@@ -153,7 +153,10 @@ test('opaque AO uses the current mono or SBS eye, without modifying protected dr
         rt.dispose(); r.dispose(); r.forceContextLoss();
         return {result, errors, authoredFrames, fallback, cacheTransition};
       }` : null }],
-    build: { write: false, target: 'es2022', lib: { entry, name: 'aoProbe', formats: ['iife'] }, minify: false },
+    // The runtime is ES module code, which is always strict. Vite 8's iife output drops strict mode, so a write to
+    // the locked material's read-only key would fail silently instead of falling back. The probe keeps the module's semantics.
+    build: { write: false, target: 'es2022', lib: { entry, name: 'aoProbe', formats: ['iife'] }, minify: false,
+      rollupOptions: { output: { intro: "'use strict';" } } },
   });
   await withBrowser(async ({ evaluate, on, send }) => {
     await send('Runtime.enable');
