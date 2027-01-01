@@ -147,18 +147,21 @@ test('a fixture page keeps every Resource Timing entry past Chrome\'s 250-entry 
 // shows its content, and navigate failed with 'Page not ready'. The hung host is a local server that never answers,
 // named fonts.localhost: Chrome finds that name on this machine without DNS, so only the fixture's own rule stops it.
 test('a fixture page fails a request to an outside host at once, so a host that never answers cannot hold its load', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
-  let reached = 0;
+  let reached = 0, page = '';
   const silent = http.createServer(() => undefined).on('connection', () => { reached++; });
-  const port = (server: http.Server) => (server.address() as { port: number }).port;
   const server = http.createServer((request, response) => {
     if (request.url === '/local.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end('window.localServed = true'); return; }
     response.writeHead(200, { 'content-type': 'text/html' });
-    response.end(`<!doctype html><title>Outside</title><link rel="stylesheet" href="http://fonts.localhost:${port(silent)}/css2" onerror="window.outsideFailed = true"><script src="http://localhost:${port(server)}/local.js"></script>`);
+    response.end(page);
   });
   await Promise.all([silent, server].map(each => new Promise<void>(resolve => each.listen(0, '127.0.0.1', resolve))));
+  // Written once while both servers listen: Chrome's favicon request can reach the page server after the silent server
+  // has closed, when its address is null.
+  const [silentPort, serverPort] = [silent, server].map(each => (each.address() as { port: number }).port);
+  page = `<!doctype html><title>Outside</title><link rel="stylesheet" href="http://fonts.localhost:${silentPort}/css2" onerror="window.outsideFailed = true"><script src="http://localhost:${serverPort}/local.js"></script>`;
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
-      await navigate(`http://127.0.0.1:${port(server)}/`, `document.readyState === 'complete'`);
+      await navigate(`http://127.0.0.1:${serverPort}/`, `document.readyState === 'complete'`);
       assert.equal(await evaluate('window.localServed'), true, 'a test server reached as localhost answers');
       assert.equal(await evaluate('window.outsideFailed'), true, 'the outside stylesheet failed');
       assert.equal(reached, 0, 'the outside request never left Chrome');
