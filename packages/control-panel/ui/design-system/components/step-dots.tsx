@@ -1,0 +1,18 @@
+import type { HTMLAttributes } from 'react';
+import { join } from './types.ts';
+
+export interface StepDotsProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
+  /** How many parts the step has. */
+  count: number;
+  /** The part in progress, from 0, or -1 before the first; the parts before it are done. */
+  current: number;
+}
+
+/** A row of dots for the parts of one step: those done, the current one and those to come. It reads as "Part 2 of 4". */
+export function StepDots({ count, current, className, ...rest }: StepDotsProps) {
+  return <div {...rest} className={join('ds-step-dots', className)}>
+    <span className="ds-visually-hidden">{current < 0 ? `${count} parts` : `Part ${current + 1} of ${count}`}</span>
+    {Array.from({ length: count }, (_, part) =>
+      <span key={part} className="ds-step-dot" aria-hidden="true" data-state={part < current ? 'done' : part === current ? 'current' : undefined} />)}
+  </div>;
+}

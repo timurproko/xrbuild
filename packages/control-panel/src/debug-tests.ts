@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { catalog, executeCheck, preparationFor, type CheckIO } from '@xr-build/pc-checks/engine';
 import { HttpError, readJson, sendJson } from './http.ts';
-import { shareReading, stageOf } from './debug-test-readings.ts';
+import { missingResult, shareReading, stageOf } from './debug-test-readings.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { copyWindowsFile, requireFileCopyHost } from './debug-test-clipboard.ts';
 import { diagnosticLog, diagnosticText } from './debug-test-diagnostics.ts';
@@ -30,7 +30,7 @@ export class DebugTests {
   ownsRequest(req: IncomingMessage) { return !!this.leaseHeader && this.leaseHeader === req.headers['x-xrb-check-session']; }
   async reserveCopy(directory: string) {
     if (!this.active) throw new Error('The diagnostic run ended before the copy was reserved.');
-    await this.ports.archive.reserveCopy(this.active.id,directory);
+    await this.ports.archive.reserveCopy(this.active,directory);
   }
   private respond: ((answer: string) => void) | null = null;
   private next: AbortController | null = null;
@@ -124,6 +124,8 @@ export class DebugTests {
         return { signal: press.signal, end: () => { if (this.next === press) this.next = null; run.canAdvance = false; update('advance-ended'); } };
       },
       completed: id=>{complete(id);update('completed:'+id);},
+      // The question, instruction or step that follows saves it.
+      substeps: state => { run.substeps = state ?? undefined; },
       part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; run.displayInstruction = undefined; update('part:'+id); },
       instruction: (text, preparation, displayInstruction, stage) => {
         if (signal.aborted) return;
@@ -148,6 +150,7 @@ export class DebugTests {
         if (evidence.label === 'Rendering' && (!evidence.renderBefore || evidence.renderAfter?.some(v=>!v || v.foveation === null))) incomplete = true;
         if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) incomplete = true;
         if (evidence.connection?.stopped) incomplete = true;
+        if (missingResult(evidence)) incomplete = true;
         if (evidence.movedOn || evidence.skipped) incomplete = true;
         if (evidence.installedBuild) run.build = evidence.installedBuild;
         observations.push({part:part ?? run.current,attempt:run.attempt,...evidence}); update('measurement');
@@ -167,7 +170,7 @@ export class DebugTests {
     try {
       for (;;) {
         try {
-          await this.runCheck({ ...run, exe, app: run.app || null, port:this.ports.port, out:archive.folder(run.id), render:null, tracking:null, step:null }, io);
+          await this.runCheck({ ...run, exe, app: run.app || null, port:this.ports.port, out:archive.folder(run), render:null, tracking:null, step:null }, io);
           signal.throwIfAborted();
           if (!bench && run.current) complete(run.current);
           const parts = choices.find(c=>c.id === run.check)!.parts.filter(p=>run.part === 'all' || p.id === run.part);
@@ -178,7 +181,7 @@ export class DebugTests {
           const reason = (error as Error).message; run.diagnostic = reason; run.instruction = reason; update('failed');
           if (run.attempt > 1 || run.current || /could not confirm cancellation|could not remove|could not close/i.test(reason)) throw error;
           if (await question(reason, ['Retry preparation','Save failure'], true) !== 'Retry preparation') throw error;
-          run.attempt++; run.current = null; if (run.preparation) run.preparation.current = 0; run.instruction = 'Checking prerequisites again.'; update('retry');
+          run.attempt++; run.current = null; run.substeps = undefined; if (run.preparation) run.preparation.current = 0; run.instruction = 'Checking prerequisites again.'; update('retry');
         }
       }
     } catch (error) { run.outcome = signal.aborted ? 'stopped' : 'failed'; run.instruction = signal.aborted ? 'Stopped.' : (error as Error).message; }
@@ -186,7 +189,7 @@ export class DebugTests {
       this.note = null;
       // A Hands take still recording belongs to this run: it is saved before the run's report closes.
       await this.ports.endCaptures?.().catch(error => this.ports.log(`Could not end the capture: ${(error as Error).message}`));
-      run.prompt = null; update(run.outcome); await writes;
+      run.prompt = null; run.substeps = undefined; update(run.outcome); await writes;
       if (journalError) throw journalError;
       // A failed run keeps its reason and the panel's Output lines, so the report alone says why a headset check gave up.
       const output = this.ports.outputLines?.(run.start) ?? [];

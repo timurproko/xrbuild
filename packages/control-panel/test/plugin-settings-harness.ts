@@ -1,6 +1,6 @@
 // Test-only adapter over the actual UI functions, without evaluating the app's startup code.
 import fs from 'node:fs/promises';
-import ts from 'typescript';
+import ts from 'typescript-5';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { runtimeSettingShown } from '../ui/shared/models/plugin-model.ts';
 import { appSource } from './app-source.ts';

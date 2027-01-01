@@ -868,11 +868,18 @@ test('real CEF mixed writer: interleaved equal-time tracks reach Out with one cl
 test('real CEF mixed writer: max-duration-finalized empty tail ends both holds at the verified file frontier', { skip: !enabled, timeout: 40000 }, async t => {
   const f = await setup(t, false, false, true, {}); await wait(() => f.snapshots.get('/root')?.painted === true);
   const clip = { ...mixedClip(5000), maxDurationSeconds: 5, stopReason: 'max-duration' };
-  for (const track of clip.tracks) track.events = track.events.filter(e => (e as any).offsetMs <= 16);
+  // While the test holds the broker clock after the pinch, the page's own playback clock keeps running in real time up
+  // to the next recorded event of any kind, or to Out when none is left. The mouse move at 24, button still held, is that
+  // next event. Without it, Out at 5000 lets the pinch frame age past the pointer's 250 ms freshness and the 400 ms grace
+  // when the page renders or the test reads late. A recorded event still ahead stops a broker clock jump at its offset,
+  // so the move is consumed before the one jump across the empty tail.
+  for (const track of clip.tracks) track.events = track.events.filter(e => (e as any).offsetMs <= 24);
   const r = await recorder(t, f, clip, true); const initial = await r.command('play'); assert.equal(initial.durationMs, 5000);
   await firstRecordedHandHold(f);
-  await wait(() => f.broker.consumerClock(f.target().targetId, f.target().consumerEpoch)?.consumedSequence === 4);
-  await f.command('hands-clear-events'); f.advance(5000 - (await r.state()).positionMs);
+  const clock = () => f.broker.consumerClock(f.target().targetId, f.target().consumerEpoch);
+  await wait(() => clock()?.consumedSequence === 4);
+  await f.command('hands-clear-events'); f.advance(24 - clock()!.positionMs);
+  await wait(() => clock()?.consumedSequence === 5); f.advance(5000 - clock()!.positionMs);
   await wait(() => !handSnapshot(f).active && !handSnapshot(f).pointerDown && !handSnapshot(f).hands.length);
   assert.equal(mixedMouse(f, 'click').length, 0);
   assert.equal(handSnapshot(f).dom.includes('click'), false);

@@ -3,10 +3,12 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { JobRunner, JobCancelled, killTree, runProcess } from '../src/jobs.ts';
+import { JobRunner, JobCancelled, endSuspendedLeftovers, killTree, runProcess } from '../src/jobs.ts';
 import { runGit, runUpdate, type GitRunner } from '../src/update.ts';
 import { CHECKOUT_JOURNAL } from '../src/update-checkout.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { fixture, git } from './helpers/update-fixture.ts';
+import { SUSPENDED_HOLDER } from './helpers/suspended-holder.ts';
 
 const until = async (check: () => boolean | Promise<boolean>) => {
   const end = Date.now() + 15000;
@@ -118,4 +120,64 @@ test('Cancel in Pull kills real Git and its descendants, retains a partial check
   assert.equal(await fs.readFile(path.join(dir, 'other.txt'), 'utf8'), 'unrelated local edit\n');
   await assert.rejects(fs.access(path.join(dir, '.git', CHECKOUT_JOURNAL)), { code: 'ENOENT' });
   assert.equal(git(dir, 'diff', '--cached', '--name-only'), '');
+});
+
+// The holder's parent exits before the Cancel, so nothing left ties the holder to the command: the sweep only names it,
+// and the Cancel still ends.
+for (const runner of ['runGit', 'runProcess'] as const) test(`Cancel of ${runner} ends when a process its tree left suspended holds the output`, { skip: process.platform !== 'win32', timeout: 60_000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'suspended-holder' });
+  const holder = path.join(root, 'holder.ps1'), owned = path.join(root, 'owned.cjs');
+  await fs.writeFile(holder, SUSPENDED_HOLDER);
+  await fs.writeFile(owned, `const b=require('node:child_process').spawn('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',${JSON.stringify(holder)}],{stdio:'inherit'});
+    b.on('exit',code=>console.log('PARENT EXITED '+code));setInterval(()=>{},1000);`);
+  const lines: string[] = [], abort = new AbortController();
+  const running = runner === 'runGit'
+    ? runGit(['-c', `alias.hold=!"${process.execPath.replaceAll('\\', '/')}" "${owned.replaceAll('\\', '/')}"`, 'hold'], root, { signal: abort.signal, onLine: line => lines.push(line) })
+    : runProcess(process.execPath, [owned], line => lines.push(line), {}, abort.signal);
+  const cancelled = assert.rejects(running, JobCancelled);
+  await until(() => lines.some(line => line.startsWith('PARENT EXITED ')));
+  assert.deepEqual(lines.filter(line => line.startsWith('PARENT EXITED ')), ['PARENT EXITED 0'], lines.join('\n'));
+  const held = Number(lines.find(line => line.startsWith('HOLDER '))!.split(' ')[1]);
+  t.after(() => { if (alive(held)) process.kill(held); });
+  t.mock.method(console, 'warn', () => {});
+  abort.abort();
+  await cancelled;
+});
+
+test('killTree answers each process of the tree it ended', { skip: process.platform !== 'win32' }, async () => {
+  const lines: string[] = [];
+  const root = spawn(process.execPath, ['-e', treeScript], { stdio: ['ignore', 'pipe', 'ignore'] });
+  root.stdout.setEncoding('utf8').on('data', (text: string) => lines.push(text));
+  await until(() => lines.join('').includes('OWNED '));
+  const pids = /OWNED (\d+) (\d+)/.exec(lines.join(''))!.slice(1).map(Number);
+  const named = await killTree(root.pid);
+  assert.deepEqual(pids.filter(pid => !named.includes(pid)), [], `taskkill named ${named.join(', ')}`);
+});
+
+// A sweep after a Cancel must not end a program of the person's own that happens to start suspended meanwhile.
+test('the leftover sweep ends a suspended process a process of the command left, and leaves and names one no process of the command started', { skip: process.platform !== 'win32', timeout: 60_000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'suspended-leftovers' });
+  const holder = path.join(root, 'holder.ps1');
+  await fs.writeFile(holder, SUSPENDED_HOLDER);
+  const fromMs = Date.now();
+  const leave = async () => {
+    const parent = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', holder], { stdio: ['ignore', 'pipe', 'ignore'] });
+    let said = '';
+    parent.stdout.setEncoding('utf8').on('data', (text: string) => { said += text; });
+    const exited = new Promise(resolve => parent.once('exit', resolve));
+    await until(() => /HOLDER \d+/.test(said));
+    const held = Number(/HOLDER (\d+)/.exec(said)![1]);
+    t.after(() => { if (alive(held)) process.kill(held); });
+    await exited; parent.stdout.destroy();
+    return { parent: parent.pid!, held };
+  };
+  const [owned, other] = await Promise.all([leave(), leave()]);
+  const warned = t.mock.method(console, 'warn', () => {});
+  await endSuspendedLeftovers({ tree: [owned.parent], fromMs, toMs: Date.now() });
+  await until(() => !alive(owned.held));
+  assert.ok(alive(other.held), 'a suspended process whose parent was not the command\'s stays');
+  const left = warned.mock.calls.map(call => String(call.arguments[0])).filter(line => line.startsWith('Left alone'));
+  assert.equal(left.length, 1, left.join('\n'));
+  assert.ok(left[0]!.includes(`cmd.exe ${other.held}, started by ${other.parent}`), left[0]);
+  assert.ok(!left[0]!.includes(`cmd.exe ${owned.held},`), left[0]);
 });

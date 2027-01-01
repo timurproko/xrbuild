@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import ts from 'typescript';
+import ts from 'typescript-5';
 import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import ts from 'typescript-5';
 import { createPlatformSaves, platformSaveReducer } from '../ui/shared/models/platform-state.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));

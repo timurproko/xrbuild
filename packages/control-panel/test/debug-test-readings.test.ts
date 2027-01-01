@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { shareReading, stageOf } from '../src/debug-test-readings.ts';
+import { missingResult, shareReading, stageOf } from '../src/debug-test-readings.ts';
 
 // XR2-993: a step the person moved on from with Next must read as moved on in the report and name the readings it lacks.
 test('a reading moved on before the first frame names the frame and the input readings it lacks', () => {
@@ -63,4 +63,41 @@ test('a Rendering reading keeps the layer kind and its multisampling before and 
   assert.deepEqual(shared.renderBefore, { width:3360, height:1760, scale:1, antialias:true, foveation:0.5, layer:'projection', layerAntialias:true });
   assert.deepEqual(shared.renderAfter?.map(r => r && [r.layer, r.layerAntialias, r.scale]),
     [['projection', false, 1], ['projection', false, 1.5], null, ['base', null, 1], [null, null, 1]]);
+});
+
+// The ask: Desktop > Recorder photo and Hands writes its results into report.json, not only its log: whether the photo and
+// the take were stored and opened again, the size or length, and the reason Hands was skipped; a failed or missing one
+// makes the outcome incomplete. The rows are those the checks emit for a real run: an 842617-byte 1920x1080 photo and a
+// 5.0633 s take the viewer read back as 48 preview samples.
+test('a Recorder photo and Hands take reach the report with their size and length, and count as results', () => {
+  const photo = shareReading({ label:'Photo', stored:true, opened:true, bytes:842617, width:1920, height:1080, layout:'single', platform:'desktop' });
+  const take = shareReading({ label:'Hands recording', stored:true, opened:true, seconds:5.0633, platform:'desktop', previewSamples:48 });
+  assert.deepEqual([photo.label, photo.recorder?.stored, photo.recorder?.opened, photo.recorder?.bytes, photo.recorder?.width, photo.recorder?.height], ['Photo', true, true, 842617, 1920, 1080]);
+  assert.deepEqual([take.label, take.recorder?.stored, take.recorder?.opened, take.recorder?.seconds, take.recorder?.previewSamples], ['Hands recording', true, true, 5.06, 48]);
+  assert.equal(missingResult(photo) || missingResult(take), false);
+});
+
+test('a take that does not open again, or a photo that is not listed, is a missing result with its reason', () => {
+  const unopened = shareReading({ label:'Hands recording', stored:true, opened:false, seconds:5.0633, platform:'desktop',
+    reason:String.raw`POST /api/panel-extensions/bundled%3Ahand-recorder/skeleton answered 409: Recorder is closed at C:\Users\Field Tester\Recordings\take-1.xrhands` });
+  assert.equal(unopened.recorder?.reason, 'POST /api/panel-extensions/bundled%3Ahand-recorder/skeleton answered 409: Recorder is closed at [path omitted]');
+  assert.equal(missingResult(unopened), true);
+  assert.equal(missingResult(shareReading({ label:'Photo', stored:false, opened:true, bytes:842617 })), true);
+});
+
+test('Hands the app does not offer is a missing result, while a Hands source that refused is a result', () => {
+  const skipped = shareReading({ label:'Hands recording', stored:false, opened:false, skipped:true, reason:'This app does not read hands' });
+  assert.deepEqual([skipped.skipped, skipped.recorder?.reason, missingResult(skipped)], [true, 'This app does not read hands', true]);
+  const refused = shareReading({ label:'Hands recording', step:'Browser', stored:false, opened:false, refused:true, reason:'Hands are turned off for this run' });
+  assert.deepEqual([refused.recorder?.step, refused.recorder?.refused, missingResult(refused)], ['Browser', true, false]);
+});
+
+// The same gap in other tests: a WebXR Hands lane that drew nothing and a hand timeline that was not exported were only in the log.
+test('a Hands lane that drew nothing and a hand timeline that was not exported are missing results', () => {
+  const lane = shareReading({ label:'Hands lane', step:'Cable', drawn:false, skipped:true, reason:'no Quest is ready over the cable' });
+  assert.deepEqual([lane.handsLane, missingResult(lane)], [{ step:'Cable', drawn:false, reason:'no Quest is ready over the cable' }, true]);
+  assert.equal(missingResult(shareReading({ label:'Hands lane', step:'Wi-Fi', drawn:true })), false);
+  const timeline = shareReading({ label:'Hand timeline', stored:false, reason:'No hand timeline export (failed).' });
+  assert.deepEqual([timeline.timeline, missingResult(timeline)], [{ stored:false, reason:'No hand timeline export (failed).' }, true]);
+  assert.equal(missingResult(shareReading({ label:'Hand timeline', stored:true })), false);
 });

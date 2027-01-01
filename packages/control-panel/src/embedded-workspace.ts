@@ -152,7 +152,7 @@ export async function embeddedWorkspacePlan(core: string, workspaceRoot?: string
   for (const pkg of packages.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) visit(pkg);
   await validateLock(root, packages, maps, rootDeps);
   if ((await buildInventory(root, true)).fingerprint !== initial.fingerprint) throw new JobIssue('Embedded inputs changed during planning', 'inputs-changed');
-  return { ...declaration, packages: sorted, excluded, sourceFingerprint: source.fingerprint };
+  return { ...declaration, packages: sorted, excluded, sourceFingerprint: source.fingerprint, inventoryFingerprint: initial.fingerprint };
 }
 export function embeddedPrerequisites(plan: Awaited<ReturnType<typeof embeddedWorkspacePlan>>, relative: string) {
   const selected = plan.packages.find(pkg => pkg.relative === relative);

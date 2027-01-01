@@ -46,6 +46,18 @@ test('a browser that exits by itself in its grace is left to exit', async t => {
   assert.equal(browser.exitCode, 0, 'it exited by itself');
 });
 
+// A hosted run reported browsers as not exiting after they were ended, in two test files at once while the runner was
+// slow: a test process kept busy past a limit runs the limit's timer before the exit Windows reported meanwhile.
+test('a browser that exits while the test process is busy past its grace is read as having exited by itself', { skip: process.platform !== 'win32' && 'an exited child stays listed until Node reaps it, which needs the busy process' }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'end-browser' }), profile = path.join(root, 'shell-browser-c1');
+  const browser = spawn(process.execPath, ['-e', '', '--', `--user-data-dir=${profile}`], { stdio: 'ignore', windowsHide: true });
+  t.after(() => browser.kill());
+  const graceMs = 200, ending = endTestBrowser(browser, { profile, graceMs }), started = performance.now();
+  while (running(browser.pid) || performance.now() - started < graceMs * 2) { /* busy: no event runs */ }
+  assert.deepEqual(await ending, { forced: false, ended: [] });
+  assert.equal(browser.exitCode, 0, 'it exited by itself');
+});
+
 test('a run whose tests failed ends a helper left with a browser profile inside the run, not one outside it', windows, async t => {
   const base = await temporaryDirectory(t, { prefix: 'run-browser' }), record = path.join(base, 'helper-pid');
   const outside = await startSuspended(process.execPath, chromeHelperArguments(path.join(base, 'shell-browser-out')));

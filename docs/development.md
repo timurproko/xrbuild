@@ -78,6 +78,11 @@ Browser run (`src/preview-browser.ts`) opens on the empty `ui/pages/preview-hold
 A Browser launch that is refused says which step failed (monitor gone, window never appeared, more than one window, window on
 another screen, browser search timed out, browser exited, browser program could not start) and writes `Browser launch of <app> refused (<reason>)` to the panel log.
 Every Browser launch, on the primary screen too, waits for whichever comes first: the window, the started browser's exit, or Stop. An exit ends the window search at once, so the refusal comes in about a second, and its panel log line carries the exit code, lifetime, whether XR Build is elevated and the browser's last error lines. A launch stopped before its browser starts starts none.
+Each Browser launch starts the browser with a fresh profile, `xr-build-preview-<uuid>` in the temp folder. When the browser
+exits, the panel ends whatever still runs with that profile (under any program name), waits up to 10 seconds for it to
+exit, since its open files keep the profile, and then removes it. A profile that still cannot be removed is named in one
+panel log line, and a later Browser launch removes it: each launch removes the profiles no running process names on
+its command line, never one of this panel's running previews, and logs one line for those it could not.
 
 On the page, `ui/shared/models/run-settings-state.ts` holds the served view with the edits still being saved, writes them one at a time and
 hands out a receipt only when nothing is pending. `project.served` is the app as the panel sent it; `project.manifest` is that
@@ -272,6 +277,9 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   connection to the page: a panel page sends about 1 MB of Network events, and on the test's own connection a
   readiness check's reply waited behind them past its 10 s limit.
   The fixture does not retry the test or extend its deadlines.
+  A page that is not ready in time fails with `Page not ready` and its address, then names what it still waited for:
+  the previous document, the body's `workspace-pending` class or `data-page-shell-pending`, each `[data-page-pending]`
+  element, or, once those are done, the test's own ready condition.
   A test that needs Chrome's out-of-sight page load (`withBrowser(..., { tab: true })`) reaches the page through its tab,
   because Chrome does not prerender a page DevTools attaches to directly, and its commands follow the page the tab shows.
   When the prerendered page replaces the shown one, Chrome detaches the leaving page first: it refuses a command that
@@ -285,7 +293,10 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   gives it 10 s to exit by itself: Chrome ended from outside while it starts an unsandboxed helper leaves that helper
   suspended for good, outside Chrome's job and naming the profile, because Chromium adds a helper to its job only
   after creating it. A browser that does not exit in time, or exits with a failure, is ended with its process tree,
-  and on Windows so is every process whose `--user-data-dir` is its profile. A browser whose test never reached its
+  and on Windows so is every process whose `--user-data-dir` is its profile. At each limit Windows is asked whether the
+  browser still runs, because a test process kept busy past a limit runs the limit before the exit it missed; a browser
+  still running 30 s after its tree was ended fails its file's cleanup with taskkill's answer and what Windows holds of
+  the process: its threads' states, CPU time and handles. A browser whose test never reached its
   own ending, as one stopped at its time limit, is ended that way when its file ends. Chrome's helper processes keep
   the profile open after the browser exits, on a loaded runner for over a minute, so each test file waits for them and
   removes the profiles after its last test.
@@ -891,7 +902,14 @@ copy follow that app's package; a static app without a package follows the share
 files enter as `COMPONENT_RECIPE` in `embedded-inputs.ts`: `test/embedded-recipe.test.ts` fails when one changes, until
 the number is raised (output could differ) or the recorded hash is updated with a note. With `whole`, the user panel's
 default, one fingerprint covers everything, as before. Receipts made with one fingerprint are rebuilt once after
-switching to `units`, and the job log says so. Focused checks: `node --test packages/control-panel/test/rebuild-scope.test.ts
+switching to `units`, and the job log says so.
+
+Plugin discovery still checks the current build receipt, lock and installed generation. For an unchanged generation, the
+panel may reuse the component fingerprint after a fresh content walk matches all the source inputs. It rechecks the
+source identities and receipt before using that result. A mismatch or an unstable check falls back to full workspace
+planning and validation. Nothing is cached on disk.
+
+Focused checks: `node --test packages/control-panel/test/rebuild-scope.test.ts
 packages/control-panel/test/embedded-recipe.test.ts packages/control-panel/test/component-scope.test.ts
 packages/control-panel/test/app-scope.test.ts packages/control-panel/test/rebuild-equivalence.test.ts`.
 
@@ -958,8 +976,19 @@ Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwi
 - When a `pnpm test:focus` command fails or is stopped, every process still using a browser profile (`--user-data-dir`)
   inside its run is ended first (Windows), since a test file stopped from outside never ended its browsers.
 - The run is removed after success, failure and Ctrl+C, after the child has exited; its exit status is kept, and a
-  removal failure is printed and makes a passing run fail. `--keep` or `XRB_TEST_KEEP_OUTPUT=1` keeps it and prints
-  where; kept workflow output still follows the workflow's own task cleanup.
+  removal failure is printed and makes a passing run fail. The run's marker goes last, so a run that could not be
+  removed stays recognizable. `--keep` or `XRB_TEST_KEEP_OUTPUT=1` keeps it and prints where (its marker records
+  `keep`); kept workflow output still follows the workflow's own task cleanup.
+- On Windows, each run in the fallback also removes what earlier runs left there: runs whose command was killed
+  before its cleanup, and `<prefix>-<6>` test folders of tests run without the runner. A marked run of yours goes
+  once its recorded processes have exited and nothing in it changed for 15 minutes; an unmarked folder (or a run
+  without its marker) once nothing in it changed for a day. Nothing goes while a running process names it on its
+  command line (a browser's `--user-data-dir`) or while Windows refuses to rename it (a file in it is open, or a
+  process works in it); the rename to `.xrb-removing-<pid>-<name>` also claims it, so two runs never remove the same
+  folder. Kept runs and other users' runs stay. The removal runs alongside the tests; a run that ends sooner waits
+  for it until 10 seconds after its start and leaves the rest to the next run. It prints one line for what it removed
+  and one for what it could not. Workflow scratch and an explicit `XRB_TEST_ROOT` are never swept: their owners
+  clean them.
 - Paths are checked before anything runs: the real parent must be a plain, unaliased, writable folder (no junction,
   short 8.3 name or substituted drive) outside the checkout's sources, short enough for the 196-character public
   build fixture tail within 254 visible characters (so at most 48 characters). If `%ProgramData%/XRBuild/s` cannot be
@@ -970,7 +999,7 @@ Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwi
   `@xr-build/test-runner/temp`: one short `<prefix>-<6>` folder directly below the run, removed when the test ends
   after resources registered with `onTeardown(t, close)` have stopped. Keep suppresses deletion, never shutdown.
 - Task scratch itself (`DELIVERY_SCRATCH`, its marker, crashed-task aging and finish cleanup) belongs to the delivery
-  workflow; this repository adds no task manager or sweeper. A run left by a crash is removed with its task.
+  workflow; this repository adds no task manager or sweeper there. A run left by a crash is removed with its task.
 
 Tests: `node --test "test/**/*.test.ts"` in `packages/sdk`, `packages/ui-kit`, `packages/app-icon`,
 `packages/control-panel` (Node runs the .ts directly; no TypeScript parameter properties, type stripping refuses

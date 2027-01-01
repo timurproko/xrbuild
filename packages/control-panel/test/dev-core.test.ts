@@ -101,7 +101,22 @@ test('managed Vite watcher skips app scratch only and logs an emitted file-lock 
   assert.deepEqual(warnings, ['[panel] dev watcher: EBUSY: src/locked.txt']);
 });
 
-test('Vite logs EBUSY before configureServer without swallowing unrelated errors', { timeout: 20_000 }, async t => {
+test('managed Vite watcher logs an initial watch error that Vite emits before configureServer', () => {
+  const root = path.resolve('.artifacts', 'dev-watch-fixture');
+  const app = path.join(root, 'app');
+  const plugin = liveCoreConfig(app, []).plugins[0];
+  const config = { server: { fs: { allow: [] }, watch: { ignored: [] as (string | ((file: string) => boolean))[] } }, configFileDependencies: [] };
+  plugin.configResolved(config);
+  // Vite 6 constructs its Chokidar watcher, with the ignore rules, before configureServer sees it.
+  const watcher = Object.assign(new EventEmitter(), { options: { ignored: config.server.watch.ignored } });
+  const warnings: string[] = [];
+  Object.assign(config, { logger: { warn: (line: string) => warnings.push(line) } });
+  watcher.emit('error', Object.assign(new Error('EBUSY: src/locked.txt'), { code: 'EBUSY' }));
+  plugin.configureServer({ watcher, config });
+  assert.deepEqual(warnings, ['[panel] dev watcher: EBUSY: src/locked.txt']);
+});
+
+test('Vite logs its initial watch EBUSY whichever order it emits it, without swallowing unrelated errors', { timeout: 20_000 }, async t => {
   const normalEmit = EventEmitter.prototype.emit;
   const dir = await fs.realpath(await temporaryDirectory(t, { prefix: 'dev-watch' }));
   const locked = path.join(dir, 'nested', 'locked.txt');
@@ -125,19 +140,20 @@ test('Vite logs EBUSY before configureServer without swallowing unrelated errors
     ...config, root: dir, configFile: false, customLogger: logger,
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: 0, watch: { usePolling: false } },
-    plugins: [...config.plugins, { name: 'slow-environment', async applyToEnvironment() {
+    plugins: [...config.plugins, { name: 'unrelated-errors', applyToEnvironment() {
       assert.throws(() => new EventEmitter().emit('error', new Error('unrelated')), /unrelated/);
-      // Do not let Vite reach configureServer until its initial scan reports the actual watcher error.
-      const message = await Promise.race([warning.promise, new Promise<never>((_, reject) => {
-        AbortSignal.timeout(6000).addEventListener('abort', () => reject(new Error('expected EBUSY from the initial watch')), { once: true });
-      })]);
-      assert.match(message, /dev watcher: EBUSY: .*locked\.txt/);
       return true;
     } }],
   });
   onTeardown(t, () => server.close());
   assert.equal(EventEmitter.prototype.emit, normalEmit);
   await server.listen();
+  // Vite 8 starts its initial scan after configureServer, so the warning can come after createServer resolves. The
+  // Vite 6 order, with the error before configureServer, is covered by the unit test above this one.
+  const message = await Promise.race([warning.promise, new Promise<never>((_, reject) => {
+    AbortSignal.timeout(6000).addEventListener('abort', () => reject(new Error('expected EBUSY from the initial watch')), { once: true });
+  })]);
+  assert.match(message, /dev watcher: EBUSY: .*locked\.txt/);
   const address = server.httpServer?.address();
   assert.ok(address && typeof address === 'object');
   const response = await fetch(`http://127.0.0.1:${address.port}/`, { signal: AbortSignal.timeout(6000) });

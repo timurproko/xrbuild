@@ -996,7 +996,24 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: A wearer observation
 - **WHEN** a running part needs an answer
-- **THEN** the dialog shows the active part, progress and an actionable question while the state remains Running
+- **THEN** the dialog's title names the active part, with Running and the test's step count, such as Step 2 of 3, directly below it, and an actionable question below them while the state remains Running
+
+#### Scenario: The substeps of a step
+- **WHEN** the running step gives the person more than one question or instruction to act on
+- **THEN** a row of small dots above its instruction shows each of them as done, current or still to come, and a screen reader reads it as Part 2 of 4
+- **AND** the row's length is fixed when the step starts, or before its first substep when the step learns it then, and the row never grows or moves back, fills a substep the run skips and keeps one dot for a question asked again
+
+#### Scenario: No dots for one substep or preparation
+- **WHEN** the running step has a single question or instruction, or the test is still preparing
+- **THEN** no dots show, and preparation keeps its numbered checklist under Prepare test
+
+#### Scenario: A relaunch question keeps the dots
+- **WHEN** a running step asks whether to relaunch the step or save the failure
+- **THEN** the dots stay as they were, and after a relaunch only the dots of the substeps it runs again turn back to still to come
+
+#### Scenario: A long title beside the header buttons
+- **WHEN** a step with a long title, such as Anti-aliasing and Render scale while running, runs in a narrow window
+- **THEN** the title wraps beside Next and Stop test, which have the answers' size and style, and at the narrowest widths the buttons move under the title, with nothing overlapped or cut
 
 #### Scenario: Incompatible platform
 - **WHEN** the selected test cannot start because something the person must do or have is missing
@@ -1046,7 +1063,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: The test dialog shows it can be moved
 - **WHEN** a test is running
-- **THEN** its dialog has the Debug widgets' six-dot handle centred on its top edge, on a header band, darker than the body, that holds the test's name, its title and the Next and Stop test buttons
+- **THEN** its dialog has the Debug widgets' six-dot handle centred on its top edge, on a header band, darker than the body, that holds the test's name, its title, Running with the step count, and the Next and Stop test buttons
 - **AND** a drag that starts on the band or the handle never selects text, the question's text can still be selected, and the handle's arrow keys move the dialog
 
 #### Scenario: The page waits behind a running test
@@ -1082,7 +1099,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 - **THEN** the photo stays in Recordings
 
 ### Requirement: Local diagnostic history and exact report references
-Results SHALL present finalized runs by test with Jobs outcome colours and show one JSON report followed by the saved files. The report SHALL retain each accepted question and answer with private PC details removed. Each run SHALL offer one ZIP of its shareable files before the individual file actions. Raw private captures SHALL stay local and the Logs drawer SHALL show events only. Finished runs SHALL be deletable after confirmation.
+Results SHALL present finalized runs by test with Jobs outcome colours and show one JSON report followed by the saved files. The report SHALL retain each accepted question and answer with private PC details removed. Each run SHALL keep its files in one folder named for its test and run, and offer one ZIP of its shareable files before the individual file actions. Raw private captures SHALL stay local and the Logs drawer SHALL show events only. Finished runs SHALL be deletable after confirmation.
 
 #### Scenario: Resolve evidence
 - **WHEN** an authorized reader resolves an exact reference or a matching finalized run newer than its baseline
@@ -1116,6 +1133,30 @@ Results SHALL present finalized runs by test with Jobs outcome colours and show 
 - **WHEN** a person confirms Delete on a finished run
 - **THEN** that run's report, ZIP and local files are removed together, the Results count drops by one, and no other run changes
 - **AND** cancelling the confirmation keeps the run, and a running run cannot be deleted
+
+#### Scenario: One folder per run
+- **WHEN** a run is finalized
+- **THEN** its report.json, logs and other files are in `.xrbuild/diagnostics/<test id>/<run id>/` under the person's folder, with no journal, evidence or copy reservation left there
+- **AND** each file's folder button opens that folder, and the run's Debug log names it from `%USERPROFILE%` without the user name
+
+#### Scenario: Recover an interrupted run
+- **WHEN** the panel starts after a run was interrupted
+- **THEN** the run is finalized in its own folder from the journal and evidence it kept there while active
+
+#### Scenario: Move earlier runs once
+- **WHEN** the panel starts and the app's earlier diagnostics folder still holds runs
+- **THEN** each run's files move into its one folder, earlier report references keep resolving, and the emptied earlier folders are removed
+- **AND** a file whose name is already taken in the new folder stays where it was, still listed, readable and deleted with its run
+
+#### Scenario: Results while a test runs
+- **WHEN** the page reads the test state again and no run was finalized or deleted since the last read
+- **THEN** the saved results are not read from disk again
+- **AND** a run that finishes or is deleted, from this panel or another, appears or disappears in Results on the next read
+
+#### Scenario: A recorded result did not open
+- **WHEN** a check reports a photo or take that was not stored or not opened again, a Hands lane that drew nothing or a missing hand timeline export
+- **THEN** report.json holds that reading with its reason and the run's outcome is incomplete
+- **AND** a Hands source that refused, with its reason, is a result and does not make the run incomplete
 
 ### Requirement: Concise Debug Tests presentation
 Debug Tests SHALL show concise, human-readable running and error messages while retaining technical diagnostics in saved evidence. Settings SHALL use a shared name-and-value format.

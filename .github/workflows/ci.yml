@@ -435,15 +435,18 @@ jobs:
       - run: .artifacts/provider-session/Release/raw-publication-tests.exe
       - run: node tools/test-runner/run.mjs -- packages/control-panel/test/raw-hand-transport.test.ts
         env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/raw-hand-transport
           XRB_TEST_RAW_PUBLICATIONS: ${{ github.workspace }}/.artifacts/provider-session/Release/raw-publication-tests.exe
       - run: node tools/test-runner/run.mjs -- packages/control-panel/test/hand-provider-worker.test.ts packages/control-panel/test/hand-session-selection.test.ts packages/control-panel/test/hand-worker-transport.test.ts packages/control-panel/test/hand-session.test.ts
         env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/hand-provider-worker
           XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe
           XRB_TEST_PROVIDER_SUPERVISOR: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-provider-supervisor.exe
           XRB_TEST_PROVIDER_WORKER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-provider-session-test.exe
           XRB_TEST_PROVIDER_DLL: ${{ github.workspace }}/.artifacts/provider-session/Release/app_session_test.dll
       - run: node tools/test-runner/run.mjs -- packages/control-panel/test/hand-acquisition.test.ts
         env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/hand-acquisition
           XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe
           XRB_TEST_ACQUISITION_CHILD: ${{ github.workspace }}/.artifacts/provider-session/Release/acquisition-tests.exe
       # Same user-cache path as installed-product consumers; host-tests gets an owned APP_TEST_ROOT.
@@ -518,6 +521,8 @@ jobs:
           if (-not $browser) { throw 'Chrome is required for the Browser launch check' }
           $env:XRB_TEST_BROWSER = $browser
           node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/preview-launch-real.fixture.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/preview-launch-real
       - run: pnpm host --workspace=.artifacts/native-ci --plugins-only
       - name: Real host launch through the panel server
         run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/host-launch-native.fixture.ts

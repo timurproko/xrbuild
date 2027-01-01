@@ -9,11 +9,12 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
+import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, shownPath, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 import { headsetWaitText, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
 import { partsFor } from './parts.mjs';
+import { watchSubsteps } from './fixtures/substeps-watch.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(folder, 'pc-checks.mjs');
@@ -580,15 +581,19 @@ test('the present check starts the app with the option off, then on, and prints 
 });
 
 // Intent (XR2-968): a Debug Tests check takes a photo and, where the running app offers it, a Hands recording, and says what was stored and whether each opens again.
-// The Recorder stand-in answers as the Recorder does: it keeps the take once saved, and only its phase says it records.
-for (const offered of [true, false]) test(`the recordings check stores a photo and ${offered ? 'a Hands recording' : 'says the app offers no Hands recording'}, and reads each back`, async t => {
+// Intent: each result also reaches report.json as a reading saying whether it was stored and opened again, so a take that
+// does not open reads as incomplete there; the log rounds the take's length and calls the read-back samples preview samples.
+// The Recorder stand-in answers as the Recorder does: it keeps the take once saved, and only its phase says it records. The
+// take's length is a Hands take's real one, 5.0633 s, and a take the Recorder cannot open answers as its closed Recorder does.
+for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings check stores a photo and ${hands === 'not offered' ? 'says the app offers no Hands recording' : `a Hands recording that ${hands === 'opened' ? 'opens' : 'does not open'} again`}, and reports each`, async t => {
+  const offered = hands !== 'not offered';
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-recordings' });
   const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' });
   fs.mkdirSync(path.join(local, 'XRBuild', 'logs'), { recursive: true });
   const calls = [];
   let phase = 'idle', recording = null;
   const photo = { id: 'photo-1', width: 1920, height: 1080, layout: 'single', platform: 'desktop' };
-  const take = { id: 'take-1', duration: 5, platform: 'desktop' };
+  const take = { id: 'take-1', duration: 5.0633, platform: 'desktop' };
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', chunk => { body += chunk; });
@@ -610,7 +615,7 @@ for (const offered of [true, false]) test(`the recordings check stores a photo a
       if (url.pathname.endsWith('hand-recorder/state')) return send({ entries: recording ? [take] : [], capture: { busy: !!recording?.active, phase: recording ? (recording.active ? 'recording' : 'saved') : 'idle', take: recording ? { id: take.id } : null, targets: [{ headerId: 'h', targetEpoch: 1, eligible: offered, reason: 'This app does not read hands' }] } });
       if (url.pathname.endsWith('/capture-start')) { recording = { active: true }; return send({}); }
       if (url.pathname.endsWith('/capture-stop')) { recording = { active: false }; return send({}); }
-      if (url.pathname.endsWith('/skeleton')) return send({ id: take.id, durationMs: 5000, bones: [], frames: Array(48).fill({ t: 0, hands: [] }), poster: 0 });
+      if (url.pathname.endsWith('/skeleton')) return hands === 'opened' ? send({ id: take.id, durationMs: 5063, bones: [], frames: Array(48).fill({ t: 0, hands: [] }), poster: 0 }) : send({ error: 'Recorder is closed' }, 409);
       send({ error: `no ${url.pathname}` }, 404);
     });
   });
@@ -621,16 +626,35 @@ for (const offered of [true, false]) test(`the recordings check stores a photo a
   process.env.XRB_PC_CHECKS_UNATTENDED = '1';
   t.after(() => { for (const [name, value] of [['LOCALAPPDATA', saved.local], ['XRB_PC_CHECKS_UNATTENDED', saved.unattended]]) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
   // The options Debug Tests passes: the console does not offer this test.
-  const files = await executeCheck({ check: 'recordings', id: 'capture', part: 'capture', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false });
+  const readings = [];
+  const files = await executeCheck({ check: 'recordings', id: 'capture', part: 'capture', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false, reading: value => readings.push(value) });
   const text = fs.readFileSync(files[0], 'utf8');
   assert.match(text, /Photo: 1920x1080 single desktop; opened again, 2048 bytes\./);
-  if (offered) {
-    assert.match(text, /Hands: stored 5 s on desktop; opened again with 48 frames over 5\.0 s\./);
+  assert.deepEqual(readings[0], { label: 'Photo', stored: true, opened: true, bytes: 2048, width: 1920, height: 1080, layout: 'single', platform: 'desktop' });
+  if (hands === 'opened') {
+    assert.match(text, /Hands: stored 5\.1 s on desktop; opened again with 48 preview samples over 5\.1 s\./);
     assert.ok(calls.includes('POST /api/panel-extensions/bundled%3Ahand-recorder/capture-stop'));
+    assert.deepEqual(readings[1], { label: 'Hands recording', stored: true, opened: true, seconds: 5.0633, platform: 'desktop', previewSamples: 48 });
+  } else if (hands === 'unopened') {
+    assert.match(text, /Hands: stored 5\.1 s, but it could not be opened again \(.*Recorder is closed\)\./);
+    assert.deepEqual(readings[1], { label: 'Hands recording', stored: true, opened: false, seconds: 5.0633, platform: 'desktop', reason: 'POST /api/panel-extensions/bundled%3Ahand-recorder/skeleton answered 409: Recorder is closed' });
   } else {
     assert.match(text, /Hands: not offered by this app \(This app does not read hands\)\./);
     assert.ok(!calls.some(call => call.endsWith('/capture-start')));
+    assert.deepEqual(readings[1], { label: 'Hands recording', stored: false, opened: false, skipped: true, reason: 'This app does not read hands' });
   }
+  assert.equal(readings.length, 2);
+});
+
+// The ask: every file of a run lives in its one folder under the person's .xrbuild/diagnostics, and the paths the log prints
+// say so. A Debug Tests log is shared as it is, so it names that folder from %USERPROFILE%, never by the user name, and a
+// file outside the person's folder by its name alone; the console script's own log keeps full paths.
+test('a Debug Tests log names its files from the person\'s folder, never by the user name', () => {
+  const home = path.join(path.parse(process.cwd()).root, 'Users', 'Field Tester'), name = 'pc-check-recordings-2026-12-31-191916.txt';
+  const file = path.join(home, '.xrbuild', 'diagnostics', 'recordings', 'adbbee4a-e32c-4cdb-88ca-49cb6802cfbb', name);
+  assert.equal(shownPath(file, true, home), path.join('%USERPROFILE%', '.xrbuild', 'diagnostics', 'recordings', 'adbbee4a-e32c-4cdb-88ca-49cb6802cfbb', name));
+  assert.equal(shownPath(path.join(path.parse(home).root, 'Temp', name), true, home), name);
+  assert.equal(shownPath(file, false, home), file);
 });
 
 // XR2-979 pc-capture (comparison design, captain's run XR2-983): the Video part records through the Recordings library, in every format the
@@ -1712,9 +1736,10 @@ const WOKEN_RUN = [
   '[panel] Headset app drew its first immersive frame (XR Build Dev: first immersive frame after 2.9s (0.2s since progress))',
 ];
 // `ends`: 'before-draw' ends the run before any draw, 'during-wait' after its draw, 'after-observation' once the check has
-// read the run after the wait.
+// read the run after the wait; `firstEnds` the same for the first launch alone, so the run can be launched again. `around` wraps
+// the panel's CheckIO, as watchSubsteps does.
 // `served` and `dialog`: as questPanel's `served`, and the panel's dialog callbacks in place of the ones the test sets.
-async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = null, afterStop = [], panel = false, press = null, again = 0, served = () => {}, dialog = {} } = {}) {
+async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = null, firstEnds = null, afterStop = [], panel = false, press = null, again = 0, around = io => io, served = () => {}, dialog = {} } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'pc-wake' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
@@ -1722,7 +1747,10 @@ async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = nul
   const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
   let phase = 'idle', connection, copy, id, runReads = 0, stopped = false;
   const readings = [], requests = [], receipt = { platform: 'headset', revision: 'r'.repeat(64) };
-  const gone = () => ends === 'before-draw' || ends === 'during-wait' && runReads >= 1 || ends === 'after-observation' && runReads >= 2;
+  // Each launch is a new run: its own start time, which the check tells runs apart by.
+  const launches = () => requests.filter(request => request.startsWith('start')).length;
+  const ending = () => firstEnds && launches() === 1 ? firstEnds : ends;
+  const gone = () => ending() === 'before-draw' || ending() === 'during-wait' && runReads >= 1 || ending() === 'after-observation' && runReads >= 2;
   const server = http.createServer(async (req, res) => {
     const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     const chunks = [];
@@ -1743,15 +1771,17 @@ async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = nul
       requests.push(`start ${body.connection}`); connection = body.connection; phase = 'running';
       return send({ url: 'http://127.0.0.1:5321/' });
     }
-    if (route === '/api/run/state') return send({ phase: gone() ? 'idle' : phase, projectId: id, startedMs: connection ? 1 : null });
+    if (route === '/api/run/state') return send({ phase: gone() ? 'idle' : phase, projectId: id, startedMs: launches() || null });
     if (route === '/api/run') {
       const ended = gone() || phase === 'idle';
-      runReads++;
-      const state = ended ? { phase: 'idle', projectId: id, startedMs: connection ? 1 : null } : { phase, projectId: id, startedMs: 1, headset: { automatic: lane === 'XR Build Dev', frameReady: true, stage: 'immersive', frameDocument: `${connection}-doc` } };
+      // Only reads of the launched run count: the check reads the run while its launch request is in flight, and a loaded
+      // PC can serve such a read before the launch, which made a run end one read early.
+      if (connection) runReads++;
+      const state = ended ? { phase: 'idle', projectId: id, startedMs: launches() || null } : { phase, projectId: id, startedMs: launches(), headset: { automatic: lane === 'XR Build Dev', frameReady: true, stage: 'immersive', frameDocument: `${connection}-doc` } };
       served(state, { project: { id } });
       return send({ state, log: stopped ? [...log, ...afterStop] : log });
     }
-    if (route === '/api/run/stop-owned' && (body.projectId !== id || body.startedMs !== 1)) return send({error:'Wrong run'},409);
+    if (route === '/api/run/stop-owned' && (body.projectId !== id || body.startedMs !== launches())) return send({error:'Wrong run'},409);
     if (route === (panel ? '/api/run/stop-owned' : '/api/run/stop')) { requests.push(`stop ${connection}`); phase = 'idle'; stopped = true; return send({ phase }); }
     if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
     return send({ error: `Unexpected ${req.method} ${route}` }, 404);
@@ -1763,12 +1793,12 @@ async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = nul
   Object.assign(WAKE_WAIT_S, { asleep: 0, again });
   const out = await temporaryDirectory(t, { prefix: 'pc-wake-log' });
   const options = { ...parseCommand(['wake', '--app', 'launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 };
-  const [file] = await (panel ? executeCheck({ ...options, id:'wake-selection', part:'cable', platform:'headset' }, {
+  const [file] = await (panel ? executeCheck({ ...options, id:'wake-selection', part:'cable', platform:'headset' }, around({
     ownedOnly: true, answer: async (_question, choices) => choices[0], reading: row => readings.push(row),
     // `press`: the person presses Next once the wait after the draw has been announced.
     ...(press ? { advance: () => ({ signal: press.signal, end() {} }), instruction: text => { if (/Take the headset off again/.test(text)) press.abort(); } } : {}),
     ...dialog,
-  }) : runCheck(options))
+  })) : runCheck(options))
     .catch(error => { if (!error.logged) throw error; return error.files; });
   return { readings, requests, log: fs.readFileSync(file, 'utf8'), copy };
 }
@@ -1861,9 +1891,10 @@ test('the selected cable part does not credit Play with the hand-back caused by 
 // nothing creates, so it stopped at its first step. It must run the copy with the preset the app's Headset Hands tab shows.
 // A headset run then showed its first question before the launch, so the wearer saw only the Quest's own hands and no
 // app. Every question must follow its part's launch, and the Quest menu opened over the running app must not fail the step.
-// `presets`: GET /api/hands/presets as the panel answers it; `chosen`: the source app's saved Headset Hands choice.
+// `presets`: GET /api/hands/presets as the panel answers it; `chosen`: the source app's saved Headset Hands choice;
+// `around`: wraps the panel's CheckIO, as watchSubsteps does.
 const HANDLOOK_REFERENCE = 'Open the Quest menu and look closely at its hands, then close it.';
-async function handlookCheck(t, { presets, chosen }) {
+async function handlookCheck(t, { presets, chosen, around = io => io }) {
   const root = await temporaryDirectory(t, { prefix: 'pc-handlook' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
@@ -1910,11 +1941,12 @@ async function handlookCheck(t, { presets, chosen }) {
   t.after(() => new Promise(resolve => server.close(resolve)));
   const out = await temporaryDirectory(t, { prefix: 'pc-handlook-log' });
   const options = parseCommand(['handlook', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
-  await executeCheck({ ...options, id: 'handlook-selection', part: 'all', platform: 'headset' }, {
+  await executeCheck({ ...options, id: 'handlook-selection', part: 'all', platform: 'headset' }, around({
     ownedOnly: true, part: part => events.push(`part:${part}`), reading: row => readings.push(row),
     answer: async (question, choices) => { events.push(question); menu = question === HANDLOOK_REFERENCE && phase === 'running'; return choices[0]; },
-  });
-  return { launches, readings, events, copy };
+  }));
+  const questions = events.filter(event => event !== 'launch' && !event.startsWith('part:'));
+  return { launches, readings, events, questions, copy };
 }
 
 test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset Hands tab shows, logs its name and asks only once the app is open', async t => {
@@ -1943,14 +1975,15 @@ test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset
 // and showed the same general reason when the launch ended. The dialog must say what the person does or what the panel waits for,
 // show the panel's own failure reason, and let the person end the wait with Next.
 // `states`: what GET /api/run answers, one entry per poll, the last repeated; `launch`: how XR Build Dev's headset-run request ends;
+// `seconds`: how long a step holds, as Debug Tests passes it; `again`: the states of every launch after the first.
 // `served(state, run)`: sees each GET /api/run answer before it is sent, with the run headsetWaitText reads it for.
-async function questPanel(t, { states, launch, check = 'inputs', part = 'hands', device = { quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null }, served = () => {} }) {
+async function questPanel(t, { states, again = states, launch, check = 'inputs', part = 'hands', seconds = null, device = { quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null }, served = () => {} }) {
   const root = await temporaryDirectory(t, { prefix: 'pc-quest-wait' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
   fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
   const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
-  let id, copy, saved = { values: {}, revision: 'w0' }, polls = 0, stopped = false, launched = false, release = () => {};
+  let id, copy, saved = { values: {}, revision: 'w0' }, polls = 0, stopped = false, launched = false, launches = 0, release = () => {};
   let open = new Promise(resolve => { release = resolve; });
   const sockets = new Set();
   const server = http.createServer(async (req, res) => {
@@ -1974,15 +2007,16 @@ async function questPanel(t, { states, launch, check = 'inputs', part = 'hands',
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
       // A launch after Stop (the test's next part) goes through the same run states again.
       if (stopped) { stopped = false; polls = 0; open = new Promise(resolve => { release = resolve; }); }
-      launched = true;
+      launched = true; launches++;
       if (launch === 'open-until-frame') { await open; return send({ url: 'http://127.0.0.1:5321/' }); }
       return send({ url: 'http://127.0.0.1:5321/' });
     }
-    const snapshot = () => (stopped ? { phase: 'idle' } : states[Math.min(polls, states.length - 1)]);
+    const shown = launches > 1 ? again : states;
+    const snapshot = () => (stopped ? { phase: 'idle' } : shown[Math.min(polls, shown.length - 1)]);
     if (route === '/api/run/state') return send({ projectId: id, startedMs: 1, ...(launched ? snapshot() : { phase: 'idle' }) });
     if (route === '/api/run') {
       const now = snapshot(); polls++;
-      if (polls >= states.length) release();
+      if (polls >= shown.length) release();
       const state = { projectId: id, startedMs: 1, ...now };
       served(state, { project: { id } });
       return send({ state, log: [] });
@@ -1997,7 +2031,7 @@ async function questPanel(t, { states, launch, check = 'inputs', part = 'hands',
   t.after(() => new Promise(resolve => { for (const socket of sockets) socket.destroy(); server.close(resolve); }));
   const out = await temporaryDirectory(t, { prefix: 'pc-quest-wait-log' });
   // A Debug Tests-only check is not on the console, so its options are what the panel passes.
-  const port = String(server.address().port), options = ['eyes', 'webxr-hands', 'pointer-input', 'voice-microphone'].includes(check) ? { check, part, app: 'launcher', port: Number(port), out, render: null, tracking: null, step: null, seconds: null }
+  const port = String(server.address().port), options = ['eyes', 'webxr-hands', 'pointer-input', 'voice-microphone'].includes(check) || seconds !== null ? { check, part, app: 'launcher', port: Number(port), out, render: null, tracking: null, step: null, seconds }
     : parseCommand([check, '--part', part, '--app', 'launcher', '--port', port, '--out', out]);
   return { run: io => executeCheck({ ...options, id: 'quest-wait', part, platform: 'headset' }, { ownedOnly: true, ...io }) };
 }
@@ -2139,6 +2173,84 @@ test('Next in the Headset test before the first draw ends the wait, still stops 
   assert.match(log, /Start stages over cable \(moved on before the first drawn frame\)/);
 });
 
+// The Debug dialog's substep dots (substeps.mjs): one dot per question or instruction to act on, counted from what each test
+// really runs, never growing, moving back or passing over one the run cannot skip. Each test below goes through its real
+// sequence with a stand-in panel and answers, and the counts are the questions and instructions of docs/pc-checks.md.
+const answerFirst = async (_question, choices) => choices[0];
+test('Headset Hands and Controllers reaches each step\'s substeps in order: its start, each question and each measuring', async t => {
+  const panel = await questPanel(t, { launch: 'immediate', check: 'inputs', part: 'all', states: [QUEST_DRAWN] });
+  const watch = watchSubsteps('inputs', { platform: 'headset' }, { answer: answerFirst, reading: () => {} });
+  await panel.run(watch.io);
+  // Hands only: start, one question, measuring. Controllers only: start, then per Controller Style two questions around a
+  // measuring. Both: start, then two questions, each with its measuring.
+  assert.deepEqual(watch.verify(), [{ part: 'hands', count: 3, reached: 3 }, { part: 'controllers', count: 10, reached: 10 }, { part: 'both', count: 5, reached: 5 }]);
+});
+
+test('Headset VR and MR reaches each start\'s substeps in order, and the native reference its start and hold', async t => {
+  const panel = await questPanel(t, { launch: 'immediate', check: 'mode', part: 'all', seconds: 1, states: [QUEST_DRAWN] });
+  const watch = watchSubsteps('mode', { platform: 'headset' }, { answer: answerFirst, reading: () => {} });
+  await panel.run(watch.io);
+  const steps = watch.verify();
+  // This Quest offers no live switching, so each start holds and asks, passing over its two switches.
+  assert.deepEqual(steps.find(step => step.part === 'cable-xr-dev'), { part: 'cable-xr-dev', count: 10, reached: 10 });
+  assert.deepEqual(steps.find(step => step.part === 'cable-meta-built'), { part: 'cable-meta-built', count: 5, reached: 5 });
+  assert.deepEqual(steps.at(-1), { part: 'native', count: 2, reached: 2 });
+});
+
+test('Hand appearance reaches each mode\'s substeps in order: the Quest\'s own hands, then the four questions about the app\'s', async t => {
+  let watch;
+  await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }], around: io => (watch = watchSubsteps('handlook', { platform: 'headset' }, io)).io });
+  assert.deepEqual(watch.verify(), [{ part: 'vr', count: 5, reached: 5 }, { part: 'mr', count: 5, reached: 5 }]);
+});
+
+test('a relaunch of Hand appearance keeps the question about the Quest\'s own hands done, since the relaunch does not ask it again', async t => {
+  const reason = 'XR Build Dev could not start immersive mode (XR Build Dev stopped making startup progress). Quest is offline.';
+  const panel = await questPanel(t, { launch: 'immediate', check: 'handlook', part: 'vr', states: [QUEST_OPENING, { phase: 'idle', warning: reason }], again: [QUEST_DRAWN] });
+  const relaunches = [];
+  const watch = watchSubsteps('handlook', { platform: 'headset' }, { answer: answerFirst, recover: async text => relaunches.push(text) > 0, reading: () => {} });
+  await panel.run(watch.io);
+  assert.deepEqual(relaunches, [reason]);
+  assert.deepEqual(watch.verify(), [{ part: 'vr', count: 5, reached: 5 }]);
+  assert.deepEqual(watch.positions('vr'), [0, 1, 2, 3, 4]);
+});
+
+test('Wake on a sleeping Quest reaches its substeps in order: taking the headset off, its dark screen, the draw, then putting it on', async t => {
+  let watch;
+  await wakeCheck(t, { panel: true, around: io => (watch = watchSubsteps('wake', { platform: 'headset' }, io)).io });
+  assert.deepEqual(watch.verify(), [{ part: 'cable', count: 4, reached: 4 }]);
+});
+
+test('a relaunch of Wake on a sleeping Quest takes its dots back to taking the headset off, which the relaunch asks again', async t => {
+  let watch, relaunches = 0;
+  await wakeCheck(t, { panel: true, firstEnds: 'before-draw', around: io => (watch = watchSubsteps('wake', { platform: 'headset' }, { ...io, recover: async () => ++relaunches > 0 })).io });
+  assert.equal(relaunches, 1);
+  assert.deepEqual(watch.verify(), [{ part: 'cable', count: 4, reached: 4 }]);
+  assert.deepEqual(watch.positions('cable'), [0, 1, 0, 1, 2, 3]);
+});
+
+test('Pointer and Input reaches each step\'s substeps in order: its start, then the question after each live change', async t => {
+  let watch;
+  await liveCheck(t, { around: io => (watch = watchSubsteps('pointer-input', { platform: 'headset' }, io)).io });
+  assert.deepEqual(watch.verify(), [{ part: 'models', count: 6, reached: 6 }, { part: 'pointer', count: 21, reached: 21 }, { part: 'input', count: 6, reached: 6 }]);
+});
+
+test('Headset stereo photos reaches its substeps in order: the start and the hold, passing over the switches this Quest cannot make', async t => {
+  const panel = await questPanel(t, { launch: 'immediate', check: 'eyes', part: 'cable', seconds: 1, states: [QUEST_DRAWN] });
+  const watch = watchSubsteps('eyes', { platform: 'headset' }, { answer: answerFirst, reading: () => {} });
+  await panel.run(watch.io);
+  assert.deepEqual(watch.verify(), [{ part: 'cable', count: 4, reached: 2 }]);
+});
+
+test('a camera recording reaches its substeps in order: its start, then the cue for each third the recorder lasts', windowsOnly, async t => {
+  const workspace = await standInWorkspace(t), out = await temporaryDirectory(t, { prefix: 'pc-checks-substeps' });
+  const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe: path.join(workspace, 'host', 'app-host.exe') } });
+  const watch = watchSubsteps('record', {}, {});
+  await executeCheck(parseCommand(['record', '--part', 'capture', '--port', String(port), '--out', out, '--seconds', '10']), watch.io);
+  // The stand-in recorder ends within a second or two, so how many cues it reaches depends on the machine.
+  const [capture] = watch.verify();
+  assert.deepEqual([capture.part, capture.count, watch.positions('capture')[0]], ['capture', 4, 0]);
+});
+
 // A Render step kept "The app is open on the headset but has not drawn an immersive frame yet" while its app drew in the headset:
 // the shared wait returned at the first frame and left its last waiting text up. Each headset test that waits for its app
 // through the panel's run state must replace that text the moment the app draws, before it reads, asks or records anything.
@@ -2212,7 +2324,8 @@ test("Next cuts a wait short once pressed, and the run's own Stop still ends it 
 // runs, asks the wearer after each change and reads back after Stop that the saved Run settings did not change.
 // `leaky` stands for a panel that writes a live change into the saved settings and keeps it after Stop. `strayDot` stands
 // for a page that draws the dot away from its ray's tip: 475 mm is what the runtime's stand-in of that fault reads.
-async function liveCheck(t, { part = 'all', leaky = false, strayDot = false, press = null, check = 'pointer-input' } = {}) {
+// `around` wraps the panel's CheckIO, as watchSubsteps does.
+async function liveCheck(t, { part = 'all', leaky = false, strayDot = false, press = null, check = 'pointer-input', around = io => io } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'pc-live' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
@@ -2271,11 +2384,11 @@ async function liveCheck(t, { part = 'all', leaky = false, strayDot = false, pre
   const out = await temporaryDirectory(t, { prefix: 'pc-live-log' });
   // The options Debug Tests passes (packages/control-panel/src/debug-tests.ts): the console does not offer this test.
   const options = { check, id: 'live-selection', part, platform: 'headset', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null };
-  const [file] = await executeCheck(options, {
+  const [file] = await executeCheck(options, around({
     ownedOnly: true, reading: row => readings.push(row),
     answer: async (question, offered) => { events.push(`ask ${question}`); choices[question] = offered; press?.abort(); return offered[0]; },
     ...(press ? { advance: () => ({ signal: press.signal, end() {} }) } : {}),
-  });
+  }));
   return { starts, puts, events, readings, choices, log: fs.readFileSync(file, 'utf8'), copyLeft: fs.existsSync(copy) };
 }
 

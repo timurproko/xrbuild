@@ -14,32 +14,46 @@ const share = frames => {
   return joints.length ? Math.round(100 * joints.filter(Boolean).length / joints.length) : null;
 };
 
-/** Records Hands alone for `seconds` and reads the take back. Resolves to its log lines; a refusal names its reason and starts nothing. */
-export async function handsTake(run, { step, api, sleep, move }, label, seconds, { endRun = false } = {}) {
+/** A take's length as its log line gives it. */
+export const takeLength = value => typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(1)} s` : 'an unknown length';
+
+/**
+ * Records Hands alone for `seconds` and reads the take back. Resolves to its log lines; a refusal names its reason and starts
+ * nothing. Each take, and each refusal, also reaches the report as a Hands recording reading.
+ */
+export async function handsTake(run, { step, api, sleep, move, reading = () => {} }, label, seconds, { endRun = false } = {}) {
   const state = () => api(run.port, 'GET', RECORDER + 'state'), lines = [];
+  const missed = (line, value) => { reading({ label: 'Hands recording', step: label, stored: false, opened: false, ...value }); return line; };
   const target = (await state()).capture?.targets?.[0];
-  if (!target) return [`${label}: the Recorder lists no running app to record.`];
+  if (!target) return [missed(`${label}: the Recorder lists no running app to record.`, { reason: 'The Recorder lists no running app to record.' })];
   const reason = target.groups?.hands;
-  if (reason === undefined || reason !== '') return [`${label}: Hands refused: ${String(reason || target.reason || 'no reason given').replace(/\.$/, '')}. No recording was started and no device was used.`];
+  if (reason === undefined || reason !== '') {
+    const why = String(reason || target.reason || 'no reason given').replace(/\.$/, '');
+    return [missed(`${label}: Hands refused: ${why}. No recording was started and no device was used.`, { refused: true, reason: why })];
+  }
   step(`${label}: recording Hands for ${seconds} seconds. ${move}`);
   await api(run.port, 'POST', RECORDER + 'capture-start', { commandId: randomUUID(), headerId: target.headerId, targetEpoch: target.targetEpoch, only: 'hands' });
   await sleep(seconds * 1000);
   const active = recordingTake((await state()).capture);
-  if (!active) return [`${label}: the recording ended before it was stopped.`];
+  if (!active) return [missed(`${label}: the recording ended before it was stopped.`, { reason: 'The recording ended before it was stopped.' })];
   await api(run.port, 'POST', RECORDER + 'capture-stop', { takeId: active.id });
   const take = await listed(state, sleep, active.id);
-  if (!take) return [`${label}: the recording was not listed after it stopped.`];
-  lines.push(await described(run, api, label, take, 'stopped by the person'));
+  if (!take) return [missed(`${label}: the recording was not listed after it stopped.`, { reason: 'The recording was not listed after it stopped.' })];
+  lines.push(await described(run, api, reading, label, take, 'stopped by the person'));
   if (!endRun) return lines;
   step(`${label}: ending the run in the middle of a second recording.`);
   const again = (await state()).capture?.targets?.[0];
-  if (!again || again.groups?.hands !== '') return [...lines, `${label}: a second recording was not offered (${again?.groups?.hands || again?.reason || 'no target'}).`];
+  if (!again || again.groups?.hands !== '') {
+    const why = String(again?.groups?.hands || again?.reason || 'no target');
+    return [...lines, missed(`${label}: a second recording was not offered (${why}).`, { ending: 'run ended', refused: true, reason: why })];
+  }
   await api(run.port, 'POST', RECORDER + 'capture-start', { commandId: randomUUID(), headerId: again.headerId, targetEpoch: again.targetEpoch, only: 'hands' });
   await sleep(3000);
   const second = recordingTake((await state()).capture);
   await run.stopRun(); run.started = false;
   const ended = second ? await listed(state, sleep, second.id, true) : null;
-  return [...lines, ended ? await described(run, api, label, ended, 'the run ended during the take') : `${label}: ending the run during a take saved no recording.`];
+  return [...lines, ended ? await described(run, api, reading, label, ended, 'the run ended during the take')
+    : missed(`${label}: ending the run during a take saved no recording.`, { ending: 'run ended', reason: 'Ending the run during a take saved no recording.' })];
 }
 
 /**
@@ -61,6 +75,8 @@ export async function webxrHandsCheck(run, options, io) {
     const row = await withRelaunch(run, () => run.runHeadsetLane(lane, 1, step, {
       during: (mode, name) => /back/.test(name) ? undefined : handsTake(run, { ...io, move: 'Move one hand in front of you now.' }, `${link} ${mode.toUpperCase()}`, seconds),
     }));
+    // A lane that did not draw leaves no takes to say so, so the report gets its own reading.
+    io.reading?.({ label: 'Hands lane', step: link, drawn: !!row.drawn, ...(row.skipped ? { skipped: true, reason: row.skipped } : {}), ...(row.movedOn ? { movedOn: true } : {}) });
     if (row.skipped) { results.push(`${link}: skipped, ${row.skipped}`); continue; }
     if (!row.drawn) { results.push(`${link}: no immersive frame was drawn${row.movedOn ? ' (the person moved on)' : ''}`); if (row.movedOn) break; continue; }
     results.push(`${link}: ${row.through}${row.fellBack ? ', MR was not available and fell back to VR' : ''}${row.unavailable ? `; live switching was not available (${row.unavailable}), so only the first appearance was recorded` : ''}`);
@@ -79,9 +95,15 @@ async function listed(state, sleep, id, tolerant = false) {
   return null;
 }
 
-async function described(run, api, label, take, how) {
+async function described(run, api, reading, label, take, how) {
   const skeleton = await api(run.port, 'POST', RECORDER + 'skeleton', { id: take.id }).catch(error => ({ error: error.message }));
-  if (skeleton.error) return `${label}: stored ${take.duration} s (${how}), but it could not be opened again (${skeleton.error}).`;
+  const ending = how === 'stopped by the person' ? 'stopped' : 'run ended';
+  if (skeleton.error) {
+    reading({ label: 'Hands recording', step: label, ending, stored: true, opened: false, seconds: take.duration, platform: take.platform, reason: skeleton.error });
+    return `${label}: stored ${takeLength(take.duration)} (${how}), but it could not be opened again (${skeleton.error}).`;
+  }
   const valid = share(skeleton.frames);
-  return `${label}: stored ${take.duration} s (${how}) as ${(take.kinds ?? []).join(' and ') || 'unknown kind'}${take.platform ? ` on ${take.platform}` : ''}; ${skeleton.frames.length} frames read back, ${valid === null ? 'no hand seen' : `${valid}% of joints valid`}. Replay stays in the viewer.`;
+  reading({ label: 'Hands recording', step: label, ending, stored: true, opened: true, seconds: take.duration, platform: take.platform, previewSamples: skeleton.frames.length, validJoints: valid });
+  // The viewer keeps at most 48 evenly spaced samples of a take to draw its preview: that count is not the take's frame count.
+  return `${label}: stored ${takeLength(take.duration)} (${how}) as ${(take.kinds ?? []).join(' and ') || 'unknown kind'}${take.platform ? ` on ${take.platform}` : ''}; ${skeleton.frames.length} preview samples read back, ${valid === null ? 'no hand seen' : `${valid}% of joints valid`}. Replay stays in the viewer.`;
 }

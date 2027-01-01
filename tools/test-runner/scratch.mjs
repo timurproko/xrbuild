@@ -6,6 +6,7 @@ import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { removeTestTree } from './tree.mjs';
+import { SWEEP_BUDGET_MS, sweepLines, sweepOldScratch } from './sweep.mjs';
 
 export const RUN_MARKER = '.xrb-run.json';
 export const RUN_PURPOSE = 'xr-build-test-run';
@@ -88,8 +89,10 @@ export const keepRequested = (env = process.env, keep = false) => keep || env.XR
  * Runs `work(context)` inside one owned run below the selected parent and removes exactly that run afterwards, on
  * success, failure and graceful cancellation, unless keep was requested. A nested invocation inside a checked run
  * reuses it instead of creating another level. Returns work's result; cleanup failures are reported, never hidden.
+ * Below the Windows fallback, old leftovers of earlier runs are removed while work runs; a run whose work ends within
+ * SWEEP_BUDGET_MS of its start waits for that removal until then. `sweep` passes options to the removal.
  */
-export async function withScratchRun(work, { env = process.env, keep = false, core = repository, tail, log = line => console.error(line) } = {}) {
+export async function withScratchRun(work, { env = process.env, keep = false, core = repository, tail, log = line => console.error(line), sweep = {} } = {}) {
   if (env.XRB_TEST_RUN && env.XRB_TEST_ROOT) {
     const marker = await readMarker(env.XRB_TEST_ROOT);
     if (marker?.token === env.XRB_TEST_RUN) return work({ run: path.resolve(env.XRB_TEST_ROOT), token: marker.token, env: scratchEnvironment(path.resolve(env.XRB_TEST_ROOT), marker.token, env), nested: true, keep: keepRequested(env, keep) });
@@ -103,17 +106,35 @@ export async function withScratchRun(work, { env = process.env, keep = false, co
     try { await fs.mkdir(run); break; } catch (error) { if (error.code !== 'EEXIST' || attempt > 20) throw error; }
   }
   const token = randomUUID(), kept = keepRequested(env, keep);
-  await fs.writeFile(path.join(run, RUN_MARKER), JSON.stringify({ purpose: RUN_PURPOSE, version: 1, repo: path.resolve(core), user: os.userInfo().username, pid: process.pid, token, started: new Date().toISOString() }), { flag: 'wx' });
+  await fs.writeFile(path.join(run, RUN_MARKER), JSON.stringify({ purpose: RUN_PURPOSE, version: 1, repo: path.resolve(core), user: os.userInfo().username, pid: process.pid, token, started: new Date().toISOString(), keep: kept }), { flag: 'wx' });
   const context = { run, token, parent, source: selected.source, env: scratchEnvironment(run, token, env), nested: false, keep: kept };
+  // Only the fallback has no other owner to age what a killed run left; the rename that proves a folder idle is Windows'.
+  const sweeping = selected.source === 'fallback' && process.platform === 'win32' ? startSweep(parent, sweep) : null;
   try { return await work(context); }
   finally {
     if (kept) log(`[test-runner] Kept test output at ${run}`);
     else {
-      const removal = await removeTestTree(run);
+      const removal = await removeTestTree(run, { last: RUN_MARKER });
       if (removal.result !== 'removed') {
         log(`[test-runner] Could not remove test run ${run}: ${removal.errors.map(e => `${e.path}: ${e.code} ${e.error}`).join('; ')}`);
         context.cleanupFailed = removal;
       }
     }
+    if (sweeping) for (const line of sweepLines(await sweeping.finish())) log(line);
   }
+}
+
+/** Starts the removal of old leftovers below `parent`; `finish` lets it go on until the budget is spent, then stops it. */
+function startSweep(parent, options) {
+  const began = Date.now(), stopper = new AbortController();
+  const report = sweepOldScratch(parent, { ...options, signal: stopper.signal });
+  return {
+    async finish() {
+      let timer;
+      await Promise.race([report, new Promise(resolve => { timer = setTimeout(resolve, Math.max(0, began + SWEEP_BUDGET_MS - Date.now())); })]);
+      clearTimeout(timer);
+      stopper.abort();
+      return report;
+    },
+  };
 }
