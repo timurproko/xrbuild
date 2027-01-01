@@ -352,7 +352,7 @@ test('one Add layer picker lists Skeleton, then a line and Hand mesh, and hands 
   assert.ok(!defaults.includes('#facc15'), 'no layer defaults to yellow');
   // Intent (owner's ask): the colour swatch sits in the card header just before the on/off switch, with no Color title.
   const card = await renderHands('postprocessing.tsx', 'PostprocessingForm', { correction: true });
-  assert.match(card, /<button type="button" aria-haspopup="dialog" id="hands-correction-color" data-corrective-swatch="" class="ds-swatch"[^>]*><\/button><label class="ds-switch hands-mesh-layer-switch">/, 'the swatch comes right before the layer switch');
+  assert.match(card, /<button type="button" aria-haspopup="dialog" id="hands-correction-color" data-corrective-swatch="" class="ds-swatch"[^>]*><\/button><span class="ds-switch hands-mesh-layer-switch">/, 'the swatch comes right before the layer switch');
   assert.doesNotMatch(card, />Color</, 'the card has no Color title');
   assert.match(js, /view\?\.setLayerColors\?\.\(\{ last: layerColors\[layerOrder\.last\], first: layerColors\[layerOrder\.first\] \}\)/, 'each layer\'s chosen colour reaches the view');
   assert.match(await handsMarkup(), /data-tab="post"[^>]*data-tab-label="Layers"/, 'the tab is named Layers');

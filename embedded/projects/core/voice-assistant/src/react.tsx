@@ -1,5 +1,6 @@
-import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { VoiceAssistant } from './assistant.ts';
+import type { SpeechController, SpeechSnapshot } from './speech/controller.ts';
 import type { ControlAction, ControlKind, ControlOption, ControlRange, ControlState, VoiceAction, VoiceControl } from './types.ts';
 
 const AssistantContext = createContext<VoiceAssistant | null>(null);
@@ -17,6 +18,7 @@ export interface VoiceControlDeclaration {
   aliases?: readonly string[]; options?: readonly ControlOption[]; range?: ControlRange; required?: boolean;
   read(): ControlState;
   perform(action: ControlAction): void;
+  highlight?(on: boolean): void;
 }
 
 /**
@@ -34,6 +36,7 @@ export function useVoiceControl(declaration: VoiceControlDeclaration): void {
       id: latest.current.id, kind: latest.current.kind, label: latest.current.label, aliases: latest.current.aliases,
       options: latest.current.options, range: latest.current.range, required: latest.current.required,
       read: () => latest.current.read(), perform: action => latest.current.perform(action),
+      highlight: on => latest.current.highlight?.(on),
     };
     return assistant.registry.registerControl(control);
   }, [assistant, key]);
@@ -58,3 +61,18 @@ export function useVoiceScene(scene: string): void {
   useLayoutEffect(() => { assistant?.registry.setScene(scene); }, [assistant, scene]);
 }
 
+
+const SpeechContext = createContext<SpeechController | null>(null);
+
+/** Makes one speech controller the one `useVoiceSpeech` and `useVoiceSpeechController` read. */
+export function VoiceSpeechProvider({ controller, children }: { controller: SpeechController | null; children?: ReactNode }) {
+  return <SpeechContext.Provider value={controller}>{children}</SpeechContext.Provider>;
+}
+export const useVoiceSpeechController = () => useContext(SpeechContext);
+
+const NOTHING = () => () => {};
+/** What the speech pipeline is doing now (listening, words heard, language, result), or null where there is no speech. */
+export function useVoiceSpeech(): SpeechSnapshot | null {
+  const controller = useContext(SpeechContext);
+  return useSyncExternalStore(controller ? listener => controller.subscribe(event => { if (event.type === 'state') listener(); }) : NOTHING, () => controller?.snapshot ?? null);
+}

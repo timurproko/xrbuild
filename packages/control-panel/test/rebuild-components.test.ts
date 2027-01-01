@@ -15,11 +15,6 @@ import { fixture, git } from './helpers/update-fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { withReceipt } from './run-settings.client.ts';
 
-// Outside the managed test runner (a plain `node --test` focused check) a panel follows the person's saved Background
-// rebuild setting. With it on, a fixture panel rebuilds the components a test deleted or changed in a background job,
-// whose component lock fails that test's own Rebuild. Set unconditionally: no test here wants the background keeper.
-process.env.XRB_BACKGROUND_REBUILD = 'off';
-
 /** `reload` is the demo package's `xrBuild.reload`; `publisher` writes its module for a label (default: the plain one). */
 async function components(t: TestContext, options: { reload?: string | null; publisher?: (label: string) => string; tool?: boolean } = {}) {
   const f = await fixture(t), core = f.core.checkout, user = f.workspace.checkout;
@@ -55,6 +50,10 @@ async function components(t: TestContext, options: { reload?: string | null; pub
   server.panel.rebuildDeps.rebuildNative = async () => { nativeBuilds++; return {} as never; };
   server.panel.desktopSetup.deps.tools = async () => ({ cmake: 'checked', generator: 'checked' } as never);
   server.panel.runLaunch.runNative = async () => { launches++; };
+  // Update discovery starts with the listener and, once origin has a newer commit, its list read fetches origin's default
+  // branch into the remote-tracking ref these tests' own pulls and direct runUpdate calls fetch. Git refuses the second of
+  // two fetches of one ref ("cannot lock ref"). An Update job pauses discovery first; these tests reach Git directly.
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   const request = async (route: string, method = 'POST', body?: unknown) => {
     body = await withReceipt(server.url, method, route, body as object);
@@ -418,7 +417,7 @@ test('Update refreshes services after its pull and retries failed preparation at
   const deps = { core: f.core, git: f.runner, rebuild: async () => [], setupServices: (c: string, w: string, ctx: JobContext) => setupEmbeddedServices(c, w, { ...f.ctx, line: ctx.line }).then(() => {}) };
   const ctx = { ...f.ctx, line: (line: string) => lines.push(line) };
   await assert.rejects(runUpdate(f.user, ctx, deps), (error: unknown) => error instanceof UpdateFailure && /Application components still need Rebuild/.test(error.result.lastLine));
-  assert.equal(f.coreRepo.head(), target);
+  assert.equal(f.coreRepo.head(), target, lines.join('\n'));
   f.fail(false); lines.length = 0;
   const result = await runUpdate(f.user, ctx, deps);
   assert.equal(result.state, 'updated');

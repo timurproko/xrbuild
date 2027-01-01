@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { REPO } from '../src/env.ts';
+import { freePort } from '../src/host-runner.ts';
+import { createServer } from '../src/server.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+
+async function panelUrl(t: TestContext) {
+  const root = await temporaryDirectory(t, { prefix: 'update-review-row' });
+  const app = createServer({ repo: REPO, workspace: path.join(root, 'workspace'), port: await freePort(), developerMode: false });
+  app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>((resolve, reject) => app.server.once('error', reject).listen(app.port, '127.0.0.1', resolve));
+  t.after(() => app.close());
+  return app.url.replace(/\/$/, '');
+}
+const fixture = (base: string, state: string) => `${base}/gallery/fixtures/dialogs.html?state=${state}`;
+const fixtureReady = "document.documentElement.dataset.fixtureReady === 'true' && !!document.querySelector('dialog[open]')";
+// An empty inline-block sits with its bottom edge on the baseline of the line it is in.
+const BASELINE = `el => { const probe = document.createElement('span'); probe.style.cssText = 'display:inline-block;width:0;height:0'; el.prepend(probe); const y = probe.getBoundingClientRect().bottom; probe.remove(); return y; }`;
+// The line boxes of an element's own text, by their tops: a title that wraps has one per line.
+const TEXT_LINES = `el => { const range = document.createRange(); range.selectNodeContents(el); return [...new Map(Array.from(range.getClientRects(), r => [Math.round(r.top), r])).values()]; }`;
+// The type the time is drawn in: everything that decides how its text looks.
+const TYPE = `el => { const s = getComputedStyle(el); return { fontFamily: s.fontFamily, fontSize: s.fontSize, fontWeight: s.fontWeight, fontStyle: s.fontStyle, color: s.color, fontVariantNumeric: s.fontVariantNumeric, letterSpacing: s.letterSpacing, lineHeight: s.lineHeight, textTransform: s.textTransform }; }`;
+
+interface Row { group: string; name: string; hasTime: boolean; lines: number; valueOnFirstLine: boolean; hasDetails: boolean; detailsBaseline: number | null; timeBaseline: number; timeRight: number; valueRight: number; timeBelowTitle: boolean; timeOnSummary: boolean; timeAboveCode: boolean | null }
+const ROWS = `(() => {
+  const baseline = ${BASELINE}, lines = ${TEXT_LINES};
+  return Array.from(document.querySelectorAll('dialog[open] .ds-update-changes .list'), list => Array.from(list.querySelectorAll(':scope > .item'), item => {
+    const title = item.querySelector('.title'), value = item.querySelector('.value'), time = item.querySelector('.job-time'), summary = item.querySelector('details > summary');
+    if (!time) return { group: list.getAttribute('aria-label'), name: title.textContent, hasTime: false };
+    const titleLines = lines(title), first = titleLines[0], valueBox = lines(value)[0], timeBox = lines(time).at(-1), code = item.querySelector('details[open] .ds-copy-block');
+    return { group: list.getAttribute('aria-label'), name: title.textContent, hasTime: true, lines: titleLines.length,
+      valueOnFirstLine: valueBox.top + valueBox.height / 2 > first.top && valueBox.top + valueBox.height / 2 < first.bottom,
+      hasDetails: !!summary, detailsBaseline: summary ? baseline(summary) : null, timeBaseline: baseline(time),
+      timeRight: timeBox.right, valueRight: valueBox.right, timeBelowTitle: timeBox.top >= titleLines.at(-1).bottom - 1,
+      timeOnSummary: !!summary && time.parentElement === summary,
+      timeAboveCode: code ? timeBox.bottom <= code.getBoundingClientRect().top : null };
+  })).flat();
+})()`;
+
+function assertJobsRows(rows: Row[], width: number) {
+  assert.deepEqual([...new Set(rows.map(row => row.group))], ['Core changes', 'Workspace changes'], `${width} px: both checkouts list their changes`);
+  for (const row of rows) {
+    const at = `${width} px, ${row.name}`;
+    assert.ok(row.hasTime, `${at}: the time is drawn as a Jobs time`);
+    assert.ok(row.valueOnFirstLine, `${at}: the number shares the title's first line`);
+    assert.ok(Math.abs(row.timeRight - row.valueRight) <= 1, `${at}: the time ends at the number's right edge (${row.timeRight} against ${row.valueRight})`);
+    assert.ok(row.timeBelowTitle, `${at}: the time is on the line under the title`);
+    if (row.hasDetails) {
+      assert.ok(row.timeOnSummary, `${at}: the time is on the Details line`);
+      assert.ok(Math.abs(row.timeBaseline - row.detailsBaseline!) < 0.5, `${at}: Details and the time share a baseline (${row.detailsBaseline} against ${row.timeBaseline})`);
+    }
+  }
+  // The fixture's Workspace changes have no Details, so their time stands alone on the second line.
+  assert.ok(rows.some(row => row.hasDetails) && rows.some(row => !row.hasDetails), `${width} px: rows with and without Details`);
+  assert.ok(rows.some(row => row.lines > 1), `${width} px: a long title wraps`);
+}
+
+// The captain's ask for the Update review: "Make alignment for min ago with details as we have in drawe and make it uses
+// same text style as in jobs seconds". Each change is a Jobs row: its number on the title's first line, Details and how long
+// ago it merged on the next, the time at the right edge in the very type the Jobs drawer draws a job's seconds in.
+test('each Update change is laid out as a Jobs row, its time on the Details line in the Jobs time type, wide and narrow', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const base = await panelUrl(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const reviewTypes: unknown[] = [];
+    for (const width of [1000, 420]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
+      await navigate(fixture(base, 'update-review'), fixtureReady);
+      await evaluate('document.fonts.ready.then(() => true)');
+      assertJobsRows(await evaluate(ROWS) as Row[], width);
+      // Opening Details keeps the time on its line, above the text it opens.
+      await evaluate(`document.querySelector('dialog[open] .ds-update-changes details').open = true`);
+      await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+      const rows = await evaluate(ROWS) as Row[];
+      assertJobsRows(rows, width);
+      assert.equal(rows.filter(row => row.timeAboveCode === true).length, 1, `${width} px: the open Details shows its text under the time`);
+      reviewTypes.push(...await evaluate(`Array.from(document.querySelectorAll('dialog[open] .ds-update-changes .job-time'), ${TYPE})`) as unknown[]);
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/calibration/', `${base}/`).href, `['jobs','log','debug'].every(id => document.querySelector('.ds-status-bar [data-console-item="' + id + '"]')) && !!document.xrbConsole`);
+    await evaluate(`(() => { const c = document.xrbConsole, start = Date.now() - 14000;
+      c.jobs.set(1, { id: 1, state: 'done', kind: 'host-rebuild', title: 'Rebuild: Sample', cancellable: false, queuedMs: start, startedMs: start, endedMs: start + 14000, lines: ['Sample built.'] }); c.jobsChanged();
+      document.querySelector('[data-console-item=jobs]').click(); })()`);
+    for (let i = 0; i < 100 && !await evaluate(`!!document.querySelector('#jobs [data-job] .job-time')?.getClientRects().length`); i++) await sleep(20);
+    const jobs = await evaluate(`(${TYPE})(document.querySelector('#jobs [data-job] .job-time'))`);
+    assert.equal(reviewTypes.length, 8, 'four changes, wide and narrow');
+    for (const type of reviewTypes) assert.deepEqual(type, jobs, 'the review time is drawn in the Jobs time type');
+  });
+});
+
+// The captain's ask for the Update review's icon: "make icon with arrow down shown inside circle blue same as we have check
+// or X icons so it more consistent maybe make arrow also aligned as style". The arrow is drawn in the check and error marks'
+// ring, line and place beside the title, centred in the ring, in the panel's blue.
+test('the Update review heads with the circled arrow, drawn and placed as the done and failed dialogs\' check and X', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const base = await panelUrl(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1000, deviceScaleFactor: 1, mobile: false });
+    const marks: Record<string, any> = {};
+    for (const state of ['update-review', 'success', 'failure']) {
+      await navigate(fixture(base, state), fixtureReady);
+      marks[state] = await evaluate(`(() => {
+        const header = document.querySelector('dialog[open] .ds-progress-status'), slot = header.querySelector('.ds-progress-status-icon');
+        const svg = Array.from(slot.querySelectorAll('svg')).find(s => s.getClientRects().length), ring = svg.querySelector('circle'), glyph = svg.querySelector('path');
+        const box = svg.getBoundingClientRect(), title = header.querySelector('h3').getBoundingClientRect(), g = glyph.getBBox();
+        const blue = document.createElement('i'); blue.style.color = 'var(--ds-interactive)'; document.body.append(blue); const interactive = getComputedStyle(blue).color; blue.remove();
+        return { size: [box.width, box.height], ring: ring && [ring.getAttribute('r'), getComputedStyle(ring).strokeWidth], line: getComputedStyle(glyph).strokeWidth,
+          gap: Math.round(title.left - box.right), top: Math.round(box.top - title.top), centre: [g.x + g.width / 2, g.y + g.height / 2],
+          color: getComputedStyle(svg).color, interactive };
+      })()`);
+    }
+    const shape = ({ size, ring, line, gap, top }: Record<string, unknown>) => ({ size, ring, line, gap, top }), arrow = marks['update-review'];
+    for (const state of ['success', 'failure']) assert.deepEqual(shape(arrow), shape(marks[state]), `the arrow's ring, line, size and place match the ${state} dialog's mark`);
+    assert.deepEqual(arrow.centre, [14, 14], 'the arrow is centred in its ring');
+    assert.equal(arrow.color, arrow.interactive, 'the arrow is in the panel\'s blue');
+  });
+});

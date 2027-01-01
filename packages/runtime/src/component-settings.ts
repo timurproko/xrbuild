@@ -42,13 +42,25 @@ export interface ComponentSeveral {
   when?: ComponentWhen;
   lock?: ComponentLock;
 }
+/**
+ * A device of this computer picked by name. The panel lists the devices of `source` and stores the choice as `default` (the
+ * system's own) or `device:` and the device's name, so the value stays valid when the device is unplugged and the app can say so.
+ */
+export interface ComponentDevice {
+  type: 'device';
+  label: string;
+  source: 'audio-input';
+  default: 'default';
+  when?: ComponentWhen;
+  lock?: ComponentLock;
+}
 /** A sub-heading between settings of one library. It has no value, and no default. */
 export interface ComponentHeading {
   type: 'heading';
   label: string;
   when?: ComponentWhen;
 }
-export type ComponentParameter = ComponentChoice | ComponentColor | ComponentToggle | ComponentSeveral | ComponentHeading;
+export type ComponentParameter = ComponentChoice | ComponentColor | ComponentToggle | ComponentSeveral | ComponentDevice | ComponentHeading;
 /** A parameter that holds a value (every kind but a heading). */
 export type ComponentValued = Exclude<ComponentParameter, ComponentHeading>;
 export interface ComponentLibrary {
@@ -87,6 +99,7 @@ export function componentValueValid(parameter: ComponentParameter | undefined, v
   if (parameter.type === 'heading') return false;
   if (parameter.type === 'color') return HEX.test(value);
   if (parameter.type === 'toggle') return value === 'on' || value === 'off';
+  if (parameter.type === 'device') return value === 'default' || value.startsWith('device:') && value.length > 'device:'.length && value.length <= 160;
   if (parameter.type === 'several') {
     const chosen = componentSeveralValues(value);
     return chosen.length > 0 && new Set(chosen).size === chosen.length && chosen.every(one => parameter.options.some(o => o.value === one));
@@ -122,6 +135,7 @@ export function componentMetadataErrors(value: ComponentMetadata): { field: stri
         ? HEX.test(p.default)
         : p.type === 'toggle' ? p.default === 'on' || p.default === 'off'
           : p.type === 'heading' ? !('default' in p)
+            : p.type === 'device' ? p.source === 'audio-input' && p.default === 'default'
             : p.type === 'several' ? options(p) && componentValueValid(p, p.default)
               : p.type === 'choice' && options(p) && p.options.some(o => o.value === p.default));
       // `when` names other parameters of this library with one of their valid values.
