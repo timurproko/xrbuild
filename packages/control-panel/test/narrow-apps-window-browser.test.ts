@@ -138,6 +138,39 @@ test('Settings and Plugins stack below 758 px without scrolling sideways', { ski
   });
 });
 
+// The bug: at 420 px with the Recordings drawer open, the Apps list covered the app's Run/Build card. Any drawer tab gives
+// the workspace the same fixed height, and every stackable page shares the layout, so each page is checked with Jobs open.
+test('Stacked pages keep the sidebar above the content with the console drawer open', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const server = await openPanel(t, 'narrow-drawer-open');
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (js: string) => { for (let i = 0; i < 250; i++) { if (await evaluate(js)) return; await sleep(40); } assert.fail(js); };
+    await send('Emulation.setDeviceMetricsOverride', { width: 420, height: 760, deviceScaleFactor: 1, mobile: false });
+    const views = [
+      { name: 'Apps', url: server.url, sidebar: '#projects', content: '#project-content', ready: `!!document.querySelector('#settings-tab-render')` },
+      { name: 'Settings', url: `${server.url}settings/`, sidebar: '#settings-nav', content: '#settings-details', ready: `!!document.querySelector('#panel-appearance')` },
+      { name: 'Plugins', url: `${server.url}plugins/`, sidebar: '#plugin-nav', content: '#plugin-details', ready: `!!document.querySelector('#plugin-detail .plugin-hero-card')` },
+      { name: 'Debug Tests', url: `${server.url}debug/#test`, sidebar: '#debug-test-workspace > .ds-workspace-sidebar', content: '#debug-test-workspace > .ds-card-stack', ready: `!!document.querySelector('#debug-test-workspace .ds-card-stack > .card .ds-card-heading')` },
+      { name: 'Design', url: `${server.url}design?page=button`, sidebar: '#design-nav', content: '#design-view', ready: `!!document.querySelector('.design-page')` },
+    ];
+    for (const { name, url, sidebar, content, ready } of views) {
+      await navigate(url, '!!document.xrbConsole');
+      if (name === 'Apps') {
+        await until(`!!document.querySelector('#projects button[data-id="bundled:launcher"]')`);
+        await evaluate(`document.querySelector('#projects button[data-id="bundled:launcher"]').click()`);
+      }
+      await until(ready);
+      await evaluate(`document.xrbConsole.show('jobs')`);
+      const layout = await evaluate(`(() => {
+        const box = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+        return { open: document.body.classList.contains('ds-console-open'), sidebar: box('${sidebar}'), content: box('${content}') };
+      })()`) as { open: boolean; sidebar: Rect; content: Rect };
+      const seen = `${name}: ${JSON.stringify(layout)}`;
+      assert.equal(layout.open, true, `the drawer is open: ${seen}`);
+      assert.ok(layout.sidebar.bottom <= layout.content.top, `the sidebar ends above the content: ${seen}`);
+    }
+  });
+});
+
 // The follow-up to the narrow Apps layout: a user-dragged 400 px sidebar must fit on live resize without losing the choice.
 test('Apps fits a dragged sidebar on window resize and restores its saved width', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await openPanel(t, 'narrow-apps-splitter');

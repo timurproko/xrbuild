@@ -10,7 +10,8 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // Intent (the Design page is built from the panel's own layout): Design uses the workspace templates, sidebar and page
-// scrollbar the Apps page uses, so the two pages share their paddings, edges, sidebar width and scrollbar track.
+// scrollbar the Apps page uses, so the two pages share their paddings, edges, sidebar width and scrollbar track. From the
+// narrow-window follow-up: below 758 px Design stacks its sidebar above the content as Apps does, instead of scrolling sideways.
 test('Apps and Design Main use the same layout templates, card rhythm and document scrollbar track', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'design-layout' });
   await fs.mkdir(path.join(root, 'projects/unsorted/demo'), { recursive: true });
@@ -23,10 +24,12 @@ test('Apps and Design Main use the same layout templates, card rhythm and docume
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
     const pageBar = `.ds-scrollbar-y[aria-controls="'+document.scrollingElement.id+'"]`;
     const appsCards = '#detail .workflow-host > .card, #detail .component-settings-card';
+    // The page's scrollbar track starts the page's top padding below the header, so it is read from the header's bottom edge:
+    // at 390 px the Apps header wraps its run controls onto a second row and the Design header has none.
     const measure = (design: boolean) => evaluate(`(()=>{
       const header=document.querySelector('.ds-app-bar'),layout=document.querySelector('${design ? '.design-layout' : '#dashboard'}'),sidebar=document.querySelector('${design ? '#design-nav' : '#projects'}'),cards=[...document.querySelectorAll('${design ? '.design-tiles > .design-tile' : appsCards}')],first=cards[0];
       const sh=sidebar.firstElementChild,style=getComputedStyle(layout),h=header.getBoundingClientRect(),r=layout.getBoundingClientRect(),s=sidebar.getBoundingClientRect(),card=first.getBoundingClientRect(),cs=getComputedStyle(first),a=cards[0].getBoundingClientRect(),b=cards[1].getBoundingClientRect(),bar=document.querySelector('${pageBar}').getBoundingClientRect();
-      return {padding:[style.paddingTop,style.paddingRight,style.paddingBottom,style.paddingLeft],edges:[r.left,innerWidth-r.right],header:h.height,sidebar:s.width,sidebarHeading:[sh.getBoundingClientRect().height,getComputedStyle(sh).marginBottom],font:cs.fontFamily,contentLeft:card.left,firstTop:card.top-h.bottom,cardPadding:[cs.paddingTop,cs.paddingRight,cs.paddingLeft],cardGap:b.top-a.bottom,track:[bar.top,innerWidth-bar.right,bar.width,bar.height],gutter:innerWidth-document.documentElement.clientWidth,stacked:style.gridTemplateColumns.trim().split(/\\s+/).length===1,shared:layout.classList.contains('ds-workspace-grid')&&sidebar.classList.contains('ds-workspace-sidebar')};
+      return {padding:[style.paddingTop,style.paddingRight,style.paddingBottom,style.paddingLeft],edges:[r.left,innerWidth-r.right],header:h.height,sidebar:s.width,sidebarHeading:[sh.getBoundingClientRect().height,getComputedStyle(sh).marginBottom],font:cs.fontFamily,contentLeft:card.left,firstTop:card.top-h.bottom,cardPadding:[cs.paddingTop,cs.paddingRight,cs.paddingLeft],cardGap:b.top-a.bottom,track:[bar.top-h.bottom,innerWidth-bar.right,bar.width,bar.bottom],gutter:innerWidth-document.documentElement.clientWidth,stacked:style.gridTemplateColumns.trim().split(/\\s+/).length===1,shared:layout.classList.contains('ds-workspace-grid')&&sidebar.classList.contains('ds-workspace-sidebar')};
     })()`);
     for (const width of [1900, 1280, 900, 390]) for (const theme of ['light', 'dark']) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 650, deviceScaleFactor: 1, mobile: false });
@@ -40,14 +43,13 @@ test('Apps and Design Main use the same layout templates, card rhythm and docume
       await until(`!!document.querySelector('${pageBar}')`);
       const design = await measure(true);
       assert.equal(design.shared, true);assert.equal(apps.shared, true);
-      // Apps stacks its list above its cards where the two stop fitting side by side, and its header wraps there; Design keeps
-      // its sidebar beside the content and scrolls sideways, so only the layout padding and the scrollbar gutter stay shared.
-      const shared = apps.stacked ? ['padding','gutter'] : ['padding','edges','sidebar','sidebarHeading','track','gutter'];
-      for (const key of shared) assert.deepEqual(design[key], apps[key], `${width}/${theme}: ${key}`);
+      assert.equal(design.stacked, width < 758, `${width}/${theme}: Design stacks where Apps does`);assert.equal(apps.stacked, width < 758);
+      for (const key of ['padding','edges','sidebar','sidebarHeading','track','gutter']) assert.deepEqual(design[key], apps[key], `${width}/${theme}: ${key}`);
       if (width > 700) assert.equal(design.header, apps.header);
       await evaluate(`document.querySelector('${pageBar}').dispatchEvent(new WheelEvent('wheel',{deltaY:100,cancelable:true}))`);
       assert.ok(await evaluate(`scrollY`)>0);
-      assert.ok(await evaluate(`(()=>{const s=getComputedStyle(document.documentElement),minimum=parseFloat(s.getPropertyValue('--sidebar-compact-w'))+parseFloat(s.getPropertyValue('--ds-workspace-detail-min'))+parseFloat(s.getPropertyValue('--ds-workspace-gap'))+2*parseFloat(s.getPropertyValue('--ds-workspace-inline'));return document.documentElement.scrollWidth<=Math.max(innerWidth,minimum)+1&&(innerWidth>=minimum||document.documentElement.scrollWidth>=minimum)})()`),'narrow pages honor the shared side-by-side minimum without extra overflow');
+      const page = await evaluate(`[document.documentElement.scrollWidth,document.documentElement.clientWidth]`);
+      assert.equal(page[0], page[1], `${width}/${theme}: Design does not scroll sideways`);
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 2000, deviceScaleFactor: 1, mobile: false });
     await evaluate(`document.querySelector('#design-nav [data-section="Samples"]').click()`);
