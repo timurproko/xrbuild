@@ -532,5 +532,23 @@
     "target": "packages",
     "kind": "core-path",
     "reason": "Watch the core packages folder for changes, as the background keeper always has; the watch reads file events only, no module loading."
+  },
+  {
+    "file": "packages/control-panel/test/dev-launcher.test.ts",
+    "target": "../../../native/dev-launcher/main.cpp",
+    "kind": "url",
+    "reason": "Name the launcher's native source as a file the test depends on so the planner selects it; existence is checked, nothing is loaded."
+  },
+  {
+    "file": "packages/control-panel/test/dev-launcher.test.ts",
+    "target": "../../../native/dev-launcher/CMakeLists.txt",
+    "kind": "url",
+    "reason": "Name the launcher's native source as a file the test depends on so the planner selects it; existence is checked, nothing is loaded."
+  },
+  {
+    "file": "packages/control-panel/test/dev-launcher.test.ts",
+    "target": "../../../native/cmake/PortableArtifacts.cmake",
+    "kind": "url",
+    "reason": "Name the launcher's native source as a file the test depends on so the planner selects it; existence is checked, nothing is loaded."
   }
 ]
