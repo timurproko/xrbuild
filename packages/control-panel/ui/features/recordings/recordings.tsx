@@ -29,7 +29,7 @@ const typeIcon = { photo: 'camera', video: 'video-camera', hands: 'hand', input:
 const KIND_WORD = { photo: 'photo', video: 'video', hands: 'Hands take', input: 'App input take' } as const;
 
 /** What a photo and a video share: both eyes side by side in one picture, or one view. */
-type Shape = Pick<Photo, 'layout' | 'width' | 'height'>;
+type Shape = Pick<Photo, 'width' | 'height'> & { layout?: Photo['layout'] };
 /** One eye's shape as width over height; the stage gives the picture the largest box of this shape. */
 function shape(photo: Shape): React.CSSProperties {
   const ratio = (photo.layout === 'sbs' ? photo.width / 2 : photo.width) / photo.height;
@@ -112,14 +112,13 @@ function Tile({ item, ctx, current, onOpen, onMenu }: { item: Item; ctx: Context
   const [broken, setBroken] = useState(false);
   const photo = item.photo, video = item.video;
   const picture = video
-    ? broken ? null : <video className="rec-eye" data-layout={video.layout} src={`${ctx.photos.assetUrl(`video?id=${video.id}`)}#t=0.1`} preload="metadata" muted playsInline style={video.layout === 'sbs' ? eyeCrop(video) : undefined} onError={() => setBroken(true)} />
+    ? broken ? null : <video className="rec-eye" src={`${ctx.photos.assetUrl(`video?id=${video.id}`)}#t=0.1`} preload="metadata" muted playsInline onError={() => setBroken(true)} />
     : photo
     ? broken ? null : <img className="rec-eye" data-layout={photo.layout} src={ctx.photos.assetUrl(`image?id=${photo.id}`)} alt="" draggable={false} style={photo.layout === 'sbs' ? eyeCrop(photo) : undefined} onError={() => setBroken(true)} />
     : skeleton && skeleton.poster !== null ? <Pose skeleton={skeleton} index={skeleton.poster} /> : null;
-  const withStereo = video && item.stereo && picture ? <>{picture}<span className="ds-media-card-mark rec-stereo" role="img" aria-label="Stereo"><Icon name="stereo" /></span></> : picture;
   return <MediaCard current={current} onClick={onOpen} onContextMenu={onMenu} aria-label={`${item.title}, ${PLATFORM_LABELS[item.platform]}, ${FORMAT_LABELS[item.type]}`} data-tooltip={tileHint(item)}
-    ratio={TILE_RATIO} picture={withStereo} empty={(photo || video) && broken ? 'Cannot be shown' : undefined}
-    marks={<>{item.stereo && !video ? <span role="img" aria-label="Stereo"><Icon name="stereo" /></span> : null}<Icon name={typeIcon[item.type]} /></>}
+    ratio={TILE_RATIO} picture={picture} empty={(photo || video) && broken ? 'Cannot be shown' : undefined}
+    marks={<>{item.stereo ? <span role="img" aria-label="Stereo"><Icon name="stereo" /></span> : null}<Icon name={typeIcon[item.type]} /></>}
     name={item.title} meta={PLATFORM_LABELS[item.platform]} corner={video ? clock(video.durationMs) : undefined} />;
 }
 
@@ -279,10 +278,10 @@ function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu = [], transpo
   );
 }
 
-/** The video's own element, playing from the start when it opens; a stereo clip holds both eyes in every frame and one half shows through the frame, as a photo does. */
-const VideoFrame = forwardRef<HTMLVideoElement, { video: Video; src: string; eye: Eye; className?: string; loop: boolean; onBroken(): void; onPlaying(playing: boolean): void; onEnded(): void }>(function VideoFrame({ video, src, eye, className, loop, onBroken, onPlaying, onEnded }, ref) {
-  return <Media className={className ? `shot-frame ${className}` : 'shot-frame'} data-layout={video.layout} data-eye={eye} style={shape(video)}>
-    <video ref={ref} src={src} preload="auto" autoPlay muted playsInline loop={loop} style={video.layout === 'sbs' ? eyeCrop(video) : undefined} onError={onBroken} onPlay={() => onPlaying(true)} onPause={() => onPlaying(false)} onEnded={onEnded} />
+/** The video's own element, playing from the start when it opens. */
+const VideoFrame = forwardRef<HTMLVideoElement, { video: Video; src: string; loop: boolean; onBroken(): void; onPlaying(playing: boolean): void; onEnded(): void }>(function VideoFrame({ video, src, loop, onBroken, onPlaying, onEnded }, ref) {
+  return <Media className="shot-frame" style={shape(video)}>
+    <video ref={ref} src={src} preload="auto" autoPlay muted playsInline loop={loop} onError={onBroken} onPlay={() => onPlaying(true)} onPause={() => onPlaying(false)} onEnded={onEnded} />
   </Media>;
 });
 
@@ -295,13 +294,11 @@ const failureOf = async (response: Response) => ((await response.json().catch(()
 async function saveVideo(name: string, url: string) {
   const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
   // Without the dialog the browser's own download streams the file from its address, and it does not save an error answer as a download.
-  // The original is asked for one byte first, so a refusal is shown here; an eye is made on request, so asking first would make it twice.
+  // The clip is asked for one byte first, so a refusal is shown here.
   if (!picker) {
-    if (!url.includes('video-eye')) {
-      const probe = await fetch(url, { headers: { Range: 'bytes=0-0' } });
-      if (!probe.ok) throw new Error(await failureOf(probe));
-      void probe.body?.cancel();
-    }
+    const probe = await fetch(url, { headers: { Range: 'bytes=0-0' } });
+    if (!probe.ok) throw new Error(await failureOf(probe));
+    void probe.body?.cancel();
     const link = document.createElement('a'); link.href = url; link.download = name; document.body.append(link); link.click(); link.remove();
     return;
   }
@@ -316,37 +313,12 @@ async function saveVideo(name: string, url: string) {
   } catch (error) { await file.abort().catch(() => {}); throw error; }
 }
 
-/** Both eyes of the playing clip drawn in one callback from the video element's current frame, so the two never show different pictures and share its clock. */
-function EyePair({ video, source }: { video: Video; source: React.RefObject<HTMLVideoElement | null> }) {
-  const left = useRef<HTMLCanvasElement>(null), right = useRef<HTMLCanvasElement>(null), half = video.width / 2;
-  // The eyes are drawn when the player shows a new frame or lands on a seek, never while it sits still, so a paused Compare costs nothing.
-  useEffect(() => {
-    const player = source.current;
-    if (!player) return;
-    let handle = 0, live = true;
-    const draw = () => { if (player.readyState >= 2) for (const [target, x] of [[left.current, 0], [right.current, half + EYE_CROP_PX]] as const) target?.getContext('2d')?.drawImage(player, x, 0, half - EYE_CROP_PX, video.height, 0, 0, target.width, target.height); };
-    const frames = () => { handle = player.requestVideoFrameCallback(() => { draw(); if (live) frames(); }); };
-    draw();
-    frames();
-    player.addEventListener('seeked', draw);
-    player.addEventListener('loadeddata', draw);
-    return () => { live = false; player.cancelVideoFrameCallback(handle); player.removeEventListener('seeked', draw); player.removeEventListener('loadeddata', draw); };
-  }, [source, half, video.height]);
-  return <>
-    <Media className="shot-frame" data-eye="left" style={shape(video)}><canvas ref={left} width={Math.round(half)} height={video.height} /></Media>
-    <Media className="shot-frame cp-wipe-over" data-eye="right" style={shape(video)}><canvas ref={right} width={Math.round(half)} height={video.height} /></Media>
-  </>;
-}
-
 function VideoViewer({ ctx, item, place, onStep, onClose, onDelete }: FormatViewerProps) {
-  const video = item.video!, stereo = video.layout === 'sbs', src = ctx.photos.assetUrl(`video?id=${video.id}`);
-  // A clip always opens on Left: the remembered eye belongs to photos, and a clip neither reads nor changes it.
-  const [view, setView] = useState<View>('left'), [wipe, setWipe] = useState(50), [broken, setBroken] = useState(false);
+  const video = item.video!, src = ctx.photos.assetUrl(`video?id=${video.id}`);
+  const [broken, setBroken] = useState(false);
   const [at, setAt] = useState(0), [playing, setPlaying] = useState(false), [repeat, toggleRepeat] = useRepeat();
   const main = useRef<HTMLVideoElement>(null);
-  const eye: Eye = view === 'compare' ? 'left' : view, comparing = stereo && view === 'compare';
   const fail = (message: string) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message, tone: 'warn' });
-  // One element holds the time; Compare draws both of its eyes from that same frame.
   useEffect(() => {
     if (!playing) return;
     let handle = 0;
@@ -361,15 +333,12 @@ function VideoViewer({ ctx, item, place, onStep, onClose, onDelete }: FormatView
     void player.play().catch(() => setBroken(true));
   };
   const seek = (ms: number) => { if (main.current) main.current.currentTime = ms / 1000; setAt(ms); };
-  const save = (which: Eye | null) => saveVideo(`${item.title}-${which ?? 'video'}.mp4`, which ? ctx.photos.assetUrl(`video-eye?id=${video.id}&eye=${which}`) : src).catch(error => fail((error as Error).message));
-  const menu: MenuRow[] = [{ label: 'Save…', run: () => void save(null) }, ...(stereo ? [{ label: 'Save left eye…', run: () => void save('left') }, { label: 'Save right eye…', run: () => void save('right') }] : [])];
+  const menu: MenuRow[] = [{ label: 'Save…', run: () => void saveVideo(`${item.title}.mp4`, src).catch(error => fail((error as Error).message)) }];
   return (
-    <Viewer item={item} place={place} onStep={onStep} onClose={onClose} eyes={stereo ? { view, onView: setView } : undefined} menu={menu} onDelete={onDelete}
+    <Viewer item={item} place={place} onStep={onStep} onClose={onClose} menu={menu} onDelete={onDelete}
       transport={{ playing, onToggle: toggle, repeat, onRepeat: toggleRepeat, at, length: video.durationMs, step: 100, onSeek: seek, disabled: broken }}>
       {broken ? <EmptyState variant="plain">Cannot be shown</EmptyState> : <>
-        <VideoFrame ref={main} video={video} src={src} eye={stereo ? eye : 'left'} className={comparing ? 'rec-source' : undefined} loop={repeat} onBroken={() => setBroken(true)}
-          onPlaying={setPlaying} onEnded={() => setAt(video.durationMs)} />
-        {comparing ? <Wipe photo={video} wipe={wipe} onWipe={setWipe}><EyePair video={video} source={main} /></Wipe> : null}
+        <VideoFrame ref={main} video={video} src={src} loop={repeat} onBroken={() => setBroken(true)} onPlaying={setPlaying} onEnded={() => setAt(video.durationMs)} />
       </>}
     </Viewer>
   );

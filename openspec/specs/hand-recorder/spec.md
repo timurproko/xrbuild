@@ -716,17 +716,17 @@ The capture slot's context menu SHALL offer Video beside Photo and Hands. While 
 - **WHEN** a person opens the capture menu for a running Browser app
 - **THEN** Video is disabled and its reason says why
 
-### Requirement: Stereo video shows one eye
+### Requirement: Stereo video records one eye
 
-A side-by-side stereo clip SHALL keep both eyes in one timeline. Its tile and viewer SHALL show the left eye by default, the viewer SHALL switch between Left, Right and Compare, and the Save menu SHALL save the original file or either eye as an MP4, in the clip's own format, whose picture is that eye alone. The viewer SHALL play any clip from its start when it opens and repeat it until Repeat, shared with the other formats, is turned off.
+A video of a Desktop or Station run that shows two eyes SHALL record the left eye alone at capture time, so its file holds one eye's picture. Its tile and viewer SHALL carry no Stereo mark, Left, Right or Compare choice, and the viewer's menu SHALL have one Save… command that saves the clip as it is stored. The viewer SHALL play any clip from its start when it opens and repeat it until Repeat, shared with the other formats, is turned off.
 
-#### Scenario: Save one eye
-- **WHEN** a person chooses Save right eye on a stereo clip
-- **THEN** the saved MP4 is half the clip's width and shows only the right eye
+#### Scenario: Record a stereo run
+- **WHEN** a person records a video of a 3D Desktop or Station run
+- **THEN** the saved MP4 is one eye's width and shows only the left eye, and its viewer offers Save… and Delete only
 
 ### Requirement: Recoverable, bounded video files
 
-A clip SHALL be written as fragments and kept with a reason when it ends early. Its file SHALL decide its record (one whole fragment keeps it, none removes it; size, length and eye layout come from the file), so two panels finishing one clip leave one outcome, even beside a delete. A live writer's clip SHALL not be finished by another, and a taken output name keeps its file and no clip. Recording SHALL not start below 1 GiB free or with free space unreadable and SHALL end saved under 256 MiB.
+A clip SHALL be written as fragments and kept with a reason when it ends early. Its file SHALL decide its record (one whole fragment keeps it, none removes it; size and length come from the file), so two panels finishing one clip leave one outcome, even beside a delete. A live writer's clip SHALL not be finished by another, and a taken output name keeps its file and no clip. Recording SHALL not start below 1 GiB free or with free space unreadable and SHALL end saved under 256 MiB.
 
 #### Scenario: Disk nearly full
 - **WHEN** free space falls below 256 MiB during a recording

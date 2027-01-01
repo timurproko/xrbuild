@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { HostClip, HostVideoStop } from './features/screenshots/video-service.ts';
 import { isVideoFormat, type VideoFormat } from './video-formats.ts';
 
-type Opened = { width: number; height: number; stereo: boolean };
+type Opened = { width: number; height: number };
 interface Clip { id: string; opened: boolean; open(started: Opened): void; end(answer: Record<string, unknown>): void }
 
 export class HostVideoClips {
@@ -16,7 +16,7 @@ export class HostVideoClips {
   answered(answer: Record<string, unknown>): void {
     const clip = this.clip;
     if (!clip || String(answer.id) !== clip.id) return;
-    if (answer.event === 'started' && answer.ok === true) { clip.open({ width: Number(answer.width), height: Number(answer.height), stereo: answer.stereo === true}); return; }
+    if (answer.event === 'started' && answer.ok === true) { clip.open({ width: Number(answer.width), height: Number(answer.height) }); return; }
     if (answer.event === 'started' || answer.event === 'stopped') clip.end(answer);
   }
 
@@ -41,9 +41,9 @@ export class HostVideoClips {
         child.off('close', ended);
         const reason = typeof answer.reason === 'string' && answer.reason ? answer.reason : undefined;
         // A clip stopped as soon as its first frame went in is answered "stopped" without a separate "started".
-        if (!clip.opened) { if (answer.event === 'stopped' && answer.ok === true) open({ width: Number(answer.width) || 0, height: Number(answer.height) || 0, stereo: answer.stereo === true}); else fail(new Error(reason ?? 'The display host could not start the video')); }
+        if (!clip.opened) { if (answer.event === 'stopped' && answer.ok === true) open({ width: Number(answer.width) || 0, height: Number(answer.height) || 0 }); else fail(new Error(reason ?? 'The display host could not start the video')); }
         // The host's own refusal of a start means it never owned a file; its loss before a start may have left footage.
-        close({ ok: answer.ok === true && answer.event === 'stopped', ...(answer.event === 'started' && answer.ok === false && answer.gone !== true ? { refused: true } : {}), frames: Number(answer.frames) || 0, dropped: Number(answer.dropped) || 0, durationMs: Number(answer.durationMs) || 0, width: Number(answer.width) || 0, height: Number(answer.height) || 0, stereo: answer.stereo === true, ...(reason ? { reason } : {}) });
+        close({ ok: answer.ok === true && answer.event === 'stopped', ...(answer.event === 'started' && answer.ok === false && answer.gone !== true ? { refused: true } : {}), frames: Number(answer.frames) || 0, dropped: Number(answer.dropped) || 0, durationMs: Number(answer.durationMs) || 0, width: Number(answer.width) || 0, height: Number(answer.height) || 0, ...(reason ? { reason } : {}) });
       },
     };
     const ended = () => clip.end(clip.opened ? { event: 'stopped', ok: false, reason: 'The app ended before the recording was stopped.' } : { event: 'started', ok: false, gone: true, reason: 'The run ended before the video started' });

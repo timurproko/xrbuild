@@ -41,9 +41,10 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     }
     if (reached) await lossAndEnd();  // a display that never reached a view records nothing
     // Saving ends by itself once the clip settles; one 5 s budget covers every read and sleep, and the last poll decides: a poll that missed the budget is 'not read', never a live recorder.
-    const settleBy = Date.now() + 5000, budget = () => Math.max(1, settleBy - Date.now());
+    // Each poll gets at least one second, so a recorder that really is still recording is read as recording, not as an unread library because the last poll came in the budget's final milliseconds.
+    const settleBy = Date.now() + 5000, budget = () => Math.max(1000, settleBy - Date.now());
     let left = phaseOf(await listed(budget()));
-    while (left !== 'idle' && Date.now() < settleBy) { await sleep(Math.min(500, budget())); left = phaseOf(await listed(budget())); }
+    while (left !== 'idle' && Date.now() < settleBy) { await sleep(Math.min(500, Math.max(1, settleBy - Date.now()))); left = phaseOf(await listed(budget())); }
     if (left === 'not read') missing.push('Video teardown: the library could not be read.'); else if (left !== 'idle') faults.push(`Video teardown: the recorder is still ${left}.`);
     results.push(`Video teardown: ${left === 'idle' ? 'no recording is left running' : left === 'not read' ? 'not checked, the library could not be read' : `still ${left}`}.`);
   }
@@ -90,18 +91,18 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).catch(error => ({ error: error.message }));
     if (stopped.error) { results.push(`${tag}: could not be stopped (${stopped.error}).`); missing.push(`${tag}: the recording could not be stopped.`); return; }
     step(`reading the ${name} video back.`);
-    const library = await api(run.port, 'GET', '/api/screenshots/list');
+    const library = await listed(10_000);
+    if (library === null) { results.push(`${tag}: not read back, the library could not be read after it stopped.`); missing.push(`${tag}: the library could not be read after it stopped.`); return; }
     const clip = library.videos.find(entry => entry.id === started.id);
     if (!clip) { results.push(`${tag}: not listed in Recordings after it stopped.`); faults.push(`${tag}: not listed in Recordings after it stopped.`); return; }
-    const shape = `${clip.width}x${clip.height} ${clip.layout ?? 'single'} ${clip.platform ?? ''}`.trim();
+    const shape = `${clip.width}x${clip.height} ${clip.platform ?? ''}`.trim();
     results.push(`${tag}: ${clip.state} ${(clip.durationMs / 1000).toFixed(1)} s at ${shape}${clip.reason ? ` (${clip.reason})` : ''}.`);
-    // Actual mode, in one place: what the encoder was asked for against what the display showed.
-    const wide = shown.stereo ? shown.eyeW * 2 : shown.eyeW;
-    results.push(`${tag} mode: ${clip.width === wide && clip.height === shown.eyeH ? 'the display\'s own size' : `${clip.width}x${clip.height} against the display's ${wide}x${shown.eyeH}, scaled once to the format's size limit`}; ${(clip.durationMs / 1000).toFixed(1)} s kept for a 6 s recording.`);
-    await readBack(tag, clip, photoHalves, format);
+    // Actual mode, in one place: a 3D display's clip is its left eye alone, so the coded size is one eye's size in both views.
+    results.push(`${tag} mode: ${clip.width === shown.eyeW && clip.height === shown.eyeH ? `the display's own picture${shown.stereo ? ', the left eye alone' : ''}` : `${clip.width}x${clip.height} against the display's ${shown.eyeW}x${shown.eyeH}`}; ${(clip.durationMs / 1000).toFixed(1)} s kept for a 6 s recording.`);
+    await readBack(tag, clip, shown, photoHalves, format);
   }
 
-  // The photo taken just before a stereo clip: each half's colour is what the clip's matching eye is read against.
+  // The photo taken just before a 3D clip: its left half's colour is what the clip's picture is read against, and its right half what it must not be.
   async function photoMeans() {
     try {
       const photo = await api(run.port, 'POST', '/api/screenshots/capture', {});
@@ -112,10 +113,9 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
 
   function sha(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 
-  // One readback path, by the FFmpeg shipped beside the host: a mono clip is decoded as it is stored, and each eye of a stereo clip is
-  // downloaded through the panel's own export and decoded as the file the person would save. The stored bytes are compared
-  // before and after, so reading the clip back, or exporting from it, never changes it.
-  async function readBack(tag, clip, photoHalves, format) {
+  // One readback path, by the FFmpeg shipped beside the host: the stored clip is decoded as stored, against the display's picture size and,
+  // in 3D, the photo's left half. The stored bytes are compared before and after, so reading the clip back never changes it.
+  async function readBack(tag, clip, shown, photoHalves, format) {
     const base = `http://127.0.0.1:${run.port}/api/screenshots`;
     const host = await api(run.port, 'GET', '/api/host').catch(() => ({}));
     const whole = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`);
@@ -126,31 +126,19 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const rangeOk = ranged.status === 206 && head.equals(stored.subarray(0, 1024));
     results.push(`${tag} range: ${rangeOk ? 'the first 1 KiB by byte range is the stored bytes' : `byte range did not return the stored bytes (status ${ranged.status})`}.`);
     if (!rangeOk) faults.push(`${tag}: a byte range did not return the stored bytes.`);
-    const eyes = [];
-    if (clip.layout !== 'sbs') eyes.push({ label: 'picture', bytes: stored });
-    else for (const eye of ['left', 'right']) {
-      const exported = await fetch(`${base}/video-eye?id=${encodeURIComponent(clip.id)}&eye=${eye}`);
-      if (!exported.ok) { results.push(`${tag} ${eye} eye: could not be exported (status ${exported.status}).`); faults.push(`${tag}: the ${eye} eye could not be exported.`); return; }
-      const body = Buffer.from(await exported.arrayBuffer());
-      results.push(`${tag} ${eye} eye: exported, ${body.byteLength} bytes.`);
-      eyes.push({ label: eye, bytes: body });
-    }
-    const probes = [];
     const tools = host.exe ? toolsBeside(host.exe) : null;
-    // The stored clip is decoded once, for its frame times, its seek and both halves' first colours; each eye's file once more.
-    const source = tools ? await probeClip(tools, stored, { halves: clip.layout === 'sbs' }) : null;
-    if (tools) for (const entry of eyes.filter(entry => entry.label !== 'picture')) probes.push(await probeClip(tools, entry.bytes));
-    const failed = [source, ...probes].find(probe => probe?.error);
+    const source = tools ? await probeClip(tools, stored) : null;
     if (!tools) { results.push(`${tag} decoded: not read (the panel did not name the host program).`); missing.push(`${tag}: the panel did not name the host program to decode with.`); }
-    else if (failed) { results.push(`${tag} decoded: FFmpeg could not read it (${failed.error}).`); faults.push(`${tag}: FFmpeg could not decode it.`); }
+    else if (source.error) { results.push(`${tag} decoded: FFmpeg could not read it (${source.error}).`); faults.push(`${tag}: FFmpeg could not decode it.`); }
     else {
-      results.push(...describeSource(tag, { format, dropped: clip.dropped }, source, clip.layout === 'sbs' ? { left: probes[0], right: probes[1] } : null, faults));
-      results.push(...describeProbe(tag, clip, source, probes[0] ?? source, probes[1] ?? null, photoHalves, faults));
+      results.push(...describeSource(tag, { format, dropped: clip.dropped, width: shown.eyeW, height: shown.eyeH }, source, faults));
+      results.push(...describeProbe(tag, clip, source, photoHalves, faults));
+      if (shown.stereo && !photoHalves) missing.push(`${tag}: no photo could be taken to tell which eye the picture holds.`);
     }
     const again = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`);
     const after = again.ok ? Buffer.from(await again.arrayBuffer()) : Buffer.alloc(0);
     const unchanged = sha(after) === sha(stored);
-    results.push(`${tag} stored bytes: ${unchanged ? 'unchanged by reading and exporting' : 'changed while the clip was read back'}.`);
+    results.push(`${tag} stored bytes: ${unchanged ? 'unchanged by reading' : 'changed while the clip was read back'}.`);
     if (!unchanged) faults.push(`${tag}: the stored bytes changed while it was read back.`);
   }
 
@@ -171,7 +159,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   function phaseOf(library) { const phase = library?.video?.phase; return ['idle', 'starting', 'recording', 'stopping', 'saving'].includes(phase) ? phase : 'not read'; }
 
   // A clip id the panel already gave out is not a new clip: the check says so instead of reading the old one as this recording's.
-    function fresh(tag, id) { const again = used.has(id); used.add(id); if (again) results.push(`${tag}: the panel gave back a clip id it had already used.`); return !again; }
+    function fresh(tag, id) { const again = used.has(id); used.add(id); if (again) { results.push(`${tag}: the panel gave back a clip id it had already used.`); faults.push(`${tag}: the panel gave back a clip id it had already used.`); } return !again; }
 
   // Loss or resize while recording (the display changes view, so the picture changes size), then the app ending during a recording.
   async function lossAndEnd() {

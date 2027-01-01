@@ -1965,25 +1965,25 @@ static void testVideoRecorder() {
       const std::string& format = entry.format;
       if (!page) break;
       for (const bool stereo : {false, true}) {
-        const std::wstring path = dir + L"\\" + std::wstring(format.begin(), format.end()) + (stereo ? L"-sbs.mp4" : L"-mono.mp4");
+        const std::wstring path = dir + L"\\" + std::wstring(format.begin(), format.end()) + (stereo ? L"-left-eye.mp4" : L"-mono.mp4");
+        const int outW = stereo ? w / 2 : w;  // a stereo page records its left eye alone: the coded picture is one eye wide
         const videorec::Result result = recordPage(device.Get(), context.Get(), page.Get(), w, h, stereo, format, path, 120, 2000.0);
-        EXPECT(result.ok && result.recorded && result.frames >= 100 && result.width == w && result.height == h);
+        EXPECT(result.ok && result.recorded && result.frames >= 100 && result.width == outW && result.height == h);
         // The last picture is held to the stop: the clip runs from its first picture to the stop, whatever was dropped.
         EXPECT(std::fabs(result.durationMs - 6000.0) < 2 * 1000.0 / 30);
         const std::string codec = format == "h264" ? "h264" : format;
         const std::string text = probeText(path, L"stream=codec_name,width,height,codec_tag_string");
-        EXPECT(text.find("codec_name=" + codec) != std::string::npos && text.find("width=1280") != std::string::npos && text.find("height=360") != std::string::npos);
+        EXPECT(text.find("codec_name=" + codec) != std::string::npos && text.find("width=" + std::to_string(outW) + "\n") != std::string::npos && text.find("height=360") != std::string::npos);
         if (format == "hevc") EXPECT(text.find("codec_tag_string=hvc1") != std::string::npos);  // plays in more players than hev1
         std::array<int, 3> px{};
-        // The page's quarters survive the encode: the eyes are side by side and the top is the top.
-        EXPECT(pixelAt(path, 0, w, h, w / 4, h / 4, &px) && closeTo(px, 255, 0, 0));
-        EXPECT(pixelAt(path, 0, w, h, 3 * w / 4, h / 4, &px) && closeTo(px, 0, 0, 255));
-        EXPECT(pixelAt(path, 0, w, h, w / 4, 3 * h / 4, &px) && closeTo(px, 0, 255, 0));
+        // The page's left eye survives the encode and the top is the top; the mono page's right half is blue, so a stereo clip
+        // holding no blue anywhere shows the right eye was never encoded.
+        EXPECT(pixelAt(path, 0, outW, h, outW / 2, h / 4, &px) && closeTo(px, 255, 0, 0));
+        EXPECT(pixelAt(path, 0, outW, h, outW / 2, 3 * h / 4, &px) && closeTo(px, 0, 255, 0));
+        if (!stereo) EXPECT(pixelAt(path, 0, outW, h, 3 * w / 4, h / 4, &px) && closeTo(px, 0, 0, 255));
+        else EXPECT(pixelAt(path, 0, outW, h, outW - 8, h / 4, &px) && !closeTo(px, 0, 0, 255));
         // A viewer's seek: 3 s in shows the same page.
-        EXPECT(pixelAt(path, 3.0, w, h, w / 4, h / 4, &px) && closeTo(px, 255, 0, 0));
-        // The header says the eyes are side by side, and only a stereo clip says it.
-        const auto tags = runTool(L"ffprobe.exe", L"-show_entries format_tags=xrb_eyes -of default=nw=1 \"" + path + L"\"");
-        EXPECT((std::string(tags.begin(), tags.end()).find("side-by-side") != std::string::npos) == stereo);
+        EXPECT(pixelAt(path, 3.0, outW, h, outW / 2, h / 4, &px) && closeTo(px, 255, 0, 0));
       }
     }
     // Intent: verdict findings own-output-from-first-open, commit-quiet-fragments and fence-each-frame. These run on the first

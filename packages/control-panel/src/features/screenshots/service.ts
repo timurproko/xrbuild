@@ -1,5 +1,4 @@
-import { EyeExportError, type Eye } from '../../eye-export.ts';
-import fs, { type FileHandle } from 'node:fs/promises';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { HttpError } from '../../http.ts';
 import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord, type ScreenshotPlatform } from '../../screenshots.ts';
@@ -29,8 +28,6 @@ export interface ScreenshotPorts {
   videoFormats?: () => Promise<VideoFormat[]>;
   videoPollMs?: number;
   videoFreeBytes?(directory: string): Promise<number>;
-  /** Re-encodes one eye of a recorded clip with the display host; absent when this build has no host to do it. */
-  exportEye?(input: string | FileHandle, output: string, eye: Eye, signal: AbortSignal, maxBytes?: number, bytes?: number): Promise<void>;
   /** Reads the Quest's log again for what became of the capture made at headset clock `since`; null while no headset has taken a photo. */
   mediaSyncWindow(window: { since: string; removedAfter: number | null; until: string | null }): Promise<MediaSyncReading | null>;
   /** The file of a Hands take the Recorder lists, or null when it lists none with this ID. */
@@ -95,11 +92,6 @@ export class ScreenshotService implements ScreenshotRoutePort {
   async list(): Promise<{ screenshots: ScreenshotRecord[]; videos: VideoRecord[]; video: VideoStatus; capture: { available: boolean; platform: ScreenshotPlatform | null; busy: boolean }; mediaSyncNote: boolean }> {
     const run = this.ports.run();
     return { screenshots: await this.store.list(), videos: await this.video.list(), video: this.video.status(), capture: { available: run.phase === 'running' && !!run.platform, platform: run.phase === 'running' ? run.platform ?? null : null, busy: this.busy }, mediaSyncNote: await this.mediaSyncNote() };
-  }
-
-  exportEye(input: string | FileHandle, output: string, eye: Eye, signal: AbortSignal, maxBytes?: number, bytes?: number): Promise<void> {
-    if (!this.ports.exportEye) throw new EyeExportError('This build cannot export one eye');
-    return this.ports.exportEye(input, output, eye, signal, maxBytes, bytes);
   }
 
   openFolder(record: ScreenshotRecord | null): Promise<void> { return this.ports.openFolder(this.store.photoRoot, record ? this.store.imagePath(record) : undefined); }

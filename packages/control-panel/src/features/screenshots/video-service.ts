@@ -9,13 +9,13 @@ import { VideoStore, type VideoRecord } from '../../recordings-video.ts';
 import type { ScreenshotRun } from './service.ts';
 import { VIDEO_FORMATS, type VideoFormat } from '../../video-formats.ts';
 
-export interface HostVideoStop { ok: boolean; frames?: number; dropped?: number; durationMs?: number; width?: number; height?: number; stereo?: boolean; reason?: string;
+export interface HostVideoStop { ok: boolean; frames?: number; dropped?: number; durationMs?: number; width?: number; height?: number; reason?: string;
   /** The host refused to start and never owned the file, so whatever is at that path is not this clip's. */
   refused?: boolean }
 /** One clip in the display host, from its start request to its one terminal outcome. */
 export interface HostClip {
   /** Resolves once the host's encoder accepted a first real frame; rejects with why when the clip ended without one. */
-  opened: Promise<{ width: number; height: number; stereo: boolean }>;
+  opened: Promise<{ width: number; height: number }>;
   /** Resolves once, never rejects, when the clip's writer is gone: the host answered the clip's end, or the host process ended. */
   closed: Promise<HostVideoStop>;
   /** Asks the host to close the clip, whatever state it is in; its outcome is `closed`. Repeating changes nothing. */
@@ -50,7 +50,7 @@ export interface VideoPorts {
 }
 
 export type VideoPhase = 'idle' | 'starting' | 'recording' | 'stopping' | 'saving';
-export interface VideoStatus { phase: VideoPhase; id: string | null; elapsedMs: number; available: boolean; reason: string | null; stereo: boolean }
+export interface VideoStatus { phase: VideoPhase; id: string | null; elapsedMs: number; available: boolean; reason: string | null }
 
 export const START_FREE_BYTES = 1024 ** 3;
 export const STOP_FREE_BYTES = 256 * 1024 ** 2;
@@ -60,7 +60,7 @@ const UNAVAILABLE: Partial<Record<ScreenshotPlatform, string>> = {
   headset: 'Headset video is off until a wearer-view recording is verified on a headset.',
 };
 
-interface Active { record: VideoRecord; phase: VideoPhase; startedAt: number; stereo: boolean; handle: HostClip; done: Promise<VideoRecord>; timer?: ReturnType<typeof setInterval>; reason?: string; settling?: Promise<VideoRecord>; blind: number }
+interface Active { record: VideoRecord; phase: VideoPhase; startedAt: number; handle: HostClip; done: Promise<VideoRecord>; timer?: ReturnType<typeof setInterval>; reason?: string; settling?: Promise<VideoRecord>; blind: number }
 
 export class VideoService {
   readonly store: VideoStore;
@@ -80,7 +80,7 @@ export class VideoService {
 
   status(): VideoStatus {
     const run = this.ports.run(), reason = this.current ? null : this.unavailable(run);
-    return { phase: this.current?.phase ?? 'idle', id: this.current?.record.id ?? null, elapsedMs: this.current ? Date.now() - this.current.startedAt : 0, available: !reason, reason, stereo: this.current?.stereo ?? false };
+    return { phase: this.current?.phase ?? 'idle', id: this.current?.record.id ?? null, elapsedMs: this.current ? Date.now() - this.current.startedAt : 0, available: !reason, reason };
   }
 
   /** Starts a clip in the Recorder's chosen format, or in `format` when a caller (the Debug Tests comparison) asks for one. */
@@ -108,13 +108,13 @@ export class VideoService {
     const writer = this.ports.host.writerPid();
     if (!writer) throw new HttpError(409, 'The display host is not running.');
     const writerStart = await this.store.startOf(writer);
-    const record = await this.store.begin({ app, appName: run.projectName ?? run.projectId!, platform, layout: 'single', width: 0, height: 0, owner: writer, ...(writerStart ? { ownerStart: writerStart } : {}) });
+    const record = await this.store.begin({ app, appName: run.projectName ?? run.projectId!, platform, width: 0, height: 0, owner: writer, ...(writerStart ? { ownerStart: writerStart } : {}) });
     let handle: HostClip;
     try { sameRun(); handle = this.ports.host.start(this.store.filePath(record), format, owner, record.fileId!); } catch (error) {
       await this.store.removeReservation(record).catch(() => {});
       throw error instanceof HttpError ? error : new HttpError(409, (error as Error).message);
     }
-    const current: Active = { record, phase: 'starting', startedAt: Date.now(), stereo: false, handle, blind: 0, done: undefined as unknown as Promise<VideoRecord> };
+    const current: Active = { record, phase: 'starting', startedAt: Date.now(), handle, blind: 0, done: undefined as unknown as Promise<VideoRecord> };
     current.done = handle.closed.then(answer => this.settle(current, answer));
     current.done.catch(() => {});
     this.current = current;
@@ -130,11 +130,10 @@ export class VideoService {
       throw error instanceof HttpError ? error : new HttpError(409, (error as Error).message);
     } finally { clearTimeout(timer); }
     if (current.settling) return current.done;
-    current.stereo = started.stereo;
     current.phase = 'recording';
     current.startedAt = Date.now();
     current.timer = setInterval(() => { void this.watchDisk(current); }, this.ports.pollMs ?? 2000);
-    return { ...record, width: started.width, height: started.height, layout: started.stereo ? 'sbs' : 'single' };
+    return { ...record, width: started.width, height: started.height };
   }
 
   private async watchDisk(current: Active): Promise<void> {

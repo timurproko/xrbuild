@@ -14,11 +14,9 @@ import type { ScreenshotRun } from '../src/features/screenshots/service.ts';
 import type { ScreenshotPlatform } from '../src/screenshots.ts';
 
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4');
-/** The same footage with the eye layout in its header, as the host writes a stereo clip. */
-const STEREO = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
 
 function setup(t: TestContext, platform: ScreenshotPlatform = 'station', timing: { openMs?: number; closeMs?: number } = {}) {
-  const state = { run: { phase: 'running', projectId: 'bundled:cube', projectName: 'Cube', platform } as ScreenshotRun, free: 100 * 1024 ** 3, stopAnswer: { ok: true, durationMs: 2000, width: 320, height: 120, stereo: true } as HostVideoStop, formats: [] as string[], fileIds: [] as string[], noFile: false, displayStereo: null as boolean | null, format: 'h264' as VideoFormat, offered: null as VideoFormat[] | null, hostUnavailable: null as string | null, owner: {} as object | null, stops: 0, polls: 0, slowFree: null as null | (() => Promise<void>),
+  const state = { run: { phase: 'running', projectId: 'bundled:cube', projectName: 'Cube', platform } as ScreenshotRun, free: 100 * 1024 ** 3, stopAnswer: { ok: true, durationMs: 2000, width: 320, height: 120 } as HostVideoStop, formats: [] as string[], fileIds: [] as string[], noFile: false, format: 'h264' as VideoFormat, offered: null as VideoFormat[] | null, hostUnavailable: null as string | null, owner: {} as object | null, stops: 0, polls: 0, slowFree: null as null | (() => Promise<void>),
     /** A host that never opens the clip, or refuses it with this reason. */
     openHangs: false, openRefused: null as string | null,
     /** A host that does not answer Stop until `closeClip` is called. */
@@ -37,7 +35,7 @@ function setup(t: TestContext, platform: ScreenshotPlatform = 'station', timing:
       const closed = new Promise<HostVideoStop>(resolve => { close = resolve; });
       state.closeClip = close;
       const opened = state.openHangs ? new Promise<never>(() => {}) : state.openRefused ? Promise.reject(new Error(state.openRefused))
-        : (async () => { if (!state.noFile) await fs.copyFile((state.displayStereo ?? platform === 'station') ? STEREO : FIXTURE, target); return { width: 320, height: 120, stereo: state.displayStereo ?? platform === 'station'}; })();
+        : (async () => { if (!state.noFile) await fs.copyFile(FIXTURE, target); return { width: 320, height: 120 }; })();
       opened.catch(() => {});
       if (state.openRefused) close({ ok: false, refused: true, reason: state.openRefused });
       return { opened, closed, stop: () => { state.stops++; if (!state.stopHangs) close(state.openHangs ? { ok: false, refused: true, reason: 'The video was stopped before it opened.' } : state.stopAnswer); } };
@@ -57,7 +55,7 @@ async function until(condition: () => boolean | Promise<boolean>, what: string):
 }
 const idle = (service: VideoService) => until(() => service.status().phase === 'idle', 'the clip to settle');
 
-test('Stop keeps a complete stereo clip of the run in the user folder, listed newest first', async t => {
+test('Stop keeps a complete clip of the run in the user folder, listed newest first', async t => {
   const { service, userRoot, file, state } = await setup(t);
   const record = await service.start();
   assert.deepEqual(state.formats, ['h264'], 'the Recorder\'s format setting is what the host is asked for');
@@ -66,21 +64,10 @@ test('Stop keeps a complete stereo clip of the run in the user folder, listed ne
   assert.deepEqual(state.fileIds, [`${reserved.dev}:${reserved.ino}`]);
   assert.equal(service.status().phase, 'recording');
   const done = await service.stop();
-  assert.deepEqual([done.state, done.layout, done.platform, done.width, done.height, done.durationMs], ['complete', 'sbs', 'station', 320, 120, 2000]);
+  assert.deepEqual([done.state, done.platform, done.width, done.height, done.durationMs], ['complete', 'station', 320, 120, 2000]);
   assert.equal(file().startsWith(path.join(userRoot, 'recordings', 'video', 'bundled-cube')), true);
   assert.deepEqual((await service.list()).map(r => r.id), [record.id]);
   assert.equal(service.status().phase, 'idle');
-});
-
-test('a Desktop clip is one view or a stereo pair as its display says, as on Station', async t => {
-  // XR2-1081: a Desktop run in 3D reports stereo, so its clip keeps both eyes; a 2D Desktop run stays one view.
-  for (const [stereo, layout] of [[false, 'single'], [true, 'sbs']] as const) {
-    const { service, state } = await setup(t, 'desktop');
-    state.displayStereo = stereo;
-    state.stopAnswer = { ...state.stopAnswer, stereo };
-    await service.start();
-    assert.equal((await service.stop()).layout, layout);
-  }
 });
 
 test('Browser and Headset video stay off with their reason, and nothing is written', async t => {
@@ -118,7 +105,7 @@ test('only one clip records at a time, even for two starts at once', async t => 
 test('when the host ends the clip itself the clip is kept as a partial with the host\'s reason', async t => {
   const { service, state } = await setup(t);
   const record = await service.start();
-  state.closeClip!({ ok: true, durationMs: 1500, width: 320, height: 120, stereo: true, reason: "The app's size changed while recording." });
+  state.closeClip!({ ok: true, durationMs: 1500, width: 320, height: 120, reason: "The app's size changed while recording." });
   await idle(service);
   const [kept] = await service.list();
   assert.deepEqual([kept.id, kept.state, kept.reason, kept.durationMs], [record.id, 'partial', "The app's size changed while recording.", 2000]);
@@ -163,13 +150,13 @@ test('a clip with no frame is refused with the host\'s reason and leaves no tile
 test('a clip the panel never finished is kept up to its last whole fragment on the next look, and an empty one is dropped', async t => {
   const { service } = await setup(t);
   const store = service.store;
-  const cut = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T10:00:00Z'), owner: 2 ** 22 });
+  const cut = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', width: 320, height: 120, takenAt: Date.parse('2026-12-30T10:00:00Z'), owner: 2 ** 22 });
   const whole = await fs.readFile(FIXTURE);
   await fs.writeFile(store.filePath(cut), whole.subarray(0, whole.lastIndexOf(Buffer.from('mdat')) + 20));
-  const empty = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T11:00:00Z'), owner: 2 ** 22 });
+  const empty = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', width: 320, height: 120, takenAt: Date.parse('2026-12-30T11:00:00Z'), owner: 2 ** 22 });
   await fs.writeFile(store.filePath(empty), '');
   // A header cut short may still hold footage this panel cannot read: its bytes stay and no tile is made, so nothing unreadable is listed.
-  const unclear = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.parse('2026-12-30T12:00:00Z'), owner: 2 ** 22 });
+  const unclear = await store.begin({ app: 'Cube', appName: 'Cube', platform: 'station', width: 320, height: 120, takenAt: Date.parse('2026-12-30T12:00:00Z'), owner: 2 ** 22 });
   await fs.writeFile(store.filePath(unclear), whole.subarray(0, 100));
   const listed = await service.list();
   assert.deepEqual(listed.map(r => [r.id, r.state]), [[cut.id, 'partial']]);
@@ -217,7 +204,7 @@ test('a stop the host is slow to answer leaves the clip untouched until its writ
   assert.equal(service.status().phase, 'stopping');
   assert.deepEqual(await service.store.list(), []);
   await assert.rejects(service.start(), /already being recorded/);
-  state.closeClip!({ ok: true, durationMs: 2000, width: 320, height: 120, stereo: true });
+  state.closeClip!({ ok: true, durationMs: 2000, width: 320, height: 120 });
   await idle(service);
   assert.deepEqual((await service.list()).map(r => r.state), ['complete']);
 });
@@ -237,29 +224,29 @@ test('a host that refuses the clip, or never opens it, leaves no tile and no rec
   }
 });
 
-// Intent: XR2-979 review finding pin-capture-to-owned-run. The host sends its start acknowledgement and the clip's end in one turn, and a late close can follow a Start that gave up: the saved clip keeps both eyes and stays listed.
-test('a clip closed in the same turn as its start keeps both eyes', async t => {
+// Intent: XR2-979 review finding pin-capture-to-owned-run. The host sends its start acknowledgement and the clip's end in one turn, and a late close can follow a Start that gave up: the saved clip stays listed.
+test('a clip closed in the same turn as its start stays listed', async t => {
   const { service, state } = await setup(t);
   const host = (service as unknown as { ports: { host: VideoHostPort } }).ports.host;
   const start = host.start.bind(host);
-  host.start = (target, format, owner) => { const clip = start(target, format, owner); void clip.opened.then(() => state.closeClip!({ ok: true, frames: 60, durationMs: 2000, width: 320, height: 120, stereo: true })); return clip; };
+  host.start = (target, format, owner) => { const clip = start(target, format, owner); void clip.opened.then(() => state.closeClip!({ ok: true, frames: 60, durationMs: 2000, width: 320, height: 120 })); return clip; };
   await service.start().catch(() => {});
   await idle(service);
   assert.equal(state.stops, 0, 'a clip the host already closed is not stopped again');
-  assert.deepEqual((await service.list()).map(r => [r.state, r.layout]), [['complete', 'sbs']]);
+  assert.deepEqual((await service.list()).map(r => r.state), ['complete']);
 });
 
 // Intent: XR2-979 review finding, save defect (a): a Start that timed out and then saw the host exit keeps the footage as a partial that gives the timeout as its reason, and a close with nothing written leaves nothing.
 test('a Start that timed out and then saw the host exit keeps a partial clip, or removes it when nothing was written', async t => {
-  for (const [answer, expected] of [[{ ok: true, frames: 60, durationMs: 2000, width: 320, height: 120, stereo: true, reason: 'The app ended.' }, [['partial', 'sbs']]], [{ ok: false, reason: 'No frame arrived.' }, []]] as const) {
+  for (const [answer, expected] of [[{ ok: true, frames: 60, durationMs: 2000, width: 320, height: 120, reason: 'The app ended.' }, ['partial']], [{ ok: false, reason: 'No frame arrived.' }, []]] as const) {
     const { service, state, file } = await setup(t, 'station', { openMs: 40, closeMs: 40 });
     state.openHangs = true;
     state.stopHangs = true;
     await assert.rejects(service.start(), /did not start the video in time/);
-    if (answer.ok) await fs.copyFile(STEREO, file());
+    if (answer.ok) await fs.copyFile(FIXTURE, file());
     state.closeClip!(answer);
     await idle(service);
-    assert.deepEqual((await service.list()).map(r => [r.state, r.layout]), expected);
+    assert.deepEqual((await service.list()).map(r => r.state), expected);
     // The timeout came first, so it stays the clip's reason whatever the host says when it closes.
     if (answer.ok) assert.match((await service.list())[0].reason ?? '', /did not start the video in time/);
   }
@@ -270,7 +257,7 @@ test('a Start that timed out and then saw the host exit keeps a partial clip, or
 test('a display host process that dies after a Start timeout leaves its one whole fragment as a partial clip with the timeout as its reason', async t => {
   const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'] });
   t.after(() => { child.kill(); });
-  const clips = new HostVideoClips(), owner = {}, whole = await fs.readFile(STEREO);
+  const clips = new HostVideoClips(), owner = {}, whole = await fs.readFile(FIXTURE);
   const firstFragmentEnd = whole.indexOf(Buffer.from('moof'), whole.indexOf(Buffer.from('moof')) + 1) - 4;
   let target = '';
   const host: VideoHostPort = { availability: () => null, owner: () => owner, writerPid: () => child.pid ?? null,
@@ -284,7 +271,7 @@ test('a display host process that dies after a Start timeout leaves its one whol
   await gone;
   await idle(service);
   const [clip] = await service.list();
-  assert.deepEqual([clip.state, clip.layout], ['partial', 'sbs']);
+  assert.deepEqual(clip.state, 'partial');
   assert.equal(clip.playableBytes, firstFragmentEnd, 'the clip ends where its one whole fragment does, not after the torn tail');
   assert.match(clip.reason ?? '', /did not start the video in time/);
 });

@@ -99,7 +99,7 @@ test('the selected Video part saves a failed outcome with its teardown reason, a
   ] as const) {
     outcome = { ...result };
     const finished = await finish(body);
-    assert.deepEqual([finished.saved.outcome, finished.report.reason], [saved, reason], saved);
+    assert.deepEqual([finished.saved.outcome, finished.report.outcome, finished.report.reason], [saved, saved, reason], saved);
   }
 });
 

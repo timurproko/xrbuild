@@ -727,12 +727,6 @@
   },
   {
     "method": "GET",
-    "path": "screenshots/video-eye",
-    "feature": "screenshots",
-    "discovery": "wait"
-  },
-  {
-    "method": "GET",
     "path": "screenshots/video-formats",
     "feature": "screenshots",
     "discovery": "wait"

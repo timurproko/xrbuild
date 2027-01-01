@@ -145,13 +145,13 @@ int main() {
     DXGI_ADAPTER_DESC desc{};
     LARGE_INTEGER driver{};
     if (chosen) { chosen->GetDesc(&desc); chosen->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver); }
-    nlohmann::json answer{{"gpu", narrow(desc.Description)}, {"driver", static_cast<long long>(driver.QuadPart)}, {"vendor", desc.VendorId}, {"device", desc.DeviceId}, {"revision", desc.Revision}, {"library", videorec::identity()}, {"formats", nlohmann::json::array()}, {"encoders", nlohmann::json::object()}, {"reason", ""}};
+    nlohmann::json answer{{"gpu", narrow(desc.Description)}, {"driver", static_cast<long long>(driver.QuadPart)}, {"vendor", desc.VendorId}, {"device", desc.DeviceId}, {"revision", desc.Revision}, {"library", videorec::identity()}, {"formats", nlohmann::json::array()}, {"reason", ""}};
     answer["reason"] = videorec::unavailable();
     if (modeFlag == L"probe") {
       std::string why = answer["reason"];
       Microsoft::WRL::ComPtr<ID3D11Device> device;
       if (why.empty() && (!chosen || FAILED(D3D11CreateDevice(chosen.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr)))) why = "The GPU could not be opened for video.";
-      if (why.empty()) for (const videorec::Offered& offered : videorec::probeFormats(device.Get())) { answer["formats"].push_back(offered.format); answer["encoders"][offered.format] = offered.encoder; }
+      if (why.empty()) for (const videorec::Offered& offered : videorec::probeFormats(device.Get())) { answer["formats"].push_back(offered.format); }
       answer["reason"] = why;
     }
     printf("@video-formats %s\n", answer.dump().c_str());
@@ -1105,7 +1105,7 @@ int main() {
     struct VideoClip {
       std::string id, lostReason;
       std::unique_ptr<videorec::Recorder> rec;
-      bool stereo = false, opened = false, stopping = false, lost = false;
+      bool opened = false, stopping = false, lost = false;
     };
     std::unique_ptr<VideoClip> video;
     const auto videoAnswer = [](const nlohmann::json& answer) { printf("@video %s\n", answer.dump().c_str()); fflush(stdout); };
@@ -1115,7 +1115,7 @@ int main() {
       const std::string reason = result.ok ? why : (why.empty() ? result.reason : why);
       LOGI("[host] video %s: %llu frames, %llu dropped, %.0f ms", result.ok ? "saved" : "FAILED", static_cast<unsigned long long>(result.frames), static_cast<unsigned long long>(result.dropped), result.durationMs);
       if (!result.recorded) videoAnswer({{"id", video->id}, {"event", "started"}, {"ok", false}, {"reason", reason.empty() ? "The page could not be recorded." : reason}});
-      else videoAnswer({{"id", video->id}, {"event", "stopped"}, {"ok", result.ok}, {"frames", result.frames}, {"dropped", result.dropped}, {"durationMs", result.durationMs}, {"width", result.width}, {"height", result.height}, {"stereo", video->stereo}, {"reason", reason}});
+      else videoAnswer({{"id", video->id}, {"event", "stopped"}, {"ok", result.ok}, {"frames", result.frames}, {"dropped", result.dropped}, {"durationMs", result.durationMs}, {"width", result.width}, {"height", result.height}, {"reason", reason}});
       video.reset();
     };
     // Asks the clip to close, whatever state it is in; a repeated request changes nothing.
@@ -1133,7 +1133,7 @@ int main() {
       if (!video->opened && video->rec->proven()) {
         video->opened = true;
         const videorec::Mode mode = video->rec->mode();
-        videoAnswer({{"id", video->id}, {"event", "started"}, {"ok", true}, {"width", mode.size.width}, {"height", mode.size.height}, {"stereo", video->stereo}});
+        videoAnswer({{"id", video->id}, {"event", "started"}, {"ok", true}, {"width", mode.size.width}, {"height", mode.size.height}});
       }
       if (video->lost) videoStop(video->lostReason);
     };
@@ -1333,7 +1333,6 @@ int main() {
                   else if (rec->start(widen(line.substr(at + 1)), presenter.device(), pageW, pageH, stereo, line.substr(comma + 1, split - comma - 1), &reason, line.substr(split + 1, at - split - 1))) {
                     video = std::make_unique<VideoClip>();
                     video->id = id;
-                    video->stereo = stereo;
                     video->rec = std::move(rec);
                     // A page that never repaints is submitted again each time the recorder asks for it (serviceVideo).
                     presenter.setPageTap([&](ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* page, double timeMs) {

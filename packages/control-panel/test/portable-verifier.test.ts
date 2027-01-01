@@ -26,8 +26,9 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
  * Keep verifier 2 for the pinned vendor scan options: the portable verifier never passes them, so no verdict changes.
  * Verifier 3: the marker scan also finds the build tool's short name on its own, so a native file can newly be marked.
  * Hash refreshed, verifier kept at 3: the pool's worker error handler only wraps a non-Error value in an Error for the @types/node 26 typing; no verdict changes.
+ * Verifier 4: a reviewed supplier file passes only by the exact offset, encoding and text digest of each credential-format match it holds (no longer by "it holds some"), so a file that held a different literal can newly be blocked. The shared supplier rule in delivery-gates.ts is tracked with the scanner it is applied through.
  */
-const RECORDED = { verifier: 3, files: '1409f38db31e44dd139828ffa09c4e5a897e9203ea52cb50f0b5a0fdad8a658b' };
+const RECORDED = { verifier: 4, files: '47367459851f2a9e6e990e0615ab05f7c55a531c0c4c958e2ef6dc6be29a5f8a' };
 
 async function verifierFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('portable-verifier-files\0');

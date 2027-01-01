@@ -166,9 +166,10 @@ bool openEncoder(Pipeline* p, const std::string& name, Size size, int bitrate, s
 
 // Opens the first encoder of the adapter that takes the format; `reason` names each one that refused.
 bool openFormat(Pipeline* p, ID3D11Device* device, const std::string& format, Size size, int bitrate, std::string* reason, std::string* encoder = nullptr) {
+  // The rendering device decides, not the probe's answer: Intel is refused before any frame is set up.
+  if (vendorOf(device) == 0x8086) { *reason = "Intel Quick Sync recording is not available in this release."; return false; }
   if (!makeFrames(p, device, size, reason)) return false;
   const std::vector<std::string> names = encodersFor(vendorOf(device), format);
-  if (vendorOf(device) == 0x8086) { *reason = "Intel Quick Sync recording is not available in this release."; return false; }
   if (names.empty()) { *reason = "No hardware encoder on this GPU makes " + format + "."; return false; }
   std::string tried;
   for (const std::string& name : names) {
@@ -206,7 +207,7 @@ std::string idOf(const BY_HANDLE_FILE_INFORMATION& info) {
   return std::to_string(info.dwVolumeSerialNumber) + ":" + std::to_string((uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow);
 }
 
-bool openFile(Pipeline* p, const std::wstring& path, const std::string& fileId, bool stereo, std::string* why) {
+bool openFile(Pipeline* p, const std::wstring& path, const std::string& fileId, std::string* why) {
   const std::string name = utf8(path);
   // The panel reserved this name by creating an empty file and names it by identity; it is adopted once, and everything after goes
   // through this handle, opened without delete or write sharing so nothing can move or replace it while it is written. A file that
@@ -227,9 +228,6 @@ bool openFile(Pipeline* p, const std::wstring& path, const std::string& fileId, 
   p->stream->time_base = p->codec->time_base;
   p->stream->avg_frame_rate = p->codec->framerate;
   if (p->codec->codec_id == AV_CODEC_ID_HEVC) p->stream->codecpar->codec_tag = MKTAG('h', 'v', 'c', '1');  // plays in more players than hev1
-  // The header says the eyes are side by side, so a player or the panel can tell without being told. The MP4 muxer does not write
-  // a stereo 3D box for this FFmpeg build, so the layout is a metadata key of the file.
-  if (stereo) av_dict_set(&p->out->metadata, "xrb_eyes", "side-by-side", 0);
   uint8_t* buffer = static_cast<uint8_t*>(av_malloc(1 << 16));
   p->out->pb = buffer ? avio_alloc_context(buffer, 1 << 16, 1, p->guard, nullptr, writeHandle, seekHandle) : nullptr;
   if (!p->out->pb) { av_free(buffer); *why = "The video file could not be opened for writing."; return false; }
@@ -289,14 +287,18 @@ Size limitFor(const std::string& format) {
   return format == "h264" ? Size{4096, 2304} : Size{8192, 4320};
 }
 
+Size pictureOf(int pageWidth, int pageHeight, bool stereo) {
+  const int width = stereo ? pageWidth / 2 : pageWidth;  // a stereo page is its eyes side by side; the picture is the left one
+  return {width - width % 2, pageHeight - pageHeight % 2};
+}
+
 Size codedSize(int pageWidth, int pageHeight, bool stereo, const std::string& format) {
-  const int unit = stereo ? 4 : 2;
-  Size size{pageWidth - pageWidth % unit, pageHeight - pageHeight % 2};
+  Size size = pictureOf(pageWidth, pageHeight, stereo);
   if (size.width < 16 || size.height < 16) return {};
   const Size limit = limitFor(format);
   if (size.width > limit.width || size.height > limit.height) {
     const double scale = (std::min)(double(limit.width) / size.width, double(limit.height) / size.height);
-    size.width = (static_cast<int>(size.width * scale) / unit) * unit;
+    size.width = (static_cast<int>(size.width * scale) / 2) * 2;
     size.height = (static_cast<int>(size.height * scale) / 2) * 2;
   }
   return size;
@@ -362,7 +364,6 @@ struct Recorder::Core {
   std::string format;
   ComPtr<ID3D11Device> device;
   Size source, coded;  // the page's own size in whole chroma units; the size of one frame
-  bool stereo = false;
   int bitrate = 0;
 
   std::mutex lock;
@@ -411,7 +412,7 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
       p.guard = INVALID_HANDLE_VALUE;
       if (!closed) { std::lock_guard<std::mutex> hold(c.lock); c.unreleased = true; }
     };
-    bool ready = openFormat(&p, c.device.Get(), c.format, c.coded, c.bitrate, &reason) && openFile(&p, c.path, c.fileId, c.stereo, &reason);
+    bool ready = openFormat(&p, c.device.Get(), c.format, c.coded, c.bitrate, &reason) && openFile(&p, c.path, c.fileId, &reason);
     if (!ready) { refuse(c, reason); release(); }
     else {
       {
@@ -627,8 +628,8 @@ bool Recorder::start(const std::wstring& path, ID3D11Device* device, int pageWid
   core->fileId = fileId;
   core->format = format;
   core->device = device;
-  core->stereo = stereo;
-  core->source = {pageWidth - pageWidth % (stereo ? 4 : 2), pageHeight - pageHeight % 2};
+  stereoPage_ = stereo;
+  core->source = pictureOf(pageWidth, pageHeight, stereo);
   core->coded = coded;
   core->bitrate = bitrateFor(coded.width, coded.height, format);
   try {
@@ -702,8 +703,7 @@ bool Recorder::write(const Tap& tap, std::string* reason) {
   if (c.failed) { std::lock_guard<std::mutex> hold(c.lock); *reason = c.failure; return false; }
   D3D11_TEXTURE2D_DESC page{};
   tap.page->GetDesc(&page);
-  const int unit = c.stereo ? 4 : 2;
-  if (!(Size{static_cast<int>(page.Width) - static_cast<int>(page.Width) % unit, static_cast<int>(page.Height) - static_cast<int>(page.Height) % 2} == c.source)) { *reason = "The app's size changed while recording."; return false; }
+  if (!(pictureOf(static_cast<int>(page.Width), static_cast<int>(page.Height), stereoPage_) == c.source)) { *reason = "The app's size changed while recording."; return false; }
   if (queuedMs_ >= 0 && tap.timeMs - queuedMs_ < 1000.0 / kFps * 0.9) return true;
   AVFrame* frame = nullptr;
   {

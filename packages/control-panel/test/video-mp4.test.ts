@@ -1,4 +1,4 @@
-// Intent: XR2-968 pc-capture. A recorded clip is a fragmented MP4 whose finished fragments are counted without decoding it; a stereo clip keeps both eyes in one timeline (the fixture, made by ffmpeg: 2 s at 10 fps, 160x120 per eye, a keyframe every 5 frames).
+// Intent: XR2-968 pc-capture. A recorded clip is a fragmented MP4 whose finished fragments are counted without decoding it (the fixture, made by ffmpeg: 2 s at 10 fps, 320x120, a keyframe every 5 frames).
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -29,12 +29,6 @@ test('a file cut inside its last fragment reads as the fragments before it, and 
   await fs.writeFile(headerOnly, whole.subarray(0, whole.indexOf(Buffer.from('moof')) - 4));
   const header = await inspectFragments(headerOnly);
   assert.deepEqual([header?.fragments, header?.empty], [0, true]);
-});
-
-// Intent: XR2-979 FFmpeg plan, "the file decides": the eye layout is read from the file's own header.
-test('the eye layout is read from the header: a tagged clip is side by side, an untagged one is not', async () => {
-  assert.equal((await inspectFragments(path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4')))?.stereo, true);
-  assert.equal((await inspectFragments(FIXTURE))?.stereo, false);
 });
 
 test('a gap before the last fragment stays in the duration, so a page that held still is not shortened', async t => {

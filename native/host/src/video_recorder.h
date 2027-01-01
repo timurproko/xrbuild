@@ -3,8 +3,8 @@
 // presenter's own D3D11 device is wrapped in an FFmpeg D3D11VA device, the GPU video processor converts the page texture into
 // an NV12 frame of that device, and a hardware encoder takes the frame (NVENC, AMF, or the Windows encoder when
 // the adapter is none of those; Intel records nothing until Quick Sync is verified). A worker thread owns the encoder and the muxer. Every 1 s fragment is complete on disk when it
-// is written, so a file cut short by a crash or a full disk still plays up to its last fragment. A stereo page keeps both eyes
-// side by side in one frame, so the eyes share one timeline and cannot drift apart, and the file's header says so.
+// is written, so a file cut short by a crash or a full disk still plays up to its last fragment. A stereo page is recorded as its left eye only, cut
+// from the page before encoding, so the file is the size of one eye and holds one picture.
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -29,8 +29,8 @@ struct Size {
 const std::vector<std::string>& allFormats();
 // The largest coded size one frame of `format` may have; a larger page is scaled into it once.
 Size limitFor(const std::string& format);
-// The coded size of a page: its own size rounded down to what 4:2:0 takes (a stereo frame is a multiple of 4 wide, so each eye
-// is a whole number of chroma units), scaled once into limitFor(format) when it is larger. Empty when the page is too small.
+// The coded size of a page: the size of its picture (the whole page, or its left half when stereo) rounded down to what 4:2:0
+// takes, scaled once into limitFor(format) when it is larger. Empty when the page is too small.
 Size codedSize(int pageWidth, int pageHeight, bool stereo, const std::string& format);
 // Bits per second for a size: 0.15, 0.10 and 0.08 bit per pixel at kFps for H.264, HEVC and AV1, between 2 and 40 Mb/s.
 int bitrateFor(int width, int height, const std::string& format);
@@ -106,6 +106,7 @@ class Recorder {
   std::unique_ptr<Gpu> gpu_;
   double queuedMs_ = -1;
   bool abandoned_ = false;
+  bool stereoPage_ = false;  // the page is two eyes side by side, of which the recording holds the left
   std::optional<std::chrono::steady_clock::time_point> stopAsked_;
 };
 

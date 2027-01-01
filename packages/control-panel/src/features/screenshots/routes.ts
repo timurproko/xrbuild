@@ -1,16 +1,11 @@
-import fs, { type FileHandle } from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
+import fs from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
-import { EyeExportError } from '../../eye-export.ts';
 import { isVideoFormat } from '../../video-formats.ts';
 import type { Route } from '../../platform/routes.ts';
 import { defineRoute } from '../../platform/routes.ts';
 import { HttpError, readJson, sendJson } from '../../http.ts';
 import { isHeadsetClock } from '../../headset-adb.ts';
 import type { ScreenshotRoutePort } from './contracts.ts';
-
-/** Free space an eye export leaves alone: the export is stopped before it reaches the rest. */
-const EXPORT_RESERVE_BYTES = 256 * 1024 ** 2;
 
 /** `bytes=a-b`, `a-` or `-n` against a file of `size` bytes; null when the header is malformed or outside the file. */
 export function parseRange(header: string, size: number): { start: number; end: number } | null {
@@ -23,7 +18,6 @@ export function parseRange(header: string, size: number): { start: number; end: 
 }
 
 export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
-  let exporting = false;
   const handle: Route['handle'] = async ({ method, path, req, res }) => {
     const rest = path.split('/').slice(1);
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -127,41 +121,6 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       } finally { await file.close().catch(() => {}); }
       return { handled: true };
     }
-    if (key === 'GET video-eye') {
-      const record = await finished(), eye = url.searchParams.get('eye');
-      if (eye !== 'left' && eye !== 'right') throw new HttpError(400, 'Choose the left or the right eye');
-      if (record.layout !== 'sbs') throw new HttpError(409, 'This video has one view, not two eyes');
-      if (exporting) throw new HttpError(409, 'Another eye is being saved; try again when it has finished.');
-      const cancel = new AbortController();
-      res.once('close', () => { if (!res.writableFinished) cancel.abort(); });
-      if (res.destroyed) return { handled: true };
-      exporting = true;
-      let input: FileHandle | undefined, out = '', budget = 0, bytes = 0;
-      try {
-        // The one handle that was checked to be the clip is the clip's size, the budget's input and the export's feed; its name is not opened again.
-        input = await service.video.store.openClip(record).catch(() => { throw new HttpError(404, 'That video is no longer there'); });
-        bytes = record.playableBytes ?? (await input.stat()).size;
-        if ((await input.stat()).size < bytes) throw new HttpError(404, 'That video is no longer there');
-        out = await service.video.store.exportPath();
-        // The re-encode is not assumed smaller than its input: what the disk can hold, less a reserve, is the export's whole budget.
-        const free = await fs.statfs(service.video.store.exportRoot).then(stat => stat.bavail * stat.bsize, () => 0);
-        budget = free - EXPORT_RESERVE_BYTES;
-        if (budget < bytes) throw new HttpError(507, 'There is not enough free disk space to save one eye.');
-      } catch (error) { exporting = false; await input?.close().catch(() => {}); if (out) await service.video.store.releaseExport(out); throw error; }
-      // The program's output is released only once the program has ended, which an answer given early (a program that would not stop) does not mean.
-      let ended: Promise<void> | null = null;
-      try {
-        await service.exportEye(input, out, eye, cancel.signal, budget, bytes);
-        const staged = await service.video.store.stagedFile(out), size = (await fs.stat(staged)).size;
-        res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': size, 'content-disposition': `attachment; filename="${record.id}-${eye}.mp4"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
-        await pipeline(createReadStream(staged), res).catch(() => {});
-      } catch (error) { if (error instanceof EyeExportError) { ended = error.closed; throw new HttpError(409, error.message); } throw error; }
-      finally {
-        const release = async () => { exporting = false; await input?.close().catch(() => {}); await service.video.store.releaseExport(out); };
-        if (ended) void ended.then(release); else await release();
-      }
-      return { handled: true };
-    }
     throw new HttpError(404, 'not found');
   };
   return [defineRoute('GET', 'screenshots/list', 'screenshots', 'wait', false, handle),
@@ -176,6 +135,5 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
     defineRoute('POST', 'screenshots/video-start', 'screenshots', 'sync', false, handle),
     defineRoute('GET', 'screenshots/video-formats', 'screenshots', 'wait', false, handle),
     defineRoute('POST', 'screenshots/video-stop', 'screenshots', 'sync', false, handle),
-    defineRoute('GET', 'screenshots/video', 'screenshots', 'wait', false, handle),
-    defineRoute('GET', 'screenshots/video-eye', 'screenshots', 'wait', false, handle)];
+    defineRoute('GET', 'screenshots/video', 'screenshots', 'wait', false, handle)];
 }

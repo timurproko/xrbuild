@@ -19,7 +19,7 @@ const BITS_PER_PIXEL: Record<VideoFormat, number> = { h264: 0.15, hevc: 0.10, av
 export const bitrateFor = (width: number, height: number, format: VideoFormat): number => Math.trunc(Math.min(40e6, Math.max(2e6, width * height * 30 * BITS_PER_PIXEL[format])));
 
 /** What the host answers about the rendering GPU: its name and driver, and the formats its hardware encoders open. */
-export interface FormatProbe { gpu: string; driver: number; vendor: number; device: number; revision: number; library: string; formats: VideoFormat[]; encoders: Partial<Record<VideoFormat, string>>; reason: string }
+export interface FormatProbe { gpu: string; driver: number; vendor: number; device: number; revision: number; library: string; formats: VideoFormat[]; reason: string }
 
 /** What a kept answer is for: the adapter's identity and driver, and the encoder libraries it was probed with. */
 const sameMachine = (a: FormatProbe, b: FormatProbe) => a.gpu === b.gpu && a.driver === b.driver && a.vendor === b.vendor && a.device === b.device && a.revision === b.revision && a.library === b.library;
@@ -58,7 +58,7 @@ export class VideoFormats {
     // Missing libraries are read fresh every time: a kept answer never speaks for a PC whose encoder files are gone.
     if (key.reason) return key;
     // A kept offer never restores Intel: its Quick Sync frame format is unverified, so the host records no format there.
-    if (key.vendor === INTEL_VENDOR) return { ...key, formats: [], encoders: {}, reason: INTEL_REASON };
+    if (key.vendor === INTEL_VENDOR) return { ...key, formats: [], reason: INTEL_REASON };
     const kept = await this.read();
     if (kept && sameMachine(kept, key)) return kept;
     const probe = await this.ports.query(host.exe, 'probe');

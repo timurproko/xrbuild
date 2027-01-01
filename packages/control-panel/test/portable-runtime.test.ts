@@ -4,7 +4,6 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
-import { createHash } from 'node:crypto';
 import { nativeBuildRootLeak, portableNativeFiles, verifyPortableNativeRuntime } from '../src/portable-native.ts';
 import { PORTABLE_VERIFIER, portableFileLeaks, portableVerificationKey, RootScanPool, rootLeak } from '../src/portable-scan.ts';
 import { REVIEWED_RUNTIME_PATH_HASHES, REVIEWED_SUPPLIER_FILES, type ReviewedSupplierFile } from '../src/delivery-gates.ts';
@@ -154,16 +153,25 @@ test('a reviewed supplier record admits only the exact bytes and the exact scan 
   await fs.writeFile(file, bytes);
   const hash = await digest(file), scan = await scanDeliveryFile(file, relative, true, undefined, true, []);
   assert.equal(scan.paths.length, 1, 'the bytes hold one path finding');
-  const record: ReviewedSupplierFile = { sha256: hash, archive: 'supplier zip', member: 'bin/avformat-63.dll', findings: summarizePathFindings(scan.paths), credentialFormats: true, reason: 'test record' };
+  const record: ReviewedSupplierFile = { sha256: hash, archive: 'supplier zip', member: 'bin/avformat-63.dll', findings: summarizePathFindings(scan.paths), credentials: scan.credentials, reason: 'test record' };
   const leaks = (records: Record<string, ReviewedSupplierFile>, from = roots) => portableFileLeaks(file, relative, hash, from, undefined, undefined, {}, records);
   assert.equal(await leaks({}), true, 'no record: the path blocks');
   assert.equal(await leaks({ [relative]: record }), false, 'the recorded bytes and findings pass');
   assert.equal(await leaks({ [relative]: { ...record, findings: { ...record.findings, count: 2 } } }), true, 'another finding count blocks');
   assert.equal(await leaks({ [relative]: { ...record, findings: { ...record.findings, sha256: '0'.repeat(64) } } }), true, 'another finding digest blocks');
-  assert.equal(await leaks({ [relative]: { ...record, credentialFormats: false } }), true, 'a credential-format literal the record lacks blocks');
+  assert.deepEqual(scan.credentials.map(match => [match.offset, match.encoding]), [[bytes.indexOf('-----BEGIN'), 'latin1']], 'the scan names where the credential-format literal stands');
+  assert.equal(await leaks({ [relative]: { ...record, credentials: [] } }), true, 'a credential-format literal the record lacks blocks');
+  assert.equal(await leaks({ [relative]: { ...record, credentials: [{ ...record.credentials[0], offset: record.credentials[0].offset + 1 }] } }), true, 'a literal at another place blocks');
+  assert.equal(await leaks({ [relative]: { ...record, credentials: [{ ...record.credentials[0], sha256: '0'.repeat(64) }] } }), true, 'another literal blocks');
   assert.equal(await leaks({ [relative]: { ...record, sha256: '0'.repeat(64) } }), true, 'other bytes do not inherit the record');
   await fs.appendFile(file, 'D:/Users/supplier-builder/src/x.c');
   assert.equal(await portableFileLeaks(file, relative, await digest(file), roots, undefined, undefined, {}, { [relative]: record }), true, 'changed bytes do not inherit the record');
+  // A record made from bytes that also hold a protected root still blocks: the hash and the findings match, the root does not pass.
+  const rooted = path.join(root, 'rooted.dll'), withRoot = `${bytes}${roots[0]}/src/x.c\0`;
+  await fs.writeFile(rooted, withRoot);
+  const rootedScan = await scanDeliveryFile(rooted, relative, true, undefined, true, roots), rootedHash = await digest(rooted);
+  const rootedRecord: ReviewedSupplierFile = { ...record, sha256: rootedHash, findings: summarizePathFindings(rootedScan.paths), credentials: rootedScan.credentials };
+  assert.equal(await portableFileLeaks(rooted, relative, rootedHash, roots, undefined, undefined, {}, { [relative]: rootedRecord }), true, 'a protected root blocks whatever the record says');
   assert.ok(!Object.hasOwn(REVIEWED_RUNTIME_PATH_HASHES, 'runtime/avcodec-63.dll'), 'no FFmpeg file keeps a whole-file exception');
 });
 
@@ -174,9 +182,10 @@ test('verification skips only files verified with the same path, bytes, roots, r
   await fs.writeFile(path.join(runtime, 'app-host.exe'), 'host bytes v2');
   // Percent-encoded, so only the root search can find it: the marker scan sees no drive path.
   await fs.writeFile(path.join(runtime, 'dxcompiler.dll'), `supplier ${encodeURIComponent(rootB)}%2Fshader.cc`);
-  const files = await portableNativeFiles(runtime), key = (roots: string[], verifier = PORTABLE_VERIFIER, reviewed: object = REVIEWED_RUNTIME_PATH_HASHES) =>
-    createHash('sha256').update(JSON.stringify({ verifier, roots, reviewed: Object.entries(reviewed).sort(), suppliers: Object.entries(REVIEWED_SUPPLIER_FILES).sort() })).digest('hex');
-  assert.equal(portableVerificationKey([rootA, rootB]), key([rootA, rootB]), 'the test spells the key as the verifier does');
+  const files = await portableNativeFiles(runtime), key = (roots: string[], verifier = PORTABLE_VERIFIER, reviewed: Readonly<Record<string, string>> = REVIEWED_RUNTIME_PATH_HASHES, suppliers = REVIEWED_SUPPLIER_FILES) =>
+    portableVerificationKey(roots, suppliers, reviewed, verifier);
+  const other = { ...REVIEWED_SUPPLIER_FILES['runtime/avfilter-12.dll'], credentials: [{ offset: 1, encoding: 'latin1' as const, sha256: '0'.repeat(64) }] };
+  assert.notEqual(key([rootA, rootB]), key([rootA, rootB], PORTABLE_VERIFIER, REVIEWED_RUNTIME_PATH_HASHES, { ...REVIEWED_SUPPLIER_FILES, 'runtime/avfilter-12.dll': other }), 'a receipt that differs only in one supplier record has another key');
   const caught = /runtime\/dxcompiler.dll: absolute author\/build path/;
   await assert.rejects(verifyPortableNativeRuntime(runtime, [rootA, rootB]), caught, 'no record: scanned');
   for (const [label, record] of [
@@ -184,6 +193,7 @@ test('verification skips only files verified with the same path, bytes, roots, r
     ['previous verifier version', { check: key([rootA, rootB], PORTABLE_VERIFIER - 1), files }],
     ['newer verifier version', { check: key([rootA, rootB], PORTABLE_VERIFIER + 1), files }],
     ['another reviewed table', { check: key([rootA, rootB], PORTABLE_VERIFIER, {}), files }],
+    ['another supplier record', { check: key([rootA, rootB], PORTABLE_VERIFIER, REVIEWED_RUNTIME_PATH_HASHES, { ...REVIEWED_SUPPLIER_FILES, 'runtime/avfilter-12.dll': other }), files }],
     ['no recorded key', { check: null, files }],
     ['other bytes at the path', { check: key([rootA, rootB]), files: files.map(([relative, hash]): [string, string] => [relative, relative === 'dxcompiler.dll' ? '0'.repeat(64) : hash]) }],
     ['the bytes at another path', { check: key([rootA, rootB]), files: files.map(([relative, hash]): [string, string] => [relative === 'dxcompiler.dll' ? 'vulkan-1.dll' : relative, hash]) }],

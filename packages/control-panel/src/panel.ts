@@ -51,7 +51,7 @@ import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGatew
 import { prepareHeadsetDev } from './headset-dev-prewarm.ts';
 import { HeadsetRuntimeProgress, HeadsetRuntimeTimeout } from './headset-runtime-progress.ts';
 import { HeadsetRunTiming, headsetStep } from './headset-run-timing.ts';
-import { listProviders } from './host-build.ts';
+import { listProviders, resolvedHostFreshness } from './host-build.ts';
 import { rebuildHostInWorker } from './host-build-worker.ts';
 import { takeExclusiveLock } from './private-storage.ts';
 import { staleContributions } from './plugin-native-rebuild.ts';
@@ -60,7 +60,6 @@ import { setPanelNotifier } from './plugin-service.ts';
 import { closeServices, pluginReloadMode, within, type LoadedService } from './plugin-reload.ts';
 import { openSetupHelp } from './setup-help.ts';
 import type { SetupHelpLink } from '../ui/shared/models/setup-help.ts';
-import { EyeExportError, exportEye as exportVideoEye } from './eye-export.ts';
 import type { PanelStatusPort } from './features/platform/routes.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { RawHandPublicationBroker } from './raw-hand-publications.ts';
@@ -2933,15 +2932,6 @@ export class Panel {
       },
       videoFormat: () => this.recorderFormat(),
       videoFormats: async () => (await this.videoFormats.offered()).formats,
-      exportEye: async (input, output, eye, signal, maxBytes, bytes) => {
-        const host = await resolvedHostFreshness(this.repo, this.workspace);
-        if (!host.exists) throw new EyeExportError(host.hostProblem ?? 'The host is not built, so an eye cannot be exported');
-        // The eye is saved in the format its clip was recorded in, which this PC's encoder for it must still open.
-        const clip = await inspectFragments(input, bytes), format = clip?.format;
-        const encoder = format && (await this.videoFormats.offered()).encoders[format];
-        if (!clip || !format || !encoder) throw new EyeExportError('This PC can no longer record the format of this video, so one eye cannot be saved.');
-        await exportVideoEye({ exe: path.join(path.dirname(host.exe), 'ffmpeg.exe'), input, bytes, output, eye, signal, maxBytes, format, encoder, width: clip.width, height: clip.height });
-      },
       captureHeadset: async target => {
         const quest = this.headsetShot;
         if (!quest) throw new HttpError(409, 'The headset is not connected to this run yet');

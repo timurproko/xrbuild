@@ -11,7 +11,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { evidencePicture, panelOverSampleApp } from './recordings-fixture.ts';
 import type { HostClip, HostVideoStop, VideoHostPort } from '../src/features/screenshots/video-service.ts';
 
-const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
+const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64');
 // The Apps header's own run control, the one every page other than Apps shows for the running app.
 const CAMERA = '[data-app-run-header] .shot-camera';
@@ -38,11 +38,11 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     availability: () => null,
     start: (file): HostClip => {
       starts++;
-      const opened = (holdOpen ?? Promise.resolve()).then(() => fs.copyFile(FIXTURE, file)).then(() => ({ width: 320, height: 120, stereo: true}));
+      const opened = (holdOpen ?? Promise.resolve()).then(() => fs.copyFile(FIXTURE, file)).then(() => ({ width: 320, height: 120 }));
       let close!: (answer: HostVideoStop) => void;
       const closed = new Promise<HostVideoStop>(resolve => { close = resolve; });
       closeClip = close;
-      return { opened, closed, stop: () => { void (holdStop ?? Promise.resolve()).then(() => close({ ok: true, durationMs: 2000, width: 320, height: 120, stereo: true })); } };
+      return { opened, closed, stop: () => { void (holdStop ?? Promise.resolve()).then(() => close({ ok: true, durationMs: 2000, width: 320, height: 120 })); } };
     },
   };
   const service = panel.panel.screenshotService as unknown as { ports: { captureHostPage(file: string): Promise<{ stereo: boolean }> }; video: { ports: { host: VideoHostPort } }; store: { list(): Promise<unknown[]> } };
@@ -90,12 +90,14 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await shoot('slot-ready-video', true);
     let release!: () => void;
     holdOpen = new Promise<void>(resolve => { release = resolve; });
+    // Intent: XR2-1260 (the counter of a new take): the page has been open for two minutes before the recording starts, and the recording still counts from 00:00.
+    await evaluate(`(() => { const real = Date.now; window.realNow = real; Date.now = () => real() + 120000; })()`);
     await evaluate(`document.querySelector('${CAMERA}').click()`);
     await evaluate(`(() => { const now = window.fetch; window.fakeVideo = null; window.servedId = null; window.fetch = (...args) => now(...args).then(async r => { if (!String(args[0]).includes('screenshots/list')) return r; window.servedId = window.fakeVideo?.id ?? null; return !window.fakeVideo ? r : new Response(JSON.stringify({ ...await r.json(), video: window.fakeVideo }), { status: 200, headers: { 'content-type': 'application/json' } }); }); })()`);
     await until(`document.querySelector('${STATUS}')?.textContent === 'Starting'`, 'the header says Starting while the host has not opened the file');
     assert.deepEqual(await evaluate(`(() => { const b = document.querySelector('${CAMERA}'); return [b.getAttribute('aria-pressed'), b.getAttribute('aria-label'), b.classList.contains('recorder-record'), b.disabled]; })()`), ['false', 'Record video', false, true], 'a held Video Start shows Starting on the unpressed button');
     assert.equal(await glyph(), idle, 'the held Start keeps the same glyph');
-    await evaluate(`window.fakeVideo = { phase: 'saving', id: 'H', elapsedMs: 3000, available: true, reason: null, stereo: true }`);
+    await evaluate(`window.fakeVideo = { phase: 'saving', id: 'H', elapsedMs: 3000, available: true, reason: null }`);
     await until(`window.servedId === 'H' && document.querySelector('${STATUS}')?.textContent === 'Saving'`, 'a reported Saving outranks the Start reply still pending');
     await evaluate(`window.fakeVideo = null`);
     running(1500);
@@ -107,7 +109,8 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal(await glyph(), idle, 'the same glyph stays in the button, pressed red, not a square');
     assert.equal(await evaluate(`document.querySelector('${CAMERA}').classList.contains('recorder-record')`), true);
     assert.equal(video.status().phase, 'recording');
-    await until(`/^00:\\d\\d$/.test(${drawnIn(STATUS)})`, 'the status counts the recording');
+    await until(`/^00:\\d\\d$/.test(${drawnIn(STATUS)})`, 'the status counts the recording from 00:00, not from the two minutes the page was open');
+    await evaluate(`Date.now = window.realNow`);
     assert.match(await evaluate(spokenIn(STATUS)) as string, /^Recording 00:\d\d$/, 'the spoken status names the recording');
     assert.deepEqual(await size(CAMERA), idleSize, 'the video glyph keeps its size when it turns red');
     const first = await seconds();
@@ -115,7 +118,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     const later = await seconds();
     assert.ok(later > first, `the elapsed time moves (${first} then ${later})`);
     // The poll reply is replaced here, so each reading lands in a poll the test can see.
-    const clipAt = (id: string, ms: number) => evaluate(`window.fakeVideo = { phase: 'recording', id: '${id}', elapsedMs: ${ms}, available: true, reason: null, stereo: true }`);
+    const clipAt = (id: string, ms: number) => evaluate(`window.fakeVideo = { phase: 'recording', id: '${id}', elapsedMs: ${ms}, available: true, reason: null }`);
     const untilSecond = async (ok: (n: number) => boolean, what: string) => { for (let i = 0; i < 300 && !ok(await seconds()); i++) await sleep(40); assert.ok(ok(await seconds()), `${what}, shows ${await seconds()}`); };
     await clipAt('A', 9000); await untilSecond(n => n >= 9, 'the counter follows a clip at 9 s');
     const applied = async (id: string) => { await clipAt(id, 1000); await until(`window.servedId === '${id}'`); await sleep(150); };

@@ -47,7 +47,7 @@ export function children(bytes: Buffer, from: number, to: number): Box[] {
 const find = (bytes: Buffer, parent: Box, type: string) => children(bytes, parent.start + parent.headerSize, parent.start + parent.size).find(box => box.type === type);
 
 /** `trailing`: the top-level boxes after the last whole fragment; a `moof` there, or bytes past `validEnd`, is footage cut short. */
-export interface Fragments { timescale: number; fragments: number; durationMs: number; width: number; height: number; keepBytes: number; indexEnd: number; stereo: boolean;
+export interface Fragments { timescale: number; fragments: number; durationMs: number; width: number; height: number; keepBytes: number; indexEnd: number;
   /** The codec the header names (`avc1`, `hvc1` or `av01`), as the setting that recorded it calls it; null for any other. */
   format: VideoFormat | null; validEnd: number; trailing: string[];
   /** Proven to hold no media: only a header and no fragment, no `mdat`, and nothing unread. A file with other bytes is not empty, whatever this panel can play of it. */
@@ -120,8 +120,7 @@ export async function inspectFragments(file: string | FileHandle, limit?: number
     for (const box of boxes.filter(item => item.start >= keepBytes)) { if (box.type !== 'mfra' && box.type !== 'free' && box.type !== 'skip') break; indexEnd = box.start + box.size; }
     const validEnd = size === 0 ? 0 : boxes.length ? boxes[boxes.length - 1].start + boxes[boxes.length - 1].size : 0;
     const empty = fragments === 0 && validEnd === size && boxes.every(box => ['ftyp', 'styp', 'moov', 'free', 'skip', 'mfra'].includes(box.type));
-    const stereo = movie.includes('side-by-side');
     const format = movie.includes('hvc1') ? 'hevc' : movie.includes('av01') ? 'av1' : movie.includes('avc1') ? 'h264' : null;
-    return { timescale, fragments, durationMs: timescale ? Math.max(ticks, timelineEnd) * 1000 / timescale : 0, width, height, keepBytes, indexEnd, stereo, format, validEnd, trailing, empty };
+    return { timescale, fragments, durationMs: timescale ? Math.max(ticks, timelineEnd) * 1000 / timescale : 0, width, height, keepBytes, indexEnd, format, validEnd, trailing, empty };
   } finally { if (opened) await handle.close(); }
 }

@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { isScreenshotPlatform, screenshotId, userProfileRoot, type ScreenshotLayout, type ScreenshotPlatform } from './screenshots.ts';
+import { isScreenshotPlatform, screenshotId, userProfileRoot, type ScreenshotPlatform } from './screenshots.ts';
 import { inspectFragments, type Fragments } from './mp4.ts';
 import { readProcessStart } from './process-start.ts';
 
@@ -18,9 +18,7 @@ export interface VideoRecord {
   app: string;
   appName: string;
   platform: ScreenshotPlatform;
-  /** `sbs`: both eyes side by side in every frame of one timeline, left eye first. */
-  layout: ScreenshotLayout;
-  /** The picture's own size; a stereo clip is both eyes wide. */
+  /** The picture's own size; a stereo run's clip is its left eye alone. */
   width: number;
   height: number;
   takenAt: number;
@@ -43,11 +41,8 @@ export interface VideoRecord {
 }
 
 const ID = /^[0-9]{8}-[0-9]{6}-[a-z]+-[0-9a-f]{4}$/;
-const STAGED = 'eye.mp4';
-const LEASE = 'lease';
 /** The one published outcome of a clip: created exclusively, so whoever ends the clip first decides it for everyone. */
 const ENDED = '.final.json';
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const APP = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; } };
@@ -56,8 +51,6 @@ export class VideoStore {
   readonly videoRoot: string;
   /** Which app folder holds each known clip, so a thumbnail or a seek reads one record and never the whole library. */
   private readonly where = new Map<string, string>();
-  /** The token of each staging folder this store made, so only its own exports are read or removed. */
-  private readonly leases = new Map<string, string>();
   /** The reserved file, held open for reading until its clip ends, so its device and file number cannot be reused while the host is handed it. */
   private readonly pins = new Map<string, FileHandle>();
   private readonly processStart: (pid: number) => Promise<number | null>;
@@ -66,49 +59,6 @@ export class VideoStore {
   private appDir(app: string): string {
     if (!APP.test(app)) throw new Error(`not an app folder name: ${app}`);
     return path.join(this.videoRoot, app);
-  }
-  /** Where eye exports are staged: beside the library, in the user's own folder, never in the shared temp folder. */
-  get exportRoot(): string { return path.join(path.dirname(this.videoRoot), '.export'); }
-  /**
-   * Reserves a private folder for one export, created exclusively before anything else happens, and returns the file name inside
-   * it that the exporter writes. A name that is already taken is never reused, and nothing planted is ever written through.
-   */
-  async exportPath(): Promise<string> {
-    await this.ensureDirectory(this.exportRoot, this.libraryBase);
-    const directory = path.join(this.exportRoot, randomUUID()), token = randomUUID();
-    await fs.mkdir(directory);
-    // The lease names this store's own export: a folder it did not stage, or one that was replaced since, is never read or removed.
-    await fs.writeFile(path.join(directory, LEASE), token, { flag: 'wx' });
-    this.leases.set(directory, token);
-    return path.join(directory, STAGED);
-  }
-  /** The staged file of `exportPath` once it is known to be a regular file in a real staging folder of the library: reading and sending go through it. */
-  async stagedFile(file: string): Promise<string> {
-    await this.leasedFolder(file);
-    return this.regularFile(file);
-  }
-  /** Removes a staged export once its writer has ended; the caller has waited for that. A path that is not one this store staged is refused and left alone. */
-  async releaseExport(file: string): Promise<void> {
-    if (!file) return;
-    let directory: string;
-    try { directory = await this.leasedFolder(file); } catch { return; }
-    this.leases.delete(directory);
-    await fs.rm(directory, { recursive: true, force: true });
-  }
-  /** The staging folder of `file` once the whole chain above it is real folders and its lease is this store's own. */
-  private async leasedFolder(file: string): Promise<string> {
-    const directory = this.stagingFolder(file), token = this.leases.get(directory);
-    await this.realDirectory(this.libraryBase);
-    await this.realDirectory(path.dirname(this.videoRoot));
-    await this.realDirectory(this.exportRoot);
-    await this.realDirectory(directory);
-    if (!token || await fs.readFile(await this.regularFile(path.join(directory, LEASE)), 'utf8') !== token) throw new Error('That is not an export this store staged.');
-    return directory;
-  }
-  private stagingFolder(file: string): string {
-    const directory = path.dirname(file);
-    if (path.basename(file) !== STAGED || path.dirname(directory) !== this.exportRoot || !UUID.test(path.basename(directory))) throw new Error('That is not a staged export.');
-    return directory;
   }
   filePath(record: Pick<VideoRecord, 'app' | 'file'>): string { return path.join(this.appDir(record.app), record.file); }
   private sidecar(app: string, id: string): string { return path.join(this.appDir(app), `${id}.json`); }
@@ -156,12 +106,12 @@ export class VideoStore {
   }
 
   /** Reserves a clip: its record is written at once, so a clip the panel never finished is found and kept next time. An id that is already taken is never reused. */
-  async begin(entry: { app: string; appName: string; platform: ScreenshotPlatform; layout: ScreenshotLayout; width: number; height: number; takenAt?: number; owner?: number; ownerStart?: number }): Promise<VideoRecord> {
+  async begin(entry: { app: string; appName: string; platform: ScreenshotPlatform; width: number; height: number; takenAt?: number; owner?: number; ownerStart?: number }): Promise<VideoRecord> {
     const directory = await this.library(entry.app);
     const takenAt = entry.takenAt ?? Date.now();
     for (let attempt = 0; attempt < 8; attempt++) {
       const id = screenshotId(entry.platform, new Date(takenAt));
-      const record: VideoRecord = { id, app: entry.app, appName: entry.appName, platform: entry.platform, layout: entry.layout, width: entry.width, height: entry.height, takenAt, file: `${id}.mp4`, durationMs: 0, state: 'recording', token: randomUUID(), owner: entry.owner ?? process.pid, ...(entry.ownerStart ? { ownerStart: entry.ownerStart } : {}) };
+      const record: VideoRecord = { id, app: entry.app, appName: entry.appName, platform: entry.platform, width: entry.width, height: entry.height, takenAt, file: `${id}.mp4`, durationMs: 0, state: 'recording', token: randomUUID(), owner: entry.owner ?? process.pid, ...(entry.ownerStart ? { ownerStart: entry.ownerStart } : {}) };
       // The empty file is created here, exclusively, and handed to the host to adopt: the name is the panel's from this line on.
       const media = path.join(directory, record.file);
       let created: FileHandle;
@@ -231,7 +181,7 @@ export class VideoStore {
 
   /**
    * Ends a clip by what its file holds: one whole fragment or more keeps it, none removes it. It is `complete` unless a reason
-   * says why it ends early. The host's answer adds only that reason and its drop count; width, height, length and eye layout
+   * says why it ends early. The host's answer adds only that reason and its drop count; width, height and length
    * are read from the file. The record is published once, exclusively: a clip already ended by anyone is returned as it is,
    * so every finisher, however it interleaves with another or with a delete, returns the one record.
    */
@@ -256,7 +206,7 @@ export class VideoStore {
       return null;
     } finally { await handle.close(); }
     if (!found || found.fragments === 0) { await (!found || found.empty ? this.remove(kept) : this.dropReservation(kept)); return null; }
-    const done: VideoRecord = { ...kept, layout: found.stereo ? 'sbs' : 'single', durationMs: Math.round(found.durationMs), width: found.width, height: found.height, state: outcome.reason ? 'partial' : 'complete', playableBytes: found.indexEnd };
+    const done: VideoRecord = { ...kept, durationMs: Math.round(found.durationMs), width: found.width, height: found.height, state: outcome.reason ? 'partial' : 'complete', playableBytes: found.indexEnd };
     delete done.owner;
     delete done.ownerStart;
     if (outcome.dropped) done.dropped = outcome.dropped;

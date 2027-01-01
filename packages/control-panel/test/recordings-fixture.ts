@@ -196,6 +196,8 @@ export async function panelOverSampleApp(t: TestContext, prefix: string) {
   const port = await freePort(), panel = createServer({ repo: REPO, workspace, port, recordingsRoot: await temporaryDirectory(t, { prefix: `${prefix}-profile` }) });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  // Registered before the isolation check, so a failing check never leaves the listener open; close() is safe to call again from a caller's own teardown.
+  onTeardown(t, () => panel.close());
   await assertOwnRecordingsOnly(panel);
   return panel;
 }

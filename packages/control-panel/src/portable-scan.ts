@@ -13,16 +13,16 @@ import { SCAN_WINDOW, scanOverlap, scanWindow, windowLeaks, type ScanReply, type
  * Raise when a verdict of the files below could differ: a runtime verified by another number is scanned again in full.
  * The roots and the reviewed supplier hashes are part of the verification key itself.
  */
-export const PORTABLE_VERIFIER = 3;
+export const PORTABLE_VERIFIER = 4;
 export const PORTABLE_VERIFIER_FILES: readonly string[] = ['packages/control-panel/src/portable-scan.ts', 'packages/control-panel/src/portable-scan-worker.ts',
-  'packages/control-panel/src/delivery-scan.ts', 'packages/control-panel/src/radiance-pixels.ts', 'packages/control-panel/src/vendor-path-reviews.ts', 'packages/control-panel/src/author-root-backstop.ts'];
+  'packages/control-panel/src/delivery-scan.ts', 'packages/control-panel/src/radiance-pixels.ts', 'packages/control-panel/src/vendor-path-reviews.ts', 'packages/control-panel/src/author-root-backstop.ts', 'packages/control-panel/src/delivery-gates.ts'];
 
 /** The package-native selection: the files whose bytes are searched. */
 export const isPortableNativeMember = (relative: string) => /\.(exe|dll)$/i.test(relative);
 
 /** What a file's verdict depends on besides its path and bytes; a receipt records it as `portableCheck`. */
-export function portableVerificationKey(roots: readonly string[]): string {
-  return createHash('sha256').update(JSON.stringify({ verifier: PORTABLE_VERIFIER, roots: [...roots], reviewed: Object.entries(REVIEWED_RUNTIME_PATH_HASHES).sort(), suppliers: Object.entries(REVIEWED_SUPPLIER_FILES).sort() })).digest('hex');
+export function portableVerificationKey(roots: readonly string[], suppliers: Readonly<Record<string, ReviewedSupplierFile>> = REVIEWED_SUPPLIER_FILES, reviewed: Readonly<Record<string, string>> = REVIEWED_RUNTIME_PATH_HASHES, verifier = PORTABLE_VERIFIER): string {
+  return createHash('sha256').update(JSON.stringify({ verifier, roots: [...roots], reviewed: Object.entries(reviewed).sort(), suppliers: Object.entries(suppliers).sort() })).digest('hex');
 }
 
 /**

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { INTEL_REASON, VideoFormats, bitrateFor, type FormatProbe } from '../src/video-formats.ts';
 
-const gpu = (over: Partial<FormatProbe> = {}): FormatProbe => ({ gpu: 'NVIDIA GeForce RTX 4070', driver: 5, vendor: 0x10de, device: 0x2786, revision: 161, library: '63', formats: ['h264', 'hevc'], encoders: { h264: 'h264_nvenc', hevc: 'hevc_nvenc' }, reason: '', ...over });
+const gpu = (over: Partial<FormatProbe> = {}): FormatProbe => ({ gpu: 'NVIDIA GeForce RTX 4070', driver: 5, vendor: 0x10de, device: 0x2786, revision: 161, library: '63', formats: ['h264', 'hevc'], reason: '', ...over });
 
 async function setup(t: Parameters<Parameters<typeof test>[1]>[0] & object, probe: () => FormatProbe) {
   const dir = await temporaryDirectory(t as never, { prefix: 'video-formats' });

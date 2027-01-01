@@ -20,8 +20,8 @@ export function photoFact(photo: Photo): string | undefined {
 export function tileHint(item: Item): string {
   return [item.at ? dateTime(item.at) : FORMAT_LABELS[item.type], item.photo && photoFact(item.photo), item.video?.state === 'partial' && item.video.reason].filter(Boolean).join(' · ');
 }
-export interface Video { id: string; app: string; appName: string; platform: string; layout: 'single' | 'sbs'; width: number; height: number; takenAt: number; durationMs: number; state: 'recording' | 'complete' | 'partial'; reason?: string; dropped?: number }
-export interface VideoStatus { phase: 'idle' | 'starting' | 'recording' | 'stopping' | 'saving'; id: string | null; elapsedMs: number; available: boolean; reason: string | null; stereo: boolean }
+export interface Video { id: string; app: string; appName: string; platform: string; width: number; height: number; takenAt: number; durationMs: number; state: 'recording' | 'complete' | 'partial'; reason?: string; dropped?: number }
+export interface VideoStatus { phase: 'idle' | 'starting' | 'recording' | 'stopping' | 'saving'; id: string | null; elapsedMs: number; available: boolean; reason: string | null }
 /** `fileUtc` is when the take's file was last written, sent for an older take saved without `createdUtc`. */
 export interface Take { id: string; name: string; duration: number; in: number; out: number; revision: string; createdUtc?: string; fileUtc?: string; kinds?: string[]; platform?: string; origin?: 'user' | 'workspace' }
 /** The note a headset capture owes the person once, when the headset says it keeps a copy in their Meta account. */
@@ -75,7 +75,7 @@ const knownPlatform = (value: string | undefined) => PLATFORMS.includes(value as
 
 export function itemsOf(state: Pick<RecordingsState, 'photos' | 'videos' | 'takes'> & Partial<Pick<RecordingsState, 'deleted'>>): Item[] {
   const items: Item[] = state.photos.map(photo => ({ key: `photo:${photo.id}`, type: 'photo', title: photo.appName, platform: knownPlatform(photo.platform), at: photo.takenAt, stereo: photo.layout === 'sbs', photo }));
-  for (const video of state.videos) items.push({ key: `video:${video.id}`, type: 'video', title: video.appName, platform: knownPlatform(video.platform), at: video.takenAt, stereo: video.layout === 'sbs', video });
+  for (const video of state.videos) items.push({ key: `video:${video.id}`, type: 'video', title: video.appName, platform: knownPlatform(video.platform), at: video.takenAt, stereo: false, video });
   for (const take of state.takes) {
     items.push({ key: `take:${take.id}`, type: take.kinds && !take.kinds.includes('hands') && !take.kinds.includes('webxr-hands') ? 'input' : 'hands', title: take.name, platform: knownPlatform(take.platform), at: Date.parse(take.createdUtc ?? '') || Date.parse(take.fileUtc ?? '') || 0, stereo: false, take });
   }
