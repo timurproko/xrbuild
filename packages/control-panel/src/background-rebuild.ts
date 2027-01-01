@@ -158,14 +158,18 @@ export class BackgroundKeeper {
 const OFF = /^(?:0|off|false|no)$/i, ON = /^(?:1|on|true|yes)$/i;
 /**
  * Whether background rebuilds run. `XRB_BACKGROUND_REBUILD` decides first; otherwise the saved setting; otherwise they
- * run, except inside a managed test run, where fixtures default to off so a test's files are never rebuilt behind it.
+ * run, except inside a test run, where fixtures default to off so a test's files are never rebuilt behind it.
  */
 export function backgroundRebuildEnabled(saved: boolean | null, env: NodeJS.ProcessEnv = process.env): boolean {
   const forced = env.XRB_BACKGROUND_REBUILD?.trim();
   if (forced && OFF.test(forced)) return false;
   if (forced && ON.test(forced)) return true;
+  const managed = Boolean(env.XRB_TEST_RUN && env.XRB_TEST_ROOT);
+  // node:test sets NODE_TEST_CONTEXT in each test file's process and in the processes it starts, managed or plain. A plain
+  // run has no managed run root, so its saved setting is the person's own, not the fixture's: it does not apply there.
+  if (env.NODE_TEST_CONTEXT && !managed) return false;
   if (saved !== null) return saved;
-  return !(env.XRB_TEST_RUN && env.XRB_TEST_ROOT);
+  return !managed;
 }
 
 /** The saved choice in `file` (null when none is saved or it is unreadable). */

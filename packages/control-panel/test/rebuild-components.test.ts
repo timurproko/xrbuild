@@ -50,6 +50,10 @@ async function components(t: TestContext, options: { reload?: string | null; pub
   server.panel.rebuildDeps.rebuildNative = async () => { nativeBuilds++; return {} as never; };
   server.panel.desktopSetup.deps.tools = async () => ({ cmake: 'checked', generator: 'checked' } as never);
   (server.panel as unknown as { runNative: () => Promise<void> }).runNative = async () => { launches++; };
+  // Update discovery starts with the listener and, once origin has a newer commit, its list read fetches origin's default
+  // branch into the remote-tracking ref these tests' own pulls and direct runUpdate calls fetch. Git refuses the second of
+  // two fetches of one ref ("cannot lock ref"). An Update job pauses discovery first; these tests reach Git directly.
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   const request = async (route: string, method = 'POST', body?: unknown) => {
     body = await withReceipt(server.url, method, route, body as object);
@@ -413,7 +417,7 @@ test('Update refreshes services after its pull and retries failed preparation at
   const deps = { core: f.core, git: f.runner, rebuild: async () => [], setupServices: (c: string, w: string, ctx: JobContext) => setupEmbeddedServices(c, w, { ...f.ctx, line: ctx.line }).then(() => {}) };
   const ctx = { ...f.ctx, line: (line: string) => lines.push(line) };
   await assert.rejects(runUpdate(f.user, ctx, deps), (error: unknown) => error instanceof UpdateFailure && /Application components still need Rebuild/.test(error.result.lastLine));
-  assert.equal(f.coreRepo.head(), target);
+  assert.equal(f.coreRepo.head(), target, lines.join('\n'));
   f.fail(false); lines.length = 0;
   const result = await runUpdate(f.user, ctx, deps);
   assert.equal(result.state, 'updated');
@@ -577,4 +581,6 @@ test('Install is admitted while plugin services are pending, and Rebuild then re
   const done = await restarted.panel.jobs.wait(restarted.panel.jobs.get(rebuild.body.id)!);
   assert.equal(done.state, 'done', done.lines.join('\n'));
   assert.equal((await embeddedServiceReadiness(f.core, f.user)).needsBuild, false);
+  // The first panel shares the core and workspace: a job of its own would race this Rebuild for the component lock.
+  assert.deepEqual(f.server.panel.jobs.list().map(job => job.title), [], 'the fixture\'s first panel ran no job beside the Rebuild');
 });

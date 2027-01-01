@@ -236,7 +236,9 @@ export class HandMeshRun {
   }
   private expectAck(stage: Stage, target: Target, type: Ack['type'], send: () => void, timeout: number, preparation = type === 'ready'): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      const timer = this.later(() => { if (this.ack === ack) { this.ack = null; reject(new Error(preparation ? 'Mesh preparation timed out' : 'Mesh live configuration timed out')); } }, timeout);
+      // Node runs due timers before it reads pending I/O, so when the panel stalls past the deadline a reply that came in
+      // on time is still unread here. setImmediate runs after this turn has read every reply already waiting.
+      const timer = this.later(() => setImmediate(() => { if (this.ack === ack) { this.ack = null; reject(new Error(preparation ? 'Mesh preparation timed out' : 'Mesh live configuration timed out')); } }), timeout);
       const ack: Ack = { stage, target, type, resolve: () => { this.cancel(timer); this.ack = null; resolve(); }, reject: error => { this.cancel(timer); this.ack = null; reject(error); } };
       this.ack = ack;
       try { send(); } catch { ack.reject(new Error('Sidecar control pipe closed')); }

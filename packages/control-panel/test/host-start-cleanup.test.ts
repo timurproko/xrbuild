@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { HostRunner, type RunRequest } from '../src/host-runner.ts';
+import { reportsReady } from './host-stand-in.ts';
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -16,7 +17,7 @@ async function fixture(t: TestContext, kill: (pid: number, force: boolean) => Pr
   const root = await temporaryDirectory(t, { prefix: 'host-start-cleanup' });
   await fs.writeFile(path.join(root, 'index.html'), 'fixture');
   const script = path.join(root, 'host.mjs');
-  await fs.writeFile(script, "console.log('@channel ws://127.0.0.1:1/'); setInterval(() => {}, 1000);");
+  await fs.writeFile(script, reportsReady("console.log('@channel ws://127.0.0.1:1/'); setInterval(() => {}, 1000);"));
   const runner = new HostRunner(async () => [], kill);
   runner.checkAcquisitionHost = async () => {};
   const children = new Map<ChildProcess, Promise<void>>();

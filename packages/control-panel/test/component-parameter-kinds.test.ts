@@ -12,6 +12,17 @@ test('a toggle, a several-of and a lock are saved as strings in the manifest and
   assert.deepEqual((await f.get()).manifest.componentSettings[KINDS], { quiet: 'off', languages: 'ru|uk', device: 'cpu', early: 'on' });
 });
 
+test('a microphone choice is saved by name and only the system default or a named device is accepted', async t => {
+  const f = await parameterKindsFixture(t);
+  const bad = async (microphone: string) => (await save(f, await f.get(), { microphone })).status;
+  assert.equal(await bad('device:Desk USB'), 200);
+  assert.equal((await f.get()).manifest.componentSettings[KINDS].microphone, 'device:Desk USB');
+  assert.equal(await bad('default'), 200);
+  assert.equal(await bad('Desk USB'), 400, 'a name needs its device: prefix');
+  assert.equal(await bad('device:'), 400, 'a device has a name');
+  assert.equal(await bad(`device:${'x'.repeat(161)}`), 400, 'a name is at most 160 characters');
+});
+
 test('a value a toggle or a several-of cannot hold is refused', async t => {
   const f = await parameterKindsFixture(t);
   const bad = async (values: Record<string, string>) => (await save(f, await f.get(), values)).status;
@@ -36,5 +47,5 @@ test('while the app runs, a next-start setting keeps its value and the others ch
 
   assert.equal((await live({ device: 'gpu', quiet: 'off', languages: 'uk' })).status, 200, 'the same value of a locked setting passes with an unlocked change');
   const endpoint = '/api/component-settings?project=launcher&route=/preview/launcher/&token=token&session=session';
-  assert.deepEqual((await f.request('GET', endpoint)).json[KINDS], { quiet: 'off', languages: 'uk', device: 'gpu', early: 'off' });
+  assert.deepEqual((await f.request('GET', endpoint)).json[KINDS], { quiet: 'off', languages: 'uk', device: 'gpu', early: 'off', microphone: 'default' });
 });
