@@ -45,6 +45,8 @@ export function parseJSON(bytes) {
  */
 export class JSONCursor {
   constructor(handle, at = 0, end = Infinity, { hash = null } = {}) { this.handle = handle; this.at = at; this.end = end; this.base = -1; this.bytes = Buffer.alloc(0); this.hash = hash; this.hashed = at; }
+  /** Hands the cursor the first block it would read itself, already read by the caller, so no byte is read twice. */
+  prime(block) { this.base = 0; this.bytes = block; if (this.hash) { this.hash.update(block); this.hashed = block.length; } }
   async fill() {
     if (this.at >= this.end) return;
     if (this.at < this.base || this.at >= this.base + this.bytes.length) {
@@ -95,4 +97,5 @@ export async function hashHandle(handle, size) {
   const hash = createHash('sha256'), b = Buffer.alloc(65536);
   for (let at = 0; at < size;) { const { bytesRead } = await handle.read(b, 0, Math.min(b.length, size - at), at); demand(bytesRead > 0, 'Recording changed during hash'); hash.update(b.subarray(0, bytesRead)); at += bytesRead; } return hash.digest('hex');
 }
-export async function writeAll(handle, bytes) { let at = 0; while (at < bytes.length) { const r = await handle.write(bytes, at, bytes.length - at, null); demand(r.bytesWritten > 0, 'Short storage write'); at += r.bytesWritten; } }
+/** Writes all of `bytes`, at `position` in the file when given, else where the handle stands, retrying short writes. */
+export async function writeAll(handle, bytes, position = null) { let at = 0; while (at < bytes.length) { const r = await handle.write(bytes, at, bytes.length - at, position === null ? null : position + at); demand(r.bytesWritten > 0, 'Short storage write'); at += r.bytesWritten; } }

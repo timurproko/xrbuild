@@ -7,7 +7,8 @@ import { ordinaryDirectory, regular } from './input-json.mjs';
 import { boundedJSON, validateManifest, journalPath, journalRecord, JOURNAL_MAX } from './capture-journal.mjs';
 import { assembleAndPublish, persistManifest } from './capture-publish.mjs';
 import { openRecording } from './input-reader.mjs';
-import { RecordingLibrary } from './library.mjs';
+import { RecordingLibrary, handsPlace } from './library.mjs';
+import { publishTake } from './capture-writer.mjs';
 function alive(pid) { try { process.kill(pid,0); return true; } catch(e) { if(e.code==='ESRCH') return false; throw new Error('Owner liveness is unknown'); } }
 async function prefix(dir,m) {
   const streams=[];let total=0;
@@ -25,8 +26,68 @@ async function prefix(dir,m) {
     return {durationMs,maxClipSequence:sequence,verifiedSizes};
   } finally {await Promise.all(streams.map(s=>s.h.close()));}
 }
+/**
+ * A binary take is its own journal, so recovery only publishes what is already in the file. The file is opened once, and the
+ * checks of who may still be writing it are made on that same opened file. While a writer holds a take it keeps an owner note
+ * beside it, removed only once the file is sealed and verifiably closed: a take with the note is refused while its owner may be
+ * alive or is on another computer, sealed or not; one without it that is sealed has no writer left, and one that is neither
+ * sealed nor noted is judged by the owner in its head.
+ */
+async function recoverTake(library,files,id,offlineGeneration) {
+  const pinned=await regular(files.take),marker=files.take+'.owner';
+  // A note that is absent is no note; one that is there but unreadable or not a note is an owner that cannot be known.
+  const readNote=async()=>{
+    let found; try{found=await boundedJSON(marker);}catch(e){if(e.code==='ENOENT')return null;throw e;}
+    const v=found.value; demand(v&&typeof v==='object'&&!Array.isArray(v)&&typeof v.id==='string'&&v.owner&&typeof v.owner==='object','Recording owner note is unreadable');
+    return {value:v,hash:found.hash};
+  };
+  // Only the note that was read and judged is removed, and only while it is still that note.
+  const dropNote=async read=>{if(!read)return;const now=await readNote().catch(()=>null);if(now&&now.hash===read.hash)await fs.rm(marker,{force:true});};
+  const read=await readNote(),note=read?.value??null;
+  const mayWrite=owner=>{
+    if(owner.host===os.hostname())demand(!alive(owner.pid),'Recording owner is alive (including possible PID reuse)');
+    else demand(offlineGeneration===id,'Owner is unverifiable; explicit offline generation required');
+  };
+  const meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+  if(meta){
+    // A visible take is returned only when its metadata describes this very file, by the digest it was committed with.
+    const entry=await library.entry(id);demand(entry.format==='xrtake'&&entry.sha256,'Published recording metadata conflict');
+    const reader=await openRecording(files.take);
+    try{demand(reader.header.id===id&&entry.createdUtc===reader.header.createdUtc&&entry.duration===reader.header.durationMs/1000&&entry.sha256===reader.hash,'Published recording metadata conflict');if(note){demand(note.id===id&&JSON.stringify(note.owner)===JSON.stringify(reader.origin.owner),'Recording owner note conflict');mayWrite(note.owner);}}finally{await reader.close();}
+    await dropNote(read);
+    return entry;
+  }
+  const authorize=async reader=>{
+    demand(reader.header.id===id,'Recording ID conflict');
+    const owner=reader.origin.owner;
+    if(note){demand(note.id===id&&JSON.stringify(note.owner)===JSON.stringify(owner),'Recording owner note conflict');mayWrite(owner);return;}
+    if(reader.stats.sealed)return;
+    mayWrite(owner);
+  };
+  // At the metadata boundary the note must be exactly the one that was judged (or still none), and its owner still unable to write.
+  const recheck=async seen=>{
+    const now=await readNote();demand((now?.hash??null)===(read?.hash??null),'Recording owner changed during recovery');
+    await authorize(seen);
+  };
+  const entry=await publishTake(library,files,{id,pinned,authorize,recheck});
+  await dropNote(read);
+  return entry;
+}
+/** The library that holds `id`: the folder the panel saves Hands takes in, or else the flat one older versions used. */
+async function locate(home,id) {
+  const places=typeof home==='string'?[handsPlace(home),home]:[home];
+  for(const place of places){
+    const library=new RecordingLibrary(place);
+    for(const name of [id+'.xrtake',id+'.meta.json',id+'.json','.partial-'+id])if(await fs.lstat(path.join(library.root,name)).then(()=>true,()=>false))return place;
+  }
+  return places.at(-1);
+}
 export async function recoverCapture(home,id,{offlineGeneration=null}={}) {
-  demand(typeof id==='string'&&UUID.test(id),'Recovery requires a UUID');const library=new RecordingLibrary(home),dir=path.join(library.root,'.partial-'+id);await ordinaryDirectory(dir);
+  demand(typeof id==='string'&&UUID.test(id),'Recovery requires a UUID');home=await locate(home,id);const library=new RecordingLibrary(home),dir=path.join(library.root,'.partial-'+id);
+  // The committed metadata names the file a take is in; without it a binary take is the one with no legacy journal beside it.
+  const binary=library.paths(id),committed=await boundedJSON(binary.meta).then(r=>r.value,()=>null),exists=file=>fs.lstat(file).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;});
+  if(committed?committed.format==='xrtake':await exists(binary.take)&&!await exists(dir))return recoverTake(library,binary,id,offlineGeneration);
+  await ordinaryDirectory(dir);
   const manifestFile=path.join(dir,'manifest.json'),snapshot=await boundedJSON(manifestFile),m=validateManifest(snapshot.value,id);m.tracks.forEach(validateTrack);
   // Returning an already visible matching item is read-only, not owner takeover.
   const files=library.paths(id),meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});

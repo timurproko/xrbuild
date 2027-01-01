@@ -26,7 +26,7 @@ async function clip(t, tracks, events, durationMs, writerOptions = {}) {
     assert.ok(writer.enqueue(e, ++ordinal), `enqueue ${ordinal}`); last = e.offsetMs;
   }
   const entry = await writer.finish(durationMs);
-  return { home, writer, entry, file: path.join(home, 'recordings', writer.id + '.json') };
+  return { home, writer, entry, file: path.join(home, 'recordings', writer.id + '.xrtake') };
 }
 function harness(t, api, home, { tgt = target(), wrap = reader => reader, now, refuse = 0 } = {}) {
   const sends = [], controls = []; let state, adopts = 0, player;
