@@ -78,7 +78,7 @@ export const CHECKS = [
   { id: 'headset', title: 'Headset by cable and Wi-Fi', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest over cable and Wi-Fi, checking a reload and holding each run for ${s} s`, minutes: 5 },
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
   { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
-  { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s, then changes Anti-aliasing and Render scale while one copy runs`, minutes: 13 },
+  { id: 'render', title: 'Headset Render variants', headsetRenderComparison: true, seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s, then changes Anti-aliasing and Render scale while one copy runs`, minutes: 13 },
   { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off for a timed wait with the app open and reports whether the run is still going; holds the run for ${s} s`, minutes: 15 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable copy on the Quest in every lane (Cable and Wi-Fi, XR Build Dev and Meta Browser by hand, Dev server and Built), switches VR to MR and back by itself in each, holds each appearance for ${s} s and compares with a native VR session; a lane this Quest cannot run is skipped and named`, minutes: 30 },
@@ -1911,6 +1911,7 @@ function folderSize(folder) {
 // Input choices: each start, and when the person answers, what collectInputs numbers; App launch: Open, Relaunch and, on Browser and Desktop, Stop while launching, a second press and each monitor (one step for all monitors), which with finding the panel, closing and the results make 8 on Browser and Desktop and 5 on Headset; Recorder photo and Hands: its five; Headset stereo photos: on each link, its start, hold and two live switches.
 const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 3 + MODE_LANES.reduce((n, lane) => n + lane.starts.length * 4, 0) + 2, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: 5, 'pointer-input': 9, launch: (_, options) => options.platform === 'headset' ? 5 : 8, recordings: 8, eyes: 3 + 2 * 4, 'voice-microphone': 4 };
 const LINE = '-'.repeat(72);
+const HEADSET_CHECK_RENDER = { renderScale: 2, antialias: 'on' };
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
 export function executeCheck(options, interaction = {}) {
@@ -2007,7 +2008,11 @@ async function captureCheck(options) {
     if (sample && frozen) {
       let view = await api(panel.port, 'GET', `/api/projects/${run.id}/portable-run`);
       if (view.platform !== options.platform) view = await run.runOnDesktop(view, options.platform);
-      await api(panel.port, 'PUT', `/api/projects/${run.id}/portable-run`, {action:'write',platform:options.platform,revision:view.workingRevision,values:frozen.values});
+      // Headset Run and Build both read the copy's headset slot, so the selected app never needs a restore write.
+      const values = options.platform === 'headset' && !check.headsetRenderComparison
+        ? { ...frozen.values, render: { ...frozen.values.render, ...HEADSET_CHECK_RENDER } }
+        : frozen.values;
+      await api(panel.port, 'PUT', `/api/projects/${run.id}/portable-run`, {action:'write',platform:options.platform,revision:view.workingRevision,values});
     }
     if (check.id !== 'record' && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
     outcome = await RUNNERS[check.id](run, options, step);
