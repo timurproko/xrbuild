@@ -397,6 +397,16 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }}, opts.legacyDiagnosticsDir),
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
     hold: browser => panel.acquireTestCapture(browser), requester: requestingProgram,
+    headsetSetup: {
+      status: identity => panel.headsetPackageSetupStatus(identity),
+      install: (identity, step, acceptTerms, signal) => panel.withTestCapture(() => panel.installHeadsetPackageTool(identity, step, acceptTerms, signal)),
+      wait: (job, signal) => {
+        const stop = () => { if (job.state === 'queued' || job.state === 'running') panel.jobs.cancel(job.id); };
+        signal.addEventListener('abort', stop, { once: true });
+        if (signal.aborted) stop();
+        return panel.jobs.wait(job).finally(() => signal.removeEventListener('abort', stop));
+      },
+    },
     outputLines: since => panel.headsetOutputLines(since),
     endCaptures: async () => {
       const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { phase?: string; take?: { id: string } | null } } | undefined;
