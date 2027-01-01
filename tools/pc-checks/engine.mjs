@@ -29,7 +29,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { ENGINE_NAMES, parseTable, replayFaults, sweepRows, tensorrtGaps, tuneVerdicts } from './tune.mjs';
 import { analyseTimeline, fmt, median, pct, timelineReading, timelineReport } from './timeline.mjs';
-import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
+import { headsetPackageAdb, headsetPackageCheck, headsetPackageIdentity } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
 import { wakeCheck } from './wake.mjs';
 import { connectionCheck, panelAdb } from './connection.mjs';
@@ -1970,11 +1970,16 @@ async function captureCheck(options) {
     log.say(context().ownedOnly ? `[${clock()}] Found the panel.` : `[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
     if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);
     log.say(`[${clock()}] XR Build core: ${await coreVersion(panel.core)}`);
-    if (check.id === 'headset-package') context().instruction?.('Checking Headset Setup in the selected workspace.', prep.setup);
-    const packageAdb = check.id === 'headset-package' ? await headsetPackageAdb(panel.workspace) : null;
-    const frozen = context().ownedOnly && needApp ? await api(panel.port, 'GET', `/api/projects/${panel.project.id.split('/').map(encodeURIComponent).join('/')}/portable-run/platform/${options.platform}`) : null;
+    let packageAdb = null;
     if (check.id === 'headset-package') {
       if (context().ownedOnly && options.app !== panel.project.id) throw new Error('Select the bundled UI Kit for the embedded package check.');
+      context().instruction?.('Checking Headset Setup in the selected workspace.', prep.setup);
+      await context().prepareHeadsetPackage?.(headsetPackageIdentity);
+      context().signal?.throwIfAborted();
+      packageAdb = await headsetPackageAdb(panel.workspace);
+    }
+    const frozen = context().ownedOnly && needApp ? await api(panel.port, 'GET', `/api/projects/${panel.project.id.split('/').map(encodeURIComponent).join('/')}/portable-run/platform/${options.platform}`) : null;
+    if (check.id === 'headset-package') {
       const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
       context().instruction?.('Copying UI Kit and preparing its package settings.', prep.fixture);
       const folder = `pc-headset-package-${context().ownedOnly ? options.id : randomUUID().slice(0, 8)}`, name = 'Embedded Check';

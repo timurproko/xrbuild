@@ -132,7 +132,9 @@ export function renderProgressDialog() {
   const running = !state.progressError && (!job || job.state === 'running' || job.state === 'queued');
   const failed = !!state.progressError || job?.state === 'failed';
   const runtime = progressKind === 'headset-runtime';
-  const setup = progressKind === 'setup' || runtime;
+  const testSetup = progressKind === 'test-setup';
+  const setup = progressKind === 'setup' || runtime || testSetup;
+  if (testSetup && job && (job.state === 'done' || job.state === 'cancelled')) { dialog.close(); return; }
   const source = progressKind === 'source';
   $('#job-progress-retry').disabled = runtime && headsetRuntimeInstalling();
   if (progressKind === 'publish') return renderPublishProgress(job, running, failed);
@@ -158,14 +160,14 @@ export function renderProgressDialog() {
   // Each activity's progress lines show under one header line without their `<phase>: <activity>` prefix; the stored log keeps it.
   output.show(job?.lines?.length ? displayJobLines(job.lines).join('\n') : state.progressError || 'Waiting for output…');
   $('#job-progress-restart').hidden = running || !(job?.result?.restart || job?.result?.restartRequired);
-  $('#job-progress-retry').hidden = running || !failed || !$('#job-progress-restart').hidden;
+  $('#job-progress-retry').hidden = testSetup || running || !failed || !$('#job-progress-restart').hidden;
   const cancel = $('#job-progress-cancel');
   // Cancel is there from the first frame (disabled until the job exists and can be cancelled), so nothing jumps.
   cancel.hidden = !running;
   // While the job runs the bottom offers only Cancel (stop it); the corner X hides the dialog and the job keeps running.
   // The corner X closes the dialog in every state. A successful job also ends with one primary Close; a failure keeps
   // Retry or Restart instead.
-  $('#job-progress-close').hidden = running || failed || !$('#job-progress-restart').hidden;
+  $('#job-progress-close').hidden = running || (failed && !testSetup) || !$('#job-progress-restart').hidden;
   $('#job-progress-close').classList.add('primary');
   cancel.disabled = !job?.cancellable || !!job?.cancelling;
   if (job?.cancelBlocked) cancel.dataset.tooltip = job.cancelBlocked; else delete cancel.dataset.tooltip;
@@ -180,7 +182,7 @@ export function showProgressDialog(kind, job) {
   state.progressError = null;
   shownJob = job ? mergeJobSnapshot(job, state.jobs.get(job.id)) : null;
   if (shownJob) state.jobs.set(shownJob.id, shownJob);
-  $('#job-progress-actions').classList.toggle('is-building', kind !== 'setup' && kind !== 'headset-runtime' && (!job || job.state === 'running' || job.state === 'queued'));
+  $('#job-progress-actions').classList.toggle('is-building', kind !== 'setup' && kind !== 'test-setup' && kind !== 'headset-runtime' && (!job || job.state === 'running' || job.state === 'queued'));
   $('#job-progress').showModal();
   renderProgressDialog();
 }

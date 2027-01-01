@@ -93,11 +93,27 @@ const cueCopy: [RegExp, string][] = [
   [/^required observations are missing/i, 'Some observations are missing'],
 ];
 
-export function testDialogMessage(text: string, error: boolean, question: boolean) {
+const headsetPreparationCopy: [RegExp, string][] = [
+  [/Android Browser Helper.*(?:missing|pin)/i, 'The Android Browser Helper is missing or changed'],
+  [/toolchain is not configured|Headset builds need a reviewed Android toolchain/i, 'The Headset toolchain is unavailable'],
+  [/signing (?:is not set up|operation is active|identity (?:changed|is invalid))/i, 'The app signing identity is not ready'],
+  [/Headset Setup is unavailable|Could not check packaging prerequisites/i, 'Could not check Headset Setup'],
+  [/no recorded Android platform-tools|Headset Setup record/i, 'Could not open Android platform-tools'],
+  [/test package is already installed/i, 'The test app is already installed'],
+  [/package result is outside/i, 'The package was written to an unexpected folder'],
+  [/could not identify the installed test package/i, 'Could not verify the installed test app'],
+];
+const headsetPreparationFailure = ['Could not check Headset Setup', 'Could not prepare the test app', 'Could not build the headset package', 'Could not install the test app', 'Could not verify the installed test app'];
+
+export function testDialogMessage(text: string, error: boolean, question: boolean, headsetPreparation?: number) {
   const failed = error || /\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/|\b(?:Error|Exception):|\banswered \d{3}\b/i.test(text);
+  if (failed && headsetPreparation !== undefined) {
+    const reason = headsetPreparationCopy.find(([pattern]) => pattern.test(text))?.[1];
+    if (reason) return reason;
+  }
   const copy = (failed ? errorCopy : cueCopy).find(([pattern]) => pattern.test(text))?.[1];
-  if (copy) return copy;
-  if (failed) return 'See the log for details';
+  if (copy && !(headsetPreparation !== undefined && copy === 'Finish Headset Setup')) return copy;
+  if (failed) return (headsetPreparation === undefined ? undefined : headsetPreparationFailure[headsetPreparation]) ?? 'See the log for details';
   // Free-form tool progress can contain identifiers and local details. Only retain short, plain wearer prompts.
   const line = text.trim().replace(/\s+/g, ' ');
   if (question && line && line.length <= 64 && !/[.!?]\s|[a-z]:[\\/]|https?:\/\/|\/api\/|\b[\da-f]{12,}\b|\b(?:ADB|stderr|lockfile|TensorRT|CUDA|lease|framebuffer)\b/i.test(line)) {

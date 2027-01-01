@@ -1,3 +1,5 @@
+import type { PackagerSetupStatus } from '../../../src/packagers.ts';
+
 export interface CheckItem { id: string; title: string; number: number; parts: { id: string; name: string; seconds?: number }[]; platforms: string[] }
 export interface CheckSelection { check: string; part: string; app: string; platform: string }
 export interface RunFile { id: string; name: string; reference?: string; location?: 'test-runs' | 'test-captures' }
@@ -17,6 +19,7 @@ export interface CheckRun extends CheckSelection {
   outcome: 'running' | 'recorded' | 'failed' | 'incomplete' | 'stopped' | 'interrupted';
   appLabel?: string;
   preparation?: {steps: string[]; current: number};
+  headsetSetup?: { status: PackagerSetupStatus; working: boolean };
   /** Where the current step is among its questions and instructions to act on; `current` is -1 before the first. */
   substeps?: { count: number; current: number };
   /** The check is in a wait or a measurement the person can end with Next. */
