@@ -896,7 +896,14 @@ copy follow that app's package; a static app without a package follows the share
 files enter as `COMPONENT_RECIPE` in `embedded-inputs.ts`: `test/embedded-recipe.test.ts` fails when one changes, until
 the number is raised (output could differ) or the recorded hash is updated with a note. With `whole`, the user panel's
 default, one fingerprint covers everything, as before. Receipts made with one fingerprint are rebuilt once after
-switching to `units`, and the job log says so. Focused checks: `node --test packages/control-panel/test/rebuild-scope.test.ts
+switching to `units`, and the job log says so.
+
+Plugin discovery still checks the current build receipt, lock and installed generation. For an unchanged generation, the
+panel may reuse the component fingerprint after a fresh content walk matches all the source inputs. It rechecks the
+source identities and receipt before using that result. A mismatch or an unstable check falls back to full workspace
+planning and validation. Nothing is cached on disk.
+
+Focused checks: `node --test packages/control-panel/test/rebuild-scope.test.ts
 packages/control-panel/test/embedded-recipe.test.ts packages/control-panel/test/component-scope.test.ts
 packages/control-panel/test/app-scope.test.ts packages/control-panel/test/rebuild-equivalence.test.ts`.
 
