@@ -2,13 +2,18 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../design-system/components/index.ts';
 import type { CheckRun, TestState } from '../../shared/models/debug-tests.ts';
 import { drawPackageSetupRows, openPackageSetupChecklist } from '../console/package-setup.js';
+import { followStartedJobInPlace, reserveJobProgress, type RebuildJob } from '../console/rebuild-dialog.ts';
 import { testApi } from './test-files.tsx';
 
 type Setup = NonNullable<CheckRun['headsetSetup']>;
 
 async function install(run: string, step: string, acceptTerms: boolean) {
-  const { showPackageSetupJob } = await import('../plugins/plugin-manager.ts');
-  return showPackageSetupJob(() => testApi('/headset-setup', { run, step, acceptTerms }), 'test-setup');
+  const job = await testApi<RebuildJob>('/headset-setup', { run, step, acceptTerms });
+  const progress = reserveJobProgress();
+  await followStartedJobInPlace(location.origin, job, { progress, onComplete: result => {
+    if (result.state === 'done') progress.close();
+  } });
+  while (progress.open) await new Promise(resolve => setTimeout(resolve, 200));
 }
 
 export function HeadsetSetup({ run, setup }: { run: string; setup: Setup }) {
@@ -23,7 +28,7 @@ export function HeadsetSetup({ run, setup }: { run: string; setup: Setup }) {
       if (pressing.current) return;
       pressing.current = true;
       setPressed(true);
-      try { setInlineRefused(!await install(run, step.id, accepted)); }
+      try { await install(run, step.id, accepted); setInlineRefused(false); }
       catch { setInlineRefused(true); }
       finally { pressing.current = false; setPressed(false); }
     });

@@ -15,7 +15,6 @@ import { isAiStorage, readAgentsWorkspace, setAgentsStorageView, setAgentsTab } 
 import { mergePluginAvailability } from './plugin-availability.ts';
 import { rememberPluginSettings, savedPluginSettings } from './settings-snapshot.ts';
 import { extensionAnswered, extensionGap } from '../../shared/extension-availability.js';
-import { mergeJobSnapshot } from '../../shared/models/job-lines.ts';
 import { mountPluginsPage, showPluginDetail, showPluginList, showPluginSortMenu } from './plugins-page.tsx';
 import { mountSettingsPage, showSettingsContent, showSettingsFilters } from '../settings/settings-page.tsx';
 import { $, projectUrl, state } from '../apps/core.js';
@@ -39,7 +38,7 @@ type PluginSample = { id: string; name: string; description?: string };
 type PluginInventory = { plugins: Plugin[]; services?: unknown };
 type ChoiceOptionsResponse = { options?: ChoiceOption[]; problem?: string };
 
-const publisherJobs = new Map<number, { publisher: string; action: PublisherAction }>();
+const publisherJobs = new Map<string, { publisher: string; action: PublisherAction }>();
 
 /**
  * Options of plugin-supplied `choice` fields, per plugin, field and the values of the fields it depends on. The
@@ -86,29 +85,27 @@ async function importPluginSample(plugin: Plugin, sample: PluginSample) {
 }
 
 
+/**
+ * Installs one checklist step (its license already accepted in the checklist) as a setup job in the progress dialog.
+ * Resolves with fresh status once the job ended and its progress dialog was closed.
+ */
 export async function installPackageStep(p: { id: string; packaging: { platform: string; setupSupported?: boolean } }, step: { id: string; termsUrl?: string }, accepted = false) {
-  if (step.termsUrl && !accepted) return null;
-  await showPackageSetupJob(() => api('POST', `${projectUrl(p.id)}/package-setup`, { acceptTerms: !!step.termsUrl && accepted, step: step.id }));
-  return refreshPackageSetup(p);
-}
-
-type SetupJob = { id: number; state: string; lines?: unknown[] };
-export async function showPackageSetupJob(start: () => Promise<SetupJob>, kind: 'setup' | 'test-setup' = 'setup') {
-  // The progress dialog leads the request: the server has not yet admitted a job to attach to it.
-  showProgressDialog(kind, null);
-  let job: SetupJob;
-  try { job = await start(); }
+  if (step.termsUrl && !accepted) return null;  // the checklist's license box gates Install
+  // The progress dialog opens at once; the server's admission checks take a moment before the job exists.
+  showProgressDialog('setup', null);
+  let job: { id: string; state: string; lines?: unknown[]; [key: string]: unknown };
+  try { job = await api<typeof job>('POST', `${projectUrl(p.id)}/package-setup`, { acceptTerms: !!step.termsUrl && accepted, step: step.id }); }
   catch (error) {
     state.progressError = (error as Error).message; renderProgressDialog();
     while ($('#job-progress').open) await new Promise(resolve => setTimeout(resolve, 300));
-    return false;
+    return refreshPackageSetup(p);
   }
-  state.jobs.set(job.id, mergeJobSnapshot(job, state.jobs.get(job.id) ?? job));
+  state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
   // Closed while starting: the job still runs and the checklist returns when it ends (its progress stays in Jobs).
-  if ($('#job-progress').open && progressKind === kind && state.progressJobId === null) { state.progressJobId = job.id; renderProgressDialog(); }
+  if ($('#job-progress').open && progressKind === 'setup' && state.progressJobId === null) { state.progressJobId = job.id; renderProgressDialog(); }
   const settled = () => ['done', 'failed', 'cancelled'].includes(state.jobs.get(job.id)?.state);
   while (!settled() || $('#job-progress').open) await new Promise(resolve => setTimeout(resolve, 300));
-  return true;
+  return refreshPackageSetup(p);
 }
 
 /** Plugins page with the plugin that provides this packager selected. */
@@ -374,7 +371,7 @@ async function runPublisherAction(pluginId: string, kind: PublisherAction, publi
   if (!PUBLISHER_JOB_TEXT[kind] || !publisher || pluginPaused(state.managedPlugins.find(p => p.id === pluginId))) return;
   if (button) button.disabled = true;
   try {
-    const job = await api<{ id: number }>('POST', `/api/plugins/manage/${encodeURIComponent(pluginId)}/publishers/${encodeURIComponent(publisher)}/${kind}`, {});
+    const job = await api<{ id: string }>('POST', `/api/plugins/manage/${encodeURIComponent(pluginId)}/publishers/${encodeURIComponent(publisher)}/${kind}`, {});
     publisherJobs.set(job.id, { publisher, action: kind });
     // A setup step that is not an installation (for example "Enable website hosting") names itself.
     const label = kind === 'setup' ? button?.textContent.trim() : null;

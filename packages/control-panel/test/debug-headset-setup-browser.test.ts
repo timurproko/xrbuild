@@ -21,6 +21,7 @@ test('Embedded Headset package installs on press and resumes through the test wi
   const found = packagerFor(packagers, 'headset');
   assert.ok(found?.packager.setupStatus, packagers.problems.join('; '));
   const realStatus = found.packager.setupStatus.bind(found.packager);
+  const finishInstall = Promise.withResolvers<void>();
   const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port: await freePort(),
     debugTestRunner: async (_run, io) => {
       await io.prepareHeadsetPackage?.({ id: 'dev.embeddedcheck.app', title: 'Embedded Check', version: '1.0.0' });
@@ -38,6 +39,10 @@ test('Embedded Headset package installs on press and resumes through the test wi
     async setup({ signal }) {
       // Record disposable tool bytes instead of downloading or executing adb. Status still checks the real receipt.
       signal?.throwIfAborted();
+      await Promise.race([finishInstall.promise, new Promise<void>((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      })]);
+      signal?.throwIfAborted();
       await fs.mkdir(platformTools, { recursive: true });
       await fs.writeFile(path.join(platformTools, process.platform === 'win32' ? 'adb.exe' : 'adb'), 'Not executed by this check');
       await fs.writeFile(record, JSON.stringify({ platformTools: { version: 'fixture', path: platformTools } }));
@@ -45,7 +50,7 @@ test('Embedded Headset package installs on press and resumes through the test wi
     async build() { throw new Error('No package or device is needed to exercise the Setup window'); },
   };
   app.panel.packagers = packagers;
-  onTeardown(t, () => app.close());
+  onTeardown(t, () => { finishInstall.resolve(); return app.close(); });
   await new Promise<void>((resolve, reject) => app.server.once('error', reject).listen(app.port, '127.0.0.1', resolve));
   const post = (route: string, body: object) => fetch(`${app.url}api/debug/tests/${route}`, {
     method: 'POST', headers: { origin: new URL(app.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -79,7 +84,24 @@ test('Embedded Headset package installs on press and resumes through the test wi
     await evaluate(`${modal}.querySelector('[data-package-accept="platform-tools"]').click()`);
     assert.equal(await evaluate(`${install}.disabled`), false);
     await assert.rejects(fs.stat(record), { code: 'ENOENT' });
-    // Refuse the inline request once to exercise the fallback without changing Setup or the server's admission rules.
+    const wait = async (condition: string) => {
+      for (const end = Date.now() + 15000; Date.now() < end;) {
+        if (await evaluate(condition)) return;
+        await sleep(50);
+      }
+      assert.fail(condition);
+    };
+    const progress = `document.querySelector('dialog[data-ds-rebuild-dialog][open]')`;
+    const cancel = `${progress}?.querySelector('[data-ds-rebuild-cancel]')`;
+    await evaluate(`${install}.click()`);
+    await wait(`!!${cancel} && !${cancel}.disabled`);
+    await capture('installing');
+    await evaluate(`${cancel}.click()`);
+    await wait(`!${progress} && !!${install} && !${install}.disabled`);
+    assert.equal(app.panel.jobs.list().filter(job => job.kind === 'packager-setup' && job.state === 'cancelled').length, 1);
+    assert.equal((await state()).active?.preparation?.current, 0);
+    await assert.rejects(fs.stat(record), { code: 'ENOENT' });
+    // Refuse the next inline request to exercise the fallback without changing the server's admission rules.
     await evaluate(`(() => {
       const fetch = window.fetch;
       window.fetch = (url, options) => {
@@ -89,15 +111,6 @@ test('Embedded Headset package installs on press and resumes through the test wi
       };
     })()`);
     await evaluate(`${install}.click()`);
-    const wait = async (condition: string) => {
-      for (const end = Date.now() + 15000; Date.now() < end;) {
-        if (await evaluate(condition)) return;
-        await sleep(50);
-      }
-      assert.fail(condition);
-    };
-    await wait(`document.querySelector('#job-progress').open && !document.querySelector('#job-progress-close').hidden`);
-    await evaluate(`document.querySelector('#job-progress-close').click()`);
     const fallback = `Array.from(${modal}.querySelectorAll('button')).find(b => b.textContent === 'Open Headset Setup')`;
     await wait(`!!${fallback}`);
     await evaluate(`${fallback}.click()`);
@@ -109,12 +122,9 @@ test('Embedded Headset package installs on press and resumes through the test wi
     await evaluate(`${list}.querySelector('[data-package-accept="platform-tools"]').click()`);
     await assert.rejects(fs.stat(record), { code: 'ENOENT' });
     await evaluate(`${fallbackInstall}.click()`);
-    for (const end = Date.now() + 20000; Date.now() < end;) {
-      if (await evaluate(`${modal}?.querySelector('.ds-dialog-instruction')?.textContent === 'The Android Browser Helper is missing or changed' && !document.querySelector('#job-progress').open`)) break;
-      await sleep(50);
-    }
-    assert.equal(await evaluate(`${modal}?.querySelector('.ds-dialog-instruction')?.textContent`), 'The Android Browser Helper is missing or changed');
-    assert.equal(await evaluate(`document.querySelector('#job-progress').open`), false);
+    await wait(`!!${cancel} && !${cancel}.disabled`);
+    finishInstall.resolve();
+    await wait(`${modal}?.querySelector('.ds-dialog-instruction')?.textContent === 'The Android Browser Helper is missing or changed' && !${progress}`);
     assert.equal(await evaluate(`!!${list}`), false);
     await capture('later-failure');
     assert.equal((await state()).active?.id, id);
