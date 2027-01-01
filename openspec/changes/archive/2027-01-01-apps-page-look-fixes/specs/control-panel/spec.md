@@ -27,3 +27,15 @@ The header's render-rate widget on Apps and Hands SHALL have the tooltip Renderi
 #### Scenario: Hands render rate
 - **WHEN** the person points at the render rate in the Hands header
 - **THEN** its tooltip's first line reads Rendering and its second line the frame time or No frames yet
+
+### Requirement: The capture menu shows each kind's icon
+
+The run bar's capture menu SHALL start each kind's row with the icon the capture button shows for that kind, a camera for Photo and a hand for Hands, in the row's own colour. The chosen row SHALL keep its check at the right. The icons SHALL leave the menu as wide as it was, with no name cut.
+
+#### Scenario: Opening the capture menu
+- **WHEN** a person opens the capture button's menu with Photo chosen and Hands unavailable
+- **THEN** Photo shows the camera and Hands the hand at the start of the row, Photo in the accent colour with its check at the right and Hands dimmed with its icon
+
+#### Scenario: The menu's width
+- **WHEN** the capture menu opens
+- **THEN** it is as wide as before the icons, and every name shows whole

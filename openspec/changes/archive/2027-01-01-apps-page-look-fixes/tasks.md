@@ -22,3 +22,8 @@
 
 - [x] 5.1 The header's render-rate tooltip reads Rendering on Apps and Hands, with Hands' frame time on its second line, and the Design section's sample follows
 - [x] 5.2 Test: the idle Apps and Hands headers show Rendering as the render rate's tooltip
+
+## 6. Icons in the capture menu
+
+- [x] 6.1 Each row of the capture menu starts with its kind's icon, the capture button's own, in the row's colour, the check kept at the right and the menu's width unchanged
+- [x] 6.2 Test: the capture menu's rows show the camera and the hand at the row's start in its colour, the check on the chosen row, and the menu at its minimum width with no name cut

@@ -7,7 +7,8 @@ stuck mid-page over its cards. The App card titled an app's own settings App but
 library's name, so UI Kit showed a UI Kit tab for its own settings, and Theme's colour stood in a labelled column of its
 own, where other places put an unlabelled swatch right after the dropdown it colours. The header's render rate was
 titled App render rate on Apps and View render rate on Hands, where a short Rendering reads better beside the
-hand-tracking rate.
+hand-tracking rate. The capture button's menu named Photo and Hands with no icon, where the button itself shows a camera
+or a hand.
 
 ## What Changes
 
@@ -22,6 +23,8 @@ hand-tracking rate.
   an unlabelled swatch right after that dropdown, in the dropdown's field, the way Pointer's Mode shows its colour. It
   still shows only while it applies and keeps its spoken name.
 - The header's render-rate tooltip reads Rendering on Apps and Hands; Hands keeps the frame time on its second line.
+- Each row of the capture menu starts with its kind's icon, the one the capture button shows, in the row's colour; the
+  check stays at the right and the menu keeps its width.
 
 ## Capabilities
 
@@ -29,12 +32,14 @@ hand-tracking rate.
 
 - `app-library-parameters`: the app's own library under App, and a dropdown's own colour after the dropdown.
 - `app-settings`: the App tab holds the app's own library after its own settings.
-- `control-panel`: content under the drawer keeps its closed look, and the render rate is named Rendering.
+- `control-panel`: content under the drawer keeps its closed look, the render rate is named Rendering, and the capture
+  menu shows each kind's icon.
 
 ## Impact
 
 The overlay scrollbars (`design-system/enhancers/scrollbars.js`), the App card (`features/settings/sections/app.tsx`),
 its model (`features/apps/run-params/settings-models.js`, `state/types.ts`, `shared/models/app-subtabs.ts`), two layout
 rules in `pages/style.css`, the render-rate tooltip (`features/apps/debug.js`, `features/apps/header-rates.js`,
-`pages/hands.ts`) and the Design section's Color and Stat pages. Manifests, saved settings, the settings routes and the apps
+`pages/hands.ts`), the capture menu (`features/recordings/recordings.tsx` and `recordings.css`) and the Design section's
+Color and Stat pages. Manifests, saved settings, the settings routes and the apps
 that read the settings are unchanged.

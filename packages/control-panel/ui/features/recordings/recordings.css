@@ -93,6 +93,8 @@ dialog.shot-viewer[data-resizing] .cp-wipe .cp-wipe-handle { background: color-m
 button.ds-run-button.shot-camera svg { width: calc(var(--ds-header-control-icon-size) * 0.9); height: calc(var(--ds-header-control-icon-size) * 0.9); }
 /* The hand is narrow with open space between its fingers, so it draws at 87.5% to carry the camera's weight; its height then stays within a pixel and a half of the camera's. */
 button.ds-run-button.shot-camera:is([data-mode="hands"], .recorder-record) svg { width: calc(var(--ds-header-control-icon-size) * 0.875); height: calc(var(--ds-header-control-icon-size) * 0.875); }
+/* The capture menu's rows start with their kind's icon, in the row's own colour, a dropdown icon's gap before the name. */
+.rec-capture-menu [role="menuitemradio"] { display: flex; align-items: center; gap: var(--ds-space-10); }
 .ds-run-control .recorder-record { color: var(--err); }
 .ds-run-control .recorder-record[aria-pressed="true"] { background: var(--err-soft); border-color: var(--err); }
 .shots:has(> .empty-note:only-child) { display: flex; flex-direction: column; }

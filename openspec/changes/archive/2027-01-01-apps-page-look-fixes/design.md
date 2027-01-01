@@ -39,6 +39,10 @@ description while it is open; the widget's text, its value and fps, is what a sc
   hand-tracking rate keeps its state on its own second line. No aria-label is added: the value and fps stay its text, and
   the tooltip stays its description.
 
+- The capture button and its menu read each kind's icon from one table (`CAPTURE_ICONS` in `recordings.tsx`), so a further
+  kind gives its icon in one line there. The menu's rows lay out icon then name with the dropdown icon's 10px gap; the
+  icon is drawn in `currentColor`, so it takes the row's accent or disabled look.
+
 ## Risks
 
 - A library whose colour is declared away from its dropdown, or depends on more than one sibling, keeps its labelled
