@@ -13,7 +13,8 @@ const host = fileURLToPath(new URL('./fixtures/installed-host.mjs', import.meta.
 const WINDOWS_ONLY = { skip: process.platform !== 'win32' };
 const previous = '    0.001 [host] startup from an earlier process\n';
 
-async function runPackage(t, state) {
+/** `garble` has the host send one cut-off status line once the capture says it records for `seconds`. */
+async function runPackage(t, state, { seconds = 0, garble = false } = {}) {
   const root = await temporaryDirectory(t, { prefix: 'installed-package' });
   const install = path.join(root, 'Installed Apps', 'Sample Station');
   const exe = path.join(install, 'Sample Station.exe');
@@ -34,11 +35,13 @@ async function runPackage(t, state) {
   fs.writeFileSync(cache, 'existing engine cache');
   const report = new RunLog(path.join(root, 'pc-check-installed-package-2026-12-29-120000.txt'));
   const env = { ...process.env, LOCALAPPDATA: local, APP_HOST_DATA_DIR: path.join(root, 'Panel'), APP_HOST_LOG_DIR: path.join(root, 'Panel Logs') };
+  let child;
+  const step = line => { report.say(line); if (garble && line.startsWith('recording')) child.stdin.write('garble\n'); };
   const capture = captureInstalledPackage(exe, {
-    seconds: 0, waitSeconds: 20, log: report, step: line => report.say(line), move: 'Move a hand.',
+    seconds, waitSeconds: 20, log: report, step, move: 'Move a hand.',
   }, {
     env,
-    launch: (file, args, options) => spawn(file, [host, ...args], { ...options, stdio: 'pipe', env: { ...options.env, TEST_INSTALLED_HOST_STATE: state } }),
+    launch: (file, args, options) => (child = spawn(file, [host, ...args], { ...options, stdio: 'pipe', env: { ...options.env, TEST_INSTALLED_HOST_STATE: state } })),
     close: child => child.stdin.end(),
   });
   return { capture, read: () => fs.readFileSync(report.file, 'utf8'), exe, cache, logFile };
@@ -47,7 +50,9 @@ async function runPackage(t, state) {
 // Installed-package acceptance: run the selected executable in its own folder and keep the existing cache and fresh report.
 test('installed capture identifies the child, prompts for hand motion, and records the fresh packaged log', WINDOWS_ONLY, async t => {
   const run = await runPackage(t, 'running');
-  assert.match((await run.capture)[0], /reported hand frames/);
+  const { results, missing } = await run.capture;
+  assert.match(results[0], /reported hand frames/);
+  assert.deepEqual(missing, []);
   const text = run.read();
   assert.ok(text.includes(`Installed executable: ${run.exe}`));
   const hash = createHash('sha256').update(fs.readFileSync(run.exe)).digest('hex');
@@ -57,6 +62,16 @@ test('installed capture identifies the child, prompts for hand motion, and recor
   assert.ok(text.includes(`host.log of this installed run (${run.logFile}):\n${fs.readFileSync(run.logFile, 'utf8').trimEnd()}`));
   assert.equal(fs.readFileSync(run.cache, 'utf8'), 'existing engine cache');
   assert.equal(fs.readFileSync(`${run.logFile}.prev`, 'utf8'), previous);
+});
+
+// XR2-1238: a status line the capture cannot read is a sample its counts leave out, so the capture is no whole reading and the
+// run reads incomplete, with how many lines it lost.
+test('a status line the installed host garbles during the capture leaves the capture missing its samples', WINDOWS_ONLY, async t => {
+  const run = await runPackage(t, 'running', { seconds: 2, garble: true });
+  const { results, missing } = await run.capture;
+  assert.match(results[0], /reported hand frames/);
+  assert.deepEqual(missing, ['Unreadable status lines: 1.']);
+  assert.match(run.read(), /The installed host reported an unreadable status line\./);
 });
 
 // Failure acceptance: an early exit must retain the child's errors without reusing a log from a previous launch.

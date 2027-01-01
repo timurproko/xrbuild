@@ -5,7 +5,8 @@
 // `saved <file>`, and for `sweep --latency-variants` the result files, the sweep file, the table and `wrote <file>`.
 // Flags before the command leave out what an older workspace lacks: `--without-turn`, `--without-fresh`,
 // `--without-sweep` and `--without-latency` (a sweep from before its --latency-variants option); `--fail-fresh` makes
-// `fresh` stop with an error after its first run.
+// `fresh` stop with an error after its first run, and `--unreadable-sweep` leaves `sweep`'s file cut off, as a sweep stopped
+// while writing it would.
 // `record` refuses, as the real one does, when the tracker's bench exe is in neither place the real one looks.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +14,7 @@ import { parseArgs } from 'node:util';
 
 let args = process.argv.slice(2);
 const flags = new Set();
-while (args[0]?.startsWith('--without-') || args[0] === '--fail-fresh') flags.add(args.shift());
+while (args[0]?.startsWith('--without-') || ['--fail-fresh', '--unreadable-sweep'].includes(args[0])) flags.add(args.shift());
 const [command, ...rest] = args;
 const { values: v } = parseArgs({ args: rest, strict: false, options: { seconds: { type: 'string' }, out: { type: 'string' }, recording: { type: 'string' }, engines: { type: 'string' }, tag: { type: 'string' }, inference: { type: 'string' }, 'latency-variants': { type: 'boolean' }, 'app-dir': { type: 'string' }, host: { type: 'string' } } });
 
@@ -137,7 +138,8 @@ function sweep() {
     }
   }
   const file = path.join(results, `sweep-${today()}${v.tag ? `-${v.tag}` : ''}.json`);
-  fs.writeFileSync(file, JSON.stringify({ recording: path.basename(v.recording), entries }, null, 2));
+  const json = JSON.stringify({ recording: path.basename(v.recording), entries }, null, 2);
+  fs.writeFileSync(file, flags.has('--unreadable-sweep') ? json.slice(0, json.length >> 1) : json);
   const reproduction = ['28', '50'].map(rate => `${rate} fps: the shipped settings reproduce the drops: ${SWEEP[inference].baseline[0].split(' ')[0]} drops, ${SWEEP[inference].baseline[0].match(/\((\d+)\)/)[1]} after a pass of 50 ms or more.`).join('\n');
   const table = ['| Tracking fps (set) | Configuration | Tracking fps (measured) | Pass ms p50 / p95 | Finder passes | Hand drops (after a pass of 50 ms or more) | Gap a drop leaves ms, median / longest | Gap between poses ms, mean / p95 | Lost per 100 fast sets | Lag ms, page filter (raw) | Jitter at rest mm, page filter (raw) | Ship |',
     '|---|---|---|---|---|---|---|---|---|---|---|---|', ...rows].join('\n');

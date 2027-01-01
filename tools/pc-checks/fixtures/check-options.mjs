@@ -18,11 +18,15 @@ export function optionsFor(words) {
   return options;
 }
 
-/** Runs the check as the console did without a terminal: a finished check resolves to its files; a stopped one rejects, and its log holds why. */
-export function runCheck(options) {
+/**
+ * Runs the check as the console did without a terminal: a finished check resolves to its files; a stopped one rejects, and its log
+ * holds why. `io` adds what Debug Tests also passes, such as `measurements`, which receives the check's outcome.
+ */
+export function runCheck(options, io = {}) {
   return executeCheck(options, {
     signal: new AbortController().signal,
     chooseApp: async () => { throw new Error('XR Build is running no app and ran none since it opened, so name one with --app <name>.'); },
     chooseExe: async () => { throw new Error('Name the installed executable with --exe <path>.'); },
+    ...io,
   });
 }

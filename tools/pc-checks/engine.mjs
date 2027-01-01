@@ -11,7 +11,7 @@ import { movable } from './next.mjs';
 import { switchHeadsetModes as switchModes } from './mode-check.mjs';
 import { runHeadsetLane as runLane } from './mode-lane.mjs';
 import { MODE_LANES, NATIVE_STEP, matrixResults } from './mode-matrix.mjs';
-import { liveSwitchUnavailableReason, renderChosen, renderDrawn, renderFaults, renderPatch, renderResults, renderSetting } from './render-results.mjs';
+import { liveSwitchUnavailableReason, renderChosen, renderDrawn, renderFaults, renderGaps, renderPatch, renderResults, renderSetting } from './render-results.mjs';
 import { dialogSettings } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
 import { HEADSET_LAUNCH_PARTS, partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
@@ -26,7 +26,7 @@ import { randomUUID } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { ENGINE_NAMES, parseTable, replayFaults, sweepRows, tuneVerdicts } from './tune.mjs';
+import { ENGINE_NAMES, parseTable, replayFaults, sweepRows, tensorrtGaps, tuneVerdicts } from './tune.mjs';
 import { analyseTimeline, fmt, median, pct, timelineReading, timelineReport } from './timeline.mjs';
 import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
@@ -36,7 +36,7 @@ import { recordingsCheck } from './recordings-check.mjs';
 import { eyesCheck } from './eyes-check.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
 import { CAMERA_IMAGES, INPUT_VARIANTS, SETTLE_S, SHAKE_SYNC, SHAKE_VARIANTS, SMOOTHING, lowest, pacingSummary, phaseSummary, sampleTable, settledTimeline, signed,
-  eyeWidthFaults, eyeWidthResults, inputsFaults, inputsResults, presentResults, shakeResults, RENDER_VARIANTS } from './summaries.mjs';
+  eyeWidthFaults, eyeWidthGaps, eyeWidthResults, inputsFaults, inputsResults, presentGaps, presentResults, shakeResults, shakeSyncGap, RENDER_VARIANTS } from './summaries.mjs';
 export { INPUT_VARIANTS, RENDER_VARIANTS, SHAKE_VARIANTS, eyeWidthResults, inputsResults, pacingSummary, presentReadings, presentResults, sampleTable, settledTimeline, shakeReadings, shakeResults } from './summaries.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
 export { preparationFor } from './parts.mjs';
@@ -779,22 +779,25 @@ export class AppRun {
     }
   }
 
-  /** Waits for the 60-second hand timeline of this run to finish and returns it; null when there is none or it did not open. */
+  /**
+   * Waits for the 60-second hand timeline of this run to finish and returns it; null when there is none or it did not open.
+   * Every check that reads a timeline reports it as a Hand timeline reading, so a missing or broken export reaches the outcome.
+   */
   async timelineTrace() {
     for (let i = 0; i < 30 && this.timeline.phase === 'capturing'; i++) {
       await sleep(1000);
       const t = (await this.state()).handTimeline;
       if (t && t.projectId === this.project.id) { this.timeline.id = t.id; this.timeline.phase = t.phase; }
     }
-    if (this.timeline.phase !== 'ready') return null;
-    return api(this.port, 'GET', `/api/projects/${this.id}/hand-timeline/${this.timeline.id}`).catch(error => { this.timeline.error = error.message; return null; });
+    const trace = this.timeline.phase !== 'ready' ? null
+      : await api(this.port, 'GET', `/api/projects/${this.id}/hand-timeline/${this.timeline.id}`).catch(error => { this.timeline.error = error.message; return null; });
+    context().reading?.(timelineReading(this.timeline, trace));
+    return trace;
   }
 
   /** Waits for the hand timeline and saves it beside the log. */
   async saveTimeline(file) {
     const trace = await this.timelineTrace();
-    // The timeline's verdicts reach only the log; without the export they are missing or broken, and the report says so.
-    context().reading?.(timelineReading(this.timeline, trace));
     if (!trace) return null;
     fs.writeFileSync(file, JSON.stringify({ meta: { app: this.label, savedAt: new Date().toISOString(), host: this.first }, ...trace }));
     return trace;
@@ -998,6 +1001,8 @@ const RUNNERS = {
     }
     begin(options, 'on');
     const switchable = s.frameGovernor !== undefined && typeof s.frameGovernorMinFps === 'number';
+    // Without the switch both steps keep the saved setting, which the host does not report: neither is a reading of its Sync.
+    const missing = switchable ? [] : ['Sync render with tracking not switchable.'];
     const tuning = options.render !== null
       ? { frameGovernorMinFps: options.render, frameGovernorTargetHz: options.tracking, frameGovernorStepFps: options.step }
       : { frameGovernorMinFps: s.frameGovernorMinFps, frameGovernorTargetHz: s.frameGovernorTargetHz, frameGovernorStepFps: s.frameGovernorStepFps };
@@ -1008,7 +1013,7 @@ const RUNNERS = {
     if (options.part === 'on') {
       const file = options.logFile.replace(/\.txt$/, '-hand-timeline.json');
       const trace = await run.saveTimeline(file);
-      return { phases: [on], results: [phaseSummary(on), trace ? timelineReport(analyseTimeline(trace), run.label) : 'No timeline reading.'], files: trace ? [file] : [] };
+      return { phases: [on], results: [phaseSummary(on), trace ? timelineReport(analyseTimeline(trace), run.label) : 'No timeline reading.'], files: trace ? [file] : [], missing };
     }
     begin(options, 'off');
     step('Sync render with tracking OFF for 40 seconds. Keep moving the hand.', undefined, dialogSettings(['Sync render with tracking', false]));
@@ -1021,7 +1026,7 @@ const RUNNERS = {
     const trace = await run.saveTimeline(file);
     results.push('Hand delay, from the 60-second hand timeline (during Sync ON):');
     results.push(...(trace ? [timelineReport(analyseTimeline(trace), run.label), `Timeline export: ${path.basename(file)}`] : [`No hand timeline export (${run.timeline.phase ?? 'none started'}). Update XR Build, then run this again.`]));
-    return { phases, results, files: trace ? [file] : [] };
+    return { phases, results, files: trace ? [file] : [], missing };
   },
 
   // Both variants start with Sync render with tracking off, which is where the option acts, and differ in the option alone.
@@ -1038,19 +1043,17 @@ const RUNNERS = {
       const trace = await run.saveTimeline(file);
       const logs = await run.close();
       const host = (logs.hostLines ?? []).filter(line => /\[host\] present(ation mode)? /.test(line));
-      variants.push({ name, phase, file: trace ? file : null, trace, host, optionSeen: host.some(line => /\[host\] present at the next display refresh/.test(line)) });
+      variants.push({ name, phase, file: trace ? file : null, trace, host, sync: run.first.frameGovernor !== false, optionSeen: host.some(line => /\[host\] present at the next display refresh/.test(line)) });
       run.log.record('');
       if (!context().ownedOnly) run.log.record(`host.log of the run with the option ${name}, present lines: ${host.join(' | ') || 'none'}`);
     }
+    for (const v of variants) v.analysis = v.trace ? analyseTimeline(settledTimeline(v.trace)) : null;
     const [off, on] = variants;
     const results = [];
-    for (const v of variants) results.push(v.trace ? timelineReport(analyseTimeline(settledTimeline(v.trace)), `${run.label}, option ${v.name}, after ${SETTLE_S} s`) : `Option ${v.name}: no hand timeline export. Update XR Build, then run this again.`, '');
-    if (off.trace && on?.trace) results.push(...presentResults({
-      off: { analysis: analyseTimeline(settledTimeline(off.trace)), phase: off.phase, optionSeen: off.optionSeen },
-      on: { analysis: analyseTimeline(settledTimeline(on.trace)), phase: on.phase, optionSeen: on.optionSeen },
-    }));
+    for (const v of variants) results.push(v.analysis ? timelineReport(v.analysis, `${run.label}, option ${v.name}, after ${SETTLE_S} s`) : `Option ${v.name}: no hand timeline export. Update XR Build, then run this again.`, '');
+    if (off.analysis && on?.analysis) results.push(...presentResults({ off, on }));
     else if (variants.length === 2) results.push('Verdict: Not tested: a hand timeline export is missing.');
-    return { phases: variants.map(v => v.phase), results, files: variants.map(v => v.file).filter(Boolean) };
+    return { phases: variants.map(v => v.phase), results, files: variants.map(v => v.file).filter(Boolean), missing: presentGaps(variants) };
   },
 
   async render(run, options, step) {
@@ -1060,7 +1063,7 @@ const RUNNERS = {
       step(`${variant.name}: starting ${run.label} on the Quest over the cable. Put on the headset and look at edges, then at the whole view.`);
       variants.push({ ...variant, ...await withRelaunch(run, () => run.runHeadsetRender(variant.render, variant.live, seconds, step)) });
     }
-    return { phases: [], results: renderResults(variants), faults: renderFaults(variants) };
+    return { phases: [], results: renderResults(variants), faults: renderFaults(variants), missing: renderGaps(variants) };
   },
 
   // Each lane starts the app again, so a refusal or fallback in one never reaches the next. A lane this Quest cannot run is skipped and named.
@@ -1122,9 +1125,10 @@ const RUNNERS = {
       if (!begin(options, variant.file)) continue;
       step(`starting ${run.label}: ${variant.title}. The first start after an update can take a few minutes.`);
       await run.start({ handTimeline: true, launch: { syncRender: variant.sync } });
+      let s = run.first;
       if (variant.sync) {
         await run.setSync({ tuning: SHAKE_SYNC });
-        const s = (await run.state()).status ?? {};
+        s = (await run.state()).status ?? {};
         run.note(`Sync render with tracking for this run: ${s.frameGovernor ? 'On' : 'Off'}, Render ${s.frameGovernorMinFps ?? '-'}, Tracking ${s.frameGovernorTargetHz ?? '-'}, Rate step ${s.frameGovernorStepFps ?? '-'}.`);
       } else if (run.first.frameGovernor !== false) run.note('The host reports Sync render with tracking on for a run that should have it off; read this variant with that in mind.');
       await run.setHandLayers(variant.layer);
@@ -1133,14 +1137,14 @@ const RUNNERS = {
       const phase = await run.hold(variant.column, options.holdSeconds ?? 62);
       const file = options.logFile.replace(/\.txt$/, `-${variant.file}-hand-timeline.json`);
       const trace = await run.saveTimeline(file);
-      readings.push({ ...variant, phase, trace, file: trace ? file : null, analysis: trace ? analyseTimeline(settledTimeline(trace)) : null });
+      readings.push({ ...variant, phase, trace, file: trace ? file : null, analysis: trace ? analyseTimeline(settledTimeline(trace)) : null, gap: shakeSyncGap(variant, s) });
     }
     const done = readings.filter(v => v.trace);
     const results = [];
     if (done.length === readings.length) results.push(...shakeResults(readings));
     else results.push(`Not compared: ${readings.length - done.length} of ${readings.length} variants have no hand timeline export. Update XR Build, then run this again.`);
     for (const v of readings) results.push('', v.trace ? timelineReport(v.analysis, `${run.label}, ${v.title}, after ${SETTLE_S} s`) : `${v.title}: no hand timeline export.`);
-    return { phases: readings.map(v => v.phase), results, files: readings.map(v => v.file).filter(Boolean) };
+    return { phases: readings.map(v => v.phase), results, files: readings.map(v => v.file).filter(Boolean), missing: readings.map(v => v.gap).filter(Boolean) };
   },
 
   async record(run, options, step) {
@@ -1170,7 +1174,7 @@ const RUNNERS = {
     step(`replaying the recording ${total} times: ${TURN_ENGINES.map(e => ENGINE_NAMES[e]).join(', then ')}, each with the turn wait off, then on. You can stop moving: each run shows the app on the display for about a minute, after the graphics card cools. Leave this window open.`);
     const tag = tagOf(options);
     const replay = await replayComparison(run, 'turn', { args: replayArgs('turn', folder, tag, needs, `--engines ${engines.join(',')}`), total, tag });
-    return { phases: [], results: turnResults({ recording: { folder, ...folderSize(folder) }, table: replay.table, runs: replay.runs, saved: replay.saved }), appendix: runReports(replay.runs), faults: replay.faults };
+    return { phases: [], results: turnResults({ recording: { folder, ...folderSize(folder) }, table: replay.table, runs: replay.runs, saved: replay.saved }), appendix: runReports(replay.runs), faults: replay.faults, missing: replay.missing };
   },
 
   // One recording, every comparison. The turn and fresh frames replays and one sweep per engine run one after another,
@@ -1196,7 +1200,7 @@ const RUNNERS = {
       if (!choice) throw new Error('Unavailable benchmark part.');
       if (choice.missing) throw new Error(choice.missing);
       const result = await replayComparison(run, command, { args: replayArgs(command, folder, tag, needs, command === 'sweep' ? choice.extra : `--engines ${engine}`), total: command === 'sweep' ? SWEEP_RUNS : 2, tag, engine });
-      return { results: comparisonSection({ ...choice, ...result }), appendix: runReports(result.runs), faults: result.faults };
+      return { results: comparisonSection({ ...choice, ...result }), appendix: runReports(result.runs), faults: result.faults, missing: result.missing };
     }
     const replays = wanted.filter(w => !w.missing).reduce((sum, w) => sum + w.total, 0);
     step(`replaying the recording ${replays} times: turn wait, fresh frames, then the second-hand search, depth sample and smoothing variants on TensorRT and CUDA. You can stop moving: each run shows the app on the display for about a minute, after the graphics card cools. Leave this window open for about ${CHECKS.find(c => c.id === 'tune').minutes} minutes.`);
@@ -1205,7 +1209,8 @@ const RUNNERS = {
       if (w.missing) { run.note(`Not compared, ${w.name}: ${w.missing}. Use Update in the panel menu, then run this again to include it.`); done.push({ ...w, unavailable: `${w.missing}; use Update in the panel menu` }); continue; }
       run.log.say(`[${clock()}] Comparing ${w.name}.`);
       try { done.push({ ...w, ...await replayComparison(run, w.command, { args: replayArgs(w.command, folder, tag, needs, w.extra), total: w.total, tag, engine: w.engine }) }); }
-      catch (error) { run.note(`Not compared, ${w.name}: ${error.message}`); done.push({ ...w, unavailable: error.message }); }
+      // A comparison that stops fails the run as it fails the part run alone; a command this workspace lacks only leaves it out.
+      catch (error) { run.note(`Not compared, ${w.name}: ${error.message}`); done.push({ ...w, unavailable: error.message, faults: [`${w.name[0].toUpperCase()}${w.name.slice(1)}: ${error.message.split(': ')[0].replace(/( \(.*\))?\.$/, '')}.`] }); }
     }
     const of = command => done.find(d => d.command === command);
     const comparison = d => (d.unavailable ? { unavailable: d.unavailable } : { table: d.table });
@@ -1220,7 +1225,7 @@ const RUNNERS = {
       'Verdicts, one per setting, keep or change with the numbers behind it:',
       ...verdicts,
     ];
-    return { phases: [], results, appendix: done.filter(d => d.command !== 'sweep').flatMap(d => runReports(d.runs ?? [])), closing: ['Verdicts, one per setting:', ...verdicts], faults: done.flatMap(d => d.faults ?? []) };
+    return { phases: [], results, appendix: done.filter(d => d.command !== 'sweep').flatMap(d => runReports(d.runs ?? [])), closing: ['Verdicts, one per setting:', ...verdicts], faults: done.flatMap(d => d.faults ?? []), missing: [...new Set(done.flatMap(d => d.missing ?? []))] };
   },
 
   // Both Eye widths run in one app run, switched for that run only, so the two readings differ by Eye width alone.
@@ -1237,12 +1242,12 @@ const RUNNERS = {
       await switchEyeWidth(run, mode);
       phases[mode] = await run.hold(EYE_WIDTH_NAMES[mode], EYE_WIDTH_S);
     }
-    if (!begin(options, 'visual')) return { phases: Object.values(phases), results: Object.values(phases).map(phaseSummary) };
+    if (!begin(options, 'visual')) return { phases: Object.values(phases), results: Object.values(phases).map(phaseSummary), missing: phases.panel ? eyeWidthGaps(report) : [] };
     if (!phases.panel) await switchEyeWidth(run, 'panel');
     step('what you saw. The app stays at Panel while you look and answer.');
     const verdict = await askEyeWidthVerdict(run);
-    if (!phases.full) return { results: [`Observation: ${verdict ?? 'not recorded'}`] };
-    return { phases: [phases.full, phases.panel], results: eyeWidthResults({ full: phases.full, panel: phases.panel, report, verdict }), faults: eyeWidthFaults({ panel: phases.panel, report }) };
+    if (!phases.full) return { results: [`Observation: ${verdict ?? 'not recorded'}`], missing: eyeWidthGaps(report) };
+    return { phases: [phases.full, phases.panel], results: eyeWidthResults({ full: phases.full, panel: phases.panel, report, verdict }), faults: eyeWidthFaults({ panel: phases.panel, report }), missing: eyeWidthGaps(report) };
   },
 
   // Each level runs in its own start of the app, switched for that run only: the hand timeline covers 60 s from the
@@ -1293,7 +1298,7 @@ const RUNNERS = {
       step(`camera view ${view.on ? 'ON' : 'OFF'} for ${CAMERA_VIEW_S} seconds: starting ${run.label}${view.on ? ' again' : ', which restarts for the camera view on'}. The first start after an update can take a few minutes. ${MOVE}`, undefined, dialogSettings(['Camera view', view.on]));
       await run.start({ handTimeline: true });
       await switchCameraView(run, view.on);
-      const phase = await run.hold(view.name, CAMERA_VIEW_S);
+      const phase = await run.hold(view.name, options.holdSeconds ?? CAMERA_VIEW_S);
       const trace = await run.timelineTrace();
       await run.stopRun();
       views.push({ ...view, phase, cameras: trace ? cameraRates(trimTimeline(trace, CAMERA_WINDOW_S)) : null, cameraDrops: trace?.drops?.[CAMERA_RECORD - 1] ?? 0, hostLines: await readHostLog(run.workspace, run.project.id) });
@@ -1301,6 +1306,7 @@ const RUNNERS = {
     return {
       phases: views.map(v => v.phase),
       results: cameraViewResults(views),
+      missing: cameraViewGaps(views),
       pacing: views.flatMap(v => pacingSummary(v.hostLines, `camera view ${v.on ? 'on' : 'off'}`)),
       // The log's own host.log section is read after the check, so it holds the camera view on run's only.
       appendix: views[0].hostLines ? ['', `host.log of the camera view off run (${views[0].hostLines.length} lines):`, ...views[0].hostLines.slice(-3000)] : [],
@@ -1418,6 +1424,24 @@ export function cameraViewResults(views) {
     else out.push(`Camera frames a second: not about ${CAMERA_FPS} (${fmt(low)} to ${fmt(high)}): ${outside.join('; ')}. Above ${fmt(high)}, the hand tracker counted deliveries that carried no new camera frame; below ${fmt(low)}, the camera gave fewer frames.`);
   }
   return out;
+}
+
+/**
+ * Why the cameraview check's runs are no reading of the camera view they set, each a short sentence: a run the host.log
+ * does not show in its state, a timeline without camera frames, or no tracking rate to compare. A hand timeline that did
+ * not come is its own reading.
+ */
+export function cameraViewGaps(views) {
+  const gaps = [];
+  for (const v of views) {
+    const streamed = cameraImages(v.hostLines).some(change => change.on);
+    if (!v.hostLines) gaps.push(`${v.name}: host.log not readable.`);
+    else if (streamed !== v.on) gaps.push(`${v.name}: camera images ${streamed ? 'streamed' : 'not streamed'}.`);
+    if (v.cameras && !v.cameras.length) gaps.push(`${v.name}: no camera frames.`);
+  }
+  const tracking = v => median(v.phase.samples.filter(s => s.t >= SETTLE_S).map(s => s.handsHz));
+  if (views.length === 2) for (const v of views) if (!tracking(v)) gaps.push(`${v.name}: no tracking rate.`);
+  return gaps;
 }
 
 const SCENE_LEVELS = ['High', 'Medium', 'Low'];
@@ -1774,14 +1798,15 @@ async function replayComparison(run, command, { args, total, tag, engine }) {
     const sides = measured.map(r=>command==='turn'?r.turnWait:r.freshFrames);
     if (command==='sweep' ? new Set(measured.map(r=>`${r.trackingFps}:${r.name}`)).size===SWEEP_RUNS : sides.includes(true) && sides.includes(false)) io.completed?.(part);
   }
-  return { table, lines: bench.lines, saved, runs, faults: replayFaults(runs) };
+  return { table, lines: bench.lines, saved, runs, faults: replayFaults(runs), missing: tensorrtGaps(runs) };
 }
 
 /** The result files of a sweep, found from the table file its `wrote <table>.md` line names; the sweep's json sits beside it. */
 function sweepRuns(lines, engine) {
   const table = lines.map(line => /^wrote (.+\.md)\s*$/.exec(line.trim())?.[1]).filter(Boolean).at(-1);
-  const sweep = table && readJson(table.replace(/\.md$/, '.json'));
-  return (sweep?.entries ?? []).map(entry => ({ ...entry, engine, result: readJson(path.join(path.dirname(table), entry.resultFile)) }));
+  const file = table?.replace(/\.md$/, '.json'), sweep = file && readJson(file);
+  if (!sweep?.entries) throw new Error(`bench:hands sweep finished without a readable result file${file ? ` (${file})` : ''}.`);
+  return sweep.entries.map(entry => ({ ...entry, engine, result: readJson(path.join(path.dirname(table), entry.resultFile)) }));
 }
 
 const runReports = runs => runs.filter(r => r.report).flatMap(r => ['', `bench:hands report of ${r.label}:`, ...r.report.split(/\r?\n/)]);
@@ -1908,11 +1933,10 @@ async function captureCheck(options) {
     if (installed) {
       step('verifying the installed Windows package executable');
       const exe = options.exe ?? await context().chooseExe(context().signal);
-      const results = await captureInstalledPackage(exe, {
+      outcome = await captureInstalledPackage(exe, {
         seconds: secondsOf(check.id, options), waitSeconds: HANDS_WAIT_S, signal: context().signal, log, step, move: MOVE, reading: context().reading,
         includeTranscript: !context().ownedOnly, prepared: () => begin(options, 'installed'),
       });
-      outcome = { results };
       return;
     }
     step('finding the XR Build control panel');

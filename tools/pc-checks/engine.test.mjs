@@ -10,10 +10,10 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { optionsFor, runCheck } from './fixtures/check-options.mjs';
-import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, shownPath, presentResults, recordingCue, refreshRepeats, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './engine.mjs';
-import { replayFaults, sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
-import { renderFaults } from './render-results.mjs';
-import { eyeWidthFaults, inputsFaults } from './summaries.mjs';
+import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewGaps, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, shownPath, presentResults, recordingCue, refreshRepeats, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './engine.mjs';
+import { replayFaults, sweepRows, tensorrtGaps, tensorrtState, tuneVerdicts } from './tune.mjs';
+import { renderFaults, renderGaps } from './render-results.mjs';
+import { eyeWidthFaults, eyeWidthGaps, inputsFaults, presentGaps, shakeSyncGap } from './summaries.mjs';
 import { timelineReading } from './timeline.mjs';
 import { headsetWaitText, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
@@ -85,6 +85,12 @@ test('the eyewidth results say why Panel drew no fewer pixels than Full', () => 
     'Panel did not take effect: the page kept drawing 2988x1681 per eye.',
     'What you saw at Panel: not asked (unattended run).',
   ]);
+});
+
+// XR2-1238: without the page's eye width Panel draws the whole width like Full, so a run that read Panel took no valid reading
+// of it and reads incomplete; with it, the run is a reading whatever Panel drew. The reports are the lab run's above.
+test('the eyewidth check names a Panel read without the page\'s eye width as missing', () => {
+  assert.deepEqual([eyeWidthGaps(null), eyeWidthGaps({ page: 2988, shown: 1494 }), eyeWidthGaps({ page: 1494, shown: 1494 })], [['The page did not report its eye width.'], [], []]);
 });
 
 // The governor and Eye width lines are from the lab run above. Its app had no hand input, so its host wrote no pacing
@@ -210,7 +216,8 @@ async function standInPanel(t, { workspace, host }) {
 
 /**
  * Runs a check in-process with the options of its command words, as an agent tries it unattended. Resolves to whether it
- * stopped (code 1), its output folder, the files it wrote and its log. `benchExe` sets XRB_TRACKER_BENCH_EXE; the caller's
+ * stopped (code 1), its output folder, the files it wrote, its log and the outcome it gave Debug Tests (null when it stopped).
+ * `benchExe` sets XRB_TRACKER_BENCH_EXE; the caller's
  * own is left out, so a developer's setting cannot supply the exe. `localAppData` stands in for the folder whose
  * XRBuild\logs\host.log the check reads, so a test never reads the developer's own host.log.
  */
@@ -219,11 +226,11 @@ async function runUnattended(t, args, { benchExe, localAppData } = {}) {
   const values = { XRB_TRACKER_BENCH_EXE: benchExe };
   if (localAppData) values.LOCALAPPDATA = localAppData;
   setEnv(t, values);
-  let code = 0, error = null;
-  try { await runCheck(optionsFor([...args, '--out', out])); } catch (failure) { code = 1; error = failure; }
+  let code = 0, error = null, outcome = null;
+  try { await runCheck(optionsFor([...args, '--out', out]), { measurements: value => { outcome = value; } }); } catch (failure) { code = 1; error = failure; }
   const names = fs.readdirSync(out).sort();
   const log = names.find(name => name.endsWith('.txt'));
-  return { code, out, names, log: log ? fs.readFileSync(path.join(out, log), 'utf8') : '', error };
+  return { code, out, names, log: log ? fs.readFileSync(path.join(out, log), 'utf8') : '', error, outcome };
 }
 
 /** Sets environment variables for one test; a value of undefined removes the variable. Restored when the test ends. */
@@ -374,15 +381,29 @@ test('the tune check reports a bench command the workspace lacks in plain words 
   assert.match(final[5], /^smoothing: not compared: /);
 });
 
-test('the tune check goes on after one comparison stops and names why', windowsOnly, async t => {
+// XR2-1238: a comparison that stops fails the whole run, as it fails the part run alone, while the others still finish.
+test('the tune check goes on after one comparison stops, names why and fails the run with it', windowsOnly, async t => {
   const workspace = await standInWorkspace(t, { flags: ['--fail-fresh'] });
   const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe: path.join(workspace, 'host', 'app-host.exe') } });
-  const { code, log } = await runUnattended(t, ['tune', '--port', String(port), '--seconds', '10']);
+  const { code, log, outcome } = await runUnattended(t, ['tune', '--port', String(port), '--seconds', '10']);
   assert.equal(code, 0, log);
   assert.match(log, /Not compared, fresh frames: bench:hands fresh stopped with code 1: /);
   const final = log.trimEnd().split(/\r?\n/).slice(-7);
   assert.match(final[2], /^freshFrames: not compared: bench:hands fresh stopped with code 1/);
   assert.match(final[3], /^second-hand search interval: change /);
+  assert.deepEqual([outcome.faults, outcome.missing], [['Fresh frames: bench:hands fresh stopped with code 1.'], []]);
+});
+
+// XR2-1238: a sweep whose result file cannot be read gave no runs; it stops its comparison and fails the run, instead of
+// leaving it out without a word.
+test('the tune check names a sweep whose result file it cannot read and fails the run with it', windowsOnly, async t => {
+  const workspace = await standInWorkspace(t, { flags: ['--unreadable-sweep'] });
+  const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe: path.join(workspace, 'host', 'app-host.exe') } });
+  const { code, log, outcome } = await runUnattended(t, ['tune', '--port', String(port), '--seconds', '10']);
+  assert.equal(code, 0, log);
+  assert.match(log, /Not compared, the sweep variants on TensorRT: bench:hands sweep finished without a readable result file \(.+sweep-.+\.json\)\./);
+  assert.match(log.trimEnd().split(/\r?\n/).slice(-7)[3], /^second-hand search interval: not compared: bench:hands sweep finished without a readable result file/);
+  assert.deepEqual(outcome.faults, ['The sweep variants on TensorRT: bench:hands sweep finished without a readable result file.', 'The sweep variants on CUDA: bench:hands sweep finished without a readable result file.']);
 });
 
 test('the tune check stops before recording when the workspace has none of the replay commands', windowsOnly, async t => {
@@ -410,6 +431,17 @@ test('a TensorRT run that fell back to CUDA makes CUDA decide and the TensorRT l
   assert.match(lines[0], /^turnWait: keep \(leave it off\)\. Decided on CUDA\. CUDA \(not judged/);
   assert.match(lines[2], /^second-hand search interval: keep \(every 3rd pass\)\. Decided on CUDA\. CUDA: 28 fps: shipped drops 44 \(42\)/);
   assert.equal(lines.at(-1), `Hand models ran on TensorRT: no: ${fallback}`);
+});
+
+// XR2-1238: a TensorRT run that fell back to CUDA measured CUDA, so the replay took no reading of TensorRT and the run reads
+// incomplete; a replay whose TensorRT runs ran on TensorRT, or that ran CUDA alone, is a reading. The notes are the ones
+// bench:hands writes in a result file.
+test('a replay whose TensorRT run fell back to CUDA is missing its TensorRT reading', () => {
+  const fallback = 'TensorRT was requested but the hand models ran on CUDA; these figures are not TensorRT figures';
+  const run = (engine, note) => ({ engine, result: { notes: ['eye size 960x1080 (the 3D display should be at its 4K mode)', note] } });
+  assert.deepEqual(tensorrtGaps([run('tensorrt', fallback), run('cuda', 'hand models ran on CUDA')]), ['TensorRT fell back to CUDA.']);
+  assert.deepEqual(tensorrtGaps([run('tensorrt', 'hand models ran on TensorRT'), run('cuda', 'hand models ran on CUDA')]), []);
+  assert.deepEqual(tensorrtGaps([run('cuda', 'hand models ran on CUDA')]), []);
 });
 
 // The present check (XR2-415 part present-next-refresh). Its fixture is seconds 10 to 13 of the PC hand timeline of Dec 22 (Ascendis,
@@ -464,6 +496,18 @@ test('the present check says better, worse, no gain or not tested from the two v
   for (const label of ['present call (ms)', 'present to sync (ms)', 'draw to paint (ms)', 'sample to sync (ms)', 'presents with a picture queued ahead', 'page (fps)', 'tracking (fps)', 'refreshes that repeated a picture']) assert.ok(table.includes(label), label);
   assert.match(table, /refreshes that repeated a picture\s+31 of 180\s+31 of 180/);
   assert.doesNotMatch(table, /\bHz\b/);
+});
+
+// XR2-1238: a present run whose verdict is Not tested took no valid reading of the option, so the run reads incomplete with what
+// made it so; a Better, Worse or No gain verdict is a reading. The variants are the verdict test's above.
+test('the present check names each variant that is no reading of its option, and none for a comparison with a verdict', () => {
+  const base = analyseTimeline(settledTimeline(loadSlice()));
+  const phase = { name: 'off', samples: statusSamples(60, 23) };
+  const off = { name: 'off', analysis: base, phase, optionSeen: false, sync: false }, on = { name: 'on', analysis: base, phase, optionSeen: true, sync: false };
+  assert.deepEqual([presentGaps([off, on]), presentGaps([off]), presentGaps([on])], [[], [], []]);
+  assert.deepEqual(presentGaps([off, { ...on, optionSeen: false }]), ['Option on: not presented at the next refresh.']);
+  assert.deepEqual(presentGaps([{ ...off, optionSeen: true, sync: true }, on]), ['Option off: Sync render with tracking on.', 'Option off: presented at the next refresh.']);
+  assert.deepEqual(presentGaps([off, { ...on, analysis: { ...base, sampleToSyncFast: [] } }]), ['No complete chain from sample to display.']);
 });
 
 // Intent (XR2-593): the present check reports the share of presents made while an earlier picture was still unshown.
@@ -673,6 +717,18 @@ test('a hand missing from tracker results for under 400 ms is a drop and one bac
   assert.deepEqual(handLosses(dropped, results), { results: poses.length, drops: 1, lost: 0 });
   assert.deepEqual(handLosses(without(dropped, 20000, 20700), results), { results: poses.length, drops: 1, lost: 1 });
   assert.equal(handLosses(dropped, []).drops, 0, 'with no tracker results nothing is known to be missing');
+});
+
+// XR2-1238: a shake variant whose run did not have the Sync render with tracking it names is no reading of it, so the run reads
+// incomplete with what the host reported. The statuses carry the host's frameGovernor fields, as its status does.
+test('the shake check names each variant whose run did not have its Sync render with tracking', () => {
+  const [noLayer, syncOn] = SHAKE_VARIANTS;
+  const planned = { frameGovernor: true, frameGovernorMinFps: 45, frameGovernorTargetHz: 60, frameGovernorStepFps: 10 };
+  assert.deepEqual([shakeSyncGap(syncOn, planned), shakeSyncGap(noLayer, { frameGovernor: false })], [null, null]);
+  assert.equal(shakeSyncGap(syncOn, { ...planned, frameGovernor: false }), 'Sync on: Sync render with tracking Off.');
+  assert.equal(shakeSyncGap(syncOn, { ...planned, frameGovernorMinFps: 30 }), 'Sync on: Render 30, Tracking 60, Rate step 10.');
+  assert.equal(shakeSyncGap(noLayer, { frameGovernor: true }), 'No layer: Sync render with tracking On.');
+  assert.equal(shakeSyncGap(noLayer, {}), 'No layer: Sync render with tracking not reported.');
 });
 
 test('the shake results put every variant in a column with the jitter by speed, drawn jitter, lag, pose age, repeats, rates and lost hands', () => {
@@ -1180,6 +1236,17 @@ test('the cameraview results give no verdict without a tracking rate or camera f
   ]);
 });
 
+// XR2-1238: a camera view run that is no reading of the view it set reads incomplete, with each reason. The views are the
+// results tests' above: a pair that holds or not, with cameras near 60 or not, is a valid comparison.
+test('the cameraview check names each run that is no reading of its camera view, and none for a valid pair', () => {
+  const off = { name: 'View off', on: false, phase: viewPhase('View off', 58), cameras: viewCameras(59.9, 60.1), cameraDrops: 0, hostLines: [] };
+  const on = { name: 'View on', on: true, phase: viewPhase('View on', 57.5), cameras: viewCameras(59.8, 60), cameraDrops: 0, hostLines: ['   14.207 [host] camera images on'] };
+  assert.deepEqual([cameraViewGaps([off, on]), cameraViewGaps([off, { ...on, phase: viewPhase('View on', 50), cameras: viewCameras(59.9, 52.4) }])], [[], []]);
+  assert.deepEqual(cameraViewGaps([{ ...off, hostLines: ['   31.522 [host] camera images on'] }, { ...on, hostLines: [] }]), ['View off: camera images streamed.', 'View on: camera images not streamed.']);
+  assert.deepEqual(cameraViewGaps([{ ...off, phase: viewPhase('View off', 0), cameras: [] }, { ...on, phase: viewPhase('View on', 57), cameras: null, hostLines: null }]),
+    ['View off: no camera frames.', 'View on: host.log not readable.', 'View off: no tracking rate.']);
+});
+
 // The fixture holds the camera and frame set member records of the last 10 s of a 60-second hand timeline exported on
 // the rig PC with the camera view on, by a tracker that counted each delivery of its cameras as a frame. Its camera
 // records were counted apart from this code: 709 from camera 1 and 867 from camera 2.
@@ -1207,23 +1274,35 @@ test('the pacing summary names the run it reads and keeps the reports before and
  * A panel with one app, Ascendis, whose Run starts it at once with hand tracking running and whose Stop ends it.
  * `cameras` answers POST /api/run/cameras as [status, body].
  */
-async function standInCameraPanel(t, { host, cameras }) {
+/**
+ * A panel answering the routes the cameraview check reads. `cameras` answers a camera view switch; with `timeline`, each run
+ * has that hand timeline ready, and `hostLog` is the host.log in `local` the host writes at each start and camera view switch.
+ */
+async function standInCameraPanel(t, { host, cameras, timeline = null, local = null, hostLog = () => '' }) {
   const requests = [];
-  let phase = 'idle', startedMs = null;
+  let phase = 'idle', startedMs = null, body = '';
+  const writeLog = on => { if (local) fs.writeFileSync(path.join(local, 'XRBuild', 'logs', 'host.log'), `    0.001 [host] app-host start\n${hostLog(on)}`); };
   const server = http.createServer((req, res) => {
-    requests.push(`${req.method} ${req.url}`);
-    let status = 200, body;
-    if (req.url === '/api/ping') body = { app: 'ds-control-panel', workspace: 'C:/xrb' };
-    else if (req.url === '/api/projects') body = { projects: [{ id: 'apps/ascendis', manifest: { name: 'Ascendis' } }] };
-    else if (req.url === '/api/host') body = host;
-    else if (req.url === '/api/run/state') body = phase === 'idle' ? { phase } : { phase, projectId: 'apps/ascendis', startedMs, capture: { epoch: 'run-1' }, status: runStatus('running', TRACKING, 58) };
-    else if (req.url === '/api/run') body = { state: { phase }, log: [] };
-    else if (req.url === '/api/run/stop') { phase = 'idle'; body = {}; }
-    else if (req.url === '/api/run/cameras') [status, body] = cameras();
-    else if (req.url === '/api/projects/apps/ascendis/portable-run') body = { platform: 'desktop', receipt: { revision: 'r1' } };
-    else if (req.url === '/api/projects/apps/ascendis/run') { phase = 'running'; startedMs = Date.now(); body = {}; }
-    res.writeHead(body ? status : 404, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(body ?? { error: 'not found' }));
+    let sent = '';
+    req.on('data', chunk => { sent += chunk; });
+    req.on('end', () => {
+      requests.push(`${req.method} ${req.url}`);
+      let status = 200;
+      body = undefined;
+      const handTimeline = timeline ? { handTimeline: { id: `timeline-${startedMs}`, projectId: 'apps/ascendis', phase: 'ready' } } : {};
+      if (req.url === '/api/ping') body = { app: 'ds-control-panel', workspace: 'C:/xrb' };
+      else if (req.url === '/api/projects') body = { projects: [{ id: 'apps/ascendis', manifest: { name: 'Ascendis' } }] };
+      else if (req.url === '/api/host') body = host;
+      else if (req.url === '/api/run/state') body = phase === 'idle' ? { phase } : { phase, projectId: 'apps/ascendis', startedMs, capture: { epoch: 'run-1' }, status: runStatus('running', TRACKING, 58), ...handTimeline };
+      else if (req.url === '/api/run') body = { state: { phase }, log: [] };
+      else if (req.url === '/api/run/stop') { phase = 'idle'; body = {}; }
+      else if (req.url === '/api/run/cameras') { [status, body] = cameras(JSON.parse(sent || '{}').enabled); if (status === 200) writeLog(body.cameraView); }
+      else if (req.url === '/api/projects/apps/ascendis/portable-run') body = { platform: 'desktop', receipt: { revision: 'r1' } };
+      else if (req.url === '/api/projects/apps/ascendis/run') { phase = 'running'; startedMs = Date.now(); writeLog(false); body = {}; }
+      else if (timeline && req.url === `/api/projects/apps/ascendis/hand-timeline/timeline-${startedMs}`) body = timeline;
+      res.writeHead(body ? status : 404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(body ?? { error: 'not found' }));
+    });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -1232,6 +1311,25 @@ async function standInCameraPanel(t, { host, cameras }) {
 
 const builtHost = { ...currentTracker, exe: 'C:/xrb/host/app-host.exe' };
 const posts = requests => requests.filter(line => line.startsWith('POST'));
+
+// XR2-1238: each camera view run reports its Hand timeline, as every check that reads one does, and the check names a run that
+// is no reading of its view. Both runs give the camera records fixture; the host writes its camera images line only with the
+// view on, as the host does, and in the second case not at all. Each hold is 1 s, shorter than the 10 s the status rates settle
+// over, so neither run has a tracking rate to compare.
+for (const streamed of [true, false]) test(`the cameraview check reports each run's Hand timeline${streamed ? '' : ' and names a view on run that streamed no camera images'}`, async t => {
+  const local = await temporaryDirectory(t, { prefix: 'pc-checks-appdata' });
+  fs.mkdirSync(path.join(local, 'XRBuild', 'logs'), { recursive: true });
+  setEnv(t, { LOCALAPPDATA: local });
+  const timeline = JSON.parse(fs.readFileSync(path.join(folder, 'fixtures', 'hand-timeline-camera-records.json'), 'utf8'));
+  const hostLog = on => on && streamed ? '   14.207 [host] camera images on\n' : '';
+  const panel = await standInCameraPanel(t, { host: builtHost, cameras: on => [200, { cameraView: on }], timeline, local, hostLog });
+  const out = await temporaryDirectory(t, { prefix: 'pc-checks-out' });
+  const readings = [];
+  let outcome = null;
+  await runCheck({ ...optionsFor(['cameraview', '--app', 'Ascendis', '--port', String(panel.port), '--out', out]), holdSeconds: 1 }, { reading: row => readings.push(row), measurements: value => { outcome = value; } });
+  assert.deepEqual(readings.filter(row => row.label === 'Hand timeline'), [{ label: 'Hand timeline', stored: true, opened: true }, { label: 'Hand timeline', stored: true, opened: true }]);
+  assert.deepEqual(outcome.missing, [...(streamed ? [] : ['View on: camera images not streamed.']), 'View off: no tracking rate.', 'View on: no tracking rate.']);
+});
 
 test('the cameraview check stops before starting the app when the hand tracker needs Rebuild', async t => {
   const changed = 'plugins/input-tracker/src/camera_capture.cpp';
@@ -1524,8 +1622,15 @@ test('headset Render check changes Anti-aliasing and Render scale in one run and
     assert.deepEqual(renderFaults([{ ...variant, before, after }]), []);
     const stuck = { ...variant, before, after: after.map(r => ({ ...r, width: 3360, height: 1760, layerAntialias: true, foveation: 1 })) };
     assert.equal(renderResults([stuck]).at(-1), 'Anti-aliasing and Render scale while running: Render scale gave the session a new layer size 0 of 2 times, Anti-aliasing reached the layer 1 of 2 times, Foveation did not stay at its startup value.');
-    // XR2-1204: a Foveation the live changes did not keep fails the run, once however many changes read it.
-    assert.deepEqual(renderFaults([stuck]), ['Anti-aliasing and Render scale while running: Foveation 1, not 0.5.']);
+    // XR2-1204: a Foveation the live changes did not keep fails the run, once however many changes read it. XR2-1238: so does
+    // each Render scale change that gave the layer no new size and each Anti-aliasing change the layer did not take.
+    assert.deepEqual(renderFaults([stuck]), ['Anti-aliasing and Render scale while running: Foveation 1, not 0.5.', 'Anti-aliasing and Render scale while running: Anti-aliasing Off did not reach the layer.',
+      'Anti-aliasing and Render scale while running: Render scale 150% did not reach the layer.', 'Anti-aliasing and Render scale while running: Render scale 100% did not reach the layer.']);
+    // XR2-1238: a runtime that does not read the layer's multisampling gives no reading of the Anti-aliasing changes, so the run
+    // reads incomplete, while the Render scale changes it did read stay a reading.
+    const older = { ...variant, before, after: after.map(({ layerAntialias, ...r }) => r) };
+    assert.deepEqual([renderGaps([{ ...variant, before, after }]), renderFaults([older])], [[], []]);
+    assert.deepEqual(renderGaps([older]), ['Anti-aliasing and Render scale while running: Anti-aliasing Off not read on the layer.', 'Anti-aliasing and Render scale while running: Anti-aliasing On not read on the layer.']);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
@@ -1740,6 +1845,17 @@ test('a hand-back the panel logged as failed after the admitted page fails the w
   assert.deepEqual(faults, ['Proximity hand-back failed.']);
 });
 
+// XR2-1238: the wearer who sees the app no longer drawing after the wait has seen the survival this test asks about fail, so the
+// run fails with it.
+test('a wearer who sees the app no longer drawing after the survival wait fails the wake run', async t => {
+  let faults = null;
+  const answer = async (question, choices) => /still draw/.test(question) ? 'No' : choices[0];
+  const { readings, log } = await wakeCheck(t, { panel: true, dialog: { answer, measurements: outcome => { faults = outcome.faults; } } });
+  assert.match(log, /the wearer saw it not drawing/);
+  assert.equal(readings.find(row => row.label === 'Wake on Play').wearer, false);
+  assert.deepEqual(faults, ['App stopped drawing after the wait.']);
+});
+
 test('a hand-back that only the check\'s own Stop caused does not qualify the attempt', async t => {
   const { log } = await wakeCheck(t, { log: WOKEN_RUN.filter(line => !line.includes('proximity sensor handed back')), afterStop: [wakeTiming('proximity sensor handed back', 9210)] });
   assert.match(log, /Wake attempt: not qualified: no hand-back followed the admitted page before the check stopped the run; the sensor was handed back only once the check stopped the run\./);
@@ -1790,9 +1906,10 @@ test('the selected cable part does not credit Play with the hand-back caused by 
 // A headset run then showed its first question before the launch, so the wearer saw only the Quest's own hands and no
 // app. Every question must follow its part's launch, and the Quest menu opened over the running app must not fail the step.
 // `presets`: GET /api/hands/presets as the panel answers it; `chosen`: the source app's saved Headset Hands choice;
-// `around`: wraps the panel's CheckIO, as watchSubsteps does.
+// `around`: wraps the panel's CheckIO, as watchSubsteps does; `fallback`: the browser has no mixed reality, so a run saved in
+// MR draws in VR and the panel says so as its run state does.
 const HANDLOOK_REFERENCE = 'Open the Quest menu and look closely at its hands, then close it.';
-async function handlookCheck(t, { presets, chosen, around = io => io }) {
+async function handlookCheck(t, { presets, chosen, around = io => io, fallback = false }) {
   const root = await temporaryDirectory(t, { prefix: 'pc-handlook' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
@@ -1830,7 +1947,8 @@ async function handlookCheck(t, { presets, chosen, around = io => io }) {
     if (route === '/api/run/state') return send({ phase, projectId: id, startedMs });
     // From the reference question over the running app until the next question, the frame lease reads lapsed the way
     // the panel shows a lease the page has not renewed: frameReady false and no frame document.
-    if (route === '/api/run') return send({ state: { phase, projectId: id, startedMs, headset: { automatic: true, stage: 'immersive', ...(menu ? { frameReady: false } : { frameReady: true, frameDocument: `document-${startedMs}` }) } }, log: [] });
+    if (route === '/api/run') return send({ state: { phase, projectId: id, startedMs, headset: { automatic: true, stage: 'immersive', ...(fallback && saved.values.general?.mode === 'mr' ? { mrFallback: true } : {}),
+      ...(menu ? { frameReady: false } : { frameReady: true, frameDocument: `document-${startedMs}` }) } }, log: [] });
     if (route === '/api/run/stop-owned' && body.projectId === id && body.startedMs === startedMs) { phase = 'idle'; return send({ phase }); }
     if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
     return send({ error: `Unexpected ${req.method} ${route}` }, 404);
@@ -1846,6 +1964,15 @@ async function handlookCheck(t, { presets, chosen, around = io => io }) {
   const questions = events.filter(event => event !== 'launch' && !event.startsWith('part:'));
   return { launches, readings, events, questions, copy };
 }
+
+// XR2-1238: MR that fell back to VR, because the browser has no mixed reality, is no reading of MR: Hand appearance asks no MR
+// question and marks that reading skipped, so the run reads incomplete, as Headset VR and MR reads the same fallback, not failed.
+test('Hand appearance marks MR that fell back to VR skipped and asks it nothing, instead of stopping', async t => {
+  const run = await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }], fallback: true });
+  assert.deepEqual(run.readings.map(row => [row.mode, row.skipped ?? false]), [['vr', false], ['vr', true]]);
+  assert.ok(!run.questions.some(question => /\bMR\b/.test(question)), run.questions.join('\n'));
+  assert.ok(!fs.existsSync(run.copy), 'the disposable copy is removed');
+});
 
 test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset Hands tab shows, logs its name and asks only once the app is open', async t => {
   const none = await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }] });
