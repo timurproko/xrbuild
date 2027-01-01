@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
+import { waitForFirstAppList } from './app-list.mjs';
 const core = process.env.XRB_CORE;
 const coreModules = createRequire(path.join(core, 'packages/plugin-api/index.ts'));
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,6 +39,7 @@ test('saved managed theme updates the actual run entry without remount, capture 
   try {
     state.canvas.clientWidth = 800;
     state.app.setProjection('orthographic');
+    await waitForFirstAppList(state);
     for (let i = 0; i < 60; i++) state.tick(i * 16);
     const app = state.app, mount = state.handle, next = controls(state).find(c => c.title.text === 'Next page');
     assert.equal(next.themeId, 'accent', 'saved selection is applied on the initial mount');
