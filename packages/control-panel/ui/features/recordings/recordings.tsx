@@ -340,10 +340,10 @@ function EyePair({ video, source }: { video: Video; source: React.RefObject<HTML
 
 function VideoViewer({ ctx, item, place, onStep, onClose, onDelete }: FormatViewerProps) {
   const video = item.video!, stereo = video.layout === 'sbs', src = ctx.photos.assetUrl(`video?id=${video.id}`);
-  const [view, setViewState] = useState<View>(storedEye), [wipe, setWipe] = useState(50), [broken, setBroken] = useState(false);
+  // A clip always opens on Left: the remembered eye belongs to photos, and a clip neither reads nor changes it.
+  const [view, setView] = useState<View>('left'), [wipe, setWipe] = useState(50), [broken, setBroken] = useState(false);
   const [at, setAt] = useState(0), [playing, setPlaying] = useState(false), [repeat, toggleRepeat] = useRepeat();
   const main = useRef<HTMLVideoElement>(null);
-  const setView = (value: View) => { setViewState(value); if (value !== 'compare') try { localStorage.setItem(EYE_KEY, value); } catch { /* the choice lasts until reload */ } };
   const eye: Eye = view === 'compare' ? 'left' : view, comparing = stereo && view === 'compare';
   const fail = (message: string) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message, tone: 'warn' });
   // One element holds the time; Compare draws both of its eyes from that same frame.

@@ -86,6 +86,8 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     assert.deepEqual(await evaluate(`(() => { const m = document.querySelector('${tile} [data-corner="bottom-right"]'), p = document.querySelector('${tile} .ds-media-card-picture').getBoundingClientRect(), r = m.getBoundingClientRect(); return [m.textContent, r.left > p.left + p.width / 2, r.top > p.top + p.height / 2]; })()`), ['0:02', true, true]);
     assert.equal(await evaluate(`document.querySelector('${tile}').getAttribute('aria-label')`), 'Sample, Station, Video');
     await evaluate(`document.addEventListener('playing', e => { if (e.target.closest('dialog.shot-viewer')) window.firstPlayAt ??= e.target.currentTime; }, true)`);
+    // Intent: XR2-979 review finding video-changes-photo-eye-choice: the eye a person chose for photos is theirs; a clip opens on Left whatever it is and leaves it as it was.
+    await evaluate(`localStorage.setItem('panel.screenshotEye', 'right')`);
     await evaluate(`document.querySelector('${tile}').click()`);
     await until(`!!document.querySelector('dialog.shot-viewer[open] video')`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('${tabs}')].map(b=>[b.textContent,b.getAttribute('aria-selected')])`), [['Left', 'true'], ['Right', 'false'], ['Compare', 'false']]);
@@ -122,6 +124,7 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await shoot('viewer-compare');
     await evaluate(`document.querySelectorAll('${tabs}')[0].click()`);
     await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe').length === 0`);
+    assert.equal(await evaluate(`localStorage.getItem('panel.screenshotEye')`), 'right', 'choosing eyes in a clip leaves the photo eye choice alone');
     assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer video').dataset.kept`), 'yes', 'entering and leaving Compare keeps the one player');
     await until(`document.querySelector('dialog.shot-viewer video').currentTime > 0.2`);
     assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer video').duration > 1`), true, 'the clip loads by range and reports its length');
