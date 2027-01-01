@@ -1,4 +1,4 @@
-import type { PackagerSetupStatus } from './packager-setup.ts';
+import type { PackagerSetupStatus } from './package-setup.ts';
 
 export interface CheckItem { id: string; title: string; number: number; parts: { id: string; name: string; seconds?: number }[]; platforms: string[] }
 export interface CheckSelection { check: string; part: string; app: string; platform: string }

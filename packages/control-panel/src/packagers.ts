@@ -7,14 +7,12 @@ import { existsSync, readdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { PackagerSetupStatus, PackagerSetupStep } from '../ui/shared/models/package-setup.ts';
 import { containedModule, containedPath, pluginPackageDirs, resolvePluginCatalog, type PluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
 import { loadedFrom, type LoadedFrom } from './plugin-reload.ts';
 import { admitRunDeclaration, type CheckedRunDeclarationV1, type PlatformRunDeclarationV1 } from './run-declarations.ts';
-import type { PackagerSetupStatus, PackagerSetupStep } from '../ui/shared/models/packager-setup.ts';
-
-export type { PackagerSetupStatus, PackagerSetupStep };
 
 /** One identity field the packager needs per project (stored in the manifest's `plugins.<platform>` section). */
 export interface IdentityField {

@@ -32,6 +32,8 @@ export interface SelectModel {
   title?: string;
   /** A list still loading keeps its value but shows this one label and cannot open. */
   busyLabel?: string | null;
+  /** A list read again over one known before shows its value with this beside it, and cannot open. */
+  busyDetail?: string | null;
   attributes?: Attrs;
   /** Attributes of the dropdown's button, beside those of the hidden input in `attributes`. */
   buttonAttributes?: Attrs;
@@ -129,11 +131,11 @@ export function Select(model: SelectModel) {
       data-default={model.defaultLabel ?? ''} data-reselect={model.reselect || undefined} data-placeholder={model.placeholder || undefined} data-labels={JSON.stringify(labels)}
       data-marks={model.marks ? JSON.stringify(model.marks) : undefined} data-mark-labels={model.markLabels ? JSON.stringify(model.markLabels) : undefined} data-details={model.details ? JSON.stringify(model.details) : undefined}
       data-icons={model.icons ? JSON.stringify(model.icons) : undefined} data-icon-fallback={model.iconFallback}
-      data-summary={model.summary} data-groups={model.groups ? JSON.stringify(model.groups) : undefined} data-checked={model.checked ? model.checked.join('|') : undefined} data-disabled-check-tone={model.disabledCheckTone} data-raw={model.raw ? '1' : undefined} data-multi={multiple ? '1' : undefined} data-live={multiple ? '1' : undefined} {...tip(model.title)}>
+      data-summary={model.summary} data-groups={model.groups ? JSON.stringify(model.groups) : undefined} data-checked={model.checked ? model.checked.join('|') : undefined} data-busy-detail={model.busyDetail || undefined} data-disabled-check-tone={model.disabledCheckTone} data-raw={model.raw ? '1' : undefined} data-multi={multiple ? '1' : undefined} data-live={multiple ? '1' : undefined} {...tip(model.title)}>
       <input ref={input} type="hidden" name={name} defaultValue={value} aria-invalid={invalid} {...(model.attributes as object)} />
       {busyLabel
         ? <button key="busy" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" aria-labelledby={model.labelledBy} {...model.buttonAttributes} disabled><span className="ds-option-label">{busyLabel}</span></button>
-        : <button key="ready" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-invalid={invalid} aria-labelledby={model.labelledBy} disabled={model.disabled} {...model.buttonAttributes} />}
+        : <button key="ready" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-invalid={invalid} aria-busy={model.busyDetail ? true : undefined} aria-labelledby={model.labelledBy} disabled={model.disabled || !!model.busyDetail} {...model.buttonAttributes} />}
     </div>
   );
 }
