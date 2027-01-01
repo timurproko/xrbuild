@@ -49,7 +49,7 @@ import { launchBlocker, restartBlocker, restartBlockerKind, type LaunchState } f
 import { dataDir, log } from './env.ts';
 import { HeadsetWake, ManualHeadsetStartup, type HeadsetReport } from './headset-startup.ts';
 import { recoverCable, windowsQuestUsb, type QuestUsb } from './headset-usb.ts';
-import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, HeadsetUnreachable, headsetUnreachable, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type AdbDevice, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
+import { adbHolder, execAdb, FOREIGN_RUNTIME, HEADSET_PHOTO_SIZE, HeadsetError, HeadsetLink, HeadsetUnreachable, headsetUnreachable, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type AdbDevice, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, reserveHeadsetRuntimeGateway, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
 import { prepareHeadsetDev } from './headset-dev-prewarm.ts';
 import { HeadsetRuntimeProgress, HeadsetRuntimeTimeout } from './headset-runtime-progress.ts';
@@ -74,7 +74,7 @@ import { HostRunner, type HostLaunchOptions, type RunMode, type RunState } from 
 import { settingInUseText, handStatusText } from './plugin-manager.ts';
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, resolvePluginCatalog, discoverProjectCatalog, scopedProjectFolder, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
-import { userProfileRoot, type ScreenshotRecord } from './screenshots.ts';
+import { imageSize, userProfileRoot, type ScreenshotRecord } from './screenshots.ts';
 import { HeadsetEyeBroker, takeHeadsetPhoto } from './headset-eye-capture.ts';
 import { ScreenshotService } from './features/screenshots/service.ts';
 import { DEFAULT_VIDEO_FORMAT, VideoFormats, isVideoFormat, queryHost, type VideoFormat } from './video-formats.ts';
@@ -2999,14 +2999,17 @@ export class Panel {
         const offer = await this.videoFormats.offered();
         return { formats: offer.formats, reason: offer.reason || undefined };
       },
-      captureHeadset: async target => {
+      captureHeadset: async (target, size = HEADSET_PHOTO_SIZE) => {
         const quest = this.headsetShot;
         if (!quest) throw new HttpError(409, 'The headset is not connected to this run yet');
         // The Meta capture service's photo is one view, so in VR the running page draws its own scene through each eye of one
         // frame; in MR that photo is the only one holding the room.
         return takeHeadsetPhoto(this.headsetEyes, target, async file => {
-          try { await quest.link.captureScreenshot(quest.serial, file); }
+          try { await quest.link.captureScreenshot(quest.serial, file, { size }); }
           catch (failure) { throw failure instanceof HeadsetError ? new HttpError(409, failure.message) : failure; }
+          // The photo is kept whatever size the headset returned.
+          const got = imageSize(await fs.readFile(file));
+          if (got?.width !== size || got.height !== size) console.warn(`Headset photo: asked ${size}x${size}, got ${got ? `${got.width}x${got.height}` : 'an unreadable image'}`);
         });
       },
       openFolder: async (folder, file) => {

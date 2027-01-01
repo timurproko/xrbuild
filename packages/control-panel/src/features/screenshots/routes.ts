@@ -39,7 +39,13 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       res.end(bytes);
       return { handled: true };
     }
-    if (key === 'POST capture') { sendJson(res, 200, await service.capture()); return { handled: true }; }
+    if (key === 'POST capture') {
+      // `headsetSize` is for the Debug Tests probe of a larger headset photo.
+      const { headsetSize } = await readJson<{ headsetSize?: unknown }>(req);
+      if (headsetSize !== undefined && !(Number.isInteger(headsetSize) && (headsetSize as number) >= 64 && (headsetSize as number) <= 8192)) throw new HttpError(400, 'The headset photo size is not valid');
+      sendJson(res, 200, await service.capture(headsetSize as number | undefined));
+      return { handled: true };
+    }
     const clip = async () => {
       const id = await idOf();
       const record = typeof id === 'string' ? await service.video.store.find(id, service.video.activeId) : null;

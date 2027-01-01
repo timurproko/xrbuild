@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { addEyeMarkers, eyeUploadUrl, eyeViews, packEyes, topDown, type EyePixels } from '../src/xr-eye-capture.ts';
+import { addEyeMarkers, drawEyes, eyeUploadUrl, eyeViews, packEyes, topDown, type EyePixels } from '../src/xr-eye-capture.ts';
 
 // Intent: a Headset photo holds two distinct eyes of one frame, left then right (task: Quest stereo photos).
 const solid = (width: number, height: number, rgba: [number, number, number, number]): EyePixels => ({ width, height, data: Uint8ClampedArray.from({ length: width * height * 4 }, (_, i) => rgba[i % 4]!) });
@@ -59,4 +59,30 @@ test('the test-only eye markers are one box per eye, each in its own eye layer, 
   assert.deepEqual([left!.position.x, left!.position.y, left!.position.z].map(v => Math.round(v * 1000) / 1000), [0, 1.6, -0.8]);
   remove();
   assert.equal(scene.children.length, 0);
+});
+
+// Intent (captain): a headset photo draws each eye at 2x the recommended size with 4x anti-aliasing, never below the run's own frame.
+function fakeRenderer(tooBig = Infinity) {
+  const drawn: THREE.WebGLRenderTarget[] = [];
+  let current: THREE.WebGLRenderTarget | null = null;
+  const renderer = { xr: { enabled: true }, getRenderTarget: () => null, clear() {}, getContext: () => ({ getError: () => 0, NO_ERROR: 0 }),
+    setRenderTarget(target: THREE.WebGLRenderTarget | null) { current = target; if (target) drawn.push(target); },
+    render() { if (current!.width > tooBig) throw new Error('out of memory'); },
+    readRenderTargetPixels(_t: unknown, _x: number, _y: number, w: number, h: number, out: Uint8Array) { out.fill(255, 0, w * h * 4); } };
+  return { renderer: renderer as unknown as THREE.WebGLRenderer, drawn };
+}
+const eyeViewsAt = (width: number, height: number) => eyeViews([camera(-0.032, [width, height]), camera(0.032, [width, height])], ['left', 'right'])!;
+
+test('drawEyes draws 2x the recommended eye size with 4x anti-aliasing, and never less than the Render scale gives', () => {
+  for (const [scale, eye] of [[1, 3360], [1.5, 3360], [3, 5040]] as const) {
+    const { renderer, drawn } = fakeRenderer();
+    const packed = drawEyes(renderer, new THREE.Scene(), eyeViewsAt(1680 * scale, 1760 * scale), false, scale);
+    assert.equal(packed.width, eye * 2, `Render scale ${scale}`);
+    assert.ok(drawn.length > 0 && drawn.every(t => t.samples === 4));
+  }
+});
+
+test('drawEyes takes the next size down when the large frame cannot be drawn', () => {
+  const { renderer } = fakeRenderer(3000);
+  assert.equal(drawEyes(renderer, new THREE.Scene(), eyeViewsAt(1680, 1760), false, 1).width, 2520 * 2);
 });

@@ -8,7 +8,7 @@ export interface ScreenshotCaptureState { available: boolean; platform: Screensh
 export interface ScreenshotRoutePort {
   readonly store: ScreenshotStore;
   readonly video: VideoService;
-  capture(): Promise<ScreenshotRecord>;
+  capture(headsetSize?: number): Promise<ScreenshotRecord>;
   captureState(): ScreenshotCaptureState;
   list(): Promise<{ screenshots: ScreenshotRecord[]; videos: VideoRecord[]; video: VideoStatus; capture: ScreenshotCaptureState }>;
   videoFormats(): Promise<{ formats: VideoFormat[]; reason?: string }>;

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
 
 export const within=(root,file)=>{const relative=path.relative(root,file);return !relative||relative!=='..'&&!relative.startsWith('..'+path.sep)&&!path.isAbsolute(relative);};
 export async function plain(file){
@@ -45,6 +46,9 @@ export async function contextPaths(context){
   for(const file of [configRoot,stateRoot,workRoot]){if(within(source,file))throw Error('Publisher state cannot be product source');await plain(file);}
   return{workspace,source,configRoot,stateRoot,workRoot,values:context.config.values};
 }
+/** Deletes a folder with the XR Build plugin API's bounded delete: null once it is gone, or why it is left (the programs holding it named where Windows can tell). */
+export async function removeHeldFolder(context,folder){const file=context.pluginApi??process.env.XRB_PLUGIN_API;if(!file)throw Error('Publisher requires the XR Build plugin API');
+  return(await import(pathToFileURL(file).href)).removeHeldFolder(folder);}
 export async function exclusive(root,work){
   await directory(root);const file=path.join(root,'operation.lock');let lock;
   try{lock=await fs.open(file,'wx',0o600);}catch(error){if(error.code==='EEXIST')throw Error('Publisher operation lock exists; verify the writer stopped before recovery');throw error;}

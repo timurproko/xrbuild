@@ -127,6 +127,13 @@ function runBar({ evaluate, send }: Session) {
       await click('#run-dock .ds-run-control .shot-camera', 'right');
       const item = `[...document.querySelectorAll('#run-dock .rec-capture-menu [role=menuitemradio]')].find(b => b.textContent === ${JSON.stringify(mode === 'hands' ? 'Hands' : 'Photo')})`;
       await until(`!!${item} && !${item}.closest('[role=menu]').hidden && !${item}.disabled`, `the menu offers ${mode}`);
+      // Intent (captain): "add icons on left but dont change width of the menu". Each kind's icon starts its row in the row's
+      // own colour, the check stays on the chosen row, and the menu keeps its minimum width with no name cut.
+      assert.deepEqual(await evaluate(`import('/design-system/enhancers/icons.js').then(({ iconSvg }) => { const m = ${item}.closest('[role=menu]'), drawn = name => Object.assign(document.createElement('span'), { innerHTML: iconSvg(name) }).innerHTML;
+        return { minWidth: m.getBoundingClientRect().width === parseFloat(getComputedStyle(m).minWidth), rows: [...m.querySelectorAll('[role=menuitemradio]')].map(b => { const i = b.firstElementChild, s = getComputedStyle(b);
+          return [b.textContent, i.innerHTML === drawn({ Photo: 'camera', Video: 'video-camera' }[b.textContent] ?? 'hand-filled'), i.getBoundingClientRect().left - b.getBoundingClientRect().left === parseFloat(s.paddingLeft), getComputedStyle(i).color === s.color,
+            b.scrollWidth <= b.clientWidth, (getComputedStyle(b, '::after').content !== 'none') === (b.getAttribute('aria-checked') === 'true')]; }) }; })`),
+        { minWidth: true, rows: [['Photo', true, true, true, true, true], ['Video', true, true, true, true, true], ['Hands', true, true, true, true, true]] });
       await evaluate(`${item}.click()`);
       await until(`${SLOT}.dataset.mode === ${JSON.stringify(mode)}`, `the button takes ${mode}`);
     },

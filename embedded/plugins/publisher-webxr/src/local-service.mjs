@@ -3,7 +3,7 @@ import path from 'node:path';
 import https from 'node:https';
 import http from 'node:http';
 import {createHash,randomUUID} from 'node:crypto';
-import {contextPaths,directory,plain,readJson,writeJson,exclusive,within} from './ownership.mjs';
+import {contextPaths,directory,plain,readJson,writeJson,exclusive,within,removeHeldFolder} from './ownership.mjs';
 
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i,SLUG=/^[a-z0-9]+(?:-[a-z0-9]+)*$/,RELEASE=/^[a-z0-9]+-[a-f0-9]{12}$/,HASH=/^[a-f0-9]{64}$/;
 const instances=new Map(),scopes=new Map();
@@ -129,7 +129,7 @@ export async function createPublisher(context,dependencies={}){
         if(source===from){if(await plain(to))return{...base,result:'failed',reason:'quarantine-occupied',error:'The quarantine already holds this release; preserved for review',pending:true};await directory(path.dirname(to));await fs.rename(from,to);}
         await record(entry,'quarantined');
       }
-      if(await plain(to))await fs.rm(to,{recursive:true,maxRetries:3});
+      if(await plain(to)){const left=await removeHeldFolder(context,to);if(left)throw left.error;}
       await record(entry,null);return{...base,result:'removed',reason:absent?'already-absent':recovered?'recovered-interrupted-removal':'outside-newest-three'};
     }catch(error){return{...base,result:'failed',reason:'removal-error',error:error.message,pending:true};}
   }

@@ -8,7 +8,7 @@ function HeaderRates() {
   const dock = useRef<HTMLDivElement>(null);
   useEffect(() => {
     showHeaderRates(dock.current!, {
-      page: { value: '60', tone: 'good', tooltip: 'Page frame rate' },
+      page: { value: '60', tone: 'good', tooltip: 'Rendering' },
       hands: { value: '28', tone: 'warn', tooltip: 'Hand tracking rate' },
     });
   }, []);

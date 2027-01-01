@@ -17,7 +17,7 @@ export interface ScreenshotPorts {
   capturePreviewPage(): Promise<Uint8Array>;
   captureHostPage(target: string): Promise<{ stereo: boolean }>;
   /** Both eyes of one headset frame, written to `target` as a side-by-side PNG; or the single system photo written to `file`, in MR or with the reason it is not two eyes. */
-  captureHeadset(target: string): Promise<HeadsetPhoto>;
+  captureHeadset(target: string, size?: number): Promise<HeadsetPhoto>;
   openFolder(path: string, file?: string): Promise<void>;
   /** The display host's video recorder; without it video is unavailable on every platform. */
   videoHost?: VideoHostPort;
@@ -46,7 +46,7 @@ export class ScreenshotService implements ScreenshotRoutePort {
     });
   }
 
-  async capture(): Promise<ScreenshotRecord> {
+  async capture(headsetSize?: number): Promise<ScreenshotRecord> {
     const run = this.ports.run();
     if (run.phase !== 'running' || !run.projectId || !run.platform) throw new HttpError(409, 'Start an app first: there is nothing to capture');
     if (this.busy) throw new HttpError(409, 'A screenshot is being taken');
@@ -60,7 +60,7 @@ export class ScreenshotService implements ScreenshotRoutePort {
       let layout: ScreenshotLayout = 'single', scene: 'app' | undefined, mode: 'mr' | 'vr' | undefined, mono: string | undefined;
       if (platform === 'browser') await fs.writeFile(file, await this.ports.capturePreviewPage());
       else if (platform === 'headset') {
-        const shot = await this.ports.captureHeadset(file);
+        const shot = await this.ports.captureHeadset(file, headsetSize);
         if (shot.stereo) { mode = shot.mode; layout = 'sbs'; scene = 'app'; }
         else { target = shot.file; if ('why' in shot) mono = EYE_FALLBACKS[shot.why]; else mode = shot.mode; }
       }

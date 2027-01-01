@@ -448,6 +448,46 @@ test('the open console shrinks the workspace scrollport without adding an outer 
   });
 });
 
+// Intent: the main scrollbar keeps the space it has below the header and above the status bar when a drawer opens, at
+// every drawer height, while the drawer is dragged and at both ends of the scroll; and once a tall drawer leaves the left
+// list no scrolling of its own, its headings scroll with their cards. Source: with a drawer open the bar touched the header
+// and the drawer's edge, and a list heading stuck mid-page over a card.
+test('the main scrollbar keeps its closed-drawer gaps below the header and above the open drawer', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const panel = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const workspace = `document.querySelector('body > .ds-workspace-layout:not([hidden]), body > #hands-app > .ds-workspace-layout:not([hidden])')`;
+    const gaps = (open: boolean) => evaluate(`(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+      const scroller=${open ? workspace : 'document.scrollingElement'},bar=document.querySelector('.ds-scrollbar-y[aria-controls="'+scroller.id+'"]:not([hidden])');
+      if(!bar)return null;const b=bar.getBoundingClientRect(),end=document.querySelector('${open ? '#ds-console' : '.ds-status-bar'}').getBoundingClientRect().top;
+      return [Math.round(b.top-document.querySelector('.ds-app-bar').getBoundingClientRect().bottom),Math.round(end-b.bottom)]})()`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 833, deviceScaleFactor: 1, mobile: false });
+    for (const route of ['/', '/plugins/', '/settings/', '/debug/', '/calibration/', '/design']) {
+      await navigate(new URL(route, panel.url).href, `${ready} && !!${workspace} && !!document.querySelector('link[data-ds-console-layout]')?.sheet && !document.body.hasAttribute('data-ds-scrollbar')`);
+      await evaluate(`{const filler=document.createElement('div');filler.style.cssText='height:3000px;grid-column:1/-1';${workspace}.append(filler);document.xrbConsole.hide();scrollTo(0,0)}`);
+      const closed = await gaps(false);
+      assert.ok(closed && closed[0] > 2 && closed[1] > 2, `${route}: the closed page bar has its gaps ${JSON.stringify(closed)}`);
+      await evaluate(`document.xrbConsole.show('log')`);
+      for (const key of ['End', 'Home']) {
+        await evaluate(`document.querySelector('.ds-console-resize').dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true}))`);
+        for (const scroll of [0, 1e6]) {
+          await evaluate(`${workspace}.scrollTop=${scroll}`);
+          assert.deepEqual(await gaps(true), closed, `${route}: drawer resized with ${key}, scrolled to ${scroll ? 'the end' : 'the top'}`);
+        }
+      }
+      // The tallest drawer, scrolled to the end: each list heading is still at its section's top, not stuck below the header.
+      if (route === '/') assert.deepEqual(await evaluate(`({inline:document.querySelector('#projects').hasAttribute('data-project-footer-inline'),
+        moved:[...document.querySelectorAll('#projects .ds-sidebar-list-label')].map(l=>Math.round(l.getBoundingClientRect().top-l.parentElement.getBoundingClientRect().top)).filter(d=>d!==0)})`), { inline: true, moved: [] });
+      const handle = await evaluate(`(()=>{const r=document.querySelector('.ds-console-resize').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle.x, y: handle.y });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, x: handle.x, y: handle.y });
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', button: 'left', buttons: 1, x: handle.x, y: handle.y + 150 });
+      assert.equal(await evaluate(`document.body.classList.contains('ds-console-resizing')`), true, `${route}: the drawer is being dragged`);
+      assert.deepEqual(await gaps(true), closed, `${route}: while the drawer is dragged`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, x: handle.x, y: handle.y + 150 });
+    }
+  });
+});
+
 test('with the console open on Apps, the status bar keeps the standard page inset, the drawer follows the content gutters, and the sidebar and scrollbar stay aligned', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const panel = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {

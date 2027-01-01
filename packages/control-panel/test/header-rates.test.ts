@@ -42,9 +42,13 @@ test('Apps and Hands idle header widgets have exactly equal computed size, spaci
       await navigate(panel.url, `(${visibleRates}).length===2`);
       await evaluate(`window.xrbTheme.set(${JSON.stringify(theme)});document.fonts.ready`);
       const apps = await evaluate(measure);
+      const tip = `document.querySelector('header .stats-dock [data-stat="page"]').dataset.tooltip`;
+      // Intent, as requested: the render rate's tooltip reads Rendering; Hands adds its frame time on a second line.
+      assert.equal(await evaluate(tip), 'Rendering');
       await navigate(new URL('/hands/', panel.url).href, `!!document.querySelector('#hands-tracking-fps') && document.body.dataset.handsView==='ready'`);
       await evaluate(`window.xrbTheme.set(${JSON.stringify(theme)});document.fonts.ready`);
       const hands = await evaluate(measure);
+      assert.equal((await evaluate(tip)).split('\n')[0], 'Rendering');
       assert.deepEqual(hands, apps, `${theme}: exact computed equality, not approximate styling`);
       assert.deepEqual(hands.map((v: any) => [v.text, v.codePoints, v.tag, v.unit]), [[IDLE_RATE, [...IDLE_RATE].map(c => c.codePointAt(0)), 'B', 'fps'], [IDLE_RATE, [...IDLE_RATE].map(c => c.codePointAt(0)), 'B', 'fps']]);
       // Intent, as requested: an idle -- is drawn in the same color as the fps text beside it.
