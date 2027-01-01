@@ -17,7 +17,7 @@ async function pendingPanel(t: Parameters<typeof temporaryDirectory>[0], repos?:
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Pending', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
   await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Pending</title>');
   const port = await freePort();
-  const server = createServer({ repo, workspace, port });
+  const server = createServer({ askOrigin: true, repo, workspace, port });
   onTeardown(t, () => server.close());
   server.panel.packagers = { found: [], problems: [] };
   server.panel.publishers = { found: [], problems: [] };
@@ -164,6 +164,7 @@ test('a tool page reloaded after a background failure does not announce it again
 for (const clearBeforeReply of [false, true]) test(`Jobs Clear keeps Update recovery with an older job snapshot ${clearBeforeReply ? 'after' : 'before'} Clear`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'jobs-clear-recovery' });
   const server = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
   onTeardown(t, () => server.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -242,6 +243,7 @@ test('item 25: Rebuilding or Updating stands in the needed item\'s place while i
   server.panel.packagers = { found: [], problems: [] };
   server.panel.publishers = { found: [], problems: [] };
   // A remote update check in progress holds new jobs in the queue; none reaches the network here.
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   // A job that runs until the test ends it. Its work may start late (see above), so its gate exists before it does.
   const held = (kind: 'host-rebuild' | 'update', title: string) => {

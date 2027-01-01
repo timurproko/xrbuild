@@ -44,6 +44,7 @@ test('while a Debug test asks its question, the header camera takes a photo, the
   const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(root, 'diagnostics'), port: await freePort(), recordingsRoot: path.join(root, 'profile'),
     debugTestRunner: (options, io) => executeCheck(options, { ...io, launchReadings: READINGS }) });
   app.panel.monitors = async () => monitorNames([{ ...SCREEN, devicePath: '\\\\?\\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}' }]);
+  app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   app.panel.headsetStatus = async () => ({ tools: true, quest: null, reason: 'No Quest is connected over USB.', problem: false });
   await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
   onTeardown(t, () => app.close());
