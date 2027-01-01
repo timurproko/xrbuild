@@ -393,6 +393,21 @@ test('a scope stops working once its folder is replaced, also between rename att
   await assert.rejects(writePortableRunWorkingCopy(f.workspace, demo, 'browser', saved.revision, { action: 'clear' }), status(409, /replaced/));
   assert.deepEqual(await fs.readFile(file), bytes);
 });
+// A one-off refusal of a folder nothing moved was once reported as a moved folder, leaving no trace of its cause.
+test('a folder the system refuses to read is named with the system\'s error code, and the same scope works once it can be read', async t => {
+  const f = await apps(t); await f.app('First/demo');
+  const { all, selected } = await f.entry('workspace:demo'), demo = await f.scope(), source = path.resolve(selected.project.dir), lstat = fs.lstat.bind(fs);
+  // Node's error for a Windows access refusal. A deny rule cannot stand in: CI runner accounts read past it.
+  const refusing = t.mock.method(fs, 'lstat', async (...args: Parameters<typeof fs.lstat>) => {
+    if (path.resolve(String(args[0])) === source) throw Object.assign(new Error(`EPERM: operation not permitted, lstat '${source}'`), { code: 'EPERM', syscall: 'lstat', path: source });
+    return lstat(...args);
+  });
+  const refused = status(409, /^The app folder could not be read \(EPERM\); try again$/);
+  await assert.rejects(checkPortableRunAppScope(f.core, f.projects, selected, all), refused, 'a new scope, as Play and the Run settings view check');
+  await assert.rejects(f.working(demo), refused, 'a scope checked before the refusal');
+  refusing.mock.restore();
+  assert.deepEqual((await f.working(demo)).entries, {});
+});
 test('corrupt, unsupported, oversized and obstructed working copies are refused and kept', async t => {
   const f = await apps(t); await f.app('First/demo');
   const demo = await f.scope(), { revision } = await f.write(demo, 'browser', BROWSER), [file] = await f.documents(), text = await fs.readFile(file, 'utf8'), good = JSON.parse(text);
