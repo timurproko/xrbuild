@@ -45,7 +45,7 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
       assert.deepEqual(await evaluate(`[...new Set([...document.querySelectorAll('#run-log .badge')].map(b=>b.textContent))].filter(t=>['Hands','Host','Pointer','hands','host','pointer'].includes(t)).sort()`), ['Hands', 'Host', 'Pointer'], 'row tags start with a capital letter');
       const completed = panel.panel.jobs.start('web-build', null, 'Completed check', async () => {});
       await panel.panel.jobs.wait(completed);
-      await until(`document.querySelector('details[data-job="${completed.id}"]')?.closest('.item').querySelector('.state')?.textContent==='done'`);
+      await until(`document.querySelector('details[data-job="${completed.id}"]')?.closest('.item').querySelector('.state')?.textContent==='Done'`);
       for (const width of [1500, 900, 500]) {
         await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
         for (const tab of ['jobs', 'log']) {
@@ -79,7 +79,7 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
       const started = new Promise<void>(resolve => admitted = resolve);
       const active = panel.panel.jobs.start('host-rebuild', null, 'Running check', () => { admitted();return new Promise<void>(resolve => finish = resolve); });
       await started;
-      await until(`document.querySelector('details[data-job="${active.id}"]')?.closest('.item').querySelector('.state')?.textContent==='running'`);
+      await until(`document.querySelector('details[data-job="${active.id}"]')?.closest('.item').querySelector('.state')?.textContent==='Running'`);
       await evaluate(`document.querySelector('#jobs-clear').click()`);
       for(let n=0;n<100&&panel.panel.jobs.get(completed.id);n++)await sleep(20);
       assert.equal(panel.panel.jobs.get(completed.id), undefined);
