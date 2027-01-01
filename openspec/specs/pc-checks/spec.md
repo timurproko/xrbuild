@@ -787,7 +787,7 @@ A complete headset Debug Test, including All steps, SHALL require at most five m
 
 #### Scenario: Embedded Headset package
 - **WHEN** All steps runs
-- **THEN** it keeps the Headset Setup prerequisite and groups the library and Wi-Fi-off MR observations within two minutes worn, then asks the user to take off the headset for the ten-minute server check
+- **THEN** its Headset setup rows were ready under Prerequisites before Play, and it groups the library and Wi-Fi-off MR observations within two minutes worn, then asks the user to take off the headset for the ten-minute server check
 - **AND** a page response confirms only that the server answered then, not that XR ran continuously; no response leaves off-head persistence unconfirmed
 
 ### Requirement: Headset Hands and Controllers reads the page while each question is open
