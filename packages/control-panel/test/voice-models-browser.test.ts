@@ -76,6 +76,15 @@ test('approved Models dialog requires acceptance and keeps settings available wh
       await evaluate(`${models}.querySelector('button').click()`);
       assert.equal(await evaluate('window.folderPosts'), 1);
       assert.deepEqual(await fs.readFile(path.join(f.workspace, 'models/voice-assistant', file.path)), data);
+      await fs.rm(path.join(f.workspace, 'models/voice-assistant', file.path));
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+      await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+      await until(`${models}?.textContent.includes('Prerequisite')`);
+      assert.equal(await evaluate(`${models}.querySelector('a').href`), 'https://ai.google.dev/gemma/terms');
+      await evaluate(`${models}.querySelector('button').click()`);
+      await until(`${models}.textContent.includes('On this PC')`);
+      assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);
+      assert.deepEqual(await fs.readFile(path.join(f.workspace, 'models/voice-assistant', file.path)), data);
     } finally { release(); }
   });
 });

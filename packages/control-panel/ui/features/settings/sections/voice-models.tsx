@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Badge, Button, IconButton, Notice } from '../../../design-system/components/index.ts';
+import { Alert, Badge, Button, ButtonLink, IconButton, Notice } from '../../../design-system/components/index.ts';
+import { GEMMA_TERMS_URL } from '../../../shared/models/voice-terms.ts';
 import { projectUrl } from '../../apps/app-icon.ts';
 import { askIn } from '../../apps/ask-dialog-controller.js';
 
@@ -10,7 +11,7 @@ interface Job {
   error?: string | null;
 }
 interface ModelFile { id: string; size: number; languages?: string[] }
-interface ModelStatus { size: number; missingSize: number; files: ModelFile[]; missing: string[]; job: Job | null }
+interface ModelStatus { size: number; missingSize: number; files: ModelFile[]; missing: string[]; termsAccepted: boolean; job: Job | null }
 const saved = new Map<string, ModelStatus>();
 const bytes = (size: number) => `${(size / 1_000_000).toFixed(1)} MB`;
 const packNames: Record<string, string> = { 'speech-en-ru-uk': 'en-ru-uk', 'speech-pl-cs-sk': 'pl-cs-sk', 'speech-fr-de': 'fr-de' };
@@ -77,17 +78,20 @@ export function VoiceModels({ projectId, onAttention }: { projectId: string; onA
   }, [jobId, projectId, refresh]);
   const download = async () => {
     if (!status) return;
-    const accepted = await askIn(selector => document.querySelector<HTMLElement>(selector), {
-      title: 'Download voice models?',
-      message: `${bytes(status.missingSize)} to download for this app's settings.\n\nSelected speech packs: ${packList(status.files).join('; ') || 'none selected'}. This app also uses voice and language detection and the FunctionGemma 270M commands model.\n\nThe files are shared by voice apps on this PC. TinyASR is Apache-2.0; FunctionGemma is provided under the Gemma Terms of Use. Accept the terms to download the commands model.`,
-      link: 'https://ai.google.dev/gemma/terms', ok: 'Accept and download', cancel: 'Cancel',
-    });
-    if (!accepted) return;
     try {
-      const job = await json<Job>(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ acceptTerms: true }) });
+      const latest = await json<ModelStatus>(url, { cache: 'no-store' });
+      if (!latest.termsAccepted) {
+        const accepted = await askIn(selector => document.querySelector<HTMLElement>(selector), {
+          title: 'Download voice models?',
+          message: `${bytes(latest.missingSize)} to download for this app's settings.\n\nSelected speech packs: ${packList(latest.files).join('; ') || 'none selected'}. This app also uses voice and language detection and the FunctionGemma 270M commands model.\n\nThe files are shared by voice apps on this PC. TinyASR is Apache-2.0; FunctionGemma is provided under the Gemma Terms of Use. Accept the terms to download the commands model.`,
+          link: GEMMA_TERMS_URL, ok: 'Accept and download', cancel: 'Cancel',
+        });
+        if (!accepted) return;
+      }
+      const job = await json<Job>(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ acceptTerms: !latest.termsAccepted }) });
       setStatus(current => {
         if (!current) return current;
-        const next = { ...current, job }; saved.set(projectId, next); return next;
+        const next = { ...current, termsAccepted: true, job }; saved.set(projectId, next); return next;
       });
       setProblem('');
     } catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
@@ -108,7 +112,7 @@ export function VoiceModels({ projectId, onAttention }: { projectId: string; onA
     <h3 className="ds-section-label">Models</h3>
     <Notice tone={status?.job ? 'info' : status && !status.missing.length ? 'ok' : 'warn'}
       message={status?.job ? `Downloading voice models: ${percent}% of ${bytes(progress?.total ?? status.missingSize)}`
-        : status ? <><Badge tone={status.missing.length ? 'warn' : 'ok'}>{status.missing.length ? 'Prerequisite' : 'On this PC'}</Badge> {status.missing.length ? 'Voice models for this app are not on this PC: ' : ''}{bytes(status.missing.length ? status.missingSize : status.size)}{detail ? ` · ${detail}` : ''}</>
+        : status ? <><Badge tone={status.missing.length ? 'warn' : 'ok'}>{status.missing.length ? 'Prerequisite' : 'On this PC'}</Badge> {status.missing.length ? 'Voice models for this app are not on this PC: ' : ''}{bytes(status.missing.length ? status.missingSize : status.size)}{detail ? ` · ${detail}` : ''}{status.missing.length > 0 ? <> <ButtonLink size="sm" href={GEMMA_TERMS_URL} target="_blank" rel="noreferrer">Read the terms</ButtonLink></> : null}</>
           : 'Voice models'}
       value={status?.job ? <Button size="sm" onClick={() => void cancel()}>Cancel</Button>
         : status && !status.missing.length ? <IconButton size="sm" icon="folder" label="Open models folder" tooltip="Open models folder" onClick={() => void openFolder()} />

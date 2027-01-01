@@ -9,6 +9,12 @@ XR Build SHALL keep the pinned commands model, selected speech packs and their r
 - **THEN** Run and Build refuse and point to the Models row, naming files for a partial or damaged store
 - **AND** when every needed file is absent they show the first-download message without the file list
 
+#### Scenario: Gemma Terms have already been accepted
+- **WHEN** a person has accepted the current Gemma Terms on this computer
+- **THEN** later downloads from any app or workspace start without asking again
+- **AND** the Models row keeps a link to the terms where it offers Download
+- **AND** a different user or a new terms version requires acceptance
+
 #### Scenario: A download is active
 - **WHEN** a person downloads the files
 - **THEN** the Models row and status bar show progress, cancellation is available and the other settings remain drawn and usable

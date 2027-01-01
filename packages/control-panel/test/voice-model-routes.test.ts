@@ -6,9 +6,9 @@ import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 
-async function voiceFixture(t: TestContext) {
+async function voiceFixture(t: TestContext, anotherApp = false) {
   const voice = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/app.json'), 'utf8'));
-  const f = await componentSettingsFixture(t, { launcher: { inputs: ['mouse', 'keyboard'], scripts: { build: 'build' }, componentLibraries: voice.componentLibraries }, libraries: { 'voice-assistant': voice.componentLibrary } });
+  const f = await componentSettingsFixture(t, { launcher: { inputs: ['mouse', 'keyboard'], scripts: { build: 'build' }, componentLibraries: voice.componentLibraries }, ...(anotherApp ? { plain: { componentLibraries: voice.componentLibraries } } : {}), libraries: { 'voice-assistant': voice.componentLibrary } });
   const catalogue = path.join(f.core, 'embedded/projects/core/voice-assistant/voice-files.json');
   await fs.mkdir(path.dirname(catalogue), { recursive: true });
   await fs.copyFile(path.join(REPO, 'embedded/projects/core/voice-assistant/voice-files.json'), catalogue);
@@ -41,6 +41,7 @@ test('approved download requires acceptance before the loopback fixture is store
   await fs.mkdir(path.dirname(existing), { recursive: true });
   await fs.writeFile(existing, data);
   const status = await f.request('GET', `${f.route}/voice-models`);
+  assert.equal(status.json.termsAccepted, false);
   assert.equal(status.json.size, 123036);
   assert.equal(status.json.missingSize, 61518);
   assert.deepEqual(status.json.missing, ['recorded-english']);
@@ -62,6 +63,24 @@ test('approved download requires acceptance before the loopback fixture is store
   assert.ok(job);
   assert.equal((await f.server.panel.jobs.wait(job)).state, 'done');
   assert.deepEqual(await fs.readFile(path.join(f.workspace, 'models/voice-assistant', file.path)), data);
+  const another = await voiceFixture(t, true);
+  another.route = '/api/projects/plain';
+  another.server.panel.voiceTermsDirectory = f.server.panel.voiceTermsDirectory;
+  await fs.writeFile(path.join(another.core, 'embedded/projects/core/voice-assistant/voice-files.json'), JSON.stringify({ version: 1, files: [file] }));
+  assert.equal((await another.request('GET', `${another.route}/voice-models`)).json.termsAccepted, true);
+  const repeated = await another.request('POST', `${another.route}/voice-models`, {});
+  assert.equal(repeated.status, 202);
+  const repeatedJob = another.server.panel.jobs.get(repeated.json.id);
+  assert.ok(repeatedJob);
+  assert.equal((await another.server.panel.jobs.wait(repeatedJob)).state, 'done');
+  assert.deepEqual(await fs.readFile(path.join(another.workspace, 'models/voice-assistant', file.path)), data);
+  const differentUser = path.join(another.core, 'different-user');
+  another.server.panel.voiceTermsDirectory = differentUser;
+  assert.equal((await another.request('POST', `${another.route}/voice-models`, {})).status, 400);
+  await fs.mkdir(differentUser, { recursive: true });
+  await fs.writeFile(path.join(differentUser, 'voice-model-terms.json'), JSON.stringify({ gemma: '2024-02-21' }));
+  assert.equal((await another.request('GET', `${another.route}/voice-models`)).json.termsAccepted, false);
+  assert.equal((await another.request('POST', `${another.route}/voice-models`, {})).status, 400);
 });
 
 for (const action of ['preview', 'package'] as const) test(`review choice shows the first-download message for ${action}`, async t => {

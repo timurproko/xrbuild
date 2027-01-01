@@ -40,6 +40,7 @@ import { cleanWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput } from './project-build.ts';
 import { assertUserRoot, assertWritablePath } from './project-access.ts';
 import { downloadVoiceFiles, missingVoiceFiles, requireVoiceFiles, selectVoiceFiles, voiceFiles } from './voice-model-store.ts';
+import { acceptGemmaTerms, gemmaTermsAccepted } from './voice-terms.ts';
 import { projectComponentGroups } from './component-settings.ts';
 import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, editedCoreCopies, refreshCoreCopies } from './core-copies.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
@@ -482,6 +483,7 @@ export class Panel {
   readonly repo: string;
   /** the private integration workspace (plugins, dependencies, packages and generated state) */
   readonly workspace: string;
+  voiceTermsDirectory = dataDir();
   /** project repository root (projects, layout and app package workspace) */
   readonly projects: string;
   /** User workspaces created by the panel may create their initial lockfile on first install. */
@@ -2862,10 +2864,11 @@ export class Panel {
       if (method === 'GET') {
         const missing = await missingVoiceFiles(this.repo, this.workspace, files);
         const job = this.jobs.list().findLast(item => item.kind === 'voice-model-download' && item.projectId === p.id && ['queued', 'running'].includes(item.state));
-        sendJson(res, 200, { size: files.reduce((sum, file) => sum + file.size, 0), missingSize: missing.reduce((sum, file) => sum + file.size, 0), files: files.map(({ id, size, languages }) => ({ id, size, languages })), missing: missing.map(file => file.id), job: job ? jobSummary(job) : null });
+        sendJson(res, 200, { size: files.reduce((sum, file) => sum + file.size, 0), missingSize: missing.reduce((sum, file) => sum + file.size, 0), files: files.map(({ id, size, languages }) => ({ id, size, languages })), missing: missing.map(file => file.id), termsAccepted: await gemmaTermsAccepted(this.voiceTermsDirectory), job: job ? jobSummary(job) : null });
       } else {
         const body = await readJson<{ acceptTerms?: unknown }>(req);
-        if (body.acceptTerms !== true) throw new HttpError(400, 'Accept the Gemma Terms of Use before downloading');
+        if (body.acceptTerms === true) await acceptGemmaTerms(this.voiceTermsDirectory);
+        else if (!await gemmaTermsAccepted(this.voiceTermsDirectory)) throw new HttpError(400, 'Accept the Gemma Terms of Use before downloading');
         const job = this.startJob('voice-model-download', p.id, 'Download voice models', async ctx => {
           let lastPercent = -1;
           await downloadVoiceFiles(this.repo, this.workspace, files, { signal: ctx.signal, progress: event => {
