@@ -43,7 +43,7 @@ test('a development panel starts an unassigned installed package in the real pro
     launch: (_file: string, args: string[], options: Record<string, unknown>) => spawn(process.execPath, [script, ...args], { ...options, stdio: 'pipe' }),
     close: (child: { stdin: { end(): void } }) => child.stdin.end(),
   });
-  assert.match(result[0], /reported hand frames/);
+  assert.match(result.results[0], /reported hand frames/);
   // Default Windows profiles keep Local AppData at %USERPROFILE%\AppData\Local.
   const data = path.join(profile, 'AppData', 'Local', 'Apps', 'Showroom');
   assert.ok(lines.includes(`Installed data folder: ${data}\nPackaged host log: ${path.join(data, 'logs', 'host.log')}`), lines.join('\n'));
