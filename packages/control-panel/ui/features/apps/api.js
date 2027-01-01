@@ -233,6 +233,11 @@ function projectIcon(src) {
   return img;
 }
 
+const iconLoaded = img => img.complete && img.naturalWidth > 0;
+// A row's image while its icon is on its way: transparent, so the soft placeholder shows through, and loaded at once, so
+// the page's reveal never waits for it (page-loading.js). An image with no address draws the browser's empty-image outline.
+const ICON_WAITING = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 export function keepProjectIcons(nav) {
   for (const drawn of nav.querySelectorAll('.proj img[data-icon-src]')) {
     const src = drawn.dataset.iconSrc;
@@ -247,13 +252,31 @@ export function keepProjectIcons(nav) {
       drawn.setAttribute('src', kept.getAttribute('src'));
       drawn.classList.remove('icon-loading');
     };
-    if (kept.classList.contains('icon-loading')) {
-      drawn.removeAttribute('src');
-      drawn.classList.add('icon-loading');
-      kept.addEventListener('load', show, { once: true });
-    } else show();
+    // A kept icon is complete as soon as the browser has it (its load event comes a task later): drawn in this frame.
+    if (iconLoaded(kept)) { show(); continue; }
+    drawn.setAttribute('src', ICON_WAITING);
+    drawn.classList.add('icon-loading');
+    kept.addEventListener('load', show, { once: true });
   }
   for (const p of [...state.projects, ...state.archived]) projectIcon(iconSrc(p));
+  if (state.projectsLoaded) rememberShownIcons();
+}
+
+// The icon addresses the app list had last in this browser. A page asks for them as it starts, long before its list is
+// read: the browser keeps each icon for its address (the panel's icon route), so they are loaded when the list is drawn
+// and are in its first frame, after another section or when the browser opens the panel again.
+const SHOWN_ICONS = 'panel.appIcons', SHOWN_ICONS_MAX = 200;
+
+function rememberShownIcons() {
+  const shown = JSON.stringify([...state.projects, ...state.archived].slice(0, SHOWN_ICONS_MAX).map(iconSrc));
+  try { if (localStorage.getItem(SHOWN_ICONS) !== shown) localStorage.setItem(SHOWN_ICONS, shown); } catch { /* A full store keeps the earlier list. */ }
+}
+
+function loadShownIcons() {
+  let shown = [];
+  try { shown = JSON.parse(localStorage.getItem(SHOWN_ICONS) ?? '[]'); } catch { /* None kept. */ }
+  if (!Array.isArray(shown)) return;
+  for (const src of shown.slice(0, SHOWN_ICONS_MAX)) if (typeof src === 'string' && src.startsWith('/api/projects/')) projectIcon(src);
 }
 
 // Rows draw icons at 40 CSS px; 128 px stays sharp at three device pixels per CSS pixel. The budget keeps the handoff well
@@ -281,7 +304,9 @@ export function knownProjectIcons() {
 /** Shows these icons for their addresses. An address names one version of an icon, so the copy stays right for this page. */
 export function seedProjectIcons(known) {
   for (const [src, data] of Object.entries(known ?? {})) {
-    if (projectIcons.has(src)) continue;
+    // One this page asked for as it started still waits for the restarting panel unless the browser kept it.
+    const kept = projectIcons.get(src);
+    if (kept && iconLoaded(kept)) continue;
     const img = new Image(); img.decoding = 'async'; img.src = data;
     projectIcons.set(src, img);
   }
@@ -429,4 +454,5 @@ updateRunDock({ running: false, hidden: false, disabled: true, title: 'Start', p
 ICON_FALLBACK = new URL(APP_ICON_FALLBACK, location.href).href;
 
 projectIcons = new Map();
+loadShownIcons();
 }

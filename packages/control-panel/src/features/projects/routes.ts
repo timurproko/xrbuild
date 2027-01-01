@@ -57,8 +57,12 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
     }
     if (rest.length === 1 && rest[0] === 'icon') {
       if (method === 'GET') {
-        const png = await service.readIcon(project);
-        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+        const { png, version } = await service.readIcon(project);
+        // The browser keeps the answer to an address naming the icon's current version, across pages and browser restarts:
+        // a changed icon has a new address. One naming another version (a list read before the change) is never kept,
+        // since a colour changed back would name it again.
+        const current = new URL(req.url ?? '', 'http://panel').searchParams.get('t') === version;
+        res.writeHead(200, { 'content-type': 'image/png', 'cache-control': current ? 'private, max-age=31536000, immutable' : 'no-store' });
         res.end(png);
         return { handled: true as const };
       }

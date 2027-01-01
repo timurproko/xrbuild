@@ -148,7 +148,7 @@ test('the Tests App list and its button show each app with the icon the Apps lis
   const server = await panel(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, mobile: false, deviceScaleFactor: 1 });
-    await navigate(server.url, `!document.body.classList.contains('workspace-pending') && document.querySelectorAll('.proj img[src]').length===4`);
+    await navigate(server.url, `!document.body.classList.contains('workspace-pending') && document.querySelectorAll('.proj img[src]:not(.icon-loading)').length===4`);
     const apps = await evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('.proj')).map(row=>[row.querySelector('.name').textContent,row.querySelector('img').getAttribute('src')]))`) as Record<string, string>;
     assert.deepEqual(Object.keys(apps).sort(), ['Launcher', 'UI Kit', 'Voice Assistant', LONG_APP].sort());
     await navigate(testsPage(server), `!!document.querySelector('[name="test-app"]')?.closest('.dropdown').querySelector('.dropdown-btn img')`);
