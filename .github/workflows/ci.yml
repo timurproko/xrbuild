@@ -32,9 +32,9 @@ concurrency:
   cancel-in-progress: ${{ github.run_attempt == '1' }}
 
 jobs:
+  # Runs on every event: outside a schedule the gate reports run true. A skipped gate would skip plan, and through plan every job.
   gate:
     name: Nightly gate
-    if: github.event_name == 'schedule'
     permissions: { actions: read, contents: read }
     uses: timurproko/MyWorkflows/.github/workflows/nightly-gate.yml@main
     with: { at: "02:00", timezone: Europe/Warsaw, tools_ref: main }

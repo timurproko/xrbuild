@@ -405,7 +405,7 @@ test('every Chrome step of the Host build and tests job keeps its scratch below 
 // a scheduled run hours late, so the schedule has hourly tries and the shared gate lets only the first one after 2 AM run.
 test('the nightly full run is created at the first try after 2 AM Warsaw time, through the shared gate', () => {
   assert.match(ci, /schedule:\n    - cron: '17 0-2,18-23 \* \* \*'\n      timezone: Europe\/Warsaw\n/);
-  assert.match(ci, /gate:\n    name: Nightly gate\n    if: github\.event_name == 'schedule'\n    permissions: \{ actions: read, contents: read \}\n    uses: timurproko\/MyWorkflows\/\.github\/workflows\/nightly-gate\.yml@main\n    with: \{ at: "02:00", timezone: Europe\/Warsaw, tools_ref: main \}/);
+  assert.match(ci, /gate:\n    name: Nightly gate\n    permissions: \{ actions: read, contents: read \}\n    uses: timurproko\/MyWorkflows\/\.github\/workflows\/nightly-gate\.yml@main\n    with: \{ at: "02:00", timezone: Europe\/Warsaw, tools_ref: main \}/);
   assert.match(job('plan'), /^    needs: \[gate\]$/m);
   assert.match(job('required'), /\(github\.event_name != 'schedule' \|\| needs\.plan\.result != 'skipped'\)/, 'a held-back try must not fail CI required');
 });
