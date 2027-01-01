@@ -60,21 +60,26 @@ export function commands(dir: string, git: GitRunner, index?: string) {
 }
 const exists = (file: string) => fs.lstat(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
 
+/**
+ * Where Git keeps each named file of the checkout at `dir`, from one Git start, or null when Git does not name one path
+ * per name: rev-parse prints a line per --git-path in the order asked, and every Git start can take a few hundred
+ * milliseconds on Windows. `read` runs Git there and returns its output.
+ */
+async function gitPaths(dir: string, read: (args: string[]) => Promise<string>, names: readonly string[]): Promise<string[] | null> {
+  const lines = (await read(['rev-parse', ...names.flatMap(name => ['--git-path', name])])).trimEnd().split('\n');
+  return lines.length === names.length ? lines.map(line => path.resolve(dir, line.trim())) : null;
+}
 /** What Git keeps under its folder while a merge, cherry-pick, revert, rebase, sequence or bisect is unfinished. */
 const OPERATION_FILES = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_START'];
 /**
  * Says whether a Git operation is unfinished in the checkout at `dir`, or null when Git or the file system cannot tell.
- * `read` runs Git there and returns its output. Where Git keeps the operations' files is asked once, in one Git start, for
- * the check's life: rev-parse prints a line per --git-path in the order asked, the Git folder does not move during one
- * Update, and every Git start can take a few hundred milliseconds on Windows. Each call still looks for every file.
+ * Where Git keeps the operations' files is asked once for the check's life, since the Git folder does not move during one
+ * Update; each call still looks for every file.
  */
 export function unfinishedOperationCheck(dir: string, read: (args: string[]) => Promise<string>): () => Promise<boolean | null> {
   let located: Promise<string[] | null> | undefined;
   return async () => {
-    const files = await (located ??= read(['rev-parse', ...OPERATION_FILES.flatMap(name => ['--git-path', name])]).then(output => {
-      const lines = output.trimEnd().split('\n');
-      return lines.length === OPERATION_FILES.length ? lines.map(line => path.resolve(dir, line.trim())) : null;
-    }));
+    const files = await (located ??= gitPaths(dir, read, OPERATION_FILES));
     if (!files) return null;
     for (const file of files) {
       const found = await fs.lstat(file).then(() => true, error => error.code === 'ENOENT' ? false : null);
@@ -186,9 +191,9 @@ async function replaceEntries(dir: string, git: GitRunner, index: string, entrie
   if (changes.length) await commands(dir, git, index).checked(['update-index', '-z', '--index-info'], changes.join(''));
 }
 async function transactionPaths(dir: string, git: GitRunner) {
-  const { checked } = commands(dir, git);
-  return { index: path.resolve(dir, (await checked(['rev-parse', '--git-path', 'index'])).trim()),
-    root: path.resolve(dir, (await checked(['rev-parse', '--git-path', CHECKOUT_JOURNAL])).trim()) };
+  const [index, root] = await gitPaths(dir, commands(dir, git).checked, ['index', CHECKOUT_JOURNAL]) ?? [];
+  if (!index || !root) throw new Error('Git did not name the index and checkout journal; nothing was changed');
+  return { index, root };
 }
 async function durableWrite(file: string, text: string) {
   const handle = await fs.open(file, 'wx');
@@ -416,16 +421,15 @@ async function finishTransaction(dir: string, git: GitRunner, index: string, roo
     if (saved.code || saved.output.trim() !== journal.heldBackup.commit)
       throw new Error('Held-file backup is missing or changed; journal retained without changing files');
   }
-  const head0 = (await checked(['rev-parse', 'HEAD'])).trim();
+  const head = (await checked(['rev-parse', 'HEAD'])).trim();
   if ((await run(['merge-base', '--is-ancestor', journal.before, journal.target])).code) {
     // Only an adopted move may leave `before` behind, and only while its backup ref is absent or already holds `before`.
     const saved = journal.adopted ? (await run(['rev-parse', '--verify', '-q', journal.adopted])).output.trim() : null;
     if (!journal.adopted || saved && saved !== journal.before) throw new Error('Checkout journal is not a fast-forward');
-    if (!saved && head0 !== journal.before) throw new Error('Checkout journal is not a fast-forward');
+    if (!saved && head !== journal.before) throw new Error('Checkout journal is not a fast-forward');
   }
   // Once the branch is at the journal's target (or past it, after the person committed) and the index was replaced, only owed merges remain;
   // the source-checkout guards below would otherwise fail every later Update on the person's next commit or `git add`.
-  const head = (await checked(['rev-parse', 'HEAD'])).trim();
   if (head !== journal.before && (await checked(['symbolic-ref', '-q', 'HEAD'])).trim() === `refs/heads/${journal.branch}`
     && (await run(['merge-base', '--is-ancestor', journal.target, head])).code === 0 && !await exists(`${index}.lock`)
     && !(await fs.readFile(index)).equals(await fs.readFile(path.join(root, 'original.index')))) {
@@ -437,9 +441,9 @@ async function finishTransaction(dir: string, git: GitRunner, index: string, roo
   const sources = records(await checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', journal.before, journal.projected]));
   const excluded = records(await checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', journal.projected, journal.target]));
   if (sources.some(protectedBy(journal)) || excluded.some(file => !protectedBy(journal)(file))) throw new Error('Invalid checkout projection; user data was not touched');
-  for (const state of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']) {
-    if (await exists(path.resolve(dir, (await checked(['rev-parse', '--git-path', state])).trim()))) throw new Error('Another Git operation is active; finish it before resuming Update');
-  }
+  const operations = await gitPaths(dir, checked, ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']);
+  if (!operations) throw new Error('Cannot inspect other Git operations; journal retained');
+  for (const file of operations) if (await exists(file)) throw new Error('Another Git operation is active; finish it before resuming Update');
   for (const name of ['original.index', 'final.index', 'projected.index']) await regular(path.join(root, name));
   const lease = await acquireLock(root, index, path.join(root, 'final.index'));
   try {
