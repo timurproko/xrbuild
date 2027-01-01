@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Card, CardHeading, ColorSwatch, FoldingTabControls, Grid, Help, Icon, SecondaryTabs, Section, Switch, packFields } from '../../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { useFoldingTabs } from '../folding-tabs.ts';
@@ -8,6 +8,7 @@ import type { SettingsModel } from '../../../state/types.ts';
 import type { AppControl, LibraryField } from '../../../state/types.ts';
 import { AI_LOCAL_ONLY, AiSettings, useAiSettings } from './ai.tsx';
 import { AI_SETTINGS_TARGET, aiSettingsHref } from '../../plugins/agents/storage-picker.ts';
+import { VoiceModels } from './voice-models.tsx';
 
 /** An App setting as a property: the script that saves a text input finds it by data-app-setting-text, and a number is always required. */
 const appProperty = (control: AppControl): Property => control.kind === 'text' ? { ...control, attributes: { 'data-app-setting-text': '' } } : control.kind === 'number' ? { ...control, required: true } : control;
@@ -89,6 +90,7 @@ const ownGrid = (controls: AppControl[]) => <Grid className="settings-grid">{pac
  */
 export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
   const { own, libraries } = model.app;
+  const [voiceAttention, setVoiceAttention] = useState(false);
   const ai = useAiSettings(model.ai?.projectId, model.ai?.locked || model.ai?.agentsEnabled === false);
   const aiDisabled = ai.locked;
   const packagingWarning = model.ai?.packageable && model.ai.agentsEnabled !== false && ai.enabled && !ai.services.servicesAbsent ? ai.liveAnswer?.packagingWarning : null;
@@ -108,6 +110,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
       <LibraryGroups libraryId={library.id} fields={pinned} />
       {subtabs.length ? <Subtabs label={`${title} settings`} section={key} storageKey={`panel.appSubtab.${library.id}`}
         tabs={subtabs.map(subtab => ({ key: subtab.key, title: subtab.title, dot: subtabDot(subtab.fields), content: <LibraryGroups libraryId={library.id} fields={subtab.fields} /> }))} /> : null}
+      {library.id === 'bundled:voice-assistant' ? <VoiceModels projectId={model.ownerId} onAttention={setVoiceAttention} /> : null}
     </> };
   };
   const sections: AppSection[] = [];
@@ -115,7 +118,8 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
     const title = index === 0 ? APP_TITLE : section.title;
     const subtabs = section.subtabs?.map(subtab => ({ key: subtab.key, title: subtab.title, fields: subtab.controls }));
     const merged = index === 0 && ownLibrary ? libraryDrawing(ownLibrary, title) : null;
-    sections.push({ key: section.key, title, dot: (subtabs ? ownerDot(subtabs) : null) ?? merged?.dot, draw: (frame, first) => (
+    sections.push({ key: section.key, title, dot: index === 0 && ownLibrary?.id === 'bundled:voice-assistant' && voiceAttention
+      ? { dot: 'warning', dotLabel: 'Needs attention' } : (subtabs ? ownerDot(subtabs) : null) ?? merged?.dot, draw: (frame, first) => (
       <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
         {!first ? <h3 className="ds-section-label">{title}</h3> : null}
         {subtabs ? <Subtabs label={`${title} settings`} section={section.key} storageKey="panel.appSubtab.own"
@@ -158,7 +162,8 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
         <h2 id="app-settings-title" className={collapsed ? 'ds-visually-hidden' : undefined}>{shown[0]?.title ?? APP_TITLE}</h2>
         <FoldingTabControls label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-"
           tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}`, ...(section.dot ?? {}),
-            ...(section.key === 'ai' && packagingWarning ? { dot: 'warning' as const, dotLabel: AI_LOCAL_ONLY } : {}) }))} selected={active} onSelect={select}
+            ...(section.key === 'ai' && packagingWarning ? { dot: 'warning' as const, dotLabel: AI_LOCAL_ONLY } : {}),
+            ...(section.key === libraryKey('bundled:voice-assistant') && voiceAttention ? { dot: 'warning' as const, dotLabel: 'Needs attention' } : {}) }))} selected={active} onSelect={select}
           collapseName="app" collapseLabel="application" collapsed={collapsed} onToggle={toggle}>
           {aiInCardHeading ? aiActions : null}
         </FoldingTabControls>

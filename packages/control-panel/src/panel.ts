@@ -39,6 +39,8 @@ import { type DiscoverySnapshot } from './plugin-discovery.ts';
 import { cleanWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput } from './project-build.ts';
 import { assertUserRoot, assertWritablePath } from './project-access.ts';
+import { downloadVoiceFiles, missingVoiceFiles, selectVoiceFiles, voiceFiles } from './voice-model-store.ts';
+import { projectComponentGroups } from './component-settings.ts';
 import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, editedCoreCopies, refreshCoreCopies } from './core-copies.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { saveProjectRunSettings } from './project-run-settings.ts';
@@ -2829,6 +2831,30 @@ export class Panel {
 
   /** Routes under /api/projects/<id>/... ; true when handled. */
   async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse, trace?: { received: number; wall: number; backgroundThrough: number; projectLookup: number; projectResolved: number }): Promise<boolean> {
+    if (rest.length === 1 && rest[0] === 'voice-models' && (method === 'GET' || method === 'POST')) {
+      if (!p.manifest || !Object.hasOwn(p.manifest.componentLibraries ?? {}, 'bundled:voice-assistant')) throw new HttpError(404, 'This app does not use Voice Assistant');
+      const group = (await projectComponentGroups(this.repo, this.workspace, this.projects, p.manifest)).find(item => item.id === 'bundled:voice-assistant');
+      if (!group) throw new HttpError(409, 'Voice Assistant settings are unavailable');
+      const selected = String(group.values.languages ?? 'en|ru|uk|pl|de').split('|');
+      const files = selectVoiceFiles(await voiceFiles(this.repo), selected);
+      if (method === 'GET') {
+        const missing = await missingVoiceFiles(this.repo, this.workspace, files);
+        const job = this.jobs.list().findLast(item => item.kind === 'voice-model-download' && item.projectId === p.id && ['queued', 'running'].includes(item.state));
+        sendJson(res, 200, { size: files.reduce((sum, file) => sum + file.size, 0), missing: missing.map(file => file.id), job: job ? jobSummary(job) : null });
+      } else {
+        const body = await readJson<{ acceptTerms?: unknown }>(req);
+        if (body.acceptTerms !== true) throw new HttpError(400, 'Accept the Gemma Terms of Use before downloading');
+        const job = this.startJob('voice-model-download', p.id, 'Download voice models', async ctx => {
+          let lastPercent = -1;
+          await downloadVoiceFiles(this.repo, this.workspace, files, { signal: ctx.signal, progress: event => {
+            const percent = Math.floor(event.loaded * 100 / event.total);
+            if (percent !== lastPercent) { lastPercent = percent; ctx.line(`stage: downloading voice models [${event.loaded}/${event.total}] ${event.file}`); }
+          } });
+        });
+        sendJson(res, 202, jobSummary(job));
+      }
+      return true;
+    }
     if (await packagingProjectRoute(packagingProjectPort(this), method, p, rest, req, res)) return true;
     if (await publishingProjectRoute(this.publishing, method, p, rest, req, res)) return true;
     if (rebuildProjectRoute(this.rebuild, method, p, rest, req, res)) return true;
