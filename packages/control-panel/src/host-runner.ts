@@ -35,7 +35,7 @@ import type { RunMode, HostStatusLine, ForeignHost, RunState, PreviewRequest, Ru
 import { hostLaunchArgs, SCREENSHOT_TIMEOUT_MS, PLACEMENT_TIMEOUT_MS, PLACEMENT_MARK, PlacementWait, EXIT_ALREADY_RUNNING, parseHostLine, LaunchWait, FIRST_STATUS_TIMEOUT_MS, PAGE_LOAD_GRACE_MS, hostFailureNote, hostLaunchFailure, pageLoadError, type HostFailureNotes } from './host-status.ts';
 import type { AppliedPauseExchange, AppliedPauseRun } from './host-channel.ts';
 import { sendSetView, sendSetCameras, sendSetProjection, sendSetPause, SET_APPLIED_PAUSE, APPLIED_PAUSE_STATUS, appliedPauseAuthority, exchangeAppliedPause, confirmGovernorCommand } from './host-channel.ts';
-import { devProcessEnvironment, rawObservationLaunch, freePort, closeUntilGone, httpReady, sleep, taskkill, findHosts } from './host-process.ts';
+import { devProcessEnvironment, rawObservationLaunch, freePort, closeUntilGone, httpReady, sleep, taskkill, findHosts, confirmPreviewGone } from './host-process.ts';
 import { DevTrees } from './dev-tree.ts';
 export * from './host-status.ts';
 export * from './host-channel.ts';
@@ -591,7 +591,7 @@ export class HostRunner extends EventEmitter {
         this.stopDev();
         this.addLog('[panel] preview browser stopped');
         this.set({ phase: 'idle', pid: null, devUrl: null, last: { projectId, exitCode: null, endedMs: Date.now(), lines: this.log.slice(-30), forced: true } });
-        await this.devTracker.previewGone(preview.pid, exited);
+        await confirmPreviewGone(preview.pid, exited, pid => this.processAlive(pid), line => this.addLog(line));
       }
       while (current() && this.preview === preview && this.s.phase !== 'idle') await sleep(20);
       return;

@@ -13,7 +13,7 @@ A Play press on Browser, Desktop or Headset SHALL take the launch lock before ru
 - **THEN** the press attaches to that job without reading settings, and a press with other options is refused with `launch-in-progress`
 
 #### Scenario: A refused launch is pressed again
-- **WHEN** a launch fails or is stopped
+- **WHEN** a launch is refused before it acquired anything, or is stopped and its cleanup was shown complete
 - **THEN** the lock is free at once and the next press starts a launch
 
 ### Requirement: Stop ends a launch at any step
@@ -30,7 +30,7 @@ Stop SHALL end a launch during admission, the job queue, the Dev server wait and
 
 #### Scenario: A process that could not be shown ended
 - **WHEN** Stop ends a launch but a Dev server, browser or mesh process could not be shown ended
-- **THEN** Stop fails naming it, and the next Stop reports it once
+- **THEN** Stop fails naming it; a Dev server failure from an earlier retirement is reported by one later Stop and not repeated, and a launch whose cleanup is unconfirmed is not promised a clean retry
 
 #### Scenario: Stop during a wait for the window
 - **WHEN** Stop is pressed while the browser window is being waited for

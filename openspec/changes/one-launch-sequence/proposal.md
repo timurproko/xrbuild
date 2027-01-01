@@ -5,9 +5,9 @@ Two presses of Play on Browser or Desktop could both get in, because the launch 
 ## What Changes
 
 - One launch sequence in the run feature takes the launch lock when a press arrives, before run settings or screens are read. A second press is answered at once, starts nothing and shows no dialog.
-- Stop ends a launch at any step (admission, job queue, Dev server, window wait) and leaves nothing running.
+- Stop ends a launch at any step (admission, job queue, Dev server, window wait) and ends what it started, naming anything it could not show ended.
 - Every failed launch writes one log line with the app, platform, failing step, time in each step and the step's evidence.
-- The lock is released in one place, however the launch ends, so a refused or stopped launch can be pressed again at once.
+- The lock is released in one place, however the launch ends, so a launch refused before it acquired anything, or stopped with its cleanup shown complete, can be pressed again at once.
 - The page ignores a second Play press from the first.
 - Stop reports any process it could not show ended. Dev processes stay on the polling tracker, whose limit tasks.md names, until the standalone launcher takes them over.
 

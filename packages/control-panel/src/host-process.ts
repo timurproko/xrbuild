@@ -268,3 +268,14 @@ export function findHosts(): Promise<ForeignHost[]> {
   });
 }
 
+/** The start of the message of a Stop that could not show a process ended. */
+export const STOP_UNCONFIRMED = 'Stop could not confirm the end of ';
+
+/** Throws unless the preview browser is shown ended and its exit (which registers its profile cleanup) reported. */
+export async function confirmPreviewGone(pid: number, exited: Promise<unknown>, alive: (pid: number) => boolean, log: (line: string) => void, confirmMs = 5_000): Promise<void> {
+  const unconfirmed = (failure: string) => { log(`[panel] ${failure}`); return new Error(`${STOP_UNCONFIRMED}${failure}`); };
+  const until = Date.now() + confirmMs;
+  while (alive(pid) && Date.now() <= until) await sleep(50);
+  if (alive(pid)) throw unconfirmed(`the preview browser (pid ${pid}) was still running ${confirmMs / 1000} s after it was ended`);
+  if (!await Promise.race([exited.then(() => true), sleep(1_000).then(() => false)])) throw unconfirmed('the preview browser (its exit was not reported, so its profile cleanup could not be joined)');
+}

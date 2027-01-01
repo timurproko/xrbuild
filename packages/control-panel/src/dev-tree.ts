@@ -1,10 +1,9 @@
-// Tracks the processes a Dev server starts and ends them all on Stop, each through a handle checked against the start time first seen.
+// Follows the processes a Dev server starts by polling and ends them on Stop, each through a handle checked against the start time first seen.
+// Known limit: an intermediate that starts a grandchild and exits between two polls is never seen, so that grandchild can outlive a Stop that reports clean.
 import type { ChildProcess } from 'node:child_process';
-import { processSnapshot, findDescendants, fileTimeOf, endProcessByIdentity, UNBOUND_ROOT, sleep } from './host-process.ts';
+import { processSnapshot, findDescendants, fileTimeOf, endProcessByIdentity, UNBOUND_ROOT, sleep, STOP_UNCONFIRMED } from './host-process.ts';
 
 export interface DevTree { child: ChildProcess; since: bigint; deadline?: number; root: bigint | null; members: Map<number, bigint>; unknown: boolean; ending?: boolean; inflight: Promise<void> | null; next: Promise<void> | null; timer?: ReturnType<typeof setInterval>; look: (fresh?: boolean) => Promise<void> }
-
-const STOP_UNCONFIRMED = 'Stop could not confirm the end of ';
 
 /** What the tracker needs from its runner. */
 export interface DevTreeHost { log(line: string): void; alive(pid: number): boolean }
@@ -20,17 +19,6 @@ export class DevTrees {
   /** Ends the Dev root through the child handle the runner holds. */
   endRoot: (child: ChildProcess) => boolean = child => child.kill('SIGKILL');
   unconfirmed(failure: string): string { this.host.log(`[panel] ${failure}`); return failure; }
-  async stillRunning(pids: number[], until = Date.now() + this.confirmMs): Promise<number[]> {
-    let alive = pids.filter(p => this.host.alive(p));
-    while (alive.length && Date.now() <= until) { await sleep(50); alive = alive.filter(p => this.host.alive(p)); }
-    return alive;
-  }
-  /** Throws unless the preview browser is shown ended and its exit (which registers its profile cleanup) reported. */
-  async previewGone(pid: number, exited: Promise<unknown>): Promise<void> {
-    const alive = await this.stillRunning([pid]);
-    if (alive.length) throw new Error(`${STOP_UNCONFIRMED}${this.unconfirmed(`the preview browser (pid ${alive.join(', ')}) was still running ${this.confirmMs / 1000} s after it was ended`)}`);
-    if (!await Promise.race([exited.then(() => true), sleep(1_000).then(() => false)])) throw new Error(`${STOP_UNCONFIRMED}${this.unconfirmed('the preview browser (its exit was not reported, so its profile cleanup could not be joined)')}`);
-  }
   /** Runs a Stop, then reports it together with what the Dev retirements could not confirm ended, even when the rest of the shutdown failed. */
   async combine(stop: () => Promise<void>): Promise<void> {
     const failures: string[] = [];
@@ -83,7 +71,7 @@ export class DevTrees {
       const survivors = await this.endMembers(tree, until);
       if (survivors === null) unverified = true; else alive.push(...survivors);
     }
-    // Commands given up at the deadline are still awaited for their own end (each carries a timeout), so none runs on after Stop answers.
+    // Commands given up at the deadline are awaited once more for up to one confirmation interval; one still running after that is not joined.
     const late = this.abandoned.splice(0);
     if (late.length) await Promise.race([Promise.allSettled(late), sleep(this.confirmMs)]);
     if (alive.length) return this.unconfirmed(`the Dev server (pid ${alive.join(', ')}) was still running ${this.confirmMs / 1000} s after it was ended`);
@@ -97,11 +85,11 @@ export class DevTrees {
   /**
    * Ends the tracked descendants that are still the very processes first seen (same id and start time). Each one is ended through a handle
    * whose start time is checked against the one first seen, and the list is read again before the next, so an id that another program
-   * took is never signalled by this path. Returns what still ran at the deadline, or null when the process list could not be read.
+   * took is left alone when its start time differs. Returns what still ran at the deadline, or null when the process list could not be read.
    */
   async endMembers(tree: DevTree, until: number): Promise<number[] | null> {
     const ended = new Set<number>();
-    // A command that reaches the budget is ended with it (its own timeout), never left running; no read starts once the budget is spent.
+    // A command that reaches the budget is ended with it (its own timeout), given a timeout no longer than the budget; no read starts once the budget is spent.
     const read = () => Date.now() >= until ? Promise.resolve(null) : this.within(this.snapshot(this.budget(until)), until);
     let last: number[] | null = null;
     const failed = new Set<number>();
