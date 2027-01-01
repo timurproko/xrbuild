@@ -11,7 +11,7 @@ export const HEADSET_RUN = {
   capabilities: {},
   parameters: [
     { id: 'mode', label: 'Output', control: 'dropdown', default: 'mr',
-      tooltip: "VR uses the app's background. MR shows your room behind the app when the headset browser supports it.",
+      tooltip: "VR uses the app's own background, or the Environment you choose when the app sets none. MR shows your room behind the app when the headset browser supports it.",
       options: [{ value: 'mr', label: 'MR' }, { value: 'vr', label: 'VR' }],
       binding: { path: 'headset.mode', elideDefault: true }, record: { path: 'headset.mode' } },
     { id: 'inputs', label: 'Input', control: 'multi-select', default: ['hand', 'controller'],

@@ -149,6 +149,8 @@ export class ManualHeadsetStartup {
       return 204;
     }
     if (now >= owner.until) return 404;
+    // The page says a live Environment color was drawn; the panel records it (`headsetFrame`).
+    if (/^environment:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}:ok$/i.test(String(input.stage))) return this.phase === 'immersive' ? 204 : 404;
     const mode = /^mode:(mr|vr):([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.exec(String(input.stage));
     if (mode) {
       if (this.phase !== 'immersive') return 404;

@@ -10,7 +10,7 @@ export const RUN_DECLARATION = Object.freeze({
     // Output, then Input, as Desktop and Station order them. MR or VR: what the session shows behind the app. MR is the
     // default and is never stored; the id and the stored path stay `mode`, so saved apps and presets keep their value.
     { id: 'mode', label: 'Output', control: 'dropdown', default: 'mr',
-      tooltip: "VR uses the app's background. MR shows your room behind the app when the headset browser supports it.",
+      tooltip: "VR uses the app's own background, or the Environment you choose when the app sets none. MR shows your room behind the app when the headset browser supports it.",
       options: [{ value: 'mr', label: 'MR' }, { value: 'vr', label: 'VR' }],
       binding: { path: 'headset.mode', elideDefault: true }, record: { path: 'headset.mode' } },
     // Hands and Controllers both on by default (a headset uses both); each stored only when turned off. They change while the

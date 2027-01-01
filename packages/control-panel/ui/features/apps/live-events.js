@@ -14,6 +14,7 @@ import { loadManagedPlugins, renderSettingsViews, showPage } from '../plugins/pl
 import { finishPackageSetup, showProgressDialog, loadNavigation, openJobInActivity, rebuildHost, restartPanel, updateBoth } from './header.js';
 import { redrawSettingsCard, settleRunValues } from './run-params.js';
 import { observeLiveMode } from './detail/live-mode.ts';
+import { observeLiveEnvironment } from './detail/live-environment.ts';
 import { loadDebug, renderJobsSoon } from './debug.js';
 import { clearStudioUpload, showStudioUpload, studio, studioMessage } from './icon-studio.js';
 
@@ -53,6 +54,7 @@ function connect() {
     const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
     state.run = r;
     observeLiveMode(r);
+    observeLiveEnvironment(r);
     if (!toggled && r.platform === 'headset') redrawSettingsCard();
     settleRunValues(r);
     void hydrateRunOverrides();

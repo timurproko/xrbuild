@@ -12,9 +12,9 @@ import { withEmbeddedProjectLock } from '../../embedded-project-state.ts';
 import { assertEditableProject, assertWritablePath } from '../../project-access.ts';
 import { resolveAppControllerMapping, type ResolvedControllerMapping } from '../../controller-mappings-state.ts';
 import { stampedControllerMapping, type StampedControllerMapping } from '../../controller-mapping-document.ts';
-import type { PointerLook } from '@app/runtime/core';
+import { isEnvironmentColor, type PointerLook } from '@app/runtime/core';
 import { HttpError } from '../../http.ts';
-import type { RuntimeSettings } from './contracts.ts';
+import type { HeadsetEnvironmentRequest, RuntimeSettings } from './contracts.ts';
 import { RuntimeSettingsStore } from './runtime.ts';
 
 export interface SettingsServicePorts {
@@ -22,7 +22,7 @@ export interface SettingsServicePorts {
   workspace: string;
   projects: string;
   runningManifest(project: Project): Manifest;
-  run(): { busy: boolean; projectId: string | null; startedMs: number | null; phase?: string; frameDocument?: string };
+  run(): { busy: boolean; projectId: string | null; startedMs: number | null; phase?: string; frameDocument?: string; nativeOutput?: boolean };
   previewScope(): { token: string; session: string; route: string } | null;
   nativeRunId(): string | null;
   isHeadsetRun(projectId: string): boolean;
@@ -198,11 +198,18 @@ export class SettingsService {
       const headset = body.headset as Record<string, unknown> | null;
       if (!headset || typeof headset !== 'object' || Array.isArray(headset)) throw new HttpError(400, 'headset must be an object');
       if (!this.ports.isHeadsetRun(project.id)) throw new HttpError(409, 'This run is not a headset run');
-      for (const key of Object.keys(headset)) if (!['hands', 'controllers', 'controllerModels', 'controllerRay', 'handRay', 'pointer', 'mode', 'modeProbe'].includes(key)) throw new HttpError(400, `headset.${key} does not change while the app runs`);
+      for (const key of Object.keys(headset)) if (!['hands', 'controllers', 'controllerModels', 'controllerRay', 'handRay', 'pointer', 'mode', 'modeProbe', 'environment'].includes(key)) throw new HttpError(400, `headset.${key} does not change while the app runs`);
       if (headset.controllerModels !== undefined && !CONTROLLER_MODES.includes(headset.controllerModels as ControllerModelsMode)) throw new HttpError(400, `controllerModels must be one of ${CONTROLLER_MODES.join(', ')}`);
       if (headset.handRay !== undefined && typeof headset.handRay !== 'boolean') throw new HttpError(400, 'handRay must be true or false');
       for (const key of ['hands', 'controllers', 'controllerRay'] as const) if (headset[key] !== undefined && typeof headset[key] !== 'boolean') throw new HttpError(400, `${key} must be true or false`);
       if (headset.pointer !== undefined) { const errors = pointerErrors(headset.pointer); if (errors.length) throw new HttpError(400, errors[0][1], errors.map(([field, message]) => ({ field: `pointer.${field}`, message }))); }
+      if (headset.environment !== undefined) {
+        const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/, e = headset.environment as Record<string, unknown> | null;
+        const valid = !!e && typeof e === 'object' && !Array.isArray(e) && Object.keys(e).every(key => ['requestId', 'document', 'sent', 'color'].includes(key)) && typeof e.sent === 'number' && Number.isFinite(e.sent)
+          && typeof e.requestId === 'string' && uuid.test(e.requestId) && typeof e.document === 'string' && uuid.test(e.document) && isEnvironmentColor(e.color);
+        if (!valid) throw new HttpError(400, 'Invalid Environment request');
+        if (state.phase !== 'running' || state.frameDocument !== e!.document) throw new HttpError(409, 'The headset document or run changed; Environment was not applied');
+      }
       if (headset.mode !== undefined && headset.modeProbe !== undefined) throw new HttpError(400, 'Choose a Mode or reconcile it, not both');
       const request = (headset.mode !== undefined ? headset.mode : headset.modeProbe) as Record<string, unknown> | null | undefined;
       if (request !== undefined) {
@@ -223,7 +230,17 @@ export class SettingsService {
         delete held.mode;
         held.modeGeneration = (headset.modeProbe as { requestId: string }).requestId;
       }
-      next.headset = { ...held, ...(headset.mode !== undefined ? { mode: headset.mode as NonNullable<RuntimeSettings['headset']>['mode'] } : {}), ...(headset.modeProbe !== undefined ? { modeProbe: headset.modeProbe as NonNullable<RuntimeSettings['headset']>['modeProbe'] } : {}), ...(headset.hands !== undefined ? { hands: headset.hands as boolean } : {}), ...(headset.controllers !== undefined ? { controllers: headset.controllers as boolean } : {}), ...(headset.controllerModels !== undefined ? { controllerModels: headset.controllerModels as ControllerModelsMode } : {}), ...(headset.handRay !== undefined ? { handRay: headset.handRay } : {}),
+      const asked = headset.environment as HeadsetEnvironmentRequest | undefined;
+      if (asked) {
+        // The Output intent of this page: a native VR session (recovery, or no mixed reality) has no switchable Output, so the saved intent governs; otherwise the request in this body, the pending one, the confirmed one, the saved one.
+        const saved = this.ports.runningManifest(project).headset?.mode;
+        const intent = state.nativeOutput ? saved : (headset.mode as { mode?: string } | undefined)?.mode ?? (held.mode?.document === state.frameDocument ? held.mode?.mode : held.confirmedMode?.document === state.frameDocument ? held.confirmedMode?.mode : saved);
+        if (intent === 'mr') throw new HttpError(409, 'Environment is hidden while Output is MR; it was not applied');
+        if (held.environment?.document === asked.document && (asked.sent as number) < (held.environment.sent ?? 0)) throw new HttpError(409, 'A newer Environment choice is already held');
+      }
+      // A switch to MR ends an unconfirmed request, so it cannot draw when VR returns; the last confirmed color stays.
+      if ((headset.mode as { mode?: string } | undefined)?.mode === 'mr' && held.environment && held.environment.requestId !== held.confirmedEnvironment?.requestId) delete held.environment;
+      next.headset = { ...held, ...(headset.mode !== undefined ? { mode: headset.mode as NonNullable<RuntimeSettings['headset']>['mode'] } : {}), ...(headset.modeProbe !== undefined ? { modeProbe: headset.modeProbe as NonNullable<RuntimeSettings['headset']>['modeProbe'] } : {}), ...(asked ? { environment: asked } : {}), ...(headset.hands !== undefined ? { hands: headset.hands as boolean } : {}), ...(headset.controllers !== undefined ? { controllers: headset.controllers as boolean } : {}), ...(headset.controllerModels !== undefined ? { controllerModels: headset.controllerModels as ControllerModelsMode } : {}), ...(headset.handRay !== undefined ? { handRay: headset.handRay } : {}),
         ...(headset.controllerRay !== undefined ? { controllerRay: headset.controllerRay as boolean } : {}), ...(headset.pointer !== undefined ? { pointer: { ...held.pointer, ...headset.pointer as Partial<PointerLook> } } : {}) };
     }
     if (body.componentSettings !== undefined) next.componentSettings = body.componentSettings as RuntimeSettings['componentSettings'];

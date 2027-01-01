@@ -689,7 +689,7 @@ export class Panel {
     this.settingsFeature = new SettingsService({
       core: repo, workspace, projects,
       runningManifest: project => this.launchDescription.runningManifest(project),
-      run: () => { const state = this.runner.state(); return { busy: this.runner.busy, projectId: state.projectId, startedMs: state.startedMs, phase: state.phase, frameDocument: state.headset?.frameReady ? state.headset.frameDocument : undefined }; },
+      run: () => { const state = this.runner.state(); return { busy: this.runner.busy, projectId: state.projectId, startedMs: state.startedMs, phase: state.phase, frameDocument: state.headset?.frameReady ? state.headset.frameDocument : undefined, nativeOutput: state.headset?.modeAvailable === false && (state.headset.modeUnavailableReason === 'recovery' || state.headset.modeUnavailableReason === 'no-ar') }; },
       previewScope: () => { const preview = this.previewProjection; return preview ? { token: preview.token, session: preview.session, route: preview.route } : null; },
       nativeRunId: () => this.nativeHandPolicy !== null && this.liveHands ? this.liveHands.envelope.runId : null,
       isHeadsetRun: projectId => !!this.previewProjection?.headset && this.previewProjection.projectId === projectId,
@@ -1895,7 +1895,7 @@ export class Panel {
     this.settingsFeature.outputLog.pageStatus(age, hidden === '1');
   }
   /** What a running headset page reads live (GET /api/headset-pointer): this run's temporary choices over what it was admitted with. */
-  headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; controllerRay: boolean; handRay: boolean; pointer: PointerLook; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string }; capture?: { requestId: string } } | null {
+  headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; controllerRay: boolean; handRay: boolean; pointer: PointerLook; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string }; capture?: { requestId: string }; environment?: { requestId: string; color: string } } | null {
     const admitted = this.previewProjection?.headset?.inputs;
     if (!admitted || this.previewProjection?.projectId !== p.id) return null;
     const live = this.runtimeSettings(p.id)?.headset ?? {}, look = resolvePointerLook({ ...admitted.pointer, ...live.pointer });
@@ -1903,7 +1903,7 @@ export class Panel {
     this.settingsFeature.outputLog.observeDocument(document);
     if (live.mode && live.mode.document === document) this.settingsFeature.outputLog.read(live.mode.requestId, document);
     return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels,
-      controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}) };
+      controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}), ...(live.environment && live.environment.document === document ? { environment: { requestId: live.environment.requestId, color: live.environment.color } } : {}) };
   }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings { return this.settingsFeature.setRuntimeSettings(projectId, values); }
 
@@ -2241,6 +2241,13 @@ export class Panel {
   headsetFrame(origin: string, input: HeadsetReport | null): number {
     const result = this.headsetStartup?.receive(origin, input) ?? 404;
     if (result !== 204 || typeof input?.stage !== 'string') return result;
+    const environmentSeen = /^environment:([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}):ok$/i.exec(input.stage);
+    if (environmentSeen) {
+      const environmentProject = this.previewProjection?.projectId, current = environmentProject ? this.runtimeSettings(environmentProject)?.headset : undefined;
+      const state = this.runner.state(), frame = state.phase === 'running' ? state.headset?.frameDocument : undefined;
+      if (environmentProject && current?.environment && frame && current.environment.document === frame && current.environment.requestId === environmentSeen[1]) this.setRuntimeSettings(environmentProject, { headset: { ...current, confirmedEnvironment: current.environment } });
+      return result;
+    }
     const seen = /^mode:(mr|vr):([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.exec(input.stage);
     const projectId = this.previewProjection?.projectId;
     if (!seen || !projectId) return result;

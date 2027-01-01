@@ -1,6 +1,6 @@
 import { showHeadsetEnded } from './headset-ended.ts';
 
-type Report = 'unsupported' | 'rejected' | 'reenter-blocked' | 'renderer' | 'xr-requested' | 'session' | 'frame' | 'exited' | 'mr-fallback' | 'mr-active' | 'vr-recovery' | 'mode-available' | 'mode-opt-out' | 'mode-no-ar' | `diagnostic:${string}` | `inputs:${number}:${number}:${number}` | `mode:${'mr' | 'vr'}:${string}` | `frames:${string}`;
+type Report = 'unsupported' | 'rejected' | 'reenter-blocked' | 'renderer' | 'xr-requested' | 'session' | 'frame' | 'exited' | 'mr-fallback' | 'mr-active' | 'vr-recovery' | 'mode-available' | 'mode-opt-out' | 'mode-no-ar' | `diagnostic:${string}` | `inputs:${number}:${number}:${number}` | `mode:${'mr' | 'vr'}:${string}` | `frames:${string}` | `environment:${string}`;
 
 const loopback = (url: URL) => url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) && !!url.port && !url.username && !url.password;
 

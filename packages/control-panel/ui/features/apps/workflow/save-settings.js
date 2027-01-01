@@ -16,6 +16,8 @@ import { renderDetail, invalidDraft, setInvalidDraft, setWorkflowGeneralError, r
 import { rebasePublicationSettings } from './platform-package.js';
 import { POINTER_FIELDS, POINTER_DOT_SCALE, controllerStored, dotModePatch } from '../../../shared/models/headset-pointer.ts';
 import { withPointerSave } from '../run-params/run-edit.js';
+import { changeLiveEnvironment, liveEnvironmentView } from '../detail/live-environment.ts';
+import { platformFlow } from '../detail.js';
 
 function queueAppManifest(p, before, after, { redraw = true, rollbackOnError = true } = {}) {
   const saving = settingsWriter.enqueue(p.id, before, after, { rollbackOnError });
@@ -56,6 +58,20 @@ function savePointerChoice(p, form, name) {
       const next = runGroupValues(values, 'general', general);
       return pointer ? runGroupValues(next, 'pointer', pointer) : next;
     }), { name, pointer: true }));
+}
+
+/** The Environment color: a run takes it as its temporary choice, confirmed by the headset (Stop restores the saved one); otherwise it is saved with the app's Headset choices. */
+function saveEnvironmentChoice(p, form, name) {
+  const color = String(form.get(name) ?? '').trim().toLowerCase();
+  if (!color) return;
+  if (projectRunning(p)) {
+    // Only the Display surface of a running Headset app is live; Build's copy of the control is locked while it runs.
+    const live = liveEnvironmentView(p);
+    if (platformFlow.surface(p) !== 'display' || live?.pending === color || (live && !live.pending && live.confirmed === color)) return;
+    return changeLiveEnvironment(p, color);
+  }
+  if (runProject(p).manifest?.headset?.environment?.color === color) return;
+  return withPointerSave(p.id, name, () => saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'general', { environment: { color } })), { name, pointer: true }));
 }
 
 export async function saveRenderEdit(p, patch) {
@@ -109,6 +125,7 @@ export async function saveSettings(p, form, changedName, field = null) {
     if (projectRunning(p)) return applyRunOverride(p, 'cursor', patch);
     await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'mouse', patch)), { name: changedName }); return;
   }
+  if (changedName === 'environmentColor') return saveEnvironmentChoice(p, form, changedName);
   if (changedName === 'pointerController' || changedName === 'pointerMode' || changedName === 'pointerDotMode') return savePointerChoice(p, form, changedName);
   if (POINTER_FIELDS[changedName]) {
     // Like the cursor: a run takes the edited choice alone; otherwise it is saved with the app's pointer group.

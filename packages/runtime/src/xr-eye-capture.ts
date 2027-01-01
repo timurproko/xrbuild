@@ -70,7 +70,10 @@ export function addEyeMarkers(scene: THREE.Scene, views: { left: EyeView; right:
   return () => { for (const box of boxes) { scene.remove(box); box.geometry.dispose(); (box.material as THREE.Material).dispose(); } };
 }
 
-function drawEye(renderer: THREE.WebGLRenderer, scene: THREE.Scene, view: EyeView, target: THREE.WebGLRenderTarget): EyePixels {
+/** Draws what sits behind the scene in this eye (the Environment); the scene then draws over it. */
+export type EyeBackdrop = (renderer: THREE.WebGLRenderer, camera: THREE.Camera) => void;
+
+function drawEye(renderer: THREE.WebGLRenderer, scene: THREE.Scene, view: EyeView, target: THREE.WebGLRenderTarget, backdrop?: EyeBackdrop): EyePixels {
   const camera = new THREE.PerspectiveCamera();
   camera.layers.enable(EYE_LAYER[view.eye]);
   camera.matrixAutoUpdate = false; camera.matrixWorldAutoUpdate = false;
@@ -78,7 +81,11 @@ function drawEye(renderer: THREE.WebGLRenderer, scene: THREE.Scene, view: EyeVie
   camera.projectionMatrix.copy(view.projectionMatrix); camera.projectionMatrixInverse.copy(view.projectionMatrix).invert();
   renderer.setRenderTarget(target);
   renderer.clear();
-  renderer.render(scene, camera);
+  if (backdrop) {
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    try { backdrop(renderer, camera); renderer.render(scene, camera); } finally { renderer.autoClear = autoClear; }
+  } else renderer.render(scene, camera);
   const read = new Uint8Array(target.width * target.height * 4);
   renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, read);
   return topDown(read, target.width, target.height);
@@ -88,12 +95,12 @@ function drawEye(renderer: THREE.WebGLRenderer, scene: THREE.Scene, view: EyeVie
  * The scene of this frame through both eyes. XR rendering is switched off for the two offscreen draws and restored. The
  * caller sets the clipping planes as for the frame it just drew.
  */
-export function drawEyes(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: { left: EyeView; right: EyeView }, markers = false, renderScale = 1): EyePixels {
+export function drawEyes(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: { left: EyeView; right: EyeView }, markers = false, renderScale = 1, backdrop?: EyeBackdrop): EyePixels {
   // Each eye is drawn at 2x the recommended eye size (the viewport at Render scale 1), and never below the viewport the
   // wearer sees. When that frame cannot be drawn, the next size down is tried, ending at the viewport itself.
   const scales = [...new Set([Math.max(EYE_PHOTO_SCALE, renderScale), Math.max(1.5, renderScale), renderScale])];
   for (let i = 0; ; i++) {
-    try { return drawEyesAt(renderer, scene, views, markers, scales[i]! / renderScale); }
+    try { return drawEyesAt(renderer, scene, views, markers, scales[i]! / renderScale, backdrop); }
     catch (error) { if (i === scales.length - 1) throw error; }
   }
 }
@@ -101,7 +108,7 @@ export function drawEyes(renderer: THREE.WebGLRenderer, scene: THREE.Scene, view
 /** How much of the recommended eye size a photo draws, with 4x anti-aliasing. */
 export const EYE_PHOTO_SCALE = 2;
 
-function drawEyesAt(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: { left: EyeView; right: EyeView }, markers: boolean, grow: number): EyePixels {
+function drawEyesAt(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: { left: EyeView; right: EyeView }, markers: boolean, grow: number, backdrop?: EyeBackdrop): EyePixels {
   const width = Math.round(views.left.viewport.width * grow), height = Math.round(views.left.viewport.height * grow);
   const gl = renderer.getContext();
   gl.getError();
@@ -111,7 +118,7 @@ function drawEyesAt(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: { 
   renderer.xr.enabled = false;
   const removeMarkers = markers ? addEyeMarkers(scene, views) : null;
   try {
-    const packed = packEyes(drawEye(renderer, scene, views.left, target), drawEye(renderer, scene, views.right, target));
+    const packed = packEyes(drawEye(renderer, scene, views.left, target, backdrop), drawEye(renderer, scene, views.right, target, backdrop));
     // A frame too large for the GPU shows as a GL error, not an exception.
     if (gl.getError() !== gl.NO_ERROR) throw new Error('The headset could not draw the eyes at this size');
     return packed;
@@ -171,6 +178,7 @@ export interface EyeRequestInput {
   /** the run's Render scale: a photo is never smaller than the frame it gives */ renderScale?: number;
   /** test-only: draw one box per eye, each in that eye's own layer */
   markers?: boolean;
+  backdrop?: EyeBackdrop;
 }
 
 /**
@@ -189,7 +197,7 @@ export function answerEyeRequest(input: EyeRequestInput): void {
   let pixels: EyePixels;
   try {
     renderer.clippingPlanes = input.clipping;
-    pixels = drawEyes(renderer, scene, views, input.markers, input.renderScale);
+    pixels = drawEyes(renderer, scene, views, input.markers, input.renderScale, input.backdrop);
   } catch { void refuseEyeCapture(href, requestId, 'failed'); return; }
   finally { renderer.clippingPlanes = clipping; }
   const upload = { requestId, mode: 'vr' as const, separationMm: views.separationMm, width: pixels.width, height: pixels.height };
