@@ -26,9 +26,9 @@ The maintainer integration decision accepts these scenarios:
     "Dev processes stay on the polling tracker with its known limit (see tasks.md section 2); replacing it with the standalone launcher is a separate change.",
     "Whether a window flashes after an early Stop, and the exact host exit time before the first window, are not proven."
   ],
-  "archiveDigest": "2016f4797a3726213e928d0edd37b8ee25df2a5b295d5da25bf7baad521d54e8",
+  "archiveDigest": "94ed1f2cf777929c651212bdbdfd3a0e725d85caa3675feb0d44bbd993a50a76",
   "specDigest": "88aded1024ec93614bf4367e7d5fbce26117aa5933ee5f9a8a14a6931a37e401",
-  "tasksDigest": "9525575d910a8f876efd7b61ab051ca5f3207310e48bf59643125eb3c9bb5a93",
+  "tasksDigest": "0d3004080117c87bbc3ec5c5d4da696ed3b596e92794bc918606fff691b973fa",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
