@@ -144,9 +144,11 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await clipAt('A', 9000); await untilSecond(n => n >= 9, 'the counter follows a clip at 9 s');
     const applied = async (id: string) => { await clipAt(id, 1000); await until(`window.servedId === '${id}'`); await sleep(150); };
     await applied('B'); await untilSecond(n => n === 1 || n === 2, 'a new clip counts from its own reading, not the old clip floor');
-    await applied('C');
-    assert.ok([1, 2, 3].includes(await seconds()), `an equal first reading under a new id shows at once as 1 s, not zero, shows ${await seconds()}`);
-    await evaluate(`window.fakeVideo = null`);
+    await untilSecond(n => n >= 3, 'the old clip runs past its own sample');
+    await evaluate(`(() => { const real = Date.now, at = real(); window.realNow = real; Date.now = () => at; })()`);
+    await applied('C'); await untilSecond(n => n !== 3, 'the new clip replaces the old clip reading');
+    assert.equal(await seconds(), 1, 'with the clock held, an equal first reading under a new id shows 1 s: not the old clip, not zero');
+    await evaluate(`window.fakeVideo = null; Date.now = window.realNow`);
     await untilSecond(n => n < 9, 'the counter follows the real clip again');
     assert.equal(await evaluate(`document.querySelector('${CAMERA}').disabled`), false, 'the pressed button stays usable as Stop while recording');
     const redUnderPointer = async (page: string, button = CAMERA) => {

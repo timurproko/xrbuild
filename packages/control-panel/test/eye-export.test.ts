@@ -137,8 +137,6 @@ test('an export that passes its budget and finishes between two polls is refused
   await assert.rejects(exportEye({ ...fast.request, eye: 'left', maxBytes: 20_000, pollMs: 60_000 }), /grew past the free space/);
 });
 
-// Intent: XR2-979 review finding serve-and-export-one-playable-clip. A clip cut off inside a fragment saves each eye from the same
-// bytes the viewer plays: both exports decode, are half the width, are the colour of their own eye a second in, and leave the source as it was.
 const REAL_FFMPEG = path.resolve(import.meta.dirname, '..', '..', '..', '.cache', 'native-deps', 'ffmpeg', 'bin', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
 test('each eye of a clip with a cut-off tail is exported from its playable bytes and is its own colour', { skip: !existsSync(REAL_FFMPEG) }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'eye-real' }), source = path.join(root, 'clip.mp4'), clean = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');

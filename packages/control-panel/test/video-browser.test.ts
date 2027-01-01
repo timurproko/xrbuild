@@ -141,8 +141,8 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await until(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].map(i=>i.textContent).join() === 'Show in folder,Delete'`);
     await evaluate(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].find(i => i.textContent === 'Delete').click()`);
     await until(`!!document.querySelector('dialog.ask[open]')`);
-    await until(`window.listing === 0`);
     await evaluate(`window.listGated = true`);
+    await until(`window.listing === 0`);
     await evaluate(`(() => { const fetchNow = window.fetch; window.deleteAnswer = new Promise(resolve => { window.fetch = (...args) => { if (!/delete/.test(String(args[0]))) return fetchNow(...args); return new Promise(release => { window.releaseDelete = () => resolve(fetchNow(...args).then(r => { release(r.clone()); return r.status; })); }); }; }); })()`);
     await evaluate(`[...document.querySelectorAll('dialog.ask[open] button')].find(b => b.textContent.trim() === 'Delete').click()`);
     await until(`document.querySelectorAll('${tile}').length === 0 && !!window.releaseDelete`);
