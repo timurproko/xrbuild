@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { JobCancelled, JobFailure, LineSplitter, killTree, throwIfJobCancelled, type JobContext } from './jobs.ts';
+import { JobCancelled, JobFailure, LineSplitter, endOwnedProcess, throwIfJobCancelled, type JobContext } from './jobs.ts';
 import { rebuildUpdatedSources, rebuildUpdatedServices, setupUpdatedCore, updatedSourceOutputsReady } from './update-runtime.ts';
 import { backupRef, checkoutFetchedCommit, resumeProtectedCheckout, CheckoutRefusal, keptWorkspacePath, unfinishedOperationCheck } from './update-checkout.ts';
 import { heldContents } from './update-backup.ts';
@@ -23,6 +23,7 @@ export const runGit: GitRunner = (args, cwd, opts = {}) => new Promise((resolve,
   const lines: string[] = [], stdout: string[] = [];
   const onLine = (line: string) => { lines.push(line); opts.onLine?.(line); };
   let child;
+  const startedMs = Date.now();
   try {
     child = spawn('git', args, { cwd, detached: process.platform !== 'win32', windowsHide: true, stdio: [opts.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...opts.env } });
   } catch (e) {
@@ -30,7 +31,7 @@ export const runGit: GitRunner = (args, cwd, opts = {}) => new Promise((resolve,
     return;
   }
   let killing: Promise<void> | undefined;
-  const cancel = () => { killing ??= killTree(child.pid); };
+  const cancel = () => { killing ??= endOwnedProcess(child, startedMs); };
   opts.signal?.addEventListener('abort', cancel, { once: true });
   if (opts.input !== undefined) { child.stdin!.on('error', () => {}); child.stdin!.end(opts.input); }
   const out = new LineSplitter(onLine), err = new LineSplitter(onLine);

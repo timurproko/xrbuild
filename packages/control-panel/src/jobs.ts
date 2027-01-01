@@ -1,6 +1,6 @@
 // Background jobs (design D10): web build, package build, host rebuild, icon render. Output is
 // kept per job (last lines, so a reloaded page shows the history) and streamed to the UI.
-import { spawn, type SpawnOptions } from 'node:child_process';
+import { execFile, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -144,6 +144,58 @@ export async function killTree(pid: number | undefined): Promise<void> {
 }
 
 /**
+ * Ends an owned child's process tree and resolves once nothing of it can hold the caller: the child has exited, a process
+ * left suspended has been ended, and the child's output pipes are closed. `startedMs` is Date.now() read before the spawn.
+ */
+export async function endOwnedProcess(child: ChildProcess, startedMs: number): Promise<void> {
+  // A child that did not start reports 'error' and never 'exit'.
+  if (child.pid === undefined) return;
+  const exited = child.exitCode !== null || child.signalCode !== null ? Promise.resolve()
+    : new Promise<void>(resolve => child.once('exit', () => resolve()));
+  await killTree(child.pid);
+  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+  await exited;
+  await releaseLeftovers(child, startedMs);
+}
+
+/**
+ * Closes an exited child's output pipes, first ending any process left suspended that still holds them.
+ *
+ * taskkill /T ends the processes it finds as it starts, so a child the tree creates meanwhile is missed, and one created
+ * suspended never runs if its parent is ended before resuming it (measured: a Git fetch ended mid-run left its
+ * `git maintenance run --auto` suspended, with no CPU time, for as long as it was watched). It holds the pipes it inherited,
+ * so they never reach end of file and Node's 'close' never comes; it would also keep its working folder in use. Processes
+ * outside Node's job object, as every grandchild is, outlive the panel.
+ */
+async function releaseLeftovers(child: ChildProcess, startedMs: number): Promise<void> {
+  // A pipe whose last writer has exited reaches end of file in the turn that reports the exit.
+  await new Promise(resolve => setImmediate(resolve));
+  const held = [child.stdout, child.stderr].some(stream => stream && !stream.readableEnded && !stream.destroyed);
+  if (held && process.platform === 'win32') await endSuspendedOrphans(startedMs);
+  child.stdout?.destroy(); child.stderr?.destroy();
+}
+
+// A suspended process whose parent has exited can never be resumed by it, so ending one takes nothing that would run.
+// CreationDate has the system clock's coarse tick, hence the margin before `startedMs`. A parent PID now held by a process
+// created later belongs to another process, so that parent has exited too.
+const SUSPENDED_ORPHANS = (fromMs: number) => `$ErrorActionPreference = 'Stop'
+$all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate | Where-Object { $_.CreationDate })
+$born = @{}; foreach ($p in $all) { $born[[int]$p.ProcessId] = ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds() }
+foreach ($p in $all) {
+  $id = [int]$p.ProcessId; $parent = [int]$p.ParentProcessId; $at = $born[$id]
+  if ($at -lt ${fromMs - 100} -or ($born.ContainsKey($parent) -and $born[$parent] -le $at)) { continue }
+  $threads = @((Get-Process -Id $id -ErrorAction SilentlyContinue).Threads)
+  if (-not $threads.Count -or @($threads | Where-Object { $_.ThreadState -ne 'Wait' -or $_.WaitReason -ne 'Suspended' }).Count) { continue }
+  Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
+}`;
+
+/** Ends every suspended process created since `startedMs` whose parent has exited. A failed search ends nothing. */
+function endSuspendedOrphans(startedMs: number): Promise<void> {
+  return new Promise(resolve => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', SUSPENDED_ORPHANS(startedMs)],
+    { windowsHide: true, timeout: 30_000 }, () => resolve()));
+}
+
+/**
  * The longest working folder Windows starts a program in: MAX_PATH less the trailing backslash and terminator. Long path
  * support does not lift it (measured with it on: 258 characters start, 259 fail).
  */
@@ -165,10 +217,11 @@ export function runProcess(cmd: string, args: string[], onLine: (l: string) => v
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new JobCancelled()); return; }
     const { cancellation, ...spawnOptions } = opts;
+    const startedMs = Date.now();
     const p = spawn(cmd, args, { ...spawnOptions, detached: process.platform !== 'win32', windowsHide: true,
       stdio: cancellation === 'ipc' ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'] });
     let killing: Promise<void> | undefined, fallback: ReturnType<typeof setTimeout> | undefined;
-    const force = () => { killing ??= killTree(p.pid); };
+    const force = () => { killing ??= endOwnedProcess(p, startedMs); };
     const onAbort = () => {
       if (cancellation === 'ipc' && p.connected) {
         p.send({ type: 'xrb-cancel' }, error => { if (error) force(); });
