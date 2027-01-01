@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createServer } from 'node:http';
+import { test, type TestContext } from 'node:test';
+import { REPO } from '../src/env.ts';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
+
+async function voiceFixture(t: TestContext) {
+  const voice = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/app.json'), 'utf8'));
+  const f = await componentSettingsFixture(t, { launcher: { inputs: ['mouse', 'keyboard'], componentLibraries: voice.componentLibraries }, libraries: { 'voice-assistant': voice.componentLibrary } });
+  const catalogue = path.join(f.core, 'embedded/projects/core/voice-assistant/voice-files.json');
+  await fs.mkdir(path.dirname(catalogue), { recursive: true });
+  await fs.copyFile(path.join(REPO, 'embedded/projects/core/voice-assistant/voice-files.json'), catalogue);
+  const project = await f.get();
+  return { ...f, route: `/api/projects/${encodeURIComponent(project.id)}` };
+}
+
+test('approved download requires acceptance before the loopback fixture is stored', async t => {
+  const f = await voiceFixture(t);
+  const data = await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/test/speech/clips/en-color-blue.wav'));
+  const url = 'https://huggingface.co/test/recorded-english';
+  const file = { id: 'recorded-english', url, path: 'speech-models/en-color-blue.wav', size: 61518,
+    sha256: '5bc09bf170d94138bb20cefd6b2bef8da91d24085ba4f7e789f0d38a62c41086', license: 'fixture' };
+  await fs.writeFile(path.join(f.core, 'embedded/projects/core/voice-assistant/voice-files.json'), JSON.stringify({ version: 1, files: [file] }));
+  const host = createServer((_req, res) => res.end(data));
+  await new Promise<void>(resolve => host.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve, reject) => host.close(error => error ? reject(error) : resolve())));
+  const address = host.address();
+  assert.ok(address && typeof address !== 'string');
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) => originalFetch(input === url ? `http://127.0.0.1:${address.port}/recording` : input, init);
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const refused = await f.request('POST', `${f.route}/voice-models`, { acceptTerms: false });
+  assert.equal(refused.status, 400);
+  assert.equal(refused.json.error, 'Accept the Gemma Terms of Use before downloading');
+  assert.equal(f.server.panel.jobs.list().some(job => job.kind === 'voice-model-download'), false);
+  const accepted = await f.request('POST', `${f.route}/voice-models`, { acceptTerms: true });
+  assert.equal(accepted.status, 202);
+  const job = f.server.panel.jobs.get(accepted.json.id);
+  assert.ok(job);
+  assert.equal((await f.server.panel.jobs.wait(job)).state, 'done');
+  assert.deepEqual(await fs.readFile(path.join(f.workspace, 'models/voice-assistant', file.path)), data);
+});
+
+for (const action of ['preview', 'build-web', 'package'] as const) test(`approved ${action} names missing voice files`, async t => {
+  const f = await voiceFixture(t);
+  let body: object = {};
+  if (action === 'preview') {
+    (f.server.panel as any).launchBrowser = async () => { throw new Error('Preview launch is outside this guard check'); };
+    const initial = await f.request('GET', `${f.route}/portable-run`);
+    assert.equal(initial.status, 200);
+    const selected = await f.request('PUT', `${f.route}/active-run-slot`, { platform: 'browser', revision: initial.json.slotRevision });
+    assert.equal(selected.status, 200);
+    const view = await f.request('GET', `${f.route}/portable-run`);
+    assert.equal(view.status, 200);
+    body = { mode: 'built', receipt: view.json.receipt };
+  } else if (action === 'package') {
+    const view = await f.request('GET', `${f.route}/portable-run/build`);
+    assert.equal(view.status, 200);
+    body = { receipt: view.json.receipt };
+  }
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  f.server.panel.jobs.beforeStart = () => gate;
+  try {
+    const result = await f.request('POST', `${f.route}/${action}`, body);
+    assert.equal(result.status, 409);
+    assert.match(result.json.error, /Download voice models before continuing:.*commands\/config\.json/);
+  } finally {
+    for (const job of f.server.panel.jobs.active()) f.server.panel.jobs.cancel(job.id);
+    release();
+  }
+});

@@ -26,9 +26,12 @@ test('approved offline packaging includes only selected voice inputs and notices
   };
   const launcher = await stage('launcher-stage', options);
   assert.equal(Object.keys(launcher.stagedTree!.files).some(file => file.startsWith('app/voice-assets/')), false);
+  const voiceApp = path.join(root, 'voice-app');
+  await fs.mkdir(voiceApp);
+  await fs.copyFile(path.join(core, 'embedded/projects/core/voice-assistant/index.html'), path.join(voiceApp, 'index.html'));
   const voice = { root: path.join(core, 'embedded/projects/core/voice-assistant/test/speech/clips'),
     notices: path.join(core, 'embedded/projects/core/voice-assistant/licenses'), files: [recording] };
-  const selected = await stage('voice', { ...options, voice });
+  const selected = await stage('voice', { ...options, app: voiceApp, projectName: 'Voice Assistant', voice });
   const included = Object.keys(selected.stagedTree!.files).filter(file => file.startsWith('app/voice-assets/')).sort();
   assert.deepEqual(included, ['app/voice-assets/en-color-blue.wav', 'app/voice-assets/licenses/APACHE-2.0.txt',
     'app/voice-assets/licenses/GEMMA-PROHIBITED-USE.md', 'app/voice-assets/licenses/GEMMA-TERMS.md',

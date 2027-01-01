@@ -34,3 +34,13 @@ test('approved model store refuses a changed file and keeps verified downloads',
   assert.deepEqual((await missingVoiceFiles(core, workspace, [recording])).map(file => file.id), ['recorded-english']);
   await assert.rejects(requireVoiceFiles(core, workspace, [recording]), /Download voice models before continuing: speech-models\/en-color-blue\.wav/);
 });
+
+test('approved download cancellation never publishes partial files', async t => {
+  const workspace = await fs.realpath(await temporaryDirectory(t, { prefix: 'voice-cancel' }));
+  const data = await fs.readFile(clip), controller = new AbortController();
+  await assert.rejects(downloadVoiceFiles(core, workspace, [recording], {
+    signal: controller.signal, fetcher: async () => new Response(data), progress: () => controller.abort(),
+  }));
+  assert.deepEqual((await missingVoiceFiles(core, workspace, [recording])).map(file => file.id), ['recorded-english']);
+  assert.deepEqual(await fs.readdir(path.join(voiceStoreRoot(workspace), 'speech-models')), []);
+});
