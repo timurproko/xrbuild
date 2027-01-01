@@ -78,7 +78,7 @@ export function stageOf(instruction: string) {
   if (/verifying the installed/i.test(instruction)) return 'verify-package';
   if (/building the embedded/i.test(instruction)) return 'build-package';
   if (/enter in meta browser/i.test(instruction)) return 'manual-enter';
-  if (/not drawn an immersive frame|first frame/i.test(instruction)) return 'immersive-frame';
+  if (/(?:^|\s)put on the headset(?: so it can track you)?$|first frame/i.test(instruction)) return 'immersive-frame';
   if (/fresh immersive|immersive draw/i.test(instruction)) return 'immersive-frame';
   if (/record|capture|measuring/i.test(instruction)) return 'capture';
   if (/replay/i.test(instruction)) return 'replay';

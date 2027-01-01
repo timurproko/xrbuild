@@ -95,7 +95,7 @@ function debugTestWaiting() {
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   const part = { id: 'hands', name: 'Hands only' }, spec = { title: 'Headset Hands and Controllers', parts: [part] };
   const close = () => root.render(<Button onClick={debugTestWaiting}>Reopen sample</Button>);
-  const run = { part: part.id, current: part.id, canAdvance: true, prompt: null, instruction: 'The app is open on the headset but has not drawn an immersive frame yet. Put on the headset and wait for it to track you.' };
+  const run = { part: part.id, current: part.id, canAdvance: true, prompt: null, instruction: 'Put on the headset' };
   root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={close} />);
 }
 
