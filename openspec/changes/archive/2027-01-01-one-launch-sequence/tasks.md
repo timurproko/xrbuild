@@ -11,9 +11,9 @@
 - Live plan 9: Stop ends the host or browser child and the browser profile cleanup, observed by process id, and fails naming a process it could not show ended; the Dev server is ended through the polling tracker within the limit in section 2; Stop during a plugin update answers after the scan ended
 - Live plan 10: a failed launch's one line names the prerequisite or build step with the job output, and a Browser that exits early carries its exit code, lifetime, elevation and last error lines
 - Live plan 12: Jobs Cancel of a launch job whose runner was reserved stops that runner once, and a Stop over HTTP while a Play is in the plugin scan before its door answers only after the scan
-- Live plan 13: in Chrome on Browser and Desktop, the second click of a double click reaching Stop, and a press refused at once leaving the page's launch alone
-- Live plan 14: a measured run's Stop that shares a failed runner shutdown with an ordinary Stop waits for the cancelled Play's scan and reports the failure
-- Retained real checks: a real Desktop launch and an orderly Stop, and Debug Tests > App launch; neither claims first-window timing
+- Live plan 13: in Chrome on Browser and Desktop, the second click of a double click reaching Stop, and a press refused at once leaving the page's launch alone (retained checks: the labels and the runner's state; that the second click reaches an enabled Stop, the page's silent handling of a refusal and a late old reply after retry are deferred to XR2-1393, not covered)
+- Live plan 14: an ordinary Stop first shares one held runner shutdown and its failure with a second Stop, and waits for the cancelled Play's scan (retained). A measured run's Stop first, with an actual discovery deadline, is not required of this change and is deferred to XR2-1393: the existing check drives the deadline by a thrown error
+- Retained real checks: a real Desktop launch and an orderly Stop, and Debug Tests > App launch; neither claims first-window timing. The Desktop Stop is registered by its signals, not by an empty process table alone: a 200 reply, a gentle close request the runner sent to the launched host (forwarded unchanged, none forced), that launch's exit 0 not forced, and then no host process
 
 ## 2. Live validation and what is not proven by this change
 

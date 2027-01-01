@@ -9,6 +9,7 @@ import test from 'node:test';
 import { REPO } from '../src/env.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { HostRunner } from '../src/host-runner.ts';
+import { orderlyStopProblems } from './native-stop-proof.ts';
 import { runOperationFixture } from './run-operation.fixture.ts';
 
 const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
@@ -41,6 +42,9 @@ async function realHostRun(t: test.TestContext, chooseMonitor: boolean) {
     assert.equal(picked.status, 200, JSON.stringify(picked.json));
   }
   // The hosted runner has no GPU: with the default Direct3D path Chromium's GPU process dies and the host exits with a breakpoint crash. --gpu=0 is the host's documented software compositing; the launch path under test is unchanged.
+  // The runner's own close requests, forwarded unchanged, show that Stop reached this host rather than the host leaving on its own.
+  const kills: Array<{ pid: number; force: boolean }> = [], realKill = (f.panel.runner as any).kill;
+  (f.panel.runner as any).kill = (pid: number, force: boolean, ...rest: unknown[]) => { kills.push({ pid, force }); return realKill(pid, force, ...rest); };
   let launched: any = null;
   f.panel.runner.start = (request: object) => f.start(launched = { ...request, hostArgs: [...(request as any).hostArgs, '--gpu=0'], hostExe: host, acquisitionHelper: undefined });
   const pressedAt = Date.now();
@@ -50,13 +54,13 @@ async function realHostRun(t: test.TestContext, chooseMonitor: boolean) {
   const runner = f.panel.runner, { pid } = runner.state() as { pid: number };
   const stop = async () => f.client.request('POST', '/api/run/stop', {});
   t.after(async () => { await stop().catch(() => {}); });
-  return { f, runner, pid, host, stop, launched, readyMs: Date.now() - pressedAt };
+  return { f, runner, pid, host, stop, launched, kills, readyMs: Date.now() - pressedAt };
 }
 
 for (const chooseMonitor of [false, true]) test(`Run ${chooseMonitor ? 'on a chosen monitor' : 'on the primary monitor'} through the server reaches the first status line with the real host, then Stop leaves no process`, { skip: !enabled, timeout: 180_000 }, async t => {
   const run = await realHostRun(t, chooseMonitor);
   if (!run) return t.skip('the runner reports no monitor to choose');
-  const { runner, pid, host, stop, launched, readyMs } = run;
+  const { runner, pid, host, stop, launched, kills, readyMs } = run;
   console.log(`real host launch (${chooseMonitor ? 'chosen monitor' : 'primary monitor'}): Run answered Running ${readyMs} ms after the press, host uptime in its first status ${runner.state().status?.uptimeS} s`);
   assert.equal(runner.state().phase, 'running');
   assert.ok(runner.state().status, 'running starts at the host\'s first status line');
@@ -69,10 +73,9 @@ for (const chooseMonitor of [false, true]) test(`Run ${chooseMonitor ? 'on a cho
     assert.equal(second.state().phase, 'idle');
   }
   const stopped = await stop();
-  assert.equal(stopped.status, 200, JSON.stringify(stopped.json));
-  assert.equal(runner.state().phase, 'idle');
   const last = runner.state().last;
-  assert.ok(last && last.exitCode === 0 && last.forced === false, `this host ended on its own, not by force: ${JSON.stringify(last && { exitCode: last.exitCode, forced: last.forced })}`);
+  const problems = orderlyStopProblems({ status: stopped.status, idle: runner.state().phase === 'idle', last, kills, pid });
+  assert.deepEqual(problems, [], JSON.stringify({ reply: stopped.json, last, kills }));
   for (let i = 0; i < 100 && await hostsLeft(host) > 0; i++) await sleep(100);
   assert.equal(await hostsLeft(host), 0, 'no host process is left after Stop');
 });

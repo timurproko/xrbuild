@@ -46,7 +46,7 @@ export class DevTrees {
    */
   async end(pid: number, rootGone = false): Promise<string | null> {
     const tree = this.devTrees.get(pid);
-    // One deadline covers the last read, the kills and the wait for exit, so an inconclusive cleanup is reported instead of piling up.
+    // One deadline bounds the last read, the waits for exit and the member work, so an inconclusive cleanup is reported instead of piling up. The root is still signalled when the last look has spent it.
     const until = Date.now() + this.confirmMs;
     if (tree) {
       tree.ending = true; tree.deadline = until; clearInterval(tree.timer);
@@ -89,7 +89,7 @@ export class DevTrees {
    */
   async endMembers(tree: DevTree, until: number): Promise<number[] | null> {
     const ended = new Set<number>();
-    // A command that reaches the budget is ended with it (its own timeout), given a timeout no longer than the budget; a read or signal that was waiting is not started once the budget is spent.
+    // A command that reaches the budget is ended with it (its own timeout), given a timeout no longer than the budget; member reads and signals that were still waiting are not started once the budget is spent (the root signal above is not one of them).
     const read = () => Date.now() >= until ? Promise.resolve(null) : this.within(this.snapshot(this.budget(until)), until);
     let last: number[] | null = null;
     const failed = new Set<number>();
@@ -116,7 +116,7 @@ export class DevTrees {
     }
   }
   budget(until: number): number { return Math.max(1, until - Date.now()); }
-  /** Every command here carries the remaining budget as its own timeout, so it is expected to end by the deadline and this waits for its report; the grace only backs up a command that never reports, and one still running after it is not joined. */
+  /** Member commands carry the remaining budget as their own timeout, so they are expected to report by the deadline; this waits up to the grace past it for a report, and a command still running after that is not joined. The last look and the root signal are bounded by the deadline and this grace, not by a budget of their own. */
   commandGraceMs = 1_000;
   readonly abandoned: Array<Promise<unknown>> = [];
   async within<T>(work: Promise<T>, until: number): Promise<T | null> {
