@@ -1751,7 +1751,7 @@ export class Runtime {
       if (cursor.visible && cursor.parent) deferred.push(cursor);
     }
     try {
-      // XR Build's Environment is drawn only where VR is chosen and the app has set no background of its own; a color-less choice is the app's own clear color.
+      // The Environment is drawn only where VR is chosen and the app has set no background of its own; a color-less choice is the app's own clear color.
       this.environmentOwned = !background && this.environmentOutputIsVr(opaqueRun);
       this.xrEnvironment.beforeFrame(this.environmentOwned);
       const environment = this.environmentOwned ? this.xrEnvironment.shown : undefined;
