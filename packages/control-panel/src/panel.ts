@@ -2931,7 +2931,7 @@ export class Panel {
         start: (file, format, owner, fileId) => this.runner.startHostVideo(file, format, owner, fileId),
       },
       videoFormat: () => this.recorderFormat(),
-      videoFormats: async () => (await this.videoFormats.offered()).formats,
+      videoFormats: async () => { const offer = await this.videoFormats.offered(); return { formats: offer.formats, reason: offer.reason || undefined }; },
       captureHeadset: async target => {
         const quest = this.headsetShot;
         if (!quest) throw new HttpError(409, 'The headset is not connected to this run yet');

@@ -718,11 +718,11 @@ The capture slot's context menu SHALL offer Video beside Photo and Hands. While 
 
 ### Requirement: Stereo video records one eye
 
-A video of a Desktop or Station run that shows two eyes SHALL record the left eye alone at capture time, so its file holds one eye's picture. Its tile and viewer SHALL carry no Stereo mark, Left, Right or Compare choice, and the viewer's menu SHALL have one Save… command that saves the clip as it is stored. The viewer SHALL play any clip from its start when it opens and repeat it until Repeat, shared with the other formats, is turned off.
+A video of a Desktop or Station run that shows two eyes SHALL record the left eye alone at capture time, so its file holds one eye's picture. Its tile and viewer SHALL carry no Stereo mark, Left, Right or Compare choice, and the viewer's menu SHALL have one Saveâ€¦ command that saves the clip as it is stored. The viewer SHALL play any clip from its start when it opens and repeat it until Repeat, shared with the other formats, is turned off.
 
 #### Scenario: Record a stereo run
 - **WHEN** a person records a video of a 3D Desktop or Station run
-- **THEN** the saved MP4 is one eye's width and shows only the left eye, and its viewer offers Save… and Delete only
+- **THEN** the saved MP4 is one eye's width and shows only the left eye, and its viewer offers Saveâ€¦ and Delete only
 
 ### Requirement: Recoverable, bounded video files
 

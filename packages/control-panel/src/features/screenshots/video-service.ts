@@ -102,7 +102,7 @@ export class VideoService {
     const format = asked ?? await this.ports.format();
     const offered = await this.ports.offered?.();
     sameRun();
-    if (offered && !offered.includes(format)) throw new HttpError(409, `This PC cannot record ${VIDEO_FORMATS.find(f => f.value === format)?.label ?? format}. Choose another video format in the Recorder settings.`);
+    if (offered && !offered.includes(format)) throw new HttpError(409, `This PC cannot record ${VIDEO_FORMATS.find(f => f.value === format)?.label ?? format}.${offered.length ? ' Choose another video format in the Recorder settings.' : ' It records no video format.'}`);
     const app = run.projectId!.replace(/^bundled:/, 'bundled-').replaceAll('/', '-'), platform = run.platform!;
     // The record names the process that writes the clip (the display host) by id and start time, so a recovery waits for that writer, not for this panel.
     const writer = this.ports.host.writerPid();

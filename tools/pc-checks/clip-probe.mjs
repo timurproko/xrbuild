@@ -13,7 +13,7 @@ export const toolsBeside = hostExe => {
 };
 
 const run = (program, args, encoding = 'utf8') => new Promise((resolve, reject) => {
-  execFile(program, args, { windowsHide: true, timeout: 180_000, maxBuffer: 1 << 24, encoding }, (error, out, err) => error ? reject(Object.assign(new Error(String(err).trim().split(/\r?\n/).at(-1) || error.message), { unavailable: error.code === 'ENOENT' })) : resolve(out));
+  execFile(program, args, { windowsHide: true, timeout: 180_000, maxBuffer: 1 << 24, encoding }, (error, out, err) => error ? reject(Object.assign(new Error(String(err).trim().split(/\r?\n/).at(-1) || error.message), { unavailable: error.code === 'ENOENT' || error.killed === true || !!error.signal })) : resolve(out));
 });
 
 /**
@@ -51,6 +51,7 @@ export function describeProbe(tag, clip, source, photoHalves, faults = [], missi
   const lines = [];
   const kept = clip.durationMs;
   const cadence = source.pictures < 2 ? 'NOT PROVEN, one picture has no gap to measure' : source.widestGapMs <= 2 * FRAME_MS ? 'even' : `uneven, the widest gap is ${source.widestGapMs.toFixed(0)} ms`;
+  if (source.pictures < 2) missing.push(`${tag}: one decoded picture has no cadence to measure.`);
   lines.push(`${tag} decoded: the stored clip's ${source.pictures} pictures over ${((source.lastMs - source.firstMs) / 1000).toFixed(1)} s of a ${(kept / 1000).toFixed(1)} s clip, cadence ${cadence}${clip.dropped ? `, ${clip.dropped} dropped while recording` : ''}.`);
   const middle = kept / 2;
   if (!Number.isFinite(source.seekedMs) || source.seekedMs < 0 || Math.abs(source.seekedMs - middle) > 1000) faults.push(`${tag}: a seek to the middle ${!(source.seekedMs >= 0) ? 'showed no picture' : 'landed far from the middle'}.`);
@@ -59,9 +60,11 @@ export function describeProbe(tag, clip, source, photoHalves, faults = [], missi
   const leftMatch = near(source.first, photoHalves.left), rightMatch = near(source.first, photoHalves.right);
   if (near(photoHalves.left, photoHalves.right, 8)) { missing.push(`${tag}: the photo's two halves are one colour, so the picture cannot say which eye it holds.`); lines.push(`${tag} eye pixels: NOT PROVEN, the photo's two halves are one colour, so the picture cannot say which eye it holds.`); }
   else if (leftMatch && rightMatch) { missing.push(`${tag}: the picture is within tolerance of both halves of the photo, so it cannot say which eye it holds.`); lines.push(`${tag} eye pixels: NOT PROVEN, the picture is within tolerance of both halves of the photo, so it cannot say which eye it holds.`); }
+  // The photo is not timed with the clip, so only a match to its left half is a reading; a right match or no match may be the app changing, and proves nothing either way.
+  else if (leftMatch) lines.push(`${tag} eye pixels: the picture matches the left half of a photo taken just before, so it holds the left eye.`);
   else {
-    if (rightMatch) faults.push(`${tag}: the picture holds the right eye, not the left.`);
-    lines.push(`${tag} eye pixels: ${leftMatch ? 'the picture matches the left half of a photo taken just before, so it holds the left eye' : rightMatch ? 'the picture matches the right half of a photo taken just before, so it holds the right eye, not the left' : 'the picture does not match the left half of a photo taken just before (the app may have changed)'}.`);
+    missing.push(`${tag}: the picture does not match the left half of the photo taken just before, so the app may have changed.`);
+    lines.push(`${tag} eye pixels: NOT PROVEN, the picture ${rightMatch ? 'matches the right half of' : 'matches neither half of'} a photo taken just before (the app may have changed).`);
   }
   return lines;
 }

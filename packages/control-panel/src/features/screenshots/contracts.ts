@@ -11,7 +11,7 @@ export interface ScreenshotRoutePort {
   list(): Promise<{ screenshots: ScreenshotRecord[]; videos: VideoRecord[]; video: VideoStatus; capture: { available: boolean; platform: ScreenshotPlatform | null; busy: boolean }; mediaSyncNote: boolean }>;
   acknowledgeMediaSyncNote(): Promise<void>;
   mediaSyncWindow(window: { since: string; removedAfter: number | null; until: string | null }): Promise<MediaSyncReading | null>;
-  videoFormats(): Promise<VideoFormat[]>;
+  videoFormats(): Promise<{ formats: VideoFormat[]; reason?: string }>;
   openFolder(record: ScreenshotRecord | null): Promise<void>;
   openVideoFolder(record: VideoRecord | null): Promise<void>;
   /** Opens the folder of a Hands take the Recorder lists, with its file selected. */

@@ -97,7 +97,7 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       sendJson(res, 200, await service.video.start(asked));
       return { handled: true };
     }
-    if (key === 'GET video-formats') { sendJson(res, 200, { formats: await service.videoFormats() }); return { handled: true }; }
+    if (key === 'GET video-formats') { sendJson(res, 200, await service.videoFormats()); return { handled: true }; }
     if (key === 'POST video-stop') { sendJson(res, 200, await service.video.stop()); return { handled: true }; }
     const finished = async () => {
       const record = await clip();

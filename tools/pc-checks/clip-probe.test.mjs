@@ -24,14 +24,17 @@ test('one picture and a photo of one colour are not called proven', () => {
   assert.doesNotMatch(flat, /holds the left eye/);
 });
 
-test('the right eye, a stalled cadence and a lost seek are each named', () => {
-  const faults = [];
-  assert.match(describeProbe('t', clip, decoded({ first: [18, 22, 200] }), photo, faults).join(' '), /holds the right eye, not the left/);
-  assert.deepEqual(faults, ['t: the picture holds the right eye, not the left.']);
+test('a picture that is not the photo\'s left half is not proven, a stalled cadence is named, and a lost seek fails', () => {
+  const faults = [], missing = [];
+  assert.match(describeProbe('t', clip, decoded({ first: [18, 22, 200] }), photo, faults, missing).join(' '), /NOT PROVEN, the picture matches the right half/);
+  assert.deepEqual(faults, [], 'an untimed photo cannot show the right eye was recorded');
+  assert.equal(missing.length, 1);
+  describeProbe('t', clip, decoded({ pictures: 1 }), null, faults, missing);
+  assert.equal(missing.at(-1), 't: one decoded picture has no cadence to measure.');
   assert.match(describeProbe('t', clip, decoded({ widestGapMs: 900 }), null).join(' '), /uneven, the widest gap is 900 ms/);
   assert.match(describeProbe('t', clip, decoded({ seekedMs: -1 }), null, faults).join(' '), /showed no picture/);
   assert.match(describeProbe('t', clip, decoded({ seekedMs: 100 }), null, faults).join(' '), /far from 3\.0 s/);
-  assert.deepEqual(faults.slice(1), ['t: a seek to the middle showed no picture.', 't: a seek to the middle landed far from the middle.'], 'an observed failed seek fails the run');
+  assert.deepEqual(faults, ['t: a seek to the middle showed no picture.', 't: a seek to the middle landed far from the middle.'], 'an observed failed seek fails the run');
 });
 
 // Colours 30 apart sit inside the 40 tolerance of each other, so the picture fits both halves of the photo.

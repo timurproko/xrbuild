@@ -23,7 +23,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     let reached = false;
     const offered = await api(run.port, 'GET', '/api/screenshots/video-formats').catch(error => ({ error: error.message }));
     if (offered.error || !offered.formats?.length) {
-      const why = offered.error ? `the formats this PC records could not be read (${offered.error})` : 'this PC records no video format';
+      const why = offered.error ? `the formats this PC records could not be read (${offered.error})` : `this PC records no video format${offered.reason ? ` (${offered.reason})` : ''}`;
       results.push(`Video: not tested, ${why}.`); missing.push(`Video: ${why}.`); return;
     }
     results.push(`Video formats: this PC records ${offered.formats.map(name => FORMAT_NAMES[name] ?? name).join(', ')}.`);
@@ -80,14 +80,17 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const off = await pageRate(4);
     const photoHalves = shown.stereo ? await photoMeans() : null;
     step(`recording the running app as a video for 6 seconds in ${name}.`);
-    const known = new Set(((await listed(10_000))?.videos ?? []).map(entry => entry.id));
+    const before = await listed(10_000);
+    if (!before) { results.push(`${tag}: not recorded, the library could not be read before it started.`); missing.push(`${tag}: the library could not be read before the recording.`); return; }
+    const known = new Set(before.videos.map(entry => entry.id));
     const started = await api(run.port, 'POST', '/api/screenshots/video-start', { format }).catch(error => ({ error: error.message }));
     if (started.error) { results.push(`${tag}: not recorded (${started.error}).`); missing.push(`${tag}: the recording did not start.`); return; }
     if (known.has(started.id)) { faults.push(`${tag}: the panel gave back a clip id already in the library.`); return; }
     if (!fresh(tag, started.id)) return;
     const on = await pageRate(6);
     const after = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
-    results.push(`${tag} source: ${after && after.stereo === shown.stereo && after.eyeW === shown.eyeW && after.eyeH === shown.eyeH ? 'the app kept its mode and size while it was recorded' : 'the app changed its mode or size while it was recorded'}.`);
+    if (!after) missing.push(`${tag}: the app's mode and size could not be read after the recording.`);
+    results.push(`${tag} source: ${!after ? 'not read, the app status could not be read afterwards' : after.stereo === shown.stereo && after.eyeW === shown.eyeW && after.eyeH === shown.eyeH ? 'the app kept its mode and size while it was recorded' : 'the app changed its mode or size while it was recorded'}.`);
     const rate = value => value === null ? 'not reported' : `${value.toFixed(1)} fps`;
     results.push(`${tag} page rate: ${rate(off)} with recording off, ${rate(on)} with it on${off !== null && on !== null ? ` (${on - off >= 0 ? '+' : ''}${(on - off).toFixed(1)} fps)` : ''}; the display was ${shown.stereo ? '3D' : '2D'} at ${shown.eyeW}x${shown.eyeH} per eye.`);
     const stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).catch(error => ({ error: error.message }));
@@ -100,7 +103,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const shape = `${clip.width}x${clip.height} ${clip.platform ?? ''}`.trim();
     results.push(`${tag}: ${clip.state} ${(clip.durationMs / 1000).toFixed(1)} s at ${shape}${clip.reason ? ` (${clip.reason})` : ''}.`);
     // Actual mode, in one place: a 3D display's clip is its left eye alone, so the coded size is one eye's size in both views.
-    results.push(`${tag} mode: ${clip.width === shown.eyeW && clip.height === shown.eyeH ? `the display's own picture${shown.stereo ? ', the left eye alone' : ''}` : `${clip.width}x${clip.height} against the display's ${shown.eyeW}x${shown.eyeH}`}; ${(clip.durationMs / 1000).toFixed(1)} s kept for a 6 s recording.`);
+    results.push(`${tag} mode: ${clip.width === shown.eyeW && clip.height === shown.eyeH ? `one picture at the display's size${shown.stereo ? ' (a 3D run records one eye)' : ''}` : `${clip.width}x${clip.height} against the display's ${shown.eyeW}x${shown.eyeH}`}; ${(clip.durationMs / 1000).toFixed(1)} s kept for a 6 s recording.`);
     await readBack(tag, clip, shown, photoHalves, format);
   }
 
@@ -113,6 +116,11 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     } catch { return null; }
   }
 
+  // A fetch that throws or gets a server error is no reading (null), so it leaves the run incomplete; any other answer is what the panel said.
+  async function get(url, headers) {
+    try { const response = await fetch(url, { headers }); return response.status >= 500 ? null : { ok: response.ok, status: response.status, bytes: response.ok ? Buffer.from(await response.arrayBuffer()) : Buffer.alloc(0) }; } catch { return null; }
+  }
+
   function sha(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 
   // One readback path, by the FFmpeg shipped beside the host: the stored clip is decoded as stored, against the display's picture size and,
@@ -120,14 +128,13 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   async function readBack(tag, clip, shown, photoHalves, format) {
     const base = `http://127.0.0.1:${run.port}/api/screenshots`;
     const host = await api(run.port, 'GET', '/api/host').catch(() => ({}));
-    const whole = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`);
-    if (!whole.ok) { results.push(`${tag} decoded: not read (the clip could not be fetched, status ${whole.status}).`); faults.push(`${tag}: the stored clip could not be fetched.`); return; }
-    const stored = Buffer.from(await whole.arrayBuffer());
-    const ranged = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`, { headers: { range: 'bytes=0-1023' } });
-    const head = ranged.ok ? Buffer.from(await ranged.arrayBuffer()) : Buffer.alloc(0);
-    const rangeOk = ranged.status === 206 && head.equals(stored.subarray(0, 1024));
-    results.push(`${tag} range: ${rangeOk ? 'the first 1 KiB by byte range is the stored bytes' : `byte range did not return the stored bytes (status ${ranged.status})`}.`);
-    if (!rangeOk) faults.push(`${tag}: a byte range did not return the stored bytes.`);
+    const whole = await get(`${base}/video?id=${encodeURIComponent(clip.id)}`);
+    if (!whole?.ok) { results.push(`${tag} decoded: not read (the clip could not be fetched${whole ? `, status ${whole.status}` : ''}).`); (whole ? faults : missing).push(`${tag}: the stored clip could not be fetched.`); return; }
+    const stored = whole.bytes;
+    const ranged = await get(`${base}/video?id=${encodeURIComponent(clip.id)}`, { range: 'bytes=0-1023' });
+    const rangeOk = ranged?.status === 206 && ranged.bytes.equals(stored.subarray(0, 1024));
+    results.push(`${tag} range: ${rangeOk ? 'the first 1 KiB by byte range is the stored bytes' : ranged ? `byte range did not return the stored bytes (status ${ranged.status})` : 'not read, the byte range could not be fetched'}.`);
+    if (!rangeOk) (ranged ? faults : missing).push(`${tag}: ${ranged ? 'a byte range did not return the stored bytes' : 'the byte range could not be fetched'}.`);
     const tools = host.exe ? toolsBeside(host.exe) : null;
     const source = tools ? await probeClip(tools, stored) : null;
     if (!tools) { results.push(`${tag} decoded: not read (the panel did not name the host program).`); missing.push(`${tag}: the panel did not name the host program to decode with.`); }
@@ -137,9 +144,9 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
       results.push(...describeProbe(tag, clip, source, photoHalves, faults, missing));
       if (shown.stereo && !photoHalves) missing.push(`${tag}: no photo could be taken to tell which eye the picture holds.`);
     }
-    const again = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`);
-    const after = again.ok ? Buffer.from(await again.arrayBuffer()) : Buffer.alloc(0);
-    const unchanged = sha(after) === sha(stored);
+    const again = await get(`${base}/video?id=${encodeURIComponent(clip.id)}`);
+    if (!again?.ok) { results.push(`${tag} stored bytes: not read again, so not compared.`); missing.push(`${tag}: the stored bytes could not be read again to compare.`); return; }
+    const unchanged = sha(again.bytes) === sha(stored);
     results.push(`${tag} stored bytes: ${unchanged ? 'unchanged by reading' : 'changed while the clip was read back'}.`);
     if (!unchanged) faults.push(`${tag}: the stored bytes changed while it was read back.`);
   }
@@ -148,9 +155,9 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   async function decodes(tag, clip) {
     const host = await api(run.port, 'GET', '/api/host').catch(() => ({}));
     if (!host.exe) { missing.push(`${tag}: the panel did not name the host program to decode with.`); return `${tag} decoded: NOT PROVEN (the panel did not name the host program).`; }
-    const response = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/video?id=${encodeURIComponent(clip.id)}`);
-    if (!response.ok) { faults.push(`${tag}: the stored clip could not be fetched.`); return `${tag} decoded: not read (the clip could not be fetched, status ${response.status}).`; }
-    const probe = await probeClip(toolsBeside(host.exe), Buffer.from(await response.arrayBuffer()));
+    const response = await get(`http://127.0.0.1:${run.port}/api/screenshots/video?id=${encodeURIComponent(clip.id)}`);
+    if (!response?.ok) { (response ? faults : missing).push(`${tag}: the stored clip could not be fetched.`); return `${tag} decoded: not read (the clip could not be fetched${response ? `, status ${response.status}` : ''}).`; }
+    const probe = await probeClip(toolsBeside(host.exe), response.bytes);
     if (probe.error) (probe.unavailable ? missing : faults).push(`${tag}: ${probe.unavailable ? 'the FFmpeg tools beside the host could not be run' : 'FFmpeg could not decode it'}.`);
     return probe.error ? `${tag} decoded: FFmpeg could not read it (${probe.error}).` : `${tag} decoded: ${probe.pictures} pictures over ${((probe.lastMs - probe.firstMs) / 1000).toFixed(1)} s, ${probe.width}x${probe.height}.`;
   }

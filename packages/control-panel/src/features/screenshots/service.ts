@@ -25,7 +25,7 @@ export interface ScreenshotPorts {
   /** The Recorder's Video format setting. */
   videoFormat?: () => Promise<VideoFormat>;
   /** The formats this PC's GPU records, for callers that choose one per clip. */
-  videoFormats?: () => Promise<VideoFormat[]>;
+  videoFormats?: () => Promise<{ formats: VideoFormat[]; reason?: string }>;
   videoPollMs?: number;
   videoFreeBytes?(directory: string): Promise<number>;
   /** Reads the Quest's log again for what became of the capture made at headset clock `since`; null while no headset has taken a photo. */
@@ -47,7 +47,7 @@ export class ScreenshotService implements ScreenshotRoutePort {
 
   constructor(ports: ScreenshotPorts) { this.ports = ports; this.store = new ScreenshotStore(ports.workspace, ports.userRoot);
     this.video = new VideoService({
-      userRoot: ports.userRoot, run: ports.run, pollMs: ports.videoPollMs, format: ports.videoFormat ?? (async () => DEFAULT_VIDEO_FORMAT), offered: ports.videoFormats && (() => this.ports.videoFormats!()),
+      userRoot: ports.userRoot, run: ports.run, pollMs: ports.videoPollMs, format: ports.videoFormat ?? (async () => DEFAULT_VIDEO_FORMAT), offered: ports.videoFormats && (async () => (await this.ports.videoFormats!()).formats),
       host: ports.videoHost ?? { owner: () => null, writerPid: () => null, availability: () => 'This build cannot record video.', start: () => { throw new Error('This build cannot record video.'); } },
       freeBytes: ports.videoFreeBytes ?? freeBytesOf,
     });
@@ -96,7 +96,7 @@ export class ScreenshotService implements ScreenshotRoutePort {
 
   openFolder(record: ScreenshotRecord | null): Promise<void> { return this.ports.openFolder(this.store.photoRoot, record ? this.store.imagePath(record) : undefined); }
 
-  videoFormats(): Promise<VideoFormat[]> { return this.ports.videoFormats?.() ?? Promise.resolve([]); }
+  videoFormats(): Promise<{ formats: VideoFormat[]; reason?: string }> { return this.ports.videoFormats?.() ?? Promise.resolve({ formats: [] }); }
 
   async openVideoFolder(record: VideoRecord | null): Promise<void> { const store = this.video.store; return this.ports.openFolder(store.videoRoot, record ? await store.readablePath(record) : undefined); }
 

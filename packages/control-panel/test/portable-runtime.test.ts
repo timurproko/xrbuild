@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { nativeBuildRootLeak, portableNativeFiles, verifyPortableNativeRuntime } from '../src/portable-native.ts';
 import { PORTABLE_VERIFIER, portableFileLeaks, portableVerificationKey, RootScanPool, rootLeak } from '../src/portable-scan.ts';
-import { REVIEWED_RUNTIME_PATH_HASHES, REVIEWED_SUPPLIER_FILES, type ReviewedSupplierFile } from '../src/delivery-gates.ts';
+import { REVIEWED_RUNTIME_PATH_HASHES, REVIEWED_SUPPLIER_FILES, supplierScanMatches, type ReviewedSupplierFile } from '../src/delivery-gates.ts';
 import { scanDeliveryFile } from '../src/delivery-scan.ts';
 import { SCAN_WINDOW, scanOverlap } from '../src/portable-scan-worker.ts';
 import { containsProtectedAuthorPath, summarizePathFindings } from '../src/vendor-path-reviews.ts';
@@ -208,7 +209,7 @@ test('verification skips only files verified with the same path, bytes, roots, r
   await assert.rejects(verifyPortableNativeRuntime(runtime, [rootA, rootB], undefined, { check: key([rootA, rootB]), files: clean }), /app-host.exe: absolute author\/build path/, 'a changed executable is scanned');
 });
 
-// Intent (XR2-1252 review): a supplier record admits only the exact literals it lists; a differently spelled or extra literal, a changed staged path and a protected root reject, and a file with more literals than the inventory keeps fails closed.
+// A supplier record admits only the exact literals it lists; a differently spelled or extra literal, a changed staged path and a protected root reject, and a file with more literals than the inventory keeps fails closed.
 test('a supplier record rejects an unlisted literal spelling, a changed staged path, and a literal list past the inventory bound', async t => {
   const root = await scratch(t), relative = 'runtime/avformat-63.dll', roots = ['C:/Users/supplier-builder'];
   const listed = Buffer.from('C:/ProgramData/ssh/ssh_config\0-----BEGIN RSA PRIVATE KEY-----\0', 'latin1');
@@ -216,6 +217,10 @@ test('a supplier record rejects an unlisted literal spelling, a changed staged p
   await fs.writeFile(file, listed);
   const hash = await digest(file), scan = await scanDeliveryFile(file, relative, true, undefined, true, []);
   const record: ReviewedSupplierFile = { sha256: hash, archive: 'supplier zip', member: 'bin/avformat-63.dll', findings: summarizePathFindings(scan.paths), credentials: scan.credentials, reason: 'test record' };
+  // The literal's place, encoding and digest are stated here, not read back from the scanner under test.
+  const header = '-----BEGIN RSA PRIVATE KEY-----', expected = { offset: 'C:/ProgramData/ssh/ssh_config\0'.length, encoding: 'latin1', sha256: createHash('sha256').update(header, 'latin1').digest('hex') };
+  assert.equal(listed.indexOf(header, 0, 'latin1'), expected.offset);
+  assert.deepEqual(scan.credentials, [expected], 'the scanner reports the one listed literal where it stands');
   const leaks = (name: string, at = relative) => portableFileLeaks(path.join(root, name), at, hash, roots, undefined, undefined, {}, { [relative]: record });
   assert.equal(await leaks('avformat-63.dll'), false, 'the listed bytes at the recorded path pass');
   assert.equal(await leaks('avformat-63.dll', 'runtime/other-63.dll'), true, 'the same bytes at another staged path do not inherit the record');
@@ -224,6 +229,14 @@ test('a supplier record rejects an unlisted literal spelling, a changed staged p
   await fs.writeFile(other, Buffer.from('-----BEGIN RSA PRIVATE KEY-----', 'utf16le'));
   const otherHash = await digest(other);
   assert.equal(await portableFileLeaks(other, relative, otherHash, roots, undefined, undefined, {}, { [relative]: { ...record, sha256: otherHash } }), true, 'a literal the record does not list blocks even when the hash is recorded');
+  // Both gates judge a supplier file by supplierScanMatches (the delivery gate in delivery-gates.ts, the managed activation gate through portableFileLeaks): an extra literal, a protected root or a build-tool marker rejects the file even when its own hash is the recorded one.
+  for (const [label, extra] of [['an extra literal', '\0-----BEGIN EC PRIVATE KEY-----'], ['a protected root', '\0C:/Users/supplier-builder/src/main.cc'], ['a build-tool marker', '\0xrbuild']] as const) {
+    const mutated = path.join(root, 'mutated.dll');
+    await fs.writeFile(mutated, Buffer.concat([listed, Buffer.from(extra, 'latin1')]));
+    const mutatedHash = await digest(mutated), named = { ...record, sha256: mutatedHash };
+    assert.equal(supplierScanMatches(named, await scanDeliveryFile(mutated, relative, true, undefined, true, roots)), false, `the delivery gate's predicate rejects ${label}`);
+    assert.equal(await portableFileLeaks(mutated, relative, mutatedHash, roots, undefined, undefined, {}, { [relative]: named }), true, `the managed gate rejects ${label}`);
+  }
   const many = path.join(root, 'many.dll');
   await fs.writeFile(many, Buffer.from(Array.from({ length: 80 }, () => '-----BEGIN RSA PRIVATE KEY-----').join('\0'), 'latin1'));
   const manyHash = await digest(many), manyScan = await scanDeliveryFile(many, relative, true, undefined, true, []);

@@ -46,7 +46,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
   const service = panel.panel.screenshotService as unknown as { ports: { captureHostPage(file: string): Promise<{ stereo: boolean }> }; video: { ports: { host: VideoHostPort } }; store: { list(): Promise<unknown[]> } };
   service.ports.captureHostPage = async file => { await fs.writeFile(file, PNG); return { stereo: true }; };
   service.video.ports.host = fake;
-  (service.ports as unknown as { videoFormats(): Promise<string[]> }).videoFormats = async () => ['h264'];
+  (service.ports as unknown as { videoFormats(): Promise<{ formats: string[] }> }).videoFormats = async () => ({ formats: ['h264'] });
   const video = panel.panel.screenshotService.video;
   // The store's own settlement is held the same way, so the header's Saving state, which follows the host's close, can be read.
   let holdSave: Promise<void> | null = null;
@@ -89,7 +89,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     let release!: () => void;
     holdOpen = new Promise<void>(resolve => { release = resolve; });
     // Intent: XR2-1260 (the counter of a new take): the page has been open for two minutes before the recording starts, and the recording still counts from 00:00.
-    await evaluate(`(() => { const real = Date.now; window.realNow = real; Date.now = () => real() + 120000; })()`);
+    await evaluate(`(() => { const real = Date.now, at = real() + 120000; window.realNow = real; Date.now = () => at; })()`);
     await evaluate(`document.querySelector('${CAMERA}').click()`);
     await evaluate(`(() => { const now = window.fetch; window.fakeVideo = null; window.servedId = null; window.fetch = (...args) => now(...args).then(async r => { if (!String(args[0]).includes('screenshots/list')) return r; window.servedId = window.fakeVideo?.id ?? null; return !window.fakeVideo ? r : new Response(JSON.stringify({ ...await r.json(), video: window.fakeVideo }), { status: 200, headers: { 'content-type': 'application/json' } }); }); })()`);
     await until(`document.querySelector('${STATUS}')?.textContent === 'Starting'`, 'the header says Starting while the host has not opened the file');
@@ -108,6 +108,11 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal(await evaluate(`document.querySelector('${CAMERA}').classList.contains('recorder-record')`), true);
     assert.equal(video.status().phase, 'recording');
     await until(`${drawnIn(STATUS)} === '00:00'`, 'the status counts the recording from 00:00, not from the two minutes the page was open');
+    // The clock is held through the first render, so it cannot have passed zero by itself; released, it moves on from 00:00.
+    await sleep(1300);
+    assert.equal(await seconds(), 0, 'with the clock held the counter stays at 00:00');
+    await evaluate(`(() => { const held = Date.now(), started = window.realNow(); Date.now = () => held + (window.realNow() - started); })()`);
+    await until(`${drawnIn(STATUS)} === '00:01'`, 'released, the counter moves on from zero');
     await evaluate(`Date.now = window.realNow`);
     assert.match(await evaluate(spokenIn(STATUS)) as string, /^Recording 00:\d\d$/, 'the spoken status names the recording');
     assert.deepEqual(await size(CAMERA), idleSize, 'the video glyph keeps its size when it turns red');

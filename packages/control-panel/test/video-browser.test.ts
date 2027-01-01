@@ -1,15 +1,13 @@
 // Intent: XR2-968 pc-capture and the final prototype: a video is a tile in the Recordings drawer with the Video mark and its length; its viewer plays the clip served by byte range, has one Save command, and Delete in the tile menu removes it. A stereo run's clip holds one eye, so there is no eye choice.
-// Intent: XR2-979 captain message 1894: one Save..., no Compare, eye switch or stereo icon for a video.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import zlib from 'node:zlib';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { test } from 'node:test';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
-import { evidencePicture, panelOverSampleApp } from './recordings-fixture.ts';
+import { evidencePicture, panelOverSampleApp, photoFile } from './recordings-fixture.ts';
 
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4');
 const DRAWER = '#activity-plugin-bundled-hand-recorder-recordings';
@@ -115,7 +113,6 @@ test('a video tile and viewer follow the prototype: no Stereo mark or eye choice
   });
 });
 
-// Intent: XR2-979 verdict finding make-video-save-stream-and-preserve-source: Save offers the original file, streams it into the chosen file, and a cancelled dialog fetches nothing; without the dialog a refused clip is shown and an intact one is a plain link.
 test('Save streams the original clip byte for byte, a cancel fetches nothing, and without the dialog a refusal is shown and a clip is a plain link', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const { panel } = await panelWithClip(t, FIXTURE, 'video-save');
   const original = await fs.readFile(FIXTURE);
@@ -183,19 +180,10 @@ test('Save streams the original clip byte for byte, a cancel fetches nothing, an
   });
 });
 
-/** A real PNG whose left half is red and right half blue, as a stereo Photo lays out its eyes. */
-function stereoPng(width: number, height: number): Buffer {
-  const chunk = (type: string, data: Buffer) => { const body = Buffer.concat([Buffer.from(type), data]), head = Buffer.alloc(4), tail = Buffer.alloc(4); head.writeUInt32BE(data.length); tail.writeUInt32BE(zlib.crc32(body)); return Buffer.concat([head, body, tail]); };
-  const header = Buffer.alloc(13); header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 2;
-  const row = Buffer.alloc(1 + width * 3);
-  for (let x = 0; x < width; x++) { row[1 + x * 3] = x < width / 2 ? 255 : 0; row[3 + x * 3] = x < width / 2 ? 0 : 255; }
-  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))), chunk('IEND', Buffer.alloc(0))]);
-}
-
 test('a clip opens without an eye choice and leaves the eye a person chose for Photo as it was', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const { panel } = await panelWithClip(t, FIXTURE, 'video-photo-eye');
   const photos = panel.panel.screenshots, shot = await photos.begin('sample', 'station', 'png', new Date(Date.now() - 120000));
-  await fs.writeFile(shot.target, stereoPng(80, 40));
+  await fs.writeFile(shot.target, photoFile('stereo'));
   await photos.commit({ ...shot, app: 'sample', appName: 'Sample', platform: 'station', layout: 'sbs', takenAt: Date.now() - 120000 });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };

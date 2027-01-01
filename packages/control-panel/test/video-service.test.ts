@@ -318,6 +318,13 @@ test('a saved format this PC does not offer is refused, and an offered one start
   assert.deepEqual(state.formats, ['h264']);
 });
 
+test('a PC that offers no format refuses Start without asking for another format', async t => {
+  const { service, state } = await setup(t);
+  state.offered = [];
+  await assert.rejects(service.start(), /records no video format/);
+  assert.deepEqual(state.formats, []);
+});
+
 // Intent (XR2-979 review): the running adapter's reason refuses Start and shows on status even when every format is offered.
 test('a host that reports Video off refuses Start with its reason while formats are offered', async t => {
   const { service, state } = await setup(t);

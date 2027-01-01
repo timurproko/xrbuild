@@ -661,7 +661,7 @@ test('a Debug Tests log names its files from the person\'s folder, never by the 
 // XR2-979 pc-capture (comparison design, captain's run XR2-983): the Video part records through the Recordings library, in every format the
 // GPU offers, in 2D and then in 3D of one Station display, reads each clip back by byte range, and a 3D display's clip is its left eye alone; a display that cannot
 // switch says so for that view instead of failing the check.
-for (const mode of ['reads', 'unswitchable', 'broken', 'unlisted', 'lingering', 'settling', 'slow', 'unread', 'phaseless']) test(`the recordings Video part ${mode === 'reads' ? 'records every offered format in 2D then 3D, reads each clip back at one eye size, and leaves a run that could not decode incomplete' : mode === 'unlisted' ? 'fails when a stopped clip is missing from a readable library' : mode === 'unread' ? 'leaves a library that went unread after a saving reply incomplete, not failed as a live recorder' : mode === 'phaseless' ? 'leaves a 200 reply with no recorder phase incomplete, never idle' : mode === 'broken' ? 'fails the saved report with its reason when a stored clip cannot be read back' : mode === 'lingering' ? 'names a recorder the library still reports recording at teardown as a fault' : mode === 'settling' ? 'does not fail a clip that is still saving at teardown once it settles' : mode === 'slow' ? 'ends its teardown read within the settlement budget and does not call an unread library a live recorder' : 'leaves a display that cannot switch views incomplete'}`, async t => {
+for (const mode of ['reads', 'unswitchable', 'broken', 'unlisted', 'lingering', 'settling', 'slow', 'unread', 'phaseless', 'refused', 'preunread']) test(`the recordings Video part ${mode === 'refused' ? 'says why this PC records no format, and leaves the run incomplete' : mode === 'preunread' ? 'leaves a library that could not be read before the recording incomplete, and records nothing' : mode === 'reads' ? 'records every offered format in 2D then 3D, reads each clip back at one eye size, and leaves a run that could not decode incomplete' : mode === 'unlisted' ? 'fails when a stopped clip is missing from a readable library' : mode === 'unread' ? 'leaves a library that went unread after a saving reply incomplete, not failed as a live recorder' : mode === 'phaseless' ? 'leaves a 200 reply with no recorder phase incomplete, never idle' : mode === 'broken' ? 'fails the saved report with its reason when a stored clip cannot be read back' : mode === 'lingering' ? 'names a recorder the library still reports recording at teardown as a fault' : mode === 'settling' ? 'does not fail a clip that is still saving at teardown once it settles' : mode === 'slow' ? 'ends its teardown read within the settlement budget and does not call an unread library a live recorder' : 'leaves a display that cannot switch views incomplete'}`, async t => {
   const switchable = mode !== 'unswitchable';
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-video' });
   const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' });
@@ -690,7 +690,8 @@ for (const mode of ['reads', 'unswitchable', 'broken', 'unlisted', 'lingering', 
       if (url.pathname === '/api/run/stop') { phase = 'idle'; if (mode === 'settling') saving = 2; if (pending) { appEnded = true; taken.push(pending); pending = null; recording = false; } return send({}); }
       if (url.pathname === '/api/run') return send({ log: [] });
       if (url.pathname === '/api/run/view' && req.method === 'POST') { if (!switchable) return send({ error: 'its display has no switchable session' }, 409); flat = JSON.parse(body).flat === true; views.push(flat ? '2D' : '3D'); return send({}); }
-      if (url.pathname === '/api/screenshots/video-formats') return send({ formats: ['h264', 'hevc'] });
+      if (url.pathname === '/api/screenshots/video-formats') return send(mode === 'refused' ? { formats: [], reason: 'Intel Quick Sync recording is not available in this release.' } : { formats: ['h264', 'hevc'] });
+      if (url.pathname === '/api/screenshots/list' && mode === 'preunread' && !starts) return send({ error: 'unreadable' }, 500);
       if (url.pathname === '/api/screenshots/video-start') { asked.push(JSON.parse(body || '{}').format); recording = true; pending = { ...clip(), id: `${clip().id.slice(0, -4)}${String(++starts).padStart(4, '0')}` }; return send({ id: pending.id }); }
       if (url.pathname === '/api/screenshots/video-stop') { recording = false; const stopped = pending; if (mode !== 'unlisted') taken.push(pending); pending = null; return send(stopped); }
       if (url.pathname === '/api/screenshots/list' && mode === 'slow' && appEnded) { if (shownAfterEnd) { hung ||= Date.now(); return; } shownAfterEnd = true; }
@@ -715,6 +716,8 @@ for (const mode of ['reads', 'unswitchable', 'broken', 'unlisted', 'lingering', 
     assert.deepEqual(faults.slice(0, 2), ['Video H.264 2D: the stored clip could not be fetched.', 'Video H.264 3D: the stored clip could not be fetched.']);
     return;
   }
+  if (mode === 'refused') { assert.deepEqual(faults, []); assert.deepEqual(missing, ['Video: this PC records no video format (Intel Quick Sync recording is not available in this release.).']); assert.ok(!calls.some(call => call.includes('video-start'))); return assert.match(text, /Video: not tested, this PC records no video format \(Intel Quick Sync/); }
+  if (mode === 'preunread') { assert.deepEqual(faults, []); assert.equal(missing.filter(line => /^Video (?:H\.264|HEVC) [23]D: .*could not be read before/.test(line)).length, 4, missing.join(' | ')); return assert.match(text, /Video H\.264 2D: not recorded, the library could not be read before it started/); }
   if (mode === 'unlisted') return assert.deepEqual(faults.slice(0, 2), ['Video H.264 2D: not listed in Recordings after it stopped.', 'Video H.264 3D: not listed in Recordings after it stopped.']);
   if (mode === 'lingering') return assert.deepEqual(faults, ['Video teardown: the recorder is still recording.']);
   if (mode === 'unread') { assert.deepEqual(faults, [], 'an unread final poll after a saving reply is no live recorder'); assert.equal(missing.at(-1), 'Video teardown: the library could not be read.'); return assert.match(text, /Video teardown: not checked, the library could not be read\./); }
@@ -738,7 +741,7 @@ for (const mode of ['reads', 'unswitchable', 'broken', 'unlisted', 'lingering', 
   for (const format of ['H\\.264', 'HEVC']) {
     assert.match(text, new RegExp(`Video ${format} 2D: complete 6\\.1 s at 1920x1080 station\\.`));
     assert.match(text, new RegExp(`Video ${format} 3D: complete 6\\.1 s at 1920x1080 station\\.`));
-    assert.match(text, new RegExp(`Video ${format} 3D mode: the display's own picture, the left eye alone;`));
+    assert.match(text, new RegExp(`Video ${format} 3D mode: one picture at the display's size \\(a 3D run records one eye\\);`));
   }
   for (const view of ['H\\.264 2D', 'H\\.264 3D', 'HEVC 2D', 'HEVC 3D']) assert.match(text, new RegExp(`Video ${view} range: the first 1 KiB by byte range is the stored bytes\\.`));
   for (const view of ['H\\.264 2D', 'H\\.264 3D', 'HEVC 2D', 'HEVC 3D']) assert.match(text, new RegExp(`Video ${view} stored bytes: unchanged by reading\\.`));

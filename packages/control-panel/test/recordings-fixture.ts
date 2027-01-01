@@ -39,7 +39,7 @@ type PhotoKind = 'single' | 'stereo' | 'transparent';
  * eye (blue) side by side. A transparent one has no background, as a headset's app layer has: the left eye fills its
  * half, and the right eye only the band from 40 % to 70 % of its width.
  */
-function photoFile(kind: PhotoKind): Buffer {
+export function photoFile(kind: PhotoKind): Buffer {
   if (kind === 'single') return png(640, 360, x => x < 320 ? RED : BLUE);
   if (kind === 'stereo') return png(1280, 360, x => x < 640 ? RED : BLUE);
   return png(1280, 360, x => x < 640 ? RED : x >= 640 + 256 && x < 640 + 448 ? BLUE : CLEAR);
