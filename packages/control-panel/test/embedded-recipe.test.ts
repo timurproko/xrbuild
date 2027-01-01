@@ -60,9 +60,11 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // plugin-manager.ts (agents plugin) reads an optional glyphDetail flag from a plugin manifest for the plugin icon's tint. It only adds a manifest field a plugin may set; no component build reads it, so built output cannot differ and the recipe stays 1.
 // Bounded reads preserve source and installed receipt bytes; check-only HTML finalization emits nothing.
 // embedded-inputs.ts (screenshots) skips a workspace `screenshots` folder when hashing inputs, as it does `recordings`, so captures never change a fingerprint. No component keeps sources there, so built output cannot differ and the recipe stays 1.
+// service-artifacts.ts and embedded-inputs.ts (shared readiness answers) keep one readiness answer and hash the inputs again only when a size and modification-time walk moves. What is copied, installed or built is unchanged, so built output cannot differ and the recipe stays 1.
 // plugin-manager.ts (conditional runtime settings) checks a visibility rule; effective build settings are unchanged.
 // The additive runtime declarations affect delivery payloads, not the embedded component, app, or working-copy builds.
-const RECORDED = { recipe: 1, files: '310eaef8af1ea41af4ec10fe0ccefba5c256640631b07947f6fbae53d98d21eb' };
+// Discovery can reuse a validated fingerprint, without changing the source digest, build steps or generated output.
+const RECORDED = { recipe: 1, files: 'a813c08b734361872d1a0c5d7704bb3771bee426d88de12ffe60dce275a87731' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

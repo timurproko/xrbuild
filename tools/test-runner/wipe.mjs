@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { measureTestTree, newestTestTreeChange, removeTestTree } from './tree.mjs';
 import { readRunMarker } from './scratch.mjs';
+import { liveProcesses, processSnapshot } from './processes.mjs';
 
 export const RUN_NAME = /^r-[a-z0-9]{6}$/;
 /**
@@ -17,19 +18,21 @@ export const RECENT_RUN_MS = 15 * 60 * 1000;
 /** The runner and the test command it started; any of them still running keeps the run. */
 const runProcesses = marker => [marker.pid, ...(Array.isArray(marker.children) ? marker.children : [])];
 
-/** True when the process may still run: only a positive "no such process" counts as gone. */
-export function processMayRun(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return true;
-  try { process.kill(pid, 0); return true; } catch (error) { return error.code !== 'ESRCH'; }
+/** The first of `pids` that may still run, or undefined. */
+async function firstLive(pids, mayRun) {
+  for (const pid of pids) if (await mayRun(pid)) return pid;
+  return undefined;
 }
 
 /**
  * Classifies the `r-<6>` children of one scratch parent. `idle` runs are removable; everything else is reported with
  * its reason and left alone. Other names (workflow task content) are not runs and are not listed.
  */
-export async function listScratchRuns(parent, { user = os.userInfo().username, current = process.env.XRB_TEST_RUN, mayRun = processMayRun, recentMs = RECENT_RUN_MS, now = Date.now, newestChange = newestTestTreeChange } = {}) {
+export async function listScratchRuns(parent, options = {}) {
+  const { user = os.userInfo().username, current = process.env.XRB_TEST_RUN, recentMs = RECENT_RUN_MS, now = Date.now, newestChange = newestTestTreeChange } = options;
   const resolved = path.resolve(parent);
   if (!path.isAbsolute(parent) || path.parse(resolved).root === resolved) throw new Error(`A scratch parent must be an absolute folder, not a volume root: ${parent}`);
+  const mayRun = options.mayRun ?? liveProcesses({ snapshot: () => processSnapshot(resolved) });
   let entries;
   try { entries = await fs.readdir(resolved, { withFileTypes: true }); }
   catch (error) { if (error.code === 'ENOENT') return { parent: resolved, absent: true, runs: [], untouched: [] }; throw error; }
@@ -42,7 +45,7 @@ export async function listScratchRuns(parent, { user = os.userInfo().username, c
     if (!marker) { untouched.push({ name: entry.name, path: run, reason: 'no valid run marker' }); continue; }
     if (marker.user !== user) { untouched.push({ name: entry.name, path: run, reason: `owned by another user (${marker.user})` }); continue; }
     if (current && marker.token === current) { untouched.push({ name: entry.name, path: run, reason: 'the current run' }); continue; }
-    const live = runProcesses(marker).find(pid => mayRun(pid));
+    const live = await firstLive(runProcesses(marker), mayRun);
     if (live !== undefined) { untouched.push({ name: entry.name, path: run, reason: `in use by process ${live}` }); continue; }
     if (recentMs > 0) {
       // One run that cannot be inspected is kept with its reason; it never stops the listing of the other runs.
@@ -63,11 +66,12 @@ export async function listScratchRuns(parent, { user = os.userInfo().username, c
 export async function wipeScratchRuns(parents, options = {}) {
   const reports = [];
   for (const parent of [...new Set(parents.map(p => path.resolve(p)))]) {
-    const listed = await listScratchRuns(parent, options), runs = [];
+    const mayRun = options.mayRun ?? liveProcesses({ snapshot: () => processSnapshot(parent) });
+    const listed = await listScratchRuns(parent, { ...options, mayRun }), runs = [];
     for (const run of listed.runs) {
       const measured = await measureTestTree(run.path);
-      const again = await readRunMarker(run.path), mayRun = options.mayRun ?? processMayRun;
-      if (again?.token !== run.marker.token || runProcesses(again).some(pid => mayRun(pid))) { runs.push({ ...run, bytes: measured.bytes, result: 'skipped', reason: 'the run changed or started again', removedBytes: 0, errors: [] }); continue; }
+      const again = await readRunMarker(run.path);
+      if (again?.token !== run.marker.token || await firstLive(runProcesses(again), mayRun) !== undefined) { runs.push({ ...run, bytes: measured.bytes, result: 'skipped', reason: 'the run changed or started again', removedBytes: 0, errors: [] }); continue; }
       const removal = await removeTestTree(run.path);
       runs.push({ ...run, bytes: measured.bytes, result: removal.result, reason: removal.result === 'removed' ? 'run-removed' : 'removal-failed', removedBytes: removal.removedBytes, errors: removal.errors });
     }

@@ -13,10 +13,17 @@
 dialog.shot-viewer { width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; display: none; flex-direction: column; background: var(--ds-surface-page); }
 dialog.shot-viewer[open] { display: flex; }
 
-/* Header: the main header's height as measured (--ds-app-bar-height), its line included, and its inline padding, so the
-   name starts where "XR Build" does and the last button ends where the main header's last control does. */
-.shot-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); align-items: center; gap: var(--ds-space-8); height: var(--ds-app-bar-height, var(--top-h)); padding: 0 var(--ds-workspace-inline); border-bottom: 1px solid var(--ds-border-default); }
-.shot-bar > * { height: 28px; }
+/* Header: the main header as measured (workspace-layout.js): its height, its line included, its inline padding, and the
+   middle of "XR Build", where this row's middle sits. So the name starts where "XR Build" does and on its line, and the
+   last button ends where the main header's last control does. Where the main header wraps onto more lines in a narrow
+   window, "XR Build" stays on the first, and so does this row. Unmeasured, the row is centred above the line. */
+.shot-bar {
+  --shot-bar-height: var(--ds-app-bar-height, var(--top-h)); --shot-bar-row: 28px;
+  --shot-bar-middle: var(--ds-app-bar-brand-middle, calc((var(--shot-bar-height) - 1px) / 2));
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); grid-template-rows: var(--shot-bar-row); align-content: start; align-items: center; gap: var(--ds-space-8);
+  height: var(--shot-bar-height); padding: calc(var(--shot-bar-middle) - var(--shot-bar-row) / 2) var(--ds-app-bar-inline, var(--ds-workspace-inline)) 0; border-bottom: 1px solid var(--ds-border-default);
+}
+.shot-bar > * { height: var(--shot-bar-row); }
 /* The name is set as "XR Build" is (.ds-brand) in a row exactly one such line high, so the two share a centre and a
    baseline. The platform badge shares the row; where both do not fit, it wraps out of the row and is clipped, and the
    name takes the row and shortens with an ellipsis. */
@@ -29,8 +36,8 @@ dialog.shot-viewer[open] { display: flex; }
 .shot-actions > span { display: flex; }
 /* An icon button pushes itself to the end of its row (margin-left: auto); in the viewer each sits where its row puts it. */
 .shot-actions button.ds-icon-button, .shot-overlay button.ds-icon-button { margin-left: 0; }
-/* The Copied notice keeps the panel's own place, just before the Copy image button on the header's row, as in the log blocks (showCopyStatus). Only where that spot would reach the eye switch or the name does the viewer mark it data-below: it then drops under the button, over the stage, its right edge meeting the button's, 6 px under the header's line. */
-.shot-actions > .ds-action-pill[data-below] { translate: calc(-100% + 34px) 29px; }
+/* The Copied notice keeps the panel's own place, just before the Copy image button on the header's row, as in the log blocks (showCopyStatus). Only where that spot would reach the eye switch or the name does the viewer mark it data-below: it then drops under the button, over the stage, its right edge meeting the button's and its top 1 px under the header's lower edge, however tall the header is, so pixel snapping never draws it over the header's line. It is placed from the button's middle, which is the row's. */
+.shot-actions > .ds-action-pill[data-below] { translate: calc(-100% + 34px) calc(var(--shot-bar-height) - var(--shot-bar-middle) + 1px); }
 /* The viewer itself holds focus between presses; it shows no ring of its own. */
 dialog.shot-viewer:focus, dialog.shot-viewer:focus-visible { outline: none; }
 

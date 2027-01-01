@@ -743,14 +743,14 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     }
     await navigate(`${f.url}design?page=debug-test`,frameReady);
     const sample=(name:string)=>`document.querySelector('iframe[title="Debug test: ${name}"]')?.contentDocument`;
-    for (const [name,heading,badges] of [['Blocked preparation','Prepare test',[['Running',true],['Done',false],['Not ready',true]]],['Observation','Open from library',[['Running',false]]]] as const) {
+    for (const [name,heading,badges] of [['Blocked preparation','Prepare test',[['Running',true],['Done',false],['Done',false],['Not ready',true]]],['Observation','Open from library',[['Running',false]]]] as const) {
       const doc=sample(name); await until(evaluate,`!!${doc}?.querySelector('dialog[open]')`);
       assert.equal(await evaluate(`${doc}.querySelector('.ds-dialog-title').textContent`),heading);
       assert.deepEqual(await evaluate(`Array.from(${doc}.querySelectorAll('dialog .state'),b=>[b.textContent,b.classList.contains('busy')])`),badges);
     }
     const blocked=sample('Blocked preparation');
     await evaluate(`Array.from(${blocked}.querySelectorAll('button')).find(b=>b.textContent==='Retry preparation').click()`);
-    await until(evaluate,`${blocked}.querySelector('.ds-dialog-instruction')?.textContent==='First launch: is the app immersive with hands?'`);
+    await until(evaluate,`${blocked}.querySelector('.ds-dialog-instruction')?.textContent==='Can you see the app and your hands?'`);
     await evaluate(`${blocked}.querySelector('.ds-dialog-corner-actions button').click()`);
     await until(evaluate,`!${blocked}.querySelector('dialog[open]')`);
     await openFixture('dialogs','state=icon-studio',navigate,f.url);
@@ -1432,6 +1432,8 @@ test('Controller map page draws the app\'s Controller tab: Left and Right tabs, 
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
     await openFixture('controller-map','state=left',navigate,f.url);
     f.apiRequests.length=0;
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-section="general"] .ds-field-label')].map(field => [field.firstChild.textContent.trim(), field.querySelector('.dropdown-btn').textContent.trim()])`),
+      [['Output', 'MR'], ['Input', '2 selected']], 'the sample includes the current Headset Display controls before Controller');
     const shown=`[...document.querySelectorAll('[data-controller-settings][data-controller-hand]')].filter(e=>e.getClientRects().length)`;
     const chooseHand=async(label:string)=>{
       await evaluate(`[...document.querySelectorAll('.ds-secondary-tabs [role=tab]')].find(e=>e.textContent==='${label}').click()`);
@@ -1471,6 +1473,7 @@ test('Controller map page draws the app\'s Controller tab: Left and Right tabs, 
     await evaluate(`document.querySelector('[data-slot="left.squeeze"]').dispatchEvent(new MouseEvent('mouseover',{bubbles:true}))`);
     assert.equal(await evaluate(`document.querySelector('.ds-controller-art [data-input="left.squeeze"]').classList.contains('is-active')`),true);
     await openFixture('controller-map','state=running',navigate,f.url);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-section="general"] .dropdown-btn')].map(b=>b.disabled)`),[false,false],'Output and Input stay available while the app runs');
     assert.equal(await evaluate(`[...document.querySelectorAll('.ds-controller-menu .dropdown-btn')].every(b=>b.disabled)`),true,'a running app keeps its bindings read-only');
     await openFixture('controller-map','state=warnings',navigate,f.url);
     assert.equal(await evaluate(`document.querySelector('[data-settings-section="controllers"] [role=alert]')?.textContent.includes('Invalid controller mapping store')`),true);

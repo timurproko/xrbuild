@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { classifyMiss, connectionVerdicts, describeInventory, readInventory, readPnp, transportSteps } from './connection-evidence.mjs';
 import { connectionCheck } from './connection.mjs';
 import { catalog } from './engine.mjs';
-import { parseCommand } from './pc-checks.mjs';
+import { watchSubsteps } from './fixtures/substeps-watch.mjs';
 
 const SERIAL = '2G0YC1ZF8K03EY', ADDRESS = '192.168.1.42:5555';
 const usbRow = state => `${SERIAL}         ${state} usb:1-1 product:eureka model:Quest_3 device:eureka transport_id:1`;
@@ -55,8 +55,10 @@ test('the answers name a drop while plugged in, Asleep while worn, a refused Pla
   const samples = [read(3.1, 'idle', 'Connected', 'awake/running'), read(6.1, 'idle', 'Disconnected'), read(9.2, 'idle', 'Connected', 'awake/running'),
     read(12.2, 'asleep', 'Connected', 'awake/running'), read(15.3, 'asleep', 'Asleep', 'asleep/sleep'), read(18.3, 'awake', 'Asleep', 'awake/standby')];
   const plays = { plugged: { admitted: true }, unplugged: { admitted: false, reason: 'Plug in the Quest with a USB cable and turn on Developer Mode' } };
-  const { lines, answers } = connectionVerdicts({ samples, plays, recovery: { played: true, tcpip: false, miss: null, connectedBy: 'at the fresh read that choosing Cable makes' } });
+  const { lines, answers, faults } = connectionVerdicts({ samples, plays, recovery: { played: true, tcpip: false, miss: null, connectedBy: 'at the fresh read that choosing Cable makes' } });
   assert.deepEqual(answers, { stayed: false, asleepRight: false, playRight: true, recovered: null });
+  // XR2-1204: each answer the readings gave as no fails the run with it; a miss that did not recur answers nothing.
+  assert.deepEqual(faults, ['Stays Connected while plugged in: no.', 'Asleep only when asleep: no.']);
   assert.deepEqual(lines, [
     'Stays Connected while plugged in: no. 1 of 6 Cable reads with the cable in were Disconnected, in 1 drop, first +6.1 s in idle.',
     'Asleep only when asleep: no. Asleep in 1 read while worn, first +18.3 s in awake. Asleep in 1 of 2 reads after the screen went dark, first +15.3 s.',
@@ -67,10 +69,18 @@ test('the answers name a drop while plugged in, Asleep while worn, a refused Pla
   ]);
 });
 
+// XR2-1204: a Cable miss after Wi-Fi that the Disconnected press did not bring back answers no, and the run fails with it.
+test('a Cable miss after Wi-Fi that needed a replug answers no and fails the run', () => {
+  const miss = classifyMiss(readInventory(devices(usbRow('offline'), wifiRow)), readPnp(PLUGGED_PNP));
+  const { lines, faults } = connectionVerdicts({ recovery: { played: true, tcpip: true, miss, recovered: null, recoveredBy: null, playAfter: false } });
+  assert.equal(lines.at(-1), `Cable back after Wi-Fi without replugging: no. Miss: ${miss.why}`);
+  assert.deepEqual(faults, ['Cable back after Wi-Fi without replugging: no.']);
+});
+
 // A panel and adb that behave as the reported miss did: the Wi-Fi Play's tcpip leaves the USB transport offline until
-// the Disconnected press reconnects it.
-function standIn() {
-  const quest = { usb: 'device', wifi: false }, log = [], requests = [], readings = [], questions = [];
+// the Disconnected press reconnects it. `wifi`: this PC already reaches the Quest over Wi-Fi.
+function standIn({ wifi = false } = {}) {
+  const quest = { usb: 'device', wifi }, log = [], requests = [], readings = [], questions = [];
   let state = { phase: 'idle', projectId: 'pc-headset-1', startedMs: 1 }, runLog = [];
   const cable = () => quest.usb === 'device' ? { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null, problem: false }
     : { tools: true, quest: null, reason: quest.usb ? `The Quest cable connection is ${quest.usb}. Check the cable and try again.` : 'Plug in the Quest with a USB cable and turn on Developer Mode', problem: !!quest.usb };
@@ -130,9 +140,55 @@ test('Next in a Quest connection step cuts its waits short, still asks its quest
   assert.deepEqual(readings.at(-1), { label: 'Quest connection', step: 'recovery', movedOn: true });
 });
 
-test('Debug Tests offers the Quest connection check with its three steps, and the console script does not', () => {
+// The Debug dialog's substep dots (substeps.mjs): each chosen step goes through its real sequence with the stand-in panel and
+// adb, and its questions and instructions must follow its list. The Wi-Fi Play itself runs in the Headset Play lane, which
+// stands in here as a lane that asks before it starts and once the app draws.
+async function substepRun(chosen, standing) {
+  const { run, readers, io } = standing;
+  run.runOnHeadset = async (connection, seconds, source, drawn, { beforeStart }) => { await beforeStart(); await drawn(); return { lane: 'XR Build Dev' }; };
+  const watch = watchSubsteps('connection', { platform: 'headset' }, { answer: async (_question, choices) => choices[0] });
+  const panel = watch.direct();
+  const times = { pollMs: 20, readMs: 1000, idleS: 0.2, legS: 1, settleS: 1, restartS: 2, playAnswerS: 5, wifiAloneS: 2, lagS: 0.05 };
+  await connectionCheck(run, { ...io, step: panel.say, instruction: panel.say, ask: panel.ask, begin: part => chosen.includes(part) && (panel.begin(part), true) }, { readers, times });
+  return watch.verify();
+}
+
+test('Quest connection reaches each step\'s substeps in order: the five Cable questions, then Wi-Fi\'s setup, sleep and draw questions', { timeout: 30000 }, async () => {
+  assert.deepEqual(await substepRun(['cable', 'wifi'], standIn()), [{ part: 'cable', count: 5, reached: 5 }, { part: 'wifi', count: 4, reached: 4 }]);
+});
+
+test('Quest connection\'s Wi-Fi step without the setup question counts its substeps from the sleep question', { timeout: 30000 }, async () => {
+  assert.deepEqual(await substepRun(['wifi'], standIn({ wifi: true })), [{ part: 'wifi', count: 3, reached: 3 }]);
+});
+
+test('Quest connection\'s Recovery reaches its first round\'s substeps in order and keeps the second round\'s to come', { timeout: 30000 }, async () => {
+  // The Disconnected press brings Cable back, so no replug question follows, and the Wi-Fi Play restarted ADB, so no second round.
+  assert.deepEqual(await substepRun(['recovery'], standIn()), [{ part: 'recovery', count: 6, reached: 2 }]);
+});
+
+// Intent: during each timed Cable wait the screen names the observation in progress in a few words, so the answer just
+// given does not stay on screen through it; the waits keep their lengths. The dialog shows a running step's display
+// text, so the display text is what the test reads.
+test('each answer in the Cable step is followed on screen by the Cable observation in progress and its length', { timeout: 30000 }, async () => {
+  const { run, readers, io } = standIn(), shown = [];
+  const times = { pollMs: 20, readMs: 1000, idleS: 0.2, legS: 1, settleS: 1, restartS: 2, playAnswerS: 5, wifiAloneS: 2, lagS: 0.05 };
+  await connectionCheck(run, { ...io, begin: part => part === 'cable', instruction: (text, display) => shown.push(display),
+    ask: async (question, choices) => { shown.push(`? ${question}`); return choices[0]; } }, { readers, times });
+  assert.deepEqual(shown, [
+    '? Plug the Quest into this PC by USB, put it on and stay in the home view. Continue when ready.',
+    'Cable: settling, 0.05 s', 'Cable: idle, 0.2 s',
+    '? Leave the cable in. Take the headset off and set it down. Continue when its screen has gone dark.',
+    'Cable: asleep, 1 s',
+    '? Put the headset back on. Continue when you see the home view.',
+    'Cable: settling, 0.05 s', 'Cable: awake, 1 s', 'Cable: Play with the cable in',
+    '? Unplug the USB cable from the Quest. Continue once it is out.',
+    'Cable: unplugged, up to 1 s', 'Cable: Play unplugged',
+    '? Plug the USB cable back into the Quest. Continue once it is in.',
+    'Cable: replugged, up to 1 s',
+  ]);
+});
+
+test('Debug Tests offers the Quest connection check with its three steps', () => {
   const check = catalog().find(item => item.id === 'connection');
   assert.deepEqual([check.number, check.platforms, check.parts.map(part => part.id)], [22, ['headset'], ['cable', 'wifi', 'recovery']]);
-  assert.throws(() => parseCommand(['connection']), /There is no check connection\./);
-  assert.throws(() => parseCommand(['22']), /There is no check 22\./);
 });

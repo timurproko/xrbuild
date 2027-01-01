@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import ts from 'typescript';
+import ts from 'typescript-5';
 import { test } from 'node:test';
 import { publicationResultHtml, publisherAccessExplains } from '../ui/shared/models/publisher-account.ts';
 import { appSource } from './app-source.ts';

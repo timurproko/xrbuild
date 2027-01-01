@@ -18,7 +18,7 @@ const NO_READING = { preference: 'unread', events: [], removedAfter: null };
 
 /**
  * Takes the Recordings photo of the app as it is now, reads it back, and removes it again so the test leaves no photos behind.
- * Resolves to what was read, or to the reason there is nothing to read.
+ * Resolves to what was read, or to the reason there is nothing to read; `opened: false` marks a photo taken that did not open again.
  */
 export async function photoReading(run, api) {
   let record;
@@ -28,9 +28,10 @@ export async function photoReading(run, api) {
     const response = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/image?id=${encodeURIComponent(record.id)}`);
     const bytes = response.ok ? Buffer.from(await response.arrayBuffer()) : Buffer.alloc(0);
     const reading = { width: record.width, height: record.height, layout: record.layout, scene: record.scene ?? null, mode: record.mode ?? null, mono: record.mono ?? null, bytes: bytes.byteLength, mediaSync: record.mediaSync ?? null };
-    if (record.layout === 'sbs') {
+    if (!bytes.byteLength) Object.assign(reading, { opened: false, error: `the photo did not open again (the panel answered ${response.status})` });
+    else if (record.layout === 'sbs') {
       try { reading.halves = readEyeHalves(bytes); reading.markers = readEyeMarkers(bytes); }
-      catch (error) { reading.error = `the photo could not be read back (${error.message})`; }
+      catch (error) { Object.assign(reading, { opened: false, error: `the photo could not be read back (${error.message})` }); }
     }
     return reading;
   } finally { await api(run.port, 'POST', '/api/screenshots/delete', { id: record.id }).catch(() => {}); }
@@ -40,19 +41,21 @@ export async function photoReading(run, api) {
 const roomPhoto = photo => photo.layout === 'single' && photo.mode === 'mr' && !photo.mono;
 
 /**
- * The log lines of one photo, and whether it passed. In VR: two distinct eyes, the box in each its own eye, and the VR session.
- * In MR: one picture from the Quest's own capture, which holds the room, stored as MR and not as a fallback.
+ * The log lines of one photo, whether it passed, and its `faults`: what the photo shows broken, which makes the run failed. In VR:
+ * two distinct eyes, the box in each its own eye, and the VR session. In MR: one picture from the Quest's own capture, which holds
+ * the room, stored as MR and not as a fallback. A photo not taken and a mono fallback with its reason are not passed, not faults.
  */
 export function photoLines(asked, photo) {
-  if (!photo) return { lines: ['      no photo was taken here (the person moved on)'], passed: false };
-  if (photo.error && !photo.layout) return { lines: [`      ${photo.error}`], passed: false };
-  if (asked === 'mr' && roomPhoto(photo)) return { passed: true, lines: [`      Photo: one ${photo.width}x${photo.height} picture (${kb(photo.bytes)}) from the Quest's own capture, which holds the room as the wearer sees it, stored as mr session; not marked Stereo`] };
-  if (photo.layout !== 'sbs') return { lines: [`      mono, not two eyes: a single ${photo.width}x${photo.height} system view${photo.mono ? ` because ${photo.mono[0].toLowerCase()}${photo.mono.slice(1)}` : ''}${roomPhoto(photo) ? ', stored as mr session although VR was asked' : ''}. It is not marked Stereo.`], passed: false };
-  if (!photo.halves) return { lines: [`      ${photo.error}`], passed: false };
-  if (asked === 'mr') return { lines: [`      WRONG: two app-drawn eyes (${photo.width}x${photo.height}, stored as ${photo.mode ?? 'no'} session), which leave the room out; MR should be the Quest's own picture`], passed: false };
+  if (!photo) return { lines: ['      no photo was taken here (the person moved on)'], passed: false, faults: [] };
+  if (photo.error && !photo.halves) return { lines: [`      ${photo.error}`], passed: false, faults: photo.opened === false ? ['Photo did not open again.'] : [] };
+  if (asked === 'mr' && roomPhoto(photo)) return { passed: true, faults: [], lines: [`      Photo: one ${photo.width}x${photo.height} picture (${kb(photo.bytes)}) from the Quest's own capture, which holds the room as the wearer sees it, stored as mr session; not marked Stereo`] };
+  if (photo.layout !== 'sbs') return { lines: [`      mono, not two eyes: a single ${photo.width}x${photo.height} system view${photo.mono ? ` because ${photo.mono[0].toLowerCase()}${photo.mono.slice(1)}` : ''}${roomPhoto(photo) ? ', stored as mr session although VR was asked' : ''}. It is not marked Stereo.`], passed: false, faults: [] };
+  if (asked === 'mr') return { lines: [`      WRONG: two app-drawn eyes (${photo.width}x${photo.height}, stored as ${photo.mode ?? 'no'} session), which leave the room out; MR should be the Quest's own picture`], passed: false, faults: ['Two app eyes, not the room.'] };
   const { halves, markers } = photo, apart = halves.differing > 0.001, routed = /only in the left eye/.test(markers.verdict), asks = photo.mode === asked;
   const room = halves.transparentLeft + halves.transparentRight === 0 ? 'the app\'s own background fills both eyes, no room' : 'some pixels are transparent although VR has no room behind the app';
-  return { passed: apart && routed && asks, lines: [
+  // A box in the wrong eye is a fault; neither box seen can be an app that hides them, so it is only not passed.
+  const faults = [asks ? '' : `Stored as ${photo.mode ?? 'no'} session, not ${asked}.`, apart ? '' : 'One view drawn twice.', /wrong eye/.test(markers.verdict) ? 'A box showed in the wrong eye.' : ''].filter(Boolean);
+  return { passed: apart && routed && asks, faults, lines: [
     `      Photo: ${photo.width}x${photo.height} side by side (${halves.eyeWidth}x${halves.eyeHeight} each eye), ${photo.scene === 'app' ? 'app scene only' : 'source not labelled'}, stored as ${photo.mode ?? 'no'} session${asks ? '' : ` (asked for ${asked}: WRONG)`}`,
     `      Eyes: the halves differ in ${pct(halves.differing)} of pixels${apart ? ', two views' : ', WRONG: one view drawn twice'}`,
     `      Markers: ${markers.verdict} (left box ${markers.magentaLeft} px left / ${markers.magentaRight} px right, right box ${markers.cyanRight} px right / ${markers.cyanLeft} px left)`,
@@ -121,6 +124,10 @@ export function eyeResults(rows, galleryAnswer = null) {
   return lines;
 }
 
+/** The failures of every photo taken, each under its link and step, for the run's outcome. */
+export const eyeFaults = rows => rows.flatMap(row => (row.phases ?? []).flatMap(phase =>
+  photoLines(phase.mode, phase.reading).faults.map(text => `${row.name.split(' · ')[0]} ${phase.name}: ${text}`)));
+
 /**
  * Reads each capture-service photo's window again after the last photo, from its own start to the next photo's start (or now), so an
  * upload that came after the photo step's wait still counts. A failed read keeps what the photo step read.
@@ -155,5 +162,5 @@ export async function eyesCheck(run, options, { step, api, begin, withRelaunch, 
   await lateReadings(run, api, rows);
   // Asked once, and only when the Quest's own log showed an upload: then the MR photo may be in the wearer's account.
   const gallery = ask && anyUpload(rows) ? await ask('The headset logged an upload to your Meta account. Is the photo taken in MR still at meta.com/gallery?', ['Yes', 'No', 'Did not look']) : null;
-  return { phases: [], results: eyeResults(rows, gallery) };
+  return { phases: [], results: eyeResults(rows, gallery), faults: eyeFaults(rows) };
 }

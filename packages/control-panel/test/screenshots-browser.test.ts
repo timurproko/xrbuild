@@ -113,9 +113,17 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
       const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
     };
+    // The frame has the recording's shape from its details at once but shows the picture only once the image has loaded and
+    // decoded; a screenshot before then reads the page through the empty frame. This waits for both and for a drawn frame.
+    const painted = async () => {
+      const images = `[...document.querySelectorAll('dialog.shot-viewer .shot-frame img')]`;
+      await until(`${images}.length > 0 && ${images}.every(i => i.complete && i.naturalWidth > 0)`);
+      await evaluate(`Promise.all(${images}.map(i => i.decode())).then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))`);
+    };
     // Colour of the picture's three inner columns at one side of the frame, read from a real screenshot: the fixture's left eye is
     // pure red and its right eye pure blue, so any blue in the left view (or red in the right) is the other eye showing.
     const edge = async (side: 'left' | 'right') => {
+      await painted();
       const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       return await evaluate(`(async () => {
         const f = document.querySelector('dialog.shot-viewer .shot-frame').getBoundingClientRect();
@@ -145,12 +153,12 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
     const eyes = `[...document.querySelectorAll('dialog.shot-viewer .shot-eyes [role="tab"]')].map(b=>[b.textContent,b.getAttribute('aria-selected')])`;
     assert.deepEqual(await evaluate(eyes), [['Left', 'true'], ['Right', 'false'], ['Compare', 'false']]);
     assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer .shot-count').textContent`), '2 of 2');
-    await shot('preview-left');
     for (const [r, , b] of await edge('right')) assert.ok(b < 40 && r > 200, `the left-eye view shows only the left eye at its right edge: ${r},${b}`);
+    await shot('preview-left');
     await evaluate(`document.querySelectorAll('dialog.shot-viewer .shot-eyes [role="tab"]')[1].click()`);
     await until(`document.querySelector('dialog.shot-viewer .shot-frame').dataset.eye === 'right'`);
-    await shot('preview-right');
     for (const [r, , b] of await edge('left')) assert.ok(r < 40 && b > 200, `the right-eye view shows only the right eye at its left edge: ${r},${b}`);
+    await shot('preview-right');
     // Compare lays both eyes over each other behind one divider, each with its label.
     await evaluate(`document.querySelectorAll('dialog.shot-viewer .shot-eyes [role="tab"]')[2].click()`);
     await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe .shot-frame').length === 2`);
@@ -766,7 +774,12 @@ test('each recording is one card: picture edge to edge, marks together top right
     // The look of a card and of a sidebar app row once its colour transitions end: the outline's colour and width, the
     // fill, the corner and any shadow, with the card's and its picture's boxes so a change of look is seen not to move them.
     const SIDEBAR = '#projects button.ds-sidebar-list-item', row = (current: boolean) => `[...document.querySelectorAll('${SIDEBAR}')].find(r => (r.getAttribute('aria-current') === 'true') === ${current})`;
-    const look = (expr: string) => evaluate(`(async () => { const e = ${expr}; await Promise.allSettled(e.getAnimations().map(a => a.finished)); const s = getComputedStyle(e), after = getComputedStyle(e, '::after'), p = e.querySelector('.ds-media-card-picture');
+    // Pointer moves start a style transition. Read the current element only once its transition finishes, since a
+    // recording update may also remove the original card while the test waits.
+    const look = (expr: string, hovered = false) => evaluate(`(async () => { let e;
+      for (;;) { e = ${expr}; if (${hovered} && !e.matches(':hover')) { await new Promise(requestAnimationFrame); continue; }
+        await Promise.allSettled(e.getAnimations().map(a => a.finished)); if (e.isConnected && e === (${expr})) break; }
+      const s = getComputedStyle(e), after = getComputedStyle(e, '::after'), p = e.querySelector('.ds-media-card-picture');
       return { look: [s.borderTopColor, s.borderRightColor, s.borderBottomColor, s.borderLeftColor, s.borderTopWidth, s.backgroundColor, s.borderTopLeftRadius, s.boxShadow, after.content === 'none' ? 'none' : after.boxShadow],
         boxes: [e, p].filter(Boolean).map(b => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }) }; })()`) as Promise<{ look: string[]; boxes: number[][] }>;
     const hover = async (expr: string) => {
@@ -789,10 +802,10 @@ test('each recording is one card: picture edge to edge, marks together top right
       await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
       await away();
       const rest = { card: await look(headset), row: await look(row(false)) }, chosen = { card: await look(station), row: await look(row(true)) };
-      await hover(headset); const hovered = await look(headset);
-      await hover(row(false)); const rowHovered = await look(row(false));
-      await hover(station); const both = await look(station);
-      await hover(row(true)); const rowBoth = await look(row(true));
+      await hover(headset); const hovered = await look(headset, true);
+      await hover(row(false)); const rowHovered = await look(row(false), true);
+      await hover(station); const both = await look(station, true);
+      await hover(row(true)); const rowBoth = await look(row(true), true);
       await away();
       assert.deepEqual(rest.card.look, rest.row.look, `${theme}: a card at rest looks as an app row at rest`);
       assert.deepEqual(chosen.card.look, chosen.row.look, `${theme}: the selected card looks as the selected app row`);

@@ -61,9 +61,11 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
   return [defineRoute('GET', 'screenshots/state', 'screenshots', 'independent', true, handle),
     defineRoute('GET', 'screenshots/list', 'screenshots', 'wait', false, handle),
     defineRoute('GET', 'screenshots/media-sync', 'screenshots', 'wait', false, handle),
-    defineRoute('POST', 'screenshots/media-sync-note-ack', 'screenshots', 'sync', false, handle),
+    // A photo is taken from the running app's own page or headset, and the note's answer is one saved flag: neither reads plugin
+    // files or services, so a photo does not wait behind a plugin scan.
+    defineRoute('POST', 'screenshots/media-sync-note-ack', 'screenshots', 'independent', false, handle),
     defineRoute('GET', 'screenshots/image', 'screenshots', 'wait', false, handle),
-    defineRoute('POST', 'screenshots/capture', 'screenshots', 'sync', false, handle),
+    defineRoute('POST', 'screenshots/capture', 'screenshots', 'independent', false, handle),
     // Deleting a photo reads and removes only its own files, so it does not wait for a plugin check.
     defineRoute('POST', 'screenshots/delete', 'screenshots', 'independent', false, handle),
     defineRoute('POST', 'screenshots/open-folder', 'screenshots', 'independent', false, handle)];

@@ -4,6 +4,7 @@ import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {test} from 'node:test';
 import React from 'react';
+import {waitForFirstAppList} from './app-list.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const {componentApp,componentReact}=await import(pathToFileURL(createRequire(path.join(process.env.XRB_CORE,'packages/plugin-api/index.ts')).resolve('@xr-build/react/testing')));
 const href='http://127.0.0.1:5398/?app-panel=http%3A%2F%2F127.0.0.1%3A5191%2F&app-project=launcher';
@@ -23,7 +24,7 @@ test('Launcher declares transparent composition without freezing theme-owned opa
  const theme={...defaultTheme,id:'custom-composition',visuals:Object.fromEntries(Object.entries(defaultTheme.visuals).map(([role,recipe])=>[role,{...recipe,material(material){material.transparent=false;material.opacity=0.5;return material;}}]))};
  const state=await componentApp(root,{href,fetch:fetchCatalog});
  try{
-  const {LauncherScene}=await state.importEntry();for(let n=0;n<60;n++)state.tick(n*16);
+  const {LauncherScene}=await state.importEntry();await waitForFirstAppList(state);for(let n=0;n<60;n++)state.tick(n*16);
   const button=controls(state).find(c=>c.title.text==='Open Scene 1');assert.ok(button);
   for(const selected of [theme,defaultTheme,theme]){
    await state.act(()=>state.handle.update(React.createElement(LauncherScene,{theme:selected})));
@@ -55,7 +56,7 @@ for(const theme of ['default','accent'])for(const mode of ['perspective','orthog
  try{
   const {LauncherScene}=await state.importEntry();await state.act(()=>state.handle.update(React.createElement(LauncherScene,{theme})));
   state.app.setProjection(mode==='orthographic'?'orthographic':'perspective');if(mode==='stereo')state.app.runtime.setStereo(true);
-  for(let n=0;n<=60;n++)state.tick(n*1000/60);
+  await waitForFirstAppList(state);for(let n=0;n<=60;n++)state.tick(n*1000/60);
   assert.equal(cards(state).length,3);assert.deepEqual(cards(state).map(c=>c.userData.launcherCard.entry.title),['Scene 1','Scene 2','Scene 3']);
   const next=controls(state).find(c=>c.title.text==='Next page');
   if(input==='hand'){
@@ -80,7 +81,7 @@ for(const theme of ['default','accent'])for(const mode of ['perspective','orthog
 test('native swipe, right-button tilt/reset and explicit XR entry retain authored behavior',async()=>{
  const state=await componentApp(root,{href,fetch:fetchCatalog});state.canvas.clientWidth=800;
  try{
-  for(let n=0;n<=60;n++)state.tick(n*1000/60);
+  await waitForFirstAppList(state);for(let n=0;n<=60;n++)state.tick(n*1000/60);
   await state.act(()=>{native(state,'pointerdown',400,30);native(state,'pointermove',100,30);native(state,'pointerup',100,30);});
   assert.deepEqual(cards(state).map(c=>c.userData.launcherCard.entry.title),['Scene 4','Scene 5']);
   const interfaceRoot=cards(state)[0].parent.parent;
@@ -97,7 +98,7 @@ for(const theme of ['default','accent'])for(const refresh of ['description','ico
  const state=await componentApp(root,{href,fetch:async()=>available?Response.json({projects:present?[{id:'scene-1',entryExists:true,icon:{mtimeMs:revision},manifest:{kind:'app',name:'Scene 1',description}}]:[]}):new Response('',{status:503})});
  try{
   const {LauncherScene}=await state.importEntry();await state.act(()=>state.handle.update(React.createElement(LauncherScene,{theme})));
-  state.app.setProjection('orthographic');for(let n=0;n<=60;n++)state.tick(n*1000/60);
+  state.app.setProjection('orthographic');await waitForFirstAppList(state);for(let n=0;n<=60;n++)state.tick(n*1000/60);
   const original=cards(state)[0],button=controls(state).find(c=>c.title.text==='Open Scene 1');
   mousePress(state,button);await state.fire(60);
   const accepted=[...state.pending].find(([,timer])=>timer.delay===1150);assert.ok(accepted,'release accepts one navigation');
@@ -123,7 +124,7 @@ for(const theme of ['default','accent'])for(const refresh of ['description','ico
 
 test('scene teardown cancels navigation after the release delay has accepted it',async()=>{
  const state=await componentApp(root,{href,fetch:fetchCatalog});try{
-  for(let n=0;n<=60;n++)state.tick(n*1000/60);mousePress(state,controls(state).find(c=>c.title.text==='Open Scene 1'));await state.fire(60);
+  await waitForFirstAppList(state);for(let n=0;n<=60;n++)state.tick(n*1000/60);mousePress(state,controls(state).find(c=>c.title.text==='Open Scene 1'));await state.fire(60);
   assert.ok([...state.pending.values()].some(timer=>timer.delay===1150));await state.exports.dispose();await state.fire(1150);assert.equal(state.pending.size,0);assert.ok(!state.calls.some(c=>c.startsWith('navigate:')));
  }finally{await state.dispose();}
 });
@@ -132,7 +133,7 @@ for(const mode of ['perspective','orthographic','stereo'])for(const input of ['m
  const state=await componentApp(root,{href,fetch:fetchCatalog,input:{mouse:input==='mouse'}});state.canvas.clientWidth=800;
  try{
   const {LauncherScene,uiKitTheme}=await state.importEntry();assert.equal(uiKitTheme.defaultTheme,'accent');
-  state.app.setProjection(mode==='orthographic'?'orthographic':'perspective');if(mode==='stereo')state.app.runtime.setStereo(true);for(let n=0;n<60;n++)state.tick(n*16);
+  state.app.setProjection(mode==='orthographic'?'orthographic':'perspective');if(mode==='stereo')state.app.runtime.setStereo(true);await waitForFirstAppList(state);for(let n=0;n<60;n++)state.tick(n*16);
   const next=controls(state).find(c=>c.title.text==='Next page'),target=next.targets[0];let position;
   const sampled=z=>{const p=target.object.position.clone().set(0,0,target.top+z);position=target.object.localToWorld(p);};
   if(input==='mouse'){const[x,y]=point(state,next);native(state,'pointermove',x,y);native(state,'pointerdown',x,y);}else{
@@ -149,6 +150,6 @@ for(const mode of ['perspective','orthographic','stereo'])for(const input of ['m
 
 test('unmount retires held release actions and pending launch navigation',async()=>{
  const state=await componentApp(root,{href,fetch:fetchCatalog});try{
-  for(let n=0;n<=60;n++)state.tick(n*1000/60);const button=controls(state).find(c=>c.title.text==='Open Scene 1');mousePress(state,button);await state.exports.dispose();await state.fire(60);await state.fire(1150);assert.ok(!state.calls.some(c=>c.startsWith('navigate:')));assert.equal(state.pending.size,0);
+  await waitForFirstAppList(state);for(let n=0;n<=60;n++)state.tick(n*1000/60);const button=controls(state).find(c=>c.title.text==='Open Scene 1');mousePress(state,button);await state.exports.dispose();await state.fire(60);await state.fire(1150);assert.ok(!state.calls.some(c=>c.startsWith('navigate:')));assert.equal(state.pending.size,0);
  }finally{await state.dispose();}
 });

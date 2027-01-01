@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { endSuspendedLeftovers, killTree } from './jobs.ts';
 
 export const REMOTE_UPDATE_INTERVAL_MS = 5 * 60_000;
 /** The wait before the first retry of a list read that failed; each further failure doubles it, up to the check interval. */
@@ -13,15 +14,24 @@ export interface RemoteUpdateStatus { available: boolean; core: RemoteTip | null
 /** Reads the list a found offer opens; true once a list covering it is read. A job's start aborts `signal`. */
 export type PrepareOffer = (status: RemoteUpdateStatus, signal: AbortSignal) => Promise<boolean>;
 
-/** Abort/timeout resolves only after the child has exited, so job admission can drain it. */
+/** Sweeps for what cancelled checks left suspended. Shutdown waits for them, as the panel's exit would end them too. */
+const leftoverSweeps=new Set<Promise<void>>();
+
+/**
+ * Abort/timeout resolves only after the child has exited, so job admission can drain it. A process the ended tree left
+ * suspended holding the output is ended afterwards, so the answer never waits for that Windows process search.
+ */
 export const remoteGit = (args:string[], cwd:string, signal:AbortSignal, timeoutMs=8000):Promise<{code:number;output:string}> => new Promise(resolve => {
   if (signal.aborted) { resolve({code:1,output:''});return; }
+  const startedMs=Date.now();
   const child = spawn('git', ['-c', 'credential.interactive=false', ...args], {
     cwd, windowsHide:true, detached:process.platform!=='win32', stdio:['ignore','pipe','pipe'],
     env:{...process.env,GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never',
       GIT_SSH_COMMAND:process.env.GIT_SSH_COMMAND ?? 'ssh -oBatchMode=yes -oConnectTimeout=5'},
   });
-  let output='', failed=false, exited=false, settled=false;
+  let output='', failed=false, exited=false, settled=false, drained=false;
+  // The tree's processes were all alive until the later of these, so the sweep takes nothing created after it.
+  let exitedMs=0, endedMs=0, ended:number[]=[];
   let cleanup:Promise<void>=Promise.resolve();
   const finish = (code:number) => {
     if(settled)return;settled=true;clearTimeout(timer);signal.removeEventListener('abort',abort);
@@ -29,21 +39,23 @@ export const remoteGit = (args:string[], cwd:string, signal:AbortSignal, timeout
   };
   const drainCancelled = async () => {
     await cleanup;
-    if(!failed||!exited)return;
+    if(!failed||!exited||drained)return;drained=true;
+    // A pipe whose last writer has exited reaches end of file in the turn that reports the exit.
+    await new Promise(resolve=>setImmediate(resolve));
+    const held=[child.stdout,child.stderr].some(stream=>!stream.readableEnded);
     // Windows helpers/siblings can retain inherited pipe handles after Git exits. They must not
     // keep admission queued forever: tree cleanup and the owned process exit are the fence, not EOF.
     child.stdout.destroy();child.stderr.destroy();finish(1);
+    if(!held||process.platform!=='win32'||!child.pid)return;
+    const sweep=endSuspendedLeftovers({tree:[child.pid,...ended],fromMs:startedMs,toMs:Math.max(exitedMs,endedMs)});
+    leftoverSweeps.add(sweep);void sweep.then(()=>leftoverSweeps.delete(sweep));
   };
   const abort = () => {
     if(failed)return;failed=true;
     // Git may own an SSH/HTTP helper: cancellation must stop that tree, not orphan a network request.
     if(!exited) {
       if(process.platform==='win32'&&child.pid) {
-        cleanup=new Promise<void>(done=>{
-          const killer=spawn('taskkill',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});
-          killer.on('error',()=>{if(!exited)child.kill();done();});
-          killer.on('close',code=>{if(code&&!exited)child.kill();done();});
-        });
+        cleanup=killTree(child.pid).then(named=>{ended=named;endedMs=Date.now();if(!exited)child.kill();});
       } else { try { process.kill(-child.pid!, 'SIGKILL'); } catch { child.kill(); } }
     }
     void drainCancelled();
@@ -53,7 +65,7 @@ export const remoteGit = (args:string[], cwd:string, signal:AbortSignal, timeout
   child.stdout.setEncoding('utf8').on('data',(chunk:string)=>{ if(output.length<65536)output+=chunk;else abort(); });
   child.stderr.resume();
   child.on('error',()=>{failed=true;if(!child.pid){exited=true;void drainCancelled();}});
-  child.on('exit',()=>{exited=true;if(failed)void drainCancelled();});
+  child.on('exit',()=>{exited=true;exitedMs=Date.now();if(failed)void drainCancelled();});
   child.on('close',async code=>{await cleanup;finish(code??1);});
 });
 const canonical = async (dir:string) => {
@@ -171,5 +183,6 @@ export class RemoteUpdates {
     this.closed=true;if(this.timer)clearInterval(this.timer);this.timer=null;
     if(this.retryTimer)clearTimeout(this.retryTimer);this.retryTimer=null;
     await this.pause();
+    await Promise.all(leftoverSweeps);
   }
 }

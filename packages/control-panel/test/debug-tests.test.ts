@@ -46,7 +46,10 @@ test('Debug Test: an offline package part without Headset Setup can stop and pub
   assert.equal(app.panel.runner.state().phase,'idle'); assert.equal(app.panel.jobs.list().length,0);
   const artifact=completed.files.find(f=>f.reference)!, raw=completed.files.find(f=>f.name.endsWith('.txt'))!;
   assert.ok(raw.name.endsWith('.txt')); assert.equal((await post('file',{run:id,artifact:raw.id})).status,403);
-  const read=(key:string)=>fs.readFile(path.join(diagnosticsDir,'test-runs',key));
+  // Intent: every file of one run sits in one folder under its test, and only the report set leaves it.
+  const folder=path.join(diagnosticsDir,'headset-package',id);
+  assert.deepEqual((await fs.readdir(folder)).sort(),['report.json',raw.name].sort(),'the run keeps its report and log together, with no journal, evidence or copy receipt left');
+  const read=(key:string)=>fs.readFile(path.join(diagnosticsDir,key));
   const bytes=await resolveReport(read,artifact.reference), report=JSON.parse(bytes.toString());
   assert.equal(report.run,id);assert.equal(report.scope,'offline');assert.equal(report.outcome,'stopped');
   assert.ok(!bytes.toString().includes(workspace)); assert.deepEqual(report.completed,[]);
@@ -55,13 +58,13 @@ test('Debug Test: an offline package part without Headset Setup can stop and pub
   await assert.rejects(resolveReport(read,{...request,seen:[id]}),/No matching/);
   await assert.rejects(resolveReport(read,{...request,build:'different'}),/No matching/);
   await assert.rejects(resolveReport(read,artifact.reference!.replace(/\/report$/,'/'+raw.id)),/Invalid/);
-  await fs.appendFile(path.join(diagnosticsDir,'test-runs',id,'report.json'),' ');
+  await fs.appendFile(path.join(folder,'report.json'),' ');
   await assert.rejects(resolveReport(read,artifact.reference),/manifest/);
   assert.equal((await post('file',{run:id,artifact:'report'})).status,409);
-  // Deleting a result removes its report and its local captures, as retention does, and then its row.
+  // Deleting a result removes its folder, as retention does, and then its row; the test's folder goes with its last run.
   assert.equal((await post('delete',{run:id})).status,200);
   assert.ok(!(await state()).history.some(r=>r.id===id));
-  for (const directory of [path.join(diagnosticsDir,'test-runs',id),path.join(diagnosticsDir,'test-captures',id)]) await assert.rejects(fs.stat(directory),{code:'ENOENT'});
+  for (const directory of [folder,path.dirname(folder)]) await assert.rejects(fs.stat(directory),{code:'ENOENT'});
   assert.equal((await post('delete',{run:id})).status,404);
 });
 
@@ -77,9 +80,9 @@ test('Debug Test recovery retains the admitted selection when the last journal i
     try {
       await archive.begin(run);
       const directory=path.join(workspace,'projects','apps',`pc-headset-${run.id}`);
-      await fs.mkdir(directory,{recursive:true}); await archive.reserveCopy(run.id,directory);
+      await fs.mkdir(directory,{recursive:true}); await archive.reserveCopy(run,directory);
       if (replace) { await fs.rename(directory,directory+'-moved'); await fs.mkdir(directory); }
-      await fs.writeFile(path.join(archive.folder(run.id),'journal.json'),'{');
+      await fs.writeFile(path.join(archive.folder(run),'journal.json'),'{');
     } finally {await lease.release();}
     const panel=createServer({repo:REPO,workspace,diagnosticsDir,port:await freePort()});
     await new Promise<void>(resolve=>panel.server.listen(panel.port,'127.0.0.1',resolve));
@@ -99,7 +102,7 @@ test('Debug Test points to an existing owner workspace but finalizes an interrup
   const relative=path.join('projects','apps',`pc-headset-${run.id}`);
   await fs.mkdir(path.join(original,relative),{recursive:true}); await fs.mkdir(workspace);
   const lease=await archive.lock();
-  try { await archive.begin(run); await archive.reserveCopy(run.id,path.join(original,relative)); } finally { await lease.release(); }
+  try { await archive.begin(run); await archive.reserveCopy(run,path.join(original,relative)); } finally { await lease.release(); }
   const other=createServer({repo:REPO,workspace,diagnosticsDir,port:await freePort()});
   await new Promise<void>(resolve=>other.server.listen(other.port,'127.0.0.1',resolve)); t.after(()=>other.close());
   const state=async()=>await (await fetch(other.url+'api/debug/tests')).json() as TestState;
@@ -108,7 +111,7 @@ test('Debug Test points to an existing owner workspace but finalizes an interrup
   const recovered=await state(); assert.equal(recovered.busy,false); assert.equal(recovered.error,null);
   assert.equal(recovered.history.find(row=>row.id===run.id)?.outcome,'interrupted');
   assert.ok((await fs.stat(path.join(moved,relative))).isDirectory());
-  await assert.rejects(fs.stat(path.join(archive.folder(run.id),'copy.json')),{code:'ENOENT'});
+  await assert.rejects(fs.stat(path.join(archive.folder(run),'copy.json')),{code:'ENOENT'});
 });
 
 // Intent (XR2-1115): a failed headset run keeps its reason and the panel's Output lines in the report the captain sends back.
@@ -119,27 +122,27 @@ test('Debug Test report carries the failure reason and the Output lines',async t
     await archive.begin(run); run.status='Done';run.outcome='failed';
     await archive.finish(run,[],[],{reason:'Could not confirm the current Output before switching in the running headset.',output:[{at:1798738477000,line:'[Headset] Output VR replaced by a check after 5.0 s; headset read the choice 4.2 s ago, last tracked frame 5.3 s ago'}]});
   } finally {await lease.release();}
-  const report=JSON.parse(await fs.readFile(path.join(archive.publicRoot,run.id,'report.json'),'utf8'));
+  const report=JSON.parse(await fs.readFile(path.join(archive.folder(run),'report.json'),'utf8'));
   assert.equal(report.reason,'Could not confirm the current Output before switching in the running headset.');
   assert.equal(report.output.length,1); assert.match(report.output[0].line,/^\[Headset\] Output VR replaced by a check after 5\.0 s/);
 });
 
-test('Debug Test retention expires the published report and private capture together',async t=>{
+test('Debug Test retention expires a run\'s folder with its report and private capture',async t=>{
   const root=await temporaryDirectory(t,{prefix:'debug-test-expiry'}), archive=new TestArchive(root), run=admission();
   const lease=await archive.lock();
   try { await archive.begin(run); run.status='Done';run.outcome='stopped';await archive.finish(run,[],[]); }
   finally {await lease.release();}
-  const captured=path.join(archive.folder(run.id),'recording');await fs.mkdir(captured);await fs.writeFile(path.join(captured,'camera.frames'),'private');
+  const captured=path.join(archive.folder(run),'recording');await fs.mkdir(captured);await fs.writeFile(path.join(captured,'camera.frames'),'private');
   t.mock.timers.enable({apis:['Date'],now:Date.now()+31*86400000});
-  await archive.recoverIfIdle(); assert.deepEqual(await archive.index(),[]);
-  for (const directory of [archive.folder(run.id),path.join(archive.publicRoot,run.id)]) await assert.rejects(fs.stat(directory),{code:'ENOENT'});
+  await archive.recoverIfIdle(); assert.deepEqual(await archive.index(),[]); assert.deepEqual(await archive.history(),[]);
+  for (const directory of [archive.folder(run),path.dirname(archive.folder(run))]) await assert.rejects(fs.stat(directory),{code:'ENOENT'});
 });
 
 test('Debug Test keeps its catalog on a report-save failure and retries recovery on the next read',async t=>{
   const workspace=await temporaryDirectory(t,{prefix:'debug-test-save'}), root=path.join(workspace,'diagnostics');
   const archive=new TestArchive(root), run=admission(), lock=await archive.lock();
   try {await archive.begin(run);} finally {await lock.release();}
-  const blocked=path.join(archive.publicRoot,run.id,'report.json'); await fs.mkdir(blocked,{recursive:true});
+  const blocked=path.join(archive.folder(run),'report.json'); await fs.mkdir(blocked,{recursive:true});
   const panel=createServer({repo:REPO,workspace,diagnosticsDir:root,port:await freePort()});
   await new Promise<void>(resolve=>panel.server.listen(panel.port,'127.0.0.1',resolve)); t.after(()=>panel.close());
   const read=async()=>{const r=await fetch(panel.url+'api/debug/tests');assert.equal(r.status,200);return await r.json() as TestState;};
@@ -158,8 +161,8 @@ test('Debug Tests downloads one saved artifact by ID without exposing raw captur
   const lease = await archive.lock();
   try {
     await archive.begin(run);
-    await fs.writeFile(path.join(archive.folder(run.id),logName),log);
-    await fs.writeFile(path.join(archive.folder(run.id),'pc-check-inputs-2026-12-31-181724-host-log.json'),'[]');
+    await fs.writeFile(path.join(archive.folder(run),logName),log);
+    await fs.writeFile(path.join(archive.folder(run),'pc-check-inputs-2026-12-31-181724-host-log.json'),'[]');
     await archive.finish({...run,status:'Done',outcome:'failed',instruction:reason},[],[{at:run.start,stage:'part:hands'},{at:run.start,stage:'part:controllers'}]);
   } finally { await lease.release(); }
   const files=(await archive.history())[0].files, artifact=files.find(file=>file.name===logName)!.id;
@@ -180,16 +183,16 @@ test('Debug Tests downloads one saved artifact by ID without exposing raw captur
   assert.equal(downloaded.status,200);
   assert.equal(downloaded.headers.get('content-disposition'),`attachment; filename="${logName}"`);
   assert.equal(await downloaded.text(),'Open [path omitted]\nControls responded on the first attempt.\n');
-  assert.equal(await fs.readFile(path.join(archive.folder(run.id),logName),'utf8'),log,'the private original is unchanged');
+  assert.equal(await fs.readFile(path.join(archive.folder(run),logName),'utf8'),log,'the private original is unchanged');
   const receipt=await call('download-file',{...selected,artifact:'report'});
   assert.equal(receipt.status,200);
   const bytes=Buffer.from(await receipt.arrayBuffer()), report=JSON.parse(bytes.toString());
-  const read=(key:string)=>fs.readFile(path.join(archive.publicRoot,key));
+  const read=(key:string)=>fs.readFile(path.join(archive.root,key));
   assert.deepEqual(await resolveReport(read,report.reference),bytes);
 });
 
-// The ZIP-first request includes earlier attempts and both run folders, not the private journals or raw camera files.
-test('Debug Tests ZIP includes every shareable file from both folders for recorded, stopped and older results', async t => {
+// The ZIP-first request includes earlier attempts and every shareable file of the run's folder, not private journals or raw camera files.
+test('Debug Tests ZIP includes every shareable file of the run for recorded, stopped and older results', async t => {
   const workspace = await temporaryDirectory(t,{prefix:'debug-test-zip'}), diagnosticsDir = path.join(workspace,'diagnostics');
   const archive = new TestArchive(diagnosticsDir), panel = createServer({ repo:REPO, workspace, diagnosticsDir, port:await freePort() });
   await new Promise<void>(resolve=>panel.server.listen(panel.port,'127.0.0.1',resolve)); t.after(()=>panel.close());
@@ -208,22 +211,21 @@ test('Debug Tests ZIP includes every shareable file from both folders for record
     const run = { ...admission(), check, part, shareableLog:!legacy };
     const prefix = `pc-check-${check}-2026-12-31-183627`;
     const log = `${prefix}.txt`, retry = `${prefix}-attempt-2.txt`, trace = `${prefix}-hand-timeline.json`;
-    const measurements = check==='recordings' ? 'Photo: 1920x1080 single desktop; opened again, 842617 bytes.\nHands: stored 5.06 s on desktop; opened again with 48 frames over 5.1 s.' : 'Hand delay, from the 60-second hand timeline (during Sync ON):';
+    const measurements = check==='recordings' ? 'Photo: 1920x1080 single desktop; opened again, 842617 bytes.\nHands: stored 5.1 s on desktop; opened again with 48 preview samples over 5.1 s.' : 'Hand delay, from the 60-second hand timeline (during Sync ON):';
     const finished = '[18:36:27] Finished. Saved locally:';
     const firstLog = legacy ? `${String.raw`Read C:\Users\Field Tester\Documents\check.txt`}\n${measurements}\nPanel lines of this run (1):\nPrivate process output\n${finished}` : measurements;
     const lock = await archive.lock();
     try {
       await archive.begin(run);
-      const folder = archive.folder(run.id);
+      const folder = archive.folder(run);
       await fs.writeFile(path.join(folder,log),firstLog);
       if (legacy) await fs.writeFile(path.join(folder,'observations.txt'),`${question}\nPrivate wearer note\n`);
-      await archive.checkpoint(run, [], [{at:run.start, stage:'preflight'}]);
-      await archive.finish({...run,status:'Done',outcome},[{part,attempt:1,question,answer}],[]);
       if (hasTimeline) {
-        // Pre-update journals could omit exports written beside the report or before recovery.
-        await fs.writeFile(path.join(archive.publicRoot,run.id,retry),'Retried the check after the first launch ended.');
+        await fs.writeFile(path.join(folder,retry),'Retried the check after the first launch ended.');
         await fs.writeFile(path.join(folder,trace),JSON.stringify({ ...timeline, meta:{...meta,app:'Private workspace app'} }));
       }
+      await archive.checkpoint(run, [], [{at:run.start, stage:'preflight'}]);
+      await archive.finish({...run,status:'Done',outcome},[{part,attempt:1,question,answer}],[]);
     } finally { await lock.release(); }
     const saved = (await archive.history()).find(item=>item.id===run.id)!;
     const bundle = await call('download-file',run.id,'archive');
@@ -249,9 +251,9 @@ test('Debug Tests ZIP includes every shareable file from both folders for record
     assert.equal(entries.get(log)!.toString(),legacy ? `Read [path omitted]\n${measurements}\n[private process output omitted]\n${finished}` : measurements);
     if (legacy) {
       assert.equal(entries.get('observations.txt')!.toString(),`${question}\n${answer}\n`);
-      assert.equal(await fs.readFile(path.join(archive.folder(run.id),'observations.txt'),'utf8'),`${question}\nPrivate wearer note\n`);
+      assert.equal(await fs.readFile(path.join(archive.folder(run),'observations.txt'),'utf8'),`${question}\nPrivate wearer note\n`);
     }
     assert.equal((await call('delete',run.id)).status,200);
-    await assert.rejects(fs.stat(path.join(archive.folder(run.id),saved.files[0].name)),{code:'ENOENT'});
+    await assert.rejects(fs.stat(path.join(archive.folder(run),saved.files[0].name)),{code:'ENOENT'});
   }
 });

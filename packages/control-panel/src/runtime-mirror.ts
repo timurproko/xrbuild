@@ -6,6 +6,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { appRuntimeBytes, isRuntimeFile, RUNTIME_PACKAGE } from './app-runtime.ts';
+import { retryHeldRename } from './held-rename.ts';
 
 export interface RuntimeMirror { stop(): void; settled(): Promise<void> }
 export interface RuntimeMirrorOptions { source: string; target: string; log?: (line: string) => void; debounceMs?: number }
@@ -50,7 +51,7 @@ async function syncFile(source: string, target: string, rel: string): Promise<'c
   const staged = await fsp.open(temporary, 'wx');
   try {
     try { await staged.writeFile(next); } finally { await staged.close(); }
-    await fsp.rename(temporary, to);
+    await retryHeldRename(temporary, to, (from, to) => fsp.rename(from, to));
   } finally { await fsp.rm(temporary, { force: true }); }
   return 'copied';
 }
@@ -67,17 +68,20 @@ export function mirrorRuntime(o: RuntimeMirrorOptions): RuntimeMirror {
     work = work.then(async () => {
       if (stopped) return;
       for (const rel of await rels()) {
-        const done = await syncFile(o.source, o.target, rel).catch(e => { o.log?.(`[panel] runtime: ${rel} not mirrored: ${(e as Error).message}`); return null; });
+        const done = await syncFile(o.source, o.target, rel).catch(e => {
+          pending.add(rel);
+          o.log?.(`[panel] runtime: ${rel} not mirrored: ${(e as Error).message}`);
+          return null;
+        });
         if (done) o.log?.(`[panel] runtime: ${done === 'copied' ? 'mirrored' : 'removed'} ${rel}`);
       }
     });
   };
-  const flush = () => {
-    timer = null;
+  const flush = (also: string[] = []) => {
     const rels = [...pending]; pending.clear();
     // A directory event (a renamed or new folder) stands for every file under it, in source and target alike.
     run(async () => {
-      const out = new Set<string>();
+      const out = new Set(also);
       for (const rel of rels) {
         const under = [...await listFiles(o.source, rel), ...await listFiles(o.target, rel)];
         if (under.length) for (const file of under) out.add(file); else out.add(rel);
@@ -92,19 +96,20 @@ export function mirrorRuntime(o: RuntimeMirrorOptions): RuntimeMirror {
   const watcher = fs.watch(o.source, { recursive: true }, (_event, name) => {
     if (stopped || !name) return;
     pending.add(posix(name.toString()));
-    timer ??= setTimeout(flush, o.debounceMs ?? 100);
+    timer ??= setTimeout(() => { timer = null; flush(); }, o.debounceMs ?? 100);
   });
   watcher.on('error', e => o.log?.(`[panel] runtime: watching stopped: ${e.message}`));
-  // Recursive filesystem watching can miss root metadata edits. Recheck only those two small files,
-  // through the same serial, atomic mirror path. Never walk the source tree again just for this fallback.
-  let metadataTimer: NodeJS.Timeout;
+  // Recursive watching can miss root metadata edits or give no further event for a failed replacement.
+  // This fallback only rechecks metadata and pending paths; it does not rescan the source tree.
+  let metadataTimer: NodeJS.Timeout | undefined;
   const checkMetadata = () => {
+    if (stopped) return;
     metadataTimer = setTimeout(() => {
-      run(async () => metadata);
-      void work.then(() => { if (!stopped) checkMetadata(); });
+      if (timer) run(async () => metadata); else flush(metadata);
+      void work.then(checkMetadata);
     }, 1000).unref();
   };
-  checkMetadata();
+  void work.then(checkMetadata);
   return {
     stop() { if (stopped) return; stopped = true; if (timer) clearTimeout(timer); timer = null; clearTimeout(metadataTimer); watcher.close(); },
     settled: () => work,

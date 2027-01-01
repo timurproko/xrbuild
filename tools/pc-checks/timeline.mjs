@@ -1,10 +1,20 @@
 // The hand timeline summary of the PC checks (docs/pc-checks.md): the readings of a hand timeline export and the lines a
-// check's log prints for them. Kept apart from pc-checks.mjs because it only reads the export; pc-checks.mjs re-exports
+// check's log prints for them. Kept apart from engine.mjs because it only reads the export; engine.mjs re-exports
 // it and uses its percentile and number format for every other summary, so all of a log's numbers read alike.
 
 export const pct = (values, p) => { const s = values.filter(Number.isFinite).sort((a, b) => a - b); return s.length ? s[Math.max(0, Math.ceil(s.length * p) - 1)] : null; };
 export const fmt = x => x === null || x === undefined || !Number.isFinite(x) ? '-' : x.toFixed(1);
 export const median = values => pct(values, 0.5);
+
+/**
+ * The report's Hand timeline reading for a run's timeline `{ phase, error }` and the export it downloaded, or null. An export the
+ * panel made ready that did not download is stored but not opened, which fails the run; one never made ready is missing.
+ */
+export function timelineReading(timeline, trace) {
+  const stored = timeline?.phase === 'ready';
+  return { label: 'Hand timeline', stored, opened: !!trace,
+    ...(trace ? {} : { reason: stored ? timeline.error ?? 'The ready export did not download.' : `No hand timeline export (${timeline?.phase ?? 'none started'}).` }) };
+}
 
 // Hand timeline summary. The event layout (kind codes and fields) is the panel's hand timeline export (docs/debug.md).
 const row = (label, values) => `${label.padEnd(26)} p50 ${fmt(pct(values, .5)).padStart(6)}  p95 ${fmt(pct(values, .95)).padStart(6)}  p5 ${fmt(pct(values, .05)).padStart(6)}  n ${values.filter(Number.isFinite).length}`;

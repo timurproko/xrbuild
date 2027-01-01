@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import ts from 'typescript';
+import ts from 'typescript-5';
 import { parse } from 'acorn';
 import { containedModule, pluginEnabled, resolvePluginCatalog, type PluginCatalog } from './extension-catalog.ts';
 import type { HandCorrectionDeclaration } from './hand-correction-contract.ts';

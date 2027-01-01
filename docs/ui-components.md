@@ -45,6 +45,8 @@ scrolling for longer lists. Hands and Debug use the same content-fit behavior an
 Hands tabs prefer text, then switch together to Setup (gear), Transform (3D axes), Display (eye), Mesh (hand) and Log (console) icons. Only if the icons also cannot fit do tabs enter the more menu; the selected tab stays visible and all tabs retain accessible names.
 Shared add-action buttons retain a solid border in idle, hover and keyboard-focus states. Their hover uses the same surface, neutral border and foreground text as regular sidebar items; keyboard focus keeps the shared focus ring.
 
+The Apps sidebar keeps its list mounted through background redraws and project updates. Unchanged rows retain their hover and focus; new project data updates in place without resetting the list's scroll position or closing a project menu.
+
 Header Play/Stop buttons and FPS badges share `--ds-header-control-h` (34px). Run buttons stay square with unchanged accessible Start/Stop labels and keyboard focus treatment.
 
 ## Tabs and search underline
@@ -75,7 +77,8 @@ highlights an input on hover and focus, opens its menu when the drawn input is c
 ([controller mappings](controller-mappings.md)): the Display card's Controller section has Left and Right tabs, and
 `mountControllerIsland(island, app, { hands, heading, running, saved, edit, api, report })` in
 `ui/features/hands/controller-mapping.js` fills and wires one tab's island. The library's **Controller map** page draws the
-same Display card through `showSettingsCard` and that call, with a sample headset app.
+same Display card through `showSettingsCard` and that call, with a sample headset app. It shows Output and Input before the
+Controller section; the Running sample leaves those dropdowns available while the bindings are read-only.
 
 `mountPresetMenu()` also takes `readOnlyIds` (presets that cannot be renamed, deleted or moved), `customValues: false`
 (no Custom row, Save preset or Reset) and `confirmText(id)` for the delete confirmation; the controller presets use only `confirmText`, since every preset is
@@ -140,7 +143,7 @@ How React and the existing scripts share a page:
   app and platform: a redraw can land between a person's click into a field and their first key.
 - Keep DOM ids, classes and data attributes. Delegated listeners in `app.js` and the design system read them.
 - Tab strips, cards, folding sections, list rows and page layouts come from `ui/design-system/components/` (`Tabs`, `Card`, `Collapsible`, `Item`, `Stack`, `Flex`, `Grid`, `Panel`, `Section`, `Header`, `Sidebar`, `Toolbar`, `ScrollArea`, `SplitPane`, `ResizablePanel`); a view keeps no copy of them. A remembered fold or tab uses `useStoredFlag` or `useStoredValue` (`ui/shared/storage.ts`), and a view that draws into a host element uses `createRootMount` (`ui/shared/mount.tsx`). The Design library shows each on its page: Tabs and Sidebar in Navigation, the rest in Layout.
-- Small controls come from the same folder too: `Toggle`, `Segmented`, `FilterChip`, `DragHandle` (the six-dot grip centred on a floating surface's top edge, shared by the Debug widgets and the running test dialog), `Spinner` and `BusyMark`, `Alert`, `Disclosure`, `Stat`, `CodeBlock`, `Log` and `Media`, and `Slider hue`. A view keeps no raw markup copy of them; each has its own Design library page with every variant and state.
+- Small controls come from the same folder too: `Toggle`, `Segmented`, `FilterChip`, `DragHandle` (the six-dot grip centred on a floating surface's top edge, shared by the Debug widgets and the running test dialog), `Spinner` and `BusyMark`, `StepDots` (the parts of a running test's step), `Alert`, `Disclosure`, `Stat`, `CodeBlock`, `Log` and `Media`, and `Slider hue`. A view keeps no raw markup copy of them; each has its own Design library page with every variant and state.
 - A `CodeBlock` with `variant="log"` and class `ds-diff` displays one span per diff line. Use `ds-diff-del` for removed lines, `ds-diff-add` for added lines and `ds-diff-legend` for the key; the shared error and success tokens tint both themes.
 
 ### The Hands page

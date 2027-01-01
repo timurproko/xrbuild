@@ -95,6 +95,10 @@ export function versionMatches(version, spec) {
   const minimum = major > a || major === a && (minor > b || minor === b && patch >= c);
   return minimum && (match[1] === '~' ? major === a && minor === b : a ? major === a : b ? major === 0 && minor === b : major === 0 && minor === 0 && patch === c);
 }
+function aliasTarget(text) {
+  const at = text.lastIndexOf('@');
+  return at > 0 ? [text.slice(0, at), text.slice(at + 1)] : [text, '*'];
+}
 export function dependencyProblems(snapshot) {
   const problems = [];
   for (const p of snapshot.packages) for (const [name, spec] of Object.entries({...p.manifest.devDependencies, ...p.manifest.dependencies})) {
@@ -102,7 +106,9 @@ export function dependencyProblems(snapshot) {
       const consumer = path.join(snapshot.root, p.dir), location = path.join(consumer, 'node_modules', name);
       const installed = JSON.parse(fs.readFileSync(path.join(location, 'package.json'), 'utf8'));
       if (!inside(canonical(snapshot.root), canonical(location))) throw Error('outside this core');
-      if (installed.name !== name || !versionMatches(installed.version, spec)) throw Error('wrong version');
+      // An npm alias ("typescript-5": "npm:typescript@5.9.3") installs the target package under the alias name.
+      const [target, range] = spec.startsWith('npm:') ? aliasTarget(spec.slice(4)) : [name, spec];
+      if (installed.name !== target || !versionMatches(installed.version, range)) throw Error('wrong version');
       if (p.manifest.dependencies?.[name]) {
         const require = createRequire(path.join(consumer, 'package.json'));
         // A service package may publish only named entries, with no executable root.

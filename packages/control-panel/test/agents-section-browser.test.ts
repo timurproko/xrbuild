@@ -642,7 +642,9 @@ test('App AI shows the Hands-style Local only status for either packaging cause 
     await selectStorage('This PC');
     await wait(`${dot}==='warning' && !!${badge}`);
     await proof('this-pc');
-    await send('Emulation.setDeviceMetricsOverride', { width: 740, height: 900, deviceScaleFactor: 1, mobile: false });
+    // The badge goes under the dropdown once the AI group is 460 px wide or narrower. Apps stacks its list above the app's
+    // cards below 758 px, so a window just under that leaves the card wide; at 480 px the stacked card is narrow.
+    await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 900, deviceScaleFactor: 1, mobile: false });
     const narrow = await measure();
     assert.ok(narrow.badge.top >= narrow.storage.bottom && narrow.badge.left === narrow.storage.left, JSON.stringify(narrow));
     assert.equal(await evaluate(`getComputedStyle(${badge}).whiteSpace`), 'nowrap');

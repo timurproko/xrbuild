@@ -1,5 +1,5 @@
 // Fail-closed import migration: local bindings and all author member/data schemas stay unchanged.
-import ts from 'typescript';
+import ts from 'typescript-5';
 import { fileURLToPath } from 'node:url';
 
 export const legacyRuntimePackages = new Map([

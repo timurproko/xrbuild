@@ -222,6 +222,8 @@ const WORKING_BYTES = 32 * 1024;
 const sha256 = (tuple: string[]) => createHash('sha256').update(JSON.stringify(tuple)).digest('hex');
 const sourceOf = ({ origin, project }: CatalogProject) => origin === 'bundled' ? project.productDir ?? project.dir : project.dir;
 
+/** The folder or a parent is missing, or a file took a parent's place (ENOTDIR; Windows reports that as ENOENT). */
+const GONE = ['ENOENT', 'ENOTDIR'];
 /** The identity of the app's own folder: kept by a rename on its volume, not shared by another folder of that name. */
 async function appFingerprint(root: string, source: string): Promise<string> {
   try {
@@ -229,7 +231,12 @@ async function appFingerprint(root: string, source: string): Promise<string> {
     const { dev, ino, birthtimeNs } = await fs.lstat(source, { bigint: true });
     if (ino <= 0n || birthtimeNs <= 0n) throw new Error('No usable folder identity');
     return sha256(['portable-run-app/v1', `${dev}`, `${ino}`, `${birthtimeNs}`]);
-  } catch { throw new HttpError(409, 'The app folder moved or cannot be identified; reload the projects'); }
+  } catch (error) {
+    // A folder the system refused to read for a moment (EPERM, EACCES, EBUSY) did not move: its code is the only trace of why.
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    if (typeof code === 'string' && !GONE.includes(code)) throw new HttpError(409, `The app folder could not be read (${code}); try again`);
+    throw new HttpError(409, 'The app folder moved or cannot be identified; reload the projects');
+  }
 }
 /**
  * Prove which app a working copy belongs to. `catalog` is the full current discovery of these roots, with its rejected candidates:

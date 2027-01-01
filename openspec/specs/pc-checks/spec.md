@@ -2,42 +2,32 @@
 
 ## Purpose
 
-Defines the one script used for every check that needs the PC with the 3D display, hand tracker and cameras: how a check is chosen and run, and the log it leaves beside the script.
+Defines the checks that need the PC with the 3D display, hand tracker and cameras, which Debug Tests runs: how a check is chosen and run, and the log it leaves.
 
 ## Requirements
 
-### Requirement: One script offers every PC check
+### Requirement: Debug Tests offers every PC check
 
-`tools/pc-checks/pc-checks.cmd` SHALL run `pc-checks.mjs` with a local Node.js and offer each check from a numbered menu. A check SHALL also be selectable by its name or menu number as an argument, with its options after it. An unknown check or option SHALL be refused with a message naming the valid choices. A check marked Debug-only SHALL keep its number but SHALL NOT be offered or accepted by the script.
+Debug Tests SHALL offer each PC check by its command ID, with its parts and the platforms it runs on, and SHALL offer a check marked Debug-only there alone. No command-line script SHALL start a check; a new check SHALL be added to Debug Tests.
 
-#### Scenario: Check picked by number with an option
+#### Scenario: Check found by command ID
 
-- **WHEN** a person runs `pc-checks.cmd 2 --app Launcher`
-- **THEN** the delay check runs with the app named `Launcher`
-
-#### Scenario: Unknown check
-
-- **WHEN** a person types `99` at the menu
-- **THEN** the script lists every available check and asks again, running nothing
-
-#### Scenario: Option that does not fit the check
-
-- **WHEN** a person runs `pc-checks.cmd hands --render 60 --tracking 30 --step 10`
-- **THEN** the script refuses, saying those options belong to the sync check
+- **WHEN** a person searches Cases in Debug Tests for `delay`
+- **THEN** the Hand delay check is listed with its parts, and runs when the person presses Play
 
 #### Scenario: Debug-only check
 
-- **WHEN** a person runs `pc-checks.cmd connection` or types its number
-- **THEN** the script refuses it as an unknown check and its message names only the checks it offers
+- **WHEN** a person opens Cases in Debug Tests
+- **THEN** the Quest connection check is listed with its three steps, as are the other checks marked Debug-only
 
 ### Requirement: A check runs the app through the control panel
 
-A check that runs an app SHALL find the control panel on `XRB_PANEL_PORT` or its usual ports, opening XR Build when none answers unless `--port` names one. Without `--app` it SHALL run the app the panel is running, else the one it ran last, else ask. It SHALL leave saved settings as it found them, name each step and say when to move a hand. An app whose Run platform is not Desktop SHALL run on Desktop, with its platform put back when the check ends.
+A check that runs an app SHALL find the control panel on its usual ports, opening XR Build when none answers. Without an app chosen in the test it SHALL run the app the panel is running, else the one it ran last, else ask. It SHALL leave saved settings as it found them, name each step and say when to move a hand. An app whose Run platform is not Desktop SHALL run on Desktop, with its platform put back when the check ends.
 
 #### Scenario: App from the panel
 
 - **GIVEN** XR Build ran an app earlier and runs none now
-- **WHEN** the person starts the hands check without `--app`
+- **WHEN** the person starts the hands check in Debug Tests without choosing an app
 - **THEN** the check runs that app with its saved Run settings and logs which app ran and why
 
 #### Scenario: Sync switched for one run only
@@ -56,38 +46,38 @@ A check that runs an app SHALL find the control panel on `XRB_PANEL_PORT` or its
 - **WHEN** someone chooses a Run platform in the panel while the check runs the app on Desktop
 - **THEN** the check keeps that choice when it ends and its log says so
 
-#### Scenario: Window closed during the check
+#### Scenario: Check stopped during its run
 
-- **WHEN** the person presses Ctrl+C or closes the window while the check runs the app on Desktop
-- **THEN** the script saves the app's original Run platform before it ends
+- **WHEN** the person stops the check while it runs the app on Desktop
+- **THEN** the check saves the app's original Run platform before it ends
 
 #### Scenario: Panel that refuses the switch
 
 - **WHEN** the panel does not save Desktop as the app's Run platform
 - **THEN** the check stops before it starts the app and its log gives the panel's answer
 
-### Requirement: Each run leaves one log beside the script
+### Requirement: Each run leaves one log in its own folder
 
-Each run SHALL write `pc-check-<check>-<YYYY-MM-DD-HHMMSS>.txt` in the script's folder, or in `--out`, line by line as it runs. The log SHALL name the computer, Node.js, panel, workspace, app and core commit, then the steps, results, samples, panel lines and the run's `host.log`. Git SHALL ignore files named `pc-check-*` in that folder.
+Each run SHALL write its log line by line as it runs, into the run's own folder under the Debug diagnostics, and Results SHALL offer it in one ZIP. Git SHALL ignore files named `pc-check-*` that a test run leaves beside the check folder. The log SHALL name the computer, Node.js, panel, workspace, app and core commit, then the steps, results, samples, panel lines and the run's `host.log`. Git SHALL ignore files named `pc-check-*` in that folder.
 
 #### Scenario: Stopped check still leaves its log
 
-- **WHEN** a check cannot reach the panel on the port it was given
-- **THEN** the script exits with code 1 and its log ends saying why the check stopped and to send the log
+- **WHEN** a check cannot reach the panel
+- **THEN** the run ends stopped, and its log ends saying why the check stopped and to send the log
 
 #### Scenario: Logs do not block Update
 
-- **WHEN** a check has written a log, a hand timeline export and a recording folder beside the script
+- **WHEN** a test run has left a log, a hand timeline export and a recording folder beside the check folder
 - **THEN** Git reports none of them as untracked
 
 ### Requirement: The record check makes a recording for the hand benchmark
 
-The record check SHALL close any app the panel runs and run the workspace's `pnpm bench:hands record` into a folder named after its log. During it the script SHALL prompt a still hand, slow moves and fast moves of half a metre per second or more, one third of the time each. Afterwards it SHALL log the folder's size and that the recording stays on the PC.
+The record check SHALL close any app the panel runs and run the workspace's `pnpm bench:hands record` into a folder named after its log. During it the check SHALL prompt a still hand, slow moves and fast moves of half a metre per second or more, one third of the time each. Afterwards it SHALL log the folder's size and that the recording stays on the PC.
 
 #### Scenario: Prompts across a 20-second recording
 
 - **WHEN** a 20-second recording runs
-- **THEN** the script asks for a still hand from 0 s, slow moves from 7 s and fast moves from 14 s
+- **THEN** the check asks for a still hand from 0 s, slow moves from 7 s and fast moves from 14 s
 
 #### Scenario: Workspace without the recorder
 
@@ -105,7 +95,7 @@ The `eyewidth` check SHALL start the app once and switch Eye width to Full, then
 
 #### Scenario: Both widths in one run
 
-- **WHEN** the person runs `pc-checks.cmd 5`
+- **WHEN** the person runs the eyewidth check in Debug Tests
 - **THEN** the app runs at Full for 40 s and at Panel for 40 s with no setting switched by hand, the app's saved Eye width is unchanged, and the log gives page fps, hand fps and drawn eye size for each
 
 #### Scenario: Comparing before answering
@@ -121,7 +111,7 @@ The `eyewidth` check SHALL start the app once and switch Eye width to Full, then
 
 #### Scenario: Unattended run
 
-- **WHEN** the check runs with `XRB_PC_CHECKS_UNATTENDED=1`
+- **WHEN** no person is there to answer the check's questions
 - **THEN** it asks nothing and the results say the question was not asked
 
 ### Requirement: The pacing summary follows the host's states
@@ -144,8 +134,8 @@ The `turn` check SHALL record the cameras as the record check does, then run the
 
 #### Scenario: Every variant from one recording
 
-- **WHEN** the person runs `pc-checks.cmd 6`
-- **THEN** the script records the cameras with the still, slow and fast prompts, runs `bench:hands turn` on that recording for TensorRT and CUDA with nothing switched by hand, and the log gives the table, a line per run with tracking fps, page fps and turn wait totals, and the verdict per engine
+- **WHEN** the person runs the turn check in Debug Tests
+- **THEN** the check records the cameras with the still, slow and fast prompts, runs `bench:hands turn` on that recording for TensorRT and CUDA with nothing switched by hand, and the log gives the table, a line per run with tracking fps, page fps and turn wait totals, and the verdict per engine
 
 #### Scenario: Host or hand tracker needs Rebuild
 
@@ -173,8 +163,8 @@ The `tune` check SHALL record the cameras once as the record check does, then ru
 
 #### Scenario: Every comparison from one recording
 
-- **WHEN** the person runs `pc-checks.cmd 7`
-- **THEN** the script records the cameras once, runs the three comparisons unattended, and the last lines of the log are the verdict line of each setting and the TensorRT line
+- **WHEN** the person runs the tune check in Debug Tests
+- **THEN** the check records the cameras once, runs the three comparisons unattended, and the last lines of the log are the verdict line of each setting and the TensorRT line
 
 #### Scenario: Command the workspace does not have
 
@@ -198,16 +188,16 @@ The `tune` check SHALL record the cameras once as the record check does, then ru
 
 ### Requirement: The scene check compares Scene detail High, Medium and Low
 
-The `scene` check SHALL run the app named by `--app`, Ascendis by default, at Scene detail High, Medium and Low for 40 s each, switching the level for that run only, and write one log with each level's rates, hand delay and GPU load and how much Medium and Low sped hands up against High. An app without a `sceneDetail` App setting SHALL end the check before the app starts.
+The `scene` check SHALL run the app chosen in the test, Ascendis by default, at Scene detail High, Medium and Low for 40 s each, switching the level for that run only, and write one log with each level's rates, hand delay and GPU load and how much Medium and Low sped hands up against High. An app without a `sceneDetail` App setting SHALL end the check before the app starts.
 
 #### Scenario: Scene detail levels in one session
 
-- **WHEN** the person runs `pc-checks.cmd 8`
+- **WHEN** the person runs the scene check in Debug Tests
 - **THEN** Ascendis runs at High, Medium and Low for 40 s each with no setting switched by hand, its saved Scene detail is unchanged, and the log gives page fps, hand fps, hand delay and GPU load per level and a verdict
 
 #### Scenario: App without Scene detail
 
-- **WHEN** the person runs `pc-checks.cmd 8 --app Launcher` and Launcher declares no `sceneDetail` App setting
+- **WHEN** the person runs the scene check in Debug Tests on Launcher, which declares no `sceneDetail` App setting
 - **THEN** the log says Launcher has no Scene detail App setting, naming Ascendis as an app that has one, and the check starts and switches nothing
 
 #### Scenario: No hand tracked at High
@@ -252,7 +242,7 @@ The `cameraview` check SHALL run the app with the camera view off, then on, for 
 
 #### Scenario: Camera view off and on in one session
 
-- **WHEN** the person runs `pc-checks.cmd 9`
+- **WHEN** the person runs the cameraview check in Debug Tests
 - **THEN** the app runs with the camera view off, then on, for 60 s each with no setting switched by hand, and the log gives page fps, hand fps and each camera's frames a second per run and a verdict on tracking fps and camera frames
 
 #### Scenario: Cameras card open during the view off run
@@ -275,16 +265,12 @@ The `cameraview` check SHALL run the app with the camera view off, then on, for 
 The present check SHALL start the app twice in one run with Sync render with tracking off, first with the host's present option off and then on, each with the hand timeline, and SHALL print for both the present call, present to sync, draw to paint, sample to sync, page fps, tracking fps and the display refreshes that repeated a picture, then a verdict. It SHALL change no saved setting and say not tested when the host did not take the option.
 
 #### Scenario: Both variants in one log
-- **WHEN** a person runs `pc-checks.cmd present`
+- **WHEN** a person runs the present check in Debug Tests
 - **THEN** one log holds both variants' readings side by side and a verdict, and two hand timeline exports sit beside it
 
 #### Scenario: A host without the option
 - **WHEN** the host's log has no line saying it presented at the next refresh for the option-on run
 - **THEN** the verdict says not tested and names what to do
-
-#### Scenario: Unattended against a local panel
-- **WHEN** the check runs with `XRB_PC_CHECKS_UNATTENDED=1` and `--port` naming a local panel
-- **THEN** it completes without prompts and writes its log
 
 ### Requirement: The hand timeline summary gives the drawn wrist's steps
 
@@ -305,26 +291,12 @@ The hand timeline summary of `delay` and `sync` SHALL end with the drawn wrist's
 - **WHEN** the export comes from a host built before wrist records, or holds no drawn wrist
 - **THEN** the line says the host records no wrist and to use Update, then Rebuild, or that no hand was drawn
 
-### Requirement: A stopped check keeps its reason in front
-
-When a check stops, its window SHALL end with the reason and the log's path, and SHALL open Explorer with the log selected only after the person presses Enter. A finished check SHALL open Explorer with its files at once. An unattended run SHALL open nothing.
-
-#### Scenario: Check that stops
-
-- **WHEN** a check stops because hand tracking failed
-- **THEN** the window's last lines give that reason and the log's path, and Explorer opens only once the person presses Enter
-
-#### Scenario: Check that finishes
-
-- **WHEN** a check finishes
-- **THEN** Explorer opens at once with the log selected
-
 ### Requirement: The headset check runs a Quest by cable and by Wi-Fi
 
 The headset check SHALL exercise Headset Run with Dev server over cable and then Wi-Fi, preparing Wi-Fi before asking the person to unplug. It SHALL exercise a source edit and full reload in a disposable app without editing the person's project, and record both runs in one log. It SHALL stop with the reason when the device or runtime is not ready.
 
 #### Scenario: Both connections in one log
-- **WHEN** a person runs `pc-checks.cmd headset` with a prepared headset on the cable and unplugs it when asked
+- **WHEN** a person runs the headset check in Debug Tests with a prepared headset on the cable and unplugs it when asked
 - **THEN** one log records cable, the unplug step, Wi-Fi, and the startup, update, reload and Stop outcomes for both runs
 
 #### Scenario: No Quest
@@ -340,7 +312,7 @@ The headset check SHALL exercise Headset Run with Dev server over cable and then
 The shake check SHALL start the app five times in one run, each for 60 s with the hand timeline, and change no saved setting: with no correction layer and Sync render with tracking off; with no layer and Sync on at Render 45, Tracking 60 and Rate step 10; and with Smoothing alone at Prediction 0%, 50% and 100% with Sync off. It SHALL print one table with a column per variant and no verdict.
 
 #### Scenario: Five variants in one log
-- **WHEN** a person runs `pc-checks.cmd shake`
+- **WHEN** a person runs the shake check in Debug Tests
 - **THEN** one log holds the five columns and five hand timeline exports sit beside it
 
 #### Scenario: What each column gives
@@ -369,7 +341,7 @@ Every hand timeline summary SHALL give, above its wrist steps line, the root mea
 
 ### Requirement: The installed-package check captures the installed Windows host
 
-The installed-package check SHALL launch the selected packaged executable directly with its frozen configuration, without the control panel or changes by the script to app settings or cache. It SHALL wait up to six minutes for hand frames, then prompt for hand motion and record hand status. The standard report SHALL identify the executable and include only the installed host log attributable to that launch, in either supported storage layout.
+The installed-package check SHALL launch the selected packaged executable directly with its frozen configuration, without the control panel or changes by the check to app settings or cache. It SHALL wait up to six minutes for hand frames, then prompt for hand motion and record hand status. The standard report SHALL identify the executable and include only the installed host log attributable to that launch, in either supported storage layout.
 
 #### Scenario: An installed package runs with its existing cache
 
@@ -516,6 +488,10 @@ Debug Tests SHALL offer a Quest connection check whose Cable, Wi-Fi and Recovery
 - **WHEN** Cable reads Connected after the Recovery step's Wi-Fi Play
 - **THEN** the results say the miss did not recur and its cause and recovery are unverified, and say when that Play found ADB over Wi-Fi already on so the leg that can cause the miss did not run
 
+#### Scenario: A timed wait names what it observes
+- **WHEN** a Cable, Wi-Fi or Recovery step waits for a set time or for a reading after an answer
+- **THEN** the test dialog shows the observation in progress and its length in a few words, such as `Cable: asleep, 20 s` or `Cable: unplugged, up to 20 s`, instead of `Getting the next step ready`, and the waits keep their lengths and verdicts
+
 ### Requirement: The live Pointer and Input test changes settings while the headset app runs
 
 The Headset test Live Pointer and Input SHALL run Realistic models, Live Pointer and Live Input, each on a disposable Dev server copy over the cable. It SHALL change Pointer and Input only through the run's temporary settings, ask the wearer after each change and take a reading of the page's input counts and controller diagnostic. One report SHALL hold every answer and reading.
@@ -645,3 +621,56 @@ While a headset Debug Test waits for its app, the dialog SHALL name the panel's 
 
 - **WHEN** any headset test that waits for its app through the panel's run state sees the first drawn frame
 - **THEN** its own text replaces the waiting text before the test reads, asks or records anything else
+
+### Requirement: Recorder and Hands recording tests report each result
+The Recorder photo and Hands test and the WebXR Hands recording test SHALL give each photo, take, refusal and Quest lane to the report as a reading saying whether it was stored and opened again, with its size or length and the reason it is missing. Checks that export a hand timeline SHALL report whether it was saved. The log SHALL round a take's length to 0.1 s and call the viewer's read-back samples preview samples.
+
+#### Scenario: A photo and take that open again
+- **WHEN** the Recorder photo and Hands test stores a photo and a 5.0633 s take that the viewer reads back as 48 samples
+- **THEN** the log says `Hands: stored 5.1 s on desktop; opened again with 48 preview samples over 5.1 s.` and report.json holds both readings with the photo's bytes and size and the take's length
+
+#### Scenario: A take that does not open again
+- **WHEN** the Recorder cannot open a stored take again
+- **THEN** its reading says stored but not opened, with the Recorder's reason, and the run fails with `Hands take did not open again.`
+
+#### Scenario: A take that was never stored
+- **WHEN** the run ends before the Recorder stored a take
+- **THEN** its reading says not stored, with the reason, and the run is incomplete, not failed
+
+#### Scenario: Hands not offered or refused
+- **WHEN** the running app offers no Hands recording, or a Hands source refuses with a reason
+- **THEN** the reading records that it was skipped or refused and why; a skipped Hands leaves the run incomplete and a refusal does not
+
+### Requirement: Debug tests list the substeps of each step
+Each Debug test SHALL list, for each of its steps, the questions and the instructions to act on that the step gives, in order, built from the tables the test runs. The run SHALL report the substep the step has reached and the list's length, so the Debug dialog can show them. Status lines and the launch's waiting lines are not substeps.
+
+#### Scenario: A step reaches its substeps in order
+- **WHEN** a test's step runs its real sequence with stand-in answers
+- **THEN** each question and each listed instruction reaches its substep in list order, no question falls outside the list, and a substep is passed over only when the list marks it as one the run may skip
+
+#### Scenario: A count the step learns as it starts
+- **WHEN** the Quest connection test's Wi-Fi step finds that this PC remembers no Quest over Wi-Fi
+- **THEN** its list starts with the setup question, and otherwise holds only the unplug and the put-on questions, fixed before the first of them is asked
+
+#### Scenario: A question asked again
+- **WHEN** a step asks the same question again, such as Eye width's comparison after Switch width
+- **THEN** the step stays on that question's substep
+
+#### Scenario: A relaunch
+- **WHEN** a step relaunches its app
+- **THEN** the substeps the relaunch runs again count from where it restarts, and the substeps before it stay reached
+
+### Requirement: Debug Tests fail on their own broken result
+A Debug Test SHALL give the run each finding that shows its own result broken, in a few words, so the run fails: a stored photo, hand timeline or benchmark result that did not open again, a stereo photo drawn wrong, a Foveation unlike the one asked for, an input read while unticked, an Eye width Panel without effect, a Live Pointer change saved or kept after Stop, a dot off its ray's tip, a failed Wake hand-back, or a Quest connection answer of no.
+
+#### Scenario: A Quest connection answer of no
+- **WHEN** the Quest connection test reads Disconnected with the cable in
+- **THEN** the run fails with `Stays Connected while plugged in: no.`
+
+#### Scenario: A stray Live Pointer dot
+- **WHEN** the page draws the dot 475 mm from its ray's tip
+- **THEN** the run fails with `Dot 475 mm from the ray's tip.`, once however many rows read it
+
+#### Scenario: A photo or result that is only missing
+- **WHEN** a photo was not taken, a mono photo names why, or a benchmark part was not compared
+- **THEN** that alone does not fail the run

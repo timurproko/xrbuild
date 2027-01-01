@@ -55,7 +55,7 @@ export class RootScanPool {
     if (idle || this.#workers.length >= this.width) return idle;
     const entry: PoolWorker = { worker: new Worker(new URL('./portable-scan-worker.ts', import.meta.url), { workerData: { role: 'portable-scan' } }), busy: false };
     entry.worker.on('message', (reply: ScanReply) => { entry.busy = false; const settle = this.#replies.get(reply.id); this.#replies.delete(reply.id); settle?.(reply); });
-    entry.worker.on('error', error => this.#broken?.(error));
+    entry.worker.on('error', error => this.#broken?.(error instanceof Error ? error : new Error(String(error))));
     // close() forgets its workers before ending them; any other exit fails the scan in progress and is replaced later.
     entry.worker.on('exit', () => {
       if (!this.#workers.includes(entry)) return;

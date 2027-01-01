@@ -68,19 +68,19 @@
     "reason": "Vendor the standalone runtime as data."
   },
   {
-    "file": "packages/control-panel/src/server.ts",
+    "file": "packages/control-panel/src/platform/static.ts",
     "target": "packages/charts/src/index.js",
     "kind": "core-path",
     "reason": "Serve browser assets or spawn the explicit core CLI, without importing the module."
   },
   {
-    "file": "packages/control-panel/src/server.ts",
+    "file": "packages/control-panel/src/platform/static.ts",
     "target": "packages/runtime/package.json",
     "kind": "core-path",
     "reason": "Serve browser assets or spawn the explicit core CLI, without importing the module."
   },
   {
-    "file": "packages/control-panel/src/server.ts",
+    "file": "packages/control-panel/src/platform/static.ts",
     "target": "packages/runtime/src/*",
     "kind": "core-path",
     "reason": "Serve browser assets or spawn the explicit core CLI, without importing the module."
@@ -185,12 +185,6 @@
     "file": "packages/control-panel/test/debug-overlay-widget-cursor-browser.test.ts",
     "target": "packages/charts/src",
     "kind": "core-path",
-    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
-  },
-  {
-    "file": "packages/control-panel/test/design-system.test.ts",
-    "target": "../../../embedded/plugins/debug/browser/cards.mjs",
-    "kind": "url",
     "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
   },
   {

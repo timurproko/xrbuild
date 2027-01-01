@@ -1,2 +1,5 @@
-/** How long a job or test ran: seconds under a minute, then minutes and seconds. */
-export const duration = (ms: number) => (ms < 60000 ? `${(ms / 1000).toFixed(0)} s` : `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`);
+/** How long a job or test ran, rounded to the nearest whole second before choosing the units. */
+export function duration(ms: number) {
+  const seconds = Math.round(ms / 1000);
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}

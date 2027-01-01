@@ -1,31 +1,53 @@
 // Result lines for the headset Render variants, and the helpers that read a Render variant (docs/pc-checks.md).
+import { dialogSettings } from './dialog-copy.mjs';
 export const renderPatch = change => typeof change === 'number' ? { foveation: change } : change;
 const ANTIALIAS_WORDS = { auto: 'Auto', on: 'On', off: 'Off' };
-const nameAndValue = (key, value) => key === 'foveation' ? ['Foveation', value]
-  : key === 'antialias' ? ['Anti-aliasing', ANTIALIAS_WORDS[value] ?? value] : ['Render scale', `${Math.round(value * 100)}%`];
-export const liveRenderLabel = patch => Object.entries(patch).map(([key, value]) => nameAndValue(key, value).join(' to ')).join(' and ');
-/** What the Debug Tests dialog shows for a Render choice: each setting's name and value, such as "Anti-aliasing: On". */
-export const renderSetting = patch => Object.entries(patch).map(([key, value]) => nameAndValue(key, value).join(': ')).join(', ') || 'Render: Defaults';
+export const liveRenderSettings = patch => Object.entries(patch).map(([key, value]) => key === 'foveation' ? ['Foveation', value]
+  : key === 'antialias' ? ['Anti-aliasing', ANTIALIAS_WORDS[value] ?? value] : ['Render scale', `${Math.round(value * 100)}%`]);
+export const liveRenderLabel = patch => liveRenderSettings(patch).map(([label, value]) => `${label} to ${value}`).join(' and ');
+export const renderSetting = patch => dialogSettings(...liveRenderSettings(patch)) || 'Render: Defaults';
 // The page reports a choice only with a layer drawn for it; Foveation can still differ from the choice on that layer.
 export const renderChosen = (reading, patch) => !!reading && Object.entries(patch).every(([key, value]) => reading.chosen?.[key] === value);
 export const renderDrawn = (reading, patch) => ('foveation' in patch ? !reading.foveationSupported || reading.foveation === patch.foveation : true)
   && (!('renderScale' in patch) || reading.framebufferScale === patch.renderScale);
+
+/** Whether a readback's Foveation differs from the one asked for on a layer that supports it. */
+const foveationMissed = (r, expected) => !!r?.layer && r.foveationSupported && expected !== undefined && r.foveation !== expected;
+/** The Foveation each readback of a variant should show: the startup choice, then each live Foveation change or the startup value kept. */
+const expectedFoveations = v => [v.render.foveation, ...(v.live ?? []).map(change => typeof change === 'number' ? change : v.before?.foveation ?? undefined)];
+/** Whether Foveation held its startup value through the live changes that drew a layer; null when it cannot be compared. */
+function foveationHeld(v) {
+  const read = (v.after ?? []).filter(r => r?.layer);
+  return v.before?.layer && read.length ? read.every(r => r.foveation === v.before.foveation) : null;
+}
+
+/** The Render variants check's own failures, for the run's outcome: a Foveation read back unlike the one asked for or not kept. */
+export function renderFaults(variants) {
+  return variants.flatMap(v => {
+    const expected = expectedFoveations(v);
+    const missed = [v.before, ...(v.after ?? [])].flatMap((r, i) => foveationMissed(r, expected[i]) ? [`${v.name}: Foveation ${r.foveation ?? 'not readable'}, not ${expected[i]}.`] : []);
+    const layered = v.live?.some(change => typeof change !== 'number');
+    // Each live change that kept the same wrong Foveation reads the same miss; it is one fault.
+    return missed.length || !layered || foveationHeld(v) !== false ? [...new Set(missed)] : [`${v.name}: Foveation did not stay at ${v.before.foveation}.`];
+  });
+}
 
 export function renderResults(variants) {
   const read = (r, expected) => {
     if (!r?.layer) return 'the page sent no active-layer readback for this step';
     const result = `context antialias ${r.contextAntialias ? 'on' : 'off'}, ${r.layer} layer ${r.width}x${r.height}, fixedFoveation ${r.foveation ?? 'not readable'}`;
     const status = !r.foveationSupported ? ' (unsupported on this layer)'
-      : expected !== undefined && r.foveation !== expected ? ` (does not match requested ${expected})` : '';
+      : foveationMissed(r, expected) ? ` (does not match requested ${expected})` : '';
     const layerAntialias = typeof r.layerAntialias === 'boolean' ? `, layer antialias ${r.layerAntialias ? 'on' : 'off'}` : '';
     return `${result}${status}, scale ${r.framebufferScale}${layerAntialias}`;
   };
   const lines = ['Headset Render variants (active-layer readback after an XR frame):'];
   for (const v of variants) {
     if (v.movedOn) lines.push(`  ${v.name}: moved on by the person, so this is not a measured result. Readbacks missing: ${v.before ? `${v.after.filter(r => !r).length} of ${v.after.length} live changes` : 'the startup readback and every live change'}.`);
-    lines.push(`  ${v.name}: ${read(v.before, v.render.foveation)}`);
+    const expected = expectedFoveations(v);
+    lines.push(`  ${v.name}: ${read(v.before, expected[0])}`);
     // A layer made again for Anti-aliasing or Render scale keeps the Foveation the run started with.
-    v.live?.forEach((change, i) => lines.push(`    after ${liveRenderLabel(renderPatch(change)).replaceAll(' to ', ' ')} while running: ${read(v.after[i], typeof change === 'number' ? change : v.before?.foveation ?? undefined)}`));
+    v.live?.forEach((change, i) => lines.push(`    after ${liveRenderLabel(renderPatch(change)).replaceAll(' to ', ' ')} while running: ${read(v.after[i], expected[i + 1])}`));
   }
   const auto = variants.find(v => Object.keys(v.render).length === 0)?.before, off = variants.find(v => v.render.antialias === 'off')?.before;
   lines.push('');
@@ -44,9 +66,9 @@ function liveLayerVerdict(v) {
   const resized = scales.filter(s => s.reading?.layer && s.previous?.layer && s.reading.framebufferScale === s.patch.renderScale
     && (s.reading.width !== s.previous.width || s.reading.height !== s.previous.height)).length;
   const sampled = aas.filter(s => s.reading?.layer && s.reading.layerAntialias === (s.patch.antialias !== 'off')).length;
-  const read = steps.map(s => s.reading).filter(r => r?.layer), held = v.before?.layer && read.length && read.every(r => r.foveation === v.before.foveation);
+  const held = foveationHeld(v);
   return `${v.name}: Render scale gave the session a new layer size ${resized} of ${scales.length} times, Anti-aliasing reached the layer ${sampled} of ${aas.length} times, `
-    + (held ? `Foveation stayed ${v.before.foveation}.` : v.before?.layer && read.length ? 'Foveation did not stay at its startup value.' : 'Foveation could not be compared.');
+    + (held ? `Foveation stayed ${v.before.foveation}.` : held === false ? 'Foveation did not stay at its startup value.' : 'Foveation could not be compared.');
 }
 
 export function liveSwitchUnavailableReason(reason) {

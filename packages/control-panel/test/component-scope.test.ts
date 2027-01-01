@@ -167,3 +167,32 @@ test('loading every plugin service of the service runtime opens nothing under it
     assert.deepEqual(opened, [], 'no plugin service or readiness check opens a file under projects/ in the service runtime');
   });
 });
+
+// Intent: the captain's ask that the Update page load at once; component readiness is worked out once and shared, never
+// hashed again per call, yet an edit or a finished rebuild is seen by the next ask.
+test('readiness shares one hashing run, and an edited source and a finished rebuild are each seen at the next ask', { timeout: 120000 }, async t => {
+  const f = await fixture(t);
+  await inScope('units', async () => {
+    await setupEmbeddedServices(f.core, f.user, f.ctx);
+    const source = path.join(f.embedded, 'plugins/library/build.mjs'), reads: string[] = [], open = fs.open;
+    const opened = () => reads.filter(file => file === source).length;
+    (fs as { open: unknown }).open = async (file: string, ...rest: unknown[]) => { reads.push(String(file)); return (open as (...args: unknown[]) => Promise<unknown>)(file, ...rest); };
+    t.after(() => { (fs as { open: unknown }).open = open; });
+    const needs = async () => (await embeddedServiceReadiness(f.core, f.user)).needsBuild;
+
+    await f.append('plugins/library/build.mjs');
+    assert.equal(await needs(), true, 'the first edit is seen at the next ask');
+    const oneRun = opened();
+    assert.ok(oneRun > 0, 'the edited source was hashed');
+    assert.equal(await needs(), true);
+    assert.equal(opened(), oneRun, 'an ask with nothing edited hashes nothing');
+
+    await f.append('plugins/library/build.mjs');
+    assert.deepEqual(await Promise.all([1, 2, 3, 4].map(needs)), [true, true, true, true]);
+    assert.equal(opened(), oneRun * 2, 'four concurrent asks after a second edit share one hashing run');
+
+    (fs as { open: unknown }).open = open;
+    await setupEmbeddedServices(f.core, f.user, f.ctx);
+    assert.equal(await needs(), false, 'the finished rebuild is seen at the next ask');
+  });
+});

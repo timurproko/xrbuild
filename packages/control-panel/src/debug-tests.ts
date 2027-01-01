@@ -7,10 +7,10 @@ import { pipeline } from 'node:stream/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { catalog, executeCheck, preparationFor, type CheckIO } from '@xr-build/pc-checks/engine';
 import { HttpError, readJson, sendJson } from './http.ts';
-import { shareReading, stageOf } from './debug-test-readings.ts';
+import { brokenResult, missingResult, shareReading, stageOf } from './debug-test-readings.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { copyWindowsFile, requireFileCopyHost } from './debug-test-clipboard.ts';
-import { diagnosticLog } from './debug-test-diagnostics.ts';
+import { diagnosticLog, diagnosticText } from './debug-test-diagnostics.ts';
 import { plainDirectoryParents, type ExclusiveLock } from './private-storage.ts';
 import type { CheckItem, CheckRun, CheckSelection } from '../ui/shared/models/debug-tests.ts';
 
@@ -30,7 +30,7 @@ export class DebugTests {
   ownsRequest(req: IncomingMessage) { return !!this.leaseHeader && this.leaseHeader === req.headers['x-xrb-check-session']; }
   async reserveCopy(directory: string) {
     if (!this.active) throw new Error('The diagnostic run ended before the copy was reserved.');
-    await this.ports.archive.reserveCopy(this.active.id,directory);
+    await this.ports.archive.reserveCopy(this.active,directory);
   }
   private respond: ((answer: string) => void) | null = null;
   private next: AbortController | null = null;
@@ -41,7 +41,8 @@ export class DebugTests {
   private recovered: Promise<void> | null = null;
   private saveError: string | null = null;
   private note: ((kind: string) => void) | null = null;
-  constructor(ports: Ports) { this.ports = ports; }
+  private readonly runCheck: typeof executeCheck;
+  constructor(ports: Ports, runCheck = executeCheck) { this.ports = ports; this.runCheck = runCheck; }
   async close() { this.closing = true; this.cancel?.abort(); await this.work; }
   private async pick() {
     if (process.platform !== 'win32') throw new HttpError(409, 'Choose an installed application on Windows.');
@@ -95,6 +96,8 @@ export class DebugTests {
     // A capture taken from the header while this run is active is part of its report, under the step it happened in.
     this.note = kind => { observations.push({ part: run.current, attempt: run.attempt, question: 'Capture taken', answer: kind }); update('capture'); };
     let writes = Promise.resolve(), journalError: unknown, incomplete = false;
+    // What the check found broken in what it tested, each as a short sentence: any one makes the run failed, not incomplete.
+    const faults: string[] = [], fault = (text: string | null) => { if (text && !faults.includes(text)) faults.push(text); };
     const startedParts: string[] = [], bench = ['turn','tune'].includes(run.check);
     const complete = (id: string) => {if (!run.completed.includes(id)) run.completed.push(id);};
     const update = (stage: string) => {
@@ -103,18 +106,18 @@ export class DebugTests {
       writes = writes.then(async () => { await archive.checkpoint(version, evidence, timeline); await archive.save(version); }).catch(error => { journalError = error; this.cancel?.abort(); });
       this.ports.log(`${run.check}: ${run.instruction}`); this.ports.changed(run.id);
     };
-    const question = async (text: string, options: string[], recovery = false) => {
+    const question = async (text: string, options: string[], recovery = false, display?: { question: string; settings?: string }, accepted?: (answer: string) => void) => {
       signal.throwIfAborted();
-      run.prompt = { id: randomUUID(), question: text, choices: options, recovery }; run.instruction = text; update(recovery ? 'recovery' : 'observation');
+      run.prompt = { id: randomUUID(), question: display?.question ?? text, choices: options, recovery, settings:display?.settings }; run.instruction = text; run.displayInstruction = display?.question; update(recovery ? 'recovery' : 'observation');
       let stop: () => void = () => {};
       try { return await new Promise<string>((resolve, reject) => {
-        this.respond = resolve; stop = () => reject(new Error('Stopped')); signal.addEventListener('abort', stop, { once:true });
+        this.respond = answer => { accepted?.(answer); resolve(answer); }; stop = () => reject(new Error('Stopped')); signal.addEventListener('abort', stop, { once:true });
       }); } finally { signal.removeEventListener('abort', stop); this.respond = null; run.prompt = null; }
     };
     const io: CheckIO = {
       ownedOnly:true, signal, sessionHeader:this.leaseHeader!,
       recover: async reason => {
-        run.instruction = reason; update('stalled');
+        run.diagnostic = reason; run.instruction = reason; update('stalled');
         if (run.attempt > 1 || await question(reason,['Relaunch step','Save failure'],true) !== 'Relaunch step') return false;
         run.attempt++; run.instruction = 'Preparing a fresh launch for this step.'; update('relaunch'); return true;
       },
@@ -123,25 +126,23 @@ export class DebugTests {
         return { signal: press.signal, end: () => { if (this.next === press) this.next = null; run.canAdvance = false; update('advance-ended'); } };
       },
       completed: id=>{complete(id);update('completed:'+id);},
-      part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; update('part:'+id); },
-      instruction: (text, preparation) => {
+      // The question, instruction or step that follows saves it.
+      substeps: state => { run.substeps = state ?? undefined; },
+      part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; run.displayInstruction = undefined; update('part:'+id); },
+      instruction: (text, preparation, displayInstruction, stage) => {
         if (signal.aborted) return;
         if (!run.current && preparation && run.preparation) {
           const stage = run.preparation.steps.indexOf(preparation);
           if (stage >= 0) run.preparation.current = stage;
         }
-        run.instruction = text; update(stageOf(text));
+        run.instruction = text; run.displayInstruction = displayInstruction; update(stage ?? stageOf(text));
       },
-      answer: async (text, options) => {
-        const answer = await question(text, options);
-        // Free text stays with the local capture. Only the runner's finite answer set can enter a shareable report.
+      answer: (text, options, _signal, display) => question(text, options, false, display, answer => {
         if (['Could not tell','Could not compare','Reference unavailable'].includes(answer)) incomplete = true;
-        observations.push({ part: run.current, attempt:run.attempt, question: text, answer: options.includes(answer) ? answer : 'Custom observation (local only)' });
-        fs.appendFileSync(path.join(archive.folder(run.id), 'observations.txt'), `${text}\n${answer}\n`, {mode:0o600});
-        // The answered question must not stay on screen without buttons while the next step prepares.
-        run.instruction = 'Answer saved. Preparing the next step.';
-        update('answer'); return answer;
-      },
+        observations.push({ part:run.current, attempt:run.attempt, question:diagnosticText(text), answer:diagnosticText(answer) });
+        run.prompt = null; run.instruction = 'Answer saved. Preparing the next step.'; run.displayInstruction = undefined;
+        update('answer');
+      }),
       reading: (value,part) => {
         const evidence = shareReading(value);
         if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) incomplete = true;
@@ -151,11 +152,14 @@ export class DebugTests {
         if (evidence.label === 'Rendering' && (!evidence.renderBefore || evidence.renderAfter?.some(v=>!v || v.foveation === null))) incomplete = true;
         if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) incomplete = true;
         if (evidence.connection?.stopped) incomplete = true;
+        if (missingResult(evidence)) incomplete = true;
+        fault(brokenResult(evidence));
         if (evidence.movedOn || evidence.skipped) incomplete = true;
         if (evidence.installedBuild) run.build = evidence.installedBuild;
         observations.push({part:part ?? run.current,attempt:run.attempt,...evidence}); update('measurement');
       },
       measurements: outcome => {
+        for (const text of outcome.faults ?? []) fault(diagnosticText(text));
         for (const [index,phase] of (outcome.phases ?? []).entries()) {
           if (!phase.samples.some(s => Number.isFinite(s.pageFps))) incomplete = true;
           observations.push({ part:startedParts[index] ?? run.current, samples: phase.samples.map(sample => Object.fromEntries(Object.entries(sample).filter(([key,value]) => ['t','pageFps','frameMs','handsHz','hands','eyeW','eyeH'].includes(key) && typeof value === 'number' && Number.isFinite(value)))) });
@@ -170,18 +174,19 @@ export class DebugTests {
     try {
       for (;;) {
         try {
-          await executeCheck({ ...run, exe, app: run.app || null, port:this.ports.port, out:archive.folder(run.id), render:null, tracking:null, step:null }, io);
+          await this.runCheck({ ...run, exe, app: run.app || null, port:this.ports.port, out:archive.folder(run), render:null, tracking:null, step:null }, io);
           signal.throwIfAborted();
           if (!bench && run.current) complete(run.current);
           const parts = choices.find(c=>c.id === run.check)!.parts.filter(p=>run.part === 'all' || p.id === run.part);
           if (!parts.every(p=>run.completed.includes(p.id))) incomplete = true;
-          run.outcome = incomplete ? 'incomplete':'recorded'; run.instruction = incomplete ? 'Required observations are missing.' : 'Measurements recorded.'; break;
+          run.outcome = faults.length ? 'failed' : incomplete ? 'incomplete' : 'recorded';
+          run.instruction = faults.length ? faults.join(' ') : incomplete ? 'Required observations are missing.' : 'Measurements recorded.'; break;
         } catch (error) {
           signal.throwIfAborted();
-          const reason = (error as Error).message; run.instruction = reason; update('failed');
+          const reason = (error as Error).message; run.diagnostic = reason; run.instruction = reason; update('failed');
           if (run.attempt > 1 || run.current || /could not confirm cancellation|could not remove|could not close/i.test(reason)) throw error;
           if (await question(reason, ['Retry preparation','Save failure'], true) !== 'Retry preparation') throw error;
-          run.attempt++; run.current = null; if (run.preparation) run.preparation.current = 0; run.instruction = 'Checking prerequisites again.'; update('retry');
+          run.attempt++; run.current = null; run.substeps = undefined; if (run.preparation) run.preparation.current = 0; run.instruction = 'Checking prerequisites again.'; update('retry');
         }
       }
     } catch (error) { run.outcome = signal.aborted ? 'stopped' : 'failed'; run.instruction = signal.aborted ? 'Stopped.' : (error as Error).message; }
@@ -189,7 +194,7 @@ export class DebugTests {
       this.note = null;
       // A Hands take still recording belongs to this run: it is saved before the run's report closes.
       await this.ports.endCaptures?.().catch(error => this.ports.log(`Could not end the capture: ${(error as Error).message}`));
-      run.prompt = null; update(run.outcome); await writes;
+      run.prompt = null; run.substeps = undefined; update(run.outcome); await writes;
       if (journalError) throw journalError;
       // A failed run keeps its reason and the panel's Output lines, so the report alone says why a headset check gave up.
       const output = this.ports.outputLines?.(run.start) ?? [];

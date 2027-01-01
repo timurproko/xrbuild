@@ -8,6 +8,7 @@ import { dataDir } from './env.ts';
 import { devProcessEnvironment, freePort, type PreviewRequest } from './host-runner.ts';
 
 type DevRequest = Pick<PreviewRequest, 'projectDir' | 'devScript' | 'devEnv' | 'devEnvIsolated' | 'controllerAssets'>;
+const PREPARED_VITE_MAJORS = ['6', '8'];
 const configNames = ['package.json', 'app.json', 'xrb-project.json', 'pnpm-lock.yaml', '.env', '.env.local', '.env.development', '.env.development.local',
   ...['js', 'mjs', 'cjs', 'ts', 'mts', 'cts'].map(ext => `vite.config.${ext}`)];
 
@@ -18,7 +19,8 @@ async function signature(req: DevRequest): Promise<string | null> {
   // No shell, wrapper or package-manager hook in the optional lane.
   if (pkg.scripts?.[req.devScript] !== 'vite' || pkg.scripts?.[`pre${req.devScript}`] || pkg.scripts?.[`post${req.devScript}`]) return null;
   const resolve = createRequire(manifest).resolve, vite = resolve('vite/package.json');
-  if (JSON.parse(await fs.readFile(vite, 'utf8')).version?.split('.')[0] !== '6') return null;
+  // Vite 6 apps keep the fast path; Vite 8 apps are admitted the same way. Other majors take the ordinary Play path.
+  if (!PREPARED_VITE_MAJORS.includes(JSON.parse(await fs.readFile(vite, 'utf8')).version?.split('.')[0])) return null;
   const files = [...configNames.map(name => path.join(req.projectDir, name)), vite];
   if (req.devEnvIsolated && req.devEnv?.XRB_PROJECTS_HOME) files.push(path.join(req.devEnv.XRB_PROJECTS_HOME, 'pnpm-lock.yaml'));
   const stats = await Promise.all(files.map(file => fs.stat(file).catch(() => null)));

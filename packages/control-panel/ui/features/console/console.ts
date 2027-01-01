@@ -38,7 +38,7 @@ type DocumentWithConsole = Document & { xrbConsole?: unknown; xrbStatusBar?: { s
 export interface ConsoleApi {
   element: HTMLElement;
   /** `waiting`: a tab that stands in for one an extension has not mounted yet, shown disabled. */
-  registerTab(tab: { id: string; label: string; waiting?: boolean }): { body: HTMLElement; toolbar: HTMLElement; center: HTMLElement; strip: HTMLElement; show(): void; readonly inBar: boolean; dispose(): void };
+  registerTab(tab: { id: string; label: string; waiting?: boolean }): { body: HTMLElement; toolbar: HTMLElement; center: HTMLElement; strip: HTMLElement; show(): void; readonly inBar: boolean; dispose(options?: { replaced?: boolean }): void };
   jobs: Map<number, ConsoleJob>;
   readonly latestMaintenance: MaintenanceSummary | null;
   jobsReady: Promise<void>; runReady: Promise<void>; activityReady: Promise<void>;
@@ -706,12 +706,14 @@ export function mountConsole(target: Document = document, { barView = null, orig
       if (standsIn) waiting.add(id);
       publish();
       const panel = $(`#activity-${id}`), actions = $(`#activity-${id}-actions`), center = $(`#activity-${id}-center`), strip = $(`[data-console-strip="${id}"]`);
-      if (preferredTab === id && !standsIn) displayTab(id); else syncItems();
+      // A stand-in opens too: a page a restart reloaded keeps the tab the drawer showed instead of falling back to Logs.
+      if (preferredTab === id) displayTab(id); else syncItems();
       return { body: panel, toolbar: actions, center, strip, show: () => show(id),
         get inBar() { return !hiddenTabs.has(id); },
-        dispose() {
+        dispose({ replaced = false }: { replaced?: boolean } = {}) {
         if (!contributions.has(id)) return;
-        if (tab === id) displayTab('log', doc.activeElement === tabButton(id) || drawer.contains(doc.activeElement));
+        // A stand-in replaced by the extension's own tab keeps the view: the new tab registers at once.
+        if (tab === id && !replaced) displayTab('log', doc.activeElement === tabButton(id) || drawer.contains(doc.activeElement));
         tabs.splice(tabs.indexOf(id), 1); delete labels[id]; contributions.delete(id); waiting.delete(id);
         publish(); syncItems();
       } };

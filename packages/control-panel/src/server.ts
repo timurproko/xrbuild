@@ -8,8 +8,6 @@ import { frontSupervisor, handleFrontLifetime, hiddenNodeInvocation } from './pa
 export { silentRestartInvocation } from './panel-front-lifecycle.ts';
 import { pluginEnvironment } from './plugin-api-location.ts';
 import { execFile, spawn } from 'node:child_process';
-import { realpathSync } from 'node:fs';
-import { createRequire, stripTypeScriptTypes } from 'node:module';
 import fs from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
@@ -21,48 +19,29 @@ import { isUiModule, serveUiModule, serveVendorModule } from './ui-modules.ts';
 import { isHeadsetConnection } from './headset-adb.ts';
 import { MAX_EYE_PNG_BYTES } from './headset-eye-capture.ts';
 import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, resolveServedFile, sendJson, serveStatic, watchAssets } from './http.ts';
-import {
-  defaultEntry,
-  defaultManifest,
-  discoverProjects,
-  identityOf,
-  isArchivedId,
-  MoveRefused,
-  PROJECTS,
-  UNSORTED,
-  MANIFEST,
-  projectManifest,
-  saveManifest,
-  unregisteredApps,
-  type Manifest,
-  type Project,
-  readProject,
-} from './projects.ts';
+import { saveManifest, type Manifest, type Project, readProject } from './projects.ts';
 import type { HeadsetReport } from './headset-startup.ts';
 import { Panel } from './panel.ts';
 import { adoptCorePublications } from './core-publication-adoption.ts';
 import { publisherUnconfigured } from './publishers.ts';
-import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embeddedManifestRevision } from './embedded-project-state.ts';
-import { effectiveProjectOutput } from './embedded-project-output.ts';
+import { withEmbeddedProjectLock } from './embedded-project-state.ts';
 import { discoverProjectCatalog, resolvePluginCatalog, scopedProjectFolder } from './extension-catalog.ts';
-import { projectComponentGroups, projectComponentErrors } from './component-settings.ts';
 import { readAppAiBody } from './app-ai.ts';
-import { bundledBuildPlan, resolveProjectOutput, projectPreviewRoute, projectBuildRoot } from './project-build.ts';
-import { copyBundledProject, duplicateProject, projectFile } from './embedded-projects.ts';
-import { projectIconSource } from './project-icons.ts';
 import { packageDataFolder } from './package-data-folder.ts';
-import { reviewWorkingCache } from './cache-maintenance.ts';
-import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
-import { projectRunSettingsFile, readProjectRunSettings, withRunSettings } from './project-run-settings.ts';
-import { listProviders } from './host-build.ts';
-import type { ProviderSettingsOptions } from './project-provider-settings.ts';
-import { publicationCard } from './publication.ts';
+import { assertUserRoot, assertWritablePath } from './project-access.ts';
 import { ManagedTools } from './managed-tools.ts';
+import { createStaticFiles } from './platform/static.ts';
+import { createWorkspacePort } from './features/workspace/port.ts';
+import { createCalibrationPort } from './features/calibration/port.ts';
+import { createPanelExtensionsPort } from './features/panel-extensions/port.ts';
+import { createBrowserPolicyPort } from './features/browser-policy/port.ts';
+import { createSettingsPort } from './features/settings/port.ts';
+import { createProjectsPort } from './features/projects/port.ts';
+import { describeProject } from './features/projects/describe.ts';
 import { createPanelRoutes, type PanelFeaturePorts } from './features/index.ts';
 import { servePreviewFile } from './features/run/preview-file.ts';
 import { launchRunAction } from './features/run/launch.ts';
-import { defaultSettingsPort, projectSettingsRoute, runSettingsProjectRoute } from './features/settings/routes.ts';
-import { deleteProjectIcon, readProjectIcon, saveProjectIcon, saveProjectManifest } from './features/projects/service.ts';
+import { projectSettingsRoute, runSettingsProjectRoute } from './features/settings/routes.ts';
 import { developmentSnapshotRefusal } from './features/update/routes.ts';
 import { createDispatcher, isPassiveRequest, type RouteContext } from './platform/routes.ts';
 import { EventBus } from './platform/events.ts';
@@ -73,46 +52,12 @@ import { HandsTools } from './hands-tools.ts';
 import { DebugTests } from './debug-tests.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { dataDir } from './env.ts';
+import { userProfileRoot } from './screenshots.ts';
 import { DebugSession } from './debug-session.ts';
 import { CalibrationTools } from './calibration-tools.ts';
-import { readHandPresetsState, appHandPresetsList } from './hands-presets-state.ts';
-import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, openChromePolicyPage } from './browser-fullscreen-policy.ts';
-import { applyLayout, readLayout, readPlatformSlots, savePlatformSlots, validateLayout, type Layout } from './layout.ts';
-import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, ProjectRefused, writeEditorConfig } from './workspace.ts';
+import { canonicalPath } from './workspace.ts';
 
 export const APP_NAME = 'ds-control-panel';
-/**
- * The browser module the panel serves at /sdk/<module>: one of the exact core dependency closure (SDK_MODULES), its types
- * stripped and relative .ts imports pointed at .js. No arbitrary source/package serving or build on navigation.
- */
-export async function sdkModuleSource(core: string, sdkModule: string): Promise<string> {
-  if (!SDK_MODULES.has(sdkModule)) throw new Error(`not an sdk module: ${sdkModule}`);
-  const source = await fs.readFile(path.join(core, 'packages', 'runtime', 'src', sdkModule.replace(/\.js$/, '.ts')), 'utf8');
-  return stripTypeScriptTypes(source).replace(/((?:from\s*|import\(\s*)['"]\.[^'"]*)\.ts(['"])/g, '$1.js$2');
-}
-/** Exact SDK closure for core viewers and the empty diagnostic renderer; the only external import is three. */
-const SDK_MODULES = new Set(['host.js', 'channel.js', 'native-channel.js', 'hand-profile-control.js', 'debug-frame.js', 'debug-renderer.js', 'icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'recorded-input.js', 'recorded-hand-source.js', 'hand-correction.js', 'hand-correction-stage.js', 'hand-correction-loader.js', 'hand-correction-modules.js', 'hand-correction-refiner.js', 'hand-refiner.js', 'hand-correction-pose.js', 'hand-correction-kernel.js', 'hand-correction-settings.js', 'hand-correction-pose-settings.js', 'hand-constraints.js', 'hand-constraints-solver.js', 'hand-constraints-settings.js', 'hand-joint-gate.js', 'hand-bone-lengths.js', 'hand-bone-gating.js', 'hand-calibration.js', 'hand-refiner-math.js', 'hand-rigid-filter.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'hand-mesh-skin.js', 'hand-mesh-retention.js', 'hand-mesh-diagnostics.js', 'one-euro.js', 'display-lead.js', 'hand-glide.js', 'hand-correction-estimator.js', 'hand-correction-readouts.js', 'hand-prediction-window.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'pointer-provenance.js', 'interaction/core/targets.js', 'interaction/core/tuning.js', 'interaction/core/cursor-drawing.js', 'controller-mapping.js', 'controller-schemas.js', 'xr-controller-rays.js', 'xr-controller-models.js', 'pointer-look.js', 'cursor-style.js']);
-
-/** The three.js add-ons the Pointer preview loads; the loader's relative imports of its geometry and skeleton utilities stay under the same folder. */
-const THREE_ADDONS = ['loaders/GLTFLoader.js', 'utils/BufferGeometryUtils.js', 'utils/SkeletonUtils.js'];
-
-/** The browser files the panel serves from outside its ui folder, which an Update can change without touching ui/. */
-export function servedOutsideUi(core: string): string[] {
-  const files = [...SDK_MODULES].map(m => path.join(core, 'packages', 'runtime', 'src', m.replace(/\.js$/, '.ts')));
-  files.push(path.join(core, 'packages', 'charts', 'src', 'index.js'));
-  try {
-    const require = createRequire(path.join(core, 'packages', 'runtime', 'package.json'));
-    const three = path.dirname(require.resolve('three'));
-    files.push(path.join(three, 'three.module.js'), path.join(three, 'three.core.js'), require.resolve('three/addons/controls/OrbitControls.js'), ...THREE_ADDONS.map(file => require.resolve(`three/addons/${file}`)));
-  } catch { /* the viewer dependencies are not installed */ }
-  try {
-    // /vendor/react*.js is bundled from these packages once per process, so their manifests name what the bundle holds.
-    const own = createRequire(path.join(PANEL_DIR, 'package.json'));
-    files.push(own.resolve('react/package.json'), own.resolve('react-dom/package.json'));
-  } catch { /* React is not installed */ }
-  return files;
-}
-
 export type WorkspaceKind = 'user' | 'repository' | 'explicit';
 
 export interface AutoRouteSelection {
@@ -141,7 +86,11 @@ export interface ServerOptions {
   workspace?: string;
   /** the project repository root (explicit value, else the integration workspace) */
   projects?: string;
+  /** Debug Tests results (default: the person's `.xrbuild/diagnostics`). */
   diagnosticsDir?: string;
+  debugTestRunner?: ConstructorParameters<typeof DebugTests>[1];
+  /** Where earlier versions kept Debug Tests results; set only by a real launch, so its results move once. */
+  legacyDiagnosticsDir?: string;
   port?: number;
   frontPid?: number;
   workspaceKind?: WorkspaceKind;
@@ -188,10 +137,6 @@ export interface ShortcutRecoveryOptions {
   timeoutMs?: number;
   intervalMs?: number;
 }
-
-const canonicalPath = (p: string) => {
-  try { return realpathSync.native(p).toLowerCase(); } catch { return path.resolve(p).toLowerCase(); }
-};
 
 export function autoRouteSelection(env: NodeJS.ProcessEnv = process.env, repo = REPO, explicitProjects?: string): AutoRouteSelection {
   const repositoryWorkspace = shortcutWorkspace(env, repo);
@@ -283,104 +228,6 @@ export async function adoptCoreIdentities(panel: Panel): Promise<string[]> {
 function usable(p: Project): Manifest {
   if (!p.manifest) throw new HttpError(409, `${p.id}: the manifest has errors`, p.errors);
   return p.manifest;
-}
-
-export function entryDir(p: Project, m: Manifest): string {
-  return path.resolve(p.dir, m.entry ?? defaultEntry(m.kind));
-}
-
-export function iconPath(p: Project, m: Manifest | null): string | null {
-  return m?.icon ? path.resolve(p.dir, m.icon) : null;
-}
-
-async function mtime(file: string | null): Promise<number | null> {
-  if (!file) return null;
-  return fs.stat(file).then((s) => s.mtimeMs, () => null);
-}
-
-/** A project as the UI sees it (`projects`: the project repository root). */
-export async function describeProject(projects: string, p: Project, panel: Panel, discoveryPending = false, options: ProviderSettingsOptions = {}) {
-  const runSettings = p.readOnly && p.manifest ? await readProjectRunSettings(panel.repo, panel.workspace, p, options)
-    .then(value => ({ value, problem: null as string | null }), error => ({ value: null, problem: (error as Error).message })) : null;
-  const m = runSettings?.value ? withRunSettings(p, runSettings.value).manifest : p.manifest;
-  const output = p.workingRoot && m ? await effectiveProjectOutput(panel.repo, panel.workspace, p).catch(error => ({ entry: null, origin: 'cache' as const, generation: null, problem: (error as Error).message }))
-    : p.readOnly && m ? await resolveProjectOutput(panel.repo, panel.workspace, p) : null;
-  const buildPlan = p.readOnly && m ? await bundledBuildPlan(panel.repo, p).then(() => ({ available: true, reason: null as string | null }), error => ({ available: false, reason: (error as Error).message })) : null;
-  const entry = output ? output.entry : m ? entryDir(p, m) : null;
-  const assetTime = async (relative: string) => projectFile(p, relative).then(mtime, () => null);
-  const relativeEntry = m?.entry ?? (m ? defaultEntry(m.kind) : '.');
-  const staticReady = p.workingRoot && m && !m.scripts?.build ? await assetTime(`${relativeEntry}/index.html`) : null;
-  const webBuildMs = entry ? output ? await mtime(path.join(entry, 'index.html')) : await assetTime(`${relativeEntry}/index.html`) : staticReady;
-  // The build's 3D icon (icon.js next to index.html), which a launcher imports from the preview route.
-  const iconModelMs = entry ? output ? await mtime(path.join(entry, 'icon.js')) : await assetTime(`${relativeEntry}/icon.js`) : null;
-  const iconMs = m?.icon ? await assetTime(m.icon) : null;
-  const iconSource = await projectIconSource(panel.repo, p);
-  const packageId = m ? identityOf(m)?.id : undefined;
-  // The newest package of this identity in either layout (builds/<channel>/<version>/ or the earlier flat one).
-  const built = typeof packageId === 'string' ? (await panel.packages.list()).filter(pkg => pkg.id === packageId) : [];
-  const zipMs = built.length ? Math.max(...built.map(pkg => pkg.builtMs)) : null;
-  const publicationPromise = panel.publicationOf(m, discoveryPending);
-  let standalone = m;
-  let publicationStandalonePromise = publicationPromise;
-  if (m && (m.target !== 'webxr' || m.platform)) {
-    standalone = { ...m, target: 'webxr' };
-    delete standalone.platform;
-    publicationStandalonePromise = panel.publicationOf(standalone, discoveryPending);
-  }
-  const publicationDestinationsPromise = panel.publicationDestinationsOf(standalone, discoveryPending);
-  const [publication, publicationStandalone, publicationDestinations] = await Promise.all([publicationPromise, publicationStandalonePromise, publicationDestinationsPromise]);
-  return {
-    id: p.id,
-    key: p.key ?? `workspace:${p.id}`,
-    origin: p.origin ?? 'workspace',
-    readOnly: p.readOnly ?? false,
-    canDelete: p.origin !== 'bundled',
-    preferenceKey: p.origin === 'bundled' ? `bundled:${path.basename(embeddedProjectRoot(panel.repo, panel.workspace, projects, p))}` : p.id,
-    stateProblem: p.stateProblem ?? null,
-    refreshProblem: panel.workingCopyRefreshProblem(p),
-    runDefaults: p.runDefaults ?? runSettings?.value?.values ?? null,
-    build: output ? { path: path.relative(panel.workspace, projectBuildRoot(panel.repo, panel.workspace, p)).split(path.sep).join('/'), origin: output.origin, generation: output.generation, problem: output.problem, canRebuild: buildPlan?.available ?? false, reason: buildPlan?.reason ?? null } : null,
-    runSettings: runSettings?.value ?? null,
-    runSettingsProblem: runSettings?.problem ?? null,
-    runSettingsPath: p.readOnly ? path.relative(panel.workspace, projectRunSettingsFile(panel.repo, panel.workspace, p)).split(path.sep).join('/') : null,
-    section: p.section,
-    dir: path.relative(await fs.realpath(p.readOnly ? panel.repo : projects), p.dir).split(path.sep).join('/'),
-    manifest: m,
-    handPresets: await readHandPresetsState(panel.repo, panel.workspace).then(appHandPresetsList, () => []),
-    // Custom values an app's Hands dialog made (an owned preset), shown as Custom. Runs, previews and packages resolve
-    // the same owned preset whichever app owns it (a copied manifest points at another app's), so Settings says Custom
-    // for any owned preset and both agree on the values used.
-    handCustomPreset: typeof m?.handPreset === 'string' && m.handPreset.startsWith('p-')
-      ? await readHandPresetsState(panel.repo, panel.workspace).then(state => state.presets.some(preset => preset.id === m.handPreset && preset.owner !== undefined) ? m.handPreset : null, () => null) : null,
-    componentGroups: m ? await projectComponentGroups(panel.repo, panel.workspace, projects, m) : [],
-    errors: [...p.errors, ...(p.stateProblem ? [{ field: '', message: p.stateProblem }] : []), ...(panel.workingCopyRefreshProblem(p) ? [{ field: '', message: panel.workingCopyRefreshProblem(p)! }] : []), ...(runSettings?.problem ? [{ field: '', message: `${runSettings.problem} (${projectRunSettingsFile(panel.repo, panel.workspace, p)})` }] : [])],
-    manifestMtimeMs: p.manifestMtimeMs,
-    manifestFile: projectManifest(p),
-    legacyRuntime: p.origin !== 'bundled' && await (await import('./app-migration.ts')).needsAppMigration(p),
-    manifestRevision: p.origin === 'bundled' ? embeddedManifestRevision(p, runSettings?.value?.revision) : undefined,
-    entryExists: webBuildMs !== null,
-    webBuildMs,
-    icon: {
-      generated: iconSource.generated,
-      authored: iconSource.authored,
-      custom: iconMs !== null, mtimeMs: iconMs, changedSincePackage: iconMs !== null && zipMs !== null && iconMs > zipMs,
-      model: iconModelMs !== null ? `${projectPreviewRoute(p, output ?? undefined)}icon.js` : null,
-    },
-    running: panel.runner.projectId === p.id,
-    // The launcher card this project presents everywhere: the same contract a publisher records with a deployment.
-    card: m ? publicationCard(m, iconModelMs !== null) : null,
-    canDev: !!m?.scripts?.dev,
-    archived: isArchivedId(p.id),
-    // A deferred plugin reload loads by itself once running work ends: not a rebuild need, though actions wait for it.
-    componentsNeedRebuild: (status => status.pending && !status.waiting)(panel.pluginServiceStatus()),
-    // Packaging and publication below are empty then, not the app's: the page keeps the last ones it was given.
-    pluginServicesAbsent: panel.pluginServicesAbsent(),
-    packaging: panel.packagingOf(m, discoveryPending),
-    packagingChoices: panel.packagingChoicesOf(m, discoveryPending),
-    publication,
-    publicationStandalone,
-    publicationDestinations,
-  };
 }
 
 function managedAppOrigin(value: string | undefined): string | null {
@@ -525,130 +372,18 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     finally { if (autoRouteWork === work) autoRouteWork = null; }
   }
 
-  const currentUiRevision = () => uiRevision(uiDir, [...servedOutsideUi(core), ...panel.extensions.browserFiles()]);
-  // The files /rev/ serves. Panel extensions load after a page may have started, and their files are not served from /rev/, so
-  // counting them here would turn the revision a page was given into a missing one mid-load.
-  const servedRevision = () => uiRevision(uiDir, servedOutsideUi(core));
+  const files = createStaticFiles({ core, uiDir, extensionFiles: () => panel.extensions.browserFiles(), controllerPreviewFolder: () => panel.controllerPreviewFolder(), helpers: {
+    serveStatic, serveUiModule, serveVendorModule, resolveServedFile, isUiModule, uiRevision, revisionRoute, revisionedDocument,
+    immutableCache: IMMUTABLE_CACHE, refusal: (status, message) => new HttpError(status, message),
+  } });
+  const currentUiRevision = files.currentUiRevision, servedRevision = files.servedRevision;
   if (assetWatcher) { developmentRevision = servedRevision; shownRevision = servedRevision(); }
-  // A page loads about 200 files within a moment; walking every file's stamp for each would cost more than the cache saves.
-  // A page's document always reads the revision fresh, so only a file edited within this window of its page loading is judged against the older value.
-  let recentRevision: { value: string; at: number } | null = null;
-  const revisionForAssets = () => {
-    const now = Date.now();
-    if (!recentRevision || now - recentRevision.at > 300) recentRevision = { value: servedRevision(), at: now };
-    return recentRevision.value;
-  };
-  /** Sends a document from the ui folder with its links to panel files under the current revision path; documents are never cached. */
-  function sendUiDocument(res: ServerResponse, html: string): void {
-    recentRevision = { value: servedRevision(), at: Date.now() };
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(revisionedDocument(html, recentRevision.value));
-  }
-  async function serveUiHtml(res: ServerResponse, urlPath: string): Promise<void> {
-    sendUiDocument(res, await fs.readFile(resolveServedFile(uiDir, urlPath).file, 'utf8'));
-  }
 
-  const workspaceRoutePort: PanelFeaturePorts['workspace'] = {
-    info: async () => ({ path: projects, integrationPath: workspace, exists: await isWorkspace(projects), kind: workspaceKind, autoRoute: !!autoRoute }),
-    monitors: async () => ({ monitors: await panel.runSettings.monitors() }),
-    openFolder: async () => {
-      assertWritablePath(core, projects);
-      await fs.mkdir(projects, { recursive: true });
-      panel.openInShell(projects);
-      return { opened: projects };
-    },
-    create: async () => {
-      const added = canonicalPath(projects) === canonicalPath(workspace) ? await createWorkspace(core, projects) : await createProjectWorkspace(core, projects);
-      await writeEditorConfig(core, projects);
-      log(`[projects] ${projects}: added ${added.length} files`);
-      await Promise.all([panel.loadPackagers(), panel.loadPublishers()]);
-      events.emit('projects-changed', {});
-      return { path: projects, added };
-    },
-    createProject: async ({ req }) => {
-      const { folder, name } = await readJson<{ folder?: string; name?: string }>(req);
-      if (!folder) throw new HttpError(400, 'folder missing');
-      try {
-        await createProject(core, projects, folder, name?.trim() || folder, canonicalPath(projects) === canonicalPath(workspace) ? 'combined' : 'projects');
-        await writeEditorConfig(core, projects);
-      } catch (error) {
-        if (error instanceof ProjectRefused) throw new HttpError(409, error.message);
-        throw error;
-      }
-      log(`[projects] created ${folder} from the template (projects/${UNSORTED}/${folder})`);
-      events.emit('projects-changed', {});
-      return describeProject(projects, await findProject(folder), panel);
-    },
-    createManifest: async ({ req }) => {
-      const { id } = await readJson<{ id?: string }>(req);
-      if (!id || !(await unregisteredApps(projects)).includes(id)) throw new HttpError(400, `${id} is not an app folder without a manifest`);
-      const dir = path.join(projects, PROJECTS, id);
-      assertWritablePath(core, projects, path.join(dir, MANIFEST));
-      // The new app runs like the workspace's first app (same providers and platform).
-      const like = (await discoverProjects(projects)).find(project => project.manifest?.kind === 'app')?.manifest ?? null;
-      const saved = await saveManifest(dir, await defaultManifest(dir, like));
-      if (saved.errors.length) throw new HttpError(400, 'default manifest is invalid', saved.errors);
-      log(`[projects] created ${id}/${MANIFEST}`);
-      return describeProject(projects, await findProject(path.basename(dir)), panel);
-    },
-    platformSlots: () => readPlatformSlots(projects),
-    updatePlatformSlots: async ({ req }) => {
-      const body = await readJson<{ revision?: unknown; surface?: unknown; order?: unknown }>(req);
-      assertWritablePath(core, projects, path.join(projects, 'xrb-panel.json'));
-      const saved = await savePlatformSlots(projects, body.revision, body.surface, body.order);
-      // Presentation-only changes do not trigger project rediscovery/detail replacement in connected panels.
-      events.emit('platform-slots-changed', saved);
-      return saved;
-    },
-    updateLayout: async ({ req }) => {
-      const layout = await readJson<Layout>(req);
-      const problem = validateLayout(layout);
-      if (problem) throw new HttpError(400, problem);
-      assertWritablePath(core, projects, path.join(projects, 'xrb-panel.json'));
-      assertWritablePath(core, projects, path.join(projects, PROJECTS, UNSORTED));
-      if (typeof layout.revision !== 'string' || !/^[a-f0-9]{64}$/.test(layout.revision)) throw new HttpError(400, 'The current project layout revision is required');
-      for (const section of layout.sections) {
-        assertWritablePath(core, projects, path.join(projects, PROJECTS, section.name.trim().toLowerCase()));
-        if (section.from) assertWritablePath(core, projects, path.join(projects, PROJECTS, section.from));
-      }
-      const editable = (await discoverProjectCatalog(core, workspace, projects)).projects.map(record => record.project).filter(project => !isArchivedId(project.id));
-      const known = new Set(editable.map(project => project.id));
-      if (layout.sections.some(section => section.items.some(id => !known.has(id)))) throw new HttpError(409, 'Unknown or archived project in layout');
-      for (const project of editable) if (project.origin !== 'bundled') assertEditableProject(core, projects, project);
-      if (panel.runner.busy || panel.jobs.active().length) throw new HttpError(409, 'Stop active runs and jobs before rearranging projects');
-      try {
-        const bundled = editable.filter(project => project.origin === 'bundled').sort((a, b) => a.id.localeCompare(b.id));
-        const apply = (index: number): Promise<void> => index === bundled.length ? applyLayout(projects, layout, editable)
-          : withEmbeddedProjectLock(core, projects, bundled[index], () => apply(index + 1));
-        await apply(0);
-      } catch (error) {
-        if (error instanceof MoveRefused) throw new HttpError(409, error.message);
-        throw error;
-      }
-      events.emit('projects-changed', {});
-      return { saved: true };
-    },
-    portablePresets: async ({ req }) => panel.runSettings.editLibrary(await readJson(req)),
-  };
-  const calibrationRoutePort: PanelFeaturePorts['calibration'] = {
-    status: () => calibrationTools.status(),
-    handle: ({ req, res }) => calibrationTools.handle(req, res),
-  };
-  const extensionRoutePort: PanelFeaturePorts['panelExtensions'] = {
-    handle: ({ method, req, res }) => {
-      const read = method === 'GET' || method === 'HEAD';
-      // A read during a job skips re-reading extension declarations: that catalog work can wait on a slow disk too,
-      // except the first: with nothing reconciled yet, skipping answers an empty list for as long as the job runs.
-      return panel.extensions.handle(req, res, { reconcile: !read || !panel.readsUseLoadedServices() || !panel.extensions.hasReconciled });
-    },
-  };
-  const browserPolicyRoutePort: PanelFeaturePorts['browserPolicy'] = {
-    openPolicy: () => openChromePolicyPage(),
-    status: () => autoFullscreenStatus(new URL(panel.panelUrl ?? `http://127.0.0.1:${port}/`).origin),
-    allow: () => allowAutoFullscreen(new URL(panel.panelUrl ?? `http://127.0.0.1:${port}/`).origin),
-    disallow: () => disallowAutoFullscreen(new URL(panel.panelUrl ?? `http://127.0.0.1:${port}/`).origin),
-  };
-  const debugTests = new DebugTests({ core, port, archive: new TestArchive(opts.diagnosticsDir ?? path.join(dataDir(), 'diagnostics'), {projects, recycle: async (id,dir) => {
+  const workspaceRoutePort = createWorkspacePort({ core, workspace, projects, kind: workspaceKind, autoRoute: !!autoRoute, panel, events, findProject, describe: project => describeProject(projects, project, panel) });
+  const calibrationRoutePort = createCalibrationPort(calibrationTools);
+  const extensionRoutePort = createPanelExtensionsPort(panel);
+  const browserPolicyRoutePort = createBrowserPolicyPort(panel, port);
+  const debugTests = new DebugTests({ core, port, archive: new TestArchive(opts.diagnosticsDir ?? path.join(userProfileRoot(), 'diagnostics'), {projects, recycle: async (id,dir) => {
       const p=await findProject(id).catch(e=>{if(e instanceof HttpError && e.status===404)return null;throw e;});
       if (p) {
         if (p.origin==='bundled' || path.relative(dir,p.dir)!=='') throw new HttpError(409,'The disposable project has changed.');
@@ -658,7 +393,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         assertWritablePath(core,projects,dir); await fs.rm(dir,{recursive:true,force:true});
       }
       events.emit('projects-changed',{});
-    }}),
+    }}, opts.legacyDiagnosticsDir),
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
     hold: () => panel.acquireTestCapture(),
     outputLines: since => panel.headsetOutputLines(since),
@@ -668,7 +403,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       const take = ['arming', 'recording'].includes(state?.capture?.phase ?? '') ? state?.capture?.take : null;
       if (take) await panel.extensions.invoke('bundled:hand-recorder', 'capture-stop', 'POST', { takeId: take.id });
     },
-    changed: run => events.emit('debug-test',{run}), log: text => panel.activity.append({ source: 'panel', text }) });
+    changed: run => events.emit('debug-test',{run}), log: text => panel.activity.append({ source: 'panel', text }) }, opts.debugTestRunner);
   const debugRoutePort: PanelFeaturePorts['debug'] = {
     tests: ({ req, res, url }) => debugTests.handle(req, res, url.pathname.slice('/api/debug/tests'.length)),
     status: () => debugTools.status(),
@@ -739,21 +474,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       return true;
     },
   };
-  const settingsPort = defaultSettingsPort(core, workspace, projects, {
-    componentSettingsScope: query => panel.componentSettingsScope(query),
-    runtimeSettings: projectId => panel.runtimeSettings(projectId),
-    appCursor: project => panel.appCursor(project),
-    appRendering: project => panel.appRendering(project),
-  }, id => findProject(id), {
-    runSettingsRoute: (method, project, rest, read) => panel.runSettings.projectRoute(method, project, rest, read),
-    readProjectRunSettings: project => readProjectRunSettings(core, workspace, project),
-    saveRunSettings: (project, overrides, revision) => panel.saveRunSettings(project, overrides, revision),
-    saveAppCursor: (project, body) => panel.saveAppCursor(project, body),
-    saveAppRendering: (project, body) => panel.saveAppRendering(project, body),
-    setRunSettings: (project, run, body) => panel.setRunSettings(project, run, body as Parameters<Panel['setRunSettings']>[2]),
-    validateComponentSettings: (project, values) => projectComponentErrors(core, workspace, projects, { ...project.manifest!, componentSettings: values as Manifest['componentSettings'] }, project.manifest),
-    assertCursorWritable: project => assertWritablePath(core, projectWritableRoot(projects, project), path.join(project.dir, projectManifest(project))),
-  });
+  const settingsPort = createSettingsPort(core, workspace, projects, panel, id => findProject(id));
   const projectRequestTiming = new WeakMap<IncomingMessage, { received: number; wall: number; backgroundThrough: number }>();
   const featurePorts: PanelFeaturePorts = {
     debug: debugRoutePort,
@@ -771,81 +492,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     run: panel.runRoutePorts,
     projects: {
       launchRun: launchRunAction(panel.runRoutePorts),
-      list: async discoveryPending => {
-        const publicationStatusRevision = panel.publicationStatusRevision;
-        const catalog = await discoverProjectCatalog(core, workspace, projects);
-        const liveProjects = catalog.projects.map(record => record.project).filter(project => !isArchivedId(project.id));
-        const archived = catalog.projects.map(record => record.project).filter(project => isArchivedId(project.id));
-        let providers: ReturnType<typeof listProviders> | undefined;
-        const options: ProviderSettingsOptions = { probe: () => providers ??= listProviders(core, workspace) };
-        return {
-          projects: await Promise.all(liveProjects.map(project => describeProject(projects, project, panel, discoveryPending, options))),
-          archived: await Promise.all(archived.map(project => describeProject(projects, project, panel, discoveryPending, options))),
-          layout: await readLayout(projects, liveProjects),
-          problems: catalog.problems,
-          unregistered: await unregisteredApps(projects),
-          publicationStatusRevision,
-        };
-      },
-      detail: project => describeProject(projects, project, panel),
-      resolve: async (id, method, rest, scoped) => {
-        const project = await findProject(id, scoped);
-        if (project.origin === 'bundled' && rest[0] === 'delete') throw new HttpError(409, 'Embedded projects cannot be deleted; archive instead');
-        if (project.origin !== 'bundled' && !['GET', 'HEAD', 'OPTIONS'].includes(method)) assertEditableProject(core, projects, project);
-        return project;
-      },
-      refuseIfBusy: projectId => panel.refuseProjectIfBusy(projectId),
-      assertProjectIdle: project => panel.assertProjectIdle(project),
-      prepareProject: project => panel.prepareProject(project),
-      openInShell: target => panel.openInShell(target),
-      getPackagers: () => panel.packagers,
-      projectCatalog: async () => (await discoverProjectCatalog(core, workspace, projects)).projects.map(record => record.project),
-      copyProject: (project, folder, name) => withEmbeddedProjectLock(core, projects, project, async () => {
-        const source = project.workingRoot ? await panel.prepareProject(project) : project;
-        return copyBundledProject(core, projects, source, folder, name);
-      }),
-      duplicateProject: (project, folder, name, taken, fieldsOf, takenIds, req) => withEmbeddedProjectLock(core, projects, project, async () => {
-        const source = project.workingRoot ? await panel.prepareProject(project) : project;
-        return duplicateProject(core, projects, source, folder, name, taken, fieldsOf, takenIds,
-          debugTests.ownsRequest(req) ? dir => debugTests.reserveCopy(dir) : undefined);
-      }),
-      saveManifest: (project, body) => saveProjectManifest(project, body, {
-        core, projects,
-        withoutObsoleteContentChoices: manifest => panel.withoutObsoleteContentChoices(manifest),
-        assertProjectIdle: project => panel.assertProjectIdle(project),
-        componentErrors: (manifest, previous) => projectComponentErrors(core, workspace, projects, manifest, previous),
-        publicationErrors: manifest => panel.publicationErrors(manifest),
-        publicationOf: manifest => panel.publicationOf(manifest),
-        readRunSettings: project => readProjectRunSettings(core, workspace, project),
-        prepareProject: project => panel.prepareProject(project),
-        withAppSettingsWrite: (project, write) => panel.withAppSettingsWrite(project, write),
-        detail: project => describeProject(projects, project, panel),
-        resolve: id => findProject(id),
-        log: line => log(line),
-      }),
-      readIcon: project => readProjectIcon(project),
-      saveIcon: (project, readPng) => saveProjectIcon(project, readPng, {
-        core, projects,
-        detail: project => describeProject(projects, project, panel),
-        resolve: id => findProject(id),
-        projectUpdated: project => events.emit('project', project),
-        log: line => log(line),
-      }),
-      deleteIcon: project => deleteProjectIcon(project, {
-        core, projects,
-        detail: project => describeProject(projects, project, panel),
-        resolve: id => findProject(id),
-        projectUpdated: project => events.emit('project', project),
-        log: line => log(line),
-      }),
-      projectsChanged: () => events.emit('projects-changed', {}),
-      log: line => log(line),
-      deleteProject: project => panel.deleteProject(project),
-      moveProject: (project, toArchive) => panel.moveProject(project, toArchive),
-      migrateRuntime: project => panel.migrateRuntime(project),
-      handTimeline: (projectId, runId) => panel.runner.handTimelines.download(projectId, runId),
-      reviewCache: project => reviewWorkingCache({ core, workspace, project }),
-      cleanupCache: (project, body) => panel.cleanupWorkingCache(project, body),
+      ...createProjectsPort({ core, workspace, projects, panel, events, findProject, reserveDebugCopy: req => debugTests.ownsRequest(req) ? dir => debugTests.reserveCopy(dir) : undefined }),
       route: async (method, project, rest, req, res, projectTrace) => {
         if (await runSettingsProjectRoute(settingsPort, method, project, rest, () => readJson(req), res)) return true;
         if (await projectSettingsRoute(settingsPort, method, project, rest, () => readJson(req), res)) return true;
@@ -883,14 +530,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const received = performance.now(), receivedWall = Date.now();
     const method = req.method ?? 'GET';
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
-    // Files under /rev/<revision>/ are the ordinary routes below with immutable caching. A path of another revision is gone:
-    // answering it with the current files would let the browser keep them under the old name.
-    const revised = revisionRoute(url.pathname);
-    if (url.pathname.startsWith('/rev/') && !revised) throw new HttpError(404, 'not found');
-    if (revised) {
-      if (method !== 'GET' || revised.revision !== revisionForAssets()) throw new HttpError(404, 'This page was loaded from files that have changed; reload it');
-      url.pathname = revised.path;
-    }
+    const staticRequest = files.resolveRevision(method, url);
     const routeSegments = url.pathname.split('/').filter(Boolean);
     const routePath = routeSegments[0] === 'api' ? routeSegments.slice(1).join('/') : routeSegments.join('/');
     const calibrationToolPath = url.pathname.startsWith('/calibration/tools/');
@@ -898,7 +538,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const routeMatch = isFeatureRoute ? panelRouteDispatcher.match(method, routePath) : undefined;
     const routeContext: Omit<RouteContext, 'method' | 'path' | 'params'> = { url, req, res };
     let discoveryPending = false;
-    const fileCache = revised ? IMMUTABLE_CACHE : 'no-store';
     const report = method === 'POST' && url.pathname === '/api/app-rendering';
     // Like the rendering report, a run's AI call is a scoped POST from a managed app page, not a panel write.
     const aiCall = method === 'POST' && url.pathname === '/api/app-ai';
@@ -992,13 +631,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
 
     if (isRetiredHandsPath(url.pathname) || /^\/__(?:handtracking|xrbuild)(?:\/|$)/.test(url.pathname)) throw new HttpError(404, 'not found');
-    if (method === 'GET' && url.pathname === '/charts/index.js') {
-      // The shared chart library: dependency-free browser modules, served as they are.
-      const source = await fs.readFile(path.join(core, 'packages', 'charts', 'src', 'index.js'));
-      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': fileCache, 'Access-Control-Allow-Origin': '*' });
-      res.end(source);
-      return;
-    }
+    if (await files.serveCharts(method, url, res, staticRequest)) return;
     if (url.pathname === '/api/hands/session' || url.pathname.startsWith('/api/hands/session/')) {
       await panel.handSessions.handle(req, res); return;
     }
@@ -1054,64 +687,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
 
     if (parts[0] === 'preview') return servePreviewFile({ panel: panel.previewFilePorts, method, url, parts, res, core, workspace, findProject, usable });
-    if (method === 'GET' && ['/vendor/three.module.js', '/vendor/three.core.js', '/vendor/OrbitControls.js'].includes(url.pathname)) {
-      // Fixed core viewer dependencies, including the WebGL module's relative dependency on three.core.js.
-      const require = createRequire(path.join(core, 'packages', 'runtime', 'package.json'));
-      return url.pathname === '/vendor/OrbitControls.js'
-        ? serveStatic(res, path.dirname(require.resolve('three/addons/controls/OrbitControls.js')), 'OrbitControls.js', fileCache)
-        : serveStatic(res, path.dirname(require.resolve('three')), path.posix.basename(url.pathname), fileCache);
-    }
-    // The Pointer preview's controller model: the same loader and the same verified models a headset run serves.
-    if (method === 'GET' && parts[0] === 'vendor' && parts[1] === 'three-addons' && THREE_ADDONS.includes(parts.slice(2).join('/'))) {
-      const file = createRequire(path.join(core, 'packages', 'runtime', 'package.json')).resolve(`three/addons/${parts.slice(2).join('/')}`);
-      return serveStatic(res, path.dirname(file), path.basename(file), fileCache);
-    }
-    if (method === 'GET' && parts[0] === 'controller-preview' && parts[1] === 'xr-controllers' && parts.length > 2) return serveStatic(res, await panel.controllerPreviewFolder(), parts.slice(2).join('/'));
-    if (method === 'GET' && parts[0] === 'vendor' && parts.length === 2 && await serveVendorModule(res, parts[1]!, fileCache)) return;
-    const sdkModule = parts.slice(1).join('/');
-    if (method === 'GET' && parts[0] === 'sdk' && SDK_MODULES.has(sdkModule)) {
-      const body = await sdkModuleSource(core, sdkModule);
-      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': fileCache });
-      res.end(body);
-      return;
-    }
+    if (await files.serveLibraries(method, url, parts, res, staticRequest)) return;
     if (parts[0] !== 'api') {
-      if (url.pathname === '/calibration/') {
-        if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
-        if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveUiHtml(res, 'pages/calibration.html');
-      }
-      if (url.pathname === '/debug/') {
-        if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
-        if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveUiHtml(res, 'pages/debug.html');
-      }
-      if (url.pathname === '/hands/') {
-        if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
-        if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveUiHtml(res, 'pages/hands.html');
-      }
-      if (['/design', '/design/', '/design-system.html'].includes(url.pathname)) {
-        if (!['GET','HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
-        if (url.pathname !== '/design') { res.writeHead(302, {location:`/design${url.search}`, 'cache-control':'no-store'}); res.end(); return; }
-        if (method === 'HEAD') { res.writeHead(200, {'content-type':'text/html; charset=utf-8'}); res.end(); return; }
-        return serveUiHtml(res, 'gallery/design-system.html');
-      }
-      if (['/', '/plugins', '/plugins/', '/settings', '/settings/'].includes(url.pathname)) {
-        if (method !== 'GET') throw new HttpError(405, 'method not allowed');
-        // The panel shell doesn't need plugin discovery, including on a reload during a build.
-        const page = parts[0] === 'plugins' ? 'plugins' : parts[0] === 'settings' ? 'settings' : 'projects';
-        let html = await fs.readFile(path.join(uiDir, 'pages/index.html'), 'utf8');
-        if (page !== 'projects') {
-          html = html.replace('class="workspace-pending"', `class="workspace-pending ${page}-page"`)
-            .replace('>Apps</button>', `>${page === 'plugins' ? 'Plugins' : 'Settings'}</button>`)
-            .replace('<main id="dashboard"', '<main hidden id="dashboard"');
-          const frame = page === 'plugins' ? 'plugins-manager' : 'global-settings';
-          html = html.replace(new RegExp(`(<main id="${frame}"[^>]*?) hidden>`), '$1>');
-        }
-        sendUiDocument(res, html);
-        return;
-      }
+      if (await files.servePage(method, url, parts, res)) return;
       if (url.pathname.endsWith('/') || parts[0]?.startsWith('__')) {
         if (method === 'GET' || method === 'HEAD') {
           if (await waitForPluginRead(res) === null) return;
@@ -1119,12 +697,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       }
       if (await managedTools.handle(req, res, url.pathname)) return;
       if (method !== 'GET') throw new HttpError(405, 'method not allowed');
-      // The documented page and plugin UI import `/toast.js`; the file now lives with the design-system enhancers. A redirect
-      // (not a copy) makes the module's own relative imports resolve from its real folder.
-      if (url.pathname === '/toast.js') { res.writeHead(302, { location: '/design-system/enhancers/toast.js' }); res.end(); return; }
-      if (isUiModule(url.pathname)) return serveUiModule(res, uiDir, url.pathname, fileCache);
-      if (/\.html?$/i.test(url.pathname)) return serveUiHtml(res, url.pathname);
-      return serveStatic(res, uiDir, url.pathname, fileCache);
+      return files.serveUiFile(url, res, staticRequest);
     }
 
     const api = parts.slice(1).map(decodeURIComponent);
@@ -1146,7 +719,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // Headset Play supplies its own combined fresh discovery/readiness gate before admission.
     const headsetPlay = is('POST', 'projects', '*', 'headset-run') ||
       (/^(?:(?:bundled|workspace):)?archive$/.test(api[1] ?? '') && is('POST', 'projects', '*', '*', 'headset-run'));
-    if (!routeMatch && !independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !headsetPlay) {
+    // An activity line or clearing the list touches only the panel's in-memory log.
+    const activityWrite = is('POST', 'activity') || is('POST', 'activity', 'clear');
+    if (!routeMatch && !independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !headsetPlay && !activityWrite) {
       if (method === 'GET') {
         // Portable Run views check live capabilities and return a receipt, so they wait for the real scan unless a job
         // runs (Panel.readsUseLoadedServices): the scan cannot change those services then, and an action still checks the
@@ -1374,7 +949,7 @@ export { hiddenNodeInvocation } from './panel-front-lifecycle.ts';
  * Single-instance start (design D2): when a panel already answers on the port, only open the
  * browser on it; when another program holds the port, give up with a message.
  */
-type LaunchOptions = { port: number; open: boolean; repo?: string; workspace?: string; projects?: string; workspaceKind?: WorkspaceKind; developerMode?: boolean; autoRoute?: AutoRouteOptions; shortcutRecovery?: ShortcutRecoveryOptions; browser?: (url: string) => void };
+type LaunchOptions = { port: number; open: boolean; repo?: string; workspace?: string; projects?: string; workspaceKind?: WorkspaceKind; developerMode?: boolean; autoRoute?: AutoRouteOptions; shortcutRecovery?: ShortcutRecoveryOptions; browser?: (url: string) => void; legacyDiagnosticsDir?: string };
 type LaunchRefusal = { result: 'already-running' | 'workspace-mismatch' | 'port-taken'; server: null };
 
 async function existingLaunch(opts: LaunchOptions, selectedProjects: string): Promise<LaunchRefusal | null> {
@@ -1415,7 +990,7 @@ export async function launch(opts: LaunchOptions): Promise<{ result: 'started'; 
   const selectedProjects = opts.projects ?? projectsDir(process.env, opts.workspace ?? WORKSPACE);
   const existing = await existingLaunch(opts, selectedProjects);
   if (existing) return existing;
-  const s = createServer({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects: selectedProjects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute });
+  const s = createServer({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects: selectedProjects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute, legacyDiagnosticsDir: opts.legacyDiagnosticsDir });
   // All plugin children inherit the running core, never a stale shell selection.
   Object.assign(process.env, pluginEnvironment(s.panel.repo));
   await s.panel.rememberUpdateStartup();
@@ -1438,7 +1013,7 @@ async function launchFront(opts: LaunchOptions) {
   const projects = opts.projects ?? projectsDir(process.env, opts.workspace ?? WORKSPACE);
   const existing = await existingLaunch(opts, projects);
   if (existing) return existing;
-  const supervisor = frontSupervisor({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute });
+  const supervisor = frontSupervisor({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute, legacyDiagnosticsDir: opts.legacyDiagnosticsDir });
   await supervisor.start();
   const url = `http://127.0.0.1:${opts.port}/`;
   log(`[panel] listening on ${url} (core ${opts.repo ?? REPO}, workspace ${opts.workspace ?? WORKSPACE}, projects ${projects})`);
@@ -1481,6 +1056,7 @@ async function main(): Promise<void> {
     developerMode: developerModeForLaunch(shortcutLaunch, workspaceKind),
     autoRoute: autoRoute ? { explicitProjects, argv: process.argv.slice(1), cwd: process.cwd(), execPath: process.execPath } : undefined,
     shortcutRecovery: shortcutLaunch ? { marker: shortcutLaunch } : undefined,
+    legacyDiagnosticsDir: path.join(dataDir(), 'diagnostics'),
   });
   if (r.result === 'port-taken' || r.result === 'workspace-mismatch') process.exitCode = 1;
   if (r.result === 'started') {

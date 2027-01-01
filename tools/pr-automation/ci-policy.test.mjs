@@ -95,15 +95,30 @@ test('only code and readiness events start PR CI; Delivery retains description e
   // Delivery handles description edits and auto-merge changes without restarting app CI.
   assert.doesNotMatch(ci, /pull_request\.(title|body)|GITHUB_EVENT_PATH/);
   assert.match(delivery, /^  pull_request_target:\r?\n    types: \[opened, synchronize, ready_for_review, converted_to_draft, reopened, edited, closed, auto_merge_enabled, auto_merge_disabled\]$/m);
-  assert.match(ci, /cancel-in-progress: true/);
 });
 
-test('a newer head or dispatch on a branch cancels its older run, while main keeps one group per run', () => {
+test('branch dispatches stay separate from pull-request CI and reruns do not cancel active runs', () => {
   const group = ci.match(/^  group: \$\{\{ (.+) \}\}$/m)?.[1];
-  const groupOf = github => evaluate(group, { github: { run_id: 7, ...github, event: { repository: { default_branch: 'main' } } } });
-  assert.equal(groupOf({ event_name: 'pull_request', head_ref: 'feature-a' }), 'ci-branch-feature-a');
-  assert.equal(groupOf({ event_name: 'workflow_dispatch', ref_name: 'feature-a' }), 'ci-branch-feature-a');
-  for (const event_name of ['push', 'schedule', 'workflow_dispatch']) assert.equal(groupOf({ event_name, ref_name: 'main' }), 'ci-run-7', event_name);
+  const cancel = ci.match(/^  cancel-in-progress: \$\{\{ (.+) \}\}$/m)?.[1];
+  assert.ok(group, 'CI declares its concurrency group');
+  assert.ok(cancel, 'CI declares attempt-aware cancellation');
+  const firstRun = 53052525207;
+  const secondRun = 53030440785;
+  const branch = 'inf/make-xrbuild-pull-request-ci-at-least-twice-as-3efb';
+  const groupOf = (github, run_id = firstRun) => evaluate(group, { github: { run_id, ...github, event: { repository: { default_branch: 'main' } } } });
+  const cancelOf = run_attempt => evaluate(cancel, { github: { run_attempt } });
+  const prGroup = groupOf({ event_name: 'pull_request', head_ref: branch });
+  const dispatchGroup = groupOf({ event_name: 'workflow_dispatch', ref_name: branch });
+  assert.equal(prGroup, `ci-branch-${branch}`);
+  assert.equal(dispatchGroup, `ci-dispatch-${branch}`);
+  assert.notEqual(dispatchGroup, prGroup, 'a branch dispatch cannot cancel the pull-request run');
+  assert.equal(groupOf({ event_name: 'workflow_dispatch', ref_name: branch }, secondRun), dispatchGroup, 'dispatches on this branch share a group');
+  for (const event_name of ['push', 'schedule', 'workflow_dispatch']) {
+    assert.equal(groupOf({ event_name, ref_name: 'main' }), `ci-run-${firstRun}`, event_name);
+    assert.equal(groupOf({ event_name, ref_name: 'main' }, secondRun), `ci-run-${secondRun}`, `${event_name} runs have separate groups`);
+  }
+  assert.equal(cancelOf(1), true, 'a first attempt can replace an in-progress run in its group');
+  for (const run_attempt of [2, 3]) assert.equal(cancelOf(run_attempt), false, `rerun attempt ${run_attempt} cannot cancel an in-progress run`);
 });
 
 // Intent: a manual dispatch is only the full run. The shared planner refuses a dispatch that names a failed run, because
@@ -376,6 +391,15 @@ test('the embedded fixture step keeps its scratch on the runner temp drive and u
   const upload = steps.find(step => step.includes('actions/upload-artifact@') && step.includes(`path: ${reports}\n`));
   assert.ok(upload, `an upload step keeps ${reports}`);
   assert.match(upload, /^        if: failure\(\)$/m);
+});
+
+// Intent: the Host build and tests job's Chrome steps keep their test scratch, Chrome profiles included, below
+// runner.temp, as docs/development.md says; Browser Play's launch step with the runner's Chrome set none and wrote to
+// the ProgramData fallback on the OS drive. The native lane copies these steps, which the test above holds equal.
+test('every Chrome step of the Host build and tests job keeps its scratch below runner.temp', () => {
+  const chrome = job('native').split('\n      - ').filter(step => step.includes('$env:XRB_TEST_BROWSER = $browser'));
+  assert.ok(chrome.some(step => step.includes('test/preview-launch-real.fixture.ts')), 'the job runs the Browser launch check with the runner\'s Chrome');
+  for (const step of chrome) assert.match(step, /^          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/[\w-]+$/m, step.split('\n', 1)[0]);
 });
 
 test('only a scheduled default-branch failure automatically enters nightly triage, through the shared reusable workflow', () => {

@@ -53,6 +53,6 @@ export async function wakeCheck(run, seconds, { step, sleep, api, answer, readin
       handedBack: attempt.sensor === 'handed back', page: attempt.page, entry: attempt.entry, drew: attempt.drew,
       lease: survival?.endedAtS === null ? survival.lease : null, wearer: survival?.wearer === 'yes' ? true : survival?.wearer === 'no' ? false : null,
       ...(next.moved() ? { movedOn: true } : {}) });
-    return { phases: [], results: [...wakeResults('Cable', evidence), survivalLine(survival, evidence.ended)] };
+    return { phases: [], results: [...wakeResults('Cable', evidence), survivalLine(survival, evidence.ended)], faults: attempt.handBackFailed ? ['Proximity hand-back failed.'] : [] };
   });
 }

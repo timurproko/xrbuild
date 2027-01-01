@@ -56,6 +56,37 @@ test('mirror copies edits, additions and removals within the vendoring boundary 
   } finally { mirror.stop(); }
 });
 
+test('a held rename does not lose a live UI Kit theme edit', async t => {
+  for (const heldThroughReconcile of [false, true]) {
+    const f = await fixture(t), themePath = path.join('src', 'ui', 'theme.ts');
+    const target = path.join(f.target, themePath), edited = 'export const cornerRadius = 0.012;';
+    await copyAppRuntime(f.core, f.root, f.target);
+    // Start with an out-of-date copy so no duplicate watcher event can rescue the missed edit.
+    await fs.writeFile(path.join(f.source, themePath), edited);
+    const rename = fs.rename.bind(fs);
+    let held = true;
+    const replacement = t.mock.method(fs, 'rename', async (from, to) => {
+      if (held && to === target) {
+        held = heldThroughReconcile;
+        throw Object.assign(new Error('theme.ts is held open for reading'), { code: 'EPERM' });
+      }
+      await rename(from, to);
+    });
+    const mirror = mirrorRuntime({ source: f.source, target: f.target });
+    try {
+      await mirror.settled();
+      if (heldThroughReconcile || process.platform !== 'win32') {
+        held = false;
+        await until(async () => (await read(target)) === edited);
+      }
+      assert.equal(await fs.readFile(target, 'utf8'), edited);
+    } finally {
+      mirror.stop(); await mirror.settled();
+      replacement.mock.restore();
+    }
+  }
+});
+
 test('a mirrored generation copy still passes the runtime integrity check', async t => {
   const f = await fixture(t);
   await copyAppRuntime(f.core, f.root, f.target);
