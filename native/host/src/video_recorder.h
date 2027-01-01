@@ -1,8 +1,8 @@
 #pragma once
 // Records the page texture as one silent video in a fragmented MP4 (FFmpeg). The live path never reads pixels back: the
 // presenter's own D3D11 device is wrapped in an FFmpeg D3D11VA device, the GPU video processor converts the page texture into
-// an NV12 frame of that device, and a hardware encoder takes the frame (NVENC, AMF, Quick Sync, or the Windows encoder when
-// the adapter is none of those). A worker thread owns the encoder and the muxer. Every 1 s fragment is complete on disk when it
+// an NV12 frame of that device, and a hardware encoder takes the frame (NVENC, AMF, or the Windows encoder when
+// the adapter is none of those; Intel records nothing until Quick Sync is verified). A worker thread owns the encoder and the muxer. Every 1 s fragment is complete on disk when it
 // is written, so a file cut short by a crash or a full disk still plays up to its last fragment. A stereo page keeps both eyes
 // side by side in one frame, so the eyes share one timeline and cannot drift apart, and the file's header says so.
 #include <chrono>

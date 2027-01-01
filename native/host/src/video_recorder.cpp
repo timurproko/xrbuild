@@ -72,12 +72,12 @@ std::string utf8(const std::wstring& text) {
 int codecOf(const std::string& format) { return format == "h264" ? AV_CODEC_ID_H264 : format == "hevc" ? AV_CODEC_ID_HEVC : format == "av1" ? AV_CODEC_ID_AV1 : AV_CODEC_ID_NONE; }
 
 // An adapter's encoders in the order they are tried. Windows' own encoder is the one for any adapter that has no encoder of its own
-// in FFmpeg; it cannot make AV1, and a clip must never be encoded in software.
+// in FFmpeg; it cannot make AV1, and a clip must never be encoded in software. Intel has none until Quick Sync's frame format is verified.
 std::vector<std::string> encodersFor(UINT vendor, const std::string& format) {
   switch (vendor) {
     case 0x10DE: return {format + "_nvenc"};
     case 0x1002: return {format + "_amf"};
-    case 0x8086: return {format + "_qsv"};
+    case 0x8086: return {};
     default: return format == "av1" ? std::vector<std::string>{} : std::vector<std::string>{format + "_mf"};
   }
 }
@@ -94,8 +94,6 @@ UINT vendorOf(ID3D11Device* device) {
 struct Pipeline {
   AVBufferRef* hw = nullptr;      // the app's own D3D11 device as an FFmpeg device
   AVBufferRef* frames = nullptr;  // NV12 frames of that device, one texture each, allocated per frame
-  AVBufferRef* qsv = nullptr;
-  AVBufferRef* qsvFrames = nullptr;
   AVCodecContext* codec = nullptr;
   AVFormatContext* out = nullptr;
   AVStream* stream = nullptr;
@@ -106,8 +104,6 @@ struct Pipeline {
   ~Pipeline() {
     avcodec_free_context(&codec);
     if (out) { if (out->pb) { if (!discarded) avio_flush(out->pb); av_freep(&out->pb->buffer); avio_context_free(&out->pb); } avformat_free_context(out); }
-    av_buffer_unref(&qsvFrames);
-    av_buffer_unref(&qsv);
     av_buffer_unref(&frames);
     av_buffer_unref(&hw);
     if (guard != INVALID_HANDLE_VALUE) CloseHandle(guard);
@@ -140,16 +136,6 @@ bool makeFrames(Pipeline* p, ID3D11Device* device, Size size, std::string* why) 
 bool openEncoder(Pipeline* p, const std::string& name, Size size, int bitrate, std::string* why) {
   const AVCodec* codec = avcodec_find_encoder_by_name(name.c_str());
   if (!codec) { *why = name + " is not in the FFmpeg build."; return false; }
-  AVBufferRef* frames = p->frames;
-  if (name.size() > 4 && name.compare(name.size() - 4, 4, "_qsv") == 0) {
-    // Quick Sync takes its own frames, mapped from the app's device.
-    if (av_hwdevice_ctx_create_derived(&p->qsv, AV_HWDEVICE_TYPE_QSV, p->hw, 0) < 0 ||
-        av_hwframe_ctx_create_derived(&p->qsvFrames, AV_PIX_FMT_QSV, p->qsv, p->frames, AV_HWFRAME_MAP_DIRECT) < 0) {
-      *why = "Quick Sync cannot take frames from the app's GPU device.";
-      return false;
-    }
-    frames = p->qsvFrames;
-  }
   avcodec_free_context(&p->codec);
   p->codec = avcodec_alloc_context3(codec);
   AVCodecContext* c = p->codec;
@@ -157,8 +143,8 @@ bool openEncoder(Pipeline* p, const std::string& name, Size size, int bitrate, s
   c->height = size.height;
   c->time_base = {1, 1000};
   c->framerate = {kFps, 1};
-  c->pix_fmt = frames == p->frames ? AV_PIX_FMT_D3D11 : AV_PIX_FMT_QSV;
-  c->hw_frames_ctx = av_buffer_ref(frames);
+  c->pix_fmt = AV_PIX_FMT_D3D11;
+  c->hw_frames_ctx = av_buffer_ref(p->frames);
   c->bit_rate = c->rc_max_rate = bitrate;
   c->rc_buffer_size = bitrate;
   c->gop_size = kFps;  // a keyframe every second starts each 1 s fragment
@@ -171,7 +157,6 @@ bool openEncoder(Pipeline* p, const std::string& name, Size size, int bitrate, s
   AVDictionary* options = nullptr;
   if (name.find("_nvenc") != std::string::npos) { av_dict_set(&options, "delay", "0", 0); av_dict_set(&options, "preset", "p4", 0); av_dict_set(&options, "tune", "ll", 0); av_dict_set(&options, "rc", "cbr", 0); }
   else if (name.find("_amf") != std::string::npos) { av_dict_set(&options, "usage", "lowlatency", 0); av_dict_set(&options, "rc", "cbr", 0); }
-  else if (name.find("_qsv") != std::string::npos) av_dict_set(&options, "async_depth", "1", 0);
   else if (name.find("_mf") != std::string::npos) av_dict_set(&options, "hw_encoding", "1", 0);
   const int code = avcodec_open2(c, codec, &options);
   av_dict_free(&options);
@@ -183,6 +168,7 @@ bool openEncoder(Pipeline* p, const std::string& name, Size size, int bitrate, s
 bool openFormat(Pipeline* p, ID3D11Device* device, const std::string& format, Size size, int bitrate, std::string* reason, std::string* encoder = nullptr) {
   if (!makeFrames(p, device, size, reason)) return false;
   const std::vector<std::string> names = encodersFor(vendorOf(device), format);
+  if (vendorOf(device) == 0x8086) { *reason = "Intel Quick Sync recording is not available in this release."; return false; }
   if (names.empty()) { *reason = "No hardware encoder on this GPU makes " + format + "."; return false; }
   std::string tried;
   for (const std::string& name : names) {

@@ -24,6 +24,9 @@ export interface FormatProbe { gpu: string; driver: number; vendor: number; devi
 /** What a kept answer is for: the adapter's identity and driver, and the encoder libraries it was probed with. */
 const sameMachine = (a: FormatProbe, b: FormatProbe) => a.gpu === b.gpu && a.driver === b.driver && a.vendor === b.vendor && a.device === b.device && a.revision === b.revision && a.library === b.library;
 
+const INTEL_VENDOR = 0x8086;
+export const INTEL_REASON = 'Intel Quick Sync recording is not available in this release.';
+
 export interface FormatPorts {
   /** The display host program, or why there is none. */
   host(): Promise<{ exe: string } | { problem: string }>;
@@ -54,6 +57,8 @@ export class VideoFormats {
     const key = await this.ports.query(host.exe, 'key');
     // Missing libraries are read fresh every time: a kept answer never speaks for a PC whose encoder files are gone.
     if (key.reason) return key;
+    // A kept offer never restores Intel: its Quick Sync frame format is unverified, so the host records no format there.
+    if (key.vendor === INTEL_VENDOR) return { ...key, formats: [], encoders: {}, reason: INTEL_REASON };
     const kept = await this.read();
     if (kept && sameMachine(kept, key)) return kept;
     const probe = await this.ports.query(host.exe, 'probe');

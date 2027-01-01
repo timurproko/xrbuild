@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { VideoFormats, bitrateFor, type FormatProbe } from '../src/video-formats.ts';
+import { INTEL_REASON, VideoFormats, bitrateFor, type FormatProbe } from '../src/video-formats.ts';
 
 const gpu = (over: Partial<FormatProbe> = {}): FormatProbe => ({ gpu: 'NVIDIA GeForce RTX 4070', driver: 5, vendor: 0x10de, device: 0x2786, revision: 161, library: '63', formats: ['h264', 'hevc'], encoders: { h264: 'h264_nvenc', hevc: 'hevc_nvenc' }, reason: '', ...over });
 
@@ -31,6 +31,19 @@ test('an unchanged GPU and driver reads the kept answer and starts no encoder; a
   current = gpu({ driver: 6, formats: ['h264'] });
   assert.deepEqual((await formats.offered()).formats, ['h264']);
   assert.deepEqual(queries.slice(3), ['key', 'probe']);
+});
+test('an Intel GPU offers no format with a readable reason, whatever the probe claims or an old kept answer says', async t => {
+  const intel = (over: Partial<FormatProbe> = {}) => gpu({ gpu: 'Intel(R) Iris(R) Xe Graphics', vendor: 0x8086, device: 0x9a49, ...over });
+  let current = intel();
+  const { formats, queries } = await setup(t, () => current);
+  assert.deepEqual(await formats.choices(), { options: [], problem: INTEL_REASON }, 'a probe that offers formats is not believed');
+  assert.deepEqual(queries, ['key'], 'the host is not probed');
+  // A cache written before the refusal: the same adapter and driver, formats offered.
+  const { formats: stale, dir } = await setup(t, () => intel());
+  await fs.mkdir(path.join(dir, 'recordings'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'recordings', 'video-formats.json'), JSON.stringify(intel()));
+  assert.deepEqual(await stale.choices(), { options: [], problem: INTEL_REASON }, 'a kept offer does not restore Intel');
+  assert.match(INTEL_REASON, /Intel Quick Sync.*not available/);
 });
 test('a host with no FFmpeg is told as the reason, that answer is not kept, and a kept answer is not used once the files are gone', async t => {
   let current = gpu({ formats: [], reason: 'Video is off: FFmpeg\'s avcodec-63.dll is not beside the app.' });
