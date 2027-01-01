@@ -551,13 +551,13 @@ test('the coordinator ends a quiet take whose timeline budget is spent at its la
     inputCaptureTargetsV1: { version: 1, snapshot, subscribe(fn) { fn(snapshot()); return () => {}; } },
     inputActivityV1: { version: 1, available: () => true, reserveCapture() { return { release() { releases++; } }; } },
   } }, { adapters: [adapter], capabilityReason: 'missing', unsupportedReason: 'unsupported' }, {
-    now: () => now, setInterval: fn => { ticker = fn; return null; }, clearInterval() {}, setTimeout: () => null, clearTimeout() {},
+    now: () => now, setInterval: fn => { ticker = fn; return null; }, clearInterval() {}, setTimeout: (fn, ms) => { const timer = setTimeout(fn, Math.min(ms, 2000)); timer.unref?.(); return timer; }, clearTimeout: timer => clearTimeout(timer),
     createWriter: async (root, options) => { const writer = await createCaptureWriter(root, { ...options, limits: { bytes: 12000 } }), checkpoint = writer.checkpoint.bind(writer); writer.checkpoint = ms => { const running = checkpoint(ms); checkpointing = running.then(() => {}, () => {}); return running; }; return writer; },
   });
   t.after(() => capture.close());
   await capture.start({ commandId: 'start', headerId: 'header', targetEpoch: 'run' });
   // The fake clock advances only as real checkpoints finish, so a slow disk cannot use the ticks up before the budget is spent.
-  let ticks = 0; for (; ticks < 8000 && capture.status().phase === 'recording'; ticks++) { now += 25; ticker(); if (checkpointing) { await checkpointing; checkpointing = null; } await new Promise(resolve => setImmediate(resolve)); }
+  let ticks = 0; for (; ticks < 8000 && capture.status().phase === 'recording'; ticks++) { now += 25; ticker(); if (checkpointing) { const settled = await Promise.race([checkpointing.then(() => true), new Promise(resolve => setTimeout(resolve, 10000, false).unref())]); assert.ok(settled, 'a checkpoint settles'); checkpointing = null; } await new Promise(resolve => setImmediate(resolve)); }
   assert.ok(ticks < 8000, 'the timeline budget ended the take');
   const deadline = Date.now() + 10000; while (['recording', 'saving'].includes(capture.status().phase) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
   const status = capture.status();
