@@ -37,5 +37,5 @@ test('approved offline staging includes supplied voice inputs and notices and om
     'app/voice-assets/licenses/GEMMA-PROHIBITED-USE.md', 'app/voice-assets/licenses/GEMMA-TERMS.md',
     'app/voice-assets/licenses/NOTICE.txt', 'app/voice-assets/licenses/ONNXRUNTIME-MIT.txt', 'app/voice-assets/licenses/SILERO-MIT.txt']);
   assert.deepEqual(await fs.readFile(path.join(selected.app, 'voice-assets/en-color-blue.wav')), await fs.readFile(path.join(voice.root, recording.path)));
-  assert.match(await fs.readFile(path.join(selected.app, 'index.html'), 'utf8'), /<meta name="xr-build-voice-assets" content="\.\/voice-assets\/">/);
+  assert.match(await fs.readFile(path.join(selected.app, 'index.html'), 'utf8'), /<meta name="app-voice-assets" content="\.\/voice-assets\/">/);
 });

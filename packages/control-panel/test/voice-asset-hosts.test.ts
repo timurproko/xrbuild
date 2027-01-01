@@ -38,7 +38,7 @@ test('approved managed and packaged launches disable the duplicate model browser
       ['https://example.org/voice-assistant/', null, undefined],
     ] as const) {
       Object.defineProperty(globalThis, 'location', { configurable: true, value: { href } });
-      Object.defineProperty(globalThis, 'document', { configurable: true, value: { querySelector: () => packageBase ? { content: packageBase } : null } });
+      Object.defineProperty(globalThis, 'document', { configurable: true, value: { querySelector: (selector: string) => selector === 'meta[name="app-voice-assets"]' && packageBase ? { content: packageBase } : null } });
       let sent: any;
       const worker = { onmessage: null as ((event: { data: unknown }) => void) | null,
         postMessage(message: any) { sent = message; queueMicrotask(() => this.onmessage?.({ data: { type: 'ready', id: message.id, device: 'webgpu', loadMs: 1 } })); }, terminate() {} };

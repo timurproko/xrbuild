@@ -2,7 +2,7 @@ import { managedSettingsEndpoint } from '@app/runtime/core';
 
 /** Managed launches use the panel's active run scope; packaged apps carry a local asset base in their document. */
 export function voiceAssetHosts(href = typeof location === 'undefined' ? '' : location.href, documentRoot = typeof document === 'undefined' ? null : document) {
-  const packageBase = documentRoot?.querySelector<HTMLMetaElement>('meta[name="xr-build-voice-assets"]')?.content;
+  const packageBase = documentRoot?.querySelector<HTMLMetaElement>('meta[name="app-voice-assets"]')?.content;
   let base: URL | null = packageBase ? new URL(packageBase, href) : null;
   if (!base) {
     const endpoint = managedSettingsEndpoint(href, '/api/component-settings');

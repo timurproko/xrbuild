@@ -4,7 +4,8 @@ import path from 'node:path';
 import { GEMMA_TERMS_VERSION } from '../ui/shared/models/voice-terms.ts';
 import { test } from 'node:test';
 import { REPO } from '../src/env.ts';
-import { voiceFiles } from '../src/voice-model-store.ts';
+import { voiceFiles, voiceServedPath } from '../src/voice-model-store.ts';
+import { pinnedVoicePathReview } from '../src/delivery-gates.ts';
 import { configureGemmaEnvironment, MODEL_ID, RUNTIME_FILES, RUNTIME_HOST } from '../../../embedded/projects/core/voice-assistant/src/model/runtime.ts';
 import { LID, PACKS, SPEECH_MODEL_HOST, SPEECH_RUNTIME_HOST, VAD, WASM } from '../../../embedded/projects/core/voice-assistant/src/speech/assets.ts';
 
@@ -26,6 +27,11 @@ test('approved shared catalogue matches the model and runtime pins used by Voice
   check('speech-wasm-relaxed', SPEECH_RUNTIME_HOST, 'speech-runtime', WASM.relaxed);
   check('speech-vad', SPEECH_MODEL_HOST, 'speech-models', VAD);
   check('speech-lid', SPEECH_MODEL_HOST, 'speech-models', LID);
+  for (const id of ['commands-graph', 'transformers', 'onnx-webgpu', 'onnx-wasm-factory', 'onnx-wasm']) {
+    const file = byId.get(id);
+    assert.ok(file);
+    assert.ok(pinnedVoicePathReview(`app/voice-assets/${voiceServedPath(file)}`, file.sha256), `Missing exact delivery review for ${id}`);
+  }
   for (const pack of PACKS) {
     check(`speech-${pack.id}`, SPEECH_MODEL_HOST, 'speech-models', pack);
     assert.deepEqual(byId.get(`speech-${pack.id}`)?.languages, pack.languages);

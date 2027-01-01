@@ -240,7 +240,7 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   if (typeof options.closeButton === 'boolean') document = shellDocument(document, { closeButton: options.closeButton });
   if (options.ai) document = aiDocument(document, options.ai);
   document = appSettingsDocument(document, options.appSettings);
-  if (options.voice && options.embed !== false && options.content !== 'published') document = prependDocumentHead(document, '<meta name="xr-build-voice-assets" content="./voice-assets/">');
+  if (options.voice && options.embed !== false && options.content !== 'published') document = prependDocumentHead(document, '<meta name="app-voice-assets" content="./voice-assets/">');
   await fs.writeFile(index, document);
   if (options.voice && options.embed !== false && options.content !== 'published') {
     const debugFiles = libraries ? [...libraries.cards.files.map(file => ({ ...file, relative: `${debugRoot}/${file.relative}` })),
