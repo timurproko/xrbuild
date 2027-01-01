@@ -3352,6 +3352,10 @@ The development wipe command SHALL also list and remove eligible xrbuild-owned r
 - **WHEN** old drive-root or personal scratch lacks the new run ownership marker
 - **THEN** this command does not adopt or delete it; one-off recovery requires separate named-path authorization
 
+#### Scenario: Exited process id that Windows will not open
+- **WHEN** explicit cleanup finds a run whose recorded process id Windows refuses to open and the running processes do not list that id
+- **THEN** it removes the run when the running processes do not list the id, keeps it when they do, and keeps it when the process listing fails
+
 ### Requirement: Development cleanup containment and Windows paths
 
 Every cleanup deletion SHALL remain strictly below the verified managed root without traversing links or junctions. Escaping, uncertain or changed paths SHALL be refused. Cleanup SHALL support extended-length Windows paths without an unsafe recursive-shell fallback, use the same exclusive group lease as launch and refresh, and report failures rather than silently claiming removal.

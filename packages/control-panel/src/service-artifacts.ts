@@ -1,15 +1,16 @@
 // Explicitly activated public Node dependencies. Discovery never installs into product sources.
 import fs from 'node:fs/promises';
+import type { Stats } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { containedPath, withinRoot, type ResolvedPlugin } from './extension-catalog.ts';
 import { embeddedWorkspacePlan, runEmbeddedWorkspace } from './embedded-workspace.ts';
-import { buildJson, buildStateDirectory, componentFingerprint, embeddedInputs, embeddedInputsStamp, inputHash, UPGRADE_NOTE, writeBuildReceipt } from './embedded-inputs.ts';
+import { buildJson, buildStateDirectory, componentFingerprint, embeddedInputs, embeddedInputsStamp, inputHash, rebuildScope, UPGRADE_NOTE, writeBuildReceipt } from './embedded-inputs.ts';
 import { JobIssue, throwIfJobCancelled, type JobContext } from './jobs.ts';
 import { isRetentionLock, readOwnedLock, takeOwnedLock } from './owned-lock.ts';
 import { timed } from './step-timing.ts';
-import { walkFileBatches } from './file-batches.ts';
+import { inFileBatches, walkFileBatches } from './file-batches.ts';
 import { holdOutputLease, notifyOutputCommitted } from './workspace-output-leases.ts';
 
 export const SERVICE_RECEIPT = 'services.json';
@@ -19,12 +20,13 @@ export function serviceStateRoot(core: string, workspace: string) {
   return path.join(canonicalFuturePath(workspace), 'build', 'services', `e-${inputHash(process.platform === 'win32' ? canonical.toLowerCase() : canonical).slice(0, 20)}`);
 }
 /** Installed symlinks are allowed only when their real targets remain in this exact generation. */
-export async function installedFingerprint(root: string): Promise<string> {
+export async function installedFingerprint(root: string, observe?: (file: string, stat: Stats) => void): Promise<string> {
   type Entry = { relative: string; stamp?: string; children?: Entry[] };
   const tree: Entry = { relative: '' };
   await walkFileBatches(tree, async entry => {
     const { relative } = entry, file = path.join(root, relative), stat = await fs.lstat(file);
     if (!relative && (!stat.isDirectory() || stat.isSymbolicLink())) throw new Error('Installed service workspace must be a plain directory');
+    observe?.(file, stat);
     entry.stamp = `${relative}\0${stat.size}:${stat.mtimeMs}:${stat.ino}\0`;
     if (stat.isSymbolicLink()) {
       const target = await fs.realpath(file);
@@ -53,24 +55,60 @@ async function componentInputs(core: string) {
   if (plan.sourceFingerprint !== inputs.sourceFingerprint) throw new JobIssue('Embedded service inputs changed during validation', 'inputs-changed');
   return { fingerprint: componentFingerprint(inputs, plan.packages), whole: inputs.fingerprint, scope: inputs.scope, plan, inputs };
 }
-/**
- * Readiness is asked many times a minute (plugin discovery, the host notice, the keeper pass), and each ask used to hash
- * every component input. The answers are shared instead: the source fingerprint is hashed again only when a walk of file
- * sizes and modification times (embeddedInputsStamp) moved. Concurrent callers share one run; a failure is not kept. The
- * installed output is walked on every ask: it has no cheaper check, and an edit to it must fail closed.
- */
-const sourceReads = new Map<string, { stamp: string; value: Promise<string> }>();
-const readKey = (core: string) => canonicalFuturePath(core);
-export function dropServiceReadiness(core: string): void {
-  sourceReads.delete(readKey(core));
+// The full source digest, not only the component digest, also covers inputs that affect workspace planning.
+let lastSource: { key: string; whole: string; fingerprint: string } | undefined;
+
+function inputFence() {
+  const stamps = new Map<string, string>();
+  const stamp = (stat: Stats | null) => stat ? `${stat.dev}:${stat.ino}:${stat.mode}:${stat.nlink}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}` : 'missing';
+  let stable = true;
+  return {
+    observe(file: string, stat: Stats | null) {
+      if (!stable) return;
+      const current = stamp(stat), previous = stamps.get(file);
+      if (previous !== undefined && previous !== current) stable = false;
+      stamps.set(file, current);
+    },
+    async unchanged() {
+      // A fresh content digest proves a source match across scans. Recheck the observed identities after both walks
+      // so neither the source proof nor the installed inventory can go stale while the other is still running.
+      if (!stable) return false;
+      try {
+        return (await inFileBatches([...stamps], async ([file, before]) => {
+          const stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+          return stamp(stat) === before;
+        })).every(Boolean);
+      } catch { return false; }
+    },
+  };
 }
-async function sourceFingerprint(core: string): Promise<string> {
-  const key = readKey(core), stamp = await embeddedInputsStamp(core), held = sourceReads.get(key);
+/**
+ * Readiness is asked many times a minute, and each ask re-hashed every input to prove the saved fingerprint still holds. The
+ * whole-source digest is shared instead: it is hashed again only when a walk of file sizes and modification times
+ * (embeddedInputsStamp) moved, and concurrent callers share one run. A failure is not kept. The installed output is still
+ * walked on every ask: it has no cheaper check, and an edit to it must fail closed.
+ */
+const wholeReads = new Map<string, { stamp: string; value: Promise<string> }>();
+const planReads = new Map<string, { stamp: string; value: Promise<Awaited<ReturnType<typeof componentInputs>>> }>();
+export function dropServiceReadiness(core: string): void {
+  wholeReads.delete(canonicalFuturePath(core)); planReads.delete(canonicalFuturePath(core));
+}
+async function wholeFingerprint(core: string, observe: Parameters<typeof embeddedInputs>[4]): Promise<string> {
+  const key = canonicalFuturePath(core), stamp = await embeddedInputsStamp(core), held = wholeReads.get(key);
   if (held?.stamp === stamp) return held.value;
-  const value = componentInputs(core).then(inputs => inputs.fingerprint);
+  const value = embeddedInputs(core, [], [], 'whole', observe).then(inputs => inputs.fingerprint);
   const entry = { stamp, value };
-  sourceReads.set(key, entry);
-  value.catch(() => { if (sourceReads.get(key) === entry) sourceReads.delete(key); });
+  wholeReads.set(key, entry);
+  value.catch(() => { if (wholeReads.get(key) === entry) wholeReads.delete(key); });
+  return value;
+}
+/** The same sharing for the full read that plans the workspace, used when no validated fingerprint is held. */
+async function sharedComponentInputs(core: string) {
+  const key = canonicalFuturePath(core), stamp = await embeddedInputsStamp(core), held = planReads.get(key);
+  if (held?.stamp === stamp) return held.value;
+  const value = componentInputs(core), entry = { stamp, value };
+  planReads.set(key, entry);
+  value.catch(() => { if (planReads.get(key) === entry) planReads.delete(key); });
   return value;
 }
 /** Whether a receipt holds the one fingerprint of before per-package fingerprints, so this rebuild happens once. */
@@ -109,7 +147,6 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
     throw error;
   } finally {
     await lock.close(); await fs.unlink(lockFile);
-    // Dropped whether or not it committed: a failed rebuild leaves a receipt the next read must see.
     dropServiceReadiness(core);
     if (committed) notifyOutputCommitted(core, workspace);
   }
@@ -121,14 +158,20 @@ export class ServiceRebuildRequired extends Error {
 
 /** Only owned, structurally valid stale/failed state is eligible for automatic rebuilding. */
 type Measure = <T>(label: string, work: () => Promise<T>) => Promise<T>;
-export async function embeddedServiceReadiness(core: string, workspace: string, measure: Measure = (_label, work) => work()): Promise<ServiceReadiness> {
+export function embeddedServiceReadiness(core: string, workspace: string, measure: Measure = (_label, work) => work()): Promise<ServiceReadiness> {
+  return serviceReadiness(core, workspace, measure, true);
+}
+
+async function serviceReadiness(core: string, workspace: string, measure: Measure, reuse: boolean): Promise<ServiceReadiness> {
   if (!await fs.lstat(path.join(core, 'embedded')).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; }))
     return { root: null, installed: false, needsBuild: false };
   const state = await buildStateDirectory(core, workspace, serviceStateRoot(core, workspace));
   if (!await fs.lstat(state).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; })) return { root: null, installed: false, needsBuild: false };
   // A held lock means the components are not ready: readers stay blocked and ask for Rebuild, which replaces a leftover
   // from an interrupted rebuild or explains in its output what holds it. Read-only here.
-  if ((await readOwnedLock(path.join(state, SERVICE_LOCK))).kind !== 'none' && !await isRetentionLock(path.join(state, SERVICE_LOCK))) return { root: null, installed: true, needsBuild: true };
+  const lockFile = path.join(state, SERVICE_LOCK);
+  const rebuilding = async () => (await readOwnedLock(lockFile)).kind !== 'none' && !await isRetentionLock(lockFile);
+  if (await rebuilding()) return { root: null, installed: true, needsBuild: true };
   const receipt = await containedPath(state, SERVICE_RECEIPT).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (!receipt) return { root: null, installed: false, needsBuild: false };
   const saved = await buildJson(receipt);
@@ -143,14 +186,36 @@ export async function embeddedServiceReadiness(core: string, workspace: string, 
   if (!runtime) return { root: null, installed: true, needsBuild: true };
   const unsafe = () => new Error('Installed application component output changed or is unsafe; inspect preserved files before retrying Rebuild');
   if (!withinRoot(expected, runtime)) throw unsafe();
+  const keyOf = (value: typeof saved) => JSON.stringify([receipt, value?.version, value?.core, value?.source, value?.status, value?.runtime, value?.inputs, value?.output, rebuildScope()]);
+  const key = keyOf(saved), cached = reuse && lastSource?.key === key ? lastSource : undefined;
+  if (cached) {
+    const fence = inputFence();
+    const [output, proof] = await Promise.allSettled([
+      measure('installed component inventory', () => installedFingerprint(runtime, fence.observe)),
+      measure('component inputs and plan', () => wholeFingerprint(core, fence.observe)),
+    ]);
+    const matches = proof.status === 'fulfilled' && proof.value === cached.whole && await fence.unchanged();
+    const current = await buildJson(receipt).catch(() => null);
+    if (keyOf(current) === key && !await rebuilding()) {
+      if (output.status === 'rejected') throw output.reason;
+      if (output.value !== saved.output) throw unsafe();
+      if (matches) return { root: runtime, installed: true, needsBuild: saved.inputs !== cached.fingerprint };
+    }
+    if (lastSource === cached) lastSource = undefined;
+    return serviceReadiness(core, workspace, measure, false);
+  }
   const [output, inputs] = await Promise.allSettled([
     measure('installed component inventory', () => installedFingerprint(runtime)),
-    measure('component inputs and plan', () => sourceFingerprint(core)),
+    measure('component inputs and plan', () => sharedComponentInputs(core)),
   ]);
   if (output.status === 'rejected') throw output.reason;
   if (output.value !== saved.output) throw unsafe();
   if (inputs.status === 'rejected') throw inputs.reason;
-  return { root: runtime, installed: true, needsBuild: saved.inputs !== inputs.value };
+  const { fingerprint, whole, plan } = inputs.value, needsBuild = saved.inputs !== fingerprint;
+  // Custom output exclusions can hide files that planning still validates. Use the full path unless the
+  // raw walk proves exactly the same tree as the plan's filtered walk.
+  if (!needsBuild && plan.inventoryFingerprint === plan.sourceFingerprint) lastSource = { key, whole, fingerprint };
+  return { root: runtime, installed: true, needsBuild };
 }
 export async function embeddedServiceRuntime(core: string, workspace: string, reading = embeddedServiceReadiness(core, workspace)): Promise<{ root: string | null; installed: boolean }> {
   const state = await reading;

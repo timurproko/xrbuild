@@ -16,6 +16,7 @@ import { dialogSettings } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
 import { HEADSET_LAUNCH_PARTS, partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
 import { launchCheck } from './launch-steps.mjs';
+import * as launchReadings from './launch-readings.mjs';
 import { clock, logFileFor, RunLog, shownPath } from './run-log.mjs';
 export { fileStamp, logFileFor, RunLog, shownPath } from './run-log.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -886,7 +887,7 @@ const RUNNERS = {
   },
   async launch(run, options, step) {
     const platform = options.platform ?? 'desktop';
-    if (platform !== 'headset') return launchCheck(run, options, { api, sleep, ask, begin, step, context, withRelaunch, movable, parts: selectedParts('launch', options.part) });
+    if (platform !== 'headset') return launchCheck(run, options, { api, sleep, ask, begin, step, context, withRelaunch, movable, parts: selectedParts('launch', options.part) }, { ...launchReadings, ...context().launchReadings });
     let previous = null;
     // Next ends this launch's wait for the app, so the step goes on with what the app had shown by then.
     const launch = async () => {

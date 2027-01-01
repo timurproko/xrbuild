@@ -63,7 +63,8 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // service-artifacts.ts and embedded-inputs.ts (shared readiness answers) keep one readiness answer and hash the inputs again only when a size and modification-time walk moves. What is copied, installed or built is unchanged, so built output cannot differ and the recipe stays 1.
 // plugin-manager.ts (conditional runtime settings) checks a visibility rule; effective build settings are unchanged.
 // The additive runtime declarations affect delivery payloads, not the embedded component, app, or working-copy builds.
-const RECORDED = { recipe: 1, files: 'c4251b436fc4daf324e22ce19a2676afd64c3f25e9dc81ecc79a4c3330a6fdd5' };
+// Discovery can reuse a validated fingerprint, without changing the source digest, build steps or generated output.
+const RECORDED = { recipe: 1, files: 'f84883a342bc25f299b6ae24acf337c755a373c1c2ac3d0aa67b1af39e2653ca' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

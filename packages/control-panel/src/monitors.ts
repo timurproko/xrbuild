@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {addAbortListener} from 'node:events';
 import path from 'node:path';
 import {PANEL_DIR} from './env.ts';
-import {killTree} from './jobs.ts';
+import {endOwnedProcess} from './jobs.ts';
 
 export interface Monitor {
   index: number;
@@ -53,6 +53,7 @@ export async function listMonitors(): Promise<Monitor[]> {
 export function readMonitorScript(script: string, limit: AbortSignal): Promise<Monitor[]> {
   return new Promise(resolve => {
     let ending: Promise<void> | undefined;
+    const startedMs = Date.now();
     const child = execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script],
       {windowsHide:true, maxBuffer:256 * 1024, encoding:'utf8'}, async (error, stdout) => {
         stopListening[Symbol.dispose]();
@@ -63,6 +64,6 @@ export function readMonitorScript(script: string, limit: AbortSignal): Promise<M
     // Add-Type compiles list-monitors.ps1's C# with csc.exe, a child of PowerShell that keeps its .out/.err files in TEMP
     // open while it runs. Ending PowerShell alone (execFile's own timeout) would leave the compiler running and holding
     // them, and a test run's TEMP folder could not be removed (EBUSY). So the whole tree ends before the read answers.
-    const stopListening = addAbortListener(limit, () => { ending = killTree(child.pid); });
+    const stopListening = addAbortListener(limit, () => { ending = endOwnedProcess(child, startedMs); });
   });
 }
