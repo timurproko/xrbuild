@@ -41,6 +41,9 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
   };
   await withBrowser(async ({ evaluate, navigate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+    // The spinner turns unless the computer asks for reduced motion, as hosted test machines do.
+    const motion = (value: string) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+    await motion('no-preference');
     // The page reads the Quest every three seconds and the panel keeps a reading for one.
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 240; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(`${message}\n${JSON.stringify(await evaluate(STATUS))}`); };
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('body[data-panel-loaded] [data-id="launcher"]')`);
@@ -113,9 +116,9 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     await evaluate(`document.querySelector('.dropdown-list [role="option"]:last-child').click()`);
     try {
       assert.equal(await refreshing(), cableAppearance[3], 'the busy dropdown keeps its width');
-      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await motion('reduce');
       assert.equal(await evaluate(`getComputedStyle(${connection}.querySelector('.dropdown-btn'), '::before').animationName`), 'none', 'reduced motion stills the spinner');
-      await send('Emulation.setEmulatedMedia', { features: [] });
+      await motion('no-preference');
     } finally { wifi.resolve(); }
     await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi'`, 'the status answers for Wi-Fi');
     assert.deepEqual(await evaluate(`[${label}, localStorage.getItem('xrb.headset.connection'), ${STATUS}.text]`), ['WiFi', 'wifi', 'Disconnected']);
