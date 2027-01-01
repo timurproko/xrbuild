@@ -21,8 +21,8 @@
 
 ## 5. Hand shake by speed
 
-- [ ] 5.1 Hand shake by speed is two tests, Sync and Smoothing, and only Smoothing needs the Smoothing layer
-- [ ] 5.2 Test: each shake test runs only its own variants
+- [x] 5.1 Hand shake by speed is two tests, Sync and Smoothing, and only Smoothing needs the Smoothing layer
+- [x] 5.2 Test: each shake test runs only its own variants
 
 ## 6. Turn wait, the kept recording and the question before closing
 

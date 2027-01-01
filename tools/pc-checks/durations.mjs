@@ -23,7 +23,8 @@ const EXTRA = {
   // Delay, Present and Shake hold each step's timeline 62 s, 2 s past the 60 s the catalog shows for it.
   delay: [['Delay timeline margin', 2]],
   present: [['Timeline margins', 2 * 2]],
-  shake: [['Timeline margins', 5 * 2]],
+  shake: [['Timeline margins', partsFor('shake').length * 2]],
+  'shake-smoothing': [['Timeline margins', partsFor('shake-smoothing').length * 2]],
   // Mode holds MR at the start, then VR and MR again; the catalog lists the first.
   mode: [['VR and MR again', 2 * hold('mode')]],
   // Render also holds after each live change, beyond each variant's own hold.
@@ -52,7 +53,7 @@ export function declaredWaits(id) {
  */
 export const EXPECTED_S = {
   hands: 85, delay: 89, sync: 127, record: 40, eyewidth: 140, turn: 640, tune: 5440, scene: 203, cameraview: 175, present: 177,
-  headset: 95, shake: 445, handpresets: 133, render: 176, 'render-foveation': 168, wake: 258, 'headset-package': 250, mode: 79, inputs: 235,
+  headset: 95, shake: 181, 'shake-smoothing': 269, handpresets: 133, render: 176, 'render-foveation': 168, wake: 258, 'headset-package': 250, mode: 79, inputs: 235,
   'installed-package': 85, recordings: 38, eyes: 95, 'webxr-hands': 144, handlook: 177, launch: 138, connection: 178, 'connection-wifi': 227,
   'voice-microphone': 63, 'pointer-input': 234, 'pointer-models': 161,
 };
@@ -64,5 +65,4 @@ export const EXPECTED_S = {
 export const OVER_LIMIT = {
   tune: 'Split by engine and setting: each TensorRT or CUDA comparison runs on its own, from one kept recording.',
   turn: 'Split into Record (0:40), TensorRT (5:00) and CUDA (5:00), the replays reading a kept recording.',
-  shake: 'Split into Sync (3:01) and Smoothing (4:29).',
 };

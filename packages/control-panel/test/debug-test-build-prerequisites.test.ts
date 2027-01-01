@@ -93,8 +93,9 @@ test('bench:hands names a missing command, is read once a minute, and read again
 test('a skeleton layer test lists Smoothing', async t => {
   let available = false;
   const { rows } = await debugTests(t, { workspace: await builtWorkspace(t), smoothing: async () => available });
-  assert.deepEqual(await rows('shake'), [['smoothing', 'missing', 'Not available', 'update']]);
+  assert.deepEqual(await rows('shake-smoothing'), [['smoothing', 'missing', 'Not available', 'update']]);
+  assert.deepEqual(await rows('shake'), [], 'the Sync test runs no skeleton layer');
   assert.deepEqual(await rows('shake', 'no-layer'), [], 'a step without a skeleton layer');
   available = true;
-  assert.deepEqual(await rows('shake'), [['smoothing', 'ready']]);
+  assert.deepEqual(await rows('shake-smoothing'), [['smoothing', 'ready']]);
 });

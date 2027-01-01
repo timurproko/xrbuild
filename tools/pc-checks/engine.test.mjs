@@ -750,7 +750,8 @@ test('the shake results put every variant in a column with the jitter by speed, 
   assert.doesNotMatch(text, /\bHz\b/);
 });
 
-test('the shake check starts the app five times, sets Sync render and the layers for each run only, and prints every variant in one log, unattended', async t => {
+// A stand-in Desktop panel for the shake tests: it takes each run's Sync render and Hands layers, keeping the saved layers apart.
+async function shakePanel(t, check) {
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-shake' });
   const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' });
   fs.mkdirSync(path.join(local, 'XRBuild', 'logs'), { recursive: true });
@@ -792,29 +793,38 @@ test('the shake check starts the app five times, sets Sync render and the layers
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   setEnv(t, { LOCALAPPDATA: local });
-  const files = await runCheck({ ...optionsFor(['shake', '--port', String(server.address().port), '--out', out]), holdSeconds: 2 });
-  const asks = writes.filter(w => w.route === 'POST /api/projects/launcher/run').map(w => [w.body.handTimeline, w.body.syncRender]);
-  assert.deepEqual(asks, [[true, false], [true, true], [true, false], [true, false], [true, false]]);
-  assert.deepEqual(writes.filter(w => w.route === 'POST /api/run/frame-governor').map(w => w.body.tuning), [{ frameGovernorMinFps: 45, frameGovernorTargetHz: 60, frameGovernorStepFps: 10 }]);
-  // Every layer write names the run's own settings; the saved ones are never written, and nothing else is.
+  const files = await runCheck({ ...optionsFor([check, '--port', String(server.address().port), '--out', out]), holdSeconds: 2 });
   const layerWrites = writes.filter(w => w.route === 'PUT /api/hands/correction');
+  // Every layer write names the run's own settings; the saved ones are never written.
   assert.ok(layerWrites.every(w => w.body.presetId === 'run:1'));
-  assert.deepEqual(layerWrites.map(w => [w.body.selected.id, w.body.enabled, w.body.values]), [
-    ['constraints', false, {}], ['constraints', false, {}],
-    ['constraints', false, {}], ['experimental-refiner', true, { prediction: 0 }],
-    ['constraints', false, {}], ['experimental-refiner', true, { prediction: 50 }],
-    ['constraints', false, {}], ['experimental-refiner', true, { prediction: 100 }],
-  ]);
+  return { files, writes, text: fs.readFileSync(files[0], 'utf8'), runs: writes.filter(w => w.route === 'POST /api/projects/launcher/run').map(w => [w.body.handTimeline, w.body.syncRender]),
+    layers: layerWrites.map(w => [w.body.selected.id, w.body.enabled, w.body.values]), timelines: files.slice(1).map(file => path.basename(file).replace(/^pc-check-shake(?:-smoothing)?-\d{4}-\d{2}-\d{2}-\d{6}-/, '')) };
+}
+
+test('Hand shake by speed: Sync starts the app twice, with Sync render off and on and no layer, and prints both in one log, unattended', async t => {
+  const { writes, text, runs, layers, timelines } = await shakePanel(t, 'shake');
+  assert.deepEqual(runs, [[true, false], [true, true]]);
+  assert.deepEqual(writes.filter(w => w.route === 'POST /api/run/frame-governor').map(w => w.body.tuning), [{ frameGovernorMinFps: 45, frameGovernorTargetHz: 60, frameGovernorStepFps: 10 }]);
+  assert.deepEqual(layers, [['constraints', false, {}], ['constraints', false, {}]]);
   assert.deepEqual([...new Set(writes.map(w => w.route))].sort(), ['POST /api/projects/launcher/run', 'POST /api/run/frame-governor', 'POST /api/run/stop', 'PUT /api/hands/correction']);
-  assert.equal(files.length, 6);
-  assert.deepEqual(files.slice(1).map(file => path.basename(file).replace(/^pc-check-shake-\d{4}-\d{2}-\d{2}-\d{6}-/, '')), SHAKE_VARIANTS.map(v => `${v.file}-hand-timeline.json`));
-  const text = fs.readFileSync(files[0], 'utf8');
-  assert.match(text, /Step 13 of 13: results/);
-  assert.match(text, /no layer\s+Sync on\s+Smooth 0%\s+Smooth 50%\s+Smooth 100%/);
+  assert.deepEqual(timelines, ['no-layer-hand-timeline.json', 'sync-on-hand-timeline.json']);
+  assert.match(text, /Step 7 of 7: results/);
+  assert.match(text, /^ {44}\s+no layer\s+Sync on\r?$/m);
+  assert.match(text, /wrist jitter by speed\s+0-0\.05 m\/s 0\.51 \(61\)/);
+  assert.doesNotMatch(text, /\bHz\b|Smooth/);
+});
+
+test('Hand shake by speed: Smoothing starts the app three times with Sync render off and only the Smoothing layer, and compares them in one log, unattended', async t => {
+  const { writes, text, runs, layers, timelines } = await shakePanel(t, 'shake-smoothing');
+  assert.deepEqual(runs, [[true, false], [true, false], [true, false]]);
+  assert.deepEqual(layers, [0, 50, 100].flatMap(prediction => [['constraints', false, {}], ['experimental-refiner', true, { prediction }]]));
+  assert.deepEqual([...new Set(writes.map(w => w.route))].sort(), ['POST /api/projects/launcher/run', 'POST /api/run/stop', 'PUT /api/hands/correction']);
+  assert.deepEqual(timelines, SHAKE_VARIANTS.slice(2).map(v => `${v.file}-hand-timeline.json`));
+  assert.match(text, /Step 9 of 9: results/);
+  assert.match(text, /^ {44}\s+Smooth 0%\s+Smooth 50%\s+Smooth 100%\r?$/m);
+  assert.match(text, /Against Smooth 0%:/);
   assert.match(text, /Hand layers for this run: Smoothing alone, Prediction 50%/);
   assert.match(text, /Hand timeline \| Launcher, Smoothing, Prediction 100%, Sync render off, after 10 s/);
-  assert.match(text, /wrist jitter by speed\s+0-0\.05 m\/s 0\.51 \(61\)/);
-  assert.doesNotMatch(text, /\bHz\b/);
 });
 
 /**

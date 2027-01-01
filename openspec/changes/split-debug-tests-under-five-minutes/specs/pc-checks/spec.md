@@ -123,3 +123,27 @@ Headset Render: Foveation, `render-foveation`, the Foveation part of check 14, S
 #### Scenario: Each Render test runs its own variants
 - **WHEN** All steps of either Headset Render test runs
 - **THEN** it starts only its own variants in the family's order, counts only their steps, and only the Anti-aliasing and Render scale test says what Auto does
+
+### Requirement: The shake check compares the hand's paths to the screen by speed
+
+Hand shake by speed SHALL be two tests that start the app once per variant, each for 60 s with the hand timeline, and change no saved setting. Sync SHALL run no correction layer with Sync render with tracking off, then on at Render 45, Tracking 60 and Rate step 10. Smoothing SHALL run Smoothing alone at Prediction 0%, 50% and 100% with Sync off. Each SHALL print one table with a column per variant and no verdict.
+
+#### Scenario: Five variants in one log
+- **WHEN** a person runs All steps of both shake tests in Debug Tests
+- **THEN** the Sync log holds two columns and the Smoothing log three, each with its hand timeline exports beside it, and each compares its variants with its first
+
+#### Scenario: What each column gives
+- **WHEN** the log is read
+- **THEN** each column has the hand tracker's wrist jitter by speed (bins 0 to 0.05, 0.05 to 0.15, 0.15 to 0.3, 0.3 to 0.5, 0.5 to 0.8 and over 0.8 m/s), the drawn wrist's jitter moving (over 0.3 m/s) and still, wrist steps, lag, the age of the pose a draw used at the sample and at the display target, refreshes that repeated a picture, page and tracking fps, the tracker's pass times and hands lost
+
+#### Scenario: Layers set for one run
+- **WHEN** a variant runs Smoothing at Prediction 50%
+- **THEN** the panel's run-bound settings turn every other layer off and Smoothing on with that Prediction, and no saved preset is written
+
+#### Scenario: A host without wrist records
+- **WHEN** a hand timeline holds no tracker wrist
+- **THEN** its column shows no jitter figure and the log says to use Update, then Rebuild
+
+#### Scenario: Only Smoothing needs the Smoothing layer
+- **WHEN** Prerequisites lists what a shake test needs
+- **THEN** the Smoothing test lists the Smoothing layer and the Sync test lists none
