@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-01-more-menu-and-recordings-fixes/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-01-more-menu-and-recordings-fixes/acceptance.md",
   "finalizedDate": "2027-01-01",
-  "specBaseSha": "71067ebdf87567929c4625f5d6c8a559a0de03e6",
+  "specBaseSha": "2cc2ee28f1176c549b677b7ed58988f1a26bc038",
   "acceptanceScenarios": [
     "Hovering Rebuild or Restart in the More menu shows no tooltip while they are available and nothing needs a restart.",
     "Restart still shows why a restart is needed, and a row still shows why it is unavailable.",
@@ -27,7 +27,7 @@ The maintainer integration decision accepts these scenarios:
     "A Hands take recorded while the app Sample runs is named Sample on its card and in the viewer's title."
   ],
   "archiveDigest": "e94d0c7f751be9a66cb7210a11a93afb2e6a7811b731c134d0fbfc0a3f4a7133",
-  "specDigest": "d101d400006c7a464127e3a1b88633c39484c273a3aefab32bdd8688319186ca",
+  "specDigest": "9a2cfec457ad636f4dc8c52172efd339f2c4ff9020ed9cb4b58560b447be423c",
   "tasksDigest": "332d9436a6ee52253a587905af597362363a1698e1b0b145d5ad96ae196c5f4f",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
