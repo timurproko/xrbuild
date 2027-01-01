@@ -5,8 +5,8 @@ export default definePage({
   description: 'The time left of a timed wait, as minutes and seconds in figures of one width so the line never moves while it counts. "at most" marks a wait that can end sooner. At zero the screen names what happens next instead of 0:00, and screen readers do not hear every second.',
   usedIn: 'Debug test',
   variants: [
-    { label: 'A wait that runs its full time', node: <Countdown seconds={42} /> },
-    { label: 'A wait that can end sooner', node: <Countdown seconds={20} upTo /> },
+    { label: 'Full wait', node: <Countdown seconds={42} /> },
+    { label: 'Can end sooner', node: <Countdown seconds={20} upTo /> },
     { label: 'Ten minutes', node: <Countdown seconds={600} /> },
     { label: 'Last second', node: <Countdown seconds={1} /> },
   ],
