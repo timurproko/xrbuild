@@ -101,11 +101,13 @@ class Readings {
     await delay(ms, undefined, { signal: this.signal });
     return false;
   }
+  /** The Debug Tests dialog shows a label only as display text; an instruction alone shows as Test in progress. */
+  show(text) { this.instruction(text, text); }
   /** `shown` names the observation on screen for the wait, so the last answer's text does not stay there through it. */
-  async hold(leg, seconds, connection, shown) { this.set(leg, connection); if (shown) this.instruction(`${shown}, ${seconds} s`); await this.pause(seconds * 1000); }
+  async hold(leg, seconds, connection, shown) { this.set(leg, connection); if (shown) this.show(`${shown}, ${seconds} s`); await this.pause(seconds * 1000); }
   /** The first read from now on that passes `test`, or null after `seconds`. */
   async until(test, seconds, shown) {
-    if (shown) this.instruction(`${shown}, up to ${seconds} s`);
+    if (shown) this.show(`${shown}, up to ${seconds} s`);
     const from = this.samples.length, end = Date.now() + seconds * 1000;
     for (;;) {
       const hit = this.samples.slice(from).find(test);
@@ -182,7 +184,7 @@ async function cableStep(ctx, plays) {
   await readings.hold('settling', times.lagS, undefined, 'Cable: settling');
   await readings.hold('awake', times.legS, undefined, 'Cable: awake');
   readings.set('cable play');
-  readings.instruction('Cable: Play with the cable in');
+  readings.show('Cable: Play with the cable in');
   run.note('Pressing Play over the cable with the cable in. Keep the headset on.');
   plays.plugged = await tryPlay(ctx, 'cable', times.legS);
   readings.set('unplugging');
@@ -190,7 +192,7 @@ async function cableStep(ctx, plays) {
   readings.set('unplugged');
   const asked = Date.now(), gone = await readings.until(sample => sample.connection === 'cable' && sample.badge === 'Disconnected', times.legS, 'Cable: unplugged');
   readings.record(gone ? `Unplug: Cable read Disconnected ${Math.round((Date.now() - asked) / 1000)} s after the answer.` : `Unplug: Cable still read a Quest ${times.legS} s after the answer.`);
-  readings.instruction('Cable: Play unplugged');
+  readings.show('Cable: Play unplugged');
   plays.unplugged = await tryPlay(ctx, 'cable');
   readings.set('replugging');
   await ask('Plug the USB cable back into the Quest. Continue once it is in.', ['Plugged in']);

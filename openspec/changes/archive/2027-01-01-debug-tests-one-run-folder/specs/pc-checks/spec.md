@@ -22,7 +22,7 @@ Debug Tests SHALL offer a Quest connection check whose Cable, Wi-Fi and Recovery
 
 #### Scenario: A timed wait names what it observes
 - **WHEN** a Cable, Wi-Fi or Recovery step waits for a set time or for a reading after an answer
-- **THEN** the test dialog shows the observation in progress and its length in a few words, such as `Cable: asleep, 20 s` or `Cable: unplugged, up to 20 s`, instead of the answer just given, and the waits keep their lengths and verdicts
+- **THEN** the test dialog shows the observation in progress and its length in a few words, such as `Cable: asleep, 20 s` or `Cable: unplugged, up to 20 s`, instead of `Getting the next step ready`, and the waits keep their lengths and verdicts
 
 ## ADDED Requirements
 

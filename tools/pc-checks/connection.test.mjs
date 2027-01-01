@@ -131,11 +131,12 @@ test('Next in a Quest connection step cuts its waits short, still asks its quest
 });
 
 // Intent: during each timed Cable wait the screen names the observation in progress in a few words, so the answer just
-// given ("Answer saved. Preparing the next step.") does not stay on screen through it; the waits keep their lengths.
+// given does not stay on screen through it; the waits keep their lengths. The dialog shows a running step's display
+// text, so the display text is what the test reads.
 test('each answer in the Cable step is followed on screen by the Cable observation in progress and its length', { timeout: 30000 }, async () => {
   const { run, readers, io } = standIn(), shown = [];
   const times = { pollMs: 20, readMs: 1000, idleS: 0.2, legS: 1, settleS: 1, restartS: 2, playAnswerS: 5, wifiAloneS: 2, lagS: 0.05 };
-  await connectionCheck(run, { ...io, begin: part => part === 'cable', instruction: text => shown.push(text),
+  await connectionCheck(run, { ...io, begin: part => part === 'cable', instruction: (text, display) => shown.push(display),
     ask: async (question, choices) => { shown.push(`? ${question}`); return choices[0]; } }, { readers, times });
   assert.deepEqual(shown, [
     '? Plug the Quest into this PC by USB, put it on and stay in the home view. Continue when ready.',
