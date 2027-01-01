@@ -481,7 +481,15 @@ Check 20, `handlook`, SHALL have VR and MR parts. Both SHALL start the disposabl
 
 ### Requirement: The Quest connection check records the headset link in one Debug log
 
-Debug Tests SHALL offer a Quest connection check whose Cable, Cable after Wi-Fi and Wi-Fi steps run in that order or alone into one log. The panel SHALL sleep, wake and read the Quest over adb itself: it waits up to 60 s for the Quest's own sleep and then sends the sleep keyevent, and wakes it with the wake keyevent, then Meta's put-on broadcast with the sensor handed back, using the power button only as a fallback. Each step SHALL read the Run badge's status, the adb device list and the Quest's power every 3 s, with serials and addresses replaced by labels. The check SHALL NOT restart the adb server, reconnect a device beyond the badge's own refresh, or change a Windows device. In All steps the person SHALL act four times: the Cable look, the unplug, the Wi-Fi look and the replug.
+Debug Tests SHALL offer a Quest connection check whose Cable, Cable after Wi-Fi and Wi-Fi steps run in that order or alone into one log. The panel SHALL sleep, wake and read the Quest over adb itself, and SHALL NOT restart the adb server, reconnect a device beyond the badge's own refresh, or change a Windows device.
+
+#### Scenario: Reads, sleep and wake
+- **WHEN** a step runs
+- **THEN** it reads the Run badge's status, the adb device list and the Quest's power every 3 s with serials and addresses replaced by labels; the panel waits up to 60 s for the Quest's own sleep before the sleep keyevent, and wakes it with the wake keyevent, then Meta's put-on broadcast with the sensor handed back, using the power button only as a fallback
+
+#### Scenario: Four actions in All steps
+- **WHEN** All steps runs
+- **THEN** the person acts four times: the Cable look, the unplug, the Wi-Fi look and the replug
 
 #### Scenario: Cable through idle, sleep, wake and Play
 - **WHEN** the Cable step runs on a plugged-in Quest that remains off the head
@@ -900,8 +908,12 @@ The Results tab's menu SHALL end with a danger item, Delete all results, disable
 - **THEN** the results of other tests remain
 
 ### Requirement: A result's Output is every text log as one text
-A result's Output SHALL hold every text file of the run as one text, each under a heading line with its file name, the readable log first and report.json last, redacted as a shared copy is. Both copy buttons, the row's while it is folded and the log block's while it is open, and only one of them shown at a time, SHALL put that whole text on the clipboard as plain text. The panel SHALL make no ZIP. A file that is not text, a raw timeline export and a text file over 1 MB SHALL be listed with its name and size instead, and the last line SHALL show the run's folder name with an icon that opens the folder.
+A result's Output SHALL hold every text file of the run as one text, each under a heading line with its file name, the readable log first and report.json last, redacted as a shared copy is. The row's copy button while it is folded and the log block's while it is open, only one shown at a time, SHALL put that whole text on the clipboard as plain text. The panel SHALL make no ZIP.
 
 #### Scenario: A failed run is pasted into a chat
 - **WHEN** the person copies Output of a failed run
 - **THEN** the clipboard holds the log, then the report, as text, and the folder line names where the rest is
+
+#### Scenario: A file that is not text
+- **WHEN** a run's folder holds a photo, a raw timeline export or a text file over 1 MB
+- **THEN** Output lists its name and size, says to attach it from the folder, and the last line shows the run's folder name with an icon that opens the folder
