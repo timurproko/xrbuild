@@ -516,6 +516,10 @@ Debug Tests SHALL offer a Quest connection check whose Cable, Wi-Fi and Recovery
 - **WHEN** Cable reads Connected after the Recovery step's Wi-Fi Play
 - **THEN** the results say the miss did not recur and its cause and recovery are unverified, and say when that Play found ADB over Wi-Fi already on so the leg that can cause the miss did not run
 
+#### Scenario: A timed wait names what it observes
+- **WHEN** a Cable, Wi-Fi or Recovery step waits for a set time or for a reading after an answer
+- **THEN** the test dialog shows the observation in progress and its length in a few words, such as `Cable: asleep, 20 s` or `Cable: unplugged, up to 20 s`, instead of the answer just given, and the waits keep their lengths and verdicts
+
 ### Requirement: The live Pointer and Input test changes settings while the headset app runs
 
 The Headset test Live Pointer and Input SHALL run Realistic models, Live Pointer and Live Input, each on a disposable Dev server copy over the cable. It SHALL change Pointer and Input only through the run's temporary settings, ask the wearer after each change and take a reading of the page's input counts and controller diagnostic. One report SHALL hold every answer and reading.
@@ -645,3 +649,18 @@ While a headset Debug Test waits for its app, the dialog SHALL name the panel's 
 
 - **WHEN** any headset test that waits for its app through the panel's run state sees the first drawn frame
 - **THEN** its own text replaces the waiting text before the test reads, asks or records anything else
+
+### Requirement: Recorder and Hands recording tests report each result
+The Recorder photo and Hands test and the WebXR Hands recording test SHALL give each photo, take, refusal and Quest lane to the report as a reading saying whether it was stored and opened again, with its size or length and the reason it is missing. Checks that export a hand timeline SHALL report whether it was saved. The log SHALL round a take's length to 0.1 s and call the viewer's read-back samples preview samples.
+
+#### Scenario: A photo and take that open again
+- **WHEN** the Recorder photo and Hands test stores a photo and a 5.0633 s take that the viewer reads back as 48 samples
+- **THEN** the log says `Hands: stored 5.1 s on desktop; opened again with 48 preview samples over 5.1 s.` and report.json holds both readings with the photo's bytes and size and the take's length
+
+#### Scenario: A take that does not open again
+- **WHEN** the Recorder cannot open a stored take again
+- **THEN** its reading says stored but not opened, with the Recorder's reason, and the run is incomplete
+
+#### Scenario: Hands not offered or refused
+- **WHEN** the running app offers no Hands recording, or a Hands source refuses with a reason
+- **THEN** the reading records that it was skipped or refused and why; a skipped Hands leaves the run incomplete and a refusal does not
