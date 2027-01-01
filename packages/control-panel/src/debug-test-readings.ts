@@ -64,7 +64,8 @@ export function shareReading(row: Record<string, unknown>) {
     // `antialias` is the WebGL context's; `layerAntialias` is whether the session's layer multisamples, the only proof an
     // Anti-aliasing change while running reached the layer. It stays null from a runtime that does not read it.
     const r = object(value); return {width:count(r.width),height:count(r.height),scale:number(r.framebufferScale),antialias:typeof r.contextAntialias === 'boolean' ? r.contextAntialias : null,foveation:number(r.foveation),
-      layer:pick(r.layer,['projection','base']),layerAntialias:flag(r.layerAntialias)};
+      layer:pick(r.layer,['projection','base']),layerAntialias:flag(r.layerAntialias),
+      ignoreDepthValues:flag(r.ignoreDepthValues),multisampledRenderToTexture:flag(r.multisampledRenderToTexture),drawPath:pick(r.drawPath,['direct','direct-multisampled','copy'])};
   };
   return { lane:pick(row.lane,['XR Build Dev','Meta Browser']), mode:pick(row.mode,['vr','mr']), document:identity(row.document),
     controllerModels:pick(row.controllerModels,['realistic','simple','off']), preset:identity(row.preset),
@@ -85,9 +86,19 @@ export function shareReading(row: Record<string, unknown>) {
     recordingFiles:count(row.files),recordingBytes:count(row.bytes),engine:pick(row.engine,['cuda','tensorrt']),benchmark:pick(row.command,['turn','fresh','sweep']),pageFps:number(row.pageRate),trackingHz:number(row.trackingRate),
     hands:count(row.hands),controllers:count(row.controllers),trackedControllers:count(row.tracked),
     diagnostic:diag ? {frame:Number(diag[1]),hands:byKind(0),controllers:byKind(2),effectiveControllerModels:diag[3],modelLoad:diag[4],hit:diag[5]==='1',dotToAimMm:diag[6]==='-1'?null:Number(diag[6]),dotToTipMm:diag[7]===undefined||diag[7]==='-1'?null:Number(diag[7])} : null,
-    renderBefore:render(row.before),renderAfter:Array.isArray(row.after) ? row.after.map(render) : null, installedBuild:typeof row.executableSha256==='string' && /^[a-f0-9]{64}$/.test(row.executableSha256) ? row.executableSha256 : null,
+    renderBefore:render(row.before),renderAfter:Array.isArray(row.after) ? row.after.map(render) : null,
+    gpuTraces:Array.isArray(row.gpu) ? row.gpu.map(gpuTrace) : null, installedBuild:typeof row.executableSha256==='string' && /^[a-f0-9]{64}$/.test(row.executableSha256) ? row.executableSha256 : null,
     movedOn:row.movedOn === true, missing:row.movedOn === true ? missingReadings(row,diag) : [],
     samples:count(row.samples), trackingSamples:count(row.trackingSamples), handSamples:count(row.handSamples) };
+}
+
+/** One Meta GPU profiler trace of a Foveation step, as the numbers the report keeps; null when the profiler gave no eye surface. */
+function gpuTrace(value: unknown) {
+  const t = object(value), s = object(t.surface);
+  if (!t.surface) return null;
+  return { step:typeof t.step === 'string' ? diagnosticText(t.step).slice(0, 60) : null, width:count(s.width), height:count(s.height), msaa:count(s.msaa), bins:count(s.bins), ms:number(s.ms),
+    stages:Array.isArray(s.stages) ? s.stages.slice(0, 12).map(stage => ({ name:typeof object(stage).name === 'string' ? diagnosticText(String(object(stage).name)).slice(0, 40) : null, ms:number(object(stage).ms) })) : null,
+    foveatedBins:count(t.foveatedBins), tracedBins:count(t.tracedBins) };
 }
 
 /** A result the run never got: a photo or take not stored, a lane that drew nothing, a missing timeline export. */

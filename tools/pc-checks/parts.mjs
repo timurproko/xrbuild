@@ -3,7 +3,7 @@ const specs = {
   inputs: [['hands', 'Hands only'], ['controllers', 'Controllers only'], ['both', 'Both']],
   handlook: [['vr','Hands preset · VR'], ['mr','Hands preset · MR']],
   mode: [...MODE_LANES.map(l => [l.id, l.name]), [NATIVE_STEP.id, NATIVE_STEP.name]],
-  render: [['auto','Defaults'], ['aa-on','Anti-aliasing On'], ['aa-off','Anti-aliasing Off'], ['scale-150','Render scale 150%'], ['foveation-live','Foveation 0 at startup, then 1 and 0 while running'], ['foveation-one','Foveation 1'], ['live-layer','Anti-aliasing and Render scale while running']],
+  render: [['auto','Defaults'], ['aa-on','Anti-aliasing On'], ['aa-off','Anti-aliasing Off'], ['scale-150','Render scale 150%'], ['foveation-live','Foveation 0 at startup, then 1 and 0 while running'], ['foveation-one','Foveation 1'], ['foveation-off','Foveation 0, then 1 · Anti-aliasing Off'], ['foveation-on','Foveation 0, then 1 · Anti-aliasing On, layer without depth'], ['live-layer','Anti-aliasing and Render scale while running']],
   wake: [['cable','Wake on Play and check after a timed wait']],
   headset: [['cable','Cable launch and reload'], ['wifi','Wi-Fi launch and reload']],
   'headset-package': [['library','Open from library'], ['ten-min','Still serving after 10 minutes'], ['offline','Open with Wi-Fi off']],

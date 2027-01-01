@@ -41,17 +41,20 @@ export function eyeWidthShare(mode: EyeWidthMode, report: EyeWidthReport | null 
  * What the open headset session really uses, read back from the browser: the context, the session layer and its
  * foveation. `framebufferScale` is the Render scale the layer was made with; `layerAntialias` whether it draws with
  * multisampling (an XRWebGLLayer's own antialias, or the samples of the target a projection layer is drawn through),
- * absent from a runtime that does not read it.
+ * absent from a runtime that does not read it. `ignoreDepthValues` is the projection layer's, `multisampledRenderToTexture` whether
+ * WEBGL_multisampled_render_to_texture exists, and `drawPath` how three.js draws into the layer.
  */
 export interface XrReadback {
   contextAntialias: boolean; layer: 'projection' | 'base' | null; width: number; height: number; foveation: number | null;
-  foveationSupported: boolean; framebufferScale: number; layerAntialias?: boolean; chosen: { antialias: AntialiasMode; renderScale: number; foveation: number };
+  foveationSupported: boolean; framebufferScale: number; layerAntialias?: boolean; ignoreDepthValues?: boolean; multisampledRenderToTexture?: boolean;
+  drawPath?: 'direct' | 'direct-multisampled' | 'copy'; chosen: { antialias: AntialiasMode; renderScale: number; foveation: number };
 }
 const READBACK_NUMBERS = ['width', 'height', 'framebufferScale'] as const;
 export const isXrReadback = (value: unknown): value is XrReadback => object(value)
-  && Object.keys(value).every(k => ['contextAntialias', 'layer', 'width', 'height', 'foveation', 'foveationSupported', 'framebufferScale', 'layerAntialias', 'chosen'].includes(k))
+  && Object.keys(value).every(k => ['contextAntialias', 'layer', 'width', 'height', 'foveation', 'foveationSupported', 'framebufferScale', 'layerAntialias', 'ignoreDepthValues', 'multisampledRenderToTexture', 'drawPath', 'chosen'].includes(k))
   && typeof value.contextAntialias === 'boolean' && typeof value.foveationSupported === 'boolean'
-  && (value.layerAntialias === undefined || typeof value.layerAntialias === 'boolean')
+  && [value.layerAntialias, value.ignoreDepthValues, value.multisampledRenderToTexture].every(v => v === undefined || typeof v === 'boolean')
+  && (value.drawPath === undefined || value.drawPath === 'direct' || value.drawPath === 'direct-multisampled' || value.drawPath === 'copy')
   && (value.layer === null || value.layer === 'projection' || value.layer === 'base') && READBACK_NUMBERS.every(k => Number.isFinite(value[k]))
   && (value.foveation === null || Number.isFinite(value.foveation)) && object(value.chosen) && isAntialiasMode(value.chosen.antialias)
   && Number.isFinite(value.chosen.renderScale) && Number.isFinite(value.chosen.foveation);

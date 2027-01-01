@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { FOVEATION, createApp, pageRendering, patchRendering, rendererOptions, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, upscaledSceneSize, UPSCALER_TYPES, eyeWidthShare, isEyeWidthReport } from '../src/index.ts';
+import { FOVEATION, isXrReadback, createApp, pageRendering, patchRendering, rendererOptions, renderingChoiceErrors, renderingDocument, renderingFromLaunch, renderingLaunchParameters, resolveRendering, upscaledSceneSize, UPSCALER_TYPES, eyeWidthShare, isEyeWidthReport } from '../src/index.ts';
 import { createEyePasses, needsPasses } from '../src/render-passes.ts';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -386,4 +386,12 @@ test('On asks for the browser multisampling whatever the view, and Foveation is 
   const launched = new Map(renderingLaunchParameters({ foveation: 0 }));
   assert.deepEqual([...launched], [['app-foveation', '0']]);
   assert.deepEqual(renderingFromLaunch(name => launched.get(name) ?? null), { foveation: 0 }, 'Foveation 0 is a choice, not an absent one');
+});
+
+// XR2-1151 part foveation-readings: the panel accepts the draw-path fields of a headset readback and refuses a value it cannot read.
+test('an XR readback carries the layer depth, the multisample extension and the draw path', () => {
+  const base = { contextAntialias: true, layer: 'projection', width: 3360, height: 1760, foveation: 0, foveationSupported: true, framebufferScale: 1, chosen: { antialias: 'auto', renderScale: 1, foveation: 0 } };
+  assert.ok(isXrReadback(base), 'a runtime that sends none of them is still read');
+  assert.ok(isXrReadback({ ...base, ignoreDepthValues: true, multisampledRenderToTexture: false, drawPath: 'direct-multisampled' }));
+  for (const bad of [{ ignoreDepthValues: 1 }, { multisampledRenderToTexture: 'yes' }, { drawPath: 'blit' }]) assert.equal(isXrReadback({ ...base, ...bad }), false, JSON.stringify(bad));
 });
