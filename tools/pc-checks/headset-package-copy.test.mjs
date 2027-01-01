@@ -3,12 +3,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { parseCommand, runCheck, SCRIPT_FOLDER } from './pc-checks.mjs';
+import { SCRIPT_FOLDER } from './engine.mjs';
+import { optionsFor, runCheck } from './fixtures/check-options.mjs';
 
 const checkout = path.resolve(SCRIPT_FOLDER, '../..');
 const uiKit = { id: 'bundled:ui-kit', manifest: { name: 'UI Kit' } };
 const cableNotice = 'Plug in the Quest with a USB cable and turn on Developer Mode';
-const setupNotice = /Headset Setup record is missing.*Build → Headset → Setup.*rerun check 16/;
+const setupNotice = /Headset Setup record is missing.*Build → Headset → Setup.*rerun the test/;
 
 function setPanelPort(t, port) {
   const previous = process.env.XRB_PANEL_PORT;
@@ -36,35 +37,35 @@ function stubPanels(t, panels, respond) {
   return requests;
 }
 
-test('reported check 16 stop: select the open checkout panel even when the installed panel also lists UI Kit', async t => {
+test('embedded headset package stop: select the open checkout panel even when the installed panel also lists UI Kit', async t => {
   setPanelPort(t);
   const root = await temporaryDirectory(t, { prefix: 'headset-panel' });
   const dev = path.join(root, 'checkout', '.xrbuild');
   const requests = stubPanels(t, { 5180: { workspace: path.join(root, 'profile', '.xrbuild') }, 5181: { workspace: dev } });
-  const options = parseCommand(['16', '--out', root]);
+  const options = optionsFor(['16', '--out', root]);
   await assert.rejects(runCheck(options), error => error.logged === true);
   const log = await fs.readFile(options.logFile, 'utf8');
   assert.ok(log.includes(`Found the panel on port 5181; its workspace is ${dev}.`));
   assert.ok(requests.every(request => request.port !== '5180'), 'do not ask the installed panel for projects or build there');
 });
 
-test('reported check 16 stop: an installed panel is not a fallback when no development panel answers', async t => {
+test('embedded headset package stop: an installed panel is not a fallback when no development panel answers', async t => {
   setPanelPort(t);
   const root = await temporaryDirectory(t, { prefix: 'headset-no-panel' });
   const requests = stubPanels(t, {
     5180: { workspace: path.join(root, 'profile', '.xrbuild') },
     5192: { repo: path.join(root, 'another-checkout'), workspace: path.join(root, 'another-workspace') },
   });
-  const options = parseCommand(['16', '--out', root]);
-  await assert.rejects(runCheck(options), /No development panel.*Open XR Build Dev.*16 --port/);
+  const options = optionsFor(['16', '--out', root]);
+  await assert.rejects(runCheck(options), /No development panel.*Open XR Build Dev, then rerun the test/);
   assert.ok(requests.every(request => request.route === 'GET /api/ping' && request.port !== '5180'));
 });
 
-test('reported check 16 stop: log Headset Setup guidance before copying if the selected workspace has no record', async t => {
+test('embedded headset package stop: log Headset Setup guidance before copying if the selected workspace has no record', async t => {
   setPanelPort(t, '6021');
   const root = await temporaryDirectory(t, { prefix: 'headset-no-setup' });
   const requests = stubPanels(t, { 6021: { workspace: root } });
-  const options = parseCommand(['16', '--out', root]);
+  const options = optionsFor(['16', '--out', root]);
   await assert.rejects(runCheck(options), setupNotice);
   assert.match(await fs.readFile(options.logFile, 'utf8'), setupNotice);
   assert.ok(requests.every(request => request.port === '6021' && request.method === 'GET'));
@@ -104,7 +105,7 @@ test('UI Kit export follow-up: the headset-package check keeps the original READ
     }
   });
 
-  const options = parseCommand(['16', '--port', '6022', '--out', root]);
+  const options = optionsFor(['16', '--port', '6022', '--out', root]);
   await assert.rejects(runCheck(options), { message: cableNotice });
   assert.ok(readmeBeforeRemoval?.equals(original), 'the check must leave the copied README byte-for-byte intact');
   assert.deepEqual(await fs.readFile(source), original);
