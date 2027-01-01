@@ -67,26 +67,30 @@ export function substepsFor(check, part, options = {}) {
 export const matches = (entry, text) => typeof entry.start === 'string' ? text.startsWith(entry.start) : entry.start.test(text);
 
 /**
- * Follows one run's steps through their substep lists. `report` gets `{ count, current }` (current -1 before the first
- * substep) or null for a step with no list, before the text that moved it reaches the panel.
+ * Follows one run's steps through their substep lists. The window draws one row of dots for the whole test, one dot for
+ * each substep and one for a step with none, so `report` gets `{ count, current, step }` before the text that moved it
+ * reaches the panel: `count` is the row's length, `current` the dot in progress (the step's first dot until a substep is
+ * reached), and `step` the current step's own dots as `{ from, count }`, which the window shows alone when the row does
+ * not fit.
  */
 function substepTracker(check, options, report) {
-  let step = null, list = [], current = -1, fixed = true, relaunched = false, before = 0, total = 0;
-  const send = () => report(total ? { count: total, current: before + current } : list.length ? { count: list.length, current } : null);
+  let step = null, list = [], current = -1, fixed = true, relaunched = false;
+  // Each selected step's number of dots, in order; the current step's own count follows its list.
+  let sizes = new Map();
+  const state = () => {
+    let from = 0, count = 0;
+    for (const [id, size] of sizes) { if (id === step) from = count; count += size; }
+    return { count, current: from + Math.max(current, 0), step: { from, count: sizes.get(step) } };
+  };
+  const send = () => { sizes.set(step, Math.max(1, list.length)); report(state()); };
   return {
     part(id) {
       // App launch's own step inside WebXR Hands' Browser step is not one of WebXR Hands' steps, and Headset VR and MR
       // begins its lane again for the lane's second saved Mode, which is the same step.
       if (id === step || !partsFor(check).some(part => part.id === id)) return;
       step = id; list = substepsFor(check, id, options); current = -1; relaunched = false; fixed = !list[0]?.lead;
-      // Quest connection draws one row for the chosen steps together.
-      if (check === 'connection') {
-        before = 0; total = 0;
-        for (const one of selectedParts(check, options.part).map(part => part.id ?? part)) { const size = substepsFor(check, one, options).length; if (one === id) before = total; total += size; }
-        report({ count: total, current: before - 1 });
-        return;
-      }
-      report(fixed && list.length ? { count: list.length, current } : null);
+      sizes = new Map(selectedParts(check, options.part).map(part => { const one = part.id ?? part; return [one, Math.max(1, one === id ? list.length : substepsFor(check, one, options).length)]; }));
+      report(state());
     },
     text(text) {
       if (!list.length) return;

@@ -190,8 +190,11 @@ for (const kind of ['native', 'preview', 'hands']) test(`launch winning the fina
   const f = await serverFixture(t), checked = gate(), check = gate(), launchEntered = gate(), launch = gate();
   f.onCleanup(() => { check.release(); launch.release(); });
   await f.core.publish(); const before = f.core.head();
-  // This gate is about preparation and Update; which settings a launch is admitted with has its own tests.
-  f.server.panel.runSettings.capture = async () => ({}) as never;
+  // This gate is about preparation and Update; which settings a launch is admitted with has its own tests. A launch still
+  // projects the app through its admitted settings (Voice Assistant's model check), so they are a plain Desktop run's.
+  f.server.panel.runSettings.capture = async (_project, operation) => ({ operation, projectKey: 'demo', platform: 'desktop', revision: '', slotRevision: '', workingRevision: '',
+    libraryRevision: '', references: {}, choice: { kind: 'custom' }, intent: {}, owner: { runPlatform: 'desktop', ownerKey: 'desktop' }, target: 'host:',
+    selection: { inputs: [], display: 'desktop', platform: '' }, flat: false, fullscreen: false, bindings: {}, notices: [] });
   f.server.panel.synchronizePluginServices = async () => {};
   let first = true;
   f.server.panel.desktopSetup = { isBusy: async () => {

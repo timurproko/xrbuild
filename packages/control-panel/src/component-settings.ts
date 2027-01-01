@@ -16,6 +16,10 @@ export async function projectComponentGroups(core: string, workspace: string, pr
   return resolveComponentGroups(manifest, await projectLibraries(core, workspace, projects));
 }
 
+/** Values an app.json may still hold for a setting its library no longer declares: ignored, never an error. */
+const RETIRED_VALUES: Record<string, readonly string[]> = { 'bundled:voice-assistant': ['voice'] };
+const retired = (id: string, name: string) => RETIRED_VALUES[id]?.includes(name) ?? false;
+
 export async function projectComponentErrors(core: string, workspace: string, projects: string, manifest: Manifest, previous?: Manifest | null) {
   const errors = componentMetadataErrors(manifest);
   if (errors.length || !manifest.componentLibraries && !manifest.componentSettings) return errors;
@@ -30,6 +34,7 @@ export async function projectComponentErrors(core: string, workspace: string, pr
     if (unchangedUnavailable(id)) continue;
     const group = groups.find(g => g.id === id);
     for (const [name, value] of Object.entries(values)) {
+      if (retired(id, name)) continue;
       if (!componentValueValid(group?.parameters[name], value)) errors.push({ field: `componentSettings.${id}.${name}`, message: 'Choose a declared component value' });
     }
   }
@@ -41,6 +46,7 @@ export async function projectComponentErrors(core: string, workspace: string, pr
     }
     const group = groups.find(g => g.id === id);
     for (const [name, value] of Object.entries(reference.defaults ?? {})) {
+      if (retired(id, name)) continue;
       if (!componentValueValid(group?.parameters[name], value)) errors.push({ field: `componentLibraries.${id}.defaults.${name}`, message: 'Choose a declared component default' });
     }
   }

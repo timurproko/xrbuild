@@ -2,18 +2,12 @@
   "name": "Voice Assistant",
   "kind": "app",
   "componentLibrary": {
-    "label": "Voice",
+    "label": "Voice Assistant",
     "parameters": {
-      "voice": {
-        "type": "toggle",
-        "label": "Voice",
-        "default": "on"
-      },
-      "microphone": {
-        "type": "device",
-        "label": "Microphone",
-        "source": "audio-input",
-        "default": "default"
+      "generalTab": {
+        "type": "heading",
+        "label": "General",
+        "subtab": true
       },
       "listening": {
         "type": "choice",
@@ -29,11 +23,6 @@
             "label": "Push to talk"
           }
         ]
-      },
-      "feedback": {
-        "type": "toggle",
-        "label": "Action feedback",
-        "default": "on"
       },
       "captions": {
         "type": "choice",
@@ -54,9 +43,45 @@
           }
         ]
       },
-      "languagesHeading": {
+      "unsure": {
+        "type": "choice",
+        "label": "When unsure",
+        "default": "ask",
+        "options": [
+          {
+            "value": "ask",
+            "label": "Ask which one"
+          },
+          {
+            "value": "show",
+            "label": "Show what it would do"
+          },
+          {
+            "value": "nothing",
+            "label": "Do nothing"
+          }
+        ]
+      },
+      "feedback": {
+        "type": "toggle",
+        "label": "Action feedback",
+        "default": "on"
+      },
+      "multi": {
+        "type": "toggle",
+        "label": "Several actions",
+        "default": "on"
+      },
+      "audioTab": {
         "type": "heading",
-        "label": "Languages"
+        "label": "Audio",
+        "subtab": true
+      },
+      "microphone": {
+        "type": "device",
+        "label": "Microphone",
+        "source": "audio-input",
+        "default": "default"
       },
       "languages": {
         "type": "several",
@@ -117,37 +142,10 @@
           }
         ]
       },
-      "understandingHeading": {
+      "performanceTab": {
         "type": "heading",
-        "label": "Understanding"
-      },
-      "unsure": {
-        "type": "choice",
-        "label": "When unsure",
-        "default": "ask",
-        "options": [
-          {
-            "value": "ask",
-            "label": "Ask which one"
-          },
-          {
-            "value": "show",
-            "label": "Show what it would do"
-          },
-          {
-            "value": "nothing",
-            "label": "Do nothing"
-          }
-        ]
-      },
-      "multi": {
-        "type": "toggle",
-        "label": "Several actions",
-        "default": "on"
-      },
-      "performanceHeading": {
-        "type": "heading",
-        "label": "Performance"
+        "label": "Performance",
+        "subtab": true
       },
       "accuracy": {
         "type": "choice",
@@ -204,9 +202,10 @@
           }
         ]
       },
-      "diagnosticsHeading": {
+      "debugTab": {
         "type": "heading",
-        "label": "Diagnostics"
+        "label": "Debug",
+        "subtab": true
       },
       "developer": {
         "type": "toggle",
@@ -223,15 +222,14 @@
   "componentLibraries": {
     "bundled:voice-assistant": {
       "props": {
-        "voice": "voice",
-        "microphone": "microphone",
         "listening": "listening",
-        "feedback": "feedback",
         "captions": "captions",
+        "unsure": "unsure",
+        "feedback": "feedback",
+        "multi": "multi",
+        "microphone": "microphone",
         "languages": "languages",
         "spoken": "spoken",
-        "unsure": "unsure",
-        "multi": "multi",
         "accuracy": "accuracy",
         "device": "device",
         "load": "load",
@@ -239,15 +237,14 @@
         "keepText": "keepText"
       },
       "defaults": {
-        "voice": "on",
-        "microphone": "default",
         "listening": "continuous",
-        "feedback": "on",
         "captions": "live",
+        "unsure": "ask",
+        "feedback": "on",
+        "multi": "on",
+        "microphone": "default",
         "languages": "en|ru|uk|pl|de",
         "spoken": "auto",
-        "unsure": "ask",
-        "multi": "on",
         "accuracy": "standard",
         "device": "gpu",
         "load": "start",
