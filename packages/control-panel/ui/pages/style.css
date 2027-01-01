@@ -299,6 +299,8 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .project-sidebar-cap { position: absolute; inset: 0 auto auto 0; width: 0; height: var(--ds-sidebar-cap); visibility: hidden; pointer-events: none; }
 #projects[data-project-footer-inline] { position: relative; top: auto; max-height: none; overflow: visible; }
 #projects[data-project-footer-inline] > .nav-list { overflow: visible; }
+/* With no scrolling of its own, the list's section headings scroll with their cards rather than stick over them mid-page. */
+#projects[data-project-footer-inline] .ds-sidebar-list-label { position: static; }
 #projects[data-project-footer-inline] :is(button, input) { scroll-margin-block: var(--ds-workspace-sticky-top) var(--ds-bottom-reserve, 0px); }
 .sec.drop-into { background: var(--ds-interactive-subtle); }
 .sec.drop-into .empty-note { border-color: var(--ds-interactive); color: var(--ds-interactive); }

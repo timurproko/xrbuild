@@ -449,8 +449,9 @@ test('the open console shrinks the workspace scrollport without adding an outer 
 });
 
 // Intent: the main scrollbar keeps the space it has below the header and above the status bar when a drawer opens, at
-// every drawer height, while the drawer is dragged and at both ends of the scroll. Source: with a drawer open the bar
-// touched the header and the drawer's edge.
+// every drawer height, while the drawer is dragged and at both ends of the scroll; and once a tall drawer leaves the left
+// list no scrolling of its own, its headings scroll with their cards. Source: with a drawer open the bar touched the header
+// and the drawer's edge, and a list heading stuck mid-page over a card.
 test('the main scrollbar keeps its closed-drawer gaps below the header and above the open drawer', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const panel = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -473,6 +474,9 @@ test('the main scrollbar keeps its closed-drawer gaps below the header and above
           assert.deepEqual(await gaps(true), closed, `${route}: drawer resized with ${key}, scrolled to ${scroll ? 'the end' : 'the top'}`);
         }
       }
+      // The tallest drawer, scrolled to the end: each list heading is still at its section's top, not stuck below the header.
+      if (route === '/') assert.deepEqual(await evaluate(`({inline:document.querySelector('#projects').hasAttribute('data-project-footer-inline'),
+        moved:[...document.querySelectorAll('#projects .ds-sidebar-list-label')].map(l=>Math.round(l.getBoundingClientRect().top-l.parentElement.getBoundingClientRect().top)).filter(d=>d!==0)})`), { inline: true, moved: [] });
       const handle = await evaluate(`(()=>{const r=document.querySelector('.ds-console-resize').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: handle.x, y: handle.y });
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, x: handle.x, y: handle.y });
