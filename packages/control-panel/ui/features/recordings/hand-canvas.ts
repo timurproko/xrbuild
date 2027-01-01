@@ -8,6 +8,54 @@ export interface Framing { x0: number; y0: number; size: number }
 export interface TrackAnswer { durationMs: number; bones: number[][]; count: number; entries: number; view: Framing | null; times: string; offsets: string; ids: string; joints: string }
 export type TableAnswer = Omit<TrackAnswer, 'times' | 'offsets' | 'ids' | 'joints'> & Partial<Pick<TrackAnswer, 'times' | 'offsets' | 'ids' | 'joints'>> & { tracks?: TrackAnswer[] }
 /**
+ * The answer for a take too large to send whole: its numbers and the byte size of each array (times, offsets, ids, joints),
+ * then `parts` more requests for the arrays' bytes laid end to end, track after track, of at most `partBytes` each.
+ */
+export type BatchShape = Omit<TrackAnswer, 'times' | 'offsets' | 'ids' | 'joints'> & { sizes: number[] };
+export type BatchedAnswer = { id: string; batched: { build: string; parts: number; partBytes: number } } & (BatchShape | (Omit<BatchShape, 'sizes'> & { tracks: BatchShape[] }));
+export type TableRequest = (body: { id: string; build?: string; part?: number; release?: true }) => Promise<any>;
+function isBatched(answer: any): answer is BatchedAnswer { return !!answer?.batched; }
+// A viewer that does not finish a transfer, whatever the reason, gives it up, so the next take is not kept waiting for it.
+async function receive(request: TableRequest, id: string, answer: BatchedAnswer, stop: () => boolean): Promise<FrameTable> {
+  if (stop()) { void request({ id, build: answer.batched.build, release: true }).catch(() => {}); throw new Error('Stopped'); }
+  try { return await receiveParts(request, id, answer, stop); } catch (error) { void request({ id, build: answer.batched.build, release: true }).catch(() => {}); throw error; }
+}
+async function receiveParts(request: TableRequest, id: string, answer: BatchedAnswer, stop: () => boolean): Promise<FrameTable> {
+  const shapes = 'tracks' in answer ? answer.tracks : [answer as BatchShape];
+  const stores = shapes.map(shape => [new Float64Array(shape.sizes[0] / 8), new Uint32Array(shape.sizes[1] / 4), new Uint32Array(shape.sizes[2] / 4), new Float32Array(shape.sizes[3] / 4)] as const);
+  const targets = stores.flatMap(store => store.map(array => new Uint8Array(array.buffer)));
+  let which = 0, at = 0;
+  for (let part = 0; part < answer.batched.parts; part++) {
+    if (stop()) throw new Error('Stopped');
+    const reply = await request({ id, build: answer.batched.build, part });
+    if (reply?.part !== part || reply.build !== answer.batched.build || typeof reply.data !== 'string') throw new Error('The take\'s frames are incomplete');
+    // Each part is written into the arrays it belongs to; a part may end inside one and continue in the next.
+    const text = atob(reply.data);
+    for (let i = 0; i < text.length; i++) {
+      while (which < targets.length && at === targets[which].length) { which++; at = 0; }
+      if (which === targets.length) throw new Error('The take\'s frames are incomplete');
+      targets[which][at++] = text.charCodeAt(i);
+    }
+  }
+  while (which < targets.length && at === targets[which].length) { which++; at = 0; }
+  if (which < targets.length) throw new Error('The take\'s frames are incomplete');
+  const tracks = shapes.map((shape, i) => assemble(shape, stores[i][0], stores[i][1], stores[i][2], stores[i][3]));
+  return 'tracks' in answer ? combine(answer, tracks) : tracks[0];
+}
+/**
+ * A take's frame table from the skeleton route: whole in one answer, or, when the route says the take is large, part after part
+ * from the one build it named, each part of bounded size. A part lost to a changed or expired build starts the whole again once.
+ * `stop` is asked before each request, so a viewer that has moved on asks for no more.
+ */
+export async function loadTable(request: TableRequest, id: string, stop: () => boolean = () => false): Promise<FrameTable> {
+  for (let attempt = 0; ; attempt++) {
+    const answer = await request({ id });
+    if (!isBatched(answer)) return decodeTable(answer);
+    try { return await receive(request, id, answer, stop); } catch (error) { if (attempt > 0 || stop()) throw error; }
+  }
+}
+
+/**
  * Frame `i` owns entries `offsets[i]` to `offsets[i + 1]`, one per hand that was present. An entry is 21 joints of x, y, z in panel
  * metres (x right, y up), NaN for an invalid joint, and `ids[entry]` is the hand's number, the same for that hand in every frame.
  */
@@ -19,15 +67,17 @@ function bytes(base64: string): Uint8Array {
   return out;
 }
 export function decodeTable(answer: TableAnswer): FrameTable {
-  if (answer.tracks) {
-    const parts = answer.tracks.map(decodeTrack), widest = parts.reduce((sum, part) => sum + part.widest, 0);
-    if (parts.reduce((sum, part) => sum + part.count, 0) !== answer.count || parts.reduce((sum, part) => sum + part.entries, 0) !== answer.entries) throw new Error('The take\'s frames are incomplete');
-    return { durationMs: answer.durationMs, bones: answer.bones, count: answer.count, entries: answer.entries, widest, view: answer.view, times: new Float64Array(0), offsets: Uint32Array.of(0), ids: new Uint32Array(0), joints: new Float32Array(0), parts };
-  }
-  return decodeTrack(answer as TrackAnswer);
+  return answer.tracks ? combine(answer as Omit<TrackAnswer, 'times' | 'offsets' | 'ids' | 'joints'>, answer.tracks.map(decodeTrack)) : decodeTrack(answer as TrackAnswer);
+}
+/** The table of a take with several hand tracks, from its tracks' tables; the whole and the batched answer are put together here alike. */
+function combine(answer: Omit<TrackAnswer, 'times' | 'offsets' | 'ids' | 'joints'>, parts: FrameTable[]): FrameTable {
+  if (parts.reduce((sum, part) => sum + part.count, 0) !== answer.count || parts.reduce((sum, part) => sum + part.entries, 0) !== answer.entries) throw new Error('The take\'s frames are incomplete');
+  return { durationMs: answer.durationMs, bones: answer.bones, count: answer.count, entries: answer.entries, widest: parts.reduce((sum, part) => sum + part.widest, 0), view: answer.view, times: new Float64Array(0), offsets: Uint32Array.of(0), ids: new Uint32Array(0), joints: new Float32Array(0), parts };
 }
 function decodeTrack(answer: TrackAnswer): FrameTable {
-  const times = new Float64Array(bytes(answer.times).buffer), offsets = new Uint32Array(bytes(answer.offsets).buffer), ids = new Uint32Array(bytes(answer.ids).buffer), joints = new Float32Array(bytes(answer.joints).buffer);
+  return assemble(answer, new Float64Array(bytes(answer.times).buffer), new Uint32Array(bytes(answer.offsets).buffer), new Uint32Array(bytes(answer.ids).buffer), new Float32Array(bytes(answer.joints).buffer));
+}
+function assemble(answer: Omit<TrackAnswer, 'times' | 'offsets' | 'ids' | 'joints'>, times: Float64Array, offsets: Uint32Array, ids: Uint32Array, joints: Float32Array): FrameTable {
   const complete = times.length === answer.count && offsets.length === answer.count + 1 && offsets[0] === 0 && offsets[answer.count] === answer.entries && ids.length === answer.entries && joints.length === answer.entries * JOINT_FLOATS;
   if (!complete) throw new Error('The take\'s frames are incomplete');
   let widest = 0;

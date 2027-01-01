@@ -57,6 +57,12 @@ kind/schema/mode. `RecordedInputEvent` declares per-track/global clip sequence, 
 original timing provenance, origin and distinct typed data. Same-time events retain their clip sequence.
 Do not confuse internal milliseconds with the existing metadata sidecar's seconds.
 
+`RecordedInputCodecs.event(value, track)` is the owned-copy contract: it copies and freezes the input under the codec's bound before
+judging it, and is what delivery hands to a consumer. `RecordedInputCodecs.check(value, track)` makes the same judgement and
+counts the same nodes, depth, key and string bytes in place, returning nothing. It is only for a value already parsed from a
+verified file (plain data, no getters or prototypes), where the verdict is all a caller keeps, as Play's preflight does; never
+hand it an object a plugin built. Each change to one counting rule belongs to both.
+
 Later scheduler/transport integration (owned by the separate follow-up, not PR 179) imports `input-recording-reader` from the selected
 recorder component, pointing to `embedded/plugins/hand-recorder/input-reader.mjs`. Its `openRecording(file)`
 returns `{header,tracks,hash,stats,events,checkpoint,close}`; use its sole parser/index and close the reader lease.

@@ -40,8 +40,8 @@ export function presentHands(event) {
  * provider lists its hands never turns one hand into another. The pass shows one track after another, so each track's
  * frames are kept apart, one table each.
  */
-export function frameTableBuilder({ maxEntries = Infinity, refuse = () => new RangeError('Too many hands') } = {}) {
-  const numbers = new Map(), sampler = new PointSampler(), tracks = []; let total = 0;
+export function frameTableBuilder({ maxEntries = Infinity, refuse = () => new RangeError('Too many hands'), stage = () => undefined } = {}) {
+  const numbers = new Map(), sampler = new PointSampler(), tracks = []; let total = 0, bytes = 0;
   const observe = track => {
     if (track.kind !== 'hands' && track.kind !== 'webxr-hands') return undefined;
     const own = { times: [], offsets: [0], ids: [], entries: 0, joints: new Float32Array(FLOATS * 64) }; tracks.push(own);
@@ -53,9 +53,11 @@ export function frameTableBuilder({ maxEntries = Infinity, refuse = () => new Ra
         if ((own.entries + 1) * FLOATS > own.joints.length) { const bigger = new Float32Array(own.joints.length * 2); bigger.set(own.joints); own.joints = bigger; }
         const at = own.entries * FLOATS; own.joints.fill(NaN, at, at + FLOATS);
         hand.joints.forEach((point, index) => { if (point && index < JOINTS) { own.joints.set(point, at + index * 3); sampler.push(point[0], point[1]); } });
-        own.ids.push(number); own.entries++;
+        own.ids.push(number); own.entries++; bytes += FLOATS * 4 + 4;
       }
-      own.times.push(event.offsetMs); own.offsets.push(own.entries);
+      own.times.push(event.offsetMs); own.offsets.push(own.entries); bytes += 12;
+      // Asked after each frame with the bytes the arrays take so far; an error it returns stops the build.
+      const stop = stage(bytes); if (stop) throw stop;
     };
   };
   /**
@@ -63,7 +65,7 @@ export function frameTableBuilder({ maxEntries = Infinity, refuse = () => new Ra
    * events, so a track that updates rarely costs nothing in the others' frames and a hand moves at its own track's pace.
    * A take with one track is that track's table; with several, the answer lists the tracks' tables.
    */
-  const single = (own, durationMs, view) => ({ durationMs, bones: HAND_BONES, count: own.times.length, entries: own.entries, view, times: Float64Array.from(own.times), offsets: Uint32Array.from(own.offsets), ids: Uint32Array.from(own.ids), joints: own.joints.subarray(0, own.entries * FLOATS) });
+  const single = (own, durationMs, view) => ({ durationMs, bones: HAND_BONES, count: own.times.length, entries: own.entries, view, times: Float64Array.from(own.times), offsets: Uint32Array.from(own.offsets), ids: Uint32Array.from(own.ids), joints: own.joints.slice(0, own.entries * FLOATS) });
   /** The bytes the table's arrays take, from the hands the pass has counted. */
   const plan = () => ({ entries: tracks.reduce((sum, own) => sum + own.entries, 0), bytes: tracks.reduce((sum, own) => sum + own.entries * (FLOATS * 4 + 4) + own.times.length * 12 + 4, 0) });
   const result = durationMs => {
@@ -81,4 +83,30 @@ export function encodeFrameTable(table) {
   const { tracks, times, offsets, ids, joints, ...rest } = table;
   if (tracks) return { ...rest, tracks: tracks.map(encodeFrameTable) };
   return { ...rest, times: base64(times), offsets: base64(offsets), ids: base64(ids), joints: base64(joints) };
+}
+
+const ARRAYS = ['times', 'offsets', 'ids', 'joints'];
+const tracksOf = table => table.tracks ?? [table];
+/** The bytes of every array the table's answer carries. */
+export const tableBytes = table => tracksOf(table).reduce((sum, own) => sum + ARRAYS.reduce((inner, name) => inner + own[name].byteLength, 0), 0);
+/**
+ * The answer of a table too large to send whole: its numbers as the whole answer has them, without the arrays, and the byte size
+ * of each array (times, offsets, ids, joints) in the order the parts carry them. A take with several hand tracks lists one shape per track.
+ */
+export function describeTable(table) {
+  const describe = own => { const { times, offsets, ids, joints, tracks, ...rest } = own; return { ...rest, sizes: ARRAYS.map(name => own[name].byteLength) }; };
+  if (!table.tracks) return describe(table);
+  const { tracks, times, offsets, ids, joints, ...rest } = table; return { ...rest, tracks: tracks.map(describe) };
+}
+/** The number of parts of at most `size` bytes that carry the table's arrays, one after the other, float32 as they are. */
+export const tableParts = (table, size) => Math.max(1, Math.ceil(tableBytes(table) / size));
+/** Part `index` (base64): bytes [index * size, index * size + size) of the arrays laid end to end, track after track, each in the order times, offsets, ids, joints. */
+export function tablePart(table, index, size) {
+  const from = index * size, to = Math.min(tableBytes(table), from + size), pieces = []; let at = 0;
+  for (const own of tracksOf(table)) for (const name of ARRAYS) {
+    const array = own[name], start = Math.max(from, at), end = Math.min(to, at + array.byteLength);
+    if (end > start) pieces.push(Buffer.from(array.buffer, array.byteOffset + (start - at), end - start));
+    at += array.byteLength;
+  }
+  return Buffer.concat(pieces).toString('base64');
 }
