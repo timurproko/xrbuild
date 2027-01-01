@@ -35,7 +35,8 @@ export function Notice({ className, tone = 'warn', ...props }: Omit<ItemProps, '
 }
 
 /** The column that stacks Item rows one under another. `output` is a list of runs, each with its output under it (Jobs,
- *  Debug test results): pill and actions share the top line and the output's time sits on its summary line. */
+ *  Debug test results, the Update review): pill or number and actions share the top line and the time (`job-time`) sits
+ *  on the output's summary line, or alone on that line in a row without output. */
 export function ItemList({ className, output, ...rest }: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDivElement>; output?: boolean }) {
   return <div {...rest} className={join('list', output && 'ds-output-list', className)} />;
 }

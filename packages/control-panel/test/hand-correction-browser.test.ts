@@ -97,7 +97,7 @@ test('the picker offers Constraints, its card shows the six settings and the cho
     await evaluate(`{const select=document.querySelector('#hands-layer-value');select.value='core/constraints';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
     for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-constraints-root').dataset.dirty==='false' && document.querySelector('#hands-constraints-root').dataset.saving==='false'`)) break; await sleep(30); }
     const state = await readHandsState(core, workspace); assert.deepEqual((state.raw.correction as any).layers.map((l: any) => l.key), [{ owner: 'core', id: 'constraints' }]);
-    const labels = await evaluate(`[...document.querySelectorAll('#hands-constraints-root label, #hands-constraints-root .hands-setting-label')].map(x => x.textContent.trim()).join('|')`) as string;
+    const labels = await evaluate(`[...document.querySelectorAll('#hands-constraints-root .ds-field-label, #hands-constraints-root .hands-setting-label')].map(x => x.textContent.trim()).join('|')`) as string;
     for (const label of ['Finger hinge', 'Joint limits', 'Spread limit', 'DIP follows PIP', 'Thumb hinges', 'Fingertip hold']) assert.ok(labels.includes(label), `${label} in ${labels}`);
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
