@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webxrHandsCheck } from './webxr-hands-check.mjs';
+import { watchSubsteps } from './fixtures/substeps-watch.mjs';
 
 /**
  * Answers as the Recorder does: its last take stays in its state once saved, and only the phase says it still records.
@@ -93,6 +94,22 @@ test('a lane the Quest cannot run is skipped and named, and the other lane still
     { label: 'Hands lane', step: 'Cable', drawn: false, skipped: true, reason: 'no Quest is ready over the cable' },
     { label: 'Hands lane', step: 'Wi-Fi', drawn: true },
   ]);
+});
+
+// The Debug dialog's substep dots (substeps.mjs): each step's questions and instructions must follow its list. The Browser
+// launch stands in with App launch's own step line and question; the Quest lane's own lines are checked with Headset VR and MR.
+test('WebXR Hands reaches each step\'s substeps in order: the Browser\'s opening, its question and take, then each Quest take', async () => {
+  const f = fixture({ platform: 'headset' });
+  lanes(f);
+  const watch = watchSubsteps('webxr-hands', { platform: 'headset' }, { answer: async (_question, choices) => choices[0] });
+  const panel = watch.direct();
+  await webxrHandsCheck(f.run, parts('browser', 'cable'), { ...io(f),
+    step: text => { f.steps.push(text); panel.say(text); },
+    begin: (options, id) => options.part.split(',').includes(id) && (panel.begin(id), true),
+    launchBrowser: async () => { panel.begin('open'); panel.say('Open app on browser.'); await panel.ask('Is the newly opened app visible and drawing?', ['Visible', 'Not visible', 'Could not tell']); },
+  });
+  // The stand-in lane says no hold or switch, so the Cable step passes over those and ends on its MR take.
+  assert.deepEqual(watch.verify(), [{ part: 'browser', count: 3, reached: 3 }, { part: 'cable', count: 6, reached: 5 }]);
 });
 
 test('the log carries no address, port or serial', async () => {

@@ -23,6 +23,8 @@ export interface CheckIO {
   reading(value: Record<string, unknown>, part?: string): void;
   /** Offers Next while a wait or measurement runs; `signal` aborts when the person presses it, `end` withdraws the offer. */
   advance?(): { signal: AbortSignal; end(): void };
+  /** The step's substep position, before the question or instruction that moved it: `current` is -1 before the first; null for a step with none. */
+  substeps?(state: { count: number; current: number } | null): void;
   createLog(file: string): { say(text?: string): void; record(text?: string): void; progress(text: string, keep: boolean): void; endProgress(): void; clearProgress(): void };
   /** `faults` are what the check found broken in what it tested, each a short sentence; the run then reads failed. */
   measurements(outcome: { phases?: { name: string; samples: Record<string, unknown>[] }[]; faults?: string[] }): void;

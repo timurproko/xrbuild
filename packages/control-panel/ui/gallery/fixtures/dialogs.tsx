@@ -99,6 +99,27 @@ function debugTestWaiting() {
   root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={close} />);
 }
 
+// Quest connection's Wi-Fi step on its sleep question, after the setup question it asks when this PC remembers no Quest
+// over Wi-Fi: the second of the step's four substeps.
+function debugTestSubsteps() {
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  const spec = { title: 'Quest connection by cable and Wi-Fi', parts: [{ id: 'cable', name: 'Cable: idle, sleep, wake, Play and unplug' }, { id: 'wifi', name: 'Wi-Fi: Play on a sleeping Quest' }, { id: 'recovery', name: 'Recovery: Cable after Wi-Fi, cable left in' }] };
+  const close = () => root.render(<Button onClick={debugTestSubsteps}>Reopen sample</Button>);
+  const instruction = 'Unplug the USB cable, take the headset off and set it down. Do not touch it again until asked. Continue when its screen is dark.';
+  const run = { part: 'all', current: 'wifi', canAdvance: true, instruction, prompt: { id: 'observation', question: instruction, recovery: false, choices: ['Screen is dark'] }, substeps: { count: 4, current: 1 } };
+  root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={close} />);
+}
+
+// The longest step name, Headset Render variants' last step, while it waits for the app's first frame and offers Next.
+function debugTestLongTitle() {
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  const names = ['Defaults', 'Anti-aliasing On', 'Anti-aliasing Off', 'Render scale 150%', 'Foveation 0 at startup, then 1 and 0 while running', 'Foveation 1', 'Anti-aliasing and Render scale while running'];
+  const spec = { title: 'Headset Render variants', parts: names.map((name, i) => ({ id: `part-${i}`, name })) };
+  const close = () => root.render(<Button onClick={debugTestLongTitle}>Reopen sample</Button>);
+  const run = { part: 'all', current: 'part-6', canAdvance: true, prompt: null, instruction: 'The app is open on the headset but has not drawn an immersive frame yet. Put on the headset and wait for it to track you.' };
+  root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={close} />);
+}
+
 function debugTest(initiallyBlocked: boolean) {
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   const part = { id: 'library', name: 'Open from library' }, spec = { title: 'Embedded Headset package', parts: [part] };
@@ -106,7 +127,8 @@ function debugTest(initiallyBlocked: boolean) {
   const open = (blocked: boolean) => {
     const instruction = blocked ? 'Connect one Quest by USB and allow debugging.' : 'First launch: is the app immersive with hands?';
     const prompt = { id: blocked ? 'preparation' : 'observation', question: instruction, recovery: blocked, choices: blocked ? ['Retry preparation','Save failure'] : ['Yes','No','Could not tell'] };
-    const run = { part: part.id, current: blocked ? null : part.id, instruction, prompt,
+    // The observation is this step's one substep, so it shows no dots.
+    const run = { part: part.id, current: blocked ? null : part.id, instruction, prompt, ...(blocked ? {} : { substeps: { count: 1, current: 0 } }),
       preparation: { steps: ['Check Headset Setup','Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'], current: 1 } };
     root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={value => blocked && value === 'Retry preparation' ? open(false) : close()} />);
   };
@@ -178,6 +200,10 @@ try {
     iconStudio();
   } else if (state === 'test-waiting') {
     debugTestWaiting();
+  } else if (state === 'test-substeps') {
+    debugTestSubsteps();
+  } else if (state === 'test-long-title') {
+    debugTestLongTitle();
   } else if (state === 'test-preparation' || state === 'test-observation') {
     debugTest(state === 'test-preparation');
   } else if (state.startsWith('test-layout-')) {

@@ -19,6 +19,7 @@ import { launchCheck } from './launch-steps.mjs';
 import * as launchReadings from './launch-readings.mjs';
 import { clock, logFileFor, RunLog, shownPath } from './run-log.mjs';
 export { fileStamp, logFileFor, RunLog, shownPath } from './run-log.mjs';
+import { followSubsteps } from './substeps.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
@@ -1868,8 +1869,9 @@ const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
 export function executeCheck(options, interaction = {}) {
-  return execution.run({ ...interaction, check:options.check, jobs: new Map() }, () => captureCheck(options));
+  return execution.run({ ...followSubsteps(options, interaction), check:options.check, jobs: new Map() }, () => captureCheck(options));
 }
+
 
 async function captureCheck(options) {
   const check = CHECKS.find(c => c.id === options.check);

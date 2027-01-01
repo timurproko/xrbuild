@@ -135,11 +135,11 @@ test('Debug Tests dialog displays short package and unexpected errors', {skip:!p
 });
 
 
-test('Debug Tests puts the selected step on the left of the running status', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t=>{
+test('Debug Tests puts the selected step on the right of the running status, under the title', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t=>{
   const server=await panel(t);
   await withBrowser(async({navigate,evaluate})=>{
-    await navigate(`${server.url}gallery/fixtures/dialogs.html?state=test-layout-all`,`document.documentElement.dataset.fixtureReady==='true' && !!document.querySelector('dialog[open] .ds-setup-status')`);
-    const layout=await evaluate(`(()=>{const row=document.querySelector('.ds-setup-status'), label=row.firstElementChild, badge=row.lastElementChild, a=label.getBoundingClientRect(), b=badge.getBoundingClientRect();return {text:label.textContent, status:badge.textContent, left:a.left < b.left, level:Math.abs((a.top+a.bottom)-(b.top+b.bottom))<=2};})()`);
-    assert.deepEqual(layout,{text:'All steps',status:'Running',left:true,level:true});
+    await navigate(`${server.url}gallery/fixtures/dialogs.html?state=test-layout-all`,`document.documentElement.dataset.fixtureReady==='true' && !!document.querySelector('dialog[open] .ds-dialog-header .state')`);
+    const layout=await evaluate(`(()=>{const badge=[...document.querySelectorAll('dialog[open] .ds-dialog-header .state')].find(element=>element.textContent==='Running'), label=badge.parentElement.lastElementChild, a=label.getBoundingClientRect(), b=badge.getBoundingClientRect();return {text:label.textContent, status:badge.textContent, after:a.left > b.left, level:Math.abs((a.top+a.bottom)-(b.top+b.bottom))<=2};})()`);
+    assert.deepEqual(layout,{text:'All steps',status:'Running',after:true,level:true});
   });
 });

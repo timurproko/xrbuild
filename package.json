@@ -41,6 +41,7 @@
     "@xr-build/control-panel": "workspace:*",
     "@types/node": "26.6.12",
     "@types/three": "0.188.0",
-    "typescript": "5.9.3"
+    "typescript": "7.1.2",
+    "typescript-5": "npm:typescript@5.9.3"
   }
 }

@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events';
 import type { AppliedPauseCommand, AppliedPauseResult, DeliveredProducer } from './delivered-app-input.ts';
 
 /** Channel message kSetView (native/host/src/host_channel.h): 16-byte header, then u8 stereo. */
-export function encodeSetView(stereo: boolean): Uint8Array {
+export function encodeSetView(stereo: boolean): Uint8Array<ArrayBuffer> {
   const b = new Uint8Array(17);
   b[0] = 101;  // kSetView
   b[1] = 1;    // protocol version
@@ -14,13 +14,13 @@ export function encodeSetView(stereo: boolean): Uint8Array {
   return b;
 }
 
-export function encodeSetCameras(enabled: boolean): Uint8Array {
+export function encodeSetCameras(enabled: boolean): Uint8Array<ArrayBuffer> {
   const b = encodeSetView(enabled);
   b[0] = 102;  // kSetCameras
   return b;
 }
 
-export function encodeSetProjection(orthographic: boolean): Uint8Array {
+export function encodeSetProjection(orthographic: boolean): Uint8Array<ArrayBuffer> {
   const b = encodeSetView(orthographic);
   b[0] = 103;  // kSetProjection
   return b;
@@ -65,7 +65,7 @@ export function sendSetProjection(channelUrl: string, orthographic: boolean, Soc
   });
 }
 
-export function encodeSetPause(paused: boolean): Uint8Array {
+export function encodeSetPause(paused: boolean): Uint8Array<ArrayBuffer> {
   const b = encodeSetView(paused);
   b[0] = 107;  // kSetPause
   return b;
@@ -91,7 +91,7 @@ export const SET_APPLIED_PAUSE = 108, APPLIED_PAUSE_STATUS = 109, PAUSE_APPLIED 
 /** The panel's applied-Pause authority: derived from the observation bootstrap token, which the app page never sees.
  * The host drops commands and status queries without it, unanswered, and answers only the sending connection. */
 export function appliedPauseAuthority(token: string): string { return createHash('sha256').update('app.applied-pause.v1:' + token).digest('hex'); }
-export function encodeAppliedPause(type: typeof SET_APPLIED_PAUSE | typeof APPLIED_PAUSE_STATUS, value: object): Uint8Array {
+export function encodeAppliedPause(type: typeof SET_APPLIED_PAUSE | typeof APPLIED_PAUSE_STATUS, value: object): Uint8Array<ArrayBuffer> {
   const text = Buffer.from(JSON.stringify(value)); if (text.length > 4096) throw new Error('Pause command too large');
   const b = new Uint8Array(16 + text.length); b[0] = type; b[1] = 2; b.set(text, 16); return b;
 }

@@ -6,7 +6,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import ts from 'typescript-5';
 
 const models = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ui/shared/models');
 const SIBLING = /^\.\/[a-z0-9-]+\.(?:ts|js)$/;

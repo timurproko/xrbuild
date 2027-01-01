@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import { once, EventEmitter } from 'node:events';
+import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import childProcess from 'node:child_process';
+import childProcess, { type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { test } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { JobCancelled, JobRunner } from '../src/jobs.ts';
 import type { UpdateFeaturePorts } from '../src/features/update/contracts.ts';
 import { UpdateFeature } from '../src/features/update/service.ts';
@@ -13,6 +15,7 @@ import type { GitRunner } from '../src/update.ts';
 import { Panel } from '../src/panel.ts';
 import { discoverRemoteTip, remoteGit, RemoteUpdates, REMOTE_UPDATE_INTERVAL_MS, type RemoteGit } from '../src/remote-updates.ts';
 import { fixture, git, snapshot } from './helpers/update-fixture.ts';
+import { SUSPENDED_HOLDER } from './helpers/suspended-holder.ts';
 
 test('passive checks discover either current default tip without fetching or touching local changes/index', async t => {
   const f=await fixture(t), signal=new AbortController().signal;
@@ -166,32 +169,47 @@ test('timeout and explicit cancellation stop the Git network-helper tree silentl
   } finally {server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
 
+// The cancel's answer must not wait for the leftover sweep (a Windows process search), so the sweep stand-in answers
+// only after the drain limit has been checked.
 for(const mode of ['live','exited','error'] as const) test(`cancelled Git drains after exit even when inherited pipes never close (${mode})`, {timeout:10000}, async t=>{
   const alreadyExited=mode==='exited';
-  const child=Object.assign(new EventEmitter(),{pid:2147483000,stdout:new PassThrough(),stderr:new PassThrough(),kill(){child.emit('exit',1);return true;}});
-  const killer=new EventEmitter();let treeKills=0,settled=false;
+  // In error mode a kill does not confirm termination; only the exit the test sends does.
+  const child=Object.assign(new EventEmitter(),{pid:2147483000,stdout:new PassThrough(),stderr:new PassThrough(),kill(){if(mode!=='error')child.emit('exit',1);return true;}});
+  const killer=Object.assign(new EventEmitter(),{stdout:new PassThrough(),stderr:new PassThrough()});let treeKills=0,settled=false;
+  // What taskkill /T says as it ends Git and the helper Git started.
+  const helper=2147483004;
+  const taskkillEnds=async()=>{
+    killer.stdout.write(`SUCCESS: The process with PID ${helper} (child process of PID ${child.pid}) has been terminated.\r\n`
+      +`SUCCESS: The process with PID ${child.pid} (child process of PID ${process.pid}) has been terminated.\r\n`);
+    await new Promise(resolve=>setImmediate(resolve));killer.emit('close',0);
+  };
+  const sweeps:string[]=[];let answerSweep=()=>{};
   t.mock.method(childProcess,'spawn',((command:string)=>{
     if(command==='git')return child;
     assert.equal(command,'taskkill');treeKills++;return killer;
   }) as typeof childProcess.spawn);
+  t.mock.method(childProcess,'execFile',((command:string,args:string[],_options:unknown,callback:(error:Error|null,stdout:string)=>void)=>{
+    assert.equal(command,'powershell.exe');sweeps.push(args.at(-1)!);answerSweep=()=>callback(null,'');return new EventEmitter();
+  }) as unknown as typeof childProcess.execFile);
   if(process.platform!=='win32')t.mock.method(process,'kill',((pid:number)=>{assert.equal(pid,-child.pid);if(mode!=='error')child.kill();return true;}) as typeof process.kill);
   syncBuiltinESMExports();
-  t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();child.stdout.destroy();child.stderr.destroy();});
+  t.after(()=>{answerSweep();t.mock.restoreAll();syncBuiltinESMExports();child.stdout.destroy();child.stderr.destroy();});
   const controller=new AbortController(),work=remoteGit(['ls-remote','origin','HEAD'],'.',controller.signal);
   void work.then(()=>{settled=true;});
   if(alreadyExited)child.emit('exit',0);
   controller.abort();
   if(mode==='error'){
     child.emit('error',new Error('termination not yet confirmed'));
-    if(process.platform==='win32')killer.emit('close',0);
-    await new Promise(resolve=>setImmediate(resolve));
+    if(process.platform==='win32')await taskkillEnds();
+    // A drain takes one turn of its own before it settles, so one that settles too early has done so within two turns.
+    for(let turn=0;turn<2;turn++)await new Promise(resolve=>setImmediate(resolve));
     assert.equal(settled,false,'an error is not proof that a started process has exited');
     child.emit('exit',1);
   }else if(!alreadyExited){
     child.emit('exit',1);
     if(process.platform==='win32'){
       await new Promise(resolve=>setImmediate(resolve));assert.equal(settled,false,'admission must wait for tree cleanup');
-      killer.emit('close',0);
+      await taskkillEnds();
     }
   }
   let timeout:ReturnType<typeof setTimeout>;
@@ -200,4 +218,53 @@ for(const mode of ['live','exited','error'] as const) test(`cancelled Git drains
   const result=await Promise.race([work,limit]);
   assert.notEqual(result.code,0);assert.equal(child.stdout.destroyed,true);assert.equal(child.stderr.destroyed,true);
   assert.equal(treeKills,process.platform==='win32'&&!alreadyExited?1:0,'never signal an exited/reusable PID');
+  assert.equal(sweeps.length,process.platform==='win32'?1:0,'held pipes start one Windows sweep, which the answer did not wait for');
+  if(sweeps.length){
+    assert.ok(sweeps[0]!.includes(String(child.pid)),'the sweep is asked about Git itself');
+    if(!alreadyExited)assert.ok(sweeps[0]!.includes(String(helper)),'the sweep is asked about each process taskkill ended');
+  }
+});
+
+const alive=(pid:number)=>{try{process.kill(pid,0);return true;}catch{return false;}};
+
+// Source: cancelled remote Update checks were left out of the leftover sweep, as their answer never waited for held pipes.
+// The stand-in Git leaves a suspended process holding its output and exits, which Windows shows as a Git ended while
+// starting a helper shows.
+test('a cancelled remote check ends what its Git left suspended holding the output once the check has ended, and closing waits for it', {skip:process.platform!=='win32',timeout:60_000}, async t=>{
+  const root=await temporaryDirectory(t,{prefix:'remote-suspended-holder'});
+  const holder=path.join(root,'holder.ps1');await fs.writeFile(holder,SUSPENDED_HOLDER);
+  const spawn=childProcess.spawn;let said='';
+  let gitExited:Promise<unknown>|undefined;
+  t.mock.method(childProcess,'spawn',((command:string,args:string[],options:SpawnOptions)=>{
+    if(command!=='git')return spawn(command,args,options);
+    const stand:ChildProcess=spawn('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',holder],options);
+    stand.stdout!.on('data',chunk=>{said+=String(chunk);});
+    gitExited=once(stand,'exit');
+    return stand;
+  }) as typeof childProcess.spawn);
+  syncBuiltinESMExports();
+  t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});
+  const warned=t.mock.method(console,'warn',()=>{});
+  const ended=(held:number)=>warned.mock.calls.map(call=>String(call.arguments[0])).filter(line=>line.startsWith('Ended')&&line.includes(`cmd.exe ${held}`));
+  const service=new RemoteUpdates(root,root,()=>false,()=>{});
+  // The default 8 s limit could end the stand-in while it still compiles its helper on a loaded runner.
+  service.git=(args,cwd,signal)=>remoteGit(args,cwd,signal,50_000);
+  const checking=service.check();
+  while(!gitExited)await new Promise(resolve=>setTimeout(resolve,25));
+  await gitExited;
+  // The pipe can still hold what the stand-in said before it exited.
+  const saidBy=Date.now()+15_000;
+  while(!/HOLDER \d+/.test(said)&&Date.now()<saidBy)await new Promise(resolve=>setTimeout(resolve,25));
+  const held=Number(/HOLDER (\d+)/.exec(said)?.[1]);
+  assert.ok(held,`the stand-in Git said: ${said}`);
+  t.after(()=>{if(alive(held))process.kill(held);});
+  const closing=service.close();
+  await checking;
+  assert.deepEqual(ended(held),[],'the check ended without waiting for the sweep');
+  assert.ok(alive(held),'the held process runs until the sweep');
+  await closing;
+  assert.equal(ended(held).length,1,'closing waited for the sweep that ended the held process');
+  const end=Date.now()+15_000;
+  while(alive(held)&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,25));
+  assert.equal(alive(held),false,'the held process has exited');
 });

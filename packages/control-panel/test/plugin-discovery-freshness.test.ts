@@ -35,10 +35,11 @@ async function fixture(t: TestContext) {
     assert.equal(response.status, 200);
     await response.body?.cancel();
   };
-  // An action from the page: the gate rescans before the route runs, then the empty layout is refused.
+  // An action from the page: the gate rescans before the route runs, then the missing package is refused. A removal rescans
+  // first; settings writes such as the layout save answer without a scan, so they cannot stand for an action here.
   const act = async () => {
-    const response = await fetch(new URL('/api/layout', app.url), { method: 'PUT', headers: { origin: new URL(app.url).origin, 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(5000) });
-    assert.equal(response.status, 400);
+    const response = await fetch(new URL('/api/packages/desktop/none.zip', app.url), { method: 'DELETE', headers: { origin: new URL(app.url).origin }, signal: AbortSignal.timeout(5000) });
+    assert.equal(response.status, 404);
     await response.body?.cancel();
   };
   return { app, scans, declare, read, act };
