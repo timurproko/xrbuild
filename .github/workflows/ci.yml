@@ -22,11 +22,11 @@ on:
 permissions:
   contents: read
 
-# New PR heads cancel older runs of their branch, and so does a dispatch on that branch. Runs on main each get their own
-# group so every main commit's CI completes independently.
+# PR heads replace older PR runs, while branch dispatches replace only other dispatches, never PR CI.
+# Reruns cannot cancel another run; main events keep per-run groups.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-branch-{0}', github.head_ref) || (github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch && format('ci-branch-{0}', github.ref_name)) || format('ci-run-{0}', github.run_id) }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'pull_request' && format('ci-branch-{0}', github.head_ref) || (github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch && format('ci-dispatch-{0}', github.ref_name)) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.run_attempt == '1' }}
 
 jobs:
   plan:
