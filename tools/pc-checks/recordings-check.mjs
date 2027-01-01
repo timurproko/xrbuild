@@ -207,7 +207,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const read = await listed(5000);
     const finished = Array.isArray(read?.videos) ? read.videos.find(entry => entry.id === id) : undefined;
     if (!finished && (read === null || phaseOf(read) === 'not read')) return null;
-    return { recording: read.video?.id === id && read.video?.phase === 'recording', finished };
+    return { recording: !finished && read.video?.id === id && read.video?.phase === 'recording', finished };
   }
 
   async function resize() {

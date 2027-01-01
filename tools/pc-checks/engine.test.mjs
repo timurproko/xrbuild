@@ -686,6 +686,7 @@ const VIDEO_TITLES = {
   second429: 'leaves a second whole read that is busy incomplete, not failed',
   second404: 'fails a clip that is gone when it is read a second time',
   endearly: 'fails an app-end clip that had already finished before the app closed',
+  racing: 'gives an app-end clip no save-on-close credit when one list shows it both recording and already saved',
   noclose: 'leaves the app-end save unobserved when the stop that should close the app fails after the clip was seen recording',
   drift: 'still checks the codec when the display changed its size, and leaves only the size comparisons incomplete',
 };
@@ -699,7 +700,7 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
   let phase = 'idle', flat = false;
   const views = [], asked = [];
   // The real modes serve a clip made by the shipped FFmpeg.
-  const real = ['valid', 'busy', 'unreadbase', 'stoponly', 'stoperror', 'earlyend', 'second429', 'second404', 'drift', 'endearly', 'noclose'].includes(mode), W = real ? 320 : 1920, H = real ? 120 : 1080, ms = real ? 6000 : 6100;
+  const real = ['valid', 'busy', 'unreadbase', 'stoponly', 'stoperror', 'earlyend', 'second429', 'second404', 'drift', 'endearly', 'racing', 'noclose'].includes(mode), W = real ? 320 : 1920, H = real ? 120 : 1080, ms = real ? 6000 : 6100;
   const bin = path.join(fileURLToPath(new URL('../../.cache/native-deps/ffmpeg/bin', import.meta.url)));
   if (real && !fs.existsSync(path.join(bin, 'ffmpeg.exe'))) return t.skip('the shipped FFmpeg is not in the cache');
   const scene = ['-f', 'lavfi', '-i', `color=c=0xff0000:s=${W}x${H}:r=30:d=6`];
@@ -736,6 +737,7 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
       if (url.pathname === '/api/screenshots/list' && mode === 'slow' && appEnded) { if (shownAfterEnd) { hung ||= Date.now(); return; } shownAfterEnd = true; }
       if (url.pathname === '/api/screenshots/list' && mode === 'phaseless' && appEnded) return send({ screenshots: [], videos: taken, capture: { available: true, platform: 'desktop', busy: false } });
       if (url.pathname === '/api/screenshots/list' && mode === 'unread' && appEnded && ++afterEnd > 1) return afterEnd === 2 ? send({ screenshots: [], videos: taken, video: { phase: 'saving' }, capture: { available: true, platform: 'desktop', busy: false } }) : send({ error: 'unreadable' }, 500);
+      if (url.pathname === '/api/screenshots/list' && mode === 'racing' && starts === 4 && pending && !appEnded) return send({ screenshots: [], videos: [...taken, { ...pending, state: 'complete' }], video: { id: pending.id, phase: 'recording' }, capture: { available: true, platform: 'desktop', busy: false } });
       if (url.pathname === '/api/screenshots/list' && (mode === 'earlyend' ? starts === 3 : mode === 'endearly' && starts === 4) && pending) { taken.push({ ...pending, state: 'complete' }); pending = null; recording = false; }
       if (url.pathname === '/api/screenshots/list') return send({ screenshots: [], videos: taken, video: { id: pending?.id ?? null, phase: pending || mode === 'lingering' ? 'recording' : saving-- > 0 ? 'saving' : 'idle' }, capture: { available: true, platform: 'desktop', busy: false } });
       if (url.pathname === '/api/screenshots/video' && mode === 'broken') return send({ error: 'gone' }, 404);
@@ -763,7 +765,7 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
   if (mode === 'preunread') { assert.deepEqual(faults, []); assert.ok(!calls.some(call => call.includes('video-start') || call.includes('video-stop')), 'an unread baseline starts and stops no recording'); assert.equal(missing.filter(line => /^Video (?:H\.264|HEVC) [23]D: .*could not be read before/.test(line)).length, 4, missing.join(' | ')); return assert.match(text, /Video H\.264 2D: not recorded, the library could not be read before it started/); }
   if (mode === 'valid') { assert.deepEqual(faults, []); assert.deepEqual(missing, [EYE_UNPROVEN], 'no known left and right picture leaves only the eye unproven; the resize and app-end clips are complete'); assert.match(text, /mpeg4 3D eye pixels: NOT PROVEN, no independently known left and right picture/); assert.match(text, /Video mpeg4 3D mode: listed as 320x120 \(a 3D run records one eye\)/); assert.doesNotMatch(text, /one picture at the display's size/); assert.match(text, /Video resize: the clip is partial.*size changed.*the recorder is idle/); assert.match(text, /Video resize decoded: \d+ pictures/); assert.match(text, /Video app end: the clip was saved as complete/); assert.doesNotMatch(text, /ended only when stopped/); return; }
   if (mode === 'stoponly' || mode === 'stoperror') { assert.deepEqual(faults, ['Video resize: the clip was still recording when the wait ended, so the display changing size did not end it.'], 'the cleanup Stop never decides the outcome'); assert.deepEqual(missing, [EYE_UNPROVEN]); if (mode === 'stoperror') assert.match(text, /stopping answered/); return; }
-  if (mode === 'endearly') { assert.deepEqual(faults, ['Video app end: the clip was already complete before the app closed, so closing did not save it.']); return assert.deepEqual(missing, [EYE_UNPROVEN]); }
+  if (mode === 'endearly' || mode === 'racing') { assert.deepEqual(faults, ['Video app end: the clip was already complete before the app closed, so closing did not save it.']); return assert.deepEqual(missing, [EYE_UNPROVEN]); }
   if (mode === 'earlyend') { assert.deepEqual(faults, ['Video resize: the clip was already complete before the display changed view, so the change did not end it.']); return assert.deepEqual(missing, [EYE_UNPROVEN]); }
   if (mode === 'second429') { assert.deepEqual(faults, []); return assert.deepEqual(missing, ['Video mpeg4 2D: the stored bytes could not be read again to compare.', EYE_UNPROVEN, 'Video mpeg4 3D: the stored bytes could not be read again to compare.']); }
   if (mode === 'second404') { assert.deepEqual(faults, ['Video mpeg4 2D: the stored clip disappeared while it was read back.', 'Video mpeg4 3D: the stored clip disappeared while it was read back.']); return assert.deepEqual(missing, [EYE_UNPROVEN]); }

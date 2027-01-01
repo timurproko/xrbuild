@@ -621,8 +621,8 @@ function Slot({ ctx, host, setStatus }: { ctx: Context; host: RunControlHost | n
       else if (kind === 'photo') { ctx.addPhoto(await ctx.photos.request('capture', { method: 'POST', body: {} })); void noteCapture('photo'); }
       else if (kind === 'vstart') await ctx.photos.request('video-start', { method: 'POST', body: {} });
       else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch, only: 'hands' } }); void noteCapture('hands'); }
-      if (kind !== 'photo') await ctx.refreshHands().catch(() => {});
       if (kind === 'vstart' || clipRecording) await ctx.refreshPhotos().catch(() => {});
+      else if (kind !== 'photo') await ctx.refreshHands().catch(() => {});
     } catch (error) { fail(error); } finally {
       setPending(null);
       if (kind === 'photo') void ctx.refreshCapture().catch(() => {});

@@ -82,7 +82,7 @@ export class ScreenshotService implements ScreenshotRoutePort {
   }
 
   async list(): ReturnType<ScreenshotRoutePort['list']> {
-    return { screenshots: await this.store.list(), video: this.video.status(), videos: await this.video.list(), capture: this.captureState() };
+    return { screenshots: await this.store.list(), videos: await this.video.list(), video: this.video.status(), capture: this.captureState() };
   }
 
   openFolder(record: ScreenshotRecord | null): Promise<void> { return this.ports.openFolder(this.store.photoRoot, record ? this.store.imagePath(record) : undefined); }

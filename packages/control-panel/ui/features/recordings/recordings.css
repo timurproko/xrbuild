@@ -106,6 +106,3 @@ button.ds-run-button.shot-camera[data-glyph="hand"] svg { width: calc(var(--ds-h
 
 .rec-capture-menu button[aria-checked="true"]::after { content: '✓'; color: var(--ds-interactive); margin-left: var(--ds-space-12); }
 .rec-menu-note { margin: 0; padding: var(--ds-space-6) var(--ds-space-12); max-width: 260px; color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); }
-
-/* The one-time note about the headset keeping a copy: title, text and Got it stacked above the grid. */
-.rec-sync-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ds-space-6); margin-block-end: var(--ds-space-10); }
