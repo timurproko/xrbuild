@@ -33,7 +33,7 @@ export interface Quest { serial: string; name: string; transport: 'usb' | 'wifi'
 export interface HeadsetStatus {
   tools: boolean; quest: { name: string; transport: 'usb' | 'wifi'; asleep?: true } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup;
   waiting?: true;
-  runtime?: { installed: boolean; termsUrl: string; reason?: string; outdated?: boolean };
+  runtime?: { installed: boolean; termsUrl: string; reason?: string; outdated?: boolean; unverified?: true };
   /** What the Disconnected press found when adb listed no USB Quest, as one line for the Run row. */
   usbNotice?: string;
 }

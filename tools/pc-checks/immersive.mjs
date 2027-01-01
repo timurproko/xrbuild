@@ -82,6 +82,9 @@ export async function freshImmersion(run, job, api, sleep, previous, wait = {}) 
       // Read before the state: a launch that answered while the read was in flight may not be in what the read saw.
       const answered = !wait.pending?.(), launch = jobOf();
       const { state } = await api(run.port, 'GET', '/api/run');
+      // A test that measures XR Build Dev stops here, before anyone is asked to press Enter or put the headset on.
+      if (wait.automaticOnly && state.projectId === run.project.id && state.phase !== 'idle' && state.headset?.stage === 'enter' && !state.headset.automatic)
+        throw Object.assign(new Error(`Play opened Meta Browser, and this test measures XR Build Dev only. ${(state.warning ?? 'XR Build Dev was not used.').replace(/ Press Enter in Meta Browser\.$/, '')}`), { fellBack: true });
       const now = Date.now();
       if (!answered) deadline = now + 240000;
       const queued = launch?.id !== undefined && state.phase === 'idle' && answered;

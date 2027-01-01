@@ -33,3 +33,27 @@ for (const advancing of [true, false]) {
     assert.deepEqual(row.phases.map(phase => phase.frames?.counts[27] ?? null), advancing ? [144, 144, 144] : [null, null, null]);
   });
 }
+
+const quest = { name: 'Meta Quest 3', transport: 'usb' };
+async function laneWith({ runtime, launchHeadset }) {
+  const actions = [];
+  const run = { port: 1, id: 'copy', project: { id: 'copy' }, stopAny() {}, async stopRun() { actions.push('stop'); }, async state() { return { projectId: 'copy', phase: 'running' }; } };
+  const api = async (_port, _verb, route) => route.includes('/device?') ? { quest, runtime } : { receipt: {} };
+  const row = await runHeadsetLane(run, MODE_PARTS[0], 4, () => {}, { api, measure: true, context: () => ({ reading() {}, advance: null }),
+    launchHeadset: (...args) => { actions.push('launch'); return launchHeadset(...args); }, movable: () => ({ moved: () => false, end() {}, pause() {} }),
+    ready: () => { actions.push('put on the headset'); return true; } });
+  return { row, actions };
+}
+
+test('an XR Build Dev that could not be verified is refused before any launch, with its reason', async () => {
+  const { row, actions } = await laneWith({ runtime: { installed: false, unverified: true, reason: 'XR Build Dev could not be checked: Java JDK is not installed' } });
+  assert.match(row.skipped, /Java JDK is not installed\. Open Headset Setup/);
+  assert.deepEqual(actions, []);
+});
+
+test('a Play that falls back to Meta Browser stops the test before the headset is put on, with the reason', async () => {
+  const fellBack = Object.assign(new Error('Play opened Meta Browser, and this test measures XR Build Dev only. XR Build Dev not used: Java JDK is not installed.'), { fellBack: true });
+  const { row, actions } = await laneWith({ runtime: { installed: true }, launchHeadset: async (_run, _body, _api, _sleep, _previous, wait) => { assert.equal(wait.automaticOnly, true); throw fellBack; } });
+  assert.equal(row.skipped, fellBack.message);
+  assert.deepEqual(actions, ['launch', 'stop']);
+});

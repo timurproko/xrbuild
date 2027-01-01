@@ -26,14 +26,18 @@ export async function runHeadsetLane(run, lane, seconds, step, { api, launchHead
   // Play wakes a remembered Wi-Fi Quest that is not answering yet.
   if (device.problem || device.setup || !device.quest && !(lane.connection === 'wifi' && device.waiting))
     return { ...row, skipped: `${device.reason ?? `no Quest is ready over ${lane.connection === 'wifi' ? 'Wi-Fi' : 'the cable'}`}` };
-  if (lane.entry === 'runtime' && device.runtime?.installed === false) return { ...row, skipped: 'XR Build Dev is not installed on this Quest (Install under Headset in the panel).' };
+  if (lane.entry === 'runtime' && device.runtime?.unverified) return { ...row, skipped: `${device.runtime.reason}. Open Headset Setup and install what is missing.` };
+  if (lane.entry === 'runtime' && device.runtime?.installed === false) return { ...row, skipped: device.runtime.reason ? `${device.runtime.reason}. Reinstall XR Build Dev under Headset.` : 'XR Build Dev is not installed on this Quest (Install under Headset in the panel).' };
   await run.stopAny();
   const view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
   run.started = true;
   const next = movable(context().advance, context().signal);
   try {
     const request = { receipt: view.receipt, mode: lane.server, connection: lane.connection };
-    const { head: drawn } = await launchHeadset(run, request, api, sleep, undefined, { moved: next.moved, drawn: 'Mode: MR' });
+    const launched = await launchHeadset(run, request, api, sleep, undefined, { moved: next.moved, drawn: 'Mode: MR', automaticOnly: measure && lane.entry === 'runtime' })
+      .catch(error => { if (error.fellBack) return { fellBack: error.message }; throw error; });
+    if (launched.fellBack) return { ...row, skipped: launched.fellBack };
+    const { head: drawn } = launched;
     if (!drawn) { context().reading?.({ label: 'Output', movedOn: true }); return { ...row, drawn: false, movedOn: true }; }
     run.wear?.begin();
     const through = drawn.automatic ? 'XR Build Dev' : 'Meta Browser';
