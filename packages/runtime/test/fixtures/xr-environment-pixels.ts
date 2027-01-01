@@ -34,13 +34,21 @@ export default async function environmentPixels(scenario: Scenario) {
   }, configurable: true });
   const mode = scenario === 'mr' || scenario === 'mr-fallback' ? 'mr' : 'vr';
   Object.assign(globalThis, { __APP_HAND_POLICY__: 'webxr', __APP_XR_INPUTS__: { hands: false, controllers: false, live: true, mode, ...(scenario === 'stamped' ? { environment: { color: '#445566' } } : {}) } });
+  let heldReports: Promise<void> | undefined;
+  const answered: string[] = [];
   const originalFetch = globalThis.fetch;
   let loaded!: () => void;
   const loadedReport = new Promise<void>(resolve => { loaded = resolve; });
   const stills: { search: string; blob?: Blob }[] = [];
   globalThis.fetch = async (target, options) => {
     const url = new URL(target instanceof Request ? target.url : String(target), location.href);
-    if (url.pathname === '/api/headset/frame') { const stage = JSON.parse(String(options?.body)).stage; reports.push(stage); if (stage === 'loaded') loaded(); return new Response(null, { status: stage === 'loaded' || stage === 'lease' ? 200 : 204 }); }
+    if (url.pathname === '/api/headset/frame') {
+      const stage = JSON.parse(String(options?.body)).stage; reports.push(stage); if (stage === 'loaded') loaded();
+      // An Environment report answered only when released: the synthetic answer is then an acknowledged draw report, not the host accepting an edit.
+      if (stage.startsWith('environment:') && heldReports) await heldReports;
+      answered.push(stage);
+      return new Response(null, { status: stage === 'loaded' || stage === 'lease' ? 200 : 204 });
+    }
     if (url.pathname === '/api/headset-eyes') { stills.push({ search: url.search, blob: options?.body instanceof Blob ? options.body : undefined }); return new Response(null, { status: 204 }); }
     if (url.pathname === '/api/headset-pointer') return Response.json({ hands: false, controllers: false, controllerModels: 'off', handRay: false, pointer: DEFAULT_POINTER_LOOK });
     return originalFetch(target, options);
@@ -68,7 +76,7 @@ export default async function environmentPixels(scenario: Scenario) {
   const frame = async () => { session.frame(); await tick(); };
   // A reply of the first session (the runtime's own count), as the panel's poll would deliver it.
   const ask = (n: number, color: string, remainingMs = 8000) => (app.runtime as any).xrEnvironment.reply({ environment: { requestId: uuid(n), color, remainingMs }, session: sessionCount * 2 - 1, polledAt: performance.now() });
-  const confirmed = (n: number) => reports.includes(`environment:${uuid(n)}:ok`);
+  const confirmed = (n: number) => answered.includes(`environment:${uuid(n)}:ok`);
   const until = async (n: number) => { for (let i = 0; i < 200 && !confirmed(n); i++) await frame(); return confirmed(n); };
   const out: Record<string, unknown> = { scenario };
   try {
@@ -101,6 +109,22 @@ export default async function environmentPixels(scenario: Scenario) {
       ask(5, '#aa5522');
       out.secondConfirmed = await until(5);
       out.second = read();
+      // Two tentative draws whose report answers are held: the newer one has the earlier local cutoff. The first frame after that
+      // cutoff shows the last confirmed Color, never the older superseded draw; the answers, once given, confirm the newer one.
+      let release!: () => void;
+      heldReports = new Promise<void>(resolve => { release = resolve; });
+      ask(40, '#224466', 8000); await frame();
+      const drawnA = read();
+      ask(41, '#446688', 300); await frame();
+      const drawnB = read();
+      await new Promise<void>(resolve => setTimeout(resolve, 400));
+      session.frame();
+      const afterCutoff = read();
+      out.supersession = { drawnA, drawnB, afterCutoff, answeredWhileHeld: answered.some(stage => stage === `environment:${uuid(40)}:ok` || stage === `environment:${uuid(41)}:ok`) };
+      heldReports = undefined; release();
+      for (let i = 0; i < 40 && !confirmed(41); i++) await frame();
+      await frame();
+      out.supersession = { ...(out.supersession as object), settled: read() };
       ask(20, '#112233');
       out.backToColor = await until(20);
       out.backToColorEyes = read();
@@ -119,14 +143,14 @@ export default async function environmentPixels(scenario: Scenario) {
       }
       if (scenario === 'native-vr') {
         // A second native session on the same page: its first drawn frames keep the confirmed Color.
-        const firstSession = session, before = reports.length;
+        const firstSession = session, firstLayer = session.renderState.baseLayer, before = reports.length;
         await app.runtime.exitXR();
         try { await app.runtime.enterXR(); } catch (error) { out.reentryError = String(error); }
         const button = document.querySelector('button') as HTMLButtonElement | null;
         if (!app.runtime.xrMode) { button?.click(); for (let i = 0; i < 100 && !app.runtime.xrMode; i++) await tick(); }
         for (let i = 0; i < 100 && !session.renderState.baseLayer; i++) await tick();
         out.reentryFresh = session !== firstSession;
-        out.reentryFramebuffer = !!session.renderState.baseLayer;
+        out.reentryFramebuffer = !!session.renderState.baseLayer && session.renderState.baseLayer !== firstLayer;
         session.frame();
         out.reentryFirstFrame = read();
         await frame();

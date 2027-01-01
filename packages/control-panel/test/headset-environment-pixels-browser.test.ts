@@ -39,6 +39,12 @@ test('Environment draws a Color in both eyes, and only where VR owns the backdro
     both(vr.color, COLOR, 'a picked Color in both eyes');
     assert.equal(vr.timedOut.confirmed, false, 'a pick whose lifetime ran out is not confirmed');
     for (const seen of vr.timedOut.seen) assert.equal(seen, JSON.stringify([COLOR, COLOR]), `no frame showed the expired pick: ${seen}`);
+    const serving = vr.supersession;
+    assert.equal(serving.answeredWhileHeld, false, 'neither draw report was answered before the first frame after the cutoff');
+    both(serving.drawnA, [34, 68, 102, 255], 'the older draw showed while it was the newest');
+    both(serving.drawnB, [68, 102, 136, 255], 'the newer draw replaced it');
+    both(serving.afterCutoff, SECOND, 'the first frame after the newer draw\'s earlier cutoff is the last confirmed Color, not the superseded older draw');
+    both(serving.settled, [68, 102, 136, 255], 'once the host answers, the newer draw is the confirmed Color');
     assert.equal(vr.secondConfirmed, true);
     both(vr.second, SECOND, 'a newer Color replaces the last one in both eyes');
     assert.equal(vr.backToColor, true);
