@@ -4,14 +4,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { onTeardown } from '@xr-build/test-runner/temp';
 import { test } from 'node:test';
-import { REPO } from '../src/env.ts';
-import { createServer } from '../src/server.ts';
-import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
-import { assertOwnRecordingsOnly } from './recordings-fixture.ts';
+import { evidencePicture, panelOverSampleApp } from './recordings-fixture.ts';
 import type { HostClip, HostVideoStop, VideoHostPort } from '../src/features/screenshots/video-service.ts';
 
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
@@ -26,15 +23,9 @@ const drawnIn = (chip: string) => `[...document.querySelector('${chip}').childNo
 const spokenIn = (chip: string) => `document.querySelector('${chip} .ds-visually-hidden')?.textContent ?? ''`;
 
 test('the capture button takes a photo, offers Video, records with the same glyph pressed red, saves once when its run ends and starts each new run on Photo', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120000 }, async t => {
-  const root = await temporaryDirectory(t, { prefix: 'capture-slot' }), workspace = path.join(root, 'workspace');
-  await fs.mkdir(path.join(workspace, 'projects/unsorted/sample'), { recursive: true });
-  await fs.writeFile(path.join(workspace, 'projects/unsorted/sample/xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
-  const port = await freePort(), panel = createServer({ repo: REPO, workspace, port, recordingsRoot: await temporaryDirectory(t, { prefix: 'capture-profile' }) });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  const panel = await panelOverSampleApp(t, 'capture-slot');
   panel.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
-  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
-  await assertOwnRecordingsOnly(panel);
   const runner = panel.panel.runner as unknown as { set(patch: Record<string, unknown>): void };
   const running = (startedMs: number, platform = 'station') => runner.set({ projectId: 'bundled:cube', projectName: 'Cube', platform, phase: 'running', startedMs, channelUrl: `ws://fixture/${startedMs}` });
   const host = {} as object;
@@ -66,22 +57,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
   running(1000);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 300; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(message); };
-    const shoot = async (name: string, alsoNarrow = false, hover = '') => {
-      if (!process.env.XRB_EVIDENCE_DIR) return;
-      const over = async () => { if (!hover) return; const c = await evaluate(`(() => { const r = document.querySelector('${hover}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number }; await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: c.x, y: c.y }); };
-      const take = async (suffix: string) => {
-        await over();
-        const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
-        await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR!, `${name}${suffix}.png`), Buffer.from(data, 'base64'));
-      };
-      await take('');
-      if (!alsoNarrow) return;
-      await send('Emulation.setDeviceMetricsOverride', { width: 420, height: 760, deviceScaleFactor: 1, mobile: false });
-      await sleep(400);
-      await take('-narrow');
-      await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
-      await sleep(400);
-    };
+    const shoot = (name: string, narrow = false, pointer = '') => evidencePicture({ send, evaluate }, name, { narrow, pointer });
     const menuItems = `[...document.querySelectorAll('[role=menu]:not([hidden]) [role^=menuitem]')]`;
     const label = () => evaluate(`document.querySelector('${CAMERA}').getAttribute('aria-label')`);
     const glyph = () => evaluate(`document.querySelector('${CAMERA} svg').outerHTML`);

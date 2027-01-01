@@ -8,6 +8,8 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { VideoStore } from '../src/recordings-video.ts';
 
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4');
+/** A clip begun by `over` (by default a writer that is gone) whose file already holds the fixture's footage. */
+const clipOf = async (store: VideoStore, over: object = { owner: 2 ** 22 }) => { const record = await store.begin({ ...entry, ...over }); await fs.copyFile(FIXTURE, store.filePath(record)); return record; };
 const entry = { app: 'cube', appName: 'Cube', platform: 'desktop' as const, layout: 'single' as const, width: 320, height: 120 };
 
 test('a link at the library base, the recordings folder or the video folder is refused before anything is created through it, and so is one at the export folder', async t => {
@@ -43,15 +45,13 @@ test('a clip is left alone while its writer runs, and finished once the writer i
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), started = 1_800_000_000_000;
   let startOfWriter: number | null = started;
   const store = new VideoStore(user, async () => startOfWriter);
-  const record = await store.begin({ ...entry, owner: process.pid, ownerStart: started });
-  await fs.copyFile(FIXTURE, store.filePath(record));
+  const record = await clipOf(store, { owner: process.pid, ownerStart: started });
   await store.recover();
   assert.deepEqual(await store.list(), [], 'the same process, started at the same time, is still writing');
   startOfWriter = started + 60_000;
   await store.recover();
   assert.equal((await store.list())[0]?.state, 'partial', 'the same id with another start time is another process');
-  const gone = await store.begin({ ...entry, owner: 2 ** 22 });
-  await fs.copyFile(FIXTURE, store.filePath(gone));
+  const gone = await clipOf(store);
   await store.recover();
   assert.equal((await store.list()).filter(item => item.state === 'partial').length, 2, 'a writer that is gone is finished too');
 });
@@ -109,8 +109,7 @@ test('removing a reservation removes the empty file it created and leaves one th
 // Intent: XR2-979 review finding own-output-from-first-open. The clip is the file the panel reserved, not whatever has its name: a file moved away and replaced between reservation, the host's open and finish is neither listed, published nor deleted.
 test('a clip whose file was moved and replaced is not published, listed or deleted by name', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
-  const record = await store.begin({ ...entry, owner: 2 ** 22 });
-  await fs.copyFile(FIXTURE, store.filePath(record));
+  const record = await clipOf(store);
   await fs.rename(store.filePath(record), path.join(folder, 'moved.mp4'));
   await fs.copyFile(FIXTURE, store.filePath(record));
   assert.equal(await store.finish(record, {}), null);
@@ -135,14 +134,12 @@ test('create, crash, recover, finish and delete interleave without a stale finis
   await store.recover();
   assert.deepEqual(await fs.readdir(folder), []);
   // delete first, then a stale finisher: it must publish nothing.
-  const doomed = await store.begin({ ...entry, owner: 2 ** 22 });
-  await fs.copyFile(FIXTURE, store.filePath(doomed));
+  const doomed = await clipOf(store);
   await store.remove(doomed);
   assert.equal(await other.finish(doomed, {}), null);
   assert.deepEqual(await fs.readdir(folder), []);
   // finish first, then delete: nothing of the clip stays, outcome included.
-  const done = await store.begin({ ...entry, owner: 2 ** 22 });
-  await fs.copyFile(FIXTURE, store.filePath(done));
+  const done = await clipOf(store);
   assert.equal((await other.finish(done, {}))?.state, 'complete');
   await store.remove(done);
   assert.deepEqual(await fs.readdir(folder), []);
@@ -194,16 +191,14 @@ test('a staging folder with no lease of this store is neither read nor removed, 
 // Intent: review finding build-approved-station-comparison. The frames the host left out are kept on the clip's record, so the Debug Tests comparison reads a real count.
 test('a finished clip keeps the frames the host dropped', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
-  const record = await store.begin(entry);
-  await fs.copyFile(FIXTURE, store.filePath(record));
+  const record = await clipOf(store, {});
   assert.equal((await store.finish(record, { dropped: 3 }))?.dropped, 3);
   assert.equal((await store.list())[0]?.dropped, 3);
 });
 
 test('a clip found through the cache is refused once its folder became a link', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
-  const record = await store.begin(entry);
-  await fs.copyFile(FIXTURE, store.filePath(record));
+  const record = await clipOf(store, {});
   const done = await store.finish(record, {});
   assert.equal((await store.find(record.id))?.id, done?.id);
   const folder = path.join(store.videoRoot, 'cube'), moved = path.join(user, 'moved');
@@ -227,8 +222,7 @@ test('the reserved file is held by its identity until the clip ends, and the rec
 
 test('an outcome that is not beside its own reservation is taken back, and one that cannot be checked is kept but never announced', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
-  const record = await store.begin({ ...entry, owner: 2 ** 22 });
-  await fs.copyFile(FIXTURE, store.filePath(record));
+  const record = await clipOf(store);
   const done = { ...record, state: 'complete' as const, durationMs: 1000, width: 320, height: 120 };
   assert.equal(await (store as any).publish({ ...done, token: 'someone-elses' }), null, 'an outcome of another token is not a success');
   assert.equal((await fs.readdir(folder)).includes(`${record.id}.final.json`), false, 'and it is taken back');
@@ -243,8 +237,7 @@ test('an outcome that is not beside its own reservation is taken back, and one t
 
 test('a record without a file identity or token is kept and hidden, and no path changes it', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
-  const record = await store.begin({ ...entry, owner: 2 ** 22 });
-  await fs.copyFile(FIXTURE, store.filePath(record));
+  const record = await clipOf(store);
   const { fileId, token, ...old } = record;
   assert.ok(fileId && token);
   await fs.writeFile(path.join(folder, `${record.id}.json`), JSON.stringify(old));
@@ -264,8 +257,7 @@ test('a reservation that cannot be written leaves no pin and no file, and a clip
   assert.equal((store as any).pins.size, 0, 'the pin is released');
   assert.deepEqual(await fs.readdir(folder), [], 'and the empty file it made is removed');
   (store as any).write = write;
-  const record = await store.begin({ ...entry, owner: 2 ** 22 });
-  await fs.copyFile(FIXTURE, store.filePath(record));
+  const record = await clipOf(store);
   const done = { ...record, state: 'complete' as const, durationMs: 1000, width: 320, height: 120 };
   await fs.rename(store.filePath(record), path.join(folder, 'moved.mp4'));
   assert.equal(await (store as any).publish(done), null, 'the media is no longer the reserved file');
@@ -289,8 +281,7 @@ test('a delete that cannot tell or open the media changes nothing, and one that 
 // Intent: XR2-1065 finding recover-only-abandoned-clips at aa34e26: a failure after the media was moved aside is uncertainty, so the clip and both its records stay and Delete does not succeed.
 test('a delete that cannot check the moved media, or cannot put it back, keeps the clip, its records and the media', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
-  const record = await store.begin({ ...entry, owner: 2 ** 22 });
-  await fs.copyFile(FIXTURE, store.filePath(record));
+  const record = await clipOf(store);
   const done = await store.finish(record, {});
   assert.equal(done?.state, 'complete');
   const before = (await fs.readdir(folder)).sort(), handleId = (store as any).handleId;
@@ -324,8 +315,7 @@ test('a delete that cannot check the moved media, or cannot put it back, keeps t
 
 test('an outcome left without its reservation by a finisher that died after linking is cleared, and a finisher of a replaced id ends nothing', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
-  const record = await store.begin({ ...entry, owner: 2 ** 22 });
-  await fs.copyFile(FIXTURE, store.filePath(record));
+  const record = await clipOf(store);
   assert.equal(await store.finish({ ...record, token: 'another-clips-token' }, {}), null, 'a stale finisher is no finisher of this clip');
   await store.remove(record);
   await fs.writeFile(path.join(folder, `${record.id}.final.json`), JSON.stringify(record));

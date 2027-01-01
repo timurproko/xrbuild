@@ -6,30 +6,20 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { test } from 'node:test';
-import { REPO } from '../src/env.ts';
-import { createServer } from '../src/server.ts';
-import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
-import { assertOwnRecordingsOnly } from './recordings-fixture.ts';
+import { evidencePicture, panelOverSampleApp } from './recordings-fixture.ts';
 
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
 const DRAWER = '#activity-plugin-bundled-hand-recorder-recordings';
 
 /** A panel with one app and one stereo Station clip copied from `source`, finished as the store finishes any clip. */
 async function panelWithClip(t: Parameters<typeof temporaryDirectory>[0], source: string, prefix: string) {
-  const root = await temporaryDirectory(t, { prefix }), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
-  await fs.mkdir(project, { recursive: true });
-  await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
-  // The viewer journey needs no host rebuild, and the background keeper is the only thing that starts one here: keep it off for the panel's whole life, so no writer exists to outlive the scratch folder.
   const keeperSetting = process.env.XRB_BACKGROUND_REBUILD;
   process.env.XRB_BACKGROUND_REBUILD = 'off';
   onTeardown(t, () => { if (keeperSetting === undefined) delete process.env.XRB_BACKGROUND_REBUILD; else process.env.XRB_BACKGROUND_REBUILD = keeperSetting; });
-  const port = await freePort(), panel = createServer({ repo: REPO, workspace, port, recordingsRoot: await temporaryDirectory(t, { prefix: 'video-profile' }) });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
-  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  const panel = await panelOverSampleApp(t, prefix);
   onTeardown(t, async () => { await panel.close(); assert.deepEqual(panel.panel.jobs.active().map(j => j.kind), [], 'a job is still running after the panel closed'); });
-  await assertOwnRecordingsOnly(panel);
   const store = panel.panel.screenshotService.video.store;
   const record = await store.begin({ app: 'sample', appName: 'Sample', platform: 'station', layout: 'sbs', width: 320, height: 120, takenAt: Date.now() - 60000 });
   await fs.copyFile(source, store.filePath(record));
@@ -53,19 +43,7 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
       })()`) as number[];
     };
     const edge = (side: 'left' | 'right') => shot('dialog.shot-viewer .shot-frame', side === 'right' ? 'Math.floor(f.right) - 4' : 'Math.ceil(f.left) + 2', 'Math.floor(f.top + f.height / 2)');
-    const shoot = async (name: string) => {
-      if (!process.env.XRB_EVIDENCE_DIR) return;
-      for (const [suffix, width] of [['', 1280], ['-narrow', 420]] as const) {
-        await send('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false });
-        await sleep(400);
-        // The viewer hides its transport after 2.5 s without input, so the picture is taken right after a pointer move.
-        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: width / 2, y: 400 });
-        const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
-        await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR!, `${name}${suffix}.png`), Buffer.from(data, 'base64'));
-      }
-      await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
-      await sleep(400);
-    };
+    const shoot = (name: string) => evidencePicture({ send, evaluate }, name, { narrow: true, pointer: true });  // the viewer hides its transport after 2.5 s without input
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);

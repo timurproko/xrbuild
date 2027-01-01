@@ -167,3 +167,35 @@ export async function drawer({ navigate, evaluate, send }: Session, url: string,
   };
   return { until, press, hover, choose, remove, nextRefresh, evaluate };
 }
+
+/** A picture of the page for the evidence folder when one is set, at 1280 wide and with `narrow` again at 420; the pointer rests on `pointer` (a selector) or the page's middle (true) so hover-only parts are drawn. */
+export async function evidencePicture({ send, evaluate }: { send(method: string, params?: object): Promise<any>; evaluate(expression: string): Promise<any> }, name: string, { narrow = false, pointer = '' as string | true } = {}) {
+  const dir = process.env.XRB_EVIDENCE_DIR;
+  if (!dir) return;
+  const resize = async (width: number) => { await send('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false }); await sleep(400); };
+  const take = async (suffix: string, width: number) => {
+    if (pointer) {
+      const at = pointer === true ? { x: width / 2, y: 400 } : await evaluate(`(() => { const r = document.querySelector('${pointer}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number };
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+    }
+    const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+    await fs.writeFile(path.join(dir, `${name}${suffix}.png`), Buffer.from(data, 'base64'));
+  };
+  await take('', 1280);
+  if (!narrow) return;
+  await resize(420);
+  await take('-narrow', 420);
+  await resize(1280);
+}
+
+/** A panel serving one app ("Sample") over a disposable workspace and recordings root, with its own recordings verified; closed with the test. */
+export async function panelOverSampleApp(t: TestContext, prefix: string) {
+  const root = await temporaryDirectory(t, { prefix }), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
+  await fs.mkdir(project, { recursive: true });
+  await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
+  const port = await freePort(), panel = createServer({ repo: REPO, workspace, port, recordingsRoot: await temporaryDirectory(t, { prefix: `${prefix}-profile` }) });
+  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  await assertOwnRecordingsOnly(panel);
+  return panel;
+}
