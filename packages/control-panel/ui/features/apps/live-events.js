@@ -254,7 +254,7 @@ void Promise.all([projectToolsReady, freshnessReady]).then(async () => {
 initialContentReady = initialPage === 'projects' ? Promise.all([pageReady, projectDataReady.catch(report), debugDataReady]) : pageReady;
 
 // An Update's swap waits for plugins, tabs and platforms, not for /api/host: that read only feeds the Rebuild needed state and is the slowest.
-const updateToolsReady = projectDataReady.then(() => Promise.all([loadPackages(), loadPlugins({ quiet: true, required: true })])).catch(report);
+const updateToolsReady = !pageLoading.updateRestart ? null : projectDataReady.then(() => Promise.all([loadPackages(), loadPlugins({ quiet: true, required: true })])).catch(report);
 const updateContent = pageLoading.updateRestart
   ? Promise.all([navigationReady, initialPage === 'projects' ? updateToolsReady : null]) : undefined;
 if (updateContent) {
