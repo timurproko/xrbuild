@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-01-debug-tests-fail-broken-results/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-01-debug-tests-fail-broken-results/acceptance.md",
   "finalizedDate": "2027-01-01",
-  "specBaseSha": "11d1c0b358ce7dc85dcce03bba4c118f107fe304",
+  "specBaseSha": "0ecab902e25f1528d7ec30f61dedd9d6f7129bf3",
   "acceptanceScenarios": [
     "A Recorder take stored but not opened again makes the run failed with the reason Hands take did not open again.",
     "A Recorder take that was never stored still makes the run incomplete, not failed.",
@@ -27,7 +27,7 @@ The maintainer integration decision accepts these scenarios:
     "A photo not taken, a mono photo with its reason, or a benchmark part not compared does not fail the run by itself."
   ],
   "archiveDigest": "27a6f64c42fe379d8d4e465cda17c5046525259bdb7d850aa975290508b617b4",
-  "specDigest": "37dd23638e88796db0cd4a230dc26b5735d0184ccba95c98f713e153bf0f22b6",
+  "specDigest": "78d25b93ebdc19be5c7aa5ada9d9b75c588cc16e77f42824bc3da7b1a58495f4",
   "tasksDigest": "20e026b6cf33aba958de6b945e182fbcdf4e0a3781bb9cb7cb53ac76f98d28fd",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
