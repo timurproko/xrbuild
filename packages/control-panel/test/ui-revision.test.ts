@@ -4,7 +4,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { uiRevision } from '../src/ui-revision.ts';
-import { createServer, servedOutsideUi } from '../src/server.ts';
+import { createServer } from '../src/server.ts';
+import { servedOutsideUi } from '../src/platform/static.ts';
 import { freePort } from '../src/host-runner.ts';
 
 // Intent: /api/ping carries uiRevision (a fingerprint of the served ui/ files) so a page can tell whether a restarted

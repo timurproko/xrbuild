@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { throwIfJobCancelled, type JobContext } from './jobs.ts';
 import { heldContents, saveHeldBackupFromMarker } from './update-backup.ts';
-import { checkoutFetchedCommit, commands, key } from './update-checkout.ts';
+import { checkoutFetchedCommit, commands, key, operationPaths, CHECKOUT_JOURNAL } from './update-checkout.ts';
 import { mergeFetched, mergeFetchedTakingRemote, planWorkingCopy } from './update-live.ts';
 import { HELD_MARKER, WORKSPACE_MARKER, type GitRunner } from './update.ts';
 
@@ -30,14 +30,15 @@ export async function applyHeldUpdate(dir: string, ctx: JobContext, runner: GitR
   const { branch, before, target, defaultBranch } = snapshot, files = snapshot.files as string[], contents = snapshot.contents as Record<string, string>;
   const selected = new Set(files.map(key));
   if (selected.size !== files.length || (await run(['check-ref-format', `refs/heads/${defaultBranch}`])).code) throw new Error('Held update needs replanning');
+  // Git keeps these where it keeps them for the whole Update, so they are located once, not before each step.
+  const operations = await operationPaths(dir, checked, ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_START', CHECKOUT_JOURNAL]);
   const ensureUnchanged = async () => {
     if ((await checked(['symbolic-ref', '-q', 'HEAD'])).trim() !== `refs/heads/${branch}`
       || (await checked(['rev-parse', '--verify', 'HEAD^{commit}'])).trim() !== before
       || await fs.readFile(marker, 'utf8') !== raw) throw new Error('Workspace changed; plan Update again');
     const current = await heldContents(dir, files);
     if (Object.keys(contents).length !== files.length || files.some(file => current[file] !== contents[file])) throw new Error('Held files changed; plan Update again');
-    for (const state of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_START', 'xrb-update-checkout']) {
-      const file = await location(state);
+    for (const file of operations) {
       if (await fs.lstat(file).then(() => true, error => { if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return false; throw error; }))
         throw new Error('Another Git operation is in progress; finish it and plan Update again');
     }
