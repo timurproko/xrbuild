@@ -1895,6 +1895,8 @@ static Microsoft::WRL::ComPtr<ID3D11Texture2D> makeTestPage(ID3D11Device* device
 
 // What the live GPU recording could not prove on this machine, counted so the run never reports green for a recording it did not make.
 static int g_liveNotProven = 0;
+// Intel admission is its own reading: a machine without an Intel adapter leaves it not proven without touching the live encode result.
+static int g_intelNotProven = 0;
 
 // Records `seconds` of a 30 fps page that never changes, the way a quiet app is recorded, then stops `holdMs` after the last picture.
 static videorec::Result recordPage(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* page, int w, int h, bool stereo, const std::string& format, const std::wstring& path, int frames, double holdMs) {
@@ -1929,7 +1931,7 @@ static std::string fileIdOf(const std::wstring& file) {
 }
 
 // The Recorder's own Start on an Intel adapter named by DXGI alone, so the refusal never depends on the mapping under test: it is refused with the vendor's reason, never records or proves a frame, and leaves the reserved file as it was.
-// A machine without an Intel adapter says so; it never counts as a pass.
+// A machine without an Intel adapter says so and is counted apart: that is no pass, and no failure of a supported AMD or NVIDIA recording.
 static void testIntelRefusal(const std::wstring& dir) {
   Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
   Microsoft::WRL::ComPtr<ID3D11Device> device;
@@ -1941,7 +1943,7 @@ static void testIntelRefusal(const std::wstring& dir) {
         D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr);
     }
   }
-  if (!device) { std::printf("NOT PROVEN: no Intel adapter here, so the Intel refusal at Start was not run\n"); g_liveNotProven++; return; }
+  if (!device) { std::printf("NOT PROVEN: no Intel adapter here, so the Intel refusal at Start was not run\n"); g_intelNotProven++; return; }
   const std::wstring file = dir + L"\\intel.mp4";
   { std::ofstream reserved(file, std::ios::binary); }
   videorec::Recorder rec;
@@ -1952,8 +1954,8 @@ static void testIntelRefusal(const std::wstring& dir) {
     if (rec.poll(&result)) { ended = true; reason = result.reason; } else std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   EXPECT(ended);
-  // The vendor's own reason: a refusal reached after a frame pool or an encoder was set up reads differently.
-  EXPECT(reason == videorec::refusalFor(0x8086));
+  // The fixed Intel reason, spelled here and not read back from the function under test: a refusal reached after a frame pool or an encoder was set up reads differently.
+  EXPECT(reason == "Intel Quick Sync recording is not available in this release.");
   EXPECT(!rec.proven());
   EXPECT(std::filesystem::exists(file) && std::filesystem::file_size(file) == 0);
 }
@@ -2252,6 +2254,7 @@ int main(int argc, char** argv) {
   const bool offlineOnly = [&] { for (int i = 1; i < argc; i++) if (std::string(argv[i]) == "--offline-only") return true; return false; }();
   std::printf("offline acceptance: %s (%d failures)\n", g_failures ? "FAILED" : "passed", g_failures);
   std::printf("live GPU recording: %s\n", g_liveNotProven ? "NOT PROVEN on this machine" : "proven");
+  std::printf("Intel refusal at Start: %s\n", g_intelNotProven ? "NOT PROVEN on this machine (no Intel adapter)" : "proven");
   if (g_failures) return 1;
   if (g_liveNotProven && !offlineOnly) { std::printf("not green: the live recording was not proven here (pass --offline-only on a lane without a GPU)\n"); return 3; }
   std::printf("all host tests passed\n");

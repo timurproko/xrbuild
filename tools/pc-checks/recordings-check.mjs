@@ -100,7 +100,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     if (off === null || on === null) missing.push(`${tag}: the page rate was not read with recording ${off === null ? 'off' : 'on'}.`);
     results.push(`${tag} source: ${!after ? 'not read, the app status could not be read afterwards' : drifted ? 'the app changed its mode or size while it was recorded' : 'the app kept its mode and size while it was recorded'}.`);
     const rate = value => value === null ? 'not reported' : `${value.toFixed(1)} fps`;
-    results.push(`${tag} page rate: ${rate(off)} with recording off, ${rate(on)} with it on${off !== null && on !== null ? ` (${on - off >= 0 ? '+' : ''}${(on - off).toFixed(1)} fps)` : ''}; the display was ${shown.stereo ? '3D' : '2D'} at ${shown.eyeW}x${shown.eyeH} per eye.`);
+    results.push(`${tag} page rate: ${rate(off)} with recording off, ${rate(on)} with it on${off !== null && on !== null ? ` (${on - off >= 0 ? '+' : ''}${(on - off).toFixed(1)} fps)` : ''}; the display was ${shown.stereo ? '3D' : '2D'} at ${shown.eyeW}x${shown.eyeH} per eye${shown.stereo ? '; a photo taken during the recording is within the rate read with it on' : ''}.`);
     const stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).catch(error => ({ error: error.message }));
     if (stopped.error) { results.push(`${tag}: could not be stopped (${stopped.error}).`); missing.push(`${tag}: the recording could not be stopped.`); return; }
     // The last photo frames the recording with the first and the one taken during it: the scene is steady only when all agree.
@@ -220,7 +220,8 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   // Whether the owned clip is the one being recorded right now; null when the library could not be read.
   async function recordingNow(id) {
     const read = await listed(5000);
-    return read === null ? null : { recording: read.video?.id === id && read.video?.phase === 'recording', finished: read.videos.find(entry => entry.id === id) };
+    if (read === null || phaseOf(read) === 'not read') return null;
+    return { recording: read.video?.id === id && read.video?.phase === 'recording', finished: read.videos.find(entry => entry.id === id) };
   }
 
   async function resize() {
@@ -232,8 +233,8 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     if (!fresh('Video resize', started.id)) return;
     await sleep(2000);
     // The owned clip must be the one recording just before the change: a clip that ended earlier is no recovery from it.
+    const viewBefore = (await api(run.port, 'GET', '/api/run/state', undefined, 5000).catch(() => ({}))).status;
     const live = await recordingNow(started.id);
-    const viewBefore = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
     step('changing the display view while the video records.');
     const switched = await api(run.port, 'POST', '/api/run/view', { flat: !!viewBefore?.stereo }).catch(error => ({ error: error.message }));
     await sleep(3000);
@@ -250,14 +251,14 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     else if (!live) missing.push('Video resize: the library could not be read before the display changed.');
     else if (!live.recording) faults.push(`Video resize: the clip was ${live.finished ? `already ${live.finished.state}` : 'not recording'} before the display changed view, so the change did not end it.`);
     else if (!clip && unread) missing.push(unreadWhile);
-    else if (!clip) faults.push(active ? 'Video resize: the clip did not end when the display changed size; it ended only when stopped.' : 'Video resize: not listed in Recordings after the display changed view.');
+    else if (!clip) faults.push(active ? 'Video resize: the clip was still recording when the wait ended, so the display changing size did not end it.' : 'Video resize: not listed in Recordings after the display changed view.');
     else if (!reasoned) faults.push(`Video resize: the clip ended as ${clip.state}${clip.reason ? ` (${clip.reason})` : ''}, not as a partial clip naming the size change.`);
     // The cleanup Stop never decides the outcome; a clip still recording is stopped so nothing is left running.
     let stopped = {};
     if (!endedByItself) stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).then(reply => reply ?? {}, error => ({ error: error.message }));
     const final = await listed(5000);
     const shown = endedByItself ? clip : final?.videos.find(entry => entry.id === started.id);
-    const where = switched.error ? `the display could not change view (${switched.error})` : !live ? 'the library could not be read before the display changed' : !live.recording ? `the clip was ${live.finished ? `already ${live.finished.state}` : 'not recording'} before the display changed` : shown ? `the clip is ${shown.state}, ${(shown.durationMs / 1000).toFixed(1)} s${shown.reason ? ` (${shown.reason})` : ''}${moved && !endedByItself ? ', and ended only when stopped' : ''}` : !final && !seen ? 'the library could not be read afterwards' : 'no clip was kept';
+    const where = switched.error ? `the display could not change view (${switched.error})` : !live ? 'the library could not be read before the display changed' : !live.recording ? `the clip was ${live.finished ? `already ${live.finished.state}` : 'not recording'} before the display changed` : shown ? `the clip is ${shown.state}, ${(shown.durationMs / 1000).toFixed(1)} s${shown.reason ? ` (${shown.reason})` : ''}${moved && !endedByItself ? ', and had not ended by itself' : ''}` : !final && !seen ? 'the library could not be read afterwards' : 'no clip was kept';
     results.push(`Video resize${unproven ? ' NOT PROVEN (the display kept its mode and size when its view was changed, so the clip was not resized)' : ''}: ${where}${stopped.error ? `; stopping answered ${stopped.error}` : ''}; the recorder is ${phaseOf(final ?? seen)}.`);
     if (decoded) results.push(decoded);
     else if (shown) results.push(await decodes('Video resize', shown));
@@ -274,10 +275,11 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     await sleep(2000);
     // The owned clip must be recording when the app closes: a clip already finished is no save on close.
     const live = await recordingNow(second.id);
-    await run.stopRun();
+    const closed = await run.stopRun().catch(() => null);
     const { library: after, clip: found, unread, active } = await settle(second.id, 10_000);
     const ended = found ?? null;
     if (!live) { results.push('Video app end: not checked, the library could not be read before the app closed.'); missing.push('Video app end: the library could not be read before the app closed.'); return; }
+    if (closed !== true) { results.push(`Video app end: not tested, the check did not close the app (${closed === false ? 'there was no run of its own to stop' : 'stopping it failed'}).`); missing.push('Video app end: the check did not close the app itself, so a save on close was not observed.'); return; }
     if (!live.recording) { results.push(`Video app end: the clip was ${live.finished ? `already ${live.finished.state}` : 'not recording'} before the app closed.`); faults.push(`Video app end: the clip was ${live.finished ? `already ${live.finished.state}` : 'not recording'} before the app closed, so closing did not save it.`); return; }
     if (!ended && unread) { results.push('Video app end: not checked, the library could not be read afterwards.'); missing.push('Video app end: the library could not be read.'); return; }
     const saved = ended ? `the clip was saved as ${ended.state}, ${(ended.durationMs / 1000).toFixed(1)} s${ended.reason ? ` (${ended.reason})` : ''}` : 'the clip was not saved after the app closed';

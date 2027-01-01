@@ -136,7 +136,7 @@ endif()
 set(HOST_OUT "$<TARGET_FILE_DIR:app-host>")
 COPY_FILES(app-host "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${HOST_OUT}")
 COPY_FILES(app-host "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${HOST_OUT}")
-# FFmpeg's libraries and the two programs the panel runs (one eye's export, a clip's check) sit together beside the host: a program finds
+# FFmpeg's libraries and the two programs the panel runs (a clip's check and a saved clip's decode) sit together beside the host: a program finds
 # the libraries in its own folder, whatever folder or PATH it is started from. The licence and the source notice go in `ffmpeg/`. This is
 # a target that runs on every build, since LINK_DEPENDS is honoured only by the Ninja and Makefile generators and a changed notice must
 # reach the packaged folder under Visual Studio as well.
@@ -165,7 +165,7 @@ target_compile_definitions(host-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LE
 target_include_directories(host-tests PRIVATE src "${XRB_PLUGIN_SDK}/include" "${THIRD_PARTY}/nlohmann")
 add_dependencies(host-tests libcef_dll_wrapper)
 xrb_use_ffmpeg(host-tests)
-target_link_libraries(host-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ws2_32 bcrypt windowscodecs ole32 advapi32)
+target_link_libraries(host-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ws2_32 bcrypt windowscodecs ole32 advapi32 dxgi)
 set_target_properties(host-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
 add_dependencies(host-tests app-host)  # runs from the same folder as libcef.dll
 

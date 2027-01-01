@@ -9,12 +9,13 @@ const clip = { durationMs: 6000, dropped: 0 };
 const decoded = (over = {}) => { const first = over.first ?? [200, 20, 20]; return { pictures: 180, firstMs: 0, lastMs: 5970, widestGapMs: 34, seekedMs: 3000, first, samples: [first, first, first], ...over }; };
 const photo = { left: [205, 25, 20], right: [20, 25, 205], mid: { left: [205, 25, 20], right: [20, 25, 205] }, after: { left: [205, 25, 20], right: [20, 25, 205] } };
 
-test('a clip whose picture matches the photo\'s left half reads as the left eye, evenly paced and seekable', () => {
-  const faults = [], words = describeProbe('Video 3D', clip, decoded(), photo, faults).join(' ');
+test('a steady clip matching the photo\'s left half is consistent with the left eye but never proven, evenly paced and seekable', () => {
+  const faults = [], missing = [], words = describeProbe('Video 3D', clip, decoded(), photo, faults, missing).join(' ');
   assert.match(words, /cadence even/);
   assert.match(words, /a seek to the middle showed the picture at 3\.0 s/);
-  assert.match(words, /matches the left half of the photos taken around it, so it is consistent with the left eye/);
+  assert.match(words, /NOT PROVEN, the steady picture is consistent with the left half of the photos taken around it, but untimed photos cannot prove which eye was recorded/);
   assert.deepEqual(faults, []);
+  assert.equal(missing.length, 1, 'a match with untimed photos leaves the eye unproven');
 });
 
 test('one picture and a photo of one colour are not called proven', () => {
@@ -29,14 +30,14 @@ test('a picture that is not the photo\'s left half is not proven, a stalled cade
   assert.match(describeProbe('t', clip, decoded({ first: [18, 22, 200], samples: [[18, 22, 200], [18, 22, 200], [200, 20, 20]] }), photo, faults, missing).join(' '), /NOT PROVEN, the clip's picture changes/);
   assert.deepEqual(faults, [], 'a changing picture cannot be tied to the untimed photo');
   assert.equal(missing.length, 1);
-  assert.match(describeProbe('t', clip, decoded({ first: [18, 22, 200] }), photo, faults, missing).join(' '), /steady picture matches the right half/);
-  assert.deepEqual(faults, ['t: the steady picture holds the right eye, not the left.'], 'a steady wrong eye is observed and fails');
-  faults.length = 0;
-  assert.match(describeProbe('t', clip, decoded({ first: [20, 200, 20] }), photo, faults, missing).join(' '), /matches neither half/);
+  assert.match(describeProbe('t', clip, decoded({ first: [18, 22, 200] }), photo, faults, missing).join(' '), /NOT PROVEN, the steady picture is consistent with the right half/);
+  assert.deepEqual(faults, [], 'a steady right-half match with untimed photos is not an observed wrong eye');
   assert.equal(missing.length, 2);
+  assert.match(describeProbe('t', clip, decoded({ first: [20, 200, 20] }), photo, faults, missing).join(' '), /matches neither half/);
+  assert.equal(missing.length, 3);
   assert.match(describeProbe('t', clip, decoded({ samples: null }), photo, faults, missing).join(' '), /NOT PROVEN, the clip's picture changes/);
   assert.deepEqual(faults, []);
-  missing.length = 1;
+  missing.length = 3;
   describeProbe('t', clip, decoded({ pictures: 1 }), null, faults, missing);
   assert.equal(missing.at(-1), 't: one decoded picture has no cadence to measure.');
   assert.match(describeProbe('t', clip, decoded({ widestGapMs: 900 }), null).join(' '), /uneven, the widest gap is 900 ms/);
@@ -98,7 +99,8 @@ test('a clip that changes between two equal ends, or photos that disagree, is mi
   assert.match(during, /changed between the photo taken before the recording and the one taken during it/);
   assert.match(describeProbe('t', clip, decoded(), { ...photo, mid: null }, faults, missing).join(' '), /no photo could be taken during the recording/);
   assert.deepEqual(faults, []);
-  assert.equal(missing.length, 3);
+  // Each of the five calls above leaves its own reading missing: the changing clip, the changed after photo, the missing after photo, and the changed and missing during photos.
+  assert.deepEqual(missing.map(line => line.replace(/^t: /, '').split(',')[0]), ["the clip's picture changes", "the app's picture changed between the photo taken before the recording and the one taken after it", 'no photo could be taken after the recording to show the app kept its picture.', "the app's picture changed between the photo taken before the recording and the one taken during it", 'no photo could be taken during the recording to show the app kept its picture.']);
 });
 
 // Intent (XR2-1252 review): an unreadable or ambiguous observation leaves the run Incomplete, and only a wrong observed output fails it.

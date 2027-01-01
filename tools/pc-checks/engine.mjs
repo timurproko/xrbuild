@@ -277,14 +277,14 @@ export class AppRun {
     await this.stopRun();
   }
 
-  /** Asks the panel to stop the app it runs and waits up to 30 s for it to close. */
+  /** Asks the panel to stop the app it runs and waits up to 30 s for it to close; true when a stop was sent, false when there was no run of this check to stop. */
   async stopRun() {
     if (context().ownedOnly) {
       const state = await this.state();
-      if (state.phase === 'idle' || !this.started || state.projectId !== this.project?.id) return;
+      if (state.phase === 'idle' || !this.started || state.projectId !== this.project?.id) return false;
       await api(this.port, 'POST', '/api/run/stop-owned', { projectId: this.project.id, startedMs: this.startedMs ?? state.startedMs });
     } else await api(this.port, 'POST', '/api/run/stop', {});
-    for (let i = 0; i < 60; i++) { if ((await this.state()).phase === 'idle') return; await sleep(500); }
+    for (let i = 0; i < 60; i++) { if ((await this.state()).phase === 'idle') return true; await sleep(500); }
     throw new Error('Could not close the owned app within 30 seconds.');
   }
 

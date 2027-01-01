@@ -48,9 +48,9 @@ const near = (a, b, tolerance = 40) => a.every((value, i) => Math.abs(value - b[
 /**
  * Words for what a decode shows against the clip's own length: cadence (the widest gap between decoded pictures), a seek into the
  * middle and, for a 3D run, the colour of the picture against the left and right halves of the photos taken before, during and after the
- * recording. A stereo run's clip holds one eye. The picture is taken for steady only when those photos agree with each other and every
- * decoded picture of the clip has the same colour: then a match with only the photo's right half is a fault. Anything else cannot tell the eye and is missing.
- * A change that leaves no trace in the photos cannot be seen: a match says the clip is consistent with that eye, not that the eye is proven.
+ * recording. A stereo run's clip holds one eye. The photos are not synchronized with the recorded frames and their mean colours cannot see an
+ * equal-mean change, so a match in either direction is logged as consistent with that half and is never a proof: the eye stays Not proven
+ * (missing) until an independently known or synchronized reference exists. Coded size and the rest of the probe are separate checks.
  */
 export function describeProbe(tag, clip, source, photoHalves, faults = [], missing = []) {
   const lines = [];
@@ -71,8 +71,8 @@ export function describeProbe(tag, clip, source, photoHalves, faults = [], missi
   else if (apart) unproven(`the app's picture changed between the photo taken before the recording and the one taken ${apart[0]} it, so it is not a steady scene`);
   else if (!source.samples?.length || !source.samples.every(sample => near(sample, source.first))) unproven("the clip's picture changes, so it cannot say which eye it holds");
   else if (leftMatch && rightMatch) unproven('the picture is within tolerance of both halves of the photo, so it cannot say which eye it holds');
-  else if (leftMatch) lines.push(`${tag} eye pixels: the steady picture matches the left half of the photos taken around it, so it is consistent with the left eye.`);
-  else if (rightMatch) { faults.push(`${tag}: the steady picture holds the right eye, not the left.`); lines.push(`${tag} eye pixels: the steady picture matches the right half of the photos taken around it, so it holds the right eye, not the left.`); }
+  else if (leftMatch) unproven('the steady picture is consistent with the left half of the photos taken around it, but untimed photos cannot prove which eye was recorded');
+  else if (rightMatch) unproven('the steady picture is consistent with the right half of the photos taken around it, but untimed photos cannot prove which eye was recorded');
   else unproven('the picture matches neither half of the photos taken around it, so the app may have changed');
   return lines;
 }
