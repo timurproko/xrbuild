@@ -169,6 +169,8 @@ jobs:
           if (-not $browser) { throw 'Chrome is required for the Browser launch check' }
           $env:XRB_TEST_BROWSER = $browser
           node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/preview-launch-real.fixture.ts
+        env:
+          XRB_TEST_ROOT: ${{ runner.temp }}/preview-launch-real
       - if: inputs.lane == 'native'
         run: pnpm host --workspace=.artifacts/native-ci --plugins-only
       - name: Real host launch through the panel server

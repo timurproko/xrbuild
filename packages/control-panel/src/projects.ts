@@ -8,6 +8,7 @@ import { ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape, type IconColor, typ
 import { BUILD_TARGETS, type BuildTarget, type RoleSelection } from './packagers.ts';
 import { publicationProblems, type PublicationConfig } from './publication.ts';
 import { validAppHandPreset } from './hand-preset-id.ts';
+import { heldByAnotherProgram, retryHeldRename } from './held-rename.ts';
 import { checkedDomain } from './package-storage.ts';
 import { appSettingSectionErrors, type AppSettingSection } from '../ui/shared/models/app-setting-sections.ts';
 import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isPointerColor, isPointerDotStyle, POINTER_DOT_STYLES, resolvePointerLook, type PointerLook, isCursorStyle, isStoredCursorScale, isQualityPreset, renderingChoiceErrors, selectRendering, type RenderingChoice } from '@app/runtime';
@@ -417,9 +418,6 @@ export const liveId = (id: string) => id.replace(/^((?:bundled|workspace):)?arch
 
 export class MoveRefused extends Error {}
 
-/** The errors Windows gives a rename while another program has the file, or any file inside the folder, open. */
-export const heldByAnotherProgram = (error: unknown) => ['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '');
-
 const exists = (p: string) => fs.stat(p).then(() => true, () => false);
 
 /** A section folder name: no path or reserved characters, not reserved. Returns the problem or null. */
@@ -515,21 +513,6 @@ export class ManifestConflictError extends Error {}
 
 export async function replaceFile(temporary: string, file: string, rename: (from: string, to: string) => Promise<void> = fs.rename, platform = process.platform): Promise<void> {
   return retryHeldRename(temporary, file, rename, platform);
-}
-
-/**
- * On Windows a rename fails with EPERM, EACCES or EBUSY while anything else has the file, or any file inside the folder,
- * open for a moment (the panel's own read of a manifest, a virus scanner, the search indexer), so it is retried briefly,
- * about 0.7 s in all, before the error is shown.
- */
-export async function retryHeldRename(from: string, to: string, rename: (from: string, to: string) => Promise<void> = fs.rename, platform = process.platform): Promise<void> {
-  for (let attempt = 0; ; attempt++) {
-    try { return await rename(from, to); }
-    catch (error) {
-      if (platform !== 'win32' || !heldByAnotherProgram(error) || attempt >= 9) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 15 * (attempt + 1)));
-    }
-  }
 }
 
 /**

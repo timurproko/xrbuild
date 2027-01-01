@@ -6,11 +6,11 @@
 // while the app runs, a change reaches that run only.
 import { createRunSettings, runGroupValues } from '../../shared/models/run-settings-state.ts';
 import { toast } from '../../design-system/enhancers/toast.js';
+import { projectUrl } from '../apps/app-icon.ts';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 /** Whether a project is built for a WebXR headset (manifest `target`; unset = the host): it has no host debug channel. */
 const isHeadset = (m) => m?.target === 'webxr';
-const projectUrl = (id) => `/api/projects/${id.split('/').map(encodeURIComponent).join('/')}`;
 export const DEBUG_IDLE_TEXT = 'No debug yet.';
 
 /** Layouts shown together: their cards in library order, each with an id of its own and its layout's camera. */

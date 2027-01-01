@@ -28,10 +28,22 @@ export interface PreviewLaunch {
   log?: (line: string) => void;
   execute?: typeof execFile;
   start?: typeof spawn;
+  /** The folder the browser's profile is made in and old profiles are removed from; the system temp folder by default. */
+  profileRoot?: string;
 }
 const WINDOW_DEADLINE_MS = 15_000;
 // Any program name: the requesting browser may be Edge, Brave, Vivaldi or a Firefox build, and a relaunched copy keeps the profile.
-const END_PROFILE_BROWSERS = 'Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($env:XRB_PREVIEW_PROFILE) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }';
+// Their open files keep the profile until they have exited, so the script waits for that (at most 10 seconds).
+const END_PROFILE_BROWSERS = '$ids = @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($env:XRB_PREVIEW_PROFILE) } | ForEach-Object { $_.ProcessId }); ' +
+  'if ($ids.Count) { Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue; Wait-Process -Id $ids -Timeout 10 -ErrorAction SilentlyContinue }';
+const END_PROFILE_DEADLINE_MS = 30_000;
+/** A preview's browser profile: `xr-build-preview-<uuid>` below the profile root. */
+const PROFILE_NAME = /^xr-build-preview-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The command lines of running processes that name a preview profile, as a JSON array of strings.
+const PROFILES_NAMED = "ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and " +
+  "$_.CommandLine.IndexOf('xr-build-preview-', [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { [string]$_.CommandLine })";
+/** This panel's profiles, from their browser's start until their removal was tried: a later launch leaves them alone. */
+const ownProfiles = new Set<string>();
 /** Finding the requesting browser runs PowerShell; a launch holds the panel's one-preview lock, so that step must end. */
 const LOCATE_DEADLINE_MS = 15_000;
 const misplaced = (label: string, why: string, reason: string, log?: string, advice = 'Try again, or choose another monitor.') => new HttpError(409, `${label}: ${why}, so it was closed. ${advice}`, { reason, ...(log ? { log } : {}) });
@@ -193,7 +205,7 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
       // Said once per launch: the apps XR Build starts inherit its rights, and the browser keeps them too.
       if (resolved?.elevated === true) launch.log?.('XR Build runs as administrator, so the app\'s browser runs as administrator too.');
       try {
-        const profile = path.join(os.tmpdir(), `xr-build-preview-${randomUUID()}`);
+        const profileRoot = launch.profileRoot ?? os.tmpdir(), profile = path.join(profileRoot, `xr-build-preview-${randomUUID()}`);
         const screenLeft = box.left, screenTop = box.top, screenWidth = Math.max(320, box.width || 1520), screenHeight = Math.max(240, box.height || 856);
         // Windowed browser previews match the native host's 1520 x 856 outer target, while retaining
         // a safety margin when the selected display is smaller.
@@ -207,6 +219,8 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
         // A program that cannot be started reports it as an 'error' event, which nobody hears unless it is awaited here.
         child.on('error', () => {});
         if (!child.pid) return child.once('error', cause => reject(new HttpError(409, `The browser could not be started: ${scrubbedBrowserLine(cause.message)}`, { reason: 'preview-browser-start' })));
+        ownProfiles.add(profile);
+        void removeOldPreviewProfiles(profileRoot, { execute, log: launch.log });
         const info: StartedBrowser = { startedAt: Date.now(), elevated: resolved?.elevated === true, errors: [] };
         startedBrowsers.set(child, info);
         // Read continuously so the browser never blocks on a full pipe; only the last lines are kept.
@@ -218,16 +232,61 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
         }).on('error', () => {});
         child.once('exit', () => {
           keep(partial);
-          // A browser that handed its window to another process leaves that process behind with the same profile.
-          execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', END_PROFILE_BROWSERS],
-            { windowsHide: true, timeout: LOCATE_DEADLINE_MS, env: { ...process.env, XRB_PREVIEW_PROFILE: profile } }, () => {});
-          setTimeout(() => void fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }).catch(() => {}), 1_000);
+          void removePreviewProfile(profile, execute, launch.log);
         });
         pageCaptures.set(child, engine.capture(child, profile));
         resolve(child);
       } catch (launchError) { reject(launchError); }
     });
   });
+}
+
+/**
+ * Removes a preview's profile once its browser has exited. A browser that handed its window to another process leaves
+ * that process behind with the same profile: it is ended and waited for first. A profile that still cannot be removed is
+ * reported in one log line and left for a later launch.
+ */
+async function removePreviewProfile(profile: string, execute: typeof execFile, log?: (line: string) => void): Promise<void> {
+  await new Promise<void>(resolve => execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', END_PROFILE_BROWSERS],
+    { windowsHide: true, timeout: END_PROFILE_DEADLINE_MS, env: { ...process.env, XRB_PREVIEW_PROFILE: profile } }, () => resolve()));
+  // Each retry costs more than the last (about 2.4 s to give up with two); what held the profile has exited by now.
+  try { await fs.rm(profile, { recursive: true, force: true, maxRetries: 2, retryDelay: 200 }); }
+  catch (error) { log?.(`Browser profile ${path.basename(profile)} not removed (${(error as NodeJS.ErrnoException).code ?? 'unknown'}); the next Browser launch removes it`); }
+  finally { ownProfiles.delete(profile); }
+}
+
+/** The preview profile names (lowercase) that running processes name on their command line, or null when that could not be read. */
+function previewProfilesInUse(execute: typeof execFile): Promise<Set<string> | null> {
+  return new Promise(resolve => execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PROFILES_NAMED],
+    { windowsHide: true, timeout: LOCATE_DEADLINE_MS, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (error, stdout) => {
+      let lines: unknown;
+      try { lines = JSON.parse(String(stdout ?? '').trim()); } catch { lines = null; }
+      if (error || !Array.isArray(lines) || !lines.every(line => typeof line === 'string')) return resolve(null);
+      resolve(new Set(lines.flatMap((line: string) => [...line.matchAll(/xr-build-preview-[0-9a-f-]{36}/gi)].map(([name]) => name.toLowerCase()))));
+    }));
+}
+
+/**
+ * Removes the preview profiles below `root` that earlier browsers left: not this panel's own and named by no running
+ * process. The folders are listed before the processes are read, so a browser started meanwhile is seen with its
+ * profile. When the processes cannot be read, nothing is removed. Never throws: what it could not do is logged.
+ */
+export async function removeOldPreviewProfiles(root: string, { execute = execFile, log }: { execute?: typeof execFile; log?: (line: string) => void } = {}): Promise<{ removed: string[]; failed: string[] }> {
+  const removed: string[] = [], failed: string[] = [];
+  let entries;
+  try { entries = await fs.readdir(root, { withFileTypes: true }); }
+  catch (error) { log?.(`Old browser profiles not checked (${(error as NodeJS.ErrnoException).code ?? 'unknown'})`); return { removed, failed }; }
+  const left = entries.filter(entry => entry.isDirectory() && PROFILE_NAME.test(entry.name) && !ownProfiles.has(path.join(root, entry.name))).map(entry => entry.name);
+  if (!left.length) return { removed, failed };
+  const inUse = await previewProfilesInUse(execute);
+  if (!inUse) { log?.('Old browser profiles not removed: the running programs could not be read'); return { removed, failed }; }
+  let code = '';
+  for (const name of left.filter(name => !inUse.has(name.toLowerCase()))) {
+    try { await fs.rm(path.join(root, name), { recursive: true, force: true, maxRetries: 1, retryDelay: 200 }); removed.push(name); }
+    catch (error) { failed.push(name); code ||= (error as NodeJS.ErrnoException).code ?? 'unknown'; }
+  }
+  if (failed.length) log?.(`${failed.length} old browser profile(s) not removed (${code}); the next Browser launch tries again`);
+  return { removed, failed };
 }
 
 type WindowBox = { left: number; top: number; width: number; height: number };
