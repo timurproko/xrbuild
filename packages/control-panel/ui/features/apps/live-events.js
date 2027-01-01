@@ -7,7 +7,8 @@ import { $, initialNavigationRequest, state } from './core.js';
 import { renderRun } from './host-run.js';
 import { activePublicationJob, finishPublicationJob, handPresetStatus, hydrateRunOverrides, lockSavedSettingsWhileRunning, platformFlow, publicationJobTarget, releaseRunSurfacePins, reportPublicationFailure, selected, setPublicationJobView } from './detail.js';
 import { renderDetail } from './workflow.js';
-import { allProjects, loadHost, loadMonitors, loadPackages, loadPanelFreshness, loadPlugins, loadProjects, loadRun, reloadProjectsInBackground, loadWorkspace, quietJobs } from './loading.js';
+import { allProjects, holdProjectReloads, liveProjectsShown, loadHost, loadMonitors, loadPackages, loadPanelFreshness, loadPlugins, loadProjects, loadRun, reloadProjectsInBackground, loadWorkspace, quietJobs } from './loading.js';
+import { dropLastKnown, keepLastKnown, showLastKnown, takeLastKnown } from './last-known.js';
 import { renderProjects } from './projects-list.js';
 import { loadManagedPlugins, renderSettingsViews, showPage } from '../plugins/plugin-manager.ts';
 import { finishPackageSetup, showProgressDialog, loadNavigation, openJobInActivity, rebuildHost, restartPanel, updateBoth } from './header.js';
@@ -153,6 +154,12 @@ activity.onRunLog((text) => {
 
 activity.onJob((j, prev) => {
   if ((j.kind === 'host-rebuild' || j.kind === 'update') && prev?.state !== j.state) redrawSettingsCard();
+  // A running Update changes the files, and one that needs a restart leaves them changed under this panel: the list holds until
+  // the restart. One that failed, was cancelled or changed no code lets it go.
+  if (j.kind === 'update' && prev?.state !== j.state) {
+    if (j.state === 'running' || j.state === 'done' && j.result?.restartRequired) holdProjectReloads(true);
+    else if (['done', 'failed', 'cancelled'].includes(j.state)) holdProjectReloads(false);
+  }
   // A Build or Publish that prepared quietly opens its dialog only now, with the failure and Retry.
   if (quietJobs.has(j.id) && j.state === 'failed' && !j.cancelled && prev?.state !== 'failed' && !$('#job-progress').open) {
     showProgressDialog(j.kind === 'package' ? 'package' : 'publish', j);
@@ -198,6 +205,7 @@ addEventListener('pageshow', event => { if(event.persisted)connect(); });
  * opens its event stream again and reads what the new panel holds. Run, Hands and the other tool pages reload instead.
  */
 document.xrbPanelResume = async ({ update = false } = {}) => {
+  holdProjectReloads(false);
   connect();
   await Promise.all([activity.refreshData(), statusBar.refresh(), loadWorkspace(), loadNavigation(), loadDebug().catch(() => {})]);
   await Promise.all([loadProjects(), loadRun()]);
@@ -232,6 +240,13 @@ identityReady = Promise.all([
 ]).catch(report);
 
 pageReady = showPage(initialPage).catch(report);
+
+// The files an Update's restart loaded are this page's: it draws what the page before it knew and shows at once, while its
+// own reads wait for the new panel's plugin discovery.
+document.xrbKeepLastKnown = keepLastKnown;
+const lastKnown = pageLoading.updateRestart && initialPage === 'projects' ? takeLastKnown() : null;
+const knownShown = lastKnown ? showLastKnown(lastKnown).then(shown => { if (shown) pageLoading.showKnown(); return shown; }) : null;
+if (document.prerendering) void whenShown().then(() => dropLastKnown());
 
 const navigationReady = loadNavigation().catch(report);
 
@@ -270,6 +285,8 @@ if (updateContent) {
   });
 }
 void pageLoading.finish(updateContent).then(() => document.body.classList.remove('workspace-pending'));
+// Start, Build and Publish refresh once the panel answered the apps and the plugins that Update waits for.
+if (knownShown) void Promise.all([knownShown, liveProjectsShown, updateContent]).then(() => { state.lastKnown = false; renderDetail(); });
 
 document.body.removeAttribute('data-ds-scrollbar');
 

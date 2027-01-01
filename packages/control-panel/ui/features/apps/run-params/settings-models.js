@@ -255,7 +255,7 @@ export function generalModel(rp, { renderShown = true } = {}) {
     const field = runDropdownModel(core && f.id === 'display' && displayWaiting ? { ...f, refreshing: true } : f);
     if (f.id !== 'mode') return field;
     if (!mode) return { ...field, controlled: true };
-    return { ...field, controlled: true, disabled: field.disabled || mode.disabled, modeStatus: mode.refreshing ? 'Refreshing' : '', modeAnnouncement: mode.announcement ?? '',
+    return { ...field, controlled: true, disabled: field.disabled || mode.disabled, ...(mode.hint ? { title: mode.hint } : {}), modeStatus: mode.refreshing ? 'Refreshing' : '', modeAnnouncement: mode.announcement ?? '',
       details: mode.refreshing ? { [field.value]: 'Refreshing' } : undefined,
       buttonAttributes: { 'aria-busy': mode.refreshing ? 'true' : undefined },
       attributes: { ...field.attributes, 'data-mode-run': String(mode.startedMs), 'data-mode-document': mode.document ?? '' } };

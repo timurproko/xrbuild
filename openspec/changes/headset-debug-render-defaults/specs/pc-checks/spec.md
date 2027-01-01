@@ -106,9 +106,13 @@ Debug Tests SHALL offer a Quest connection check whose Cable, Wi-Fi and Recovery
 - **WHEN** the Cable step runs on a plugged-in Quest that remains off the head through idle, sleep, wake and Play, unplugged and plugged back in
 - **THEN** the log tags every read with its leg, and the results say whether the badge left Connected while plugged in, read Asleep when power independently reported awake, and whether Play over the cable was refused only after the unplug
 
+#### Scenario: The app draws after the unworn Cable hold
+- **WHEN** Cable Play reaches the Quest and it remains off-head for ten seconds
+- **THEN** the wearer puts it on once, and the log says whether the app drew and whether Enter was needed, without claiming continuous off-head frames
+
 #### Scenario: Wi-Fi Play on a sleeping Quest
 - **WHEN** the Wi-Fi step presses Play over Wi-Fi on an unplugged Quest whose screen is dark
-- **THEN** the log records whether Play waited for the Quest, woke it and opened the app, and asks for the one wearer observation after a fresh draw
+- **THEN** the log records whether Play waited for the Quest, woke it and opened the app, and asks for the one wearer observation after a fresh draw when the Cable step did not already use it
 
 #### Scenario: A Cable miss after Wi-Fi with the cable in
 - **WHEN** Cable reads Disconnected after a Wi-Fi Play in the Recovery step while the cable stays in

@@ -4,6 +4,7 @@ import { createServer as createPreparer, type IncomingMessage, type ServerRespon
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { onTeardown } from '@xr-build/test-runner/temp';
+import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort, type RunState } from '../src/host-runner.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
@@ -15,14 +16,21 @@ async function until(predicate: () => unknown | Promise<unknown>, reason: string
   assert.fail(reason);
 }
 
-async function activationFixture(t: TestContext, { coreAdvances = true, prepareReplacement, finishWorkspace } : {
+async function activationFixture(t: TestContext, { coreAdvances = true, prepareReplacement, finishWorkspace, debug = false } : {
   coreAdvances?: boolean;
   prepareReplacement?(server: ReturnType<typeof createServer>, workspace: string): Promise<void>;
   finishWorkspace?: Promise<void>;
+  /** Ships the Debug plugin in the core, so a Desktop app's settings have their Debug section. */
+  debug?: boolean;
 } = {}) {
   let close = async () => {};
   onTeardown(t, () => close());
   const f = await fixture(t), port = await freePort();
+  if (debug) {
+    for (const dir of ['embedded/plugins/debug', 'packages/charts/src']) await fs.cp(path.join(REPO, dir), path.join(f.core.publisher, dir), { recursive: true });
+    git(f.core.publisher, 'add', '.'); git(f.core.publisher, 'commit', '-qm', 'debug plugin'); git(f.core.publisher, 'push', '-q', 'origin', 'HEAD:main');
+    git(f.core.checkout, 'pull', '-q', '--ff-only');
+  }
   const builds: string[] = [], posts: string[] = [], stopped: number[] = [];
   let oldRestarts = 0, replacementRestarts = 0, replacement: ReturnType<typeof createServer> | undefined;
   const make = () => {
@@ -34,7 +42,9 @@ async function activationFixture(t: TestContext, { coreAdvances = true, prepareR
       rebuild: async (_pluginsOnly, _ctx, scope) => {
         if (scope === 'workspace') await finishWorkspace;
         builds.push(scope!); return [];
-      } };
+      },
+      // A core with embedded plugins (debug) has Update run the core's component preparation script, which this core lacks.
+      setupServices: async () => {} };
     server.server.on('request', req => { if (req.method === 'POST' && req.url === '/api/restart') posts.push(server.panel.instanceId); });
     return server;
   };
@@ -168,14 +178,16 @@ test('Update restart tolerates a dropped in-flight Apps inventory refresh and re
       try {
         // Chrome may retry an idempotent GET after a socket reset, so fail the request at Chrome's network boundary.
         await send('Fetch.enable', { patterns: [{ urlPattern: inventory, requestStage: 'Request' }] });
-        checkpoint = 'Update and the inventory refresh';
-        await f.start();
-        // Update's own end no longer announces a change (the restart ends the old view); another change still can.
+        checkpoint = 'the inventory refresh';
+        // From the Update on, a change leaves the apps as they are until the restart; one just before it reads them, and that
+        // read is still under way when the panel restarts.
         f.original.hub.send('projects-changed', {});
         await until(() => paused, 'a project change triggered a real GET /api/projects refresh');
         assert.ok(paused);
         assert.equal(paused.request.method, 'GET');
         assert.equal(paused.request.url, inventory);
+        checkpoint = 'Update';
+        await f.start();
         checkpoint = 'the status-bar restart announcement';
         await until(async () => restarting && await evaluate(labelShown), 'Update restart was announced by the label');
         checkpoint = 'the original panel to close';
@@ -470,6 +482,92 @@ test('a plugin an Update removed goes once the new panel has loaded', options, a
   assert.deepEqual(withoutCards(before), STATION_BUILD, 'the Build tab before the Update');
   assert.deepEqual(withoutCards(after), gone, 'the Build tab once the new panel has loaded');
   assert.deepEqual(underline, { selected: 'Build', under: 'Build' }, 'the selected-tab underline sits under the selected tab');
+});
+
+const DEMO_APP = { name: 'Demo', kind: 'app', entry: '.', appSettings: [{ id: 'caption', label: 'Caption', type: 'text', default: 'Example' }] };
+async function writeDemoApp(workspace: string, manifest: object = DEMO_APP) {
+  await writeWorkspaceFile(workspace, 'projects/unsorted/demo/app.json', manifest);
+  await writeWorkspaceFile(workspace, 'projects/unsorted/demo/index.html', '<html><body>fixture</body></html>');
+}
+const demoCaption = `document.querySelector('[name="appSettings.caption"]')`;
+const startControl = `document.querySelector('#run-dock button:not([data-run-pause])')`;
+const debugSection = `!!document.querySelector('[data-settings-key="debug"]')`;
+const demoIcon = `(() => { const img = [...document.querySelectorAll('.proj')].find(row => row.textContent.includes('Demo'))?.querySelector('img');
+  return !!img?.complete && img.naturalWidth > 0 && !img.classList.contains('icon-loading'); })()`;
+
+// The owner asked that after an Update the new page shows at once, drawn from the values the page before it knew, while the
+// new panel's first reads run: only the affected control shows Refreshing, and Start never shows ready on those values. The
+// rest stays as it was, the Debug settings and the app's icon included, so nothing moves when the reads answer.
+test('after an Update the new page shows the app it knew while the new panel reads, with Start refreshing', options, async t => {
+  const reads = Promise.withResolvers<void>();
+  let projectsAsked = false;
+  const f = await activationFixture(t, {
+    debug: true,
+    async prepareReplacement(server) {
+      interceptReads(server, (route, response, forward) => {
+        const at = route?.split('?')[0] ?? '';
+        if (at !== '/api/projects' && at !== '/api/debug' && !at.endsWith('/icon')) return false;
+        if (at === '/api/projects') projectsAsked = true;
+        void reads.promise.then(() => { if (!response.destroyed) forward(); });
+        return true;
+      });
+    },
+  });
+  try {
+    await writeDemoApp(f.workspace.checkout);
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'demo');` });
+      const ready = `${demoCaption}?.value === 'Example' && !${startControl}.disabled && ${startControl}.dataset.tooltip === 'Start'`;
+      await navigate(f.url, `document.body.hasAttribute('data-panel-loaded') && ${ready} && ${debugSection} && ${demoIcon}`);
+      await evaluate(`window.__beforeUpdate = true; ${olderFiles}`);
+      await until(() => f.original.hub.size > 0, 'Apps connected before Update');
+      await f.start();
+      await until(() => projectsAsked, 'the new page asked the new panel for its apps');
+      await until(() => evaluate(`!window.__beforeUpdate && !document.body.hasAttribute('data-page-shell-pending') && ${demoCaption}?.value === 'Example' && ${demoIcon}`),
+        'the new page shows the app, its icon and its settings while the reads run');
+      assert.deepEqual(await evaluate(`({ restarting: ${labelShown}, disabled: ${startControl}.disabled, tooltip: ${startControl}.dataset.tooltip, debug: ${debugSection} })`),
+        { restarting: true, disabled: true, tooltip: 'Refreshing', debug: true }, 'Start waits for the new panel under Restarting; Debug stays');
+      reads.resolve();
+      await until(() => evaluate(`${label}?.hidden && ${ready} && ${debugSection}`), 'Start is ready once the restart is over');
+    });
+  } finally { reads.resolve(); }
+});
+
+// The owner's picture showed an app as broken while XR Build restarted after an Update: the panel still answering ran the code
+// from before the Update and read the updated manifest with it. Until the restart the page keeps the apps and plugins it knew.
+test('after an Update the page keeps the apps and plugins it knew until the restart instead of the old panel reading the updated files', options, async t => {
+  const f = await activationFixture(t);
+  f.original.panel.onRestart = () => {};
+  const reads = { projects: 0, packages: 0, plugins: 0, navigation: 0 };
+  interceptReads(f.original, route => {
+    const at = route?.split('?')[0];
+    if (at === '/api/projects') reads.projects++;
+    if (at === '/api/packages') reads.packages++;
+    if (at === '/api/plugins') reads.plugins++;
+    if (at === '/api/navigation') reads.navigation++;
+    return false;
+  });
+  await writeDemoApp(f.workspace.checkout);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'demo');` });
+    await navigate(f.url, `${appsReady} && ${demoCaption}?.value === 'Example'`);
+    await until(() => f.original.hub.size > 0, 'Apps connected before Update');
+    await f.start();
+    // What the Update brought that the running code cannot read: a setting of a kind it does not know.
+    await writeDemoApp(f.workspace.checkout, { ...DEMO_APP, appSettings: [{ id: 'caption', label: 'Caption', type: 'newer-kind' }] });
+    const before = { ...reads };
+    f.original.hub.send('projects-changed', {});
+    // The same change reads the packages right after the apps (live-events.js): once they are read, an apps read would have been too.
+    await until(() => reads.packages > before.packages, 'the page acted on the change');
+    assert.equal(reads.projects, before.projects, 'the page did not read the apps from the panel that runs the code from before the Update');
+    assert.deepEqual(await evaluate(`({ caption: ${demoCaption}?.value ?? null, errors: document.querySelector('#detail .errors')?.textContent ?? null })`),
+      { caption: 'Example', errors: null });
+    const beforePlugins = { ...reads };
+    f.original.hub.send('plugins-changed', {});
+    // A plugin change reads the navigation right before the plugins (live-events.js).
+    await until(() => reads.navigation > beforePlugins.navigation, 'the page acted on the plugin change');
+    assert.equal(reads.plugins, beforePlugins.plugins, 'the page did not read the plugins from the panel that runs the code from before the Update');
+  });
 });
 
 // Found by an intermittent CI failure: a status bar read begun before the disconnect answered after it and closed the notice.

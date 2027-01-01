@@ -45,10 +45,10 @@ const LISTS = {
   launch: (part, { platform }) => platform === 'browser' ? [say(BROWSER_OPEN)] : [],
   'headset-package': part => ({ library: [say('First launch: can you see the room')], offline: [say('Offline launch: can you see the room')] })[part] ?? [],
   connection: part => ({
-    cable: [say('Plug the Quest into this PC by USB'), say('Leave the cable in. Continue when the screen goes dark.'), say('Wake the screen without putting on the headset.'), say('Unplug the USB cable from the Quest.'), say('Plug the USB cable back into the Quest.')],
+    cable: [say('Plug the Quest into this PC by USB'), say('Leave the cable in. Continue when the screen goes dark.'), say('Wake the screen without putting on the headset.'), skippable('Put on the headset, then continue.'), say('Unplug the USB cable from the Quest.'), say('Plug the USB cable back into the Quest.')],
     // The power-button press is asked only when Play waits long for the Quest over Wi-Fi.
     wifi: [say('This PC remembers no Quest over Wi-Fi yet.', { lead: true }), say('Unplug the USB cable, take the headset off'),
-      skippable('Play is still waiting for the Quest over Wi-Fi.'), say('Put the headset on. Is the app open and drawing?')],
+      skippable('Play is still waiting for the Quest over Wi-Fi.'), skippable('Put the headset on. Is the app open and drawing?')],
     recovery: [say('Plug the Quest in by USB and leave it off your head.'), skippable('Recovery: WiFi Play with the cable in'), skippable('Cable is still Disconnected.')],
   })[part],
   'pointer-input': part => [say(`${partsFor('pointer-input').find(p => p.id === part).name}: starting`), ...LIVE_STEPS[part].map(step => say(step.question))],

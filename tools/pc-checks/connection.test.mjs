@@ -80,7 +80,7 @@ test('a Cable miss after Wi-Fi that needed a replug answers no and fails the run
 // A panel and adb that behave as the reported miss did: the Wi-Fi Play's tcpip leaves the USB transport offline until
 // the Disconnected press reconnects it. `wifi`: this PC already reaches the Quest over Wi-Fi.
 function standIn({ wifi = false } = {}) {
-  const quest = { usb: 'device', wifi }, log = [], requests = [], readings = [], questions = [];
+  const quest = { usb: 'device', wifi, headset: { stage: 'immersive', frameReady: true } }, log = [], requests = [], readings = [], questions = [];
   let state = { phase: 'idle', projectId: 'pc-headset-1', startedMs: 1 }, runLog = [];
   const cable = () => quest.usb === 'device' ? { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null, problem: false }
     : { tools: true, quest: null, reason: quest.usb ? `The Quest cable connection is ${quest.usb}. Check the cable and try again.` : 'Plug in the Quest with a USB cable and turn on Developer Mode', problem: !!quest.usb };
@@ -95,7 +95,7 @@ function standIn({ wifi = false } = {}) {
       if (body.connection === 'wifi') {
         runLog = [timing('read wireless interface over USB', 905, 90), '[panel] Turning on ADB over Wi-Fi through the cable', timing('enable Wi-Fi ADB over USB', 1210, 300), '[panel] Running on Meta Quest 3 over Wi-Fi'];
         Object.assign(quest, { usb: 'offline', wifi: true });
-      } else if (quest.usb === 'device') runLog = ['[panel] Running on Meta Quest 3 over the cable'];
+      } else if (quest.usb === 'device') { runLog = ['[panel] Running on Meta Quest 3 over the cable']; state = { ...state, get headset() { return quest.headset; } }; }
       else { runLog = []; state = { ...state, phase: 'idle', warning: cable().reason }; }
       return { url: 'http://127.0.0.1:5321/' };
     }
@@ -112,12 +112,12 @@ function standIn({ wifi = false } = {}) {
   };
   const io = { api, step: () => {}, instruction: () => {}, begin: part => part === 'recovery', reading: value => readings.push(value),
     ask: async (question, choices) => { questions.push(question); return choices[0]; } };
-  return { run, readers, io, log, requests, readings, questions };
+  return { run, readers, io, log, requests, readings, questions, quest };
 }
 
 test('a Cable miss after Wi-Fi is placed before the Disconnected press, which then brings Cable back without a replug', { timeout: 30000 }, async () => {
   const { run, readers, io, log, requests, readings, questions } = standIn();
-  const times = { pollMs: 20, readMs: 1000, idleS: 0.2, legS: 1, settleS: 1, restartS: 2, playAnswerS: 5, wifiAloneS: 2, lagS: 0.05 };
+  const times = { pollMs: 20, readMs: 1000, idleS: 0.2, offS: 0, legS: 1, settleS: 1, restartS: 2, playAnswerS: 5, wifiAloneS: 2, lagS: 0.05 };
   const { results } = await connectionCheck(run, io, { readers, times });
   const text = log.join('\n'), at = pattern => log.findIndex(line => pattern.test(line));
   const order = [/Baseline: adb devices: USB 1 device/, /WiFi Play: the panel reached the Quest over Wi-Fi/, /Miss: Cable read Disconnected .*adb: Windows had the Quest's ADB interface while ADB listed it offline/, /Disconnected press: before it adb showed one offline USB row/].map(at);
@@ -131,7 +131,7 @@ test('a Cable miss after Wi-Fi is placed before the Disconnected press, which th
 
 test('Next in a Quest connection step cuts its waits short, still asks its questions and names the step as moved on', { timeout: 30000 }, async () => {
   const { run, readers, io, readings } = standIn();
-  const times = { pollMs: 20, readMs: 1000, idleS: 0.2, legS: 600, settleS: 600, restartS: 600, playAnswerS: 600, wifiAloneS: 600, lagS: 0.05 };
+  const times = { pollMs: 20, readMs: 1000, idleS: 0.2, offS: 0, legS: 600, settleS: 600, restartS: 600, playAnswerS: 600, wifiAloneS: 600, lagS: 0.05 };
   const press = new AbortController();
   const started = Date.now();
   const { results } = await connectionCheck(run, { ...io, advance: () => ({ signal: press.signal, end() {} }), ask: async (question, choices) => { press.abort(); return choices[0]; } }, { readers, times });
@@ -148,13 +148,13 @@ async function substepRun(chosen, standing) {
   run.runOnHeadset = async (connection, seconds, source, drawn, { beforeStart }) => { await beforeStart(); await drawn(); return { lane: 'XR Build Dev' }; };
   const watch = watchSubsteps('connection', { platform: 'headset' }, { answer: async (_question, choices) => choices[0] });
   const panel = watch.direct();
-  const times = { pollMs: 20, readMs: 1000, idleS: 0.2, legS: 1, settleS: 1, restartS: 2, playAnswerS: 5, wifiAloneS: 2, lagS: 0.05 };
+  const times = { pollMs: 20, readMs: 1000, idleS: 0.2, offS: 0, legS: 1, settleS: 1, restartS: 2, playAnswerS: 5, wifiAloneS: 2, lagS: 0.05 };
   await connectionCheck(run, { ...io, step: panel.say, instruction: panel.say, ask: panel.ask, begin: part => chosen.includes(part) && (panel.begin(part), true) }, { readers, times });
   return watch.verify();
 }
 
-test('Quest connection reaches each step\'s substeps in order: the five Cable questions, then Wi-Fi\'s setup, sleep and draw questions', { timeout: 30000 }, async () => {
-  assert.deepEqual(await substepRun(['cable', 'wifi'], standIn()), [{ part: 'cable', count: 5, reached: 5 }, { part: 'wifi', count: 4, reached: 4 }]);
+test('Quest connection reaches each step\'s substeps in order: the six Cable questions, then Wi-Fi\'s setup, sleep and draw questions', { timeout: 30000 }, async () => {
+  assert.deepEqual(await substepRun(['cable', 'wifi'], standIn()), [{ part: 'cable', count: 6, reached: 6 }, { part: 'wifi', count: 4, reached: 4 }]);
 });
 
 test('Quest connection\'s Wi-Fi step without the setup question counts its substeps from the sleep question', { timeout: 30000 }, async () => {
@@ -171,7 +171,7 @@ test('Quest connection\'s Recovery reaches its first round\'s substeps in order 
 // text, so the display text is what the test reads.
 test('each answer in the Cable step is followed on screen by the Cable observation in progress and its length', { timeout: 30000 }, async () => {
   const { run, readers, io } = standIn(), shown = [];
-  const times = { pollMs: 20, readMs: 1000, idleS: 0.2, legS: 1, settleS: 1, restartS: 2, playAnswerS: 5, wifiAloneS: 2, lagS: 0.05 };
+  const times = { pollMs: 20, readMs: 1000, idleS: 0.2, offS: 0, legS: 1, settleS: 1, restartS: 2, playAnswerS: 5, wifiAloneS: 2, lagS: 0.05 };
   await connectionCheck(run, { ...io, begin: part => part === 'cable', instruction: (text, display) => shown.push(display),
     ask: async (question, choices) => { shown.push(`? ${question}`); return choices[0]; } }, { readers, times });
   assert.deepEqual(shown, [
@@ -181,11 +181,26 @@ test('each answer in the Cable step is followed on screen by the Cable observati
     'Cable: asleep, 1 s',
     '? Wake the screen without putting on the headset.',
     'Cable: settling, 0.05 s', 'Cable: awake, 1 s', 'Cable: Play with the cable in',
+    'Cable: headset off, 0 s', '? Put on the headset, then continue.',
     '? Unplug the USB cable from the Quest. Continue once it is out.',
     'Cable: unplugged, up to 1 s', 'Cable: Play unplugged',
     '? Plug the USB cable back into the Quest. Continue once it is in.',
     'Cable: replugged, up to 1 s',
   ]);
+});
+
+// Asked for (XR2-1271): what a Quest sleep does to a running app's page is unproven, so the Cable step reads whether the app draws
+// again after the headset was off for 10 s and whether the panel asked for Enter.
+test('the Cable step records whether the app drew again after the headset was off, and whether Enter was asked for', { timeout: 30000 }, async () => {
+  const times = { pollMs: 20, readMs: 1000, idleS: 0.2, offS: 0, legS: 1, settleS: 1, restartS: 2, playAnswerS: 5, wifiAloneS: 2, lagS: 0.05 };
+  const cableReading = async wake => {
+    const { run, readers, io, readings, quest } = standIn();
+    await connectionCheck(run, { ...io, begin: part => part === 'cable', ask: async (question, choices) => { if (/Put on the headset, then continue/.test(question)) quest.headset = wake; return choices[0]; } }, { readers, times });
+    const { appDrewAfterOff, enterNeeded } = readings.find(row => row.step === 'cable');
+    return { appDrewAfterOff, enterNeeded };
+  };
+  assert.deepEqual(await cableReading({ stage: 'immersive', frameReady: true }), { appDrewAfterOff: true, enterNeeded: false });
+  assert.deepEqual(await cableReading({ stage: 'enter', frameReady: false, enterBlocked: true }), { appDrewAfterOff: false, enterNeeded: true });
 });
 
 test('Debug Tests offers the Quest connection check with its three steps', () => {

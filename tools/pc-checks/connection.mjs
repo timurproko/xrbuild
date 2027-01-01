@@ -18,7 +18,7 @@ const exec = promisify(execFile);
 // change; `settleS` is how long Cable may take to come back; `restartS` covers a headset restart. A Wi-Fi Play that has
 // waited `wifiAloneS` for its Quest asks the wearer for the power button. `lagS` after the wearer says the headset changed
 // is left out of the verdicts: one poll plus the panel's 1 s shared answer can still show the state from before.
-export const TIMES = { pollMs: 3000, readMs: 15000, idleS: 10, legS: 20, settleS: 30, restartS: 180, playAnswerS: 120, wifiAloneS: 60, lagS: 5 };
+export const TIMES = { pollMs: 3000, readMs: 15000, idleS: 10, offS: 10, legS: 20, settleS: 30, restartS: 180, playAnswerS: 120, wifiAloneS: 60, lagS: 5 };
 // Read-only: the Quest's USB functions, present or remembered. Changing a device would need an administrator.
 const PNP = "$ErrorActionPreference='SilentlyContinue'; ConvertTo-Json -Compress -InputObject @(Get-PnpDevice -InstanceId 'USB\\VID_2833*' | ForEach-Object { [pscustomobject]@{ n=$_.FriendlyName; c=$_.Class; s=$_.Status; p=$_.Present; e=[int]$_.ConfigManagerErrorCode; i=$_.InstanceId } })";
 
@@ -122,7 +122,7 @@ const onCable = sample => sample.connection === 'cable' && sample.quest === 'usb
  * Presses Play on the headset and reads only whether the panel reached the Quest over `connection` ("Running on ... over
  * ...") or ended the run with its reason. An admitted run is kept `holdS` seconds, then stopped.
  */
-async function tryPlay({ run, api, readings, times }, connection, holdS = 0) {
+async function tryPlay({ run, api, readings, times, ask }, connection, holdS = 0, whileRunning = null) {
   await run.stopAny();
   let view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
   if (view.platform !== 'headset') view = await run.runOnDesktop(view, 'headset');
@@ -148,6 +148,7 @@ async function tryPlay({ run, api, readings, times }, connection, holdS = 0) {
       outcome.lines = ours(state) ? log : outcome.lines;
       if (!ours(state) || state.phase === 'idle') { outcome.ended = state.warning ?? 'ended'; break; }
     }
+    if (outcome.admitted && !outcome.ended && whileRunning && !readings.next?.moved()) outcome.during = await whileRunning({ run, api, readings, times, ask });
   } catch (error) {
     if (readings.signal?.aborted) throw error;
     outcome.reason = error.message;
@@ -159,6 +160,27 @@ async function tryPlay({ run, api, readings, times }, connection, holdS = 0) {
   for (const line of outcome.lines.filter(line => line.startsWith('[panel]'))) run.log.record(`${connection} Play: ${line}`);
   readings.record(`${connection === 'cable' ? 'Cable' : 'WiFi'} Play: ${outcome.admitted ? `the panel reached the Quest over ${connection === 'cable' ? 'the cable' : 'Wi-Fi'}${outcome.ended ? `, then the run ended (${outcome.ended})` : ''}` : `refused: ${outcome.reason}`}.`);
   return outcome;
+}
+
+// The re-entry observation needs one on-head check; the prior Play and wait happen without the wearer.
+async function appAfterHeadsetOff({ run, api, readings, times, ask }) {
+  await readings.hold('app asleep', times.offS, undefined, 'Cable: headset off');
+  if (readings.next?.moved()) return null;
+  run.wear?.begin();
+  await ask('Put on the headset, then continue.', ['Headset on']);
+  readings.set('app awake');
+  const asked = Date.now(), seen = { drew: false, enterNeeded: false, ended: false, drewAfterS: null };
+  for (;;) {
+    const { state } = await api(run.port, 'GET', '/api/run');
+    if (state.headset?.enterBlocked) seen.enterNeeded = true;
+    if (state.phase === 'idle') { seen.ended = true; break; }
+    if (state.headset?.frameReady && state.headset.stage === 'immersive') { seen.drew = true; seen.drewAfterS = Math.round((Date.now() - asked) / 100) / 10; break; }
+    if (Date.now() > asked + times.legS * 1000 || readings.next?.moved()) break;
+    await readings.pause(500);
+  }
+  run.wear?.end();
+  readings.record(`Cable Play, headset off then on: the app ${seen.drew ? `drew ${seen.drewAfterS} s after the answer` : seen.ended ? 'ended' : `did not draw within ${times.legS} s`}${seen.enterNeeded ? '; the panel asked for Enter in the headset' : ''}.`);
+  return seen;
 }
 
 /** The facts the cable recovery plan asks for at a point in time, read without changing anything. */
@@ -185,8 +207,8 @@ async function cableStep(ctx, plays) {
   await readings.hold('awake', times.legS, undefined, 'Cable: awake');
   readings.set('cable play');
   readings.show('Cable: Play with the cable in');
-  run.note('Pressing Play over the cable with the cable in. Leave the headset off.');
-  plays.plugged = await tryPlay(ctx, 'cable', times.legS);
+  run.note('Pressing Play over the cable. Leave the headset off.');
+  plays.plugged = await tryPlay(ctx, 'cable', times.legS, appAfterHeadsetOff);
   readings.set('unplugging');
   await ask('Unplug the USB cable from the Quest. Continue once it is out.', ['Unplugged']);
   readings.set('unplugged');
@@ -208,7 +230,7 @@ async function cableStep(ctx, plays) {
     drops: drops(cable), failed: plugged.filter(sample => sample.badge === 'Read failed').length,
     asleepAwake: cable.filter(sample => AWAKE_LEGS.includes(sample.leg) && /^awake(?:\/|$)/.test(sample.power ?? '') && sample.badge === 'Asleep').length,
     asleepDark: cable.filter(sample => sample.leg === 'asleep' && sample.badge === 'Asleep').length, darkReads: cable.filter(sample => sample.leg === 'asleep').length,
-    playPlugged: plays.plugged.admitted, playUnplugged: plays.unplugged.admitted, replugged: !!back });
+    playPlugged: plays.plugged.admitted, appDrewAfterOff: plays.plugged.during?.drew ?? null, enterNeeded: plays.plugged.during?.enterNeeded ?? null, playUnplugged: plays.unplugged.admitted, replugged: !!back });
 }
 
 /** Watches one Wi-Fi Play's run log for the wait and the answer, and asks for the power button after a long wait. */
@@ -257,6 +279,7 @@ async function wifiStep(ctx) {
   let evidence = null, watch = null, lane = null, error = null, wearer = null;
   try {
     const result = await run.runOnHeadset('wifi', times.legS, run.headsetSource, async () => {
+      if (run.wear?.began) return;
       run.wear?.begin();
       wearer = await ask('Put the headset on. Is the app open and drawing?', ['Yes', 'No', 'Could not tell']);
       run.wear?.end();

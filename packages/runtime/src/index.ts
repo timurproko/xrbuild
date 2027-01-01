@@ -684,22 +684,32 @@ export class Runtime {
   }
 
   /** Starts the headset session; call it from a user gesture (the Enter button does). */
-  async enterXR(): Promise<void> {
+  async enterXR(): Promise<void> { await this.enter(false); }
+
+  /** `reentry`: the page is going back into immersive mode by itself after its lease lapsed, with no person having asked. */
+  private async enter(reentry: boolean): Promise<void> {
     const xr = navigatorXr();
     const preview = this.immersiveRun;
     if (!xr || !this.xrMode || this.presenting || this.xrEntering || (preview && !preview.usable())) return;
     this.xrEntering = true;
     this.updateXrButton();
-    try { await this.startXrSession(xr, this.xrMode, () => !this.disposed && (!preview || preview.usable())); }
+    try { await this.startXrSession(xr, this.xrMode, () => !this.disposed && (!preview || preview.usable()), reentry); }
     finally { this.xrPendingSession = null; this.xrEntering = false; this.updateXrButton(); }
   }
 
-  private async startXrSession(xr: XrSystemLike, mode: XrMode, current: () => boolean): Promise<void> {
+  private async startXrSession(xr: XrSystemLike, mode: XrMode, current: () => boolean, reentry = false): Promise<void> {
     if (this.immersiveRun?.automatic) this.immersiveRun.report('xr-requested');
     let session: XrSessionLike;
     // A Run can turn either input on while it plays, so it asks for both inputs' features whatever Input it started with.
     try { session = await xr.requestSession(mode, { optionalFeatures: xrSessionFeatures(this.xrInputs.live ? { hands: true, controllers: true } : this.xrInputs) }); }
     catch (error) {
+      if (reentry) {
+        // The browser may refuse a session no person asked for. That is not a refused run: keep the Output and let the person press Enter.
+        this.immersiveRun?.report('reenter-blocked');
+        if (!this.xrButton) this.addXrButton();
+        this.updateXrButton();
+        throw error;
+      }
       const recovered = !!this.immersiveRun && this.xrInputs.live && mode === 'immersive-ar' && await this.offerNativeVr(xr);
       if (!recovered) {
         this.immersiveRun?.report('rejected');
@@ -823,14 +833,17 @@ export class Runtime {
 
   private async detectXr(): Promise<void> {
     const preview = this.immersiveRun = immersivePreview();
-    let entered = false;
+    let entered = false, lapsed = false;
     const enterAutomatic = () => {
       if (preview?.automatic && !entered && this.xrMode && preview.usable() && !this.disposed) {
         entered = true;
-        void this.enterXR().catch(() => {}); // rejection is reported over the existing lease; the panel chooses the fallback
+        const reentry = lapsed;
+        lapsed = false;
+        void this.enter(reentry).catch(() => {}); // rejection is reported over the existing lease; the panel chooses the fallback
       }
     };
-    preview?.start(() => { this.updateXrButton(); enterAutomatic(); }, () => this.exitXR(), () => this.setAnimationLoop(null));
+    // A lapsed lease retires the session so a page whose run ended stops drawing; when the panel answers again the run is still this one, so enter again.
+    preview?.start(() => { this.updateXrButton(); enterAutomatic(); }, () => this.exitXR(), () => this.setAnimationLoop(null), () => { entered = false; lapsed = true; });
     const xr = navigatorXr();
     // A page the panel stamped with a Mode takes it over the app's own `xr.mode`; any other page keeps `xr.mode`.
     const managed = this.xrInputs.mode;
