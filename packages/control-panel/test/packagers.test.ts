@@ -14,7 +14,7 @@ import { Panel } from '../src/panel.ts';
 import { discoverPackagers, platformsFor, targetOf, validSetupStatus } from '../src/packagers.ts';
 import { savePluginPrefs } from '../src/plugin-manager.ts';
 import { buildTargetOf, discoverAll, ManifestConflictError, saveManifest, validateManifest } from '../src/projects.ts';
-import { describeProject } from '../src/server.ts';
+import { describeProject } from '../src/features/projects/describe.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { withReceipt } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
