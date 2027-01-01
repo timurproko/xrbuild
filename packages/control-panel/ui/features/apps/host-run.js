@@ -2,7 +2,7 @@
 import { restartReason } from '../console/status-bar.js';
 import { appRunStatusLabel, runHasFrames } from './app-run-header.js';
 import { setRunControlTarget } from '../../design-system/run-control-target.ts';
-import { runStatusTone, setHeaderRunStatus as setRunStatus } from '../shell/run-status.js';
+import { runDotPhase, setHeaderRunStatus as setRunStatus } from '../shell/run-status.js';
 import { $, state } from './core.js';
 import { action, activity, api, statusBar } from './api.js';
 import { renderProjects } from './projects-list.js';
@@ -24,8 +24,7 @@ export function renderPanelFreshness() {
 export function runPhase() {
   const r = state.run;
   if (!r || r.phase === 'idle') return '';
-  const tone = runStatusTone(appRunStatusLabel(r, state.status));
-  return tone === 'live' ? 'running' : tone === 'paused' ? 'paused' : tone === 'stopping' ? 'stopping' : 'launching';
+  return runDotPhase(appRunStatusLabel(r, state.status));
 }
 
 /** Updates the list bulb in place with the header status, so it never lags and its blink is not restarted by redraws. */

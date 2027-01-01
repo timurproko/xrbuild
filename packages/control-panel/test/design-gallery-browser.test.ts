@@ -20,6 +20,8 @@ async function fixture(t: {after: (fn: () => Promise<void>) => void}, developerM
   const port=(reserve.address() as {port:number}).port;
   await new Promise<void>(resolve=>reserve.close(()=>resolve()));
   const panel=createServer({repo,workspace,port,developerMode});
+  // No question to origin: a checkout behind it would offer Update, and the status bar would then read its list.
+  panel.panel.remoteUpdates.git=async()=>({code:1,output:''});
   await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
   const apiRequests: string[]=[];
   // The console's event stream names the revision of its jobs read (`?jobs=`), so it is recorded by its path.
@@ -766,7 +768,7 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     await navigate(`${f.url}design?page=debug-test`,frameReady);
     const sample=(name:string)=>`document.querySelector('iframe[title="Debug test: ${name}"]')?.contentDocument`;
     // The run's own state is the status dot on the window's corner; badges are left to the preparation list.
-    for (const [name,heading,dot,badges] of [['Blocked preparation','Prepare test','Blocked',[['Done',false],['Not ready',true]]],['Observation','Open from library','Running',[]]] as const) {
+    for (const [name,heading,dot,badges] of [['Blocked preparation','Prepare test','Blocked',[['Done',false],['Not ready',true]]],['Observation','Open from library','Waiting for you',[]]] as const) {
       const doc=sample(name); await until(evaluate,`!!${doc}?.querySelector('dialog[open]')`);
       assert.equal(await evaluate(`${doc}.querySelector('.ds-dialog-title').textContent`),heading);
       assert.equal(await evaluate(`${doc}.querySelector('dialog .ds-dialog-header .run-dot')?.getAttribute('aria-label')`),dot);

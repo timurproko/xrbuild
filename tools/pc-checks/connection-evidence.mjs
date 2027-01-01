@@ -166,7 +166,7 @@ export function connectionVerdicts({ samples = [], plays = {}, wifi = null, reco
   else {
     const words = [...new Set(dark.map(s => s.power).filter(Boolean))];
     answers.asleepRight = !wrongAsleep.length && (!dark.length || darkAsleep.length > 0);
-    lines.push(`Asleep only when asleep: ${answers.asleepRight ? 'yes' : 'no'}. ${wrongAsleep.length ? `Asleep in ${plural(wrongAsleep.length, 'read')} while awake, first ${times(wrongAsleep)}. ` : `Never Asleep in ${plural(awake.length, 'read')} while awake. `}${!dark.length ? 'The dark-screen leg was not reached.' : darkAsleep.length ? `Asleep in ${darkAsleep.length} of ${plural(dark.length, 'read')} after the screen went dark, first +${darkAsleep[0].t} s.` : `Never Asleep in ${plural(dark.length, 'read')} after the screen went dark`}${dark.length && !darkAsleep.length ? ` (power words read: ${words.join(', ') || 'none'}).` : ''}`);
+    lines.push(`Asleep only when asleep: ${answers.asleepRight ? 'yes' : 'no'}. ${wrongAsleep.length ? `Asleep in ${plural(wrongAsleep.length, 'read')} while awake, first ${times(wrongAsleep)}. ` : `Never Asleep in ${plural(awake.length, 'read')} while awake. `}${!dark.length ? 'The dark-screen leg was not reached.' : darkAsleep.length ? `Asleep in ${darkAsleep.length} of ${plural(dark.length, 'read')} while asleep, first +${darkAsleep[0].t} s.` : `Never Asleep in ${plural(dark.length, 'read')} while asleep`}${dark.length && !darkAsleep.length ? ` (power words read: ${words.join(', ') || 'none'}).` : ''}`);
   }
   const { plugged: plug, unplugged } = plays;
   if (!plug && !unplugged) lines.push('Play blocked only on a real unplug: not measured.');
@@ -192,4 +192,40 @@ export function connectionVerdicts({ samples = [], plays = {}, wifi = null, reco
   }
   const faults = Object.keys(NO).filter(key => answers[key] === false || key === 'recovered' && recovery?.miss && !recovery.recovered).map(key => NO[key]);
   return { lines, answers, faults };
+}
+
+/**
+ * What the panel decides from power words (headset-adb.ts readHeadsetPower), so a wait for sleep or wake reads the same
+ * words: Meta's sleep or standby and Android's asleep or dozing are asleep, running and awake are awake.
+ */
+export function powerState(words) {
+  const text = String(words ?? '');
+  if (/(?:^|\/)(?:asleep|dozing|sleep|standby)(?:\/|$)/.test(text)) return 'asleep';
+  if (/(?:^|\/)(?:awake|running)(?:\/|$)/.test(text)) return 'awake';
+  return 'unknown';
+}
+
+const mmss = seconds => `${Math.floor(seconds / 60)}:${String(Math.round(seconds) % 60).padStart(2, '0')}`;
+export const wornLimit = 300;
+
+/**
+ * The lines XR2-1314's plan adds to the results: who slept and woke the Quest, what the unworn app did, the app that drew
+ * and how long the headset was worn. `found` holds what each step measured; a step that did not run says nothing.
+ */
+export function sourceLines({ cable = null, wifi = null, wornS = null }) {
+  const lines = [];
+  const how = source => source === 'its own' ? 'by itself' : source ? `by ${source}` : 'not at all';
+  const sleeps = [cable && `Cable: ${how(cable.sleep)}`, cable?.appSleep !== undefined && `Cable with the app open: ${how(cable.appSleep)}`, wifi && `Wi-Fi: ${how(wifi.sleep)}`].filter(Boolean);
+  if (sleeps.length) lines.push(`Quest sleep: ${sleeps.join('; ')}.`);
+  if (cable?.wake !== undefined) lines.push(`Quest wake (Cable): ${how(cable.wake)}.`);
+  if (wifi?.unworn) {
+    const u = wifi.unworn;
+    lines.push(u.phase === 'running' && !u.endedAtS
+      ? `Wi-Fi, app unworn for ${u.seconds} s after its first frame: the run stayed running and the frame lease was current in ${u.lease} of ${u.reads} reads; power read ${u.power.join(', ') || 'nothing'}.`
+      : `Wi-Fi, app unworn after its first frame: the run ended (${u.phase}) ${u.endedAtS} s in; the frame lease was current in ${u.lease} of ${u.reads} reads.`);
+  }
+  const drew = [cable?.drewIn && `Cable: ${cable.drewIn}`, wifi?.lane && `Wi-Fi: ${wifi.lane}`].filter(Boolean);
+  if (drew.length) lines.push(`App that drew: ${drew.join('; ')}.`);
+  if (wornS !== null && wornS !== undefined) lines.push(`Worn: ${mmss(wornS)} of the ${mmss(wornLimit)} allowed.`);
+  return lines;
 }

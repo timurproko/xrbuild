@@ -50,11 +50,11 @@ test('Debug Tests keeps the first row\'s badge in one place between Tests and Re
       assert.ok(Math.abs(tests.top - results.top) <= 0.5 && Math.abs(tests.bottom - results.bottom) <= 0.5,
         `${width} px: the badge spans ${tests.top}–${tests.bottom} in Tests and ${results.top}–${results.bottom} in Results`);
     }
-    // Both tabs start each label with a capital: Results' badge and Report, and every step's badge.
+    // Both tabs start each label with a capital: Results' badge and Output, and every step's badge.
     const labels = await evaluate(`[...document.querySelectorAll('#test-results .item :is(.state, summary)')].map(e => e.firstChild.textContent)`) as string[];
     await evaluate(`${TAB('Tests')}.click()`);
     for (const end = Date.now() + 10000; Date.now() < end && !await evaluate(`document.querySelectorAll('[aria-label="Test steps"] .state').length === 4`); await sleep(50));
     labels.push(...await evaluate(`[...document.querySelectorAll('[aria-label="Test steps"] .state')].map(e => e.textContent)`) as string[]);
-    assert.deepEqual(labels.sort(), ['Done', 'Done', 'Failed', 'Failed', 'Failed', 'Report'], `labels read ${labels.join(', ')}`);
+    assert.deepEqual(labels.sort(), ['Done', 'Done', 'Failed', 'Failed', 'Failed', 'Output'], `labels read ${labels.join(', ')}`);
   });
 });
