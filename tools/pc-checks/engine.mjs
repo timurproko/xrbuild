@@ -4,16 +4,18 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { collectAppearance, collectInputs, inputSteps } from './observations.mjs';
+import { askObservation, collectAppearance, collectInputs, inputSteps } from './observations.mjs';
 import { collectLive, liveResults } from './live.mjs';
-import { headsetWaitText, LaunchEnded, launchHeadset, StartTimer } from './immersive.mjs';
+import { headsetWaitProgress, headsetWaitText, LaunchEnded, launchHeadset, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
 import { switchHeadsetModes as switchModes } from './mode-check.mjs';
 import { runHeadsetLane as runLane } from './mode-lane.mjs';
 import { MODE_LANES, NATIVE_STEP, matrixResults } from './mode-matrix.mjs';
 import { liveSwitchUnavailableReason, renderChosen, renderDrawn, renderPatch, renderResults, renderSetting } from './render-results.mjs';
+import { dialogSettings } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
-import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
+import { HEADSET_LAUNCH_PARTS, partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
+import { launchCheck } from './launch-steps.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
@@ -81,7 +83,7 @@ export const CHECKS = [
   { id: 'eyes', number: 25, debugOnly: true, title: 'Headset stereo photos', seconds: 5, about: s => `takes a Recordings photo in VR, MR and VR again on the Quest over the cable and over Wi-Fi (XR Build Dev, Dev server), says for each VR photo whether the eyes differ and which side its left-only magenta and right-only cyan box landed in, and whether the MR photo is the Quest's own picture with the room; ${s} s per appearance`, minutes: 10 },
   { id: 'webxr-hands', number: 26, debugOnly: true, title: 'WebXR Hands recording', minutes: 15, about: () => 'records a short Hands take in the Browser (ending that run mid-take) and in VR and MR on the Quest over Cable and Wi-Fi, reads each back and logs a refused source with its reason; a lane this Quest cannot run is skipped and named' },
   { id: 'handlook', number: 20, title: 'Hand appearance', minutes: 6, about: () => 'compares hand appearance and touch in VR and MR' },
-  { id: 'launch', number: 21, title: 'App launch', minutes: 2, about: () => 'opens and relaunches the selected app with fresh readiness checks' },
+  { id: 'launch', number: 21, title: 'App launch', minutes: 2, about: () => 'opens and relaunches the selected app with fresh readiness checks; on Browser and Desktop it also stops it while it is launching, presses Play twice and tries each monitor, and records elevation, monitor, step times, the result and leftover processes' },
   { id: 'connection', number: 22, debugOnly: true, title: 'Quest connection by cable and Wi-Fi', minutes: 15, about: () => 'reads the Run badge, adb and the Quest\'s power every 3 s through idle, sleep, wake, Play and unplug on the cable, Play on a sleeping Quest over Wi-Fi, and Cable after Wi-Fi with the cable left in' },
   { id: 'voice-microphone', number: 27, debugOnly: true, title: 'Voice microphone in the headset', minutes: 5, about: () => 'starts a disposable Dev server copy of a Voice Assistant app on the Quest over the cable and asks what its status line says once the microphone is allowed, whether a spoken command reached the app and whether Push to talk works' },
   { id: 'pointer-input', number: 23, debugOnly: true, title: 'Live Pointer and Input', minutes: 10, about: () => 'starts a disposable Dev server copy on the Quest once per step (Realistic models, Live Pointer, Live Input), changes the Controller switch, Ray pointer\'s and Dot\'s Modes, the pointer\'s look and Input while it runs and asks what you see after each change' },
@@ -165,13 +167,7 @@ function begin(options, part) {
   return true;
 }
 const sleep = ms => delay(ms, undefined, { signal: context().signal });
-const ask = async (question, choices) => {
-  const { answer, signal, log, ownedOnly } = context();
-  if (!answer) throw new Error(`Wearer observation required: ${question}`);
-  const observation = await answer(question, choices, signal);
-  log?.record(`${question} ${ownedOnly && !choices.includes(observation) ? 'Custom observation (local only)' : observation}`);
-  return observation;
-};
+const ask = (question, choices, display) => askObservation(context(), question, choices, display);
 
 // ---------------------------------------------------------------------------------------------------------------
 // The local XR Build panel. These are the routes the panel's own Run, Stop and hand timeline download use.
@@ -321,7 +317,7 @@ export class AppRun {
 
   note(text) { this.log.say(`[${clock()}] ${text}`); }
   // A launch shows as many wait stages as the panel's run state passes through, so a wait is said without a step number and the steps keep to the check's total.
-  waiting(text) { context().instruction?.(text); this.note(text); }
+  waiting(text, progress) { context().instruction?.(text, undefined, progress?.display, progress?.stage); this.note(text); }
   state() { return api(this.port, 'GET', '/api/run/state'); }
 
   async stopAny() {
@@ -457,14 +453,18 @@ export class AppRun {
             const queued = !!jobId && state.phase === 'idle', text = headsetWaitText(state, this, queued);
             timer?.see(state, this, queued);
             const manual = state.projectId === this.project.id && state.phase !== 'idle' && state.headset?.stage === 'enter' && !state.headset.automatic;
-            if ((previousDocument === null || manual) && text !== shown) { shown = text; context().instruction?.(text); }
+            if ((previousDocument === null || manual) && text !== shown) {
+              shown = text;
+              const { display, stage } = headsetWaitProgress(state, this, queued);
+              context().instruction?.(text, undefined, display, stage);
+            }
             if (manual && !prompted) { prompted = true; this.note('Press Enter in Meta Browser on the headset to continue the check.'); }
             if (state.projectId === this.project.id && (!options.evidence || belongsToAttempt(state))) {
               if (options.evidence) this.startedMs = runStartedMs = state.startedMs;
               const { frameReady, frameDocument, automatic } = state.headset ?? {};
               if (state.phase === 'running' && frameReady && frameDocument && frameDocument !== previousDocument && (previousDocument === null || state.startedMs === runStartedMs)) {
                 if (previousDocument === null) this.startedMs = runStartedMs = state.startedMs;
-                if (shown) context().instruction?.(options.drawn);
+                if (shown) context().instruction?.(options.drawn, undefined, options.drawn);
                 outcome = 'drawn';
                 return { document: frameDocument, runtime: automatic === true };
               }
@@ -625,7 +625,7 @@ export class AppRun {
         const { state } = await api(this.port, 'GET', '/api/run');
         if (state.projectId !== this.project.id) continue;
         if (state.phase === 'running' && state.headset?.frameReady) drawn = state.headset;
-        else if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) { prompted = true; this.waiting('Press Enter in Meta Browser on the headset to continue.'); }
+        else if (!prompted && state.headset?.stage === 'enter' && !state.headset.automatic) { prompted = true; this.waiting('Press Enter in Meta Browser on the headset to continue.', headsetWaitProgress(state, this)); }
       }
       if (!drawn) throw new Error('The app did not draw an immersive frame in 240 s.');
       const seen = [];
@@ -938,6 +938,7 @@ const RUNNERS = {
   },
   async launch(run, options, step) {
     const platform = options.platform ?? 'desktop';
+    if (platform !== 'headset') return launchCheck(run, options, { api, sleep, ask, begin, step, context, withRelaunch, movable, parts: selectedParts('launch', options.part) });
     let previous = null;
     // Next ends this launch's wait for the app, so the step goes on with what the app had shown by then.
     const launch = async () => {
@@ -975,7 +976,7 @@ const RUNNERS = {
       return next.moved();
     };
     const results = [];
-    for (const part of selectedParts('launch', options.part)) {
+    for (const part of selectedParts('launch', options.part).filter(part => HEADSET_LAUNCH_PARTS.includes(part.id))) {
       if (part.id === 'reopen') {
         if (!run.started) { step('Preparing an owned launch to relaunch.'); await launch(); }
         await run.stopRun(); run.started = false;
@@ -1040,7 +1041,7 @@ const RUNNERS = {
     const s = run.first;
     if (options.part === 'off') {
       begin(options, 'off');
-      step('Sync render with tracking off. Keep one hand moving.');
+      step('Sync render with tracking off. Keep one hand moving.', undefined, dialogSettings(['Sync render with tracking', false]));
       await run.setSync({ enabled: false });
       const phase = await run.hold('Sync OFF', 40);
       return { phases: [phase], results: [phaseSummary(phase)] };
@@ -1050,7 +1051,7 @@ const RUNNERS = {
     const tuning = options.render !== null
       ? { frameGovernorMinFps: options.render, frameGovernorTargetHz: options.tracking, frameGovernorStepFps: options.step }
       : { frameGovernorMinFps: s.frameGovernorMinFps, frameGovernorTargetHz: s.frameGovernorTargetHz, frameGovernorStepFps: s.frameGovernorStepFps };
-    step(`Sync render with tracking ON (Render ${tuning.frameGovernorMinFps ?? '-'}, Tracking ${tuning.frameGovernorTargetHz ?? '-'}, Rate step ${tuning.frameGovernorStepFps ?? '-'}) for 60 seconds. ${MOVE}`);
+    step(`Sync render with tracking ON (Render ${tuning.frameGovernorMinFps ?? '-'}, Tracking ${tuning.frameGovernorTargetHz ?? '-'}, Rate step ${tuning.frameGovernorStepFps ?? '-'}) for 60 seconds. ${MOVE}`, undefined, dialogSettings(['Sync render with tracking', true]));
     if (switchable) { await run.setSync({ enabled: true }); if (options.render !== null) await run.setSync({ tuning }); }
     else run.note('This XR Build cannot switch Sync render with tracking during a run, so this step keeps the saved setting.');
     const on = await run.hold('Sync ON', 60);
@@ -1060,7 +1061,7 @@ const RUNNERS = {
       return { phases: [on], results: [phaseSummary(on), trace ? timelineReport(analyseTimeline(trace), run.label) : 'No timeline reading.'], files: trace ? [file] : [] };
     }
     begin(options, 'off');
-    step('Sync render with tracking OFF for 40 seconds. Keep moving the hand.');
+    step('Sync render with tracking OFF for 40 seconds. Keep moving the hand.', undefined, dialogSettings(['Sync render with tracking', false]));
     let off = null;
     if (switchable) { await run.setSync({ enabled: false }); off = await run.hold('Sync OFF', 40); }
     else run.note('Skipped: Sync render with tracking cannot be switched in this run.');
@@ -1081,7 +1082,7 @@ const RUNNERS = {
       step(`starting ${run.label} with Sync render with tracking off and the present option ${name}. The first start after an update can take a few minutes.`);
       await run.start({ handTimeline: true, launch: { syncRender: false, presentNextRefresh } });
       if (run.first.frameGovernor !== false) run.note('The host reports Sync render with tracking on; the option does nothing then, so this run will say it was not tested.');
-      step(`recording the hand timeline for 60 seconds with the option ${name}. ${MOVE}`);
+      step(`recording the hand timeline for 60 seconds with the option ${name}. ${MOVE}`, undefined, dialogSettings(['Present at the next refresh', presentNextRefresh]));
       const phase = await run.hold(label, options.holdSeconds ?? 62);
       const file = options.logFile.replace(/\.txt$/, `-${name}-hand-timeline.json`);
       const trace = await run.saveTimeline(file);
@@ -1089,7 +1090,7 @@ const RUNNERS = {
       const host = (logs.hostLines ?? []).filter(line => /\[host\] present(ation mode)? /.test(line));
       variants.push({ name, phase, file: trace ? file : null, trace, host, optionSeen: host.some(line => /\[host\] present at the next display refresh/.test(line)) });
       run.log.record('');
-      run.log.record(`host.log of the run with the option ${name}, present lines: ${host.join(' | ') || 'none'}`);
+      if (!context().ownedOnly) run.log.record(`host.log of the run with the option ${name}, present lines: ${host.join(' | ') || 'none'}`);
     }
     const [off, on] = variants;
     const results = [];
@@ -1282,7 +1283,7 @@ const RUNNERS = {
     const phases = {};
     for (const mode of ['full', 'panel']) {
       if (!begin(options, mode)) continue;
-      step(`Eye width ${EYE_WIDTH_NAMES[mode]} for ${EYE_WIDTH_S} seconds. ${MOVE} Watch thin edges, small text and your hand.`);
+      step(`Eye width ${EYE_WIDTH_NAMES[mode]} for ${EYE_WIDTH_S} seconds. ${MOVE} Watch thin edges, small text and your hand.`, undefined, dialogSettings(['Eye width', EYE_WIDTH_NAMES[mode]]));
       await switchEyeWidth(run, mode);
       phases[mode] = await run.hold(EYE_WIDTH_NAMES[mode], EYE_WIDTH_S);
     }
@@ -1301,7 +1302,7 @@ const RUNNERS = {
     const results = [];
     for (const level of levels) {
       if (!begin(options, level.name.toLowerCase())) continue;
-      step(`Scene detail ${level.name} for ${SCENE_S} seconds: starting ${run.label}, which restarts for each level. The first start after an update can take a few minutes. ${MOVE}`);
+      step(`Scene detail ${level.name} for ${SCENE_S} seconds: starting ${run.label}, which restarts for each level. The first start after an update can take a few minutes. ${MOVE}`, undefined, dialogSettings(['Scene detail', level.name]));
       await run.start({ handTimeline: true });
       await switchSceneDetail(run, level);
       const gpu = new GpuSampler();
@@ -1323,7 +1324,7 @@ const RUNNERS = {
     const seconds = options.holdSeconds ?? HAND_PRESET_S, runs = [];
     for (const preset of listed.slice(0, 2)) {
       if (!begin(options, preset === listed[0] ? 'first' : 'second')) continue;
-      step(`Hands preset ${preset.name} for ${seconds} seconds: starting ${run.label} with it, which restarts for each preset. The first start after an update can take a few minutes. ${MOVE}`);
+      step(`Hands preset ${preset.name} for ${seconds} seconds: starting ${run.label} with it, which restarts for each preset. The first start after an update can take a few minutes. ${MOVE}`, undefined, dialogSettings(['Hands preset', preset.name]));
       await run.chooseHandPreset(preset);
       await run.start({ handTimeline: false });
       runs.push({ preset, phase: await run.hold(preset.name, seconds) });
@@ -1339,7 +1340,7 @@ const RUNNERS = {
     const views = [];
     for (const view of CAMERA_VIEWS) {
       if (!begin(options, view.on ? 'on' : 'off')) continue;
-      step(`camera view ${view.on ? 'ON' : 'OFF'} for ${CAMERA_VIEW_S} seconds: starting ${run.label}${view.on ? ' again' : ', which restarts for the camera view on'}. The first start after an update can take a few minutes. ${MOVE}`);
+      step(`camera view ${view.on ? 'ON' : 'OFF'} for ${CAMERA_VIEW_S} seconds: starting ${run.label}${view.on ? ' again' : ', which restarts for the camera view on'}. The first start after an update can take a few minutes. ${MOVE}`, undefined, dialogSettings(['Camera view', view.on]));
       await run.start({ handTimeline: true });
       await switchCameraView(run, view.on);
       const phase = await run.hold(view.name, CAMERA_VIEW_S);
@@ -1912,8 +1913,8 @@ function folderSize(folder) {
 }
 
 // A full run's numbered steps: finding the panel, closing the app and the results, and the check's own. Mode: each lane start's own start, hold and two live switches, and the native reference's start and hold;
-// Input choices: each start, and when the person answers, what collectInputs numbers; App launch: Open and Relaunch; Recorder photo and Hands: its five; Headset stereo photos: on each link, its start, hold and two live switches.
-const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 3 + MODE_LANES.reduce((n, lane) => n + lane.starts.length * 4, 0) + 2, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: 5, 'pointer-input': 9, launch: 5, recordings: 8, eyes: 3 + 2 * 4, 'voice-microphone': 4 };
+// Input choices: each start, and when the person answers, what collectInputs numbers; App launch: Open, Relaunch and, on Browser and Desktop, Stop while launching, a second press and each monitor (one step for all monitors), which with finding the panel, closing and the results make 8 on Browser and Desktop and 5 on Headset; Recorder photo and Hands: its five; Headset stereo photos: on each link, its start, hold and two live switches.
+const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 3 + MODE_LANES.reduce((n, lane) => n + lane.starts.length * 4, 0) + 2, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: 5, 'pointer-input': 9, launch: (_, options) => options.platform === 'headset' ? 5 : 8, recordings: 8, eyes: 3 + 2 * 4, 'voice-microphone': 4 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
@@ -1925,15 +1926,16 @@ async function captureCheck(options) {
   const check = CHECKS.find(c => c.id === options.check);
   if (!check) throw new Error('Unknown PC check');
   selectedParts(check.id, options.part);
+  if (check.id === 'launch' && options.platform === 'headset' && options.part && options.part !== 'all' && !HEADSET_LAUNCH_PARTS.includes(options.part)) throw new Error('This App launch step is for Browser and Desktop; Headset has Open app and Relaunch app.');
   if (options.platform && !platformsFor(check.id).includes(options.platform)) throw new Error('This check cannot use the selected platform.');
   const startedAt = new Date();
   options.logFile = logFileFor(check.id, options.out, startedAt);
   if (Number.isSafeInteger(options.attempt) && options.attempt > 1) options.logFile = options.logFile.replace(/\.txt$/, `-attempt-${options.attempt}.txt`);
   const log = context().createLog?.(options.logFile) ?? new RunLog(options.logFile);
   context().log = log;
-  const counted = STEP_COUNTS[check.id], total = typeof counted === 'function' ? counted(!!context().answer) : counted ?? selectedParts(check.id, options.part).length;
+  const counted = STEP_COUNTS[check.id], total = typeof counted === 'function' ? counted(!!context().answer, options) : counted ?? selectedParts(check.id, options.part).length;
   let n = 0;
-  const step = (text, preparation) => { context().instruction?.(text, preparation); log.say(`\n[${clock()}] Step ${++n} of ${total}: ${text}`); };
+  const step = (text, preparation, displayInstruction) => { context().instruction?.(text, preparation, displayInstruction); log.say(`\n[${clock()}] Step ${++n} of ${total}: ${text}`); };
   const envPort = Number(process.env.XRB_PANEL_PORT) || null;
   const ports = options.port ? [options.port] : [...new Set([envPort, ...PANEL_PORTS].filter(Boolean))];
 

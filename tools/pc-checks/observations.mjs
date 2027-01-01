@@ -1,4 +1,12 @@
 import { observeHeadset } from './immersive.mjs';
+import { dialogSettings } from './dialog-copy.mjs';
+
+export async function askObservation({ answer, signal, log, ownedOnly }, question, choices, display) {
+  if (!answer) throw new Error(`Wearer observation required: ${question}`);
+  const observation = await answer(question, choices, signal, display);
+  log?.record(`${question} ${ownedOnly && !choices.includes(observation) ? 'Custom observation (local only)' : observation}`);
+  return observation;
+}
 
 /**
  * The page's reading after the wearer's answer: pickup, aim and a live change need a sample after it, not the last second's pose.
@@ -33,9 +41,9 @@ export async function collectInputs(run, variant, io) {
         rows.push(row); reading(row);
       };
       if (style) {
-        await ask(`${name}: point at a button. Styles switch automatically. Where is the dot?`, ['On target','Offset','No dot','Could not tell']);
+        await ask(`${name}: point at a button. Styles switch automatically. Where is the dot?`, ['On target','Offset','No dot','Could not tell'], {question:'Point at a button: where is the dot?'});
         await sample(`${name}: aim`);
-        await ask(`${name}: how does the dot look?`, ['Sharp','Blurred','No dot','Could not tell']);
+        await ask(`${name}: how does the dot look?`, ['Sharp','Blurred','No dot','Could not tell'], {question:'How does the dot look?'});
       } else if (variant.controllers) {
         await ask('Put both controllers down and raise your hands.', ['Hands raised','Could not tell']);
         await sample('Before pickup');
@@ -64,8 +72,8 @@ export async function collectAppearance(run, part, presets, io) {
     // Nothing reads the run until the last answer, so the Quest menu shown over the app cannot fail the step.
     await ask('Open the Quest menu and look closely at its hands, then close it.', ['Reference seen','Reference unavailable']);
     const choices = ['Matches reference','Different','No hands','Could not compare'];
-    await ask(`In ${mode.toUpperCase()}, how do the app's fingers look next to the Quest's own hands?`, choices);
-    await ask('How does the app\'s wrist edge look next to the Quest\'s own hands?', choices);
+    await ask(`In ${mode.toUpperCase()}, how do the app's fingers look next to the Quest's own hands?`, choices, {question:'Bend your fingers: do they match the headset hands?', settings:dialogSettings(['Mode',mode.toUpperCase()])});
+    await ask("How does the app's wrist edge look next to the Quest's own hands?", choices);
     for (const side of ['left','right']) await ask(`Does a button respond when you touch it with your ${side} hand?`, ['Responded','Did not respond','Could not tell']);
     if (stop.moved() && !flagged) reading({ ...settings, presetName, movedOn: true });
     return { preset: presetName, mode: settings.mode, observed: true, movedOn: stop.moved() };

@@ -2007,13 +2007,14 @@ const QUEST_DRAWN = { phase: 'running', headset: { stage: 'immersive', pageLoade
 
 test('while XR Build Dev has not drawn, the dialog names each stage, ending with the app open and the headset to put on', async t => {
   const panel = await questPanel(t, { launch: 'open-until-frame', states: [{ phase: 'idle' }, { phase: 'starting' }, QUEST_OPENING, QUEST_LOADED, QUEST_DRAWN] });
-  const said = [], questions = [];
-  await panel.run({ instruction: text => said.push(text), answer: async (question, choices) => { questions.push(question); return choices[0]; }, reading: () => {} });
+  const said = [], displayed = [], questions = [];
+  await panel.run({ instruction: (text, _preparation, display) => { said.push(text); if (display) displayed.push(display); }, answer: async (question, choices) => { questions.push(question); return choices[0]; }, reading: () => {} });
   const at = pattern => said.findIndex(text => pattern.test(text));
   assert.ok(at(/^Preparing the app$/) >= 0, said.join(' | '));
   assert.ok(at(/^Starting the app$/) > at(/^Preparing the app$/));
   assert.ok(at(/^Opening the app on the headset$/) > at(/^Starting the app$/));
   assert.ok(at(/^Put on the headset$/) > at(/^Opening the app on the headset$/));
+  assert.deepEqual(displayed.slice(0, 5), ['Preparing the app', 'Starting the app', 'Opening the app on the headset', 'Put on the headset', 'Input: Hands only']);
   assert.equal(questions.length, 1);
 });
 

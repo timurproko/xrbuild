@@ -987,9 +987,11 @@ Live core runtime: while an embedded app (UI Kit, Launcher) runs with **Dev serv
 edits to `packages/runtime` (its `package.json`, `README.md` and `src/`) into that run's working-generation runtime
 copy, so the dev server hot-reloads UI kit, theme and SDK changes without a rebuild. The run log names the link and
 each mirrored file. Each replacement is staged beside its destination and published by rename, so readers see a
-complete old or new file, never a temporarily empty manifest or partial module. Failed replacements retain the old
-file and remove their staging file. The copy stays equal to the core runtime, so the next Run or Build accepts it; built runs,
-packaging and custom projects' own `runtime/` copies are never mirrored.
+complete old or new file, never a temporarily empty manifest or partial module. On Windows the panel retries briefly
+when a reader blocks the rename. If replacement still fails, the panel keeps the old file, removes the staging file and
+rechecks that path on a later pass while the run is active, even if it is not saved again. The copy catches up to the
+core runtime, so the next Run or Build accepts it. Built runs, packaging and custom projects' own `runtime/` copies
+are never mirrored.
 
 Workspace apps' core copies: an app made by Copy or Duplicate carries its own `runtime/` (`"@app/runtime":
 "file:./runtime"`) and `libraries/<name>/` copies of the component libraries it uses. **Rebuild** always brings
@@ -1064,7 +1066,10 @@ until the job ends, and a page polling extensions would otherwise hold all six o
 so its ping could not get through and it showed **Session closed**. Only freshness-dependent actions have the 10-second
 deadline; they refuse with retry guidance without starting a second scan or replaying the action.
 A page read starts a new discovery only when the last one is over 30 seconds old, or over one second while plugin
-services wait to load a found change or report a problem; every action rescans first. Open pages poll gated reads
+services wait to load a found change or report a problem. An action that installs, sets up, removes, builds, runs or
+publishes, or uses a plugin service, rescans first. Settings writes, Hands edits, running-app and preview controls,
+activity lines and photos change no plugin file and need no fresh plugin data, so they answer without a scan; the route
+table in each feature's `routes.ts` says which is which. Open pages poll gated reads
 several times a second, so a shorter age keeps discovery running most of the time.
 When diagnosing, try `/api/ping` and `/api/run/state` first. Discovery lasting over two seconds writes stage
 timings to the workspace's `logs\panel\control-panel.log`. If ping itself stalls, investigate the process or main thread instead.

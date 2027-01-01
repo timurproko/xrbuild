@@ -42,7 +42,7 @@ export function connectRecordedInputSocket(url: string, boot: NativeInputBootstr
     if (closed) return;
     try {
       if (input.length + data.length > maxResponse + 65536) throw new Error();
-      input = Buffer.concat([input, data]);
+      input = Buffer.concat([input, Buffer.from(data)]);
       if (!upgraded) {
         const at = input.indexOf('\r\n\r\n'); if (at < 0) { if (input.length > 8192) throw new Error(); return; }
         const response = input.subarray(0, at).toString(), expected = createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');

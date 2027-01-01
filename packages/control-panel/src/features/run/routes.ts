@@ -33,7 +33,9 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
     sendJson(res, 200, { route: current.route, projection: current.projection });
     return HANDLED;
   }),
-  route('POST', 'preview/projection', 'sync', false, async ({ req, res }) => {
+  // The controls of a running app act on its host or preview and never on plugin files or services, so none waits for a plugin
+  // scan: one took 1 to 5 s on a real panel, and past its 10 s deadline on a busy PC it refused the control.
+  route('POST', 'preview/projection', 'independent', false, async ({ req, res }) => {
     const { route: scopeRoute, token, projection } = await readJson<{ route?: string; token?: string; projection?: string }>(req);
     const current = ports.previewProjection();
     if (!current || scopeRoute !== current.route || token !== current.token) throw new HttpError(409, 'preview projection scope is not active');
@@ -44,7 +46,7 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
     sendJson(res, 200, { route: scopeRoute, projection });
     return HANDLED;
   }),
-  route('POST', 'preview/close', 'sync', false, async ({ req, res }) => {
+  route('POST', 'preview/close', 'independent', false, async ({ req, res }) => {
     const { route: scopeRoute, token, session } = await readJson<{ route?: string; token?: string; session?: string }>(req);
     const current = ports.previewProjection();
     if (!current || !current.fullscreen || scopeRoute !== current.route || token !== current.token || session !== current.session)
@@ -69,19 +71,19 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
     sendJson(res, 200, { state: ports.runner.state(), log: ports.runner.logLines() });
     return HANDLED;
   }),
-  route('POST', 'run/pause', 'sync', false, async ({ req, res }) => {
+  route('POST', 'run/pause', 'independent', false, async ({ req, res }) => {
     const body = await readJson<{ paused?: unknown }>(req);
     if (typeof body?.paused !== 'boolean') throw new HttpError(400, 'paused must be a boolean');
     try { await ports.runner.setPaused(body.paused); } catch (error) { throw new HttpError(409, (error as Error).message); }
     sendJson(res, 200, ports.runner.state());
     return HANDLED;
   }),
-  route('POST', 'run/clear-log', 'sync', false, ({ res }) => {
+  route('POST', 'run/clear-log', 'independent', false, ({ res }) => {
     ports.runner.clearLog();
     sendJson(res, 200, { cleared: true });
     return HANDLED;
   }),
-  route('POST', 'run/stop-owned', 'sync', false, async ({ req, res }) => {
+  route('POST', 'run/stop-owned', 'independent', false, async ({ req, res }) => {
     const body = await readJson<{ projectId?: unknown; startedMs?: unknown }>(req), current = ports.runner.state();
     if (!Number.isFinite(body.startedMs) || !body.projectId || body.projectId !== current.projectId || body.startedMs !== current.startedMs || current.phase === 'idle') throw new HttpError(409, 'The measured run is no longer active');
     await ports.stopRun();
@@ -93,7 +95,7 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
     sendJson(res, 200, ports.runner.state());
     return HANDLED;
   }),
-  route('POST', 'run/frame-governor', 'sync', false, async ({ req, res }) => {
+  route('POST', 'run/frame-governor', 'independent', false, async ({ req, res }) => {
     // Either the switch (`enabled`) or every stepper's value (`tuning`), for the run that drew the control.
     const body = await readJson<{ projectId?: unknown; runEpoch?: unknown; enabled?: unknown; tuning?: Record<string, unknown> }>(req);
     const tuning = body?.tuning && typeof body.tuning === 'object' && !Array.isArray(body.tuning)
@@ -106,7 +108,7 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
     catch (error) { throw new HttpError(409, (error as Error).message); }
     return HANDLED;
   }),
-  route('POST', 'run/cameras', 'sync', false, async ({ req, res }) => {
+  route('POST', 'run/cameras', 'independent', false, async ({ req, res }) => {
     const { enabled } = await readJson<{ enabled?: boolean }>(req);
     if (typeof enabled !== 'boolean') throw new HttpError(400, 'enabled must be a boolean');
     try { await ports.runner.setCameras(enabled); }
@@ -114,7 +116,7 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
     sendJson(res, 200, ports.runner.state());
     return HANDLED;
   }),
-  route('POST', 'run/view', 'sync', false, async ({ req, res }) => {
+  route('POST', 'run/view', 'independent', false, async ({ req, res }) => {
     const { flat } = await readJson<{ flat?: boolean }>(req);
     try {
       await ports.runner.setView(flat === true);
@@ -124,7 +126,7 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
     sendJson(res, 200, ports.runner.state());
     return HANDLED;
   }),
-  route('POST', 'run/stop-foreign', 'sync', false, async ({ req, res }) => {
+  route('POST', 'run/stop-foreign', 'independent', false, async ({ req, res }) => {
     const { pid } = await readJson<{ pid?: number }>(req);
     if (!pid || !ports.runner.state().foreign.some((f) => f.pid === pid)) throw new HttpError(400, 'not a host reported as running elsewhere');
     await ports.runner.stopForeign(pid);

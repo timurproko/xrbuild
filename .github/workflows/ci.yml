@@ -22,11 +22,11 @@ on:
 permissions:
   contents: read
 
-# New PR heads cancel older runs of their branch, and so does a dispatch on that branch. Runs on main each get their own
-# group so every main commit's CI completes independently.
+# PR heads replace older PR runs, while branch dispatches replace only other dispatches, never PR CI.
+# Reruns cannot cancel another run; main events keep per-run groups.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-branch-{0}', github.head_ref) || (github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch && format('ci-branch-{0}', github.ref_name)) || format('ci-run-{0}', github.run_id) }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'pull_request' && format('ci-branch-{0}', github.head_ref) || (github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch && format('ci-dispatch-{0}', github.ref_name)) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.run_attempt == '1' }}
 
 jobs:
   plan:
@@ -66,10 +66,10 @@ jobs:
           fetch-depth: 0
           ref: ${{ needs.plan.outputs.checkout || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
       - run: node tools/name-guard/name-guard.mjs check
       # Vendored packages must equal their pinned public upstream archive byte for byte: a PR re-downloads the packages it
@@ -102,8 +102,8 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.checkout || github.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -148,7 +148,7 @@ jobs:
         run: node tools/pr-automation/failing-tests.mjs --job "Node tests" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
       - name: Upload the job's failed tests
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: failed-tests-node
           path: ${{ runner.temp }}/failed-tests/failed-tests.json
@@ -187,8 +187,8 @@ jobs:
         if: ${{ needs.plan.outputs.retry && fromJSON(needs.plan.outputs.retry).staleBase }}
         with:
           retry: ${{ needs.plan.outputs.retry }}
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -231,7 +231,7 @@ jobs:
           browser-modules: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}/served-modules.json', runner.temp) || '' }}
       - name: Keep the group's file durations
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: control-panel-durations-${{ matrix.group }}
           path: .artifacts/file-durations.json
@@ -239,7 +239,7 @@ jobs:
           retention-days: 14
       - name: Keep the group's UI captures
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: panel-ui-proof-${{ matrix.group }}
           path: ${{ runner.temp }}/panel-ui-proof/*.png
@@ -247,7 +247,7 @@ jobs:
           retention-days: 7
       - name: Upload browser failure diagnostics
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: control-panel-${{ matrix.group }}-browser-failures
           path: ${{ runner.temp }}/control-panel-browser-failures
@@ -258,7 +258,7 @@ jobs:
         run: node tools/pr-automation/failing-tests.mjs --job "${{ matrix.name }}" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
       - name: Upload the job's failed tests
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: failed-test-names-control-panel-${{ matrix.group }}
           path: ${{ runner.temp }}/failed-tests/failed-tests.json
@@ -288,8 +288,8 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.checkout || github.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -322,7 +322,7 @@ jobs:
           XRB_TEST_ROOT: ${{ runner.temp }}/embedded-fixtures
       - name: Upload browser failure diagnostics
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: embedded-browser-failures
           path: ${{ runner.temp }}/embedded-browser-failures
@@ -333,7 +333,7 @@ jobs:
         run: node tools/pr-automation/failing-tests.mjs --job "Embedded public boundaries" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
       - name: Upload the job's failed tests
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: failed-tests-embedded
           path: ${{ runner.temp }}/failed-tests/failed-tests.json
@@ -355,8 +355,8 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.checkout || github.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -383,7 +383,7 @@ jobs:
           XRB_TEST_ROOT: ${{ runner.temp }}/public-build-gate
       - name: Upload gate diagnostics on failure
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: public-build-gate-reports
           path: .artifacts/public-build-reports
@@ -394,7 +394,7 @@ jobs:
         run: node tools/pr-automation/failing-tests.mjs --job "Public build targets and leak gates" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
       - name: Upload the job's failed tests
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: failed-tests-public-build
           path: ${{ runner.temp }}/failed-tests/failed-tests.json
@@ -414,14 +414,14 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.checkout || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/native-deps
           key: native-deps-${{ hashFiles('tools/fetch-deps/deps.lock.json', 'tools/fetch-deps/sources.mjs') }}
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node tools/fetch-deps/fetch-deps.mjs
       # All GUI fixtures run on an inactive private desktop, never the interactive desktop.
@@ -524,6 +524,11 @@ jobs:
         env:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
           XRB_TEST_ROOT: ${{ runner.temp }}/host-launch-native
+      - name: App launch steps with the real host
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/launch-readings-native.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_ROOT: ${{ runner.temp }}/launch-readings-native
       - name: Package the compiled host and bundled provider
         run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- packages/control-panel/test/native-package.fixture.ts
         env:
@@ -534,7 +539,7 @@ jobs:
         run: node tools/pr-automation/failing-tests.mjs --job "Host build and tests" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
       - name: Upload the job's failed tests
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: failed-tests-native
           path: ${{ runner.temp }}/failed-tests/failed-tests.json

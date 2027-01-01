@@ -219,6 +219,18 @@ export function lockImporters(lock: string): Set<string> {
   }
   return importers;
 }
+/**
+ * Whether any importer of a pnpm lockfile declares a dependency. pnpm writes no virtual-store lock
+ * (node_modules/.pnpm/lock.yaml), and removes a leftover one, when none does (isEmptyLockfile in its lockfile writer).
+ */
+function lockDeclaresDependencies(lock: string): boolean {
+  let inside = false;
+  for (const line of lock.split(/\r?\n/)) {
+    if (/^\S/.test(line)) { inside = line.trim() === 'importers:'; continue; }
+    if (inside && /^ {4}(dependencies|devDependencies|optionalDependencies):/.test(line)) return true;
+  }
+  return false;
+}
 /** Installed package folders keep their dependency links; with a lockfile only the folders it installs are checked. */
 async function packageLinksReady(root: string, entries: Awaited<ReturnType<typeof readPackageGraph>>, importers?: Set<string>): Promise<boolean> {
   const checked = await inFileBatches(entries, async ({ file, bytes }) => {
@@ -244,7 +256,7 @@ export async function packageGraphReady(root: string, scope: 'all' | 'packagers'
   const lock = await fs.readFile(path.join(root, 'pnpm-lock.yaml'), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (lock !== null) {
     const installed = await fs.readFile(path.join(root, 'node_modules', '.pnpm', 'lock.yaml'), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-    if (installed === null || normalizedLock(lock) !== normalizedLock(installed)) return false;
+    if (installed === null ? lockDeclaresDependencies(lock) : normalizedLock(lock) !== normalizedLock(installed)) return false;
   }
   const stamp = await fs.readFile(path.join(root, PACKAGE_GRAPH_STAMP), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (stamp === null) return false;

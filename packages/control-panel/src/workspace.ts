@@ -1,6 +1,7 @@
 // Selected integration and project roots (design D1, D6), logically outside the core.
 // The panel creates them from templates/workspace or templates/projects and new projects from templates/app; it only adds
 // files that are missing and never runs git there (versioning the workspace is the user's choice).
+import { realpathSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { assertWritablePath } from './project-access.ts';
@@ -161,3 +162,8 @@ export async function writeEditorConfig(core: string, workspace: string): Promis
   await fs.writeFile(file, text, 'utf8');
   return true;
 }
+
+/** A folder as one name whichever way it was spelled: its real path, lower-cased as Windows compares it. */
+export const canonicalPath = (p: string) => {
+  try { return realpathSync.native(p).toLowerCase(); } catch { return path.resolve(p).toLowerCase(); }
+};
