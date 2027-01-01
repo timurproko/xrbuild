@@ -52,7 +52,7 @@ test('Delete all results asks first, then deletes the selected test\'s results a
     await evaluate(`${item}.click()`);
     await wait(evaluate, `!!${dialog} && ${dialog}.open`);
     assert.equal(await evaluate(`document.getElementById('test-delete-all-title').textContent`), 'Delete all results?');
-    assert.match(String(await evaluate(`${dialog}.querySelector('.ds-dialog-description').textContent`)), /^2 results of .+ will be permanently deleted with their reports, logs and ZIPs\. This cannot be undone\.$/);
+    assert.match(String(await evaluate(`${dialog}.querySelector('.ds-dialog-description').textContent`)), /^2 results of .+ will be permanently deleted with their reports and logs\. This cannot be undone\.$/);
     assert.deepEqual(await evaluate(`[...${dialog}.querySelectorAll('button')].map(b=>b.textContent.trim())`), ['Cancel', 'Delete all']);
     await press('Cancel');
     await wait(evaluate, `!${dialog}`);

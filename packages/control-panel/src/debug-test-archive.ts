@@ -3,10 +3,8 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { HttpError } from './http.ts';
 import { plainDirectoryParents, takeExclusiveLock, type ExclusiveLock } from './private-storage.ts';
-import { fileStamp } from '@xr-build/pc-checks/engine';
 import { diagnosticText, legacyDiagnosticLog } from './debug-test-diagnostics.ts';
 import { parseHandTimeline } from './hand-timeline.ts';
-import { writeFolderZip } from './zip-writer.ts';
 import { isSharedResult, isTestLog, isTestTimeline, type CheckRun, type RunFile } from '../ui/shared/models/debug-tests.ts';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -15,6 +13,9 @@ const keepMs = 30 * 24 * 3600000;
 const captureName = /^pc-check-[a-z-]+-\d{4}-\d{2}-\d{2}-\d{6}(?:-[a-z0-9-]+)?\.(?:txt|json)$/;
 /** Crash recovery reads these while a run is active; a finalized run no longer needs them. */
 const programFiles = ['journal.json', 'evidence.json', 'copy.json'];
+/** A text file over this is listed by name and size in Output instead of pasted; a normal run's log and report stay far under it. */
+const outputLimit = 1024 * 1024;
+const byteSize = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes < outputLimit ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / outputLimit).toFixed(1)} MB`;
 export const appReference = (id: string) => createHash('sha256').update(id).digest('hex').slice(0, 24);
 
 async function textFile(file: string, limit = 2 * 1024 * 1024): Promise<string> {
@@ -203,7 +204,7 @@ export class TestArchive {
       const runs = rows.slice(0, 100).flatMap(row => {
         const run = byId.get(row.run);
         if (!run || run.status !== 'Done' || run.check !== row.check) return [];
-        return [{ ...run, finalized: row.finalized, files: [{ id:'archive', name:`pc-check-${row.check}-${fileStamp(new Date(row.start))}.zip` }, ...run.files] }];
+        return [{ ...run, finalized: row.finalized }];
       });
       this.cached = { stamp, runs };
     }
@@ -394,8 +395,7 @@ export class TestArchive {
     return this.serial(async () => {
       const run = (await this.savedRuns()).find(run => run.id === runId);
       const file = run?.files.find(file => file.id === artifact);
-      if (!file || !run || (artifact !== 'archive' && !isSharedResult(file) && !captureName.test(file.name))) throw new HttpError(404, 'The saved diagnostic file was not found.');
-      if (artifact === 'archive' && !content) return this.zip(run, file.name);
+      if (!file || !run || (!isSharedResult(file) && !captureName.test(file.name))) throw new HttpError(404, 'The saved diagnostic file was not found.');
       return this.savedFile(run, file, content, share);
     });
   }
@@ -404,30 +404,42 @@ export class TestArchive {
     if (!this.legacy) throw new HttpError(404, 'The saved diagnostic file was not found.');
     return path.join(this.legacy, file.location, run.id);
   }
-  private async zip(run: CheckRun, name: string) {
-    const folder = this.folder(run);
-    await plainDirectoryParents(folder);
-    const full = path.join(folder, name);
-    const stage = path.join(folder, `.zip-${randomUUID()}`);
-    await fs.mkdir(stage);
-    try {
-      const entries = path.join(stage, 'entries'), zip = path.join(stage, 'archive.zip');
-      await fs.mkdir(entries);
-      const files = run.files.filter(isSharedResult);
-      const counts = new Map<string, number>();
-      for (const {name} of files) counts.set(name.toLowerCase(), (counts.get(name.toLowerCase()) ?? 0) + 1);
-      for (const file of files) {
-        const member = await this.savedFile(run, file, false, true);
-        const directory = (counts.get(member.name.toLowerCase()) ?? 0) > 1 ? path.join(entries, file.location ?? 'run') : entries;
-        await fs.mkdir(directory, {recursive:true});
-        const target = path.join(directory, member.name), stamp = new Date(run.start);
-        await fs.copyFile(member.full, target, fs.constants.COPYFILE_EXCL);
-        await fs.utimes(target, stamp, stamp);
+  /** A saved run's folder, for opening it in Explorer. */
+  async runFolder(runId: string) {
+    return this.serial(async () => {
+      const run = (await this.savedRuns()).find(run => run.id === runId);
+      if (!run) throw new HttpError(404, 'The saved result was not found.');
+      const folder = this.folder(run);
+      await plainDirectoryParents(folder);
+      return folder;
+    });
+  }
+  /**
+   * Every text file of a saved run as one text for pasting: the readable log first, the report last, each under a heading
+   * with its name and redacted as a shared copy is. A file that is not text, a raw timeline and a file over the limit are
+   * listed with their size at the end instead.
+   */
+  async output(runId: string): Promise<{ text: string; folder: string }> {
+    return this.serial(async () => {
+      const run = (await this.savedRuns()).find(run => run.id === runId);
+      if (!run) throw new HttpError(404, 'The saved result was not found.');
+      const folder = this.folder(run), listed = new Set<string>(), parts: string[] = [], left: string[] = [];
+      const rank = (file: RunFile) => file.id === 'report' ? 3 : isTestLog(file.name) ? 0 : file.name === 'observations.txt' ? 1 : 2;
+      const files = run.files.filter(isSharedResult).map((file, index) => ({ file, index })).sort((a, b) => rank(a.file) - rank(b.file) || a.index - b.index);
+      for (const { file } of files) {
+        listed.add(file.name);
+        const size = (await fs.lstat(path.join(this.fileFolder(run, file), file.name))).size;
+        if (isTestTimeline(file.name) || size > outputLimit) { left.push(`${file.name} (${byteSize(size)})`); continue; }
+        const saved = await this.savedFile(run, file, false, true);
+        parts.push(`===== ${file.name} =====\n${(await textFile(saved.full, outputLimit * 2)).trimEnd()}\n`);
       }
-      await writeFolderZip(entries, zip);
-      await fs.rename(zip, full);
-      return { full, name };
-    } finally { await fs.rm(stage, { recursive:true, force:true }); }
+      for (const entry of await entriesOf(folder)) {
+        if (!entry.isFile() || listed.has(entry.name) || programFiles.includes(entry.name) || /^pc-check-.*\.zip$/.test(entry.name)) continue;
+        left.push(`${entry.name} (${byteSize((await fs.lstat(path.join(folder, entry.name))).size)})`);
+      }
+      if (left.length) parts.push(`===== Not included; open the folder for them =====\n${left.join('\n')}\n`);
+      return { text: parts.join('\n'), folder: path.basename(folder) };
+    });
   }
   private async savedFile(run: CheckRun, file: RunFile, content: boolean, share: boolean): Promise<{ full: string; name: string; text?: string }> {
     const artifact = file.id;

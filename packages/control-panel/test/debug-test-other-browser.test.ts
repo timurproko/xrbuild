@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { TestArchive } from '../src/debug-test-archive.ts';
-import { inspectZip } from '../src/artifact-zip.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import type { CheckRun, TestState } from '../ui/shared/models/debug-tests.ts';
@@ -42,7 +41,8 @@ test('Debug Tests saves an Other answer (typed in What did you see?) from the di
     const shown=JSON.parse(await evaluate(`document.querySelector('[data-run="${id}"] pre.log').textContent`));
     assert.deepEqual(shown.observations,[{part:'open',attempt:1,question,answer}]);
   });
-  const archive=new TestArchive(diagnosticsDir), zip=await archive.file(id,'archive',false,true), entries=new Map<string,string>();
-  await inspectZip(zip.full,async(name,stream)=>{const chunks:Buffer[]=[];for await(const chunk of stream)chunks.push(Buffer.from(chunk));entries.set(name,Buffer.concat(chunks).toString('utf8'));});
+  const { text: output } = await new TestArchive(diagnosticsDir).output(id);
+  assert.ok(output.includes(`"answer": ${JSON.stringify(answer)}`),'the Output text holds the answer');
+});
   assert.deepEqual(JSON.parse(entries.get('report.json')!).observations,[{part:'open',attempt:1,question,answer}]);
 });

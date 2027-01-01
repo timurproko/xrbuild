@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react';
-import { Badge, Button, CodeBlock, Flex, IconButton, Input, Item, ItemList, Notice, SelectField, Stack } from '../../design-system/components/index.ts';
+import { useState } from 'react';
+import { Badge, Button, CodeBlock, Flex, IconButton, Input, Item, ItemList, SelectField, Stack } from '../../design-system/components/index.ts';
 import { Dialog, DialogActions, EmptyState } from '../../design-system/composites/index.ts';
 import { copyWithStatus, showCopyStatus } from '../../design-system/enhancers/job-log.js';
 import { duration } from '../../shared/duration.ts';
-import { resultFiles, type CheckItem, type CheckRun, type RunFile } from '../../shared/models/debug-tests.ts';
+import { type CheckItem, type CheckRun } from '../../shared/models/debug-tests.ts';
 import { OUTCOME } from './step-labels.ts';
 
 async function testRequest(route: string, body?: Record<string,unknown>) {
@@ -17,43 +17,11 @@ async function testRequest(route: string, body?: Record<string,unknown>) {
 export async function testApi<T>(route = '', body?: Record<string,unknown>): Promise<T> {
   return (await testRequest(route, body)).json();
 }
-async function downloadFile(run: string, file: RunFile) {
-  const response = await testRequest('/download-file', { run, artifact: file.id });
-  const url = URL.createObjectURL(await response.blob()), link = document.createElement('a');
-  link.href = url; link.download = file.name; document.body.append(link); link.click(); link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-type CopyFallback = { file: RunFile; reason: string } | null;
-/** Puts one saved file of a run on the Windows clipboard with the Copied pill on its button, or keeps why it could not. */
-function useFileCopy(run: CheckRun) {
-  const [fallback, setFallback] = useState<CopyFallback>(null);
-  const copying = useRef(false);
-  const copy = async (button: HTMLButtonElement, file: RunFile) => {
-    if (copying.current) return;
-    copying.current = true;
-    button.parentElement?.querySelector(':scope > .ds-copy-pill')?.remove();
-    setFallback(null);
-    try {
-      if (!['localhost', '127.0.0.1'].includes(location.hostname)) throw new Error('Copy file is available only on the computer running the panel.');
-      const answer = await testApi<{ copied: boolean }>('/copy-file', { run: run.id, artifact: file.id });
-      if (!answer.copied) throw new Error('Could not copy the file to the Windows clipboard.');
-      showCopyStatus(button);
-    } catch (error) {
-      setFallback({ file, reason: (error as Error).message });
-    } finally { copying.current = false; }
-  };
-  return { fallback, copy };
-}
-// A run's ZIP holds every file the run saved, so it is the one row; a run saved without a ZIP offers its files one by one.
-function SavedFiles({ run, copy, warn }: { run: CheckRun; copy(button: HTMLButtonElement, file: RunFile): Promise<void>; warn(text: string): void }) {
-  // The ZIP is copied with the result's own copy button; a run saved without one copies each of its files here.
-  const zip = run.files.filter(file => file.id === 'archive');
-  return <ul className="ds-setup-checks ds-setup-even" aria-label="Saved files">{(zip.length ? zip : resultFiles(run.files)).map(file =>
-    <li className="ds-setup-step" key={file.id}><span className="ds-setup-label mono">{file.name}</span>
-      <Flex align="center" gap={4} wrap={false}>
-        {!zip.length && <IconButton icon="copy" label={`Copy file ${file.name}`} tooltip="Copy file" onClick={event => void copy(event.currentTarget, file)} />}
-        <IconButton icon="folder" label={`Show ${file.name} in Explorer`} tooltip="Show in Explorer" onClick={() => void testApi('/locate',{run:run.id,artifact:file.id}).catch(e => warn(e.message))} />
-      </Flex></li>)}</ul>;
+type Output = { text: string; folder: string };
+// The run's folder is the last line of its Output: its name and the icon that opens it, so the files behind the text can be reached.
+function RunFolder({ run, folder, warn }: { run: string; folder: string; warn(text: string): void }) {
+  return <ul className="ds-setup-checks ds-setup-even" aria-label="Run folder"><li className="ds-setup-step"><span className="ds-setup-label mono">{folder}</span>
+    <IconButton icon="folder" label={`Open folder ${folder}`} tooltip="Open folder" onClick={() => void testApi('/open-folder',{run}).catch(e => warn(e.message))} /></li></ul>;
 }
 function ConfirmDelete({ name, close, confirm }: { name: string; close(): void; confirm(): void }) {
   return <dialog className="ds-dialog ds-dialog-small" aria-labelledby="test-delete-title" ref={d => { if (d && !d.open) d.showModal(); }} onClose={close}>
@@ -62,32 +30,32 @@ function ConfirmDelete({ name, close, confirm }: { name: string; close(): void; 
   </dialog>;
 }
 function ResultRow({ run, scope, app, platform, remove, warn }: { run: CheckRun; scope: string; app: string; platform: string; remove(id: string): void; warn(text: string): void }) {
-  const [open, setOpen] = useState(false), [text, setText] = useState<string | null>(null), [asking, ask] = useState(false);
-  const { fallback, copy } = useFileCopy(run), zip = run.files.find(file => file.id === 'archive');
+  const [open, setOpen] = useState(false), [output, setOutput] = useState<Output | null>(null), [asking, ask] = useState(false);
   // A run's outcome draws its row as Jobs draws a job's: the stripe and badge tone, and a word; a stopped run is grey.
   const look = OUTCOME[run.outcome], when = new Date(run.start).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const name = `${scope} · ${app} · ${platform} · ${when}`;
+  // Both copy buttons put the whole Output on the clipboard as text; the row's own reads it when the row is folded.
+  const read = () => testApi<Output>('/output', { run: run.id });
   const toggle = (now: boolean) => {
     setOpen(now);
-    if (now && text === null) void testApi<{ text: string }>('/file', { run: run.id, artifact: 'report' }).then(value => setText(value.text)).catch(e => warn(e.message));
+    if (now && output === null) void read().then(setOutput).catch(e => warn(e.message));
   };
   // The confirmation is the row's sibling: inside the row's value it would take that slot's right-aligned, bold text.
   return <><Item tone={look.tone} title={scope} detail={`${app} · ${platform} · ${when}`} data-run={run.id}
-    value={<><IconButton icon="copy" className="ds-item-reveal" label={`Copy ZIP of result ${name}`} tooltip={zip ? 'Copy file' : 'No ZIP for this run'} disabled={!zip} onClick={event => zip && void copy(event.currentTarget, zip)} />
+    value={<>{!open && <IconButton icon="copy" className="ds-item-reveal" label={`Copy output of result ${name}`} tooltip="Copy output" onClick={event => void copyWithStatus(event.currentTarget, async () => (output ?? await read()).text).catch(e => warn(e.message))} />}
       <IconButton icon="trash" tone="danger" className="ds-item-reveal" label={`Delete result ${name}`} tooltip="Delete" onClick={() => ask(true)} /><Badge tone={look.tone}>{look.word}</Badge></>}
-    body={<><details open={open} onToggle={event => toggle(event.currentTarget.open)}><summary>Report{run.finalized ? <span className="job-time">{duration(run.finalized - run.start)}</span> : null}</summary>
-      {open && text !== null && <Stack>
-        <CodeBlock variant="log" copy={{ label: 'Copy full report', onClick: event => void copyWithStatus(event.currentTarget, () => text) }}>{text}</CodeBlock>
-        <SavedFiles run={run} copy={copy} warn={warn} />
+    body={<details open={open} onToggle={event => toggle(event.currentTarget.open)}><summary>Output{run.finalized ? <span className="job-time">{duration(run.finalized - run.start)}</span> : null}</summary>
+      {open && output !== null && <Stack>
+        <CodeBlock variant="log" copy={{ label: 'Copy output', onClick: event => void copyWithStatus(event.currentTarget, () => output.text) }}>{output.text}</CodeBlock>
+        <RunFolder run={run.id} folder={output.folder} warn={warn} />
       </Stack>}
-    </details>
-    {fallback && <Notice message={<Flex direction="column" align="start" gap={4}><span>{fallback.reason}</span><Button size="sm" onClick={() => void downloadFile(run.id, fallback.file).catch(e => warn(e.message))}>Download {fallback.file.name}</Button></Flex>} />}</>} />
+    </details>} />
     {asking && <ConfirmDelete name={name} close={() => ask(false)} confirm={() => { ask(false); remove(run.id); }} />}</>;
 }
 /** The confirmation for deleting every result this tab lists: how many, of which test, and that it cannot be undone. */
 export function ConfirmDeleteAll({ count, test, close, confirm }: { count: number; test: string; close(): void; confirm(): void }) {
   return <dialog className="ds-dialog ds-dialog-small" aria-labelledby="test-delete-all-title" ref={d => { if (d && !d.open) d.showModal(); }} onClose={close}>
-    <Dialog title="Delete all results?" titleId="test-delete-all-title" close={null} description={`${count === 1 ? '1 result' : `${count} results`} of ${test} will be permanently deleted with their reports, logs and ZIPs. This cannot be undone.`}
+    <Dialog title="Delete all results?" titleId="test-delete-all-title" close={null} description={`${count === 1 ? '1 result' : `${count} results`} of ${test} will be permanently deleted with their reports and logs. This cannot be undone.`}
       actions={<DialogActions><Button action onClick={close}>Cancel</Button><Button action variant="danger" onClick={confirm}>Delete all</Button></DialogActions>} />
   </dialog>;
 }

@@ -9,7 +9,6 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { TestArchive, appReference } from '../src/debug-test-archive.ts';
-import { inspectZip } from '../src/artifact-zip.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
@@ -66,7 +65,7 @@ test('Debug Tests moves runs saved in the earlier two-folder layout into one fol
   for (const run of [recorded, older]) {
     const folder = path.join(diagnosticsDir, run.check, run.id);
     assert.deepEqual((await fs.readdir(folder)).sort(), ['report.json', run.log].sort(), 'the report and log share one folder, without journal or evidence');
-    assert.deepEqual(history.find(item => item.id === run.id)!.files.map(file => file.name).slice(1), ['report.json', run.log]);
+    assert.deepEqual(history.find(item => item.id === run.id)!.files.map(file => file.name), ['report.json', run.log]);
   }
   assert.equal(history[0].appLabel, 'UI Kit', 'a run keeps what its journal said');
 
@@ -75,14 +74,11 @@ test('Debug Tests moves runs saved in the earlier two-folder layout into one fol
   const report = JSON.parse((await resolveReport(read, `xrbuild-log://v1/${source}/${recorded.id}/report`)).toString());
   assert.deepEqual([report.run, report.check, report.outcome], [recorded.id, 'recordings', 'recorded']);
 
-  // The ZIP and the folder button use the run's one folder.
-  const bundle = await post('download-file', { run: recorded.id, artifact: 'archive' });
-  assert.equal(bundle.status, 200);
-  const zip = path.join(root, 'recorded.zip'); await fs.writeFile(zip, Buffer.from(await bundle.arrayBuffer()));
-  const members = new Map<string, string>();
-  await inspectZip(zip, async (name, stream) => { const chunks: Buffer[] = []; for await (const chunk of stream) chunks.push(Buffer.from(chunk)); members.set(name, Buffer.concat(chunks).toString()); });
-  assert.deepEqual([...members.keys()].sort(), ['report.json', recorded.log].sort());
-  assert.equal(members.get(recorded.log), recorded.logText);
+  // Output and the folder button use the run's one folder.
+  const combined = await (await post('output', { run: recorded.id })).json() as { text: string; folder: string };
+  assert.equal(combined.folder, recorded.id);
+  assert.ok(combined.text.startsWith(`===== ${recorded.log} =====\n${recorded.logText}`), 'the log is first');
+  assert.ok(combined.text.indexOf('===== report.json =====') > combined.text.indexOf(recorded.logText), 'the report is after it');
   const logId = history[0].files.find(file => file.name === recorded.log)!.id;
   assert.deepEqual(await (await post('path', { run: recorded.id, artifact: logId })).json(), { path: path.join(diagnosticsDir, 'recordings', recorded.id, recorded.log) });
 

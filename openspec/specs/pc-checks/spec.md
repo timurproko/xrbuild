@@ -58,7 +58,7 @@ A check that runs an app SHALL find the control panel on its usual ports, openin
 
 ### Requirement: Each run leaves one log in its own folder
 
-Each run SHALL write its log line by line as it runs, into the run's own folder under the Debug diagnostics, and Results SHALL offer it in one ZIP. Git SHALL ignore files named `pc-check-*` that a test run leaves beside the check folder. The log SHALL name the computer, Node.js, panel, workspace, app and core commit, then the steps, results, samples, panel lines and the run's `host.log`. Git SHALL ignore files named `pc-check-*` in that folder.
+Each run SHALL write its log line by line as it runs, into the run's own folder under the Debug diagnostics, and Results SHALL show it in Output with the run's other text files. Git SHALL ignore files named `pc-check-*` that a test run leaves beside the check folder. The log SHALL name the computer, Node.js, panel, workspace, app and core commit, then the steps, results, samples, panel lines and the run's `host.log`. Git SHALL ignore files named `pc-check-*` in that folder.
 
 #### Scenario: Stopped check still leaves its log
 
@@ -893,8 +893,15 @@ The Debug Tests header SHALL always hold the Next step button, disabled while id
 - **THEN** the bar's width and place are the same in each state
 
 ### Requirement: Results can be deleted all at once
-The Results tab's menu SHALL end with a danger item, Delete all results, disabled while the list is empty or a test runs. It SHALL ask in the confirmation modal how many results of which test go, then delete exactly the results the tab lists, with their reports, logs and ZIPs, only inside the results folder and never through a link. A result whose files cannot be deleted SHALL stay listed and be named.
+The Results tab's menu SHALL end with a danger item, Delete all results, disabled while the list is empty or a test runs. It SHALL ask in the confirmation modal how many results of which test go, then delete exactly the results the tab lists, with their reports and logs, only inside the results folder and never through a link. A result whose files cannot be deleted SHALL stay listed and be named.
 
 #### Scenario: Another test's results stay
 - **WHEN** all results of one test are deleted
 - **THEN** the results of other tests remain
+
+### Requirement: A result's Output is every text log as one text
+A result's Output SHALL hold every text file of the run as one text, each under a heading line with its file name, the readable log first and report.json last, redacted as a shared copy is. Both copy buttons, the row's while it is folded and the log block's while it is open, and only one of them shown at a time, SHALL put that whole text on the clipboard as plain text. The panel SHALL make no ZIP. A file that is not text, a raw timeline export and a text file over 1 MB SHALL be listed with its name and size instead, and the last line SHALL show the run's folder name with an icon that opens the folder.
+
+#### Scenario: A failed run is pasted into a chat
+- **WHEN** the person copies Output of a failed run
+- **THEN** the clipboard holds the log, then the report, as text, and the folder line names where the rest is

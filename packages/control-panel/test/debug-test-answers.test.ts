@@ -6,7 +6,6 @@ import fs from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { TestArchive } from '../src/debug-test-archive.ts';
-import { inspectZip } from '../src/artifact-zip.ts';
 import { DebugTests } from '../src/debug-tests.ts';
 import { HttpError, sendJson } from '../src/http.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -85,14 +84,9 @@ test('Debug Tests keeps accepted questions and answers in JSON through Next and 
       assert.deepEqual(report.observations,[{part:part==='all'?null:part,attempt:1,question,answer:savedAnswer},{part:part==='all'?null:part,attempt:1,question:'Is the newly opened app visible and drawing?',answer:'Yes'}],`${check} after ${end}`);
       await assert.rejects(fs.stat(path.join(archive.folder({id,check}),'observations.txt')),{code:'ENOENT'});
       if (custom) {
-        const zip = await archive.file(id,'archive',false,true), entries = new Map<string,string>();
-        await inspectZip(zip.full,async (name,stream) => {
-          const chunks:Buffer[] = []; for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-          entries.set(name,Buffer.concat(chunks).toString('utf8'));
-        });
-        const zipped = JSON.parse(entries.get('report.json')!);
-        assert.equal(zipped.observations[0].answer,savedAnswer);
-        if (end==='stop') assert.ok(!entries.get('report.json')!.includes('Field'));
+        const { text: output } = await archive.output(id);
+        assert.ok(output.includes(`"answer": ${JSON.stringify(savedAnswer)}`),'the answer is in the Output text');
+        if (end==='stop') assert.ok(!output.includes('Field'));
       }
 
     }

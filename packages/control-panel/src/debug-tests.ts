@@ -14,7 +14,6 @@ import { runtimeBlock } from '../ui/shared/models/runtime-block.ts';
 import { brokenResult, missingResult, shareReading, stageOf } from './debug-test-readings.ts';
 import { BuildNeeds, type BuildPorts } from './debug-test-builds.ts';
 import { TestArchive } from './debug-test-archive.ts';
-import { copyWindowsFile, requireFileCopyHost } from './debug-test-clipboard.ts';
 import { diagnosticLog, diagnosticText } from './debug-test-diagnostics.ts';
 import { plainDirectoryParents, type ExclusiveLock } from './private-storage.ts';
 import type { CheckItem, CheckRun, CheckSelection, StepOutcome, TestPrerequisite, TestPrerequisites } from '../ui/shared/models/debug-tests.ts';
@@ -410,13 +409,17 @@ export class DebugTests {
       if (this.active && this.active.check === body.check) throw new HttpError(409,'Stop the test before deleting its results.');
       const { deleted, failed } = await this.ports.archive.removeAll(body.check);
       sendJson(res,200,{ deleted, failed });
-    } else if (['/copy-file','/download-file'].includes(route) && typeof body.run === 'string' && typeof body.artifact === 'string') {
-      if (route === '/copy-file') requireFileCopyHost(req, this.ports.port);
+    } else if (route === '/output' && typeof body.run === 'string') {
+      sendJson(res,200,await this.ports.archive.output(body.run));
+    } else if (route === '/open-folder' && typeof body.run === 'string') {
+      const folder = await this.ports.archive.runFolder(body.run);
+      if (process.platform !== 'win32') throw new HttpError(409,'Explorer is available on Windows.');
+      const child = spawn('explorer.exe',[`"${folder}"`],{detached:true,stdio:'ignore',windowsVerbatimArguments:true});
+      await new Promise<void>((resolve,reject) => child.once('spawn',resolve).once('error',reject)); child.unref();
+      sendJson(res,200,{ opened:true });
+    } else if (route === '/download-file' && typeof body.run === 'string' && typeof body.artifact === 'string') {
       const file = await this.ports.archive.file(body.run, body.artifact, false, true);
-      if (route === '/copy-file') {
-        await copyWindowsFile(file.full);
-        sendJson(res,200,{copied:true});
-      } else {
+      {
         const handle = await fs.promises.open(file.full, 'r');
         try {
           const stat = await handle.stat();
