@@ -42,7 +42,13 @@ function start(t: TestContext, tail: string, options: { pipe?: boolean; env?: No
   const ended = new Promise<void>(resolve => child.once('exit', () => resolve()));
   // Killing the launcher closes its job, which ends whatever a failed assertion left behind. Nothing is signalled by a
   // recorded pid, which may belong to another process by then. The launcher is gone before the scratch folder is removed.
-  onTeardown(t, async () => { if (child.exitCode === null) child.kill(); await Promise.race([exited, sleep(10000)]); });
+  onTeardown(t, async () => {
+    if (child.exitCode === null) child.kill();
+    let timer: NodeJS.Timeout | undefined;
+    const gone = await Promise.race([exited.then(() => true), new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), 10000); })]);
+    clearTimeout(timer);
+    if (!gone) throw new Error('the launcher did not end within 10 s of teardown, so its tree may still run');
+  });
   return { exited, ended, pipe: name, child };
 }
 /** Connects to the launcher's control pipe; resolves once it has said the child runs. */
@@ -65,10 +71,10 @@ async function control(t: TestContext, started: Started) {
 }
 const finalLine = (stderr: string) => stderr.trimEnd().split('\n').at(-1);
 
-test('the built executable has its sources in the repository and needs no runtime DLL or elevation', { skip }, () => {
+test('the built executable names no runtime DLL from the listed set and carries an asInvoker manifest', { skip }, () => {
   for (const source of nativeSources) assert.equal(existsSync(source), true, String(source));
   const binary = readFileSync(launcher!).toString('latin1');
-  assert.doesNotMatch(binary, /vcruntime\d*\.dll|msvcp\d*\.dll|ucrtbase\.dll|api-ms-win-crt/i, 'the C runtime is linked in');
+  assert.doesNotMatch(binary, /vcruntime\d*\.dll|msvcp\d*\.dll|ucrtbase\.dll|api-ms-win-crt/i, 'a listed C runtime DLL name appears in the executable');
   assert.match(binary, /requestedExecutionLevel level=['"]asInvoker['"]/);
 });
 
