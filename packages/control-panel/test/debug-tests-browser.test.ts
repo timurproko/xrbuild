@@ -185,11 +185,14 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     assert.equal(await evaluate(`document.querySelectorAll('[inert]').length`),0,'The page takes clicks again once the test ends');
     await evaluate(`${resultTab('Results')}.click()`);
     // The approved Results rows: the Jobs row with the outcome on its stripe and pill, the report and saved files inside.
-    const row=`document.querySelector('#test-results .item')`, trash=`${row}.querySelector('.ds-item-reveal')`;
+    const row=`document.querySelector('#test-results .item')`, trash=`${row}.querySelector('[aria-label^="Delete result "]')`, rowCopy=`${row}.querySelector('[aria-label^="Copy ZIP of result "]')`;
     await wait(evaluate,`!!${row}`);
     assert.deepEqual(await evaluate(`[${row}.querySelector('.title').textContent,${row}.querySelector('.main .detail').textContent.split(' · ').slice(0,2).join(' · '),${row}.querySelector('.value .state').textContent,${row}.classList.contains('tone-neutral')]`),
       ['Open with Wi-Fi off','UI Kit · Headset','stopped',true]);
     assert.equal(await evaluate(`getComputedStyle(${trash}).opacity`),'0','Delete waits for the row to be hovered or focused');
+    // The closed row copies the run's ZIP too, from a Copy button left of Delete with the report's file tooltip.
+    assert.deepEqual(await evaluate(`[...${row}.querySelector('.value').children].map(e=>e.getAttribute('aria-label')?.replace(/ of result .*| result .*/,'') ?? e.className)`),['Copy ZIP','Delete','state neutral']);
+    assert.deepEqual(await evaluate(`[${rowCopy}.dataset.tooltip,${rowCopy}.disabled,getComputedStyle(${rowCopy}).opacity]`),['Copy file',false,'0']);
     // The rule that shows it on hover shows it to a keyboard too, once focus is in the row.
     await evaluate(`${trash}.focus()`);
     await wait(evaluate,`getComputedStyle(${trash}).opacity==='1'`);
@@ -201,14 +204,13 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
       const name = li.querySelector('.ds-setup-label').textContent;
       return { name, buttons: [...li.querySelectorAll('button')].map(button => button.getAttribute('aria-label')) };
     })`) as {name:string;buttons:string[]}[];
-    assert.match(saved[0]?.name ?? '',/^pc-check-headset-package-.*\.zip$/);
-    assert.equal(saved[1]?.name,'report.json'); assert.match(saved[2]?.name ?? '',/^pc-check-headset-package-.*\.txt$/);
-    assert.equal(saved.length,3);
-    for (const {name, buttons} of saved) assert.deepEqual(buttons,[`Copy file ${name}`,`Show ${name} in Explorer`]);
+    // The ZIP holds every file the run saved, so it is the only row.
+    assert.equal(saved.length,1); assert.match(saved[0]?.name ?? '',/^pc-check-headset-package-.*\.zip$/);
+    assert.deepEqual(saved[0].buttons,[`Copy file ${saved[0].name}`,`Show ${saved[0].name} in Explorer`]);
     // A forwarded request must never touch the host clipboard or announce success; rapid repeats share the pending action.
     await send('Network.enable');
     await send('Network.setExtraHTTPHeaders',{headers:{'X-Forwarded-For':'192.0.2.16'}});
-    await evaluate(`(() => { const copy=${button(`Copy file ${saved[0].name}`)}; copy.click(); copy.click(); })()`);
+    await evaluate(`(() => { const copy=${rowCopy}; copy.click(); copy.click(); })()`);
     await wait(evaluate,`!!${button(`Download ${saved[0].name}`)}`);
     assert.equal(await evaluate(`performance.getEntriesByName(location.origin+'/api/debug/tests/copy-file').length`),1);
     assert.equal(await evaluate(`!!${row}.querySelector('.ds-copy-pill.is-shown')`),false);

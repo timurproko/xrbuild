@@ -86,31 +86,32 @@ test('Debug Tests copies actual report, check log and ZIP files for Explorer and
         assert.fail(expression);
       };
       await wait(`!!document.querySelector('[data-run="${id}"] summary')`);
-      await evaluate(`document.querySelector('[data-run="${id}"] summary').click()`);
-      await wait(`document.querySelectorAll('[aria-label="Saved files"] li').length===4`);
-      const browserFiles = await evaluate(`[...document.querySelectorAll('[aria-label="Saved files"] li span.ds-setup-label')].map(e=>e.textContent)`);
-      assert.deepEqual(browserFiles.slice(1),['report.json',retry,log]);
-      for (const name of browserFiles as string[]) {
-        const artifact = (await archive.history())[0].files.find(file => file.name === name)!;
-        await evaluate(`(() => { const button=document.querySelector('[aria-label="Copy file ${name}"]'); button.click(); button.click(); })()`);
-        await wait(`!!document.querySelector('[aria-label="Copy file ${name}"]').parentElement.querySelector('.ds-copy-pill.is-shown')`);
-        const destination = path.join(workspace, `Explorer paste ${browserFiles.indexOf(name)}`);
+      const artifact = (await archive.history())[0].files.find(file => file.id === 'archive')!, name = artifact.name;
+      // The closed row's Copy, then the report's one ZIP row, each put the run's ZIP on the clipboard.
+      const copies = [`[data-run="${id}"] [aria-label^="Copy ZIP of result "]`, `[aria-label="Copy file ${name}"]`];
+      for (const [index, selector] of copies.entries()) {
+        if (index === 1) {
+          await evaluate(`document.querySelector('[data-run="${id}"] summary').click()`);
+          await wait(`document.querySelectorAll('[aria-label="Saved files"] li').length===1`);
+          assert.deepEqual(await evaluate(`[...document.querySelectorAll('[aria-label="Saved files"] li span.ds-setup-label')].map(e=>e.textContent)`),[name],'the ZIP is the report\'s only file row');
+        }
+        await evaluate(`(() => { const button=document.querySelector(${JSON.stringify(selector)}); button.click(); button.click(); })()`);
+        await wait(`!!document.querySelector(${JSON.stringify(selector)}).parentElement.querySelector('.ds-copy-pill.is-shown')`);
+        const destination = path.join(workspace, `Explorer paste ${index}`);
         await fs.mkdir(destination);
         ps.stdin.write(JSON.stringify({name,destination})+'\n');
         assert.equal((await lines.next()).value,'pasted', `${name} pasted into an Explorer window`);
         const pastedFile = path.join(destination,name);
         const bytes = await fs.readFile(pastedFile);
-        if (artifact.id === 'archive') {
-          const members = new Map<string,string>();
-          await inspectZip(pastedFile, async (member, stream) => {
-            const chunks: Buffer[] = [];
-            for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-            members.set(member,Buffer.concat(chunks).toString());
-          });
-          assert.deepEqual([...members.keys()].sort(),['report.json',log,retry].sort());
-          assert.equal(members.get(retry),retryText);
-        }
-        const original = await archive.file(id,artifact.id,false,artifact.id!=='archive');
+        const members = new Map<string,string>();
+        await inspectZip(pastedFile, async (member, stream) => {
+          const chunks: Buffer[] = [];
+          for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+          members.set(member,Buffer.concat(chunks).toString());
+        });
+        assert.deepEqual([...members.keys()].sort(),['report.json',log,retry].sort(),'the ZIP holds the report and every log the run saved');
+        assert.equal(members.get(retry),retryText);
+        const original = await archive.file(id,artifact.id,false);
         assert.deepEqual(bytes,await fs.readFile(original.full),`${name} has exactly the saved sharing bytes`);
         await send('Page.bringToFront');
         await evaluate(`(() => { const target=document.createElement('textarea'); target.setAttribute('aria-label','Paste attachment');
