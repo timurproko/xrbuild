@@ -58,13 +58,33 @@ export async function collectInputs(run, variant, io) {
   return rows;
 }
 
+// Hand appearance's questions. The Quest's own hands are called Meta hands throughout, and a preset that draws no hand
+// mesh (skeleton or joints only) is asked only whether its bones follow the fingers: it has no skin to compare.
+export const APPEARANCE = {
+  metaHands: 'Open the Quest menu: do you see the Meta hands?',
+  wrist: 'Wrist edge: is it the same as the Meta hands?',
+  fingers: 'Bend your fingers: do they match the Meta hands?',
+  skeleton: 'You should see skeleton hands: do they bend with your fingers?',
+  touch: side => `Touch a button with your ${side} hand: does it respond?`,
+};
+const COMPARE = ['Same','Different','No hands','Could not tell'];
+
+/** Whether the preset draws a hand mesh: true, false, or null when the panel could not say, which asks every question. */
+async function drawsMesh(run, api, presetId) {
+  try {
+    const { choice } = await api(run.port, 'GET', `/api/hands/postprocessing?presetId=${encodeURIComponent(presetId)}`);
+    return !!choice?.selected && choice.enabled !== false;
+  } catch { return null; }
+}
+
 export async function collectAppearance(run, part, presets, io) {
   const { step, api, sleep, ask, reading, relaunch, advance } = io;
   const mode = part.id;
   // Naming no preset keeps the copy's saved Headset Hands choice, so the run uses what the app's Headset Hands tab shows.
   return relaunch(() => observeHeadset(run, { general: { mode, inputs: ['hand'] } }, api, sleep, step, async (read, settings, stop) => {
     // The tab's order: the app's choice, else the first listed preset, else the base default.
-    const presetName = settings.preset ? presets.find(p => p.id === settings.preset)?.name ?? null : presets.find(p => p.id !== 'default')?.name ?? 'Default';
+    const listed = presets.find(p => p.id !== 'default');
+    const presetName = settings.preset ? presets.find(p => p.id === settings.preset)?.name ?? null : listed?.name ?? 'Default';
     const flagged = stop.moved();
     // MR that fell back to VR, because this browser has no mixed reality, is no reading of MR: the part is skipped and the run
     // incomplete, as the Headset VR and MR test reads the same fallback.
@@ -72,14 +92,23 @@ export async function collectAppearance(run, part, presets, io) {
     reading({ ...settings, presetName, ...(flagged ? { movedOn: true } : {}), ...(fellBack ? { skipped: true } : {}) });
     if (fellBack) return { preset: presetName, mode: settings.mode, observed: false, skipped: 'MR fell back to VR.', movedOn: flagged };
     if (mode !== settings.mode) throw new Error(`The requested ${mode.toUpperCase()} appearance is unavailable in this session.`);
-    // Every question waits for the app: asked before the launch, the reference left the wearer with the Quest's own hands and no app.
+    const mesh = await drawsMesh(run, api, settings.preset ?? listed?.id ?? 'default');
+    const shown = dialogSettings(['Mode',mode.toUpperCase()]);
+    // Every question waits for the app: asked before the launch, the Meta hands left the wearer with no app to compare.
     // Nothing reads the run until the last answer, so the Quest menu shown over the app cannot fail the step.
-    await ask('Open the Quest menu and look closely at its hands, then close it.', ['Reference seen','Reference unavailable']);
-    const choices = ['Matches reference','Different','No hands','Could not compare'];
-    await ask(`In ${mode.toUpperCase()}, how do the app's fingers look next to the Quest's own hands?`, choices, {question:'Bend your fingers: do they match the headset hands?', settings:dialogSettings(['Mode',mode.toUpperCase()])});
-    await ask("How does the app's wrist edge look next to the Quest's own hands?", choices);
-    for (const side of ['left','right']) await ask(`Does a button respond when you touch it with your ${side} hand?`, ['Responded','Did not respond','Could not tell']);
+    let metaHands = null;
+    if (mesh === false) await ask(APPEARANCE.skeleton, ['Yes','No','No hands','Could not tell'], { question: APPEARANCE.skeleton, settings: shown });
+    else {
+      metaHands = await ask(APPEARANCE.metaHands, ['Yes','No']) === 'Yes';
+      // Without the Meta hands there is nothing to compare with: the comparison is missing, not answered.
+      if (metaHands) {
+        await ask(APPEARANCE.wrist, COMPARE);
+        await ask(APPEARANCE.fingers, COMPARE, { question: APPEARANCE.fingers, settings: shown });
+      }
+    }
+    for (const side of ['left','right']) await ask(APPEARANCE.touch(side), ['Yes','No','Could not tell']);
     if (stop.moved() && !flagged) reading({ ...settings, presetName, movedOn: true });
-    return { preset: presetName, mode: settings.mode, observed: true, movedOn: stop.moved() };
+    return { preset: presetName, mode: settings.mode, observed: true, hands: mesh === false ? 'skeleton' : 'mesh',
+      ...(mesh === false ? { notApplicable: ['Meta hands', 'Wrist edge'] } : { metaHands }), movedOn: stop.moved() };
   }, advance, `Mode: ${mode.toUpperCase()}`));
 }

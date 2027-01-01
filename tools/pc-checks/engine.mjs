@@ -893,12 +893,14 @@ const RUNNERS = {
   'webxr-hands': async (run, options, step) => (await import('./webxr-hands-check.mjs')).webxrHandsCheck(run, options, { step, api, sleep, begin, withRelaunch, move: MOVE, reading: context().reading, launchBrowser: () => RUNNERS.launch(run, { ...options, platform: 'browser', part: 'open' }, step) }),
   async handlook(run, options, step) {
     const { presets } = await api(run.port, 'GET', '/api/hands/presets');
-    const results = [];
+    const results = [], missing = [];
     for (const part of selectedParts('handlook', options.part)) {
       begin(options, part.id);
-      results.push(JSON.stringify(await collectAppearance(run, part, presets, observationIO(run, step))));
+      const result = await collectAppearance(run, part, presets, observationIO(run, step));
+      if (result.metaHands === false) missing.push(`${part.id.toUpperCase()}: the Meta hands were not seen, so nothing was compared.`);
+      results.push(JSON.stringify(result));
     }
-    return { results };
+    return { results, missing };
   },
   async launch(run, options, step) {
     const platform = options.platform ?? 'desktop';

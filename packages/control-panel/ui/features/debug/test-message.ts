@@ -18,7 +18,7 @@ const cueCopy: [RegExp, string][] = [
   [/variant.*headset|starting .* on the Quest/i, 'Put on the headset'],
   [/disposable Dev server app/i, 'Preparing the app'],
   [/Plug the Quest into this PC by USB, put it on/i, 'Connect USB and open the headset home view'],
-  [/leave the cable in.*take the headset off/i, 'Leave USB connected and take off the headset until its screen goes dark'],
+  [/leave the cable in.*take the headset off/i, 'Leave USB in and take off the headset until its screen is dark'],
   [/leave the cable in for this whole step/i, 'Put on the headset and leave USB connected'],
   [/put the headset back on.*home view/i, 'Put on the headset and wait for Home'],
   [/unplug the USB cable.*take the headset off/i, 'Unplug USB and take off the headset until the screen goes dark'],
@@ -36,11 +36,6 @@ const cueCopy: [RegExp, string][] = [
   [/pick up one controller and touch a button/i, 'Pick up one controller and touch a button with your free hand'],
   [/controllers only, controller on/i, 'Do you see both controller rays and models?'],
   [/raise your hands.*what worked/i, 'Raise your hands and press a trigger: what works?'],
-  [/look at your hands in the headset system menu/i, 'Bend your fingers and check your wrists in the headset menu'],
-  [/bend your fingers.*how do they look/i, 'Bend your fingers: how do they compare?'],
-  [/look at the wrist edge.*how does it look/i, 'How does the wrist edge compare?'],
-  [/touch a button with your left hand.*did it respond/i, 'Does a button respond to your left hand?'],
-  [/touch a button with your right hand.*did it respond/i, 'Does a button respond to your right hand?'],
   [/room visible in MR/i, 'Did the room and app backgrounds switch?'],
   [/is the app immersive with hands/i, 'Can you see the app and your hands?'],
   [/raise your hands.*ray from each hand/i, 'Put controllers down: does each hand show a ray?'],
@@ -98,10 +93,9 @@ export function testDialogMessage(text: string, error: boolean, question: boolea
   const copy = (failed ? errorCopy : cueCopy).find(([pattern]) => pattern.test(text))?.[1];
   if (copy) return copy;
   if (failed) return 'See the log for details';
-  // Free-form tool progress can contain identifiers and local details. Only retain short, plain wearer prompts.
+  // A question is always shown in its own words, so the person knows what each answer means. Free-form tool progress can
+  // contain identifiers and local details, so it is never shown.
   const line = text.trim().replace(/\s+/g, ' ');
-  if (question && line && line.length <= 64 && !/[.!?]\s|[a-z]:[\\/]|https?:\/\/|\/api\/|\b[\da-f]{12,}\b|\b(?:ADB|stderr|lockfile|TensorRT|CUDA|lease|framebuffer)\b/i.test(line)) {
-    return line[0].toUpperCase() + line.slice(1).replace(/\.$/, '');
-  }
-  return question ? 'Choose what you see' : 'Test in progress';
+  if (question && line) return line[0].toUpperCase() + line.slice(1).replace(/\.$/, '');
+  return 'Test in progress';
 }
