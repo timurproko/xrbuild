@@ -100,6 +100,16 @@ test('package input folder names are generic while their protected staging ident
   }
 });
 
+test('a generic folder at a filesystem root does not become a bare fingerprint', () => {
+  for (const leaf of ['input', 'inputs', 'output', 'dist']) for (const prefix of ['Q:', '']) {
+    const root = `${prefix}/${leaf}`;
+    assert.deepEqual(authorRootFingerprints([root]), [root]);
+    const filter = authorRootBackstop([root]);
+    assert.equal(filter.test(Buffer.from(`supplier model_${leaf}`, 'utf8')), false);
+    assert.equal(filter.test(Buffer.from(root, 'utf8')), true);
+  }
+});
+
 test('a build-configuration or output folder name is not an author fingerprint; the folders above it still are', () => {
   const host = 'C:/Users/author/workspace/build/native/h-1234abcd/b-p1/Release', app = 'C:/Users/author/workspace/projects/core/demo-app/dist';
   assert.deepEqual(authorRootFingerprints([host]), [host, 'b-p1/Release', 'b-p1']);

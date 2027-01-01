@@ -34,7 +34,7 @@ export function authorRootFingerprints(roots: readonly string[]): readonly strin
     if (!full) throw new Error('Supplier reviews require a distinctive protected author root');
     needles.add(full);
     const parts = full.split('/').filter(p => p && !/^[a-z]:$/i.test(p));
-    if (parts.length) needles.add(parts.slice(-2).join('/'));
+    if (parts.length > 1) needles.add(parts.slice(-2).join('/'));
     const distinctive = [...parts].reverse().find(p => !GENERIC_COMPONENT.test(p));
     if (distinctive) needles.add(distinctive);
   }
