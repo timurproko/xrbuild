@@ -68,6 +68,9 @@ export async function useMetaLauncher(projectDir,helper,packageId){
 export function embeddedPort(packageId){
  return 20000+Number(BigInt('0x'+createHash('sha256').update(packageId).digest('hex'))%20000n);
 }
+// INTERNET: Android refuses every socket, loopback included, to an app without it, so the localhost server cannot start.
+// Hand tracking is optional, as in XR Build Dev, so an app that uses hands can get them.
+const EMBEDDED_DECLARATIONS=['<uses-permission android:name="android.permission.INTERNET"/>','<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>','<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>','<uses-permission android:name="com.oculus.permission.HAND_TRACKING"/>','<uses-feature android:name="android.hardware.vr.headtracking" android:version="1" android:required="false"/>','<uses-feature android:name="oculus.software.handtracking" android:required="false"/>'].join('');
 export async function useEmbeddedLauncher(projectDir,packageId,port,fingerprint){
  const main=path.join(projectDir,'app/src/main'),manifest=path.join(main,'AndroidManifest.xml');
  const java=path.join(main,'java',...packageId.split('.'));
@@ -80,7 +83,7 @@ export async function useEmbeddedLauncher(projectDir,packageId,port,fingerprint)
  await fs.mkdir(path.join(main,'assets'),{recursive:true});
  const association=Buffer.from(JSON.stringify([{relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:packageId,sha256_cert_fingerprints:[fingerprint]}}]));
  await fs.writeFile(path.join(main,'assets/assetlinks.json'),association,{flag:'wx'});
- await patchOnce(manifest,/<manifest\b[^>]*>/,match=>`${match}<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>`);
+ await patchOnce(manifest,/<manifest\b[^>]*>/,match=>`${match}${EMBEDDED_DECLARATIONS}`);
  await patchOnce(manifest,/<application\b/, '<application android:networkSecurityConfig="@xml/embedded_network_security"');
  await patchOnce(manifest,/android:name="(?:\.\s*)?LauncherActivity"/, 'android:name=".EmbeddedLauncher"');
  await patchOnce(manifest,/<\/application>/, '<service android:name=".EmbeddedService" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Serve the embedded app while its browser task is open"/></service></application>');

@@ -2,6 +2,7 @@ package __PACKAGE__;
 
 import android.content.Intent;
 import android.net.Uri;
+import android.util.Log;
 import android.widget.Toast;
 import com.meta.androidbrowserhelper.trusted.TwaLauncher;
 
@@ -14,6 +15,7 @@ public final class EmbeddedLauncher extends com.meta.androidbrowserhelper.truste
             startForegroundService(new Intent(this, EmbeddedService.class));
             super.launchTwa();
         } catch (Exception e) {
+            Log.e("EmbeddedLauncher", "Could not start the embedded app", e);
             if (started) EmbeddedServer.stop();
             Toast.makeText(this, "Could not start the embedded app.", Toast.LENGTH_LONG).show();
             finish();
