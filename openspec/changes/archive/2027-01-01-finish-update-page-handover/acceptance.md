@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-01-finish-update-page-handover/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-01-finish-update-page-handover/acceptance.md",
   "finalizedDate": "2027-01-01",
-  "specBaseSha": "d479670fe1bd20f0742fdf019d1c3e4a250f41dc",
+  "specBaseSha": "2cc2ee28f1176c549b677b7ed58988f1a26bc038",
   "acceptanceScenarios": [
     "After an Update, Output and Input on the new page show the values the page before knew, disabled and saying Refreshing, until the new panel answers.",
     "Between an Update and its restart, a plugin change notice reads no plugins, run settings, Debug presets or navigation from the old panel.",
     "When an Update's restart waits for a running app or fails, change notices read the apps, plugins and run settings from the panel again."
   ],
   "archiveDigest": "af457e7d45053b7019a2550f9d171ce14a264e68af6113fc44e39bb2101a240c",
-  "specDigest": "b0857196ed4c981a7bdcb0dcac8f42866fec2c17794e1cf52131ff60c929a20f",
+  "specDigest": "5521b2de54f9a20d23b01887200828081ad2af6608d03aa13b98934b79a22b68",
   "tasksDigest": "ea393f4ac870be032549fb0a700dcdd6d29a8d0a5d3a2a3e193794a6ba9b3d84",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
