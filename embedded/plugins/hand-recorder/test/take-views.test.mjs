@@ -923,7 +923,8 @@ test('two large takes waiting for a served one each give up at most one abandone
   const first = await ask(one), waitB = ask(two), waitC = ask(three); await ready;
   for (let part = 0; part < first.batched.parts; part++) await ask(one, { build: first.batched.build, part });
   await Promise.race([waitB, waitC]); const seen = waits;
-  while (waits === seen) await new Promise(resolve => setTimeout(resolve, 10)); // the other take has been through its retry and is waiting again
+  // The other take has been through its retry and is waiting again; a missing transition fails here instead of hanging.
+  for (const until = Date.now() + 10000; waits === seen; await new Promise(resolve => setTimeout(resolve, 10))) assert.ok(Date.now() < until, 'the second take never waited again');
   clock += 100;
   assert.ok((await waitB).batched); assert.ok((await waitC).batched);
   assert.deepEqual([...stops.values()], [1, 1], 'each abandoned one probe, and neither probed again after the other took the slot');

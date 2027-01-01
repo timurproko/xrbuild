@@ -15,14 +15,18 @@ export type BatchShape = Omit<TrackAnswer, 'times' | 'offsets' | 'ids' | 'joints
 export type BatchedAnswer = { id: string; batched: { build: string; parts: number; partBytes: number } } & (BatchShape | (Omit<BatchShape, 'sizes'> & { tracks: BatchShape[] }));
 export type TableRequest = (body: { id: string; build?: string; part?: number; release?: true }) => Promise<any>;
 function isBatched(answer: any): answer is BatchedAnswer { return !!answer?.batched; }
+// A viewer that does not finish a transfer, whatever the reason, gives it up, so the next take is not kept waiting for it.
 async function receive(request: TableRequest, id: string, answer: BatchedAnswer, stop: () => boolean): Promise<FrameTable> {
+  if (stop()) { void request({ id, build: answer.batched.build, release: true }).catch(() => {}); throw new Error('Stopped'); }
+  try { return await receiveParts(request, id, answer, stop); } catch (error) { void request({ id, build: answer.batched.build, release: true }).catch(() => {}); throw error; }
+}
+async function receiveParts(request: TableRequest, id: string, answer: BatchedAnswer, stop: () => boolean): Promise<FrameTable> {
   const shapes = 'tracks' in answer ? answer.tracks : [answer as BatchShape];
   const stores = shapes.map(shape => [new Float64Array(shape.sizes[0] / 8), new Uint32Array(shape.sizes[1] / 4), new Uint32Array(shape.sizes[2] / 4), new Float32Array(shape.sizes[3] / 4)] as const);
   const targets = stores.flatMap(store => store.map(array => new Uint8Array(array.buffer)));
   let which = 0, at = 0;
   for (let part = 0; part < answer.batched.parts; part++) {
-    // A viewer that has moved on gives its transfer up, so the next take is not kept waiting for it.
-    if (stop()) { void request({ id, build: answer.batched.build, release: true }).catch(() => {}); throw new Error('Stopped'); }
+    if (stop()) throw new Error('Stopped');
     const reply = await request({ id, build: answer.batched.build, part });
     if (reply?.part !== part || reply.build !== answer.batched.build || typeof reply.data !== 'string') throw new Error('The take\'s frames are incomplete');
     // Each part is written into the arrays it belongs to; a part may end inside one and continue in the next.
