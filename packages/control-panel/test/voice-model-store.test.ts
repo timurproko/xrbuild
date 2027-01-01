@@ -32,7 +32,25 @@ test('approved model store refuses a changed file and keeps verified downloads',
   const changed = Buffer.from(data); changed[changed.length - 1] ^= 0xff;
   await fs.writeFile(stored, changed);
   assert.deepEqual((await missingVoiceFiles(core, workspace, [recording])).map(file => file.id), ['recorded-english']);
-  await assert.rejects(requireVoiceFiles(core, workspace, [recording]), /Download voice models in the App card's Models row before continuing: speech-models\/en-color-blue\.wav/);
+  await assert.rejects(requireVoiceFiles(core, workspace, [recording], 'Voice Assistant'), /Missing or damaged: speech-models\/en-color-blue\.wav/);
+});
+
+test('the review choice uses the prototype refusal on first use and names partial or damaged files', async t => {
+  const workspace = await fs.realpath(await temporaryDirectory(t, { prefix: 'voice-refusal' }));
+  const second = { ...recording, id: 'recorded-again', path: 'speech-models/en-color-blue-copy.wav' };
+  const files = [recording, second];
+  const message = "Voice models for Voice Assistant are not on this PC. Download them in the App card's Models row.";
+  await assert.rejects(requireVoiceFiles(core, workspace, files, 'Voice Assistant'), (error: Error) => { assert.equal(error.message, message); return true; });
+  const stored = path.join(voiceStoreRoot(workspace), ...recording.path.split('/'));
+  await fs.mkdir(path.dirname(stored), { recursive: true });
+  await fs.copyFile(clip, stored);
+  await assert.rejects(requireVoiceFiles(core, workspace, files, 'Voice Assistant'), (error: Error) => {
+    assert.equal(error.message, "Download voice models in the App card's Models row before continuing. Missing or damaged: speech-models/en-color-blue-copy.wav"); return true;
+  });
+  await fs.writeFile(stored, 'damaged');
+  await assert.rejects(requireVoiceFiles(core, workspace, files, 'Voice Assistant'), (error: Error) => {
+    assert.equal(error.message, "Download voice models in the App card's Models row before continuing. Missing or damaged: speech-models/en-color-blue.wav, speech-models/en-color-blue-copy.wav"); return true;
+  });
 });
 
 test('approved download cancellation never publishes partial files', async t => {

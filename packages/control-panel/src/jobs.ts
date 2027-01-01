@@ -369,6 +369,7 @@ function conflictWith(kind: JobKind, projectId: string | null, j: Pick<Job, 'kin
   if (kind === 'source-export' || j.kind === 'source-export') return `${j.title} is active: source export cannot overlap other jobs`;
   if (kind === 'desktop-setup' || j.kind === 'desktop-setup') return `${j.title} is active: desktop setup cannot overlap other jobs`;
   if (kind === 'cache-cleanup' || j.kind === 'cache-cleanup') return `${j.title} is active: cache maintenance cannot overlap other jobs`;
+  if (kind === 'voice-model-download' && ['run', 'preview-run'].includes(j.kind) || j.kind === 'voice-model-download' && ['run', 'preview-run'].includes(kind)) return null;
   if (['run', 'preview-run'].includes(kind) || ['run', 'preview-run'].includes(j.kind)) return `${j.title} is active: run preparation cannot overlap other jobs`;
   // An update changes the sources every other job reads, and ends with a native rebuild.
   if (kind === 'update' || j.kind === 'update') return `${j.title} is active: an update cannot overlap other jobs`;

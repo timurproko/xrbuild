@@ -147,7 +147,7 @@ export function packagingBuildPort(host: PackagingHost): PackagingBuildPort {
     voicePackageInput: async manifest => {
       const files = await host.requiredVoiceFiles(manifest);
       if (!files.length) return undefined;
-      await requireVoiceFiles(host.repo, host.workspace, files);
+      await requireVoiceFiles(host.repo, host.workspace, files, manifest.name);
       return { root: voiceStoreRoot(host.workspace), notices: path.join(host.repo, 'embedded/projects/core/voice-assistant/licenses'), files };
     },
     deliveryDebug: debugOverlay(host),

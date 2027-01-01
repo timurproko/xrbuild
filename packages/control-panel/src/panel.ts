@@ -2841,7 +2841,7 @@ export class Panel {
   }
 
   private async refuseMissingVoiceFiles(manifest: Manifest): Promise<void> {
-    await requireVoiceFiles(this.repo, this.workspace, await this.requiredVoiceFiles(manifest));
+    await requireVoiceFiles(this.repo, this.workspace, await this.requiredVoiceFiles(manifest), manifest.name);
   }
 
   /** Routes under /api/projects/<id>/... ; true when handled. */

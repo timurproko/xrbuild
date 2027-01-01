@@ -75,10 +75,16 @@ export async function missingVoiceFiles(core: string, workspace: string, files: 
   return missing;
 }
 
-/** Run and Build name every missing or damaged file so it can be downloaded again. */
-export async function requireVoiceFiles(core: string, workspace: string, files: readonly VoiceFile[]): Promise<void> {
+/** A partial or damaged store names its files; a first download needs only the destination. */
+export async function requireVoiceFiles(core: string, workspace: string, files: readonly VoiceFile[], appName: string): Promise<void> {
   const missing = await missingVoiceFiles(core, workspace, files);
-  if (missing.length) throw new HttpError(409, `Download voice models in the App card's Models row before continuing: ${missing.map(file => file.path).join(', ')}`);
+  if (!missing.length) return;
+  const existing = await Promise.all(missing.map(async file => {
+    try { await fs.lstat(path.join(voiceStoreRoot(workspace), ...file.path.split('/'))); return true; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
+  }));
+  const message = `Voice models for ${appName} are not on this PC. Download them in the App card's Models row.`;
+  throw new HttpError(409, missing.length === files.length && !existing.some(Boolean) ? message : `Download voice models in the App card's Models row before continuing. Missing or damaged: ${missing.map(file => file.path).join(', ')}`);
 }
 
 export interface VoiceDownloadOptions {

@@ -64,7 +64,7 @@ test('approved download requires acceptance before the loopback fixture is store
   assert.deepEqual(await fs.readFile(path.join(f.workspace, 'models/voice-assistant', file.path)), data);
 });
 
-for (const action of ['preview', 'package'] as const) test(`approved ${action} names missing voice files`, async t => {
+for (const action of ['preview', 'package'] as const) test(`review choice shows the first-download message for ${action}`, async t => {
   const f = await voiceFixture(t);
   let body: object = {};
   if (action === 'preview') {
@@ -83,14 +83,16 @@ for (const action of ['preview', 'package'] as const) test(`approved ${action} n
   }
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
+  const download = action === 'preview' ? f.server.panel.jobs.start('voice-model-download', 'launcher', 'Download voice models', () => gate) : null;
   f.server.panel.jobs.beforeStart = () => gate;
   try {
     const result = await f.request('POST', `${f.route}/${action}`, body);
     assert.equal(result.status, 409);
-    assert.match(result.json.error, /Download voice models in the App card's Models row before continuing:.*commands\/config\.json/);
+    assert.equal(result.json.error, "Voice models for launcher are not on this PC. Download them in the App card's Models row.");
   } finally {
     for (const job of f.server.panel.jobs.active()) f.server.panel.jobs.cancel(job.id);
     release();
+    if (download) await f.server.panel.jobs.wait(download);
   }
 });
 

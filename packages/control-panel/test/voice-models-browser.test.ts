@@ -100,6 +100,15 @@ test('approved Models row follows saved language selection and shows the real ca
       const image = await send('Page.captureScreenshot', { format: 'png' });
       await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, 'voice-models-real-catalogue-missing.png'), Buffer.from(image.data, 'base64'));
     }
+    await until(`!!document.querySelector('#run-dock button:not([data-run-pause])') && !document.querySelector('#run-dock button:not([data-run-pause])').disabled`);
+    await evaluate(`document.querySelector('#run-dock button:not([data-run-pause])').click()`);
+    await until(`!!document.querySelector('dialog[open]')`);
+    if (process.env.XRB_PROOF_DIR) {
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, process.env.XRB_PROOF_BEFORE ? 'voice-run-refusal-before.png' : 'voice-run-refusal-after.png'), Buffer.from(image.data, 'base64'));
+    }
+    assert.match(await evaluate(`document.querySelector('dialog[open]').textContent`), /Voice models for launcher are not on this PC\. Download them in the App card's Models row\./);
+    await evaluate(`document.querySelector('dialog[open] button').click()`);
     const languages = `document.querySelector('.app-settings-card [name="componentSettings.bundled:voice-assistant.languages"]')`;
     await evaluate(`${languages}.parentElement.querySelector('.dropdown-btn').click()`);
     await until(`!!Array.from(document.querySelectorAll('[role="option"]')).find(o => o.textContent.trim() === 'Polish')`);

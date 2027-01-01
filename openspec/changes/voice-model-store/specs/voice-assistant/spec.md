@@ -6,11 +6,13 @@ XR Build SHALL keep the pinned commands model, selected speech packs and their r
 
 #### Scenario: A file is missing or damaged
 - **WHEN** a needed voice file is absent or does not match its pinned size and SHA-256
-- **THEN** Run and Build refuse and name the file
+- **THEN** Run and Build refuse and point to the Models row, naming files for a partial or damaged store
+- **AND** when every needed file is absent they show the first-download message without the file list
 
 #### Scenario: A download is active
 - **WHEN** a person downloads the files
 - **THEN** the Models row and status bar show progress, cancellation is available and the other settings remain drawn and usable
+- **AND** Runs and browser previews for other apps can start while the download continues
 
 ### Requirement: Managed runs and offline packages use selected files
 
