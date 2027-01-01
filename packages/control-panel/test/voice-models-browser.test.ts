@@ -125,7 +125,7 @@ test('approved Models dialog requires acceptance and keeps settings available wh
       await capture('voice-models-fixture-failed-reloaded.png');
       globalThis.fetch = (input, init) => originalFetch(input === url ? `http://127.0.0.1:${address.port}/recording` : input, init);
       await evaluate(`${models}.querySelector('button').click()`);
-      await until(`${models}.textContent.includes('On this PC')`);
+      await until(`!!${models}.querySelector('button[aria-label="Open models folder"]')`);
       assert.equal(await evaluate(`!!${models}.querySelector('.field-error')`), false);
       assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);
     } finally { release(); }
