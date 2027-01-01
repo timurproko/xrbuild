@@ -1354,7 +1354,7 @@ test('the cameraview check stops with plain words for an app that has no camera 
 });
 
 // The approved headset capture must exercise Dev server on both transports without editing the selected app.
-test('headset capture starts Wi-Fi before unplugging and edits and removes only its disposable copy', async t => {
+test('headset capture starts Wi-Fi before unplugging, edits only its test copy and keeps it for the next run', async t => {
   const root = await temporaryDirectory(t, { prefix: 'pc-headset' });
   const original = '<!doctype html><title>Launcher</title>';
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
@@ -1420,9 +1420,9 @@ test('headset capture starts Wi-Fi before unplugging and edits and removes only 
   const out = await temporaryDirectory(t, { prefix: 'pc-headset-log' });
   const [file] = await runCheck({ ...optionsFor(['headset', '--app', 'Launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 });
   assert.deepEqual(requests, ['duplicate launcher', 'start cable with cable connected', 'read cable same-document re-entry', 'read cable reload', 'stop cable',
-    'start wifi with cable connected', 'read unplugged cable', 'read wifi same-document re-entry', 'read wifi reload', 'stop wifi', 'delete copy']);
+    'start wifi with cable connected', 'read unplugged cable', 'read wifi same-document re-entry', 'read wifi reload', 'stop wifi']);
   assert.equal(fs.readFileSync(source, 'utf8'), original);
-  assert.equal(fs.existsSync(copy), false);
+  assert.equal(fs.existsSync(copy), true, 'the test copy is kept for the next run');
   const log = fs.readFileSync(file, 'utf8');
   assert.match(log, /first immersive draw over cable \(Meta Browser\)[\s\S]*fresh immersive draw after the source edit over cable \(Meta Browser\)[\s\S]*idle after cable/);
   assert.match(log, /first immersive draw over wifi \(XR Build Dev\)[\s\S]*fresh immersive draw after the source edit over wifi \(XR Build Dev\)[\s\S]*idle after wifi/);
@@ -1915,7 +1915,7 @@ test('the wake check qualifies one attempt from the first reading through the ad
   assert.match(log, /Manual Enter: not needed\. The XR Build Dev page requested XR by itself\./);
   assert.match(log, /Draw: the panel confirmed an immersive draw in XR Build Dev, and the log holds a first immersive frame after the admitted page\./);
   assert.match(log, /cable: \[panel\] \[Headset timing\] headset asleep, put-on simulated \+731ms from click/);
-  assert.equal(fs.existsSync(copy), false, 'the disposable copy is removed');
+  assert.equal(fs.existsSync(copy), true, 'the test copy is kept for the next run');
 });
 
 test('Next in Wake ends the timed survival wait, still asks the wearer and marks the reading and the survival line as moved on', async t => {
@@ -2086,7 +2086,7 @@ test('Hand appearance marks MR that fell back to VR skipped and asks it nothing,
   const run = await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }], fallback: true });
   assert.deepEqual(run.readings.map(row => [row.mode, row.skipped ?? false]), [['vr', true], ['vr', true]]);
   assert.ok(!run.questions.some(question => /\bMR\b/.test(question)), run.questions.join('\n'));
-  assert.ok(!fs.existsSync(run.copy), 'the disposable copy is removed');
+  assert.ok(fs.existsSync(run.copy), 'the test copy is kept for the next run');
 });
 
 test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset Hands tab shows, logs its name and asks only once the app is open', async t => {
@@ -2094,7 +2094,7 @@ test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset
   assert.deepEqual(none.launches.map(values => values.general), [{ mode: 'mr', inputs: ['hand'] }, { mode: 'mr', inputs: ['hand'] }]);
   assert.deepEqual(none.launches.map(values => values.hands), [undefined, undefined], 'no preset is named, so the run uses the base default');
   assert.deepEqual(none.readings.map(row => [row.mode, row.presetName]), [['vr', 'Default'], ['mr', 'Default']]);
-  assert.ok(!fs.existsSync(none.copy), 'the disposable copy is removed');
+  assert.ok(fs.existsSync(none.copy), 'the test copy is kept for the next run');
   assert.deepEqual(none.events, ['vr', 'mr'].flatMap(part => [`part:${part}`, 'launch', ...(part === 'vr' ? ['switch:vr', 'switch:mr'] : []), APPEARANCE.metaHands, APPEARANCE.wrist, APPEARANCE.fingers,
     APPEARANCE.touch('left'), APPEARANCE.touch('right')]),
   'each part launches the app before its first question, and a lapsed lease while the Quest menu is open does not end the step');
@@ -2601,7 +2601,7 @@ test('All steps start each step on its own run and change the running app before
   assert.match(log, /Hand ray dot on tip: 2:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim, drawn 1 mm from the ray's tip\r?\n/);
   assert.match(log, /Saved after Stop: saved Input and Pointer unchanged; the run's temporary settings are gone/);
   assert.deepEqual(faults, []);
-  assert.equal(copyLeft, false);
+  assert.equal(copyLeft, true, 'the test copy is kept for the next run');
 });
 
 // The ask: Live Pointer asks, once for a hand ray and once for a controller ray, whether the dot is on the ray's tip
@@ -2644,15 +2644,15 @@ test('Live Input selected by itself starts one run and makes only its own change
 });
 
 // The ask: a Debug Tests check on the Quest for a Voice Assistant app, where only the wearer can say whether the microphone
-// opened and whether spoken words reached the app. It asks three questions on one run of the disposable copy and changes nothing.
-test('Voice microphone in the headset starts one run, asks what the status line says and whether speech and Push to talk worked, and removes its copy', async t => {
+// opened and whether spoken words reached the app. It asks three questions on one run of the test copy and changes nothing.
+test('Voice microphone in the headset starts one run, asks what the status line says and whether speech and Push to talk worked, and keeps its copy', async t => {
   const { starts, puts, events, choices, readings, copyLeft } = await liveCheck(t, { check: 'voice-microphone', part: 'headset' });
   assert.equal(starts.length, 1);
   assert.deepEqual(puts, [], 'the check changes no setting while the app runs');
   assert.deepEqual(events.filter(line => line.startsWith('ask ')).map(line => line.slice(4).split(/[.?]/)[0]), ['Allow the microphone if the headset asks', 'Say "continue" aloud', 'Hold the V key or the microphone button on the panel and say "go back"']);
   assert.deepEqual([...choices['Allow the microphone if the headset asks. Does the status line under the panel say Listening?']], ['Yes', 'No', 'Other']);
   assert.deepEqual(readings.map(row => row.label), ['Microphone', 'Speech', 'Push to talk']);
-  assert.equal(copyLeft, false);
+  assert.equal(copyLeft, true, 'the test copy is kept for the next run');
 });
 
 test('Headset VR and MR that Play opens in Meta Browser stops before Press Enter and Put on the headset, and names the reason', async t => {

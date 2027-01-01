@@ -69,6 +69,13 @@ test('Open app on Browser reports elevation, monitor, step times, result and tha
   assert.match(report, /After Stop: no app process is left\./);
 });
 
+test('Open app with keep leaves the app running for the step that uses it, as WebXR Hands records it', async () => {
+  const { panel, run, probes, deps } = harness();
+  await launchCheck(run, { platform: 'browser', part: 'open' }, { ...deps(['open']), keep: true }, probes);
+  assert.equal(panel.state.phase, 'running');
+  assert.equal(panel.stops, 0);
+});
+
 test('a refused launch fails the test and reports the reason and the host\'s exit code', async () => {
   const { notes, run, probes, deps } = harness({ refuse: true });
   await assert.rejects(launchCheck(run, { platform: 'browser', part: 'open' }, deps(['open']), probes), /Open app: Selected monitor: the browser exited before its window appeared/);

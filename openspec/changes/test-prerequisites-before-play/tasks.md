@@ -18,3 +18,9 @@
 - [x] 3.2 The embedded server logs who stopped it
 - [x] 3.3 Each test's expected time and declared waits are listed, with the tests still over five minutes and their split
 - [x] 3.4 Test: a test whose declared waits or expected time pass five minutes fails unless it is listed with its split
+- [x] 3.5 Each test declares only the waits its check really makes: Headset holds each run 2 seconds, Play on a sleeping headset and Headset stereo photos hold none, and Mode, Render variants and WebXR Hands count their repeated holds and takes
+- [x] 3.6 WebXR Hands keeps the Browser run it opened open for the hands recording
+
+## 4. Debug module spec
+
+- [x] 4.1 Between tests the run control shows Start with Next step disabled, and the window names the first step with no preparation checklist

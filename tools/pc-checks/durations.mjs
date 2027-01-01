@@ -4,6 +4,8 @@ import { catalog } from './engine.mjs';
 import { WAKE_WAIT_S } from './wake.mjs';
 import { SERVING_S } from './headset-package.mjs';
 import { TIMES } from './connection.mjs';
+import { RENDER_VARIANTS } from './summaries.mjs';
+import { TAKE_S } from './webxr-hands-check.mjs';
 
 /** The most a test's All steps may take from Play to its result, and the most its declared waits may add up to. */
 export const LIMIT_S = 300;
@@ -13,11 +15,17 @@ export const LIMIT_S = 300;
  * reading counted at their limit, as a run waits when that reading does not come. A wait that only ends the test with a
  * failure is not one. Read from the constants the checks run with, so a longer wait shows here.
  */
+const hold = id => catalog().find(check => check.id === id).parts[0].seconds;
 const EXTRA = {
   // Delay, Present and Shake hold each step's timeline 62 s, 2 s past the 60 s the catalog shows for it.
   delay: [['Delay timeline margin', 2]],
   present: [['Timeline margins', 2 * 2]],
   shake: [['Timeline margins', 5 * 2]],
+  // Mode holds MR at the start, then VR and MR again; the catalog lists the first.
+  mode: [['VR and MR again', 2 * hold('mode')]],
+  // Render also holds after each live change, beyond each variant's own hold.
+  render: [['After each live change', RENDER_VARIANTS.reduce((n, v) => n + (v.live?.length ?? 0), 0) * hold('render')]],
+  'webxr-hands': [['Browser takes', TAKE_S.browser + TAKE_S.ending], ['Quest takes, VR and MR on each link', 4 * TAKE_S.quest]],
   wake: [['Falls asleep, up to', WAKE_WAIT_S.asleep], ['Off the head with the app open', WAKE_WAIT_S.again]],
   connection: [['Cable readings', TIMES.lagS + TIMES.idleS + TIMES.legS + TIMES.lagS + TIMES.legS], ['Asleep, up to', TIMES.sleepS], ['Wi-Fi alone', TIMES.wifiAloneS], ['Unplug, up to', TIMES.unplugS], ['Plug back, up to', TIMES.replugS]],
 };

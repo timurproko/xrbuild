@@ -768,13 +768,13 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     await navigate(`${f.url}design?page=debug-test`,frameReady);
     const sample=(name:string)=>`document.querySelector('iframe[title="Debug test: ${name}"]')?.contentDocument`;
     // The run's own state is the status dot on the window's corner; badges are left to the preparation list.
-    for (const [name,heading,dot,badges] of [['Blocked before its first step','Open the installed headset app and check that it still draws with Wi-Fi off','Blocked',[]],['Observation','Open from library','Waiting for you',[]]] as const) {
+    for (const [name,heading,dot,badges] of [['Blocked before step 1','Open the installed headset app and check that it still draws with Wi-Fi off','Blocked',[]],['Observation','Open from library','Waiting for you',[]]] as const) {
       const doc=sample(name); await until(evaluate,`!!${doc}?.querySelector('dialog[open]')`);
       assert.equal(await evaluate(`${doc}.querySelector('.ds-dialog-title').textContent`),heading);
       assert.equal(await evaluate(`${doc}.querySelector('dialog .ds-dialog-header .run-dot')?.getAttribute('aria-label')`),dot);
       assert.deepEqual(await evaluate(`Array.from(${doc}.querySelectorAll('dialog .state'),b=>[b.textContent,b.classList.contains('busy')])`),badges);
     }
-    const blocked=sample('Blocked before its first step');
+    const blocked=sample('Blocked before step 1');
     await evaluate(`Array.from(${blocked}.querySelectorAll('button')).find(b=>b.textContent==='Try again').click()`);
     await until(evaluate,`${blocked}.querySelector('.ds-dialog-instruction')?.textContent==='Can you see the app and your hands?'`);
     await evaluate(`Array.from(${blocked}.querySelectorAll('dialog button')).find(b=>b.textContent==='Yes').click()`);

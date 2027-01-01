@@ -73,6 +73,7 @@ const cueCopy: [RegExp, string][] = [
   [/switching.*Wear the headset/i, 'Wear the headset'],
   [/checking .*reload/i, 'Waiting for the app to reload'],
   [/checking that .* builds are current|checking that this PC has/i, 'Checking what the test needs'],
+  [/checking prerequisites|starting the test|preparing a fresh launch/i, 'Starting the test'],
   [/first start after an update|^starting |opening the app in the Browser/i, 'Opening the app'],
   [/Answer saved/i, 'Getting the next step ready'],
   [/reading (?:its logs|the logs|the Hands recording)/i, 'Reading the results'],
@@ -83,7 +84,6 @@ const cueCopy: [RegExp, string][] = [
   [/stopping the app|closing any app/i, 'Closing the app'],
   [/copying UI Kit|copying the selected app|preparing an owned launch/i, 'Preparing the app'],
   [/reopening the embedded app/i, 'Reopening without Wi-Fi'],
-  [/checking prerequisites|starting the test|preparing a fresh launch/i, 'Starting the test'],
   [/^measurements recorded|^results$/i, 'Measurements recorded'],
   [/^required observations are missing/i, 'Some observations are missing'],
 ];
