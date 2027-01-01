@@ -91,6 +91,10 @@ Use `showErrorDialog({ title, message, details, retry?, restart? })` from `error
   style, by default (`ds-switch-on-off`). Both words are in the markup and the stylesheet shows the one matching
   `:checked`, so a click changes the word before any redraw. They are `aria-hidden`: the input states its checked state.
   A switch given side labels shows those instead.
+- `ds-switch` pointer: only the track takes the hover border, the pointer cursor and a click; its words, its field's
+  name and the space beside it do nothing. Never put a switch inside a `<label>`, which passes hover and clicks over
+  its whole box to the input: name it with `aria-label` or `aria-labelledby`, and give a row its class or tooltip
+  through `wrapperClassName` and `hint` rather than a wrapper around it.
 - `ds-switch` thumb: a usable switch always has a white thumb (`--switch-thumb`, with a soft shadow), off on its track and on its accent track, so it reads as clickable in either position. Only a disabled switch is greyed: muted thumb, faded control, muted label, default cursor.
 - Field labels align content at the top and field grids top-align each label/control group, so validation help never stretches title-to-control spacing or shifts the neighboring control. Checkbox grids use an 8px row gap and the shared stack gap between columns. Color groups have no leading divider.
 - Layout: spacing tokens (`--ds-space-field`, `--ds-space-stack`, `--ds-space-section`) feed `ds-stack`, `ds-control-group`, `ds-button-row`, `ds-field-grid`, `ds-toggle-grid`, `ds-sidebar-content`, and `ds-sidebar-section`; products should not add margins between component children.

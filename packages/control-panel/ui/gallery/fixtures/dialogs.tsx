@@ -48,7 +48,7 @@ const REVIEW_READ: IncomingReadRecord = { checkedMs: Date.now(), repositories: [
   { role: 'core', state: 'ok', error: null, defaultBranch: 'main', tip: SAMPLE_SHA('a'), changes: [
     { sha: SAMPLE_SHA('a'), name: 'fix(example): keep the sample value when a row is removed', at: new Date(Date.now() - 3_600_000).toISOString(), pull: 101,
       body: 'The sample total no longer drops when a row is removed.\n\nThe row list keeps its order.' },
-    { sha: SAMPLE_SHA('b'), name: 'feat(example): add a second sample tab', at: new Date(Date.now() - 86_400_000).toISOString(), pull: 99, body: 'A second tab shows the same sample data in a table.' }] },
+    { sha: SAMPLE_SHA('b'), name: 'feat(example): add a second sample tab that shows the same sample data in a table, sorted by name, with a filter for each column', at: new Date(Date.now() - 86_400_000).toISOString(), pull: 99, body: 'A second tab shows the same sample data in a table.' }] },
   { role: 'workspace', state: 'ok', error: null, defaultBranch: 'main', tip: SAMPLE_SHA('c'), changes: [
     { sha: SAMPLE_SHA('c'), name: 'docs(example): describe the sample plugin', at: new Date(Date.now() - 2 * 86_400_000).toISOString(), pull: 12, body: '' },
     { sha: SAMPLE_SHA('d'), name: 'chore(example): rename the sample folder', at: new Date(Date.now() - 20 * 86_400_000).toISOString(), pull: null, body: '' }] }] };

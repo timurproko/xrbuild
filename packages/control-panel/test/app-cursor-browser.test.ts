@@ -75,7 +75,7 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     assert.equal(await evaluate(`document.querySelector('#component-settings [name="cursor"]').closest('.ds-field-label').firstChild.textContent.trim()`), 'Cursor');
     assert.equal(await evaluate(`document.querySelector('#settings-cursor-dot-label').textContent`), 'Dot');
     assert.equal(await evaluate(`${dot}.checked`), false);
-    assert.equal(await evaluate(`!!${dot}.closest('.settings-debug-switch')?.querySelector('.ds-switch')`), true, 'the Debug Overlay switch control');
+    assert.equal(await evaluate(`!!${dot}.closest('.ds-switch.settings-debug-switch')`), true, 'the Debug Overlay switch control');
     await evaluate(`(() => { const t = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]'); if (t.value !== 'accent') { t.value = 'accent'; t.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
     await until(`!!document.querySelector('[name="componentSettings.bundled:ui-kit.accentColor"]')`, 'Color shows for the accent theme');
     const cell = (selector: string) => `(() => { let c = document.querySelector('${selector}'); while (c.parentElement && !c.parentElement.classList.contains('settings-grid')) c = c.parentElement; return c.getBoundingClientRect(); })()`;
