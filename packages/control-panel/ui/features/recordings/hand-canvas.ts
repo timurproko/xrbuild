@@ -15,11 +15,6 @@ export type BatchShape = Omit<TrackAnswer, 'times' | 'offsets' | 'ids' | 'joints
 export type BatchedAnswer = { id: string; batched: { build: string; parts: number; partBytes: number } } & (BatchShape | (Omit<BatchShape, 'sizes'> & { tracks: BatchShape[] }));
 export type TableRequest = (body: { id: string; build?: string; part?: number }) => Promise<any>;
 function isBatched(answer: any): answer is BatchedAnswer { return !!answer?.batched; }
-function into(base64: string, target: Uint8Array, at: number): number {
-  const text = atob(base64); if (at + text.length > target.length) throw new Error('The take\'s frames are incomplete');
-  for (let i = 0; i < text.length; i++) target[at + i] = text.charCodeAt(i);
-  return text.length;
-}
 async function receive(request: TableRequest, id: string, answer: BatchedAnswer, stop: () => boolean): Promise<FrameTable> {
   const shapes = 'tracks' in answer ? answer.tracks : [answer as BatchShape];
   const stores = shapes.map(shape => [new Float64Array(shape.sizes[0] / 8), new Uint32Array(shape.sizes[1] / 4), new Uint32Array(shape.sizes[2] / 4), new Float32Array(shape.sizes[3] / 4)] as const);
@@ -40,12 +35,7 @@ async function receive(request: TableRequest, id: string, answer: BatchedAnswer,
   while (which < targets.length && at === targets[which].length) { which++; at = 0; }
   if (which < targets.length) throw new Error('The take\'s frames are incomplete');
   const tracks = shapes.map((shape, i) => assemble(shape, stores[i][0], stores[i][1], stores[i][2], stores[i][3]));
-  if ('tracks' in answer) {
-    const widest = tracks.reduce((sum, part) => sum + part.widest, 0);
-    if (tracks.reduce((sum, part) => sum + part.count, 0) !== answer.count || tracks.reduce((sum, part) => sum + part.entries, 0) !== answer.entries) throw new Error('The take\'s frames are incomplete');
-    return { durationMs: answer.durationMs, bones: answer.bones, count: answer.count, entries: answer.entries, widest, view: answer.view, times: new Float64Array(0), offsets: Uint32Array.of(0), ids: new Uint32Array(0), joints: new Float32Array(0), parts: tracks };
-  }
-  return tracks[0];
+  return 'tracks' in answer ? combine(answer, tracks) : tracks[0];
 }
 /**
  * A take's frame table from the skeleton route: whole in one answer, or, when the route says the take is large, part after part
@@ -72,12 +62,12 @@ function bytes(base64: string): Uint8Array {
   return out;
 }
 export function decodeTable(answer: TableAnswer): FrameTable {
-  if (answer.tracks) {
-    const parts = answer.tracks.map(decodeTrack), widest = parts.reduce((sum, part) => sum + part.widest, 0);
-    if (parts.reduce((sum, part) => sum + part.count, 0) !== answer.count || parts.reduce((sum, part) => sum + part.entries, 0) !== answer.entries) throw new Error('The take\'s frames are incomplete');
-    return { durationMs: answer.durationMs, bones: answer.bones, count: answer.count, entries: answer.entries, widest, view: answer.view, times: new Float64Array(0), offsets: Uint32Array.of(0), ids: new Uint32Array(0), joints: new Float32Array(0), parts };
-  }
-  return decodeTrack(answer as TrackAnswer);
+  return answer.tracks ? combine(answer as Omit<TrackAnswer, 'times' | 'offsets' | 'ids' | 'joints'>, answer.tracks.map(decodeTrack)) : decodeTrack(answer as TrackAnswer);
+}
+/** The table of a take with several hand tracks, from its tracks' tables; the whole and the batched answer are put together here alike. */
+function combine(answer: Omit<TrackAnswer, 'times' | 'offsets' | 'ids' | 'joints'>, parts: FrameTable[]): FrameTable {
+  if (parts.reduce((sum, part) => sum + part.count, 0) !== answer.count || parts.reduce((sum, part) => sum + part.entries, 0) !== answer.entries) throw new Error('The take\'s frames are incomplete');
+  return { durationMs: answer.durationMs, bones: answer.bones, count: answer.count, entries: answer.entries, widest: parts.reduce((sum, part) => sum + part.widest, 0), view: answer.view, times: new Float64Array(0), offsets: Uint32Array.of(0), ids: new Uint32Array(0), joints: new Float32Array(0), parts };
 }
 function decodeTrack(answer: TrackAnswer): FrameTable {
   return assemble(answer, new Float64Array(bytes(answer.times).buffer), new Uint32Array(bytes(answer.offsets).buffer), new Uint32Array(bytes(answer.ids).buffer), new Float32Array(bytes(answer.joints).buffer));

@@ -813,15 +813,36 @@ for (const [name, makeTake] of [['one hand track', async home => (await save(hom
 
 test('a part of a large table is refused for an unknown, expired or wrong-range build, and when the take changed, never served from another file', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), { entry } = await save(userHome, 120), raw = rawOf(userHome, entry.id);
-  const extension = await service(t, userHome, { batchBytes: 4096, batchHoldMs: 40 }), ask = (body = {}) => extension.request('skeleton', 'POST', { id: entry.id, ...body });
+  let clock = 0;
+  const extension = await service(t, userHome, { batchBytes: 4096, batchHoldMs: 1000, now: () => clock }), ask = (body = {}) => extension.request('skeleton', 'POST', { id: entry.id, ...body });
   await assert.rejects(ask({ build: 'no-such-build', part: 0 }), /Recording changed/);
   let first = await ask();
   await assert.rejects(ask({ build: first.batched.build, part: first.batched.parts }), /Unknown part/, 'a part past the last');
   await assert.rejects(ask({ build: first.batched.build, part: 1.5 }), /Unknown part/);
-  await new Promise(resolve => setTimeout(resolve, 150));
+  clock += 1001;
   await assert.rejects(ask({ build: first.batched.build, part: 0 }), /Recording changed/, 'an expired build');
   first = await ask(); assert.equal((await ask({ build: first.batched.build, part: 0 })).part, 0);
   const before = await fs.stat(raw), bytes = await fs.readFile(raw); bytes[Math.floor(bytes.length / 2)] ^= 0xff;
   await fs.writeFile(raw, bytes); await fs.utimes(raw, before.atime, before.mtime);
   await assert.rejects(ask({ build: first.batched.build, part: 1 }), /Recording changed|damaged|checksum|inflate|Malformed|match/, 'a take changed after the answer');
+});
+
+test('one large take is held at a time and shared by its viewers, and another waits while it is being served and takes over once it is idle', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), one = (await save(userHome, 120)).entry, two = (await save(userHome, 130)).entry;
+  let clock = 0; const extension = await service(t, userHome, { batchBytes: 4096, batchIdleMs: 100, now: () => clock }), ask = (entry, body = {}) => extension.request('skeleton', 'POST', { id: entry.id, ...body });
+  const first = await ask(one), again = await ask(one);
+  assert.equal(again.batched.build, first.batched.build, 'viewers of one take share its build');
+  let settled = false; const next = ask(two).then(answer => { settled = true; return answer; });
+  await new Promise(resolve => setTimeout(resolve, 60)); assert.equal(settled, false, 'a take being served is not evicted for another');
+  assert.equal((await ask(one, { build: first.batched.build, part: 0 })).part, 0, 'and it goes on serving');
+  clock += 100; const second = await next;
+  assert.notEqual(second.batched.build, first.batched.build);
+  await assert.rejects(ask(one, { build: first.batched.build, part: 1 }), /Recording changed/, 'the idle build was let go');
+});
+test('an ordinary take is answered from its kept whole answer, without encoding its table again', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), { entry } = await save(userHome, 40), extension = await service(t, userHome);
+  const first = await extension.request('skeleton', 'POST', { id: entry.id }), toString = Buffer.prototype.toString; let encodes = 0;
+  Buffer.prototype.toString = function (...args) { if (args[0] === 'base64') encodes++; return toString.apply(this, args); };
+  try { assert.deepEqual(await extension.request('skeleton', 'POST', { id: entry.id }), first); } finally { Buffer.prototype.toString = toString; }
+  assert.equal(encodes, 0, 'a warm request encodes nothing');
 });

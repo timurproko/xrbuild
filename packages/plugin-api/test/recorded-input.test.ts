@@ -109,3 +109,14 @@ test('check() refuses what event() refuses and accepts what it accepts, without 
   let deep: any = { a: 1 }; for (let i = 0; i < 40; i++) deep = { a: deep };
   assert.throws(() => codecs.check({ ...e, data: deep }, t), 'the depth bound holds for a value nobody copies');
 });
+
+test('check() counts an array the way the owned copy does, so both refuse a value over the byte bound of its codec', () => {
+  const own = new RecordedInputCodecs(); own.register({ kind: 'probe', schema: 'probe-v1', maxBytes: 24 * 1024, validate: () => true });
+  const t = recordedInputTrack({ ...fixture.tracks[0], kind: 'probe', schema: 'probe-v1' }), e = events[0];
+  const zeros = (n: number) => ({ ...e, data: { type: 'probe', list: Array(n).fill(0) } });
+  assert.doesNotThrow(() => own.event(zeros(500), t)); assert.doesNotThrow(() => own.check(zeros(500), t));
+  assert.throws(() => own.event(zeros(10000), t), /bound/); assert.throws(() => own.check(zeros(10000), t), /bound/);
+  // Each control character escapes to six bytes: few characters, more bytes than the bound.
+  const escaped = { ...e, data: { type: 'probe', text: '\u0001'.repeat(5000) } };
+  assert.throws(() => own.event(escaped, t), /bound/); assert.throws(() => own.check(escaped, t), /bound/);
+});

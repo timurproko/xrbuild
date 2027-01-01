@@ -11,7 +11,8 @@ Opening a saved take SHALL read its raw file once, in blocks, to index it, run e
 #### Scenario: First Play
 - **WHEN** a take is played for the first time on a target
 - **THEN** its events are judged during the pass that opens it with the shared codec's checks, without copying a result that is discarded, and a later Play of the same file does not judge them again
-- **AND** replay of a 22 MB JSON take into a running app starts in under 0.5 s, measured and reported, each event is still delivered as an owned copy, and a file changed while it is opened is still refused
+- **AND** replay of a new-format take starts in 0.5 s or less, measured and reported
+- **AND** replay of a 22 MB JSON take into a running app starts in under 0.5 s, measured and reported from Play to the first input the app accepts, each event is still delivered as an owned copy, and a file changed while it is opened is still refused
 
 #### Scenario: Reads beyond the one pass
 - **WHEN** a header or track descriptor follows its events, a table is asked for after a tile-only read has begun, or a take has just been linked into the library
@@ -25,7 +26,7 @@ Opening a saved take SHALL read its raw file once, in blocks, to index it, run e
 
 ### Requirement: Large frame tables reach the viewer in bounded batches
 
-The skeleton read SHALL answer a table of at most 4 MiB of array bytes whole. A larger table SHALL be described by its first answer and then sent in parts of at most 1 MiB over the same request path, all cut from the one verified build that answer named, keeping float32 and every frame, and the viewer SHALL put the parts together into the table the whole answer would have given.
+The skeleton read SHALL answer a table of at most 4 MiB of array bytes whole. A larger table SHALL be described by its first answer and then sent in parts of at most 1 MiB of decoded bytes (the base64 JSON response of a part is about a third larger) over the same request path, all cut from the one verified build that answer named, keeping float32 and every frame, and the viewer SHALL put the parts together into the table the whole answer would have given.
 
 #### Scenario: Ordinary recording
 - **WHEN** a take's frame table is at most 4 MiB
@@ -33,7 +34,7 @@ The skeleton read SHALL answer a table of at most 4 MiB of array bytes whole. A 
 
 #### Scenario: Very large recording
 - **WHEN** a take's frame table is larger than 4 MiB
-- **THEN** no response is larger than one part, the take's file is read once for the answer and all its parts, and the parts laid end to end are the table's bytes
+- **THEN** no part carries more than 1 MiB of decoded bytes, the take's file is read once for the answer and all its parts, and the parts laid end to end are the table's bytes
 
 #### Scenario: Build lost or take changed
 - **WHEN** a part is asked for after its build expired or the take's file changed

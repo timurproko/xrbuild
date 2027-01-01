@@ -178,7 +178,8 @@ function recordedInputMeasure(input: unknown, maxBytes: number): void {
     if (v === null || typeof v === 'boolean') { scalars += 5; return; }
     if (typeof v === 'number') { recordedInputAssert(finite(v)); scalars += 26; return; }
     if (typeof v === 'string') { chars += v.length; scalars += 2; recordedInputAssert(chars <= maxBytes && v.length <= maxBytes, 'input-bound'); return; }
-    if (Array.isArray(v)) { recordedInputAssert(v.length <= 150000); for (let i = 0; i < v.length; i++) walk(v[i], depth + 1); return; }
+    // An element costs what recordedInputCopy charges it: its index as a key name, and three bytes of punctuation.
+    if (Array.isArray(v)) { recordedInputAssert(v.length <= 150000); for (let i = 0; i < v.length; i++) { chars += String(i).length; scalars += 3; recordedInputAssert(chars <= maxBytes, 'input-bound'); walk(v[i], depth + 1); } return; }
     recordedInputAssert(obj(v)); const names = Object.keys(v);
     for (let i = 0; i < names.length; i++) {
       const k = names[i]; recordedInputAssert(k !== '__proto__' && k !== 'constructor' && k !== 'prototype');

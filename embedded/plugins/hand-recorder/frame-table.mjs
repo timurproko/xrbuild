@@ -63,7 +63,7 @@ export function frameTableBuilder({ maxEntries = Infinity, refuse = () => new Ra
    * events, so a track that updates rarely costs nothing in the others' frames and a hand moves at its own track's pace.
    * A take with one track is that track's table; with several, the answer lists the tracks' tables.
    */
-  const single = (own, durationMs, view) => ({ durationMs, bones: HAND_BONES, count: own.times.length, entries: own.entries, view, times: Float64Array.from(own.times), offsets: Uint32Array.from(own.offsets), ids: Uint32Array.from(own.ids), joints: own.joints.subarray(0, own.entries * FLOATS) });
+  const single = (own, durationMs, view) => ({ durationMs, bones: HAND_BONES, count: own.times.length, entries: own.entries, view, times: Float64Array.from(own.times), offsets: Uint32Array.from(own.offsets), ids: Uint32Array.from(own.ids), joints: own.joints.slice(0, own.entries * FLOATS) });
   /** The bytes the table's arrays take, from the hands the pass has counted. */
   const plan = () => ({ entries: tracks.reduce((sum, own) => sum + own.entries, 0), bytes: tracks.reduce((sum, own) => sum + own.entries * (FLOATS * 4 + 4) + own.times.length * 12 + 4, 0) });
   const result = durationMs => {
