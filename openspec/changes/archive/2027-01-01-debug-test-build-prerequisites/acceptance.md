@@ -28,9 +28,9 @@ The maintainer integration decision accepts these scenarios:
     "Folded, Prerequisites reads X of Y Ready, then Busy, Disconnected or Asleep; Asleep does not hold Play, Disconnected does.",
     "The Packaging library install reads Installing (1/3) over Packaging library (headset), and desktop build tools read Installing alone."
   ],
-  "archiveDigest": "bcb96c71547209e5e4d3b87ac0ed18a2f94581bc989407f209e464af55079406",
-  "specDigest": "b3a78a2f41bbb829d7837efdd0eea311d3bc0556ac0ff50aa418730d0eb681b6",
-  "tasksDigest": "bc3f40fb162996cfab1fab8f2ee7eb9c6a9c83ee3cfd27cccc1d364e7ea52048",
+  "archiveDigest": "87cce4f8fbda9059d4871530ce251c7cde07517b8d532cdd65d98907030ed47a",
+  "specDigest": "3b92624541b1d8fb6bd2bed965f8056be577188ec37358fe7e8183b851329a66",
+  "tasksDigest": "48305d9729bd433a44c1c6ae44448dbdd8daf468ea14791eabfffc26684b9cce",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
