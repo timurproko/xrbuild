@@ -90,7 +90,6 @@ UINT vendorOf(ID3D11Device* device) {
   return 0;
 }
 
-// The encoder, its device and frames, and the file. Owned by the worker (or by a probe); the render thread only draws into frames.
 struct Pipeline {
   AVBufferRef* hw = nullptr;      // the app's own D3D11 device as an FFmpeg device
   AVBufferRef* frames = nullptr;  // NV12 frames of that device, one texture each, allocated per frame
@@ -135,7 +134,6 @@ bool makeFrames(Pipeline* p, ID3D11Device* device, Size size, std::string* why) 
   return true;
 }
 
-// Opens one named encoder on the pipeline's frames. False with the reason when this encoder cannot take the format here.
 bool openEncoder(Pipeline* p, const std::string& name, Size size, int bitrate, std::string* why) {
   const AVCodec* codec = avcodec_find_encoder_by_name(name.c_str());
   if (!codec) { *why = name + " is not in the FFmpeg build."; return false; }
@@ -167,7 +165,6 @@ bool openEncoder(Pipeline* p, const std::string& name, Size size, int bitrate, s
   return true;
 }
 
-// Opens the first encoder of the adapter that takes the format; `reason` names each one that refused.
 bool openFormat(Pipeline* p, ID3D11Device* device, const std::string& format, Size size, int bitrate, std::string* reason, std::string* encoder = nullptr) {
   // The rendering device decides, not the probe's answer: Intel is refused before any frame is set up.
   if (const std::string off = unavailableOn(device); !off.empty()) { *reason = off; return false; }
@@ -205,7 +202,6 @@ int64_t seekHandle(void* opaque, int64_t offset, int whence) {
 std::atomic<bool> g_stallFence{false};
 std::atomic<int> g_encodeCalls{0};
 
-// "<volume serial>:<file index>", the form Node reads from an open handle; the panel names the file it reserved this way.
 std::string idOf(const BY_HANDLE_FILE_INFORMATION& info) {
   return std::to_string(info.dwVolumeSerialNumber) + ":" + std::to_string((uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow);
 }
@@ -245,7 +241,6 @@ bool openFile(Pipeline* p, const std::wstring& path, const std::string& fileId, 
   return true;
 }
 
-// Sends one frame (null drains) and writes every packet the encoder has ready. 0 or an AVERROR.
 int encode(Pipeline* p, AVFrame* frame) {
   if (frame) g_encodeCalls++;
   int code = avcodec_send_frame(p->codec, frame);
@@ -399,7 +394,6 @@ struct Recorder::Core {
 
 namespace {
 
-// Records why the clip cannot go on, once. The outcome itself is reported by poll() after the file is released.
 std::atomic<int> g_injected{0};
 bool takeInjected(int kind) { return g_injected.compare_exchange_strong(kind, 0); }
 
@@ -522,7 +516,6 @@ void runWorker(std::shared_ptr<Recorder::Core> core) {
 
 }  // namespace
 
-// Render-thread state: the GPU converter from the page texture into encoder frames.
 struct Recorder::Gpu {
   ComPtr<ID3D11VideoDevice> videoDevice;
   ComPtr<ID3D11VideoContext> videoContext;
@@ -587,9 +580,7 @@ struct Recorder::Gpu {
     return true;
   }
 
-  // One blit of the recorded picture (the page, or its left eye) into the frame's texture; a page larger than the encoder takes is scaled by the same blit.
   bool blit(const Tap& tap, Size source, const AVFrame* frame, ComPtr<ID3D11Query>* fence, std::string* why) {
-    // Only the source-sized top-left area is the page's picture; the copy stays on the GPU.
     const D3D11_BOX area{0, 0, 0, static_cast<UINT>(source.width), static_cast<UINT>(source.height), 1};
     tap.context->CopySubresourceRegion(staged.Get(), 0, 0, 0, 0, tap.page, 0, &area);
     D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC view{};

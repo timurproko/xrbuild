@@ -905,7 +905,7 @@ const RUNNERS = {
     return { phases: [], results: liveResults(rows), faults: selectedParts('pointer-input', options.part).flatMap(part => liveFaults(rows.filter(row => row.part === part.id)).map(text => ({ part: part.id, text }))) };
   },
   'voice-microphone': async (run, options, step) => (await import('./voice-check.mjs')).voiceMicrophoneCheck(run, step, observationIO(run, step), () => begin(options, 'headset')),
-  recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE, wants: part => wants(options, part), begin: part => begin(options, part), reading: context().reading }),
+  recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE, playedAt: options.playedAt, wants: part => wants(options, part), begin: part => begin(options, part), reading: context().reading }),
   eyes: (run, options, step) => eyesCheck(run, options, { step, api, begin, withRelaunch, seconds: secondsOf('eyes', options) }),
   'webxr-hands': async (run, options, step) => (await import('./webxr-hands-check.mjs')).webxrHandsCheck(run, options, { step, api, sleep, begin, withRelaunch, move: MOVE, reading: context().reading, launchBrowser: () => RUNNERS.launch(run, { ...options, platform: 'browser', part: 'open', keep: true }, step) }),
   async handlook(run, options, step) {
@@ -1906,6 +1906,7 @@ async function captureCheck(options) {
   if (check.id === 'launch' && options.platform === 'headset' && options.part && options.part !== 'all' && !HEADSET_LAUNCH_PARTS.includes(options.part)) throw new Error('This App launch step is for Browser and Desktop; Headset has Open app and Relaunch app.');
   if (options.platform && !platformsFor(check.id).includes(options.platform)) throw new Error('This check cannot use the selected platform.');
   const startedAt = new Date();
+  options.playedAt ??= startedAt.getTime();
   options.logFile = logFileFor(check.id, options.out, startedAt);
   if (Number.isSafeInteger(options.attempt) && options.attempt > 1) options.logFile = options.logFile.replace(/\.txt$/, `-attempt-${options.attempt}.txt`);
   const log = context().createLog?.(options.logFile) ?? new RunLog(options.logFile);

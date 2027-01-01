@@ -25,9 +25,7 @@ export interface VideoRecord {
   file: string;
   durationMs: number;
   state: VideoState;
-  /** Frames the host had to leave out while recording because the encoder was busy. */
   dropped?: number;
-  /** Why a partial clip ends where it does. */
   reason?: string;
   /** The process that writes a clip still marked `recording`: its id and its start time, since an id is reused. */
   owner?: number;
@@ -64,7 +62,6 @@ export class VideoStore {
   private sidecar(app: string, id: string): string { return path.join(this.appDir(app), `${id}.json`); }
   private ended(app: string, id: string): string { return path.join(this.appDir(app), `${id}${ENDED}`); }
 
-  /** A real directory of the library: a link, however it points, is never followed out of it. */
   private async realDirectory(directory: string): Promise<void> {
     const stats = await fs.lstat(directory);
     if (!stats.isDirectory()) throw new Error('The video library holds a link where a folder belongs.');
@@ -168,7 +165,6 @@ export class VideoStore {
     return true;
   }
 
-  /** When `pid` started, for naming a clip's writer in its record. */
   startOf(pid: number): Promise<number | null> { return this.processStart(pid); }
 
   /** Whether the process that writes a clip still runs: its id and its start time must both match, since an id is reused. */
@@ -238,7 +234,6 @@ export class VideoStore {
     }
   }
 
-  /** The clip's reservation: the owner token every outcome, deletion and recovery is checked against. */
   private async reservation(app: string, id: string): Promise<VideoRecord | 'missing' | 'unreadable'> {
     try { return JSON.parse(await fs.readFile(await this.regularFile(this.sidecar(app, id)), 'utf8')) as VideoRecord; } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable'; }
   }
@@ -294,7 +289,6 @@ export class VideoStore {
     return records.sort((a, b) => b.takenAt - a.takenAt || (a.id < b.id ? 1 : -1));
   }
 
-  /** One clip by id: its own record is read, not the library. */
   async find(id: string, active: string | null = null): Promise<VideoRecord | null> {
     if (!ID.test(id)) return null;
     let app = this.where.get(id);
@@ -305,7 +299,6 @@ export class VideoStore {
     return record;
   }
 
-  /** Drops a clip's reservation and nothing else: no file is touched. */
   private async dropReservation(record: Pick<VideoRecord, 'app' | 'id'>): Promise<void> {
     this.where.delete(record.id);
     try { await this.realRoot(); await this.realDirectory(this.appDir(record.app)); } catch { return; }
@@ -337,7 +330,6 @@ export class VideoStore {
     if (unchecked) throw Object.assign(new Error(`The file could not be checked, so it was kept: ${(unchecked as Error).message}`), { code: 'UNCHECKED', cause: unchecked });
   }
 
-  /** Removes the reserved file while it is still empty; anything else is left alone. */
   private async removeEmpty(record: Pick<VideoRecord, 'app' | 'id' | 'file' | 'fileId'>): Promise<void> {
     await this.unpin(record.id);
     await this.takeFile(record, true).catch(() => {});

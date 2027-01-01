@@ -28,11 +28,8 @@ const INTEL_VENDOR = 0x8086;
 export const INTEL_REASON = 'Intel Quick Sync recording is not available in this release.';
 
 export interface FormatPorts {
-  /** The display host program, or why there is none. */
   host(): Promise<{ exe: string } | { problem: string }>;
-  /** Runs the host's `--video-formats` query and returns its answer. */
   query(exe: string, mode: 'key' | 'probe'): Promise<FormatProbe>;
-  /** Where the answer is kept between runs. */
   cacheFile: string;
 }
 

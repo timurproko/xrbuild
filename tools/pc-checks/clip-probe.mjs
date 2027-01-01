@@ -6,7 +6,6 @@ import path from 'node:path';
 
 const FRAME_MS = 1000 / 30;
 
-/** The programs shipped beside the display host program, next to the libraries they load. */
 export const toolsBeside = hostExe => {
   const folder = path.dirname(hostExe);
   return { ffprobe: path.join(folder, 'ffprobe.exe'), ffmpeg: path.join(folder, 'ffmpeg.exe') };

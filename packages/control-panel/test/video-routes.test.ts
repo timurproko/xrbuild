@@ -58,7 +58,6 @@ test('the video route serves the whole file, any byte range of it, a 416 outside
   assert.deepEqual([beyond.status, beyond.headers.get('content-range')], [416, `bytes */${whole.length}`]);
   for (const other of ['20261230-100000-station-zzzz', '../../secret', '']) assert.equal((await fetch(`${base}/video?id=${encodeURIComponent(other)}`)).status, 404, `an id outside the store: ${other}`);
 });
-// Intent: review finding contain-video-storage. The clip being written is not played while it is the active one.
 test('the active clip is not played and a stopped one is', async t => {
   const { base, id, service } = await serve(t);
   let active: string | null = id;
@@ -70,7 +69,6 @@ test('the active clip is not played and a stopped one is', async t => {
 
 const ONE_PIXEL_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
 
-// Intent: XR2-1065 finding bind-shared-actions-to-capture-type at aa34e26: a photo and a video can share one id, so Delete and Show in folder act on the kind the caller selected.
 test('deleting or revealing a capture affects only the selected kind when a photo and a video share an id', async t => {
   const { base, id, service } = await serve(t);
   const opened: (string | undefined)[] = [];
@@ -83,7 +81,6 @@ test('deleting or revealing a capture affects only the selected kind when a phot
   assert.equal((await post('open-folder', 'video')).status, 200);
   assert.equal((await post('open-folder', 'photo')).status, 200);
   assert.deepEqual(opened, [`video:${id}`, `photo:${id}`]);
-  // Intent: XR2-1065 finding reject-unknown-capture-kind: a mistyped kind is refused, never read as the photo that shares the id.
   for (const route of ['delete', 'open-folder']) assert.equal((await post(route, 'vidoe')).status, 400, route);
   assert.deepEqual([opened.length, (await service.video.list()).length, (await service.store.list()).length], [2, 1, 1], 'nothing was opened or deleted');
   assert.equal((await post('delete', 'video')).status, 200);
@@ -99,13 +96,11 @@ test('deleting a video removes its file and record', async t => {
   assert.equal(response.status, 200);
   assert.deepEqual(await service.video.list(), []);
 });
-// Intent: XR2-1065 finding serve-and-export-one-playable-clip at 740ce6c: a file shorter than its playable prefix is no clip, for playback.
 test('a clip shorter than its playable part is refused, never offered as a shorter download', async t => {
   const { base, id, file, playable } = await serve(t);
   await fs.truncate(file, playable - 1);
   assert.equal((await fetch(`${base}/video?id=${id}`)).status, 404);
 });
-// Intent: XR2-1065 finding serve-and-export-one-playable-clip: the handle opened for a request is closed when the request cannot go on.
 test('a playback request whose file cannot be read closes the handle it opened', async t => {
   const { base, id, service } = await serve(t);
   const open = service.video.store.openClip.bind(service.video.store);
@@ -122,7 +117,6 @@ test('a playback request whose file cannot be read closes the handle it opened',
   assert.ok(opened > 0);
   assert.equal(closed, opened, 'every handle the request opened is closed');
 });
-// Intent: XR2-1065 finding serve-and-export-one-playable-clip at aa34e26: the handle is released also when the stream cannot even be set up.
 test('a playback request whose stream cannot be set up closes the handle it opened', async t => {
   const { base, id, service } = await serve(t);
   const open = service.video.store.openClip.bind(service.video.store);

@@ -43,7 +43,6 @@ test('a real clip reads back with its pictures and its seek; bytes that are no c
   assert.match((await probeClip(tools, Buffer.from('not a clip'))).error, /./);
 });
 
-// Intent: verdict finding make-station-log-prove-the-cases, reworked for one eye: the log reads the stored clip's codec, coded size and picture count; a 3D run's clip at twice the eye's width holds both eyes and is a fault.
 test('a stored clip is read against its format and the display\'s picture size, and a double-width clip is a fault', () => {
   const source = { codec: 'h264', width: 1280, height: 720, pictures: 60 };
   const goodFaults = [], badFaults = [];

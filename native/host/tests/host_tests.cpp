@@ -1823,7 +1823,6 @@ static std::wstring toolPath(const wchar_t* name) {
   return (std::filesystem::path(exe).parent_path() / name).wstring();
 }
 
-// Runs a tool and returns its standard output; empty when it could not run.
 static std::vector<uint8_t> runTool(const wchar_t* tool, const std::wstring& args, bool bareEnvironment = false) {
   std::vector<uint8_t> out;
   SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
@@ -1931,7 +1930,6 @@ static std::string fileIdOf(const std::wstring& file) {
 }
 
 // The Recorder's own Start on an Intel adapter named by DXGI alone, so the refusal never depends on the mapping under test: it is refused with the vendor's reason, never records or proves a frame, and leaves the reserved file as it was.
-// A machine without an Intel adapter says so and is counted apart: that is no pass, and no failure of a supported AMD or NVIDIA recording.
 static void testIntelRefusal(const std::wstring& dir) {
   Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
   Microsoft::WRL::ComPtr<ID3D11Device> device;
@@ -1960,7 +1958,6 @@ static void testIntelRefusal(const std::wstring& dir) {
   EXPECT(reason == "Intel Quick Sync recording is not available in this release.");
   // Recorder::poll resets its core, so proven() after it proves nothing: the settled result carries the frame count.
   EXPECT(!result.recorded && result.frames == 0);
-  // Refused before any frame pool was made, and the reservation is the same file, still empty.
   EXPECT(videorec::frameSetups() == setups);
   EXPECT(!reservedId.empty() && fileIdOf(file) == reservedId);
   std::error_code sized;
@@ -1970,11 +1967,9 @@ static void testIntelRefusal(const std::wstring& dir) {
 static void testVideoRecorder() {
   // Intent: sizes, scaling and bitrates the plan fixes: 0.15, 0.10 and 0.08 bit per pixel at 30 fps held between 2 and 40 Mb/s.
   EXPECT(videorec::codedSize(1923, 1081, false, "h264") == (videorec::Size{1922, 1080}));
-  // A stereo page records its left eye alone, so its coded size is one eye's: half the page's width, rounded down to even.
   EXPECT(videorec::codedSize(3843, 1081, true, "hevc") == (videorec::Size{1920, 1080}));
   EXPECT(videorec::codedSize(7680, 2160, true, "h264") == (videorec::Size{3840, 2160}));
   EXPECT(videorec::codedSize(7680, 2160, true, "av1") == (videorec::Size{3840, 2160}));
-  // Past H.264's 4096 x 2304 limit one scaling applies: 8192 x 4320 shrinks by 1/2 to 4096 x 2160, whether the page is mono or a stereo page twice as wide.
   EXPECT(videorec::codedSize(8192, 4320, false, "h264") == (videorec::Size{4096, 2160}));
   EXPECT(videorec::codedSize(16384, 4320, true, "h264") == (videorec::Size{4096, 2160}));
   EXPECT(videorec::codedSize(24, 24, true, "h264").width == 0);
@@ -1982,13 +1977,11 @@ static void testVideoRecorder() {
   EXPECT(videorec::bitrateFor(1920, 1080, "h264") == 9331200 && videorec::bitrateFor(1920, 1080, "hevc") == 6220800 && videorec::bitrateFor(1920, 1080, "av1") == 4976640);
   EXPECT(videorec::bitrateFor(64, 64, "h264") == 2000000 && videorec::bitrateFor(7680, 2160, "h264") == 40000000);
   EXPECT(videorec::allFormats() == (std::vector<std::string>{"h264", "hevc", "av1"}));
-  // Quick Sync is refused by the vendor alone, before any frame or encoder is set up, whatever formats a probe offered.
   EXPECT(videorec::refusalFor(0x8086).find("Intel Quick Sync") != std::string::npos);
   EXPECT(videorec::refusalFor(0x10DE).empty() && videorec::refusalFor(0x1002).empty());
   const std::string missing = videorec::unavailable();
   EXPECT(missing.empty());
   if (!missing.empty()) { std::printf("FFmpeg is not beside the host: %s\n", missing.c_str()); return; }
-  // Intent: verdict ship-runnable-lgpl-tools. Both programs run from the host's folder with no PATH to lean on.
   for (const wchar_t* tool : {L"ffmpeg.exe", L"ffprobe.exe"}) {
     const auto banner = runTool(tool, L"-version", true);
     EXPECT(std::string(banner.begin(), banner.end()).find(" version ") != std::string::npos);
@@ -2018,7 +2011,6 @@ static void testVideoRecorder() {
         const int outW = stereo ? w / 2 : w;  // a stereo page records its left eye alone: the coded picture is one eye wide
         const videorec::Result result = recordPage(device.Get(), context.Get(), page.Get(), w, h, stereo, format, path, 120, 2000.0);
         EXPECT(result.ok && result.recorded && result.frames >= 100 && result.width == outW && result.height == h);
-        // The last picture is held to the stop: the clip runs from its first picture to the stop, whatever was dropped.
         EXPECT(std::fabs(result.durationMs - 6000.0) < 2 * 1000.0 / 30);
         const std::string codec = format == "h264" ? "h264" : format;
         std::string text = probeText(path, L"stream=codec_name,width,height,codec_tag_string");
@@ -2033,13 +2025,9 @@ static void testVideoRecorder() {
         EXPECT(pixelAt(path, 0, outW, h, w / 4, 3 * h / 4, &px) && closeTo(px, 0, 255, 0));
         if (!stereo) EXPECT(pixelAt(path, 0, outW, h, 3 * w / 4, h / 4, &px) && closeTo(px, 0, 0, 255));
         else EXPECT(pixelAt(path, 0, outW, h, outW - 8, h / 4, &px) && !closeTo(px, 0, 0, 255));
-        // A viewer's seek: 3 s in shows the same page.
         EXPECT(pixelAt(path, 3.0, outW, h, w / 4, h / 4, &px) && closeTo(px, 255, 0, 0));
       }
     }
-    // Intent: verdict findings own-output-from-first-open, commit-quiet-fragments and fence-each-frame. These run on the first
-    // format this GPU offers: a name already taken is refused and the other file is left as it was; a page that stops changing
-    // still has a readable clip on disk while the recording runs; and each of many pictures in flight is the one that was drawn.
     if (page && !offered.empty()) {
       const std::string format = offered.front().format;
       const std::wstring taken = dir + L"\\taken.mp4";
@@ -2112,8 +2100,6 @@ static void testVideoRecorder() {
         EXPECT(wrong == 0);  // pictures written in quick succession keep their own colour
       } else { std::printf("NOT PROVEN: %llu frames dropped, so the in-flight pictures were not compared\n", static_cast<unsigned long long>(flipped.dropped)); g_liveNotProven++; }
     }
-    // Intent: verdict findings fence-each-frame and commit-quiet-fragments. With the worker held back, each queued picture waits on its own
-    // GPU marker; and a conversion, quiet-page write or close that fails settles the clip once, with no repaint asked for.
     if (page && !offered.empty()) {
       const std::string format = offered.front().format;
       std::string why;
@@ -2135,8 +2121,6 @@ static void testVideoRecorder() {
       EXPECT(markers.size() == 3 && markers[0] && markers[0] != markers[1] && markers[1] != markers[2] && markers[0] != markers[2]);
       held.holdWorker(false);
       EXPECT(held.stop(1200.0).ok);
-      // Intent: a frame is encoded only after its own GPU conversion has finished, not merely been submitted. While the conversion reads as
-      // unfinished nothing reaches the encoder; once it finishes, the picture does.
       {
         videorec::Recorder gated;
         EXPECT(open(gated, dir + L"\\gated.mp4", true));

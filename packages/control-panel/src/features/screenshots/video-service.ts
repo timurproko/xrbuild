@@ -12,13 +12,10 @@ export type { HostClip, HostVideoStop };
 import { VIDEO_FORMATS, type VideoFormat } from '../../video-formats.ts';
 
 export interface VideoHostPort {
-  /** Null when the running display host can record, else why it cannot. */
   availability(): string | null;
   /** Identity of the display host now running; a clip is bound to the one it began in and never touches a later run's. */
   owner(): object | null;
-  /** Process id of the writer of a clip started now. */
   writerPid(): number | null;
-  /** Throws why the host cannot take a clip now. */
   start(file: string, format: VideoFormat, owner: object | null, fileId: string): HostClip;
 }
 export interface VideoPorts {
@@ -32,7 +29,6 @@ export interface VideoPorts {
   /** When a process started; see `VideoStore`. Read from the system when left out. */
   processStart?: (pid: number) => Promise<number | null>;
   freeBytes(directory: string): Promise<number>;
-  /** How often the disk is checked while recording. */
   pollMs?: number;
   /** How long Start waits for the first frame, and Stop for the clip to close, before answering that the clip is still being finished. */
   openMs?: number;
@@ -150,7 +146,6 @@ export class VideoService {
     } finally { clearTimeout(timer); }
   }
 
-  /** Ends `current` once its writer is gone. */
   private settle(current: Active, answer: HostVideoStop): Promise<VideoRecord> {
     current.settling ??= (async () => {
       current.phase = 'saving';

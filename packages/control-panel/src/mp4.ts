@@ -12,7 +12,6 @@ async function readExact(handle: fs.FileHandle, buffer: Buffer, length: number, 
 
 export interface Box { type: string; start: number; size: number; headerSize: number }
 
-/** The top-level boxes of the file that are fully on disk, in order; reading stops at the first one that is cut short. */
 export async function readTopLevel(handle: fs.FileHandle, fileSize: number): Promise<{ boxes: Box[]; validEnd: number }> {
   const boxes: Box[] = [];
   const head = Buffer.alloc(16);
@@ -31,7 +30,6 @@ export async function readTopLevel(handle: fs.FileHandle, fileSize: number): Pro
   return { boxes, validEnd: at };
 }
 
-/** The children of a box held in `bytes`, one level down. */
 export function children(bytes: Buffer, from: number, to: number): Box[] {
   const found: Box[] = [];
   let at = from;

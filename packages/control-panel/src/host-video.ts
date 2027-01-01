@@ -8,7 +8,6 @@ import { isVideoFormat, type VideoFormat } from './video-formats.ts';
 export interface HostVideoStop { ok: boolean; frames?: number; dropped?: number; durationMs?: number; width?: number; height?: number; reason?: string;
   /** The host refused to start and never owned the file, so whatever is at that path is not this clip's. */
   refused?: boolean }
-/** One clip in the display host, from its start request to its one terminal outcome. */
 export interface HostClip {
   /** Resolves once the host's encoder accepted a first real frame; rejects with why when the clip ended without one. */
   opened: Promise<{ width: number; height: number }>;
@@ -61,7 +60,6 @@ export class HostVideoClips {
     this.clip = clip;
     child.once('close', ended);
     pipe.write(`v${id},${format},${fileId},${file}\n`, () => {});
-    // A dead pipe changes nothing: only the host's answer or its exit closes the clip.
     return { opened, closed, stop: () => { if (this.clip === clip && pipe.writable) pipe.write(`x${id}\n`, () => {}); } };
   }
 }

@@ -300,7 +300,6 @@ function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu = [], transpo
   );
 }
 
-/** The video's own element, playing from the start when it opens. */
 const VideoFrame = forwardRef<HTMLVideoElement, { video: Video; src: string; loop: boolean; onBroken(): void; onPlaying(playing: boolean): void; onEnded(): void }>(function VideoFrame({ video, src, loop, onBroken, onPlaying, onEnded }, ref) {
   return <Media className="shot-frame" style={shape(video)}>
     <video ref={ref} src={src} preload="auto" autoPlay muted playsInline loop={loop} onError={onBroken} onPlay={() => onPlaying(true)} onPause={() => onPlaying(false)} onEnded={onEnded} />

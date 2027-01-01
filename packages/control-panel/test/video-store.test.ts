@@ -52,7 +52,6 @@ test('a clip is left alone while its writer runs, and finished once the writer i
   assert.equal((await store.list()).filter(item => item.state === 'partial').length, 2, 'a writer that is gone is finished too');
 });
 
-// Intent: XR2-979 review finding, save defect (b). Two panels ending one clip with different outcomes publish one record, the same for both, and a delete racing the finish leaves nothing behind.
 test('two panels ending one clip with different outcomes leave one identical record, and a racing delete leaves nothing', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), first = new VideoStore(user), second = new VideoStore(user);
   const record = await first.begin({ ...entry, owner: 2 ** 22 });
@@ -90,7 +89,6 @@ test('a clip whose file holds no whole fragment is removed', async t => {
   assert.deepEqual(await fs.readdir(path.join(store.videoRoot, 'cube')), []);
 });
 
-// Intent: XR2-979 review finding own-output-from-first-open. The panel creates the clip's empty file itself, so removing a reservation removes that empty file and the owner token, and never a file that has bytes.
 test('removing a reservation removes the empty file it created and leaves one that holds bytes', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
   const empty = await store.begin(entry), held = await store.begin(entry);
@@ -102,7 +100,6 @@ test('removing a reservation removes the empty file it created and leaves one th
   assert.equal(await fs.readFile(store.filePath(held), 'utf8'), 'someone else');
 });
 
-// Intent: XR2-979 review finding own-output-from-first-open. The clip is the file the panel reserved, not whatever has its name: a file moved away and replaced between reservation, the host's open and finish is neither listed, published nor deleted.
 test('a clip whose file was moved and replaced is not published, listed or deleted by name', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
   const record = await clipOf(store);
@@ -162,7 +159,6 @@ test('a clip found through the cache is refused once its folder became a link', 
   assert.equal(await store.find(record.id), null, 'a cached folder that is now a link is not read through');
 });
 
-// Intent: the first mate's ownership brief (XR2-1065's gaps): a file is the clip only by the identity it was reserved with, an outcome counts only beside the reservation that issued its token, and a record from before either existed is kept and hidden.
 test('the reserved file is held by its identity until the clip ends, and the record names it', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const record = await store.begin({ ...entry, owner: 2 ** 22 });
@@ -202,7 +198,6 @@ test('a record without a file identity or token is kept and hidden, and no path 
   assert.equal((await fs.stat(store.filePath(record))).size, (await fs.stat(FIXTURE)).size);
 });
 
-// Intent: XR2-1065 findings own-output-from-first-open and recover-only-abandoned-clips at 740ce6c.
 test('a reservation that cannot be written leaves no pin and no file, and a clip whose media moved before its outcome stands is not announced', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
   const write = (store as any).write;
@@ -232,7 +227,6 @@ test('a delete that cannot tell or open the media changes nothing, and one that 
   assert.equal(await fs.readFile(store.filePath(record), 'utf8'), 'someone else');
 });
 
-// Intent: XR2-1065 finding recover-only-abandoned-clips at aa34e26: a failure after the media was moved aside is uncertainty, so the clip and both its records stay and Delete does not succeed.
 test('a delete that cannot check the moved media, or cannot put it back, keeps the clip, its records and the media', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
   const record = await clipOf(store);

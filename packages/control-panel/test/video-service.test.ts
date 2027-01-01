@@ -193,7 +193,6 @@ test('a disk poll that answers after the run was replaced stops nothing of the n
   assert.equal(state.stops, stopsBefore);
 });
 
-// Intent: XR2-979 review finding clip lifecycle. A clip ends only by the host's own outcome for it: a Stop the host is slow to answer leaves the clip owned by its writer, untouched and unlisted, and it is kept once the writer finally closes.
 test('a stop the host is slow to answer leaves the clip untouched until its writer closes, then keeps it', async t => {
   const { service, state, file } = await setup(t, 'station', { closeMs: 50 });
   await service.start();
@@ -224,7 +223,6 @@ test('a host that refuses the clip, or never opens it, leaves no tile and no rec
   }
 });
 
-// Intent: XR2-979 review finding pin-capture-to-owned-run. The host sends its start acknowledgement and the clip's end in one turn, and a late close can follow a Start that gave up: the saved clip stays listed.
 test('a clip closed in the same turn as its start stays listed', async t => {
   const { service, state } = await setup(t);
   const host = (service as unknown as { ports: { host: VideoHostPort } }).ports.host;
@@ -236,7 +234,6 @@ test('a clip closed in the same turn as its start stays listed', async t => {
   assert.deepEqual((await service.list()).map(r => r.state), ['complete']);
 });
 
-// Intent: XR2-979 review finding, save defect (a): a Start that timed out and then saw the host exit keeps the footage as a partial that gives the timeout as its reason, and a close with nothing written leaves nothing.
 test('a Start that timed out and then saw the host exit keeps a partial clip, or removes it when nothing was written', async t => {
   for (const [answer, expected] of [[{ ok: true, frames: 60, durationMs: 2000, width: 320, height: 120, reason: 'The app ended.' }, ['partial']], [{ ok: false, reason: 'No frame arrived.' }, []]] as const) {
     const { service, state, file } = await setup(t, 'station', { openMs: 40, closeMs: 40 });
@@ -276,7 +273,6 @@ test('a display host process that dies after a Start timeout leaves its one whol
   assert.match(clip.reason ?? '', /did not start the video in time/);
 });
 
-// Intent: XR2-979 review finding own-output-from-first-open. A host that refuses because the name is occupied never owned the file: the panel leaves it untouched and lists nothing.
 test('a refusal for an occupied output leaves the other file as it was and lists no clip', async t => {
   const { service, state, userRoot } = await setup(t);
   state.openRefused = 'A video with that name already exists.';
@@ -290,7 +286,6 @@ test('a refusal for an occupied output leaves the other file as it was and lists
   assert.deepEqual(await service.list(), []);
 });
 
-// Intent: XR2-979 review finding keep-disk-failures-bounded. Free space that cannot be read is not free space.
 test('free space that cannot be read refuses Start, and one that keeps failing ends the clip with its reason', async t => {
   const { service, state } = await setup(t);
   const real = state.free;

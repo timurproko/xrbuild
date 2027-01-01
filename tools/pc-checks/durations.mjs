@@ -26,8 +26,8 @@ const EXTRA = {
   mode: [['VR and MR again', 2 * hold('mode')]],
   // Render also holds after each live change, beyond each variant's own hold.
   render: [['After each live change', RENDER_VARIANTS.reduce((n, v) => n + (v.live?.length ?? 0), 0) * hold('render')]],
-  // Hands records for 5 s; Video reads the page rate for 10 s on every format in 2D and 3D, then waits through the resize and the app end.
-  recordings: [['Hands recording', WAIT_S.hands], ['Video page rates, each format in 2D and 3D', VIDEO_FORMATS * 2 * WAIT_S.rate.reduce((n, x) => n + x, 0)], ['Display reaching each view, up to', VIDEO_FORMATS * 2 * (WAIT_S.view - 1)], ['Resize and app end', WAIT_S.resize[0] + WAIT_S.resize[1] + WAIT_S.end], ['Settling after each, up to', 2 * WAIT_S.settle], ['Teardown, up to', WAIT_S.teardown]],
+  // Hands records for 5 s and reads the take back; Video reads the page rate for 10 s on every format in 2D and 3D, then waits through the resize and the app end, and through a Start that got no answer.
+  recordings: [['Hands recording', WAIT_S.hands], ['Hands read-back polls', WAIT_S.handsRead], ['Video page rates, each format in 2D and 3D', VIDEO_FORMATS * 2 * WAIT_S.rate.reduce((n, x) => n + x, 0)], ['Display reaching each view, up to', VIDEO_FORMATS * 2 * (WAIT_S.view - 1)], ['Resize and app end', WAIT_S.resize[0] + WAIT_S.resize[1] + WAIT_S.end], ['Settling after each, up to', 2 * WAIT_S.settle], ['Closing the app, up to', WAIT_S.close], ['A Start without an answer, up to', WAIT_S.lost], ['Teardown, up to', WAIT_S.teardown]],
   'webxr-hands': [['Browser takes', TAKE_S.browser + TAKE_S.ending], ['Quest takes, VR and MR on each link', 4 * TAKE_S.quest]],
   wake: [['Falls asleep, up to', WAKE_WAIT_S.asleep], ['Off the head with the app open', WAKE_WAIT_S.again]],
   connection: [['Cable readings', TIMES.lagS + TIMES.idleS + TIMES.legS + TIMES.lagS + TIMES.legS], ['Asleep, up to', TIMES.sleepS], ['Wi-Fi alone', TIMES.wifiAloneS], ['Unplug, up to', TIMES.unplugS], ['Plug back, up to', TIMES.replugS]],
@@ -42,12 +42,12 @@ export function declaredWaits(id) {
 
 /**
  * Each test's All steps from Play to its result, in seconds, with the Prerequisites ready: its waits plus the launches,
- * readings, replays and wearer answers measured or estimated from its last runs. Recorder's is its own limit: no clip starts after 240 s from Play, and one clip still under way takes up to about 30 s more, then the teardown.
+ * readings, replays and wearer answers measured or estimated from its last runs. Recorder's is its own limit: every wait from Play, launch included, ends by 285 s, and its result follows.
  */
 export const EXPECTED_S = {
   hands: 85, delay: 89, sync: 127, record: 40, eyewidth: 140, turn: 640, tune: 5440, scene: 203, cameraview: 175, present: 177,
   headset: 95, shake: 445, handpresets: 133, render: 339, wake: 318, 'headset-package': 250, mode: 79, inputs: 235,
-  'installed-package': 85, recordings: WAIT_S.limit + 30 + WAIT_S.teardown, eyes: 95, 'webxr-hands': 144, handlook: 177, launch: 138, connection: 400,
+  'installed-package': 85, recordings: WAIT_S.limit + 5, eyes: 95, 'webxr-hands': 144, handlook: 177, launch: 138, connection: 400,
   'voice-microphone': 63, 'pointer-input': 390,
 };
 

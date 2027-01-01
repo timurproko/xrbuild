@@ -56,7 +56,6 @@ test('bytes that cannot be read or understood are reported, never taken for an e
   assert.equal(await inspectFragments(empty), null);
 });
 
-// Intent: XR2-979 review finding retain-video-on-inspection-error: media this panel cannot read is not proven empty.
 test('a movie with media but no fragment is not empty', async t => {
   const dir = await folder(t), whole = await fs.readFile(FIXTURE), file = path.join(dir, 'plain.mp4');
   const media = Buffer.alloc(108);

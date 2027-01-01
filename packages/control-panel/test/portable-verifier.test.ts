@@ -28,8 +28,9 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
  * Hash refreshed, verifier kept at 3: the pool's worker error handler only wraps a non-Error value in an Error for the @types/node 26 typing; no verdict changes.
  * Verifier 4: a reviewed supplier file passes only by the exact offset, encoding and text digest of each credential-format match it holds (no longer by "it holds some"), so a file that held a different literal can newly be blocked. The shared supplier rule in delivery-gates.ts is tracked with the scanner it is applied through. The same version keeps its hash refreshed for a cap of 64 on the credential-format matches one scan lists: a file past it fails closed, and every reviewed supplier file lists at most four.
  * Hash refreshed, verifier kept at 4: portableVerificationKey documents its parameters (supplier records, reviewed table, verifier), which default to the current ones; no verdict changes.
+ * Verifier 5: the merged author-root backstop can change which protected roots reach the supplier scan of a reviewed file, so a receipt verified by 4 could hold a verdict the joined rules change.
  */
-const RECORDED = { verifier: 4, files: '18b1e42ac54a38c1b54cc7aa88f48f8a9bc46fbdbb97e90b11466654c2b29608' };
+const RECORDED = { verifier: 5, files: '673ae106288008d3163fbd65753df1cfe4fa6f54f9197003c51a08f8735e34f3' };
 
 async function verifierFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('portable-verifier-files\0');

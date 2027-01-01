@@ -12,7 +12,7 @@ import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { optionsFor, runCheck, withPrepared } from './fixtures/check-options.mjs';
 import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, asOwnedCheck, busiestGpuEngine, cameraRates, cameraViewGaps, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, shownPath, presentResults, recordingCue, refreshRepeats, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './engine.mjs';
 import { replayFaults, sweepRows, tensorrtGaps, tensorrtState, tuneVerdicts } from './tune.mjs';
-import { recordingsCheck } from './recordings-check.mjs';
+import { recordingsCheck, WAIT_S } from './recordings-check.mjs';
 import { renderFaults, renderGaps } from './render-results.mjs';
 import { eyeWidthFaults, eyeWidthGaps, inputsFaults, inputsGaps, presentGaps, shakeSyncGap } from './summaries.mjs';
 import { askWhileReading } from './observations.mjs';
@@ -816,7 +816,37 @@ test('the recordings Video part starts no clip once its time limit has run out',
   const api = async (port, method, url) => url.endsWith('/video-formats') ? { formats: ['h264', 'hevc'] } : url.endsWith('/video-start') ? (started.push(url), { id: 'late' }) : url.endsWith('/api/screenshots/list') ? { screenshots: [], videos: [], video: { id: null, phase: 'idle' } } : {};
   const outcome = await recordingsCheck({ label: 'App', port: 1, start: async () => {} }, { step: () => {}, api, sleep: async () => {}, move: '', wants: part => part === 'video', limitS: 0 });
   assert.deepEqual(started, []);
-  assert.deepEqual(outcome.missing.map(finding => finding.text), ['H.264 2D', 'H.264 3D', 'HEVC 2D', 'HEVC 3D'].map(view => `Video ${view}: the 0 s limit ran out before it was recorded.`));
+  assert.deepEqual(outcome.missing.map(finding => finding.text), ['H.264 2D', 'H.264 3D', 'HEVC 2D', 'HEVC 3D'].map(view => `Video ${view}: the 0 s limit from Play ran out before it ran.`));
+});
+
+// Work under way when the limit runs out is cut with it: every request ends by the limit and the teardown still reads the recorder, so a display that answers nothing cannot stretch the check.
+test('the recordings Video part ends every request by the limit from Play when nothing answers', async () => {
+  const playedAt = Date.now(), ends = [];
+  const api = async (port, method, url, body, ms) => {
+    ends.push(Date.now() + ms);
+    if (url.endsWith('/video-formats')) return { formats: ['h264'] };
+    await new Promise(resolve => setTimeout(resolve, ms));
+    throw new Error('The operation was aborted due to timeout');
+  };
+  const outcome = await recordingsCheck({ label: 'App', port: 1, start: async () => {} }, { step: () => {}, api, sleep: ms => new Promise(resolve => setTimeout(resolve, Math.min(ms, 20))), move: '', wants: part => part === 'video', limitS: 2, playedAt, waits: { ...WAIT_S, need: 0, teardown: 1 } });
+  assert.ok(Math.max(...ends) <= playedAt + 2100 && Date.now() <= playedAt + 2600, 'no request outlasts the limit');
+  assert.ok(outcome.missing.some(finding => /Video teardown: the library could not be read/.test(finding.text)), 'the teardown still reads the recorder');
+});
+
+// A Start that got no answer can still open its clip in the panel: it is stopped before the next case, and a clip it could not stop is a fault.
+for (const [name, stops] of [['a stopped late Start leaves no live clip and no fault', true], ['a late Start that cannot be stopped is a fault', false]]) test(`the recordings Video part: ${name}`, async () => {
+  let phase = 'idle', stopped = 0;
+  const api = async (port, method, url) => {
+    if (url.endsWith('/video-formats')) return { formats: ['h264'] };
+    if (url.endsWith('/video-start')) { phase = 'recording'; throw new Error('The operation was aborted due to timeout'); }
+    if (url.endsWith('/video-stop')) { stopped++; if (stops) phase = 'idle'; return {}; }
+    if (url.endsWith('/api/run/state')) return { status: { stereo: false, eyeW: 320, eyeH: 120 } };
+    if (url.endsWith('/api/screenshots/list')) return { screenshots: [], videos: [], video: { id: 'late', phase } };
+    return {};
+  };
+  const outcome = await recordingsCheck({ label: 'App', port: 1, start: async () => {} }, { step: () => {}, api, sleep: async () => {}, move: '', wants: part => part === 'video', waits: { ...WAIT_S, lost: 1 } });
+  assert.ok(stopped > 0 && outcome.missing.some(finding => /H\.264 2D: the recording did not start/.test(finding.text)), 'the Start stays unobserved and the clip is stopped');
+  assert.equal(outcome.faults.some(finding => /still recording after a Start that got no answer/.test(finding.text)), !stops);
 });
 
 // The app exits and keeps its clip between the library read that saw it recording and the Stop the check sends: the run's own ownership recheck finds it idle, so no Stop is sent.
