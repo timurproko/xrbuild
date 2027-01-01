@@ -9,6 +9,13 @@ The App card draws its sections from `model.app`: `own` (the app's settings, the
 library the app consumes, titled by the library's label or app name). A library app that consumes itself, as UI Kit does,
 got its own library as a library section.
 
+When the drawer leaves too little height for the Apps list to stay pinned, `sidebar-footer-fit.ts` marks it
+`data-project-footer-inline` and the list drops its own scrolling. Its section headings (`position: sticky; top: 0` in the
+design system) then stuck to the workspace's top edge, below the header, with cards scrolling under them.
+
+The header's render rate is a shared `Stat` whose `data-tooltip` the tooltip enhancer shows and links as the widget's
+description while it is open; the widget's text, its value and fps, is what a screen reader reads as its content.
+
 ## Decisions
 
 - One rule for the main scroll area: the page's bar and the workspace's bar while the drawer is open both start the
@@ -26,8 +33,15 @@ got its own library as a library section.
   tab's dot like any other.
 - `.field-with-status` holding a swatch uses `minmax(0, 1fr) max-content`, so the dropdown shrinks by the swatch and its
   gap (16px, the same as Pointer's) and the swatch never leaves the field at narrow widths.
+- While the Apps list is inline, its section headings are `position: static`, so they scroll with their cards. The design
+  system's sticky rule stays for every list that scrolls itself, the pinned Apps list included.
+- The render rate's tooltip is Rendering. Hands keeps the frame time or No frames yet on the second line, as the
+  hand-tracking rate keeps its state on its own second line. No aria-label is added: the value and fps stay its text, and
+  the tooltip stays its description.
 
 ## Risks
 
 - A library whose colour is declared away from its dropdown, or depends on more than one sibling, keeps its labelled
   field. That is the existing look and stays correct.
+- The Apps list heading rule applies only while the list is inline, so every list that scrolls itself keeps sticky
+  headings.
