@@ -45,24 +45,34 @@ export function photoFile(kind: PhotoKind): Buffer {
   return png(1280, 360, x => x < 640 ? RED : x >= 640 + 256 && x < 640 + 448 ? BLUE : CLEAR);
 }
 
-/** A one-second Hands take as the Recorder writes it: three provider frames in a version 3 input session. */
-function takeDocument(id: string, createdUtc: string) {
-  const events = [0, 400, 800].map((offsetMs, i) => {
-    const frame = decodeMessage(handsMessage([{ id: 1 }], 1000 + offsetMs, i + 1)) as HandsMessage;
+/**
+ * A Hands take as the Recorder writes it, as a version 3 JSON input session. By default it is one second long with three provider
+ * frames (at 0, 400 and 800 ms); any other `frames` makes a take of that many frames 5 ms apart, lasting `frames * 5` ms.
+ */
+/** Where the hand is in the last tenth of a take made with a frame count other than three. */
+export const LATER_HAND: [number, number, number] = [0.15, 0, 0.2];
+const takeDurationMs = (frames: number) => frames === 3 ? 1000 : frames * 5;
+function takeDocument(id: string, createdUtc: string, frames = 3) {
+  const offsets = frames === 3 ? [0, 400, 800] : Array.from({ length: frames }, (_, i) => i * 5), durationMs = takeDurationMs(frames);
+  // A longer take ends with the hand moved aside, so a viewer that holds the first pose or draws the wrong frames shows it.
+  const handAt = (i: number): [number, number, number] => frames !== 3 && i >= frames * 0.9 ? LATER_HAND : [0, 0, 0.2];
+  const events = offsets.map((offsetMs, i) => {
+    const frame = decodeMessage(handsMessage([{ id: 1, at: handAt(i) }], 1000 + offsetMs, i + 1)) as HandsMessage;
     return { trackId: 'hands', trackSequence: i + 1, clipSequence: i + 1, offsetMs, sourceSequence: i + 1, clocks: { captureMs: frame.captureTimeMs, publishMs: frame.hostTimeMs, arrivalMs: null }, uncertaintyMs: 0, origin: 'physical', data: { type: 'publication', sample: { sequence: i + 1, captureTimeMs: frame.captureTimeMs, publishTimeMs: frame.hostTimeMs, frame } } };
   });
-  return { kind: 'xrbuild-input-session', version: 3, id, createdUtc, durationMs: 1000, complete: true, stopReason: 'user', integrity: { endMs: 1000, reason: null }, timeline: { clock: 'active-monotonic', pausedTime: 'excluded', latenessMs: 0 }, tracks: [{ trackId: 'hands', kind: 'hands', schema: { id: 'provider-hands-v1', version: 1 }, source: { owner: 'fixture', id: 'hands', sourceEpoch: 'source', trackEpoch: 'track' }, capture: { stage: 'provider-publication', fidelity: 'provider-published' }, units: 'panel-metres:x-right,y-up,z-viewer', clock: { domain: 'synthetic-ms', mappings: [{ segment: 0, sourceOriginMs: 1000, offsetOriginMs: 0, scale: 1, uncertaintyMs: 0 }] }, initialState: { known: false }, bounds: { eventBytes: 2097152, stateItems: 255, textBytes: 0 }, events }] };
+  return { kind: 'xrbuild-input-session', version: 3, id, createdUtc, durationMs, complete: true, stopReason: 'user', integrity: { endMs: durationMs, reason: null }, timeline: { clock: 'active-monotonic', pausedTime: 'excluded', latenessMs: 0 }, tracks: [{ trackId: 'hands', kind: 'hands', schema: { id: 'provider-hands-v1', version: 1 }, source: { owner: 'fixture', id: 'hands', sourceEpoch: 'source', trackEpoch: 'track' }, capture: { stage: 'provider-publication', fidelity: 'provider-published' }, units: 'panel-metres:x-right,y-up,z-viewer', clock: { domain: 'synthetic-ms', mappings: [{ segment: 0, sourceOriginMs: 1000, offsetOriginMs: 0, scale: 1, uncertaintyMs: 0 }] }, initialState: { known: false }, bounds: { eventBytes: 2097152, stateItems: 255, textBytes: 0 }, events }] };
 }
 
 /**
- * Writes a one-second Hands take as the Recorder saves it, beside its metadata. A `current` take carries the kinds and
- * platform newer takes record; an older one has neither.
+ * Writes a version 3 Hands take as the Recorder saves it, beside its metadata. By default (`frames` 3) it lasts one second;
+ * any other `frames` makes a take of that many frames 5 ms apart with the hand moved aside in its last tenth, and the metadata's duration and Out equal the document's.
+ * A `current` take carries the kinds and platform newer takes record; an older one has neither.
  */
-export async function writeHandsTake(folder: string, name: string, createdUtc: string, current: boolean): Promise<{ id: string; file: string }> {
+export async function writeHandsTake(folder: string, name: string, createdUtc: string, current: boolean, frames = 3): Promise<{ id: string; file: string }> {
   const id = randomUUID(), file = path.join(folder, `${id}.json`);
   await fs.mkdir(folder, { recursive: true });
-  await fs.writeFile(file, JSON.stringify(takeDocument(id, createdUtc)));
-  await fs.writeFile(path.join(folder, `${id}.meta.json`), JSON.stringify({ version: 1, id, name, duration: 1, in: 0, out: 1, createdUtc, ...(current ? { kinds: ['hands'], platform: 'desktop' } : {}) }, null, 2) + '\n');
+  await fs.writeFile(file, JSON.stringify(takeDocument(id, createdUtc, frames)));
+  await fs.writeFile(path.join(folder, `${id}.meta.json`), JSON.stringify({ version: 1, id, name, duration: takeDurationMs(frames) / 1000, in: 0, out: takeDurationMs(frames) / 1000, createdUtc, ...(current ? { kinds: ['hands'], platform: 'desktop' } : {}) }, null, 2) + '\n');
   return { id, file };
 }
 
@@ -80,24 +90,25 @@ export async function assertOwnRecordingsOnly(panel: ReturnType<typeof createSer
 
 /** `at` is when it was made, in epoch milliseconds. */
 export interface Seeded { id: string; name: string; folder: string; file: string; at: number }
-interface Recordings { photos?: (string | { name: string; kind: PhotoKind })[]; legacy?: string[]; user?: string[] }
+interface Recordings { photos?: (string | { name: string; kind: PhotoKind })[]; legacy?: string[]; user?: string[]; large?: { name: string; frames: number } }
 /**
  * A panel over a disposable workspace and user folder holding the named photos and takes. Older takes sit in the
  * workspace's flat `recordings` folder with metadata from before platforms were recorded; newer ones in the user folder's
  * `recordings/hands`. The Recorder binds to the temporary user folder, so only these takes are ever listed or deleted.
  */
-export async function fixture(t: TestContext, { photos = [], legacy = [], user = [] }: Recordings) {
+export async function fixture(t: TestContext, { photos = [], legacy = [], user = [], large }: Recordings) {
   const root = await temporaryDirectory(t, { prefix: 'rec-delete' }), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
   const recordingsRoot = await temporaryDirectory(t, { prefix: 'rec-delete-profile' });
   const takes: Seeded[] = [];
-  const seedTake = async (name: string, folder: string, at: number, current: boolean) => {
-    const { id, file } = await writeHandsTake(folder, name, new Date(at).toISOString(), current);
+  const seedTake = async (name: string, folder: string, at: number, current: boolean, frames = 3) => {
+    const { id, file } = await writeHandsTake(folder, name, new Date(at).toISOString(), current, frames);
     takes.push({ id, name, folder, file, at });
   };
   let at = Date.now() - 1000;
   for (const name of user) await seedTake(name, path.join(recordingsRoot, 'recordings', 'hands'), at -= 60000, true);
+  if (large) await seedTake(large.name, path.join(recordingsRoot, 'recordings', 'hands'), at -= 60000, true, large.frames);
   for (const name of legacy) await seedTake(name, path.join(workspace, 'recordings'), at -= 60000, false);
   const port = await freePort(), panel = createServer({ repo: REPO, workspace, port, recordingsRoot });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });

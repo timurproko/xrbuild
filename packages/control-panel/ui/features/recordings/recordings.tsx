@@ -8,7 +8,7 @@ import { Badge, Grid, Icon, IconButton, Media, MediaCard, ResizeHandle, Secondar
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
-import { decodeTable, drawPose, newPose, poseAt, stillTable, type Framing, type FrameTable, type TableAnswer } from './hand-canvas.ts';
+import { drawPose, loadTable, newPose, poseAt, stillTable, type Framing, type FrameTable } from './hand-canvas.ts';
 import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, liveTake, tileHint, useStore, type HandsCapture, type Item, type Photo, type PhotoCapture, type RecordingsState, type Store, type Take, type Video } from './model.ts';
 
 type Eye = 'left' | 'right';
@@ -123,7 +123,7 @@ function useFrameTable(host: Host | null, take: Take): FrameTable | null | undef
   useEffect(() => {
     let live = true;
     if (!host) return;
-    host.request('skeleton', { method: 'POST', body: { id: take.id } }).then((answer: TableAnswer) => decodeTable(answer)).then((table: FrameTable) => { if (live) setValue({ id: take.id, table }); }, () => { if (live) setValue({ id: take.id, table: null }); });
+    loadTable(body => host.request('skeleton', { method: 'POST', body }), take.id, () => !live).then((table: FrameTable) => { if (live) setValue({ id: take.id, table }); }, () => { if (live) setValue({ id: take.id, table: null }); });
     return () => { live = false; };
   }, [host, take.id]);
   return value?.id === take.id ? value.table : undefined;

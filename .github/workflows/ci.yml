@@ -7,7 +7,7 @@ name: CI
 # it passes only when every planned job succeeded. A draft runs the light jobs; a ready pull request that adds an
 # unarchived OpenSpec change is held until the delivery bot archives it, and CI required fails meanwhile. Body/title edits
 # and label changes do not restart CI. Delivery rules are not checked here: the shared Delivery workflow publishes its own
-# check. Manual lanes run in ci-lanes.yml. To retry a pull request's failed control-panel files against current main,
+# check. Manual lanes run in ci-lanes.yml. To retry a pull request's failed control-panel files and its Embedded job against current main,
 # re-run all jobs of its failed run (docs/ci-build-gates.md); a manual dispatch is always the full run.
 on:
   pull_request:
@@ -306,9 +306,14 @@ jobs:
       XRB_FAILED_TESTS_FILE: ${{ github.workspace }}/.artifacts/failed-tests.ndjson
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !needs.plan.outputs.retry || !fromJSON(needs.plan.outputs.retry).staleBase }}
         with:
           ref: ${{ needs.plan.outputs.checkout || github.sha }}
           persist-credentials: false
+      - uses: timurproko/MyWorkflows/actions/ci-retry-checkout@main
+        if: ${{ needs.plan.outputs.retry && fromJSON(needs.plan.outputs.retry).staleBase }}
+        with:
+          retry: ${{ needs.plan.outputs.retry }}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

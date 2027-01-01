@@ -42,7 +42,7 @@ export async function openRecording(file, { observe } = {}) {
       stream.order.push(event.offsetMs, event.clipSequence); stream.number++;
     };
     // An error in an event is held until the structure and header are judged, so refusals keep their order.
-    const visitEvent = (stream, item) => { if (stream.held) return; try { consume(stream, item); } catch (error) { stream.held = error; } };
+    const visitEvent = (stream, item) => { if (stream.held) return; try { consume(stream, item); } catch (error) { if (error?.abandon) throw error; stream.held = error; } };
     const events = async (stream, limit) => {
       const start = cursor.at; let n = 0;
       await cursor.array(async () => { demand(++n <= INPUT_LIMITS.events, limit); const item = await cursor.value(); if (stream.inline) visitEvent(stream, item); });
