@@ -27,8 +27,10 @@ test('a measured reading is not marked moved on', () => {
 });
 
 test('the waiting stage texts keep their report stages', () => {
-  assert.equal(stageOf('The app is open on the headset but has not drawn an immersive frame yet. Put on the headset and wait for it to track you.'), 'immersive-frame');
-  assert.equal(stageOf('Press Enter in Meta Browser on the headset.'), 'manual-enter');
+  assert.equal(stageOf('Put on the headset'), 'immersive-frame');
+  assert.equal(stageOf('Put on the headset so it can track you'), 'immersive-frame');
+  assert.equal(stageOf('Opening the app on the headset'), 'launch');
+  assert.equal(stageOf('Press Enter in Meta Browser'), 'manual-enter');
   assert.equal(stageOf('Stopping the app on the headset.'), 'cleanup');
 });
 
