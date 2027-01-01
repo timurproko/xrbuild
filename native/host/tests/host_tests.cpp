@@ -1945,14 +1945,13 @@ static void testIntelRefusal(const std::wstring& dir) {
   }
   if (!device) { std::printf("NOT PROVEN: no Intel adapter here, so the Intel refusal at Start was not run\n"); g_intelNotProven++; return; }
   const std::wstring file = dir + L"\\intel.mp4";
-  const std::string held = "reserved";
-  { std::ofstream reserved(file, std::ios::binary); reserved << held; }
+  { std::ofstream reserved(file, std::ios::binary); }  // An empty reservation, the only file the app-host route lets the Recorder adopt.
   const std::string reservedId = fileIdOf(file);
   const int setups = videorec::frameSetups();
   videorec::Recorder rec;
   std::string reason;
   videorec::Result result;
-  bool ended = !rec.start(file, device.Get(), 1280, 720, false, "h264", &reason);
+  bool ended = !rec.start(file, device.Get(), 1280, 720, false, "h264", &reason, reservedId);
   for (auto began = std::chrono::steady_clock::now(); !ended && std::chrono::steady_clock::now() - began < std::chrono::seconds(10);) {
     if (rec.poll(&result)) { ended = true; reason = result.reason; } else std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
@@ -1961,11 +1960,11 @@ static void testIntelRefusal(const std::wstring& dir) {
   EXPECT(reason == "Intel Quick Sync recording is not available in this release.");
   // Recorder::poll resets its core, so proven() after it proves nothing: the settled result carries the frame count.
   EXPECT(!result.recorded && result.frames == 0);
-  // Refused before any frame pool was made, and the reservation is the same file, not a copy that holds the same bytes.
+  // Refused before any frame pool was made, and the reservation is the same file, still empty.
   EXPECT(videorec::frameSetups() == setups);
   EXPECT(!reservedId.empty() && fileIdOf(file) == reservedId);
   std::ifstream after(file, std::ios::binary);
-  EXPECT(std::string(std::istreambuf_iterator<char>(after), {}) == held);
+  EXPECT(std::string(std::istreambuf_iterator<char>(after), {}).empty());
 }
 
 static void testVideoRecorder() {

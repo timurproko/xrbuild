@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { optionsFor, runCheck } from './fixtures/check-options.mjs';
-import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewGaps, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, shownPath, presentResults, recordingCue, refreshRepeats, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './engine.mjs';
+import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, asOwnedCheck, busiestGpuEngine, cameraRates, cameraViewGaps, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, shownPath, presentResults, recordingCue, refreshRepeats, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './engine.mjs';
 import { replayFaults, sweepRows, tensorrtGaps, tensorrtState, tuneVerdicts } from './tune.mjs';
 import { recordingsCheck } from './recordings-check.mjs';
 import { renderFaults, renderGaps } from './render-results.mjs';
@@ -804,8 +804,8 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
   assert.match(text, /Video H\.264 3D source: the app kept its mode and size while it was recorded\./);
 });
 
-// The app exits and keeps its clip between the library read that saw it recording and the Stop the check sends, so no Stop was sent: the run's own stop answers false.
-test('the recordings Video part credits no save on close when the app exited before its own Stop', async () => {
+// The app exits and keeps its clip between the library read that saw it recording and the Stop the check sends: the run's own ownership recheck finds it idle, so no Stop is sent.
+test('the recordings Video part credits no save on close when the app exited before its own Stop', async t => {
   let pending = null, seen = false, flat = false, id = 0;
   const taken = [], stops = [], clip = extra => ({ state: 'complete', durationMs: 6000, width: 320, height: 120, platform: 'station', ...extra });
   const api = async (port, method, url, body) => {
@@ -821,9 +821,20 @@ test('the recordings Video part credits no save on close when the app exited bef
     }
     return {};
   };
-  const run = { label: 'App', port: 1, start: async () => {}, stopRun: async () => { stops.push('stop'); return false; } };
+  // The real AppRun.stopRun, on a panel whose run state is already idle at the recheck: it answers false and POSTs nothing.
+  const posts = [];
+  const server = http.createServer((req, res) => {
+    if (req.method === 'POST') posts.push(req.url);
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(req.url === '/api/run/state' ? { phase: 'idle' } : {}));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const real = new AppRun({ port: server.address().port, project: { id: 'launcher' }, label: 'App' }, { say() {}, record() {} });
+  real.started = true; real.startedMs = 1;
+  const run = { label: 'App', port: 1, start: async () => {}, stopRun: () => { stops.push('stop'); return asOwnedCheck(() => real.stopRun()); } };
   const outcome = await recordingsCheck(run, { step: () => {}, api, sleep: async () => {}, move: '', wants: part => part === 'video' });
   assert.equal(stops.length, 1, 'the check asked its own run to stop once');
+  assert.deepEqual(posts, [], 'an app that had already exited is sent no owned Stop');
   assert.ok(outcome.missing.includes('Video app end: the check did not close the app itself, so a save on close was not observed.'), outcome.missing.join(' | '));
   assert.ok(!outcome.faults.some(line => line.includes('app end')) && !outcome.results.some(line => /app end: the clip was saved/.test(line)), 'a clip the app saved by itself is no save on close');
 });

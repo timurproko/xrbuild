@@ -108,6 +108,8 @@ const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === 
 
 const execution = new AsyncLocalStorage();
 const context = () => execution.getStore() ?? {};
+/** Runs `work` as an owned-only check would, so a test drives AppRun's real owned Stop. */
+export const asOwnedCheck = work => execution.run({ ownedOnly: true, jobs: new Map() }, work);
 const wants = (options, part) => !options.part || options.part === 'all' || options.part === part;
 function begin(options, part) {
   if (!wants(options, part)) return false;

@@ -40,7 +40,7 @@ std::string unavailable();
 std::string unavailableOn(ID3D11Device* device);
 // The refusal of a GPU vendor (PCI id) this release does not record on, or empty; unavailableOn applies it to the rendering device.
 std::string refusalFor(unsigned vendor);
-// How many frame pools Start has set up in this process; a test reads it to show a refusal came before any.
+// How many times makeFrames has been entered in this process, probes included; a test reads it to show a refusal came before any.
 int frameSetups();
 // The version of the encoder libraries in use, kept with a probe so a changed library is probed again; empty when they are missing.
 std::string identity();
