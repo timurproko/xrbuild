@@ -55,7 +55,7 @@ export function createPanelFront(port: number) {
       const upstream = net.connect(target, '127.0.0.1', () => {
         const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
         for (let i = 0; i < req.rawHeaders.length; i += 2) if (req.rawHeaders[i].toLowerCase() !== CLIENT_PORT_HEADER) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
-        lines.push(`${CLIENT_PORT_HEADER}: ${socket.remotePort ?? ''}`);
+        lines.push(`${CLIENT_PORT_HEADER}: ${req.socket.remotePort ?? ''}`);
         upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
         if (head.length) upstream.write(head);
         socket.pipe(upstream).pipe(socket);
