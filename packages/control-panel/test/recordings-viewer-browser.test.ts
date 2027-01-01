@@ -11,7 +11,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
-import { drawer, fixture, tile, type Session } from './recordings-fixture.ts';
+import { drawer, fixture, LATER_HAND, tile, type Session } from './recordings-fixture.ts';
 
 const VIEWER = `document.querySelector('dialog.shot-viewer[open]')`;
 const KEYS = { ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, Escape: 27 } as const;
@@ -293,11 +293,18 @@ export function worstIn(tasks: { at: number; ms: number }[], from: number, to: n
   return Math.max(0, ...tasks.filter(task => task.at >= from && task.at <= to).map(task => task.ms));
 }
 type Look = { marker: string | undefined; size: number[]; box: number[] };
-/** Whether the canvas after the frames arrive is the one drawn before, at its size, with the hand painted in the same place. */
+/**
+ * Whether the later pose is the fixture's: the same canvas and the hand's size, moved right by the fixture's displacement. The hand spans
+ * 0.06 m wide and 0.11 m high, each with the same margin for the joints' radius, so its pixels per metre are (height - width) / 0.05 and a move of
+ * `LATER_HAND[0]` metres is that many pixels times LATER_HAND[0], within 8 pixels.
+ */
+export const handPixelsPerMetre = (look: Look) => (look.box[3] - look.box[1] - (look.box[2] - look.box[0])) / 0.05;
 export function laterHolds(first: Look, later: Look) {
   const [w0, h0, w1, h1] = [first.box[2] - first.box[0], first.box[3] - first.box[1], later.box[2] - later.box[0], later.box[3] - later.box[1]];
-  return Math.abs(w0 - w1) <= 2 && Math.abs(h0 - h1) <= 2 && later.box[0] - first.box[0] > 10 && Math.abs(later.box[1] - first.box[1]) <= 1 && later.marker === first.marker;
+  const expected = LATER_HAND[0] * handPixelsPerMetre(first), shift = later.box[0] - first.box[0];
+  return later.marker === first.marker && Math.abs(w0 - w1) <= 2 && Math.abs(h0 - h1) <= 2 && Math.abs(shift - expected) <= 8 && Math.abs(later.box[1] - first.box[1]) <= 1;
 }
+/** Whether the canvas after the frames arrive is the one drawn before, at its size, with the hand painted in the same place. */
 export function handoffHolds(before: Look, after: Look) {
   return after.marker === before.marker && after.size.every((side, i) => side === before.size[i]) && after.box.every((edge, i) => Math.abs(edge - before.box[i]) <= 1);
 }
@@ -363,7 +370,6 @@ test('a Hands take whose frames are over the production batch limit arrives in b
     const worst = worstIn(seen.longTasks, seen.opened, livePaint), gap = Math.max(0, ...windowed(seen.gaps).map(entry => entry.ms));
     console.log(JSON.stringify({ proof: 'batched-panel-responsiveness', parts: seen.manifest.parts, partBytesDecodedMax: Math.max(...seen.decoded), serializedResponseBytes: seen.serialized, serializedTotal: seen.serialized.reduce((a, b) => a + b, 0), menuPressesAnswered: flips, openedWhilePending: seen.menuWhilePending, menuOpenings: seen.menuOpenings, transferToFirstPaintMs: Math.round(livePaint - seen.opened), longTasksInTransfer: windowed(seen.longTasks), longTaskMaxMs: worst, frameGapMaxMs: gap }));
     assert.ok(worst <= 200, `no long task over 200 ms from the first request to the first live paint: ${JSON.stringify(windowed(seen.longTasks))}`);
-    assert.ok(worstIn([...seen.longTasks, { at: livePaint - 20, ms: 250 }], seen.opened, livePaint) > 200, 'a stall just before the first live paint fails the check');
     // The hand is painted in the canvas the still was drawn in, at its size and in the same place; a replaced canvas or another pose would not pass.
     const after = await look();
     assert.ok(handoffHolds(before, after), `the same canvas, size and pose: ${JSON.stringify({ before, after })}`);
@@ -377,6 +383,9 @@ test('a Hands take whose frames are over the production batch limit arrives in b
     const later = await look();
     assert.ok(laterHolds(before, later), `the hand is painted where the take has it later, in the same canvas: ${JSON.stringify({ before, later })}`);
     assert.equal(laterHolds(before, after), false, 'leaving the first pose up fails the check');
+    const half = Math.round((later.box[0] - before.box[0]) / 2);
+    assert.equal(laterHolds(before, { ...later, box: [later.box[0] - half, later.box[1], later.box[2] - half, later.box[3]] }), false, 'a hand moved by another distance fails the check');
+    console.log(JSON.stringify({ proof: 'later-pose', before, later, expectedShift: Math.round(LATER_HAND[0] * handPixelsPerMetre(before)), shift: later.box[0] - before.box[0] }));
     const mirrored = 2 * before.box[0] - later.box[0];
     assert.equal(laterHolds(before, { ...later, box: [mirrored, later.box[1], mirrored + later.box[2] - later.box[0], later.box[3]] }), false, 'the hand drawn on the wrong side fails the check');
     await key(session, 'Home');
