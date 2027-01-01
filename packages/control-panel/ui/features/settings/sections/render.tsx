@@ -44,14 +44,14 @@ function Upscaler({ selects }: { selects: NonNullable<RenderModel['upscaler']> }
   );
 }
 
-const PREVIEW_TIP = "One eye's view at this Foveation, with the frame Render scale draws outlined against it. Blocks are enlarged so they show at this size. Press to compare with Foveation 0.";
-const UNSUPPORTED_PREVIEW_TIP = "One eye's view, with the frame Render scale draws outlined against it. This headset browser cannot change foveation, so the edges are not drawn coarser.";
+const PREVIEW_TIP = "One eye's view at this Foveation. The inset shows one edge's pixels at this Render scale and Anti-aliasing; Foveation's blocks get smaller as Render scale rises. Blocks are enlarged so they show at this size. Press to compare with Foveation 0.";
+const UNSUPPORTED_PREVIEW_TIP = "One eye's view. The inset shows one edge's pixels at this Render scale and Anti-aliasing. This headset browser cannot change foveation, so the edges are not drawn coarser.";
 
 /** One canvas survives the card's redraws, as the Pointer tab's preview does, so a saved choice never blanks it. */
 let keptCanvas: HTMLCanvasElement | null = null;
 
 /**
- * One eye's view with Foveation's coarser edges and the frame Render scale draws. It follows the fields before they are
+ * One eye's view with Foveation's coarser edges and a Render scale pixel inset. It follows the fields before they are
  * saved (the slider while it drags, typed values, the arrows, a Render scale pick); pressing it shows Foveation 0.
  */
 function RenderPreview({ unsupported }: { unsupported: boolean }) {
@@ -68,18 +68,18 @@ function RenderPreview({ unsupported }: { unsupported: boolean }) {
     const field = (name: string) => form?.querySelector<HTMLInputElement>(`input[name="${name}"]`);
     const draw = () => {
       const scale = Number(field('rendering.renderScale')?.value) || 1, value = Number(field('rendering.foveation')?.value) || 0;
-      const accent = getComputedStyle(element).getPropertyValue('--ds-interactive').trim() || undefined;
-      drawRenderPreview(canvas, { scale, foveation: pressed || unsupported ? 0 : value, accent });
+      const antialias = field('rendering.antialias')?.value || 'auto';
+      drawRenderPreview(canvas, { scale, antialias, foveation: pressed || unsupported ? 0 : value });
     };
     const press = (event: PointerEvent) => { if (unsupported) return; canvas.setPointerCapture?.(event.pointerId); pressed = true; draw(); };
     const release = () => { if (pressed) { pressed = false; draw(); } };
     form?.addEventListener('input', draw); form?.addEventListener('change', draw);
-    canvas.addEventListener('pointerdown', press); canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
+    canvas.addEventListener('pointerdown', press); canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release); canvas.addEventListener('lostpointercapture', release);
     const watch = new ResizeObserver(draw); watch.observe(canvas);
     draw();
     return () => {
       form?.removeEventListener('input', draw); form?.removeEventListener('change', draw);
-      canvas.removeEventListener('pointerdown', press); canvas.removeEventListener('pointerup', release); canvas.removeEventListener('pointercancel', release);
+      canvas.removeEventListener('pointerdown', press); canvas.removeEventListener('pointerup', release); canvas.removeEventListener('pointercancel', release); canvas.removeEventListener('lostpointercapture', release);
       watch.disconnect(); canvas.remove();
     };
   }, [unsupported]);

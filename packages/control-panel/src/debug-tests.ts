@@ -21,7 +21,10 @@ $owner=New-Object System.Windows.Forms.Form; $owner.TopMost=$true; $owner.ShowIn
 $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Windows application (*.exe)|*.exe'; $d.CheckFileExists=$true
 try { $owner.Show(); $owner.Activate(); if ($d.ShowDialog($owner) -eq 'OK') { [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write($d.FileName) } } finally { $d.Dispose(); $owner.Dispose() }`;
 
-type Ports = { core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>; hold(): () => void; /** The panel's Output lines since a time, for the report of a headset run. */ outputLines?(since: number): { at: number; line: string }[]; /** Ends a capture still recording when the run ends. */ endCaptures?(): Promise<void> };
+type Ports = { core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>;
+  /** Holds the host for a test; `browser` is where its Browser launches open. */ hold(browser?: string | null): () => void;
+  /** The program holding the connection from a client port, or null when it cannot be read. */ requester?(clientPort: number): Promise<string | null>;
+  /** The panel's Output lines since a time, for the report of a headset run. */ outputLines?(since: number): { at: number; line: string }[]; /** Ends a capture still recording when the run ends. */ endCaptures?(): Promise<void> };
 export class DebugTests {
   private readonly ports: Ports;
   private active: CheckRun | null = null;
@@ -60,7 +63,7 @@ export class DebugTests {
     return this.exeChoice();
   }
   private exeChoice() { return this.selectedExe ? { id: this.selectedExe.id, name: path.basename(this.selectedExe.file) } : null; }
-  private async start(body: Record<string, unknown>) {
+  private async start(body: Record<string, unknown>, clientPort?: number) {
     const { check, part, platform, app } = body, spec = choices.find(c => c.id === check);
     if (!spec || typeof part !== 'string' || part !== 'all' && !spec.parts.some(p => p.id === part) || typeof platform !== 'string' || !spec.platforms.includes(platform) || typeof app !== 'string' || app.length > 200) throw new HttpError(400, 'Choose a compatible test, part and platform.');
     const exe = spec.id === 'installed-package' && body.exe === this.selectedExe?.id ? this.selectedExe : null;
@@ -69,6 +72,9 @@ export class DebugTests {
     if (this.active || this.pending || this.closing || this.ports.busy()) throw new HttpError(409, 'Stop the existing run before starting a test.');
     this.pending = true;
     let lease: ExclusiveLock | null = null, release: (() => void) | undefined;
+    // The check asks for its launches from the panel's own process, so a Browser launch opens in the browser this test was
+    // started from. It is read now, while this request still holds its connection.
+    const browser = clientPort && this.ports.requester ? this.ports.requester(clientPort) : Promise.resolve(null);
     try {
       if (exe) {
         const stat = await fs.promises.lstat(exe.file);
@@ -78,7 +84,7 @@ export class DebugTests {
       let build = 'unavailable';
       try { build = (await exec('git',['-C',this.ports.core,'rev-parse','HEAD'],{ encoding:'utf8', windowsHide:true, timeout:3000 })).stdout.trim(); } catch { /* An installed distribution need not contain Git metadata. */ }
       if (this.closing || this.ports.busy()) throw new HttpError(409, 'Another run started before this test.');
-      release = this.ports.hold();
+      release = this.ports.hold(await browser);
       const selection: CheckSelection = { check: spec.id, part, platform, app };
       const run: CheckRun = { ...selection, appLabel:exe ? path.basename(exe.file) : !app ? 'Cameras' : undefined, preparation:{steps:preparationFor(spec.id,part),current:0}, id: randomUUID(), build, start: Date.now(), status:'Running', outcome:'running', current:null, completed:[], prompt:null, instruction:'Preparing the selected check.', attempt:1, files:[], shareableLog:true };
       await this.ports.archive.begin(run);
@@ -218,7 +224,7 @@ export class DebugTests {
     const body = await readJson<Record<string,unknown>>(req);
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400,'Expected a test selection.');
     if (route === '/pick') { if (this.active || this.pending) throw new HttpError(409,'A test is running.'); sendJson(res,200,await this.pick()); }
-    else if (route === '/start') sendJson(res,202,await this.start(body));
+    else if (route === '/start') sendJson(res,202,await this.start(body, req.socket.remotePort));
     else if (route === '/capture') {
       if (!this.active || !this.note || body.kind !== 'photo' && body.kind !== 'hands') throw new HttpError(409,'No test is running to note a capture in.');
       this.note(body.kind === 'photo' ? 'Photo' : 'Hands'); sendJson(res,200,{ noted:true });

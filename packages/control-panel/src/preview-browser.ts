@@ -77,11 +77,39 @@ export type BrowserEngine = 'chromium' | 'gecko';
 
 /**
  * The engine of the browser at `executable`, read from its program files rather than its name, so a renamed or rebranded
- * browser (LibreWolf, Waterfox, Brave, Opera, Vivaldi) is started the way its engine expects. A Gecko browser keeps its
- * engine library, xul.dll, beside the program; no Chromium browser ships xul.dll.
+ * browser (LibreWolf, Waterfox, Brave, Opera, Vivaldi) is started the way its engine expects; null for a program that is
+ * not a browser, such as Node.js. A Gecko browser keeps its engine library, xul.dll, beside the program. A Chromium browser
+ * keeps resources.pak beside it (Chromium, Chrome for Testing) or in the folder named for its version (installed Chrome,
+ * Edge, Brave, Vivaldi).
  */
-export async function browserEngine(executable: string): Promise<BrowserEngine> {
-  try { await fs.access(path.join(path.dirname(executable), 'xul.dll')); return 'gecko'; } catch { return 'chromium'; }
+export async function browserEngine(executable: string): Promise<BrowserEngine | null> {
+  const folder = path.dirname(executable), has = (file: string) => fs.access(file).then(() => true, () => false);
+  if (await has(path.join(folder, 'xul.dll'))) return 'gecko';
+  if (await has(path.join(folder, 'resources.pak'))) return 'chromium';
+  const versions = (await fs.readdir(folder, { withFileTypes: true }).catch(() => [])).filter(entry => entry.isDirectory() && /^\d+(\.\d+)+$/.test(entry.name));
+  for (const version of versions) if (await has(path.join(folder, version.name, 'resources.pak'))) return 'chromium';
+  return null;
+}
+
+/**
+ * Who asked for a preview, and so which browser opens it: the client port of the connection a page's Play request came in
+ * on, or the program read earlier from such a connection, for a launch XR Build asks for itself on a page's behalf (a Debug
+ * test's check runs inside the panel). A program that could not be read is null.
+ */
+export type PreviewRequester = number | { program: string | null };
+
+/** The program holding the connection from `clientPort` to the panel, or null when it cannot be read. */
+const OWNER_OF_CONNECTION = (clientPort: number) => `$p = Get-NetTCPConnection -State Established -LocalPort ${clientPort} -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess; ` +
+  '$exe = if ($p) { (Get-CimInstance Win32_Process -Filter "ProcessId = $p").ExecutablePath };';
+
+/**
+ * The program holding the connection from `clientPort`: a Debug test reads the browser it was started from while that
+ * request is still open, because its check later asks for launches from the panel's own process.
+ */
+export function requestingProgram(clientPort: number, execute: typeof execFile = execFile): Promise<string | null> {
+  if (!Number.isInteger(clientPort) || clientPort < 1 || clientPort > 65535) return Promise.resolve(null);
+  return new Promise(resolve => execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `${OWNER_OF_CONNECTION(clientPort)} if ($exe) { [Console]::Out.Write($exe) }`],
+    { windowsHide: true, timeout: LOCATE_DEADLINE_MS, encoding: 'utf8' }, (error, stdout) => resolve(!error && String(stdout).trim() || null)));
 }
 
 export function previewWindowPlace(pid: number, device?: string, execute: typeof execFile = execFile, signal?: AbortSignal): Promise<PreviewWindowPlace> {
@@ -125,10 +153,11 @@ function endBrowser(child: ChildProcess, execute: typeof execFile): void {
  * Starts one panel-owned window of the requesting browser and returns it once its window was found; a chosen screen is
  * looked up again just before the start and the window must be on it. The wait ends with whichever comes first: the
  * window, the browser's exit, or the launch being stopped. Any other outcome is a refusal, never another screen; ending
- * a browser that was started is up to whoever `started` told, except when `started` itself refuses it.
+ * a browser that was started is up to whoever `started` told, except when `started` itself refuses it. A requester that
+ * is not a browser is refused before anything starts.
  */
-export async function launchPreviewBrowser(url: string, clientPort: number, placement: MonitorPlacement, fullscreen: boolean, launch: PreviewLaunch): Promise<ChildProcess> {
-  if (!Number.isInteger(clientPort) || clientPort < 1 || clientPort > 65535) throw new Error('cannot identify the requesting browser');
+export async function launchPreviewBrowser(url: string, requester: PreviewRequester, placement: MonitorPlacement, fullscreen: boolean, launch: PreviewLaunch): Promise<ChildProcess> {
+  if (typeof requester === 'number' ? !Number.isInteger(requester) || requester < 1 || requester > 65535 : !requester.program) throw new Error('cannot identify the requesting browser');
   const { execute = execFile, start = spawn } = launch;
   const window = launch.window ?? ((pid: number, device: string, signal?: AbortSignal) => previewWindowPlace(pid, device, execute, signal));
   const primary = placement.kind === 'primary';
@@ -136,7 +165,7 @@ export async function launchPreviewBrowser(url: string, clientPort: number, plac
   const screen = async () => identifiedMonitors(await launch.monitors()).find(monitor => placement.kind !== 'primary' && monitor.targetKey === placement.targetKey)?.device ?? null;
   const wanted = primary ? null : await screen();
   if (!primary && !wanted) throw monitorUnavailable(label);
-  const child = await openPreviewWindow(url, clientPort, wanted, fullscreen, execute, start, () => monitorUnavailable(label), launch);
+  const child = await openPreviewWindow(url, requester, wanted, fullscreen, execute, start, () => monitorUnavailable(label), launch);
   // The browser's last words can arrive just after its exit; 'close' follows once its pipes are drained.
   const closed = new Promise<string>(resolve => child.once('close', (code, signal) => resolve(exitDetail(child, code, signal))));
   // A launch stopped between the browser's start and its registration would otherwise leave a browser nobody owns.
@@ -183,11 +212,11 @@ export function previewScreenBox(screens: readonly ScreenBounds[] | undefined, d
   return { left: Math.trunc(left), top: Math.trunc(top), width: Math.trunc(at.width), height: Math.trunc(at.height) };
 }
 
-function openPreviewWindow(url: string, clientPort: number, device: string | null, fullscreen: boolean, execute: typeof execFile, start: typeof spawn, missing: (() => Error) | undefined, launch: PreviewLaunch): Promise<ChildProcess> {
+function openPreviewWindow(url: string, requester: PreviewRequester, device: string | null, fullscreen: boolean, execute: typeof execFile, start: typeof spawn, missing: (() => Error) | undefined, launch: PreviewLaunch): Promise<ChildProcess> {
+  // A program read earlier comes in the environment, never in the command line.
   const script = [
-    `$p = Get-NetTCPConnection -State Established -LocalPort ${clientPort} -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess;`,
-    'if ($p) {',
-    '  $exe = (Get-CimInstance Win32_Process -Filter "ProcessId = $p").ExecutablePath;',
+    typeof requester === 'number' ? OWNER_OF_CONNECTION(requester) : '$exe = $env:XRB_PREVIEW_PROGRAM;',
+    'if ($exe) {',
     '  Add-Type -AssemblyName System.Windows.Forms;',
     '  $screens = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { [PSCustomObject]@{ device = $_.DeviceName; primary = $_.Primary; x = $_.Bounds.X; y = $_.Bounds.Y; width = $_.Bounds.Width; height = $_.Bounds.Height } });',
     '  $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator);',
@@ -195,13 +224,15 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
     '}',
   ].join(' ');
   return new Promise((resolve, reject) => {
-    execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: LOCATE_DEADLINE_MS, env: { ...process.env, XRB_PREVIEW_SCREEN: device ?? '' } }, async (error, stdout) => {
+    execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: LOCATE_DEADLINE_MS, env: { ...process.env, XRB_PREVIEW_SCREEN: device ?? '', XRB_PREVIEW_PROGRAM: typeof requester === 'number' ? '' : requester.program ?? '' } }, async (error, stdout) => {
       let resolved: { executable?: string; screens?: ScreenBounds[]; elevated?: boolean } | null = null;
       try { resolved = JSON.parse(String(stdout ?? '').trim()); } catch { /* handled below */ }
       const executable = resolved?.executable?.trim(), box = previewScreenBox(resolved?.screens, device);
       if (error?.killed) return reject(new HttpError(409, `Finding the requesting browser took longer than ${LOCATE_DEADLINE_MS / 1000} seconds. Try again.`, { reason: 'preview-browser-timeout' }));
       if (error || !executable || !box) return reject(missing && !error ? missing() : new Error('cannot identify the requesting browser executable or display'));
       if (launch.current?.() === false) return reject(new Error('The preview was stopped'));
+      const kind = await browserEngine(executable);
+      if (!kind) return reject(new HttpError(409, `${path.basename(executable)} asked for the Browser preview, but it is not a browser, so nothing was started.`, { reason: 'preview-not-browser' }));
       // Said once per launch: the apps XR Build starts inherit its rights, and the browser keeps them too.
       if (resolved?.elevated === true) launch.log?.('XR Build runs as administrator, so the app\'s browser runs as administrator too.');
       try {
@@ -213,7 +244,7 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
         const height = fullscreen ? screenHeight : Math.max(240, Math.min(856, screenHeight - 80));
         const left = fullscreen ? screenLeft : screenLeft + Math.floor((screenWidth - width) / 2);
         const top = fullscreen ? screenTop : screenTop + Math.floor((screenHeight - height) / 2);
-        const engine = ENGINES[await browserEngine(executable)];
+        const engine = ENGINES[kind];
         // Counted as this panel's own before its folder exists, so no launch's clean-up removes it before the browser names it.
         ownProfiles.add(profile);
         try { await engine.prepare?.(profile); } catch (error) { ownProfiles.delete(profile); throw error; }

@@ -13,6 +13,7 @@ import { APP_NAME, autoRouteSelection, createServer, ensureAutoRouteTarget, laun
 import { Panel } from '../src/panel.ts';
 import { launchPreviewBrowser, previewPageCapture } from '../src/preview-browser.ts';
 import { CURSOR_STYLES, DEFAULT_CURSOR_STYLE } from '@app/runtime';
+import { chromiumInstall } from './fixtures/chromium-install.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { withReceipt } from './run-settings.client.ts';
 
@@ -1180,8 +1181,9 @@ test('disabled packager-only platforms stay out of headset choices', async () =>
 
 test('preview browser uses the selected monitor and optional fullscreen startup', async () => {
   let launched: { executable: string; args: string[]; options: unknown } | null = null;
+  const browser = chromiumInstall();
   const execute = ((_file: string, args: string[], _options: unknown, done: (error: Error | null, stdout: string) => void) => {
-    done(null, JSON.stringify({ executable: 'C:\\Browser\\browser.exe', screens: [{ device: '\\\\.\\DISPLAY1', primary: true, x: 0, y: 0, width: 1920, height: 1080 }] }));
+    done(null, JSON.stringify({ executable: browser, screens: [{ device: '\\\\.\\DISPLAY1', primary: true, x: 0, y: 0, width: 1920, height: 1080 }] }));
   }) as any;
   const child = Object.assign(new EventEmitter(), { pid: 43210 });
   const start = ((executable: string, args: string[], options: unknown) => {
@@ -1190,7 +1192,7 @@ test('preview browser uses the selected monitor and optional fullscreen startup'
   }) as any;
   const launch = { started() {}, monitors: async () => [], execute, start };
   assert.equal(await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, { kind: 'primary' }, false, launch), child);
-  assert.equal(launched?.executable, 'C:\\Browser\\browser.exe');
+  assert.equal(launched?.executable, browser);
   assert.match(launched?.args[0] ?? '', /^--user-data-dir=.*xr-build-preview-/);
   assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--remote-debugging-pipe', '--do-not-de-elevate', '--enable-logging=stderr', '--log-level=2', '--new-window', '--window-position=200,112', '--window-size=1520,856', 'http://127.0.0.1:5181/fullscreen-preview.html']);
   assert.equal((launched?.options as any).windowsHide, false);

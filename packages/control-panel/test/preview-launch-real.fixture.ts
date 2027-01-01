@@ -6,7 +6,7 @@ import test, { type TestContext } from 'node:test';
 import { endTestBrowser } from '@xr-build/test-runner/browser';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { listMonitors } from '../src/monitors.ts';
-import { launchPreviewBrowser, previewPageCapture, previewWindowPlace } from '../src/preview-browser.ts';
+import { launchPreviewBrowser, previewPageCapture, previewWindowPlace, requestingProgram } from '../src/preview-browser.ts';
 import { identifiedMonitors, type MonitorPlacement } from '../src/run-local-bindings.ts';
 
 // Source: XR2-1125 part 1. launchPreviewBrowser runs unstubbed: real PowerShell, the runner's Chrome in a visible window and its own
@@ -130,3 +130,19 @@ for (const [name, which] of [['the primary monitor', 'primary'], ['the runner\'s
     });
   });
 }
+
+// Source: a reported run of Debug Tests > App launch on Browser, whose launches all started XR Build's own Node.js. A
+// Debug test reads the browser it was started from while that request is open; its check's launches, asked for later from
+// the panel's own process, open in that program.
+test('the browser a request came from opens a launch asked for later by another process', options, async t => {
+  await asRequestingBrowser(t, async (clientPort, appUrl) => {
+    const program = await requestingProgram(clientPort);
+    assert.equal(program?.toLowerCase(), path.resolve(CHROME).toLowerCase(), 'the asking Chrome is read from its connection');
+    const lab = recording();
+    const child = await launchPreviewBrowser(appUrl, { program }, { kind: 'primary' }, false, { started() {}, monitors: listMonitors, start: lab.start });
+    try {
+      assert.equal(lab.starts.length, 1);
+      assert.ok((await previewWindowPlace(child.pid!)).device, 'the started Chrome shows its window on a screen');
+    } finally { await kill(child); }
+  });
+});
