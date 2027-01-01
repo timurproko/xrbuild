@@ -79,18 +79,21 @@ function realInput({ evaluate, send }: Session) {
 }
 
 /**
- * A page script standing in for the Recorder's state, skeleton and range routes: one two-second Hands take named Pinch,
+ * A page script standing in for the Recorder's state, skeleton (frame table), still and range routes: one two-second Hands take named Pinch,
  * taken at `takenAt`. As in the Recorder, a range save needs the take's current revision and gives it a new one; each save
  * is kept in `window.ranges` and `window.answered` counts the answers.
  */
 const handsStandIn = (takenAt: number) => `
   const nativeFetch = window.fetch;
   const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+  const base64 = array => btoa(String.fromCharCode(...new Uint8Array(array.buffer)));
+  const joints = new Float32Array(63).fill(NaN); joints.set([0, 0, 0, 0.05, 0.05, 0]);
   let take = { id: 'take-1', name: 'Pinch', duration: 2, in: 0, out: 2, revision: 'r1', createdUtc: new Date(${takenAt}).toISOString(), kinds: ['hands'], platform: 'desktop', origin: 'user' };
   window.fetch = async (...args) => {
     const route = new URL(args[0], location.href).pathname;
     if (route.endsWith('hand-recorder/state')) return json({ entries: [take], capture: { busy: false, phase: 'idle', targets: [], take: null }, playback: { busy: false, phase: 'idle', revision: 1, selected: null }, playbackAvailable: false });
-    if (route.endsWith('hand-recorder/skeleton')) return json({ durationMs: 2000, bones: [[0, 1]], frames: [{ t: 0, hands: [{ handedness: 'right', k: [[0, 0, 0], [0.05, 0.05, 0]], s: 1 }] }], poster: 0 });
+    if (route.endsWith('hand-recorder/skeleton')) return json({ durationMs: 2000, bones: [[0, 1]], count: 1, entries: 1, view: { x0: -0.1, y0: -0.1, size: 0.3 }, times: base64(new Float64Array([0])), offsets: base64(new Uint32Array([0, 1])), ids: base64(new Uint32Array([0])), joints: base64(joints) });
+    if (route.endsWith('hand-recorder/still')) return json({ id: 'take-1', bones: [[0, 1]], frames: [{ t: 0, hands: [{ handedness: 'right', k: [[0, 0, 0], [0.05, 0.05, 0]] }] }], poster: 0, view: { x0: -0.1, y0: -0.1, size: 0.3 } });
     if (route.endsWith('hand-recorder/range')) {
       const body = JSON.parse(args[1].body); (window.ranges ??= []).push(body);
       await new Promise(done => setTimeout(done, 30));
@@ -909,32 +912,5 @@ test('the capture slot is disabled with no app and the run status counts a Hands
     assert.equal(await evaluate(`${slot}.classList.contains('recorder-record')`), true, 'the pressed slot is red');
     await shot('slot-recording');
     await evaluate(`document.querySelector('#run-dock button.ds-run-button[aria-label="Stop"]').click()`);
-  });
-});
-
-// Intent (XR2-1124): after a headset capture read as media sync on, Recordings shows once, as the panel's warning with Got it,
-// that the headset keeps a copy in the person's Meta account; Got it is saved on this PC.
-test('Recordings shows the headset copy note once after a capture read as sync on, and Got it removes it for good', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
-  const { panel, seed } = await fixture(t);
-  await seed('headset', 'single', 60, Date.now() - 30000);
-  await panel.panel.screenshotService.noteMediaSync({ preference: 'on', events: [], since: '1782000000.500', removedAfter: 1.2 });
-  await withBrowser(async ({ navigate, evaluate, send }) => {
-    const input = realInput({ evaluate, send });
-    const note = `document.querySelector('#activity-plugin-bundled-hand-recorder-recordings .rec-sync-note')`;
-    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
-    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
-    await evaluate(`document.querySelector('#projects button').click()`);
-    await input.until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
-    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
-    await input.until(`!!${note}`);
-    assert.equal(await evaluate(`${note}.classList.contains('warning') && ${note}.querySelector('strong').textContent`), 'Your headset keeps a copy in your Meta account');
-    assert.match(await evaluate(`${note}.querySelector('span').textContent`), /^Sync photos and videos is on, so your headset also keeps a copy of each photo and video in your Meta account\. Deleting it in XR Build does not delete that copy\..*meta\.com\/gallery\.$/);
-    await input.shot('recordings-media-sync-note');
-    await input.press('#activity-plugin-bundled-hand-recorder-recordings .rec-sync-note button');
-    await input.until(`!${note}`);
-    // The note leaves the screen at once and the save follows, so the saved state is polled rather than read straight after the press.
-    const saved = async () => (await (await fetch(new URL('/api/screenshots/list', panel.url))).json() as { mediaSyncNote: boolean }).mediaSyncNote;
-    for (let i = 0; i < 50 && await saved(); i++) await sleep(40);
-    assert.equal(await saved(), false, 'Got it is saved');
   });
 });

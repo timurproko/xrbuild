@@ -1,12 +1,15 @@
+import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import { LibraryError, handsPlace } from './library.mjs';
 import { RecordingLibraries } from './library-set.mjs';
 import { clipLimit } from './format.mjs';
+import { INPUT_LIMITS } from './input-format.mjs';
 import { RecordingPlayback } from './playback.mjs';
 import { createRecorderCapture } from './recorder-capture.mjs';
-import { sampleSkeleton } from './skeleton.mjs';
+import { encodeFrameTable, frameTableBuilder } from './frame-table.mjs';
+import { boundIdentity, readStill, removeVerifiedJournal, stillAnswer, stillCollector, writeStill } from './take-still.mjs';
 
 export async function createPanelExtension(context) {
   const api = await import(pathToFileURL(context.pluginApi).href);
@@ -21,26 +24,122 @@ export async function createPanelExtension(context) {
     const targets = capability?.targets().targets.filter(t => t.running && (t.kind === 'hands' || t.kind === 'managed-app')) ?? [];
     return targets.length === 1 ? targets[0] : null;
   };
-  async function openRecording(file) {
+  async function openRecording(file, options) {
     if (!readerModule) {
       const declaration = context.plugin.meta.exports?.['input-recording-reader'];
       if (!declaration || !context.plugin.sourceRoot) throw Error('Selected recorder reader export is unavailable');
       const readerFile = await api.containedPath(context.plugin.sourceRoot, declaration);
       readerModule = await import(pathToFileURL(readerFile).href);
     }
-    return readerModule.openRecording(file);
+    return readerModule.openRecording(file, options);
   }
   if (capability?.version === 1) playback = new RecordingPlayback({ api, library, capability, signal: context.signal, currentTarget, openRecording });
-  // A take never changes once saved, so its skeleton is read once per revision and kept for the next look.
-  const skeletons = new Map();
+  // A saved take's bytes never change; In, Out and its name live in its metadata. Its frame table is therefore kept by the
+  // take file's identity (device, file number, size and both change times, never the metadata revision), so an edit does not
+  // read the file again. Requests that arrive while a table is being built share that one build, which is not part of the
+  // kept set. Builds run one at a time, so memory in flight is one take's. Every frame of a take the reader accepts is served: the
+  // table's hands are counted as the open's pass meets them and stop the build before the arrays grow past what the intake bound
+  // can hold (a hand takes at least 128 bytes of JSON). Once the open is done, a table that does not fit the kept set's budget is
+  // served but not kept.
+  const MAX_ENTRIES = context.maxTableEntries ?? Math.floor(INPUT_LIMITS.bytes / 128), FRAME_CHARS = 64 * 1024 * 1024, tablesPending = new Map(), tablesDone = new Map();
+  let tableChars = 0, tableQueue = Promise.resolve();
+  const identityKey = (id, s) => `${id}:${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
+  const makeRoom = need => {
+    for (const [key, kept] of tablesDone) { if (tableChars + need <= FRAME_CHARS) break; tableChars -= kept.chars; tablesDone.delete(key); }
+    return tableChars + need <= FRAME_CHARS;
+  };
+  // One open of a take makes whatever it lacks: its still, and its table when a viewer has asked for it. A tile's job waits its
+  // turn in `stillQueue`; a viewer that wants the same take starts that job at once instead, so it never waits behind the
+  // tiles of other takes, and the take is read once for both.
+  const stillJobs = new Map(), tidied = new Set(); let stillQueue = Promise.resolve();
+  async function finishStill(id, raw, reader, collected) {
+    const value = await writeStill(raw, collected.result(reader.header.durationMs), reader.identity, work => library.locked(work, false, id));
+    // A tile is never refused for a journal that will not go; it is tried again the next time the tile is shown.
+    const cleaned = capture.activeId === id ? false : await removeVerifiedJournal(path.dirname(raw), id, { raw, hash: reader.hash, identity: reader.identity }).then(() => true, () => false);
+    // The pose is answered only while the take is still the one it was read from, also after the awaits above.
+    const now = await fs.lstat(raw).catch(() => null);
+    if (!now || !boundIdentity(reader.identity, now)) throw new LibraryError('Recording changed; reload', 409);
+    return { value, cleaned };
+  }
+  async function readCold(job) {
+    const { id, raw, key } = job, saved = await readStill(raw);
+    const builder = job.wantTable ? frameTableBuilder({ maxEntries: MAX_ENTRIES, refuse: () => new LibraryError('This recording holds more hands than can be shown', 413) }) : null, collected = saved ? null : stillCollector();
+    if (!builder && !collected) return { value: saved, body: null };
+    const observers = [builder?.observe, collected?.observe].filter(Boolean);
+    const reader = await openRecording(raw, { observe: track => { const each = observers.map(observe => observe(track)).filter(Boolean); return each.length ? event => each.forEach(watch => watch(event)) : undefined; } });
+    try {
+      if (identityKey(id, reader.identity) !== key) throw new LibraryError('Recording changed; reload', 409);
+      let body = null, chars = 0, holds = false;
+      if (builder) {
+        // Reserved by file size for the kept set before anything is encoded.
+        holds = makeRoom(Math.ceil(reader.identity.size / 3));
+        body = encodeFrameTable(builder.result(reader.header.durationMs)); chars = (body.tracks ?? [body]).reduce((sum, part) => sum + part.times.length + part.offsets.length + part.ids.length + part.joints.length, 0);
+      }
+      const finished = collected ? await finishStill(id, raw, reader, collected) : null, value = finished ? finished.value : saved;
+      if (finished?.cleaned) tidied.add(key);
+      if (body && holds && makeRoom(chars)) { tablesDone.set(key, { chars, body }); tableChars += chars; }
+      return { value, body };
+    } finally { await reader.close(); }
+  }
+  function coldJob(id, raw, key) {
+    let job = stillJobs.get(key); if (job) return job;
+    job = { id, raw, key, started: false, wantTable: false };
+    job.result = new Promise((resolve, reject) => { job.settle = { resolve, reject }; });
+    job.result.catch(() => {});
+    job.begin = () => {
+      if (job.started) return job.result; job.started = true;
+      readCold(job).then(job.settle.resolve, job.settle.reject).then(() => { if (stillJobs.get(key) === job) stillJobs.delete(key); });
+      return job.result;
+    };
+    stillJobs.set(key, job);
+    return job;
+  }
   async function skeleton(id) {
-    const entry = await library.entry(id), key = `${entry.id}:${entry.revision}`;
-    if (!skeletons.has(key)) {
-      const reader = await openRecording(library.paths(id).raw);
-      try { skeletons.set(key, await sampleSkeleton(reader)); } finally { await reader.close(); }
-      if (skeletons.size > 24) skeletons.delete(skeletons.keys().next().value);
+    const entry = await library.entry(id), raw = library.paths(id).raw, key = identityKey(entry.id, await fs.lstat(raw));
+    const kept = tablesDone.get(key);
+    if (kept) { tablesDone.delete(key); tablesDone.set(key, kept); return { id: entry.id, ...kept.body }; }
+    if (!tablesPending.has(key)) {
+      const work = tableQueue.then(async () => {
+        let job = coldJob(entry.id, raw, key);
+        // A tile's read already under way cannot feed a table; its still is then found saved and only the table is built.
+        if (job.started) { await job.result.catch(() => {}); job = coldJob(entry.id, raw, key); }
+        job.wantTable = true;
+        return (await job.begin()).body;
+      });
+      tableQueue = work.catch(() => {});
+      tablesPending.set(key, work);
+      work.then(() => {}, () => {}).then(() => tablesPending.delete(key));
     }
-    return { id: entry.id, ...skeletons.get(key) };
+    return { id: entry.id, ...await tablesPending.get(key) };
+  }
+  // A tile reads only the small saved still, at once. A take with none (one saved before stills existed, or whose file has
+  // changed) is read once to make it, one take at a time, and that one read also removes its redundant journal folder; a
+  // take whose table is being built makes its still in that same read. A journal left beside a take that already has its
+  // still is looked at separately, and only once for a given file.
+  async function tidy(id, raw, key) {
+    if (tidied.has(key) || capture.activeId === id) return;
+    if (tidied.size > 2000) tidied.clear();
+    tidied.add(key);
+    // A removal that failed is tried again the next time the tile is shown.
+    await removeVerifiedJournal(path.dirname(raw), id, { raw }).catch(() => { tidied.delete(key); });
+  }
+  // Once per panel start: journals an older version left beside takes it deleted. Only a released, finished journal whose take and metadata are both gone is removed.
+  void (async () => {
+    const root = library.current.root;
+    for (const item of await fs.readdir(root, { withFileTypes: true }).catch(() => [])) {
+      const id = item.isDirectory() && /^\.partial-(.+)$/.exec(item.name)?.[1];
+      const { raw, meta } = id ? library.current.paths(id) : {};
+      if (id && capture.activeId !== id && !await fs.lstat(raw).catch(() => null) && !await fs.lstat(meta).catch(() => null)) { await removeVerifiedJournal(root, id, { raw, meta }).catch(() => {}); }
+    }
+  })();
+  async function still(id) {
+    const entry = await library.entry(id), raw = library.paths(id).raw, key = identityKey(entry.id, await fs.lstat(raw));
+    const found = await readStill(raw);
+    if (found) { void tidy(id, raw, key); return stillAnswer(entry.id, found); }
+    if (tablesPending.has(key)) { await tablesPending.get(key).catch(() => {}); const made = await readStill(raw); if (made) return stillAnswer(entry.id, made); }
+    const job = coldJob(entry.id, raw, key);
+    if (!job.queued) { job.queued = true; stillQueue = stillQueue.then(() => job.begin()).then(() => {}, () => {}); }
+    return stillAnswer(entry.id, (await job.result).value);
   }
   async function settings() {
     const state = await api.readUserPluginConfigState(context.workspace, context.plugin.id, context.plugin.meta.config ?? []);
@@ -60,6 +159,7 @@ export async function createPanelExtension(context) {
             entries: entries.map(entry => state?.selected?.id === entry.id && playback?.rangeDraft ? { ...entry, in: state.selected.in, out: state.selected.out } : entry) };
         }
         if (action === 'skeleton' && method === 'POST') return await skeleton(body?.id);
+        if (action === 'still' && method === 'POST') return await still(body?.id);
         // Only a listed take has a file to show: the library refuses an unknown ID, a linked file or one outside its folders.
         if (action === 'file' && method === 'POST') { const entry = await library.entry(body?.id); return { id: entry.id, file: library.paths(entry.id).raw }; }
         if (action === 'capture-start' && method === 'POST') {

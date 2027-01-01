@@ -4,21 +4,38 @@
 import { runControlTarget, type RunControlHost } from '../../design-system/run-control-target.ts';
 import { forwardRef, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
 import { createPortal } from 'react-dom';
-import { Alert, Badge, Button, Grid, Icon, IconButton, Media, MediaCard, ResizeHandle, SecondaryTabs, Select, Slider, Timeline, type TimelineRange } from '../../design-system/components/index.ts';
+import { Badge, Grid, Icon, IconButton, Media, MediaCard, ResizeHandle, SecondaryTabs, Select, Slider, Timeline, type TimelineRange } from '../../design-system/components/index.ts';
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
-import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, liveTake, tileHint, useStore, MEDIA_SYNC_NOTE, type Item, type Photo, type Store, type Take, type Video } from './model.ts';
+import { decodeTable, drawPose, newPose, poseAt, stillTable, type Framing, type FrameTable, type TableAnswer } from './hand-canvas.ts';
+import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, liveTake, tileHint, useStore, type HandsCapture, type Item, type Photo, type PhotoCapture, type RecordingsState, type Store, type Take, type Video } from './model.ts';
 
 type Eye = 'left' | 'right';
 type View = Eye | 'compare';
 // The extension host is a frozen object of functions built in panel-extensions.js; it has no type declaration.
 type Host = any;
 /** A joint a WebXR page reported as invalid is null; it is neither drawn nor given a position. */
-interface Skeleton { durationMs: number; bones: number[][]; frames: { t: number; hands: { handedness: string; k: (number[] | null)[]; s: number }[] }[]; poster: number | null }
+interface Skeleton { durationMs: number; bones: number[][]; frames: { t: number; hands: { handedness: string; k: (number[] | null)[]; s: number }[] }[]; poster: number | null; view: Framing | null }
 /** The mode chosen in the capture menu outlives each bar's slot, which the run bars may rebuild; `seen` is the run each bar last named by its identity (app and start time), so a bar that names a different or a new run starts on Photo once; readiness changes within a run keep the choice. */
 interface CaptureChoice { mode: 'photo' | 'video' | 'hands'; seen: WeakMap<Element, { id: string | null }> }
-interface Context { photos: Host; hands: Host; store: Store; refresh(): Promise<void>; choice: CaptureChoice }
+interface Context {
+  photos: Host; hands: Host; store: Store; choice: CaptureChoice;
+  refreshPhotos(): Promise<void>; refreshHands(): Promise<void>; refreshCapture(): Promise<void>;
+  addPhoto(photo: Photo): void;
+}
+
+// A read may apply while a later request is still in flight, but never after a newer reading or a local save.
+function orderedReading<T>(read: () => Promise<T>, apply: (next: T) => void) {
+  let requested = 0, applied = 0;
+  return {
+    async refresh() {
+      const revision = ++requested, value = await read();
+      if (revision > applied) { applied = revision; apply(value); }
+    },
+    supersede() { applied = ++requested; },
+  };
+}
 
 const EYE_KEY = 'panel.screenshotEye';
 const storedEye = (): Eye => { try { return localStorage.getItem(EYE_KEY) === 'right' ? 'right' : 'left'; } catch { return 'left'; } };
@@ -88,27 +105,32 @@ function Pose({ skeleton, index }: { skeleton: Skeleton; index: number }) {
     </g>)}
   </svg>;
 }
-/** The last frame at or before `ms`; frames are in time order. */
-function frameAt(skeleton: Skeleton, ms: number): number {
-  let low = 0, high = skeleton.frames.length - 1;
-  while (low < high) { const middle = (low + high + 1) >> 1; if (skeleton.frames[middle].t <= ms) low = middle; else high = middle - 1; }
-  return low;
-}
-
-/** A take's frames do not change with its range or name, so a re-read after such an edit keeps the last skeleton on screen. */
-function useSkeleton(host: Host | null, take: Take): Skeleton | null | undefined {
-  const [value, setValue] = useState<{ id: string; skeleton: Skeleton | null }>();
+/** What a tile shows: the take's clearest pose, saved beside it, so showing a tile never reads the take. */
+function useStill(host: Host | null, take: Take): Skeleton | null | undefined {
+  const [value, setValue] = useState<{ id: string; still: Skeleton | null }>();
   useEffect(() => {
     let live = true;
     if (!host) return;
-    host.request('skeleton', { method: 'POST', body: { id: take.id } }).then((next: Skeleton) => { if (live) setValue({ id: take.id, skeleton: next }); }, () => { if (live) setValue({ id: take.id, skeleton: null }); });
+    host.request('still', { method: 'POST', body: { id: take.id } }).then((next: Skeleton) => { if (live) setValue({ id: take.id, still: next }); }, () => { if (live) setValue({ id: take.id, still: null }); });
     return () => { live = false; };
-  }, [host, take.id, take.revision]);
-  return value?.id === take.id ? value.skeleton : undefined;
+  }, [host, take.id]);
+  return value?.id === take.id ? value.still : undefined;
+}
+
+/** A take's frames do not change with its range or name, so only another take asks again. */
+function useFrameTable(host: Host | null, take: Take): FrameTable | null | undefined {
+  const [value, setValue] = useState<{ id: string; table: FrameTable | null }>();
+  useEffect(() => {
+    let live = true;
+    if (!host) return;
+    host.request('skeleton', { method: 'POST', body: { id: take.id } }).then((answer: TableAnswer) => decodeTable(answer)).then((table: FrameTable) => { if (live) setValue({ id: take.id, table }); }, () => { if (live) setValue({ id: take.id, table: null }); });
+    return () => { live = false; };
+  }, [host, take.id]);
+  return value?.id === take.id ? value.table : undefined;
 }
 
 function Tile({ item, ctx, current, onOpen, onMenu }: { item: Item; ctx: Context; current: boolean; onOpen(): void; onMenu(event: MouseEvent): void }) {
-  const skeleton = useSkeleton(item.take ? ctx.hands : null, item.take ?? ({ id: '', revision: '' } as Take));
+  const skeleton = useStill(item.take ? ctx.hands : null, item.take ?? ({ id: '', revision: '' } as Take));
   const [broken, setBroken] = useState(false);
   const photo = item.photo, video = item.video;
   const picture = video
@@ -373,6 +395,8 @@ function PhotoViewer({ ctx, item, place, onStep, onClose, onDelete }: FormatView
 /** In and Out stay this far apart, so a trimmed take always has something to play. */
 const MIN_SPAN_MS = 100;
 
+/** How often the timeline and the time are told the position while a take plays; the canvas itself draws every display frame. */
+const SHOW_MS = 80;
 const REPEAT_KEY = 'panel.recordingRepeat';
 /** Repeat is on until it is turned off, and the choice holds for every recording, as the eye choice does. */
 function useRepeat(): [boolean, () => void] {
@@ -382,29 +406,57 @@ function useRepeat(): [boolean, () => void] {
 }
 
 function HandsViewer({ ctx, item, place, onStep, onClose, onReveal, onDelete }: FormatViewerProps) {
-  const take = item.take!, skeleton = useSkeleton(ctx.hands, take);
-  const length = skeleton?.durationMs ?? take.duration * 1000;
+  const take = item.take!, table = useFrameTable(ctx.hands, take), still = useStill(ctx.hands, take);
+  // Until the frames arrive the saved still stands in on the same canvas with the take's own framing, so the picture does not move when they do.
+  const preview = useMemo(() => still ? stillTable(still, take.duration * 1000) : null, [still, take.duration]);
+  const scene = table ?? (table === null ? null : preview);
+  const length = table?.durationMs ?? take.duration * 1000;
   const [at, setAt] = useState(0), [playing, setPlaying] = useState(false);
   const [span, setSpan] = useState<[number, number]>([take.in * 1000, take.out * 1000]);
   const [repeat, toggleRepeat] = useRepeat();
   const position = useRef(0), bounds = useRef(span), looping = useRef(repeat); bounds.current = span; looping.current = repeat;
-  const moveTo = (ms: number) => { position.current = ms; setAt(ms); };
+  // The canvas draws from the position ref every display frame; React only hears of the position a few times a second, for
+  // the timeline and the time, so a playing take renders no component per frame.
+  const canvas = useRef<HTMLCanvasElement>(null), drawer = useRef<((ms: number) => void) | null>(null);
+  const moveTo = (ms: number) => { position.current = ms; setAt(ms); drawer.current?.(ms); };
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element || !scene?.count) return;
+    const table = scene, context = element.getContext('2d')!, framing = table.view, pose = newPose(table);
+    let hint = 0, width = 0, height = 0;
+    const style = getComputedStyle(element), colors = { line: style.getPropertyValue('--ds-interactive').trim() || '#3b82f6', joint: style.getPropertyValue('--ds-text-primary').trim() || '#e5e7eb' };
+    const draw = (ms: number) => {
+      hint = poseAt(table, ms, pose, hint);
+      // A take whose frames hold no hand has no framing and nothing to draw: its stage is named for what it shows.
+      if (!width) return;
+      const { joints, checksum } = framing ? drawPose(context, table, pose, framing, width, height, colors) : { joints: 0, checksum: 0 }, label = joints ? 'Hand skeleton' : 'No hand visible';
+      element.dataset.pose = checksum.toFixed(2);
+      if (element.ariaLabel !== label) element.ariaLabel = label;
+    };
+    const fit = new ResizeObserver(([entry]) => {
+      const box = entry.contentBoxSize[0], scale = window.devicePixelRatio || 1;
+      width = element.width = Math.max(1, Math.round(box.inlineSize * scale)); height = element.height = Math.max(1, Math.round(box.blockSize * scale));
+      draw(position.current);
+    });
+    fit.observe(element); drawer.current = draw;
+    return () => { fit.disconnect(); drawer.current = null; };
+  }, [scene]);
   // A take opens playing from In; a later read of the same take leaves playback as it is.
   const opened = useRef(false);
-  useEffect(() => { if (!skeleton || opened.current) return; opened.current = true; if (skeleton.frames.length) { moveTo(bounds.current[0]); setPlaying(true); } }, [skeleton]);
+  useEffect(() => { if (!table || opened.current) return; opened.current = true; if (table.count) { moveTo(bounds.current[0]); setPlaying(true); } }, [table]);
   // Play runs from In to Out. At Out it goes on from In while Repeat is on, and otherwise stops there.
   useEffect(() => {
     if (!playing) return;
-    let last = performance.now(), handle = 0;
+    let last = performance.now(), shown = last, handle = 0;
     const tick = (now: number) => {
       const [start, end] = bounds.current, next = position.current + now - last; last = now;
-      if (next < end) moveTo(next);
+      if (next < end) { position.current = next; drawer.current?.(next); if (now - shown >= SHOW_MS) { shown = now; setAt(next); } }
       else if (looping.current) moveTo(start);
       else { moveTo(end); setPlaying(false); return; }
       handle = requestAnimationFrame(tick);
     };
     handle = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(handle);
+    return () => { cancelAnimationFrame(handle); setAt(position.current); };
   }, [playing]);
   const fail = (error: unknown) => ctx.hands.ui.notify({ id: 'recordings-error', title: 'Recordings', message: (error as Error).message || 'Could not save In and Out', tone: 'warn' });
   // A drag moves In or Out many times a second, and each save changes the take's revision. One save runs at a time with
@@ -432,11 +484,11 @@ function HandsViewer({ ctx, item, place, onStep, onClose, onReveal, onDelete }: 
     bounds.current = next; setSpan(next); saving.current.next = next; void save();
   };
   const toggle = () => { if (!playing && (position.current >= span[1] || position.current < span[0])) moveTo(span[0]); setPlaying(value => !value); };
-  const readable = !!skeleton?.frames.length;
+  const readable = !!table?.count;
   return (
     <Viewer item={item} place={place} onStep={onStep} onClose={onClose} onReveal={onReveal} onDelete={onDelete}
       transport={{ playing, onToggle: toggle, repeat, onRepeat: toggleRepeat, at, length, step: 50, onSeek: ms => { setPlaying(false); moveTo(ms); }, range: { in: span[0], out: span[1], onChange: edge }, disabled: !readable }}>
-      {skeleton === null ? <EmptyState variant="plain">Cannot be played</EmptyState> : skeleton ? <Pose skeleton={skeleton} index={frameAt(skeleton, at)} /> : null}
+      {table === null ? <EmptyState variant="plain">Cannot be played</EmptyState> : scene ? <canvas className="rec-skeleton" ref={canvas} role="img" aria-label={scene.count ? 'Hand skeleton' : 'No hand visible'} /> : null}
     </Viewer>
   );
 }
@@ -485,13 +537,11 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
   const show = (key: string, arrow = 0) => { setArrived(arrow); setOpen(key); setCurrent(key); };
   const step = (by: number, arrow = false) => show(shown[Math.min(shown.length - 1, Math.max(0, index + by))].key, arrow ? by : 0);
   const place: Place = { index, total: shown.length, arrived };
-  const gotIt = async () => { ctx.store.set({ mediaSyncNote: false }); try { await ctx.photos.request('media-sync-note-ack', { method: 'POST', body: {} }); } catch (error) { fail((error as Error).message); void ctx.refresh(); } };
   return <>
     {createPortal(<>
       <Select compact name="recordings-platform" value={state.platform} options={['all', ...PLATFORMS, 'unknown']} labels={PLATFORM_LABELS} buttonAttributes={{ 'aria-label': 'Platform' }} onChange={value => ctx.store.set({ platform: value })} />
       <Select compact name="recordings-format" value={state.format} options={['all', 'photo', 'video', 'hands']} labels={FORMAT_LABELS} buttonAttributes={{ 'aria-label': 'Format' }} onChange={value => ctx.store.set({ format: value })} />
     </>, center)}
-    {state.mediaSyncNote ? <Alert className="rec-sync-note" role="status"><strong>{MEDIA_SYNC_NOTE.title}</strong><span>{MEDIA_SYNC_NOTE.text}</span><Button size="sm" onClick={() => void gotIt()}>Got it</Button></Alert> : null}
     <div className="shots">
       {shown.length === 0
         ? <EmptyState variant="plain">{all.length === 0 ? 'No recordings yet.' : 'No recordings match these filters.'}</EmptyState>
@@ -527,13 +577,16 @@ function Slot({ ctx, host, setStatus }: { ctx: Context; host: RunControlHost | n
   // Hands is offered on its own: a run that also takes Mouse input still records Hands when only Hands is chosen.
   const target = capture?.targets.find(t => t.groups ? t.groups.hands === '' : t.eligible);
   // The poll reports elapsed time every 2 s; between polls the clock runs from the last reading so the status counts each second.
-  const reading = useRef({ at: Date.now(), ms: 0 }), [, tick] = useState(0);
-  useEffect(() => { reading.current = { at: Date.now(), ms: clipRecording ? clip!.elapsedMs : take?.elapsedMs ?? 0 }; }, [take?.id, take?.elapsedMs, clipRecording, clip?.id, clip?.elapsedMs]);
+  // The reading is updated in an effect, after the render that first sees a new take or clip: that render must not extend the previous reading's age onto it, so the reading names its id.
+  const reading = useRef({ at: Date.now(), ms: 0, id: '' }), [, tick] = useState(0);
+  const readingId = take?.id ?? (clipRecording ? clip!.id ?? '' : '');
+  useEffect(() => { reading.current = { at: Date.now(), ms: clipRecording ? clip!.elapsedMs : take?.elapsedMs ?? 0, id: readingId }; }, [readingId, take?.elapsedMs, clipRecording, clip?.elapsedMs]);
   useEffect(() => { if (!counting) return; const timer = setInterval(() => tick(n => n + 1), 500); return () => clearInterval(timer); }, [counting]);
   // Readings reach the page after varying delays, so a fresh one can land a little behind the running estimate: within a take the shown time never steps back.
-  const shown = useRef({ id: '', ms: 0 }), shownId = take?.id ?? (clipRecording ? clip!.id ?? '' : '');
-  if (shown.current.id !== shownId) { shown.current = { id: shownId, ms: 0 }; reading.current = { at: Date.now(), ms: clipRecording ? clip!.elapsedMs : take?.elapsedMs ?? 0 }; }
-  shown.current.ms = Math.max(shown.current.ms, Math.min(take?.maxMs ?? Infinity, reading.current.ms + (counting ? Date.now() - reading.current.at : 0)));
+  const shown = useRef({ id: '', ms: 0 });
+  if (shown.current.id !== readingId) shown.current = { id: readingId, ms: 0 };
+  const current = reading.current.id === readingId;
+  shown.current.ms = Math.max(shown.current.ms, Math.min(take?.maxMs ?? Infinity, current ? reading.current.ms + (counting ? Date.now() - reading.current.at : 0) : clipRecording ? clip!.elapsedMs : take?.elapsedMs ?? 0));
   const second = Math.floor(shown.current.ms / 1000);
   useEffect(() => { setStatus?.(clip?.phase === 'starting' || (pending === 'vstart' && !clipRecording && !clipSaving) ? { text: 'Starting' } : clip?.phase === 'stopping' ? { text: 'Stopping' } : saving ? { saving: true } : recording ? { recordingMs: second * 1000 } : null); }, [recording, saving, second, clip?.phase, pending]);
   // A new run starts on Photo: the run control host names its run, so the mode drops when a different run is named, not when availability or frames flicker.
@@ -565,11 +618,15 @@ function Slot({ ctx, host, setStatus }: { ctx: Context; host: RunControlHost | n
     try {
       if (kind === 'stop' && clipRecording) { await ctx.photos.request('video-stop', { method: 'POST', body: {} }); void noteCapture('video'); }
       else if (kind === 'stop') await ctx.hands.request('capture-stop', { method: 'POST', body: { takeId: take!.id } });
-      else if (kind === 'photo') { await ctx.photos.request('capture', { method: 'POST', body: {} }); void noteCapture('photo'); }
+      else if (kind === 'photo') { ctx.addPhoto(await ctx.photos.request('capture', { method: 'POST', body: {} })); void noteCapture('photo'); }
       else if (kind === 'vstart') await ctx.photos.request('video-start', { method: 'POST', body: {} });
       else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch, only: 'hands' } }); void noteCapture('hands'); }
-      await ctx.refresh();
-    } catch (error) { fail(error); } finally { setPending(null); }
+      if (kind !== 'photo') await ctx.refreshHands().catch(() => {});
+      if (kind === 'vstart' || clipRecording) await ctx.refreshPhotos().catch(() => {});
+    } catch (error) { fail(error); } finally {
+      setPending(null);
+      if (kind === 'photo') void ctx.refreshCapture().catch(() => {});
+    }
   };
   const openMenu = (x: number, y: number) => { if (!recording) setMenu({ x, y }); };
   const hand = !(clipRecording || (mode === 'video' && !take)) && (!!take || mode === 'hands');
@@ -603,22 +660,20 @@ export default {
     await loaded;
     const tab = hands.consoleTabs.register({ id: 'recordings', label: 'Recordings' });
     const base = createStore();
-    const ctx: Context = { photos, hands, store: base, refresh, choice: { mode: 'photo', seen: new WeakMap() } };
-    // The poll's reads and a press's read overlap and can land out of order: a read begun earlier never replaces what a
-    // later one showed, or a take that just ended would show as recording again until the next poll.
-    let begun = 0, applied = 0;
-    async function refresh() {
-      const order = ++begun;
-      const [shots, state] = await Promise.all([photos.request('list').catch(() => null), hands.request('state').catch(() => null)]);
-      if (order < applied) return;
-      applied = order;
-      const patch: Record<string, unknown> = {};
-      if (shots) { patch.photos = shots.screenshots; patch.photoCapture = shots.capture; patch.videos = shots.videos; patch.video = shots.video; patch.mediaSyncNote = shots.mediaSyncNote === true; }
-      if (state) { patch.takes = state.entries; patch.handsCapture = state.capture; }
-      const next = { ...base.get(), ...patch };
-      const reading = (from: typeof next) => JSON.stringify([from.photos, from.photoCapture, from.videos, from.video, from.takes, from.handsCapture, from.mediaSyncNote]);
-      if (reading(next) !== reading(base.get())) base.set(patch);
-    }
+    const update = (patch: Partial<RecordingsState>) => {
+      if (Object.entries(patch).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(base.get()[key as keyof RecordingsState]))) base.set(patch);
+    };
+    const photoList = orderedReading<{ screenshots: Photo[]; videos: Video[]; video: RecordingsState['video'] }>(() => photos.request('list'), shots => update({ photos: shots.screenshots, videos: shots.videos, video: shots.video }));
+    const handList = orderedReading<{ entries: Take[]; capture: HandsCapture }>(() => hands.request('state'), state => update({ takes: state.entries, handsCapture: state.capture }));
+    const capture = orderedReading<PhotoCapture>(() => photos.request('state'), photoCapture => update({ photoCapture }));
+    const ctx: Context = {
+      photos, hands, store: base, choice: { mode: 'photo', seen: new WeakMap() },
+      refreshPhotos: photoList.refresh, refreshHands: handList.refresh, refreshCapture: capture.refresh,
+      addPhoto(photo) {
+        photoList.supersede();
+        base.set({ photos: [photo, ...base.get().photos.filter(entry => entry.id !== photo.id)] });
+      },
+    };
     const stopPanel = drawInto(tab.body, <Panel ctx={ctx} center={tab.center} />);
     // Each run bar gets a slot of its own; both the Apps bar and the header's control are live at once.
     hands.runControls.register((slot: { element: HTMLElement; setStatus?(status: unknown): void }) => {
@@ -626,8 +681,11 @@ export default {
       const stop = drawInto(mountPoint, <Slot ctx={ctx} host={slot.element.closest<RunControlHost>('[data-panel-run-control]') ?? slot.element} setStatus={slot.setStatus as never} />);
       return () => { stop(); mountPoint.remove(); };
     });
-    await refresh();
-    hands.session.poll(refresh, { interval: 2000 });
+    // A launch or stop can change capture eligibility before either library can be read.
+    document.addEventListener('ds-run-target-changed', () => void capture.refresh().catch(() => {}), { signal: photos.signal });
+    photos.session.poll(capture.refresh, { interval: 2000 });
+    photos.session.poll(photoList.refresh, { interval: 2000 });
+    hands.session.poll(handList.refresh, { interval: 2000 });
     return () => { stopPanel(); sheet.remove(); };
   },
 };

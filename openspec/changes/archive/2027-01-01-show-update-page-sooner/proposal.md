@@ -10,8 +10,8 @@ after an app's platform plugin was removed the selected-tab underline could stay
 
 - The Update hand-off waits for the packages and a fresh plugin list, not for the host read. Restarting still stays up until
   plugins, tabs and platforms are loaded.
-- Application component readiness is worked out once and shared: sources are hashed again only when a walk of file sizes and
-  modification times moves, an installed generation is kept until the components are rebuilt, and concurrent asks share one run.
+- Application component readiness is worked out once and shared: sources are hashed again only when a walk of their file stamps
+  moves, the installed output is still walked on every ask, and concurrent asks share one run.
 - A page reloaded during a restart keeps the console drawer on the plugin tab it showed: the tab is disabled and says Refreshing.
 - The selected-tab underline follows the selected tab when tabs are added, removed or re-rendered.
 

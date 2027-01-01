@@ -2,7 +2,8 @@
 // and Input change while the headset app runs, through the run's temporary settings, and the wearer says what changed
 // (docs/pc-checks.md).
 import { observeHeadset } from './immersive.mjs';
-import { nextReading } from './observations.mjs';
+import { askWhileReading } from './observations.mjs';
+import { windowOf } from './summaries.mjs';
 import { dialogSettings } from './dialog-copy.mjs';
 
 // Each step saves its start in the disposable copy, so every live change begins from a known look whichever step ran
@@ -78,9 +79,11 @@ export async function collectLive(run, part, io) {
     for (const { label, headset, question, choices, display } of LIVE_STEPS[part]) {
       // A live change needs the running app; moved on before it drew, the step only asks and records what is missing.
       if (headset && !stop.noFrame) await api(run.port, 'PUT', `/api/projects/${run.id}/runtime-settings`, { run: run.startedMs, headset });
-      await ask(question, choices, stop.noFrame && display ? {question:display.question} : display);
-      const moved = stop.moved();
-      record({ lane, mode, document, label, ...(headset ? { live: headset } : {}), ...await nextReading(read, sleep, stop.moved), ...(moved || stop.moved() ? { movedOn: true } : {}) });
+      // The reading is what the page showed while the question was open, when the wearer does what it asks. The answer is
+      // in the report already, and one the person typed stays out of the log.
+      const seen = await askWhileReading(() => ask(question, choices, stop.noFrame && display ? {question:display.question} : display), read, sleep);
+      delete seen.answer;
+      record({ lane, mode, document, label, ...(headset ? { live: headset } : {}), ...seen, ...(stop.moved() ? { movedOn: true } : {}) });
     }
   }, advance, 'App open'));
   if (part !== 'pointer') return rows;
@@ -90,32 +93,35 @@ export async function collectLive(run, part, io) {
   return rows;
 }
 
-const DIAGNOSTIC = /^diagnostic:\d+:[atx]{4}:(\w+):(\w+):([01]):(-?\d+)(?::(-?\d+))?$/;
 // A healthy dot is drawn 1 mm in front of the hit its beam ends at; past 5 mm, the default dot's radius, it leaves the tip.
 const DOT_TIP_LIMIT_MM = 5;
-const awayFromTip = mm => mm !== undefined && mm !== '-1' && Number(mm) > DOT_TIP_LIMIT_MM;
-const tipGap = mm => mm === undefined || mm === '-1' ? '' : `, drawn ${mm} mm from the ray's tip${awayFromTip(mm) ? ' (WRONG: away from the tip)' : ''}`;
+const tipGap = mm => mm === undefined || mm === null ? '' : `, drawn ${mm} mm from the ray's tip${mm > DOT_TIP_LIMIT_MM ? ' (WRONG: away from the tip)' : ''}`;
+const millimetres = ([low, high]) => low === high ? `${low} mm` : `${low} to ${high} mm`;
 /**
  * The Live Pointer check's own failures, for the run's outcome: a saved value a live change wrote, temporary settings kept after
  * Stop, and a dot drawn away from its ray's tip, once at its farthest since every row after a stray draw reads it again.
  */
 export function liveFaults(rows) {
   const saved = rows.find(row => row.saved)?.saved;
-  const away = rows.map(row => DIAGNOSTIC.exec(row.diagnostic ?? '')?.[5]).filter(awayFromTip).map(Number);
+  const away = rows.map(row => windowOf(row).dotToTipMm?.[1]).filter(mm => mm > DOT_TIP_LIMIT_MM);
   return [saved?.changed.length ? 'Saved settings changed.' : '', saved && !saved.temporaryCleared ? 'Temporary settings kept after Stop.' : '',
     away.length ? `Dot ${Math.max(...away)} mm from the ray's tip.` : ''].filter(Boolean);
 }
-/** One line per answer with the page's counts and controller diagnostic, and whether the saved values held after Stop. */
+/**
+ * One line per answer with what the page showed while its question was open: each distinct input count in order, and from its
+ * controller diagnostic the models and model load states, whether the dot was on a control, its distance from the aim and its
+ * farthest from the ray's tip; then whether the saved values held after Stop.
+ */
 export function liveResults(rows) {
-  const lines = ['Live Pointer and Input (the answers are in the report; these are the page\'s readings after each answer):'];
+  const lines = ['Live Pointer and Input (the answers are in the report; these are the page\'s readings while each question was open):'];
   for (const row of rows) {
     if (row.saved) {
       const { changed, temporaryCleared } = row.saved;
       lines.push(`  ${row.label}: ${changed.length ? `WRONG: the saved ${changed.join(', ')} changed` : 'saved Input and Pointer unchanged'}; the run's temporary settings ${temporaryCleared ? 'are gone' : 'are still held (WRONG)'}`);
       continue;
     }
-    const d = DIAGNOSTIC.exec(row.diagnostic ?? ''), counts = row.hands === null ? 'no input counts' : `${row.hands}:${row.controllers}:${row.tracked} (hands:controllers:tracked)`;
-    lines.push(`  ${row.label}: ${counts}, ${d ? `page models ${d[1]}, model ${d[2]}, dot ${d[3] === '1' ? 'on a control' : 'on no control'}${d[4] === '-1' ? '' : ` ${d[4]} mm from aim`}${tipGap(d[5])}` : 'no fresh controller diagnostic'}`);
+    const w = windowOf(row), counts = w.counts.length ? `${w.counts.map(c => `${c.hands}:${c.controllers}:${c.tracked}`).join(', then ')} (hands:controllers:tracked)` : 'no input counts';
+    lines.push(`  ${row.label}: ${counts}, ${w.diagnostics ? `page models ${w.models.join(', ')}, model ${w.loads.join(', ')}, dot ${w.hit ? 'on a control' : 'on no control'}${w.dotToAimMm ? ` ${millimetres(w.dotToAimMm)} from aim` : ''}${tipGap(w.dotToTipMm?.[1])}` : 'no fresh controller diagnostic'}`);
   }
   return lines;
 }

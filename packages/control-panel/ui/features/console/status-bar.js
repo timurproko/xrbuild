@@ -3,7 +3,8 @@
 // The maintenance chips and labels sit at the right end. On the left, after More, Jobs, Logs and Debug open the console
 // drawer on that tab; More's checkboxes choose which of those tabs the bar shows.
 // When the panel stops answering and nothing is restarting or preparing it, the session is closed: the page shows the
-// Session closed dialog (session-closed.js) and the bar stays the default one, More alone, offering no maintenance.
+// Session closed dialog (session-closed.js) and the bar stays the default one, More alone, offering no maintenance. A restart
+// the panel started itself is followed instead, and shows Session closed only when it does not come back.
 import { mountConsole, whenPageReady } from './console.ts';
 import { mountPanelExtensions } from './panel-extensions.js';
 import { openFloating, positionFloating } from '../../design-system/design-system.js';
@@ -19,17 +20,20 @@ import { panelAwayLabel, panelRestarting, watchingRestart } from '../shell/panel
 import { rememberUiRevision, swapPage } from '../shell/panel-swap.js';
 
 /**
- * Maintenance actions and idle text. Restart belongs to More; Update belongs to the right end. An item that `idleRuns`
- * stays available when nothing asks for it, like Rebuild: a Restart is how a person gets out of a state the panel does
- * not see as broken.
+ * Maintenance actions and the hover text each shows when nothing needs it. Restart belongs to More; Update belongs to the
+ * right end. An item that `idleRuns` stays available when nothing asks for it, like Rebuild: a Restart is how a person
+ * gets out of a state the panel does not see as broken. Restart has no idle text, since its label already says what it does.
  */
 export const STATUS_ITEMS = Object.freeze([
-  Object.freeze({ id: 'restart', label: 'Restart', idle: 'Restart the panel', idleRuns: true }),
+  Object.freeze({ id: 'restart', label: 'Restart', idle: '', idleRuns: true }),
   Object.freeze({ id: 'update', label: 'Update', idle: 'Core and workspace are up to date', idleRuns: false }),
 ]);
-/** The More menu's advanced actions; each runs `actions[id]` and is unavailable while `blockedBy` is. */
+/**
+ * The More menu's advanced actions; each runs `actions[id]` and is unavailable while `blockedBy` is. A row's hover text is
+ * only why it is unavailable, since its label already says what it does.
+ */
 export const MORE_ITEMS = Object.freeze([
-  Object.freeze({ id: 'rebuildAll', label: 'Rebuild', hint: 'Rebuild everything from zero', blockedBy: 'rebuild' }),
+  Object.freeze({ id: 'rebuildAll', label: 'Rebuild', blockedBy: 'rebuild' }),
 ]);
 /** Labels the bar shows with a spinner in the maintenance item's place while that work runs, as it shows Restarting for a restart. */
 export const REBUILDING_LABEL = 'Rebuilding';
@@ -133,7 +137,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const resized = new ResizeObserver(() => { if (!moreMenu.hidden) positionFloating(moreMenu, { anchor: moreButton() }); });
   resized.observe(moreMenu);
   for (const item of STATUS_ITEMS) items.set(item.id, { item, inMenu: item.id === 'restart', needed: false, reason: '', blocked: '', forced: null, view: null });
-  const moreEntries = new Map(MORE_ITEMS.map(entry => [entry.id, { entry, disabled: false, tooltip: entry.hint }]));
+  const moreEntries = new Map(MORE_ITEMS.map(entry => [entry.id, { entry, disabled: false, tooltip: '' }]));
   const reloading = { hidden: true, tooltip: undefined };
   const working = { hidden: true, label: REBUILDING_LABEL, tooltip: undefined };
   const runAction = id => { const run = current[id]; if (run) void Promise.resolve(run()).catch(() => {}); };
@@ -210,7 +214,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     for (const record of moreEntries.values()) {
       const blocked = closed ? 'The panel stopped' : blockers[record.entry.blockedBy] ?? '';
       record.disabled = !!blocked;
-      record.tooltip = blocked || record.entry.hint;
+      record.tooltip = blocked;
     }
   };
   /** Every part follows the same inputs, so any change repaints them all. */
@@ -255,8 +259,10 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   };
   /** The page's own work (a restart or a followed preparation) owns the dialog while it runs. */
   const busy = () => following || watchingRestart(doc) || !!doc.xrbPanelRestarting;
+  /** Whether the closed session is a restart the panel started itself that did not come back (Session closed says so). */
+  let restartFailed = false;
   /** The panel stopped: show Session closed (again, when it already is). */
-  const closeSession = () => {
+  const closeSession = ({ restartFailed: failed = false } = {}) => {
     if (!source) return;
     clearConnectionNotice();
     if (!closed) {
@@ -264,12 +270,13 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
       repaint();
       recoverTimer = setInterval(() => void recover(), SESSION_RECOVER_MS);
     }
-    showSessionClosed(doc, source, { reload });
+    restartFailed ||= failed;
+    showSessionClosed(doc, source, { restartFailed });
   };
   /** Leaves the closed state (the page is about to reload or follow a preparation). */
   const reopenSession = () => {
     clearInterval(recoverTimer); recoverTimer = 0;
-    closed = false; doc.xrbSessionClosed = false;
+    closed = false; doc.xrbSessionClosed = false; restartFailed = false;
     hideSessionClosed(doc); repaint();
   };
   // A page-status response, not a ping, permits recovery. A preparation response still takes priority.
@@ -300,6 +307,17 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
       if (!activation?.lost()) closeSession();
     } finally { checking = false; }
   };
+  // XR Build restarting by itself (an Update, the background Rebuild, a plugin change, a full restart after its own code
+  // changed) tells every open page as the old panel stops serving. A page not already following that restart (its own
+  // Restart, Rebuild or Update) follows it now, so the gap while the panel starts again is never taken for a closed session.
+  const followRestart = detail => {
+    if (closed || busy() || !source || typeof detail?.instanceId !== 'string') return;
+    // Set before the module loads, so a stream error in between does not start the closed-session check.
+    following = true;
+    clearConnectionNotice();
+    void import('../shell/navigation.js').then(({ followPanelRestart }) => followPanelRestart(source, { instanceId: detail.instanceId }))
+      .catch(() => {}).finally(() => { following = false; });
+  };
   // Failed page requests share one notice and the existing connectivity check; do not retry the original action.
   const connectionLost = () => {
     if (closed || busy() || !source) return;
@@ -316,7 +334,10 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const watchStream = event => {
     event.detail?.addEventListener?.('error', onLost);
     event.detail?.addEventListener?.('restart-transfer', message => {
-      try { doc.dispatchEvent(new doc.defaultView.CustomEvent('ds-restart-transfer', { detail: JSON.parse(message.data) })); } catch {}
+      let detail = null;
+      try { detail = JSON.parse(message.data); doc.dispatchEvent(new doc.defaultView.CustomEvent('ds-restart-transfer', { detail })); } catch {}
+      // A restart this page already follows took the event above.
+      followRestart(detail);
     });
     event.detail?.addEventListener?.('update-activation', message => {
       try { activation?.observe(JSON.parse(message.data)); } catch {}

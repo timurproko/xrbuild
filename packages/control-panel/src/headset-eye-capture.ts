@@ -7,7 +7,6 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { HttpError } from './http.ts';
 import { imageSize } from './screenshots.ts';
-import type { MediaSyncReading } from './headset-adb.ts';
 
 /** Eyes nearer than this are one view drawn twice; the same bound the page applies before it sends. */
 export const MIN_EYE_SEPARATION_MM = 20;
@@ -104,23 +103,23 @@ export class HeadsetEyeBroker {
 }
 
 /** A headset photo: two app-drawn eyes, or the headset's own single photo, with what the wearer saw or why it is not two eyes. */
-export type HeadsetPhoto = { stereo: true; mode: 'vr' } | { stereo: false; mode: 'mr'; file: string; mediaSync?: Promise<MediaSyncReading> } | { stereo: false; why: EyeFallback; file: string; mediaSync?: Promise<MediaSyncReading> };
+export type HeadsetPhoto = { stereo: true; mode: 'vr' } | { stereo: false; mode: 'mr'; file: string } | { stereo: false; why: EyeFallback; file: string };
 
 /**
  * Takes the photo of a headset run: the page's two eyes written to `target` while the wearer sees the app alone; otherwise the
  * headset's own photo, which `systemPhoto` saves to the JPEG file it is given. In MR that photo is the only one holding the
  * room, so it is the photo, not a fallback; when it fails, its error is the person's notice and nothing is saved.
  */
-export async function takeHeadsetPhoto(broker: HeadsetEyeBroker, target: string, systemPhoto: (file: string) => Promise<{ mediaSync: Promise<MediaSyncReading> } | void>): Promise<HeadsetPhoto> {
+export async function takeHeadsetPhoto(broker: HeadsetEyeBroker, target: string, systemPhoto: (file: string) => Promise<void>): Promise<HeadsetPhoto> {
   const file = target.replace(/\.png$/, '.jpg');
   let still: HeadsetStill;
   try { still = await broker.request(); }
   catch (error) {
     if (!(error instanceof EyeFallbackError)) throw error;
-    const taken = await systemPhoto(file);
-    return { stereo: false, why: error.why, file, ...(taken ? { mediaSync: taken.mediaSync } : {}) };
+    await systemPhoto(file);
+    return { stereo: false, why: error.why, file };
   }
-  if (still === 'room') { const taken = await systemPhoto(file); return { stereo: false, mode: 'mr', file, ...(taken ? { mediaSync: taken.mediaSync } : {}) }; }
+  if (still === 'room') { await systemPhoto(file); return { stereo: false, mode: 'mr', file }; }
   await fs.writeFile(target, still.bytes);
   return { stereo: true, mode: still.mode };
 }

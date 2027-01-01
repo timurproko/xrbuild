@@ -4,7 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {META_HELPER} from './meta-helper.mjs';
 import {contextPaths,inside,plain,read,relative} from './ownership.mjs';
-import {ANDROID_SDK,GRADLE,JDK,LIBRARY,PLATFORM_TOOLS,installedAndroidSdk,installedGradle,installedJdk,installedMetaHelper,installedPlatformTools,installedTools} from './install.mjs';
+import {ANDROID_SDK,GRADLE,JDK,LIBRARY,PLATFORM_TOOLS,installedAndroidSdk,installedGradle,installedJdk,installedMetaHelper,installedPlatformTools,installedTools,libraryLoaded,libraryRoot} from './install.mjs';
 const digest=b=>createHash('sha256').update(b).digest('hex'),loaded=new Map();
 /**
  * Every library file's identity (size, change time, file id): cheap to read, and any edit, replacement or addition
@@ -20,7 +20,7 @@ export async function toolchainDescriptor(context,{quick=false}={}){
  const bytes=await read(path.join(paths.config,relative(context.config.values.toolchainFile)),8*1024*1024),d=JSON.parse(bytes);
  let url;try{url=new URL(d.source?.url);}catch{throw Error('Headset toolchain requires public source provenance');}
  if(d.version!==1||d.reviewed!==true||url.protocol!=='https:'||url.username||url.password||url.search||url.hash||typeof d.source.version!=='string'||!d.source.version||!d.source.license||!d.source.license.trim()||!/^([a-f0-9]{64})$/.test(d.source.sha256))throw Error('Headset toolchain requires reviewed version/hash/license provenance');
- const root=path.join(paths.config,'toolchain'),module=relative(d.module),notice=relative(d.source.notice);
+ const root=libraryRoot(paths.config,d),module=relative(d.module),notice=relative(d.source.notice);
  if(!Array.isArray(d.files)||!d.files.length||d.files.length>30000)throw Error('Headset toolchain needs a bounded complete file inventory');
  const expected=new Map();for(const f of d.files){const file=relative(f.path);if(expected.has(file)||!/^([a-f0-9]{64})$/.test(f.sha256)||file.split('/').some(p=>['.git','.env'].includes(p)))throw Error('Invalid headset toolchain inventory');expected.set(file,f.sha256);}
  if(!expected.has(module)||!expected.has(notice))throw Error('Toolchain entry and retained license notice must be inventoried');
@@ -40,11 +40,24 @@ export async function toolchainDescriptor(context,{quick=false}={}){
  if(Object.keys(d.manifestOptions).length>32||Object.entries(d.manifestOptions).some(([k,v])=>reserved.has(k)||!/^\w{1,80}$/.test(k)||!['boolean','string','number'].includes(typeof v)||typeof v==='string'&&v.length>256||typeof v==='number'&&!Number.isFinite(v)))throw Error('Unsafe headset manifest option');
  return{...d,root,module:path.join(root,module),fingerprint:digest(bytes),paths};
 }
+/**
+ * What XR Build Dev's signature check runs on: the JDK's java and the SDK's apksigner, taken from the user's toolchain file
+ * or the checklist's own install. It never reads the Packaging library, so a half-installed library cannot switch off
+ * automatic entry. The check itself is unchanged.
+ */
+export async function signatureTools(context){
+ let d=null;
+ try{if(context.config.values.toolchainConfigured===true){const paths=await contextPaths(context);d=JSON.parse(await read(path.join(paths.config,relative(context.config.values.toolchainFile)),8*1024*1024));}}catch{}
+ const explicit=async p=>{if(typeof p!=='string'||!path.isAbsolute(p)||!inside(path.parse(p).root,p))return null;try{await plain(p);return p;}catch{return null;}};
+ const jdkPath=await explicit(d?.jdkPath)??(await installedJdk(context))?.path,sdkPath=await explicit(d?.sdkPath)??(await installedAndroidSdk(context))?.path;
+ if(!jdkPath||!sdkPath)throw Error(`${!jdkPath?'Java JDK':'Android SDK'} is not installed (Headset setup)`);
+ return{jdkPath,sdkPath};
+}
 export async function loadToolchain(context){
  const d=await toolchainDescriptor(context),previous=loaded.get(d.module);if(previous&&previous!==d.fingerprint)throw Error('Headset toolchain changed after execution; restart the panel');
  const module=await import(pathToFileURL(d.module).href),library=module.default??module;
  if(!['JdkHelper','AndroidSdkTools','TwaManifest','TwaGenerator','KeyTool'].every(k=>typeof library[k]==='function'||typeof library[k]==='object'))throw Error('Configured headset library has an incompatible build API');
- loaded.set(d.module,d.fingerprint);return{...d,library};
+ loaded.set(d.module,d.fingerprint);libraryLoaded(d.root);return{...d,library};
 }
 /** Read-only per-tool status for the setup checklist: each configured path is checked on its own, the library through the full descriptor review. */
 export async function toolchainSteps(context,{verify}={}){
@@ -55,7 +68,7 @@ export async function toolchainSteps(context,{verify}={}){
  const recorded=await installedTools(context),receipt=recorded.library;
  // A hand-made descriptor can coexist with an old Setup receipt. Only the matching managed install needs this refresh.
  const staleCache=library&&context.config.values.toolchainFile==='toolchain.json'&&receipt?.path===library.root&&receipt.version===library.source.version
-  &&library.module===path.join(library.root,LIBRARY.module)&&library.gradleReadOnlyCache===path.join(library.paths.config,'tools','gradle-ro-cache')
+  &&library.module===path.join(library.root,LIBRARY.module)&&library.gradleReadOnlyCache===(receipt.readOnlyCache??path.join(library.paths.config,'tools','gradle-ro-cache'))
   &&library.jdkPath===recorded.jdk?.path&&library.sdkPath===recorded.androidSdk?.path&&library.gradleCommand===recorded.gradle?.command&&receipt.metaHelper!==META_HELPER.version;
  const ready={jdk:await present(d?.jdkPath)||!!await installedJdk(context),'android-sdk':await present(d?.sdkPath)||!!await installedAndroidSdk(context),gradle:await present(d?.gradleCommand)||!!await installedGradle(context),library:!!library&&!staleCache};
  // Installable rows carry their upstream license; the checklist asks before downloading.

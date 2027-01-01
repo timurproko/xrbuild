@@ -15,6 +15,9 @@ export function observeUpdateActivation(doc, origin, reload) {
   const probe = () => fetch(new URL('/api/ping', origin), { cache: 'no-store', signal: AbortSignal.timeout(2000) })
     .then(response => response.ok ? response.json() : null).catch(() => null);
   const panelId = ping => ping?.app === 'ds-control-panel' && typeof ping.instanceId === 'string' ? ping.instanceId : null;
+  // The page holds its reads of the panel while the restart is coming (apps/loading.js heldForUpdate): it is told when the
+  // restart waits for a running app or failed, so it reads that panel again meanwhile, and when the restart goes ahead.
+  const tell = phase => { try { doc.dispatchEvent(new doc.defaultView.CustomEvent('ds-update-restart', { detail: { phase } })); } catch {} };
 
   const renderRecovery = (ping, repaint = false) => {
     if (!recovery || disposed) return;
@@ -64,6 +67,7 @@ export function observeUpdateActivation(doc, origin, reload) {
     const release = watchRestart(doc);
     if (!release) return;
     following = true;
+    tell('restarting');
     try {
       closeNotice();
       const away = () => { if (!disposed) beginAway(doc); };
@@ -87,6 +91,7 @@ export function observeUpdateActivation(doc, origin, reload) {
       showUpdateRestart(doc, false);
       endAway(doc);
       recovery = { state, code: result.code, detail: result.message.replace('Choose Restart to try again.', '').trim() };
+      tell('failed');
       release();
       await checkRecovery();
     } finally { release(); }
@@ -112,6 +117,7 @@ export function observeUpdateActivation(doc, origin, reload) {
     if (current && current.jobId > state.jobId) return;
     current = state;
     if (state.restarting || state.restartPreparing || state.restartFailure) { void follow(state); return; }
+    if (Number.isSafeInteger(state.appRun)) tell('waits');
     const key = `${state.instanceId}:${state.jobId}`, noticeKey = `${key}:${state.appRun ?? 'idle'}`;
     if (shown === noticeKey) return;
     shown = noticeKey;

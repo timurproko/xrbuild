@@ -283,7 +283,7 @@ const read={checkedMs:NOW-30_000,repositories:[core,workspace]};
 test('the review lists Core then Workspace with one primary Update and no Cancel',()=>{
   const view=reviewPresentation({phase:'result',read},NOW);
   assert.equal(view.state,'idle');assert.equal(view.title,'3 new changes');assert.equal(view.message,'Checked origin just now.');
-  assert.deepEqual(view.groups.map(group=>[group.label,group.changes.map(item=>[item.pull,item.ago])]),[['Core',[[688,'11 min ago'],[690,'12 min ago']]],['Workspace',[[null,'13 days ago']]]]);
+  assert.deepEqual(view.groups.map(group=>[group.label,group.changes.map(item=>[item.pull,item.ago])]),[['Core',[[688,'11m ago'],[690,'12m ago']]],['Workspace',[[null,'13d ago']]]]);
   assert.deepEqual([view.update,view.retry,view.close],['ready',null,false],'Update is the one button: no Retry and no Close, and Cancel is not part of a review');
 });
 
@@ -296,7 +296,7 @@ test('a checkout with nothing new is left out, heading included',()=>{
 // Source: the owner's ask that Update's badge show only once its list is read, so a click opens that list at once. That
 // list was read before the dialog opened: the line under the title says when, until the quiet refresh replaces it.
 test('a list read before the dialog opened says how long ago origin was checked',()=>{
-  assert.equal(reviewPresentation({phase:'result',read:{...read,checkedMs:NOW-3*60_000}},NOW).message,'Checked origin 3 min ago.');
+  assert.equal(reviewPresentation({phase:'result',read:{...read,checkedMs:NOW-3*60_000}},NOW).message,'Checked origin 3m ago.');
 });
 
 test('while checking, only the header shows: no list and no buttons',()=>{
@@ -316,7 +316,7 @@ test('nothing new offers only Close',()=>{
 test('a failed read shows the last list under a warning with only a primary Retry',()=>{
   const failed=(repo:typeof core)=>({...repo,state:'failed',error:'Origin did not answer.',tip:null,changes:[]});
   const view=reviewPresentation({phase:'result',read:{checkedMs:NOW,repositories:[failed(core),failed(workspace)]},cached:{...read,checkedMs:NOW-2*3600_000}},NOW);
-  assert.deepEqual([view.state,view.title,view.message,view.update,view.retry,view.close],['failed','Could not check for updates','Origin did not answer. The list shows the last check, 2 h ago.',null,'primary',false]);
+  assert.deepEqual([view.state,view.title,view.message,view.update,view.retry,view.close],['failed','Could not check for updates','Origin did not answer. The list shows the last check, 2h ago.',null,'primary',false]);
   assert.deepEqual(view.groups.map(group=>[group.label,group.warning,group.changes.length]),[['Core','Not refreshed: origin did not answer.',2],['Workspace','Not refreshed: origin did not answer.',1]]);
   const lastHadOne=reviewPresentation({phase:'result',read:{checkedMs:NOW,repositories:[failed(core),failed(workspace)]},cached:{...read,repositories:[core,{...workspace,changes:[]}]}},NOW);
   assert.deepEqual(lastHadOne.groups.map(group=>group.label),['Core'],'a checkout the last check found nothing new in is left out');

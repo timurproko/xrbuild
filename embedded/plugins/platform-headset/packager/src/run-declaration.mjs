@@ -7,11 +7,11 @@ export const RUN_DECLARATION = Object.freeze({
   presets: { kind: 'headset', legacy: { marker: 'headset', constants: { display: 'desktop', monitor: 0, fullscreen: false, flat: false } } },
   capabilities: {},
   parameters: [
-    // Output, then Input, as Desktop and Station order them. VR or MR: what the session shows behind the app. MR is the
+    // Output, then Input, as Desktop and Station order them. MR or VR: what the session shows behind the app. MR is the
     // default and is never stored; the id and the stored path stay `mode`, so saved apps and presets keep their value.
     { id: 'mode', label: 'Output', control: 'dropdown', default: 'mr',
       tooltip: "VR uses the app's background. MR shows your room behind the app when the headset browser supports it.",
-      options: [{ value: 'vr', label: 'VR' }, { value: 'mr', label: 'MR' }],
+      options: [{ value: 'mr', label: 'MR' }, { value: 'vr', label: 'VR' }],
       binding: { path: 'headset.mode', elideDefault: true }, record: { path: 'headset.mode' } },
     // Hands and Controllers both on by default (a headset uses both); each stored only when turned off. They change while the
     // app runs: a Run always asks for hand tracking and attaches controllers, and the page gates each from the live value.

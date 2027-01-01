@@ -739,6 +739,20 @@ test('foreign installed runtime never replaces or stops the other PC package; li
   assert.ok(!adb.calls.some(call => call.includes('force-stop') || call.includes('install') || call.includes('uninstall')));
 });
 
+test('a signature check that cannot run says why: the status shows it and Play names it before Enter', async t => {
+  const f = await headsetFixture(t), { adb, packager } = f;
+  await withRuntime(f);
+  (packager.developmentRuntime as { inspect: unknown }).inspect = async () => { throw new Error('Java JDK is not installed (Headset setup)'); };
+  const runtime = (await device(f)).runtime;
+  assert.equal(runtime.unverified, true);
+  assert.match(runtime.reason, /XR Build Dev could not be checked: Java JDK is not installed/);
+  const opened = nextLaunch(adb), starting = startHeadset(f);
+  assert.equal((await opened).searchParams.get('app-headset-entry'), 'manual');
+  assert.equal((await starting).status, 200);
+  assert.match((await state(f)).warning, /^XR Build Dev not used: Java JDK is not installed \(Headset setup\)\. Press Enter in Meta Browser\.$/);
+  await stop(f);
+});
+
 test('a disconnected package lookup reports a safe reason in the runtime Install job', async t => {
   const f = await headsetFixture(t), { panel, adb } = f;
   await withRuntime(f, false);
@@ -1060,6 +1074,24 @@ test('the MR to VR fallback notice follows the run: set by its page, cleared by 
   old.revoke();
 });
 
+// Asked for (XR2-1271): where the headset browser will not put a lapsed page back into immersive mode without a person, the run says so.
+test('a refused re-entry is shown while the page is out of immersive mode and cleared by its next session', () => {
+  const seen: Array<boolean | undefined> = [], doc = randomUUID();
+  const run = new ManualHeadsetStartup('http://127.0.0.1:15620/', s => seen.push(s.enterBlocked), () => {});
+  const send = (stage: string) => run.receive(run.address.origin, { token: run.token, stage, document: doc });
+  assert.equal(send('loaded'), 204);
+  assert.equal(send('session'), 204);
+  assert.equal(send('frame'), 204);
+  assert.equal(send('reenter-blocked'), 204, 'a report from inside a session is stale, not refused');
+  assert.equal(seen.at(-1), undefined);
+  assert.equal(send('exited'), 204);
+  assert.equal(send('reenter-blocked'), 204);
+  assert.equal(seen.at(-1), true);
+  assert.equal(send('session'), 204);
+  assert.equal(seen.at(-1), undefined, 'the person pressed Enter and the session began');
+  run.revoke();
+});
+
 // XR2-763 part c-hands-and-controllers: the inputs check reads what the session saw from the page's own report of this run.
 test('the input summary follows the run: only inside a session, from its page, cleared when the session ends', () => {
   const seen: Array<unknown> = [], doc = randomUUID();
@@ -1244,6 +1276,60 @@ test('the panel shows no headset install or browser choice, and can Stop while w
       await until(() => evaluate(`${label}.textContent === 'Stopped'`), 'Stop restores the Stopped caption');
     });
   });
+
+// Asked for: "if we technically cand make i can switch it at runtime then disable the dropdown if we can then make it switches because currently it is not".
+// Play locks the saved settings before the run reports its platform, for as long as the start takes (held here by 0.8 s);
+// once the headset draws, Output must take a choice.
+test('Output switches the app a Play click started, without reloading the panel page', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30_000 }, async t => {
+  const fixture = await headsetFixture(t), { f, adb } = fixture;
+  const modeRequest = async () => (await f.request('GET', '/api/projects/launcher/runtime-settings')).json?.headset;
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'launcher'); localStorage.setItem('panel.dev.launcher','0');
+      const post = window.fetch; window.fetch = async (...args) => { if (String(args[0]).endsWith('/headset-run')) await new Promise(r => setTimeout(r, 800)); return post(...args); };` });
+    const dock = `document.querySelector('#run-dock button')`;
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-headset-status][data-connected]') && !${dock}?.disabled`);
+    await evaluate(`document.querySelector('[data-tab="general"]')?.click()`);
+    const field = `document.querySelector('[name="headsetMode"]')`, button = `${field}?.closest('.dropdown')?.querySelector('.dropdown-btn')`;
+    const opened = nextLaunch(adb);
+    await evaluate(`${dock}.click()`);
+    const page = await opened, doc = randomUUID();
+    const reason = `[document.querySelector('[name="headsetMode"]')?.closest('.dropdown')?.getAttribute('data-ds-tooltip-title') ?? null, document.querySelector('[name="headsetMode"]')?.closest('.dropdown')?.getAttribute('data-tooltip') ?? null]`;
+    await until(() => evaluate(`${button}?.disabled === true`), 'Output is disabled while the app starts');
+    assert.deepEqual(await evaluate(reason), ['Output can be changed once the app is running on the headset.', null], 'a start is not a reason to stop the app');
+    for (const stage of ['loaded', 'session', 'frame', 'mode-available']) assert.equal((await frame(fixture, page, stage, doc)).status, 204);
+    // The headset answers the panel's own reading of its current Output, as the running page does.
+    let probe = '';
+    await until(async () => (probe = (await modeRequest())?.modeProbe?.requestId ?? '') !== '', 'the panel reads the headset\'s Output');
+    assert.equal((await frame(fixture, page, `mode:mr:${probe}`, doc)).status, 204);
+    await until(() => evaluate(`${button}?.disabled === false`), 'Output can be chosen once the headset draws');
+    assert.equal(await evaluate(`${field}.disabled`), false, 'the value field is no longer locked as a saved setting');
+    await evaluate(`${button}.click()`);
+    await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(option => option.textContent.trim().startsWith('VR')).click()`);
+    await until(async () => (await modeRequest())?.mode?.mode === 'vr', 'the choice of VR reaches the running app');
+    // Asked for: "While the Quest is asleep, disable Output ... and enable it by itself on waking; a choice sent just before it slept still applies on waking."
+    adb.power = 'asleep';
+    await until(async () => (await evaluate(reason) as string[])[0] === 'Headset is asleep.', 'Output says the headset is asleep', 400);
+    assert.equal(await evaluate(`${button}?.disabled`), true);
+    assert.deepEqual(await evaluate(reason), ['Headset is asleep.', null]);
+    adb.power = 'awake';
+    // The choice made just before sleeping is still the run's target: the page applies it once it is awake.
+    const sent = (await modeRequest()).mode;
+    assert.equal(sent.mode, 'vr');
+    assert.equal((await frame(fixture, page, `mode:vr:${sent.requestId}`, doc)).status, 204);
+    await until(() => evaluate(`${button}?.disabled === false && ${field}.value === 'vr'`), 'Output enables itself on waking with the choice applied', 400);
+    assert.equal((await frame(fixture, page, 'exited', doc)).status, 204);
+    await until(() => evaluate(`${button}?.disabled === true`), 'Output is disabled once the app leaves immersive mode');
+    assert.match(String((await evaluate(reason) as string[])[0]), /not in immersive mode/);
+    // Asked for: when the browser will not put the page back without a person, the panel says what to do instead of a plain Running.
+    assert.equal((await frame(fixture, page, 'reenter-blocked', doc)).status, 204);
+    await until(async () => (await evaluate(reason) as string[])[0] === 'Press Enter in the headset.', 'Output says Enter must be pressed', 400);
+    await until(() => evaluate(`[...document.querySelectorAll('.ds-run-status')].some(status => status.textContent.trim() === 'Enter in headset')`), 'the run status asks for Enter');
+    const stopping = stop(fixture);
+    await frame(fixture, page, 'left', doc);
+    await stopping;
+  });
+});
 
 // Wake on Play (XR2-763 part g-wake-on-play): Meta's browser crashed on open when the Quest slept, so Play wakes it first.
 // "Opened" means the app's page was admitted, which these tests send as the page's own `loaded` report.

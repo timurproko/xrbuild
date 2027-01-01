@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode } from 'react';
-import { drawDropdown } from '../design-system.js';
+import { drawDropdown, redrawOpenDropdown } from '../design-system.js';
 import { drawInto } from './draw.tsx';
 import { SearchField } from './search-field.tsx';
 import { Field } from './field.tsx';
@@ -32,6 +32,8 @@ export interface SelectModel {
   title?: string;
   /** A list still loading keeps its value but shows this one label and cannot open. */
   busyLabel?: string | null;
+  /** A list read again over one known before keeps its button but shows this one label in place of its value, as `busyLabel` does, and cannot open. */
+  busyDetail?: string | null;
   attributes?: Attrs;
   /** Attributes of the dropdown's button, beside those of the hidden input in `attributes`. */
   buttonAttributes?: Attrs;
@@ -89,6 +91,8 @@ export function Select(model: SelectModel) {
       mount(row: HTMLElement, listId: string, filter: (query: string) => void, clear: () => void) {
         return drawInto(row, <SearchField label={search.label ?? 'Search options'} value="" listId={listId} onSearch={filter} onClose={clear} />);
       } } : null);
+    // A list open while its options change shows the new ones at once.
+    redrawOpenDropdown(owner.current);
   });
   // The dropdown script writes the hidden input and fires a native change; React's onChange does not hear a hidden input.
   useEffect(() => {
@@ -129,11 +133,11 @@ export function Select(model: SelectModel) {
       data-default={model.defaultLabel ?? ''} data-reselect={model.reselect || undefined} data-placeholder={model.placeholder || undefined} data-labels={JSON.stringify(labels)}
       data-marks={model.marks ? JSON.stringify(model.marks) : undefined} data-mark-labels={model.markLabels ? JSON.stringify(model.markLabels) : undefined} data-details={model.details ? JSON.stringify(model.details) : undefined}
       data-icons={model.icons ? JSON.stringify(model.icons) : undefined} data-icon-fallback={model.iconFallback}
-      data-summary={model.summary} data-groups={model.groups ? JSON.stringify(model.groups) : undefined} data-checked={model.checked ? model.checked.join('|') : undefined} data-disabled-check-tone={model.disabledCheckTone} data-raw={model.raw ? '1' : undefined} data-multi={multiple ? '1' : undefined} data-live={multiple ? '1' : undefined} {...tip(model.title)}>
+      data-summary={model.summary} data-groups={model.groups ? JSON.stringify(model.groups) : undefined} data-checked={model.checked ? model.checked.join('|') : undefined} data-busy-detail={model.busyDetail || undefined} data-disabled-check-tone={model.disabledCheckTone} data-raw={model.raw ? '1' : undefined} data-multi={multiple ? '1' : undefined} data-live={multiple ? '1' : undefined} {...tip(model.title)}>
       <input ref={input} type="hidden" name={name} defaultValue={value} aria-invalid={invalid} {...(model.attributes as object)} />
       {busyLabel
         ? <button key="busy" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" aria-labelledby={model.labelledBy} {...model.buttonAttributes} disabled><span className="ds-option-label">{busyLabel}</span></button>
-        : <button key="ready" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-invalid={invalid} aria-labelledby={model.labelledBy} disabled={model.disabled} {...model.buttonAttributes} />}
+        : <button key="ready" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-invalid={invalid} aria-busy={model.busyDetail ? true : undefined} aria-labelledby={model.labelledBy} disabled={model.disabled || !!model.busyDetail} {...model.buttonAttributes} />}
     </div>
   );
 }

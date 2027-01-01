@@ -684,22 +684,32 @@ export class Runtime {
   }
 
   /** Starts the headset session; call it from a user gesture (the Enter button does). */
-  async enterXR(): Promise<void> {
+  async enterXR(): Promise<void> { await this.enter(false); }
+
+  /** `reentry`: the page is going back into immersive mode by itself after its lease lapsed, with no person having asked. */
+  private async enter(reentry: boolean): Promise<void> {
     const xr = navigatorXr();
     const preview = this.immersiveRun;
     if (!xr || !this.xrMode || this.presenting || this.xrEntering || (preview && !preview.usable())) return;
     this.xrEntering = true;
     this.updateXrButton();
-    try { await this.startXrSession(xr, this.xrMode, () => !this.disposed && (!preview || preview.usable())); }
+    try { await this.startXrSession(xr, this.xrMode, () => !this.disposed && (!preview || preview.usable()), reentry); }
     finally { this.xrPendingSession = null; this.xrEntering = false; this.updateXrButton(); }
   }
 
-  private async startXrSession(xr: XrSystemLike, mode: XrMode, current: () => boolean): Promise<void> {
+  private async startXrSession(xr: XrSystemLike, mode: XrMode, current: () => boolean, reentry = false): Promise<void> {
     if (this.immersiveRun?.automatic) this.immersiveRun.report('xr-requested');
     let session: XrSessionLike;
     // A Run can turn either input on while it plays, so it asks for both inputs' features whatever Input it started with.
     try { session = await xr.requestSession(mode, { optionalFeatures: xrSessionFeatures(this.xrInputs.live ? { hands: true, controllers: true } : this.xrInputs) }); }
     catch (error) {
+      if (reentry) {
+        // The browser may refuse a session no person asked for. That is not a refused run: keep the Output and let the person press Enter.
+        this.immersiveRun?.report('reenter-blocked');
+        if (!this.xrButton) this.addXrButton();
+        this.updateXrButton();
+        throw error;
+      }
       const recovered = !!this.immersiveRun && this.xrInputs.live && mode === 'immersive-ar' && await this.offerNativeVr(xr);
       if (!recovered) {
         this.immersiveRun?.report('rejected');
@@ -708,7 +718,7 @@ export class Runtime {
       throw error;
     }
     if (!current()) { await this.endXrSession(session); return; }
-    if (this.immersiveRun && this.xrInputs.live && mode === 'immersive-ar' && session.environmentBlendMode !== 'alpha-blend') {
+    if ((this.xrRequiresMr || (this.immersiveRun && this.xrInputs.live)) && mode === 'immersive-ar' && session.environmentBlendMode !== 'alpha-blend') {
       await this.endXrSession(session);
       if (!await this.offerNativeVr(xr)) this.immersiveRun?.report('rejected');
       return;
@@ -806,8 +816,12 @@ export class Runtime {
     return this.xrControllerStates;
   }
 
+  private get xrRequiresMr(): boolean {
+    return this.xrInputs.mode === 'mr' && typeof document !== 'undefined' && !!document.querySelector?.('meta[name=app-xr-test-mr]');
+  }
+
   private async offerNativeVr(xr: XrSystemLike): Promise<boolean> {
-    if (!await detectXrMode(xr, 'immersive-vr') || this.disposed || !this.immersiveRun?.usable()) return false;
+    if (this.xrRequiresMr || !await detectXrMode(xr, 'immersive-vr') || this.disposed || !this.immersiveRun?.usable()) return false;
     this.xrMode = 'immersive-vr';
     this.xrOutput.switchable = false;
     this.xrOutput.appearance = 'vr';
@@ -819,20 +833,24 @@ export class Runtime {
 
   private async detectXr(): Promise<void> {
     const preview = this.immersiveRun = immersivePreview();
-    let entered = false;
+    let entered = false, lapsed = false;
     const enterAutomatic = () => {
       if (preview?.automatic && !entered && this.xrMode && preview.usable() && !this.disposed) {
         entered = true;
-        void this.enterXR().catch(() => {}); // rejection is reported over the existing lease; the panel chooses the fallback
+        const reentry = lapsed;
+        lapsed = false;
+        void this.enter(reentry).catch(() => {}); // rejection is reported over the existing lease; the panel chooses the fallback
       }
     };
-    preview?.start(() => { this.updateXrButton(); enterAutomatic(); }, () => this.exitXR(), () => this.setAnimationLoop(null));
+    // A lapsed lease retires the session so a page whose run ended stops drawing; when the panel answers again the run is still this one, so enter again.
+    preview?.start(() => { this.updateXrButton(); enterAutomatic(); }, () => this.exitXR(), () => this.setAnimationLoop(null), () => { entered = false; lapsed = true; });
     const xr = navigatorXr();
     // A page the panel stamped with a Mode takes it over the app's own `xr.mode`; any other page keeps `xr.mode`.
     const managed = this.xrInputs.mode;
     let fellBack = false;
     this.xrOutput.switchable = !!preview && this.xrInputs.live && this.xrOptions.passthroughBackground !== false;
-    if (managed) ({ mode: this.xrMode, fellBack } = await detectMode(xr, this.xrOutput.switchable ? 'mr' : managed));
+    if (this.xrRequiresMr) this.xrMode = await detectXrMode(xr, 'immersive-ar');
+    else if (managed) ({ mode: this.xrMode, fellBack } = await detectMode(xr, this.xrOutput.switchable ? 'mr' : managed));
     else this.xrMode = await detectXrMode(xr, this.xrOptions.mode);
     if (this.disposed) return;
     if (preview) {
@@ -1319,9 +1337,9 @@ export class Runtime {
         const source = sources.find(entry => classifySource(entry.source) === kind && entry.source.handedness === side);
         return source ? source.active ? 'a' : 't' : 'x';
       })).join('');
-      const controller = this.controllerFrameList.find(c => !!c.ray);
+      const controller = this.controllersObject.pointing(this.controllerFrameList);
       // With the controllers put down, the dot of a hand's ray: the live test asks about each.
-      const observed = controller ?? handRayList.find(h => !!h.ray);
+      const observed = controller ?? this.controllersObject.pointing(handRayList);
       const dot = observed && this.controllersObject.diagnostic(observed, this.metre);
       const model = controller ? this.controllerModelsObject?.loadState(controller.id) : null;
       this.immersiveRun.report(`diagnostic:${this.xrFrames}:${sides}:${this.xrInputs.controllerModels}:${model ?? 'none'}:${dot?.hit ? 1 : 0}:${dot?.offsetMm ?? -1}:${dot?.tipGapMm ?? -1}`);

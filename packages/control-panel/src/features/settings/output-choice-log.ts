@@ -62,9 +62,14 @@ export class OutputChoiceLog {
     this.choice = null;
   }
 
-  /** The headset page that owned the choice is gone. */
+  /**
+   * The headset page that owned the choice is gone. No document at all means the page stopped drawing with no new page
+   * behind it (its lease ran out or its session ended); only a different document is a reload.
+   */
   observeDocument(document: string | undefined): void {
-    if (this.choice && this.choice.document !== document) { this.line(this.choice, 'lost: the headset page reloaded'); this.choice = null; }
+    if (!this.choice || this.choice.document === document) return;
+    this.line(this.choice, document === undefined ? 'lost: the headset stopped drawing' : 'lost: the headset page reloaded');
+    this.choice = null;
   }
 
   clear(): void { this.choice = null; this.status = null; }

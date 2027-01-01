@@ -111,7 +111,7 @@ export class HostRunner extends EventEmitter {
   }
   captureState(): InputCaptureTargetState | null {
     const s=this.s,c=s.capture;if(!c||!s.projectId||s.projectId===DEBUG_SESSION_ID)return null;
-    return {targetId:s.projectId,targetEpoch:c.epoch,sessionId:c.epoch,headerId:JSON.stringify([s.projectId,s.startedMs]),kind:'app',...(s.platform?{platform:s.platform}:{}),running:s.phase==='running'&&(!s.headset||s.headset.frameReady),paused:!!s.paused,pauseKnown:c.pauseKnown!==false,changedAtMs:c.changedAtMs,enabledKinds:[...c.enabledKinds]};
+    return {targetId:s.projectId,targetEpoch:c.epoch,sessionId:c.epoch,headerId:JSON.stringify([s.projectId,s.startedMs]),kind:'app',...(s.platform?{platform:s.platform}:{}),...(s.projectName?{appName:s.projectName}:{}),running:s.phase==='running'&&(!s.headset||s.headset.frameReady),paused:!!s.paused,pauseKnown:c.pauseKnown!==false,changedAtMs:c.changedAtMs,enabledKinds:[...c.enabledKinds]};
   }
 
   /** A line from the panel in the run's log, for a run the runner does not itself watch (a headset). */
@@ -292,7 +292,7 @@ export class HostRunner extends EventEmitter {
   headsetReadiness(child: ChildProcess, headset: NonNullable<RunState['headset']>): void {
     if (this.preview !== child || this.previewStopping || this.s.phase === 'stopping') return;
     const before = this.s.headset;
-    if (before?.stage === headset.stage && before.diagnostic === headset.diagnostic && before.pageLoaded === headset.pageLoaded && before.frameReady === headset.frameReady && before.automatic === headset.automatic && before.frameDocument === headset.frameDocument && before.mrFallback === headset.mrFallback && before.vrRecovery === headset.vrRecovery && before.modeAvailable === headset.modeAvailable && before.modeUnavailableReason === headset.modeUnavailableReason && before.mode?.requestId === headset.mode?.requestId && before.mode?.mode === headset.mode?.mode && before.inputs?.hands === headset.inputs?.hands && before.inputs?.controllers === headset.inputs?.controllers && before.inputs?.tracked === headset.inputs?.tracked) return;
+    if (before?.stage === headset.stage && before.diagnostic === headset.diagnostic && before.pageLoaded === headset.pageLoaded && before.frameReady === headset.frameReady && before.automatic === headset.automatic && before.frameDocument === headset.frameDocument && before.mrFallback === headset.mrFallback && before.vrRecovery === headset.vrRecovery && before.enterBlocked === headset.enterBlocked && before.modeAvailable === headset.modeAvailable && before.modeUnavailableReason === headset.modeUnavailableReason && before.mode?.requestId === headset.mode?.requestId && before.mode?.mode === headset.mode?.mode && before.inputs?.hands === headset.inputs?.hands && before.inputs?.controllers === headset.inputs?.controllers && before.inputs?.tracked === headset.inputs?.tracked) return;
     this.set({ headset, phase: headset.pageLoaded ? 'running' : 'starting' });
   }
 
@@ -859,8 +859,11 @@ export class HostRunner extends EventEmitter {
   /** Stops a host the panel did not start, the clean way. */
   async stopForeign(pid: number, graceMs = STOP_GRACE_MS): Promise<void> {
     // The same retry-then-forced order as the panel's own host: a hidden or busy host may ignore a close request.
-    const exited = (async () => { while (this.processAlive(pid)) await sleep(100); })();
-    if (!await closeUntilGone(this.kill, pid, true, graceMs, exited)) {
+    // The poll stops with the grace, so a process that outlives it (the force kill follows) leaves no timer running.
+    let polling = true;
+    const exited = (async () => { while (polling && this.processAlive(pid)) await sleep(100); })();
+    const gone = await closeUntilGone(this.kill, pid, true, graceMs, exited).finally(() => { polling = false; });
+    if (!gone) {
       this.addLog(`[panel] the other host (pid ${pid}) did not exit within ${graceMs / 1000} s: ending it by force`);
       await this.kill(pid, true);
     }

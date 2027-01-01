@@ -46,6 +46,9 @@ button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 /
 .ds-setup-choices > .ds-setup-step:has(> button:is([aria-pressed="true"], :hover, :focus-visible)),
 .ds-setup-choices > .ds-setup-step:has(+ .ds-setup-step > button:is([aria-pressed="true"], :hover, :focus-visible)) { border-bottom-color: transparent; }
 .ds-stack:has(> [role="tabpanel"] > .ds-setup-choices) { row-gap: var(--card-block); }
+/* An empty note alone in a card's tab panel keeps the card's side padding above and below it too. */
+.ds-stack:has(> [role="tabpanel"] > .empty-note:only-child) { row-gap: var(--card-inline); }
+:is(.ds-card, .card) > .ds-stack:last-child > [role="tabpanel"]:last-child > .empty-note:only-child { margin-block-end: calc(var(--card-inline) - var(--card-block)); }
 :is(.ds-card, .card) > .ds-setup-even:last-child { margin-block-start: calc(var(--card-block) - var(--ds-space-stack)); }
 :is(.ds-card, .card) > .ds-card-heading:has(+ .ds-setup-even:last-child) { margin-block-end: 0; }
 /* ===== Tier 1: primitive tokens ===== */
@@ -704,12 +707,12 @@ input.ds-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-
 .ds-spinner { display: inline-block; width: 28px; height: 28px; flex: none; border-radius: var(--ds-radius-round); border: 3px solid var(--ds-border-default); border-top-color: currentColor; animation: ds-spin var(--ds-duration-spin) linear infinite; }
 .ds-spinner.ds-spinner-small { width: 13px; height: 13px; border-width: 2px; border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
 .ds-spinner.ds-spinner-accent { color: var(--ds-interactive); }
-/* Step dots (StepDots): one dot per part of a step, in the interactive colour for the parts done, stretched to a pill for
-   the current part and in the hover border's stronger grey for the parts to come, so they stay visible. A long row wraps. */
+/* Step dots (StepDots): one round dot per part of a step, all one size: the current part in the interactive colour, parts
+   done in the quieter hover line, parts to come in the hover border's stronger grey so they stay visible. A row wraps. */
 .ds-step-dots { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-6); }
-.ds-step-dot { flex: none; width: var(--ds-space-8); height: var(--ds-space-8); border-radius: var(--ds-radius-pill); background: var(--ds-border-hover); transition: width var(--ds-duration-base), background-color var(--ds-duration-base); }
-.ds-step-dot:is([data-state="done"], [data-state="current"]) { background: var(--ds-interactive); }
-.ds-step-dot[data-state="current"] { width: var(--ds-space-20); }
+.ds-step-dot { flex: none; width: var(--ds-space-8); height: var(--ds-space-8); border-radius: var(--ds-radius-pill); background: var(--ds-border-hover); transition: background-color var(--ds-duration-base); }
+.ds-step-dot[data-state="done"] { background: var(--ds-hover-line); }
+.ds-step-dot[data-state="current"] { background: var(--ds-interactive); }
 @media (prefers-reduced-motion: reduce) { .ds-step-dot { transition: none; } }
 /* A busy action keeps its label and is disabled; one small spinner follows the last button of its row (busyAfter()), as
    tall as the button, so nothing in the row moves when work starts or ends. */
@@ -1085,7 +1088,7 @@ button.ds-search-close[data-search-clear] { flex: none; width: 28px; padding: 0;
 .ds-action-pill { position: absolute; z-index: var(--ds-z-overlap); translate: -100% -50%; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity var(--ds-duration-slower); }
 .ds-action-pill.is-shown { opacity: 1; transition: none; }
 @media (prefers-reduced-motion: reduce) { .ds-action-pill { transition: none; } }
-.empty-note { display: flex; align-items: center; justify-content: center; gap: var(--ds-space-10); padding: var(--ds-space-12) var(--ds-space-16); border: 1px dashed var(--ds-border-default); border-radius: var(--ds-radius-lg); background: color-mix(in srgb, var(--ds-text-primary) 2%, transparent); color: color-mix(in srgb, var(--ds-text-secondary) 62%, transparent); font-size: var(--ds-font-size-md); line-height: var(--ds-line-height-snug); text-align: center; }
+.empty-note { display: flex; align-items: center; justify-content: center; gap: var(--ds-space-10); margin: 0; padding: var(--ds-space-12) var(--ds-space-16); border: 1px dashed var(--ds-border-default); border-radius: var(--ds-radius-lg); background: color-mix(in srgb, var(--ds-text-primary) 2%, transparent); color: color-mix(in srgb, var(--ds-text-secondary) 62%, transparent); font-size: var(--ds-font-size-md); line-height: var(--ds-line-height-snug); text-align: center; }
 .empty-note.ds-empty-plain { border: 0; border-radius: 0; background: transparent; }
 .empty-note[hidden] { display: none; }
 .ds-unsaved-label { margin-left: auto; color: var(--ds-warning); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-medium); letter-spacing: normal; text-transform: none; white-space: nowrap; }
@@ -1168,7 +1171,7 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .item:is(:hover, :focus-within) .ds-item-reveal { opacity: 1; }
 @media (hover: none) { .item .ds-item-reveal { opacity: 1; } }
 
-dialog { background: var(--ds-surface-raised); color: var(--ds-text-primary); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); padding: var(--ds-space-20); max-width: 920px; max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; box-shadow: var(--ds-shadow-overlay); }
+dialog { background: var(--ds-surface-raised); color: var(--ds-text-primary); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); --ds-dialog-inline: var(--ds-space-20); padding: var(--ds-space-20) var(--ds-dialog-inline); max-width: 920px; max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; box-shadow: var(--ds-shadow-overlay); }
 dialog::backdrop { background: var(--ds-surface-scrim); }
 dialog.ds-dialog-small { width: min(420px, calc(100vw - 32px)); }
 /* A floating dialog (use-floating-dialog.ts) sits in the top layer, above the page's drawn scrollbars, sticky headings and
@@ -1184,11 +1187,12 @@ dialog.ds-dialog-floating .ds-dialog-header { --ds-dialog-corner-top: 0px; flex-
 dialog.ds-dialog-floating[data-dragging] .ds-dialog-header { cursor: grabbing; }
 dialog.ds-dialog-small.is-stacked::backdrop { background: var(--ds-surface-page); }
 .ds-dialog-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-stack); }
+/* A list scrolling in a dialog reaches its right edge: the bar runs in the side padding, off the rows. */ dialog .ds-scroll-area { margin-right: calc(-1 * var(--ds-dialog-inline)); padding-right: var(--ds-dialog-inline); }
 .ds-dialog-description, .ds-dialog-error-line { margin: 0; overflow-wrap: anywhere; }
 .ds-dialog-description { white-space: pre-wrap; }
 .ds-dialog-frame [hidden] { display: none; }
 dialog:focus, dialog:focus-visible, dialog.ds-dialog:focus, dialog.ds-dialog:focus-visible { outline: none; }
-dialog.ds-progress-dialog { width: min(430px, calc(100vw - 32px)); padding: var(--ds-space-24) 26px; border: 0; outline: none; }
+dialog.ds-progress-dialog { width: min(430px, calc(100vw - 32px)); --ds-dialog-inline: 26px; padding: var(--ds-space-24) var(--ds-dialog-inline); border: 0; outline: none; }
 /* One template for every progress and setup dialog: header, body and actions in a column, always the same gap apart.
    Parts carry no margins of their own, so no dialog's spacing can drift from the others. */
 dialog.ds-progress-dialog[open] { display: flex; flex-direction: column; gap: var(--ds-dialog-gap, 20px); }
@@ -1208,9 +1212,10 @@ dialog.ds-progress-dialog .ds-dialog-actions { margin-top: 0; }
 dialog.ds-progress-dialog:focus, dialog.ds-progress-dialog:focus-visible { outline: none; }
 .ds-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-16); }
 .ds-dialog-header > :is(h1, h2, h3) { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-/* A title with a status line under it (Flex direction="column"), as the running test dialog's Running and step count. It
-   takes the room the header's buttons leave and is never narrower than its longest word, so a floating dialog's header
-   moves its buttons onto a line under it rather than over it. */
+/* A title with a status line under it (Flex direction="column"), as the running test dialog's step count and Running
+   pill. It takes the room the header's buttons leave, all of it in a header without buttons, as the running test
+   dialog's, so a status line spread across it (justify between) puts its label under the title's text and its pill on
+   the edge of the body's pills. */
 .ds-dialog-header > .ds-flex[data-direction="column"] { flex: 1 1 0; }
 .ds-dialog-header > .ds-flex > :is(h1, h2, h3) { margin: 0; overflow-wrap: break-word; }
 .ds-dialog-header.ds-dialog-header-compact { align-items: flex-start; gap: var(--ds-space-12); }
@@ -1224,8 +1229,6 @@ button.ds-dialog-close.ds-dialog-close-corner, .ds-dialog-corner-actions {
   margin: var(--ds-dialog-corner-top, var(--ds-edge-icon-pull)) var(--ds-edge-icon-pull) var(--ds-edge-icon-pull) auto;
 }
 .ds-dialog-corner-actions { display: flex; gap: var(--ds-space-4); }
-/* Large buttons in the corner keep the gap of the answer row they match. */
-.ds-dialog-corner-actions:has(> .ds-button-large) { gap: var(--ds-space-8); }
 .ds-dialog-corner-actions > button.ds-dialog-close { margin: 0; }
 /* Dialog close: the shared 16px close icon in the same 28px rounded-square hover as every other icon button. */
 button.ds-dialog-close { width: 28px; height: 28px; min-width: 28px; margin-left: auto; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--ds-radius-md); background: transparent; color: var(--ds-text-secondary); line-height: var(--ds-line-height-none); }
@@ -1247,15 +1250,14 @@ button.ds-dialog-close:focus-visible { outline: 2px solid var(--ds-interactive);
 .ds-loading-card[hidden] { display: none; }
 [data-page-pending] { visibility: hidden; }
 [data-page-shell-pending] > .ds-app-bar > :not(.ds-brand) { visibility: hidden !important; pointer-events: none; }
-dialog.ds-rebuild-dialog, dialog.ds-job-progress-dialog { width: min(660px, calc(100vw - 32px)); }
+dialog.ds-rebuild-dialog, dialog.ds-job-progress-dialog { width: min(660px, calc(100vw - 32px)); --ds-dialog-log-h: min(33vh, 280px); }
 .ds-rebuild-dialog .ds-progress-status, .ds-job-progress-dialog .ds-progress-status { min-height: 64px; }
-.ds-rebuild-dialog > .log, .ds-job-progress-dialog > .log { height: min(33vh, 280px); max-height: none; }
+.ds-rebuild-dialog > .log, .ds-job-progress-dialog > .log { height: var(--ds-dialog-log-h); max-height: none; }
 /* The job log keeps one fixed height while output streams in, so the dialog never grows with it. */
-.ds-rebuild-dialog > .ds-copy-block > .log, .ds-job-progress-dialog > .ds-copy-block > .log { height: min(33vh, 280px); max-height: none; border: 0; outline: none; }
+.ds-rebuild-dialog > .ds-copy-block > .log, .ds-job-progress-dialog > .ds-copy-block > .log { height: var(--ds-dialog-log-h); max-height: none; border: 0; outline: none; }
 .ds-rebuild-dialog > .ds-copy-block:has(> .log[hidden]) { min-height: 36px; }
-/* Update's review lists what is coming in the log's place, in no log frame, as tall as its rows: the dialog fits the list and
-   scrolls it only once the dialog reaches the window's height. */
-.ds-update-changes:not([hidden]) { display: grid; align-content: start; gap: var(--ds-space-16); }
+/* Update's review lists what is coming in the log's place and size, unframed: pressing Update keeps the dialog's size. */
+.ds-update-changes:not([hidden]) { display: grid; align-content: start; gap: var(--ds-space-16); height: var(--ds-dialog-log-h); }
 .ds-update-changes .item .title { white-space: normal; overflow-wrap: anywhere; }
 /* Centred on the title and description, raised slightly so it reads level with the title block. */
 .ds-progress-status-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; margin-bottom: var(--ds-space-8); }

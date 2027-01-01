@@ -39,8 +39,8 @@ per language on the recorded clips in `test/speech/clips`, which `test/speech/ge
 `src/test-app` is a two-state app (Design and Review) made only from UI Kit's existing controls, set in a grid that
 shrinks to the part of the panel the window shows (`runtime.visibleDisplay()`), so neither state is cut off or
 overlaps in a window of any shape. Its controls hide their status lines; the summary states every value. Start the app with
-`?voice-developer` on a loopback address, or turn Developer view on in Settings, to get typed input, a log, the declared
-controls and **Replay**, which runs 120 phrases (24 intents in English, Russian, Ukrainian, Polish and German) and
+`?voice-developer` on a loopback address, or turn Developer view on in Settings, to get typed input, a log, the commands
+model's status as it changes (loading with its percentage, ready or failed), the declared controls and **Replay**, which runs 120 phrases (24 intents in English, Russian, Ukrainian, Polish and German) and
 shows accuracy per language and command kind against 90% for English and 80% for the others. A second button replays 60
 phrases (12 further intents) that were written after tuning and never used for it, so the two results stay apart.
 

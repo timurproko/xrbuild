@@ -256,6 +256,37 @@ export function keepProjectIcons(nav) {
   for (const p of [...state.projects, ...state.archived]) projectIcon(iconSrc(p));
 }
 
+// Rows draw icons at 40 CSS px; 128 px stays sharp at three device pixels per CSS pixel. The budget keeps the handoff well
+// inside sessionStorage's quota, which would otherwise refuse the whole handoff.
+const KNOWN_ICON_PX = 128, KNOWN_ICONS_BUDGET = 1_500_000;
+
+/** The app icons this page has loaded, small, for the page an Update restart loads to show before its panel serves them (last-known.ts). */
+export function knownProjectIcons() {
+  const known = {};
+  let size = 0;
+  for (const p of [...state.projects, ...state.archived]) {
+    const src = iconSrc(p), img = projectIcons.get(src);
+    if (!img?.complete || !img.naturalWidth || img.classList.contains('icon-loading') || img.src === ICON_FALLBACK) continue;
+    const scale = Math.min(1, KNOWN_ICON_PX / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const data = canvas.toDataURL('image/webp', 0.9);
+    if ((size += data.length) > KNOWN_ICONS_BUDGET) break;
+    known[src] = data;
+  }
+  return known;
+}
+
+/** Shows these icons for their addresses. An address names one version of an icon, so the copy stays right for this page. */
+export function seedProjectIcons(known) {
+  for (const [src, data] of Object.entries(known ?? {})) {
+    if (projectIcons.has(src)) continue;
+    const img = new Image(); img.decoding = 'async'; img.src = data;
+    projectIcons.set(src, img);
+  }
+}
+
 export const iconSrc = appIconSrc;
 
 export let statusBar;

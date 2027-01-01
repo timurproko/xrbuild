@@ -128,20 +128,44 @@ In a library's settings, a line SHALL part each sub-heading from the settings be
 
 ### Requirement: A library can declare a device list
 
-A library parameter of type `device` with source `audio-input` SHALL be drawn in Settings as a dropdown whose first entry is System default and whose other entries are the microphones of the computer showing Settings, by name. Its saved value SHALL be `default` or `device:<name>`; any other value SHALL be refused. A headset SHALL be offered the system default alone.
+A library parameter of type `device` with source `audio-input` SHALL be drawn in Settings as a dropdown whose first entry is System default and whose other entries are the microphones of the computer showing Settings, each by its short name. Its saved value SHALL be `default` or `device:<name>` with the full name; any other value SHALL be refused. A headset SHALL be offered the system default alone. Only the person's opening of the dropdown SHALL ask the browser for the microphone.
 
 #### Scenario: A microphone is chosen
 - **WHEN** a microphone is picked from the list
-- **THEN** its name is saved for that app as `device:<name>` and the app reads it as a setting
+- **THEN** its full name is saved for that app as `device:<name>`, the app reads it as a setting, and the closed dropdown shows its short name
+
+#### Scenario: Names are shown short
+- **WHEN** the computer has a microphone named `Microphone (Elgato Wave:3 MK.2) (0fd9:00ca)`
+- **THEN** the list and the closed dropdown show it as Elgato Wave:3 MK.2, the name in its first brackets, and a name without brackets shows whole
+
+#### Scenario: Two names would read the same
+- **WHEN** two microphones have the same name in their first brackets
+- **THEN** both are shown by their whole names
 
 #### Scenario: A chosen microphone is unplugged
-- **WHEN** the saved microphone is not in the computer's list
+- **WHEN** the browser shows the names and the saved microphone is not in the computer's list
 - **THEN** it stays listed as not connected and stays chosen
 
+#### Scenario: The microphones change
+- **WHEN** a microphone is plugged in or out
+- **THEN** the list reads the microphones again and keeps its value, and an open list stays open
+
 #### Scenario: The list is loading
-- **WHEN** the computer's microphones are being read
+- **WHEN** the computer's microphones are first being read
 - **THEN** the dropdown keeps its last value and is disabled, showing Refreshing, and no other control changes
 
 #### Scenario: Names are hidden until allowed
-- **WHEN** the browser hides microphone names
-- **THEN** the dropdown offers Show microphone names, which asks the browser for access once and lists the names
+- **GIVEN** the browser hides microphone names and loading the page asked nothing
+- **WHEN** the person opens the dropdown
+- **THEN** it opens showing System default and the browser asks for the microphone at the same moment
+- **AND** once the person allows it, the open list fills with the names without closing, the microphone is closed once they are read, and later openings show them without asking
+
+#### Scenario: The question is closed
+- **GIVEN** the browser asked for the microphone
+- **WHEN** the person closes the question without answering
+- **THEN** System default stays usable, a line under the dropdown says why no names are listed and how to allow it, and the next opening asks again
+
+#### Scenario: The question is refused
+- **GIVEN** the browser asked for the microphone
+- **WHEN** the person refuses
+- **THEN** System default stays usable, a line under the dropdown says to allow the microphone from the address bar, and later openings do not ask

@@ -1,4 +1,4 @@
-export type XrbIconName='video-camera'|'hand-filled'|'stereo'|'folder'|'screen'|'open'|'rewind'|'play'|'pause'|'stop'|'repeat'|'search'|'close'|'code'|'copy'|'pencil'|'trash'|'camera'|'reset'|'fullscreen'|'exit-fullscreen'|'sidebar'|'sidebar-open'|'check-circle'|'error-circle'|'arrow-down-circle'|'power'|'transform'|'eye'|'layers'|'hand'|'terminal'|'settings'|'arrow-down'|'chevron-left'|'chevron-right'|'grip'|'presets'|'check'|'more'|'more-vertical'|'plus'|'refresh'|'play-circle';
+export type XrbIconName='video-camera'|'hand-filled'|'stereo'|'folder'|'screen'|'open'|'rewind'|'play'|'pause'|'stop'|'skip-forward'|'repeat'|'search'|'close'|'code'|'copy'|'pencil'|'trash'|'camera'|'reset'|'fullscreen'|'exit-fullscreen'|'sidebar'|'sidebar-open'|'check-circle'|'error-circle'|'arrow-down-circle'|'power'|'transform'|'eye'|'layers'|'hand'|'terminal'|'settings'|'arrow-down'|'chevron-left'|'chevron-right'|'grip'|'presets'|'check'|'more'|'more-vertical'|'plus'|'refresh'|'play-circle';
 export function iconSvg(name:XrbIconName):string;
 export function busyAfter(label:string):string;
 export function installWorkspaceLayout(document?:Document):()=>void;
@@ -37,6 +37,7 @@ export function installDropdowns(root?:Document|Element):()=>void;
 export function floatingHost(owner:Element):HTMLElement;
 export function ownsFloatingScroll(element:Element | null, target:EventTarget | null):boolean;
 export function refreshDropdown(owner:Element):void;
+export function redrawOpenDropdown(owner:Element):void;
 export function drawDropdown(owner:Element,search?:{empty:string;mount(row:HTMLElement,listId:string,filter:(query:string)=>void,clear:()=>void):()=>void}|null):void;
 export function hexToHsv(hex:string):[number,number,number];
 export function hsvToHex(h:number,s:number,v:number):string;

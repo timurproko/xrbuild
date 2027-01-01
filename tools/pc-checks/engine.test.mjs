@@ -14,12 +14,14 @@ import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIAN
 import { replayFaults, sweepRows, tensorrtGaps, tensorrtState, tuneVerdicts } from './tune.mjs';
 import { recordingsCheck } from './recordings-check.mjs';
 import { renderFaults, renderGaps } from './render-results.mjs';
-import { eyeWidthFaults, eyeWidthGaps, inputsFaults, presentGaps, shakeSyncGap } from './summaries.mjs';
+import { eyeWidthFaults, eyeWidthGaps, inputsFaults, inputsGaps, presentGaps, shakeSyncGap } from './summaries.mjs';
+import { askWhileReading } from './observations.mjs';
 import { timelineReading } from './timeline.mjs';
 import { headsetWaitText, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
 import { partsFor } from './parts.mjs';
 import { watchSubsteps } from './fixtures/substeps-watch.mjs';
+import { APPEARANCE } from './observations.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
 
@@ -125,6 +127,7 @@ test('a check that cannot reach the panel still writes its log, saying why it st
   assert.match(logs[0], /^pc-check-hands-\d{4}-\d{2}-\d{2}-\d{6}\.txt$/);
   const text = fs.readFileSync(path.join(out, logs[0]), 'utf8');
   assert.match(text, /Step 1 of 5: finding the XR Build control panel/);
+  assert.match(text, /Result: FAILED\.\nStopped: /);
   assert.match(text, new RegExp(`Stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.`));
   assert.match(text, new RegExp(`The check stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.\\nLocal file saved up to the stop:\\n`));
 });
@@ -1561,7 +1564,7 @@ test('headset capture starts Wi-Fi before unplugging and edits and removes only 
       requests.push('duplicate launcher');
       return send({ ...project, id, dir, canDelete: true }, 201);
     }
-    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', receipt });
+    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', values: {}, receipt });
     if (route?.startsWith('/api/headset/device')) {
       if (connection === 'wifi' && route.endsWith('cable')) { unplugged = true; requests.push('read unplugged cable'); }
       return send({ quest: unplugged ? null : { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
@@ -1903,8 +1906,48 @@ test('inputs results judge each choice against its ticks and say whether hand an
   assert.match(together, /hand and controller at the same time: seen/);
   assert.match(together, /a controller tracked but not active: seen/);
   assert.match(text([{ ...both, reading: read([{ hands: 1, controllers: 0, tracked: 0 }, { hands: 0, controllers: 1, tracked: 0 }]) }]), /at the same time: not seen \(this headset or browser may only switch/);
-  assert.match(text([{ ...both, reading: read([]) }]), /Both: the page reported no inputs/);
-  assert.match(text([{ ...both, reading: null }]), /Both: no reading/);
+  assert.match(text([{ ...both, reading: read([]) }]), /Both: unconfirmed, the page reported no inputs/);
+  assert.match(text([{ ...both, reading: null }]), /Both: unconfirmed, no reading/);
+});
+
+// XR2-1282: run f6a5bebd read each answer after it was saved, when the wearer had put the controller down again, and still
+// said the ticks matched. Each answer now keeps what the page showed from the moment its question showed until the answer.
+const HELD = (frame, aim) => ({ inputs: { hands: 0, controllers: 1, tracked: 0 }, diagnostic: `diagnostic:${frame}:xxax:realistic:loaded:1:${aim}:1` });
+const PUT_DOWN = frame => ({ inputs: { hands: 0, controllers: 0, tracked: 1 }, diagnostic: `diagnostic:${frame}:aatx:realistic:none:0:-1:-1` });
+/** One question's reading: the page reports `heads` in turn, and the wearer answers once the last of them was read. */
+async function answeredWhile(label, answer, heads) {
+  const asked = Promise.withResolvers();
+  let reads = 0;
+  const read = async () => { const head = heads[Math.min(reads++, heads.length - 1)]; if (reads === heads.length) asked.resolve(answer); return head; };
+  return { label, ...await askWhileReading(() => asked.promise, read, () => new Promise(resolve => setImmediate(resolve))) };
+}
+const controllersRun = rows => [{ ...INPUT_VARIANTS[1], reading: { lane: 'XR Build Dev', stillRunning: true, seen: rows } }];
+
+test('a controller active while its question shows and put down before the answer confirms the answer and the ticks', async () => {
+  // The first report came before the question showed, so it does not count; the controller was down again at the answer.
+  const aim = await answeredWhile('Realistic: aim', 'On target', [HELD(10, 2), HELD(11, 3), PUT_DOWN(12)]);
+  assert.deepEqual([aim.answer, aim.controllers, aim.tracked, aim.diagnostic], ['On target', 0, 1, 'diagnostic:12:aatx:realistic:none:0:-1:-1']);
+  assert.deepEqual({ ...aim.window, reads: undefined }, { reads: undefined, diagnostics: 2, counts: [{ hands: 0, controllers: 1, tracked: 0 }, { hands: 0, controllers: 0, tracked: 1 }],
+    sides: { hands: { left: 'active', right: 'active' }, controllers: { left: 'active', right: 'absent' } }, models: ['realistic'], loads: ['loaded', 'none'], hit: true, dotToAimMm: [3, 3], dotToTipMm: [1, 1] });
+  const look = await answeredWhile('Realistic: dot look', 'Sharp', [PUT_DOWN(12), HELD(13, 0), PUT_DOWN(14)]);
+  const variants = controllersRun([aim, look]), text = inputsResults(variants).join('\n');
+  assert.match(text, /Controllers only: 0:1:0 {2}0:0:1 {2}\(hands:controllers:tracked\) {2}matches the ticks/);
+  assert.match(text, /Realistic: aim: On target, seen\n {4}Realistic: dot look: Sharp, seen/);
+  assert.deepEqual([inputsFaults(variants), inputsGaps(variants)], [[], []]);
+});
+
+test('a ticked controller never active while its questions show is flagged, and an answer without a reading is unconfirmed', async () => {
+  const tracked = frame => ({ inputs: { hands: 0, controllers: 0, tracked: 1 }, diagnostic: `diagnostic:${frame}:aaxt:realistic:none:0:-1:-1` });
+  const rows = [await answeredWhile('Realistic: aim', 'On target', [tracked(871), tracked(872), tracked(873)]), await answeredWhile('Realistic: dot look', 'No dot', [tracked(873), tracked(874)])];
+  const variants = controllersRun(rows), text = inputsResults(variants).join('\n');
+  assert.match(text, /Controllers only: 0:0:1 {2}\(hands:controllers:tracked\) {2}WRONG: no controller was active although Controllers is on/);
+  assert.doesNotMatch(text, /matches the ticks/);
+  assert.match(text, /Realistic: aim: On target, but no controller was active and no dot was on a control \(WRONG\)/);
+  assert.deepEqual(inputsFaults(variants), ['Controllers only: no controller was active although Controllers is on.', 'Realistic: aim: On target, but no controller was active and no dot was on a control.']);
+  // A page that reported nothing while the question showed leaves the answer unconfirmed: never wrong, so the run is incomplete.
+  const silent = [{ ...INPUT_VARIANTS[2], reading: { lane: 'XR Build Dev', stillRunning: true, seen: [await answeredWhile('Before pickup', 'Hands raised', [{}, {}])] } }];
+  assert.match(inputsResults(silent).join('\n'), /Both: unconfirmed, the page reported no inputs\n {4}Before pickup: Hands raised, unconfirmed: the page did not report it/);
+  assert.deepEqual([inputsFaults(silent), inputsGaps(silent)], [[], ['Before pickup: Hands raised unconfirmed.']]);
 });
 
 // Asked for: "Add check handpresets ... running the app with the first two Hands presets by itself", so the captain compares presets
@@ -2008,7 +2051,7 @@ async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = nul
       return send({ ...project, id, dir: `projects/unsorted/${id}`, canDelete: true }, 201);
     }
     if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: {} });
-    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', workingRevision: receipt.revision, receipt });
+    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', values: {}, workingRevision: receipt.revision, receipt });
     if (route?.startsWith('/api/headset/device')) return send({ quest: route.endsWith('cable') ? { name: 'Meta Quest 3', transport: 'usb' } : null, reason: null });
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
       requests.push(`start ${body.connection}`); connection = body.connection; phase = 'running';
@@ -2156,18 +2199,18 @@ test('the selected cable part does not credit Play with the hand-back caused by 
 // app. Every question must follow its part's launch, and the Quest menu opened over the running app must not fail the step.
 // `presets`: GET /api/hands/presets as the panel answers it; `chosen`: the source app's saved Headset Hands choice;
 // `around`: wraps the panel's CheckIO, as watchSubsteps does; `fallback`: the browser has no mixed reality, so a run saved in
-// MR draws in VR and the panel says so as its run state does.
-const HANDLOOK_REFERENCE = 'Open the Quest menu and look closely at its hands, then close it.';
-async function handlookCheck(t, { presets, chosen, around = io => io, fallback = false }) {
+// MR draws in VR and the panel says so as its run state does. `meshes`: the presets that draw a hand mesh, as GET
+// /api/hands/postprocessing answers for each; every other preset draws only a skeleton. `answer`: the wearer's answer.
+async function handlookCheck(t, { presets, chosen, around = io => io, fallback = false, meshes = [], answer = (question, choices) => choices[0] }) {
   const root = await temporaryDirectory(t, { prefix: 'pc-handlook' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
   fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
   const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
   const headset = { general: { mode: 'mr', inputs: ['hand', 'controller'] }, ...(chosen ? { hands: { presetId: chosen } } : {}) };
-  let phase = 'idle', startedMs = 0, copy, id, saved = { values: {}, revision: 'w0' }, menu = false;
+  let phase = 'idle', startedMs = 0, copy, id, saved = { values: {}, revision: 'w0' }, menu = false, appearance = 'mr', change = null;
   // `events`: each part begun, each launch request and each question, in the order the panel saw them.
-  const launches = [], readings = [], events = [];
+  const launches = [], readings = [], events = [], outcomes = [];
   const server = http.createServer(async (req, res) => {
     const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     const chunks = [];
@@ -2177,6 +2220,10 @@ async function handlookCheck(t, { presets, chosen, around = io => io, fallback =
     if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
     if (route === '/api/projects') return send({ projects: [project] });
     if (route === '/api/hands/presets') return send({ presets, selected: 'default', revision: 'h1' });
+    if (route?.startsWith('/api/hands/postprocessing?presetId=')) {
+      const mesh = meshes.includes(decodeURIComponent(route.split('=')[1]));
+      return send({ choice: { version: 1, selected: mesh ? { owner: 'bundled:meshes', id: 'skin' } : null, settings: {} } });
+    }
     if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: headset });
     if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
       id = body.folder; copy = path.join(root, 'projects/unsorted', id, 'index.html');
@@ -2190,10 +2237,14 @@ async function handlookCheck(t, { presets, chosen, around = io => io, fallback =
     }
     if (route?.startsWith('/api/headset/device')) return send({ quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
-      launches.push(structuredClone(saved.values)); events.push('launch'); phase = 'running'; startedMs++;
+      launches.push(structuredClone(saved.values)); events.push('launch'); phase = 'running'; startedMs++; appearance = 'mr'; change = null;
       return send({ url: 'http://127.0.0.1:5321/' });
     }
-    if (route === '/api/run/state') return send({ phase, projectId: id, startedMs });
+    if (route === `/api/projects/${id}/runtime-settings` && req.method === 'GET') return send({ headset: { modeGeneration: 'session-output', confirmedMode: { document: `document-${startedMs}`, requestId: change?.requestId } } });
+    if (route === `/api/projects/${id}/runtime-settings` && req.method === 'PUT') {
+      change = body.headset.mode; appearance = change.mode; events.push(`switch:${appearance}`); return send({});
+    }
+    if (route === '/api/run/state') return send({ phase, projectId: id, startedMs, headset: { frameReady: true, frameDocument: `document-${startedMs}`, mode: change } });
     // From the reference question over the running app until the next question, the frame lease reads lapsed the way
     // the panel shows a lease the page has not renewed: frameReady false and no frame document.
     if (route === '/api/run') return send({ state: { phase, projectId: id, startedMs, headset: { automatic: true, stage: 'immersive', ...(fallback && saved.values.general?.mode === 'mr' ? { mrFallback: true } : {}),
@@ -2206,34 +2257,33 @@ async function handlookCheck(t, { presets, chosen, around = io => io, fallback =
   t.after(() => new Promise(resolve => server.close(resolve)));
   const out = await temporaryDirectory(t, { prefix: 'pc-handlook-log' });
   const options = optionsFor(['handlook', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
-  await executeCheck({ ...options, id: 'handlook-selection', part: 'all', platform: 'headset' }, around({
-    ownedOnly: true, part: part => events.push(`part:${part}`), reading: row => readings.push(row),
-    answer: async (question, choices) => { events.push(question); menu = question === HANDLOOK_REFERENCE && phase === 'running'; return choices[0]; },
+  await executeCheck({ ...options, seconds: 0, id: 'handlook-selection', part: 'all', platform: 'headset' }, around({
+    ownedOnly: true, part: part => events.push(`part:${part}`), reading: row => readings.push(row), measurements: outcome => outcomes.push(outcome),
+    answer: async (question, choices) => { assert.equal(appearance, 'mr', 'wearer questions always follow a return to MR'); events.push(question); menu = question === APPEARANCE.metaHands && phase === 'running'; return answer(question, choices); },
   }));
-  const questions = events.filter(event => event !== 'launch' && !event.startsWith('part:'));
-  return { launches, readings, events, questions, copy };
+  const questions = events.filter(event => event !== 'launch' && !event.startsWith('part:') && !event.startsWith('switch:'));
+  return { launches, readings, events, questions, copy, outcomes };
 }
 
 // XR2-1238: MR that fell back to VR, because the browser has no mixed reality, is no reading of MR: Hand appearance asks no MR
 // question and marks that reading skipped, so the run reads incomplete, as Headset VR and MR reads the same fallback, not failed.
 test('Hand appearance marks MR that fell back to VR skipped and asks it nothing, instead of stopping', async t => {
   const run = await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }], fallback: true });
-  assert.deepEqual(run.readings.map(row => [row.mode, row.skipped ?? false]), [['vr', false], ['vr', true]]);
+  assert.deepEqual(run.readings.map(row => [row.mode, row.skipped ?? false]), [['vr', true], ['vr', true]]);
   assert.ok(!run.questions.some(question => /\bMR\b/.test(question)), run.questions.join('\n'));
   assert.ok(!fs.existsSync(run.copy), 'the disposable copy is removed');
 });
 
 test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset Hands tab shows, logs its name and asks only once the app is open', async t => {
-  const none = await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }] });
-  assert.deepEqual(none.launches.map(values => values.general), [{ mode: 'vr', inputs: ['hand'] }, { mode: 'mr', inputs: ['hand'] }]);
+  const none = await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }], meshes: ['default'] });
+  assert.deepEqual(none.launches.map(values => values.general), [{ mode: 'mr', inputs: ['hand'] }, { mode: 'mr', inputs: ['hand'] }]);
   assert.deepEqual(none.launches.map(values => values.hands), [undefined, undefined], 'no preset is named, so the run uses the base default');
   assert.deepEqual(none.readings.map(row => [row.mode, row.presetName]), [['vr', 'Default'], ['mr', 'Default']]);
   assert.ok(!fs.existsSync(none.copy), 'the disposable copy is removed');
-  assert.deepEqual(none.events, ['vr', 'mr'].flatMap(part => [`part:${part}`, 'launch', HANDLOOK_REFERENCE,
-    `In ${part.toUpperCase()}, how do the app's fingers look next to the Quest's own hands?`,
-    'How does the app\'s wrist edge look next to the Quest\'s own hands?',
-    'Does a button respond when you touch it with your left hand?', 'Does a button respond when you touch it with your right hand?']),
+  assert.deepEqual(none.events, ['vr', 'mr'].flatMap(part => [`part:${part}`, 'launch', ...(part === 'vr' ? ['switch:vr', 'switch:mr'] : []), APPEARANCE.metaHands, APPEARANCE.wrist, APPEARANCE.fingers,
+    APPEARANCE.touch('left'), APPEARANCE.touch('right')]),
   'each part launches the app before its first question, and a lapsed lease while the Quest menu is open does not end the step');
+  assert.deepEqual(none.outcomes.flatMap(outcome => outcome.missing ?? []), []);
 
   const listed = [{ id: 'default', name: 'Default' }, { id: 'p-studio', name: 'Studio' }, { id: 'p-lab', name: 'Lab' }];
   const first = await handlookCheck(t, { presets: listed });
@@ -2257,7 +2307,7 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
   fs.mkdirSync(path.dirname(source), { recursive: true });
   fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
   const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
-  let id, copy, saved = { values: {}, revision: 'w0' }, polls = 0, stopped = false, launched = false, launches = 0, release = () => {};
+  let id, copy, saved = { values: {}, revision: 'w0' }, polls = 0, stopped = false, launched = false, launches = 0, release = () => {}, mode = null;
   let open = new Promise(resolve => { release = resolve; });
   const sockets = new Set();
   const server = http.createServer(async (req, res) => {
@@ -2281,13 +2331,16 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
       // A launch after Stop (the test's next part) goes through the same run states again.
       if (stopped) { stopped = false; polls = 0; open = new Promise(resolve => { release = resolve; }); }
-      launched = true; launches++;
+      launched = true; launches++; mode = null;
       if (launch === 'open-until-frame') { await open; return send({ url: 'http://127.0.0.1:5321/' }); }
       return send({ url: 'http://127.0.0.1:5321/' });
     }
     const shown = launches > 1 ? again : states;
     const snapshot = () => (stopped ? { phase: 'idle' } : shown[Math.min(polls, shown.length - 1)]);
-    if (route === '/api/run/state') return send({ projectId: id, startedMs: 1, ...(launched ? snapshot() : { phase: 'idle' }) });
+    if (route === '/api/run/state') {
+      const state = launched ? snapshot() : { phase: 'idle' };
+      return send({ projectId: id, startedMs: 1, ...state, ...(mode && state.headset ? { headset: { ...state.headset, mode } } : {}) });
+    }
     if (route === '/api/run') {
       const now = snapshot(); polls++;
       if (polls >= shown.length) release();
@@ -2295,7 +2348,12 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
       served(state, { project: { id } });
       return send({ state, log: [] });
     }
-    if (route === `/api/projects/${id}/runtime-settings`) return send({});
+    if (route === `/api/projects/${id}/runtime-settings`) {
+      const document = snapshot().headset?.frameDocument;
+      if (req.method === 'GET') return send({ headset: { modeGeneration: 'session-output', confirmedMode: { document, requestId: mode?.requestId } } });
+      mode = body.headset.mode;
+      return send({});
+    }
     if (route === '/api/run/stop-owned' && body.projectId === id) { stopped = true; release(); return send({ phase: 'idle' }); }
     if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
     return send({ error: `Unexpected ${req.method} ${route}` }, 404);
@@ -2331,7 +2389,7 @@ test('while XR Build Dev has not drawn, the dialog names each stage, ending with
 test('a full headset test run logs every wait stage without a step number and ends on Step N of N: results', async t => {
   const stages = [/Preparing the app(?=\r?$)/, /Starting the app(?=\r?$)/, /Opening the app on the headset(?=\r?$)/, /Put on the headset(?=\r?$)/];
   for (const check of ['handlook', 'inputs']) {
-    const panel = await questPanel(t, { launch: 'open-until-frame', check, part: 'all', states: [{ phase: 'idle' }, { phase: 'starting' }, QUEST_OPENING, QUEST_LOADED, QUEST_DRAWN] });
+    const panel = await questPanel(t, { launch: 'open-until-frame', check, part: 'all', seconds: check === 'handlook' ? 0 : null, states: [{ phase: 'idle' }, { phase: 'starting' }, QUEST_OPENING, QUEST_LOADED, QUEST_DRAWN] });
     const [file] = await panel.run({ instruction: () => {}, answer: async (question, choices) => choices[0], reading: () => {} });
     const log = fs.readFileSync(file, 'utf8');
     const steps = log.match(/Step \d+ of \d+: .*/g) ?? [];
@@ -2368,11 +2426,13 @@ test('Next ends the wait before a frame: the step still asks its questions and i
   assert.equal(readings[0].diagnostic, null);
 });
 
-test('Next while measuring keeps the readings taken and still marks the step moved on', async t => {
+// Nothing measures after an answer any more (XR2-1282): Next pressed once the app draws still asks the question and keeps
+// the readings taken while it shows.
+test('Next once the app draws keeps the readings taken while the question shows and still marks the step moved on', async t => {
   const panel = await questPanel(t, { launch: 'immediate', states: [QUEST_DRAWN] });
   const press = new AbortController(), readings = [];
   await panel.run({
-    instruction: text => { if (/Measuring/.test(text)) press.abort(); },
+    instruction: text => { if (/^Input: Hands only$/.test(text)) press.abort(); },
     advance: () => ({ signal: press.signal, end() {} }),
     answer: async (question, choices) => choices[0], reading: row => readings.push(row),
   });
@@ -2400,23 +2460,23 @@ test('Next in Mode after the first frame skips the hold but still reads the sess
   const panel = await questPanel(t, { launch: 'immediate', states: [QUEST_DRAWN], check: 'mode', part: 'cable-xr-dev' });
   const press = new AbortController(), readings = [], started = Date.now();
   const [file] = await panel.run({ instruction: pressOn(press, /^Put on the headset$/), advance: holdOf(press), reading: row => readings.push(row) });
-  assert.ok(Date.now() - started < 10000, 'the 15 s Mode hold was cut short');
-  assert.deepEqual(readings, [{ label: 'Output', lane: 'XR Build Dev', mode: 'vr', document: 'document-1', modeAvailable: false, link: 'cable', server: 'dev', movedOn: true }]);
-  assert.match(fs.readFileSync(file, 'utf8'), /Cable · XR Build Dev · Dev server \(starts in VR\): moved on by the person, so this is not a measured result\.\r?\n\s+Cable · XR Build Dev · Dev server \(starts in VR\): XR Build Dev/);
+  assert.ok(Date.now() - started < 8000, 'Next skipped the full hold');
+  assert.deepEqual(readings, [{ label: 'Output', lane: 'XR Build Dev', mode: 'mr', document: 'document-1', modeAvailable: false, link: 'cable', server: 'dev', movedOn: true }]);
+  assert.match(fs.readFileSync(file, 'utf8'), /Cable · XR Build Dev · Dev server: moved on by the person, so this is not a measured result\.\r?\n\s+Cable · XR Build Dev · Dev server: XR Build Dev/);
 });
 
 // XR2-963: a lane the Quest cannot run is skipped and named in the log, never counted as a pass, and no app is started for it.
-for (const [name, part, device, reason] of [
-  ['Wi-Fi with no Quest answering', 'wifi-xr-dev', { quest: null, reason: 'No Quest answered over Wi-Fi.' }, /Wi-Fi · XR Build Dev · Dev server: skipped, No Quest answered over Wi-Fi\./],
-  ['XR Build Dev removed from the Quest', 'cable-xr-built', { quest: { name: 'Meta Quest 3', transport: 'usb' }, runtime: { installed: false } }, /Cable · XR Build Dev · Built: skipped, XR Build Dev is not installed on this Quest/],
+for (const [name, device, reason] of [
+  ['a cable with no Quest answering', { quest: null, reason: 'No Quest answered over the cable.' }, /Cable · XR Build Dev · Dev server: skipped, No Quest answered over the cable\./],
+  ['XR Build Dev removed from the Quest', { quest: { name: 'Meta Quest 3', transport: 'usb' }, runtime: { installed: false } }, /Cable · XR Build Dev · Dev server: skipped, XR Build Dev is not installed on this Quest/],
 ]) test(`Headset VR and MR skips ${name} and says why`, async t => {
-  const panel = await questPanel(t, { launch: 'immediate', states: [{ phase: 'idle' }], check: 'mode', part, device });
+  const panel = await questPanel(t, { launch: 'immediate', states: [{ phase: 'idle' }], check: 'mode', part: 'cable-xr-dev', device });
   const readings = [];
   const [file] = await panel.run({ instruction: () => {}, reading: row => readings.push(row) });
   const log = fs.readFileSync(file, 'utf8');
   assert.match(log, reason);
   assert.match(log, /Lanes measured: 0 of 1 begun\. Skipped, not passed: /);
-  assert.deepEqual(readings, [{ label: 'Output', skipped: true, link: part.startsWith('wifi') ? 'wifi' : 'cable', server: part.endsWith('built') ? 'built' : 'dev' }]);
+  assert.deepEqual(readings, [{ label: 'Output', skipped: true, link: 'cable', server: 'dev' }]);
 });
 
 // XR2-980: Headset stereo photos reuses the lane, so a Wi-Fi lane with no Quest is skipped and named, no photo is asked for and the marker meta is removed again.
@@ -2451,35 +2511,50 @@ test('Next in the Headset test before the first draw ends the wait, still stops 
 // really runs, never growing, moving back or passing over one the run cannot skip. Each test below goes through its real
 // sequence with a stand-in panel and answers, and the counts are the questions and instructions of docs/pc-checks.md.
 const answerFirst = async (_question, choices) => choices[0];
-test('Headset Hands and Controllers reaches each step\'s substeps in order: its start, each question and each measuring', async t => {
+test('Headset Hands and Controllers reaches each step\'s substeps in order: its start and each question', async t => {
   const panel = await questPanel(t, { launch: 'immediate', check: 'inputs', part: 'all', states: [QUEST_DRAWN] });
   const watch = watchSubsteps('inputs', { platform: 'headset' }, { answer: answerFirst, reading: () => {} });
   await panel.run(watch.io);
-  // Hands only: start, one question, measuring. Controllers only: start, then per Controller Style two questions around a
-  // measuring. Both: start, then two questions, each with its measuring.
-  assert.deepEqual(watch.verify(), [{ part: 'hands', count: 3, reached: 3 }, { part: 'controllers', count: 10, reached: 10 }, { part: 'both', count: 5, reached: 5 }]);
+  // Hands only: start, one question. Controllers only: start, then per Controller Style two questions. Both: start, then two
+  // questions. Each is read while it shows, so no step measures after an answer.
+  assert.deepEqual(watch.verify(), [{ part: 'hands', count: 2, reached: 2 }, { part: 'controllers', count: 7, reached: 7 }, { part: 'both', count: 3, reached: 3 }]);
 });
 
-test('Headset VR and MR reaches each start\'s substeps in order, and the native reference its start and hold', async t => {
-  const panel = await questPanel(t, { launch: 'immediate', check: 'mode', part: 'all', seconds: 1, states: [QUEST_DRAWN] });
+test('Headset VR and MR asks in MR, switches to VR and back, and reaches each substep in order', async t => {
+  const drawn = { ...QUEST_DRAWN, headset: { ...QUEST_DRAWN.headset, modeAvailable: true } };
+  const panel = await questPanel(t, { launch: 'immediate', check: 'mode', part: 'all', seconds: 0, states: [drawn] });
   const watch = watchSubsteps('mode', { platform: 'headset' }, { answer: answerFirst, reading: () => {} });
   await panel.run(watch.io);
-  const steps = watch.verify();
-  // This Quest offers no live switching, so each start holds and asks, passing over its two switches.
-  assert.deepEqual(steps.find(step => step.part === 'cable-xr-dev'), { part: 'cable-xr-dev', count: 10, reached: 10 });
-  assert.deepEqual(steps.find(step => step.part === 'cable-meta-built'), { part: 'cable-meta-built', count: 5, reached: 5 });
-  assert.deepEqual(steps.at(-1), { part: 'native', count: 2, reached: 2 });
+  assert.deepEqual(watch.verify(), [{ part: 'cable-xr-dev', count: 5, reached: 5 }]);
+  assert.deepEqual(watch.positions('cable-xr-dev'), [0, 1, 2, 3, 4]);
 });
 
-test('Hand appearance reaches each mode\'s substeps in order: the Quest\'s own hands, then the four questions about the app\'s', async t => {
+test('Hand appearance reaches each mode\'s substeps in order: a mesh preset\'s Meta hands and four questions, a skeleton preset\'s three', async t => {
   let watch;
-  await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }], around: io => (watch = watchSubsteps('handlook', { platform: 'headset' }, io)).io });
+  await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }], meshes: ['default'], around: io => (watch = watchSubsteps('handlook', { platform: 'headset' }, io)).io });
   assert.deepEqual(watch.verify(), [{ part: 'vr', count: 5, reached: 5 }, { part: 'mr', count: 5, reached: 5 }]);
+  await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }], around: io => (watch = watchSubsteps('handlook', { platform: 'headset' }, io)).io });
+  assert.deepEqual(watch.verify(), [{ part: 'vr', count: 3, reached: 3 }, { part: 'mr', count: 3, reached: 3 }]);
+});
+
+// The captain ran Hand appearance with UI Kit, whose Hands preset draws a skeleton, and was asked to compare skin and a wrist
+// edge it cannot draw. A skeleton preset must be asked only whether its bones follow the fingers, the rest recorded as not
+// applicable so the run still ends done; and Meta hands the wearer could not see must leave the comparison missing.
+test('Hand appearance asks a skeleton preset only about its bones and a touch, and leaves the comparison missing without the Meta hands', async t => {
+  const listed = [{ id: 'default', name: 'Default' }, { id: 'p-skeleton', name: 'Skeleton' }, { id: 'p-skin', name: 'Skin' }];
+  const skeleton = await handlookCheck(t, { presets: listed, chosen: 'p-skeleton', meshes: ['p-skin'] });
+  assert.deepEqual(skeleton.questions, ['vr', 'mr'].flatMap(() => [APPEARANCE.skeleton, APPEARANCE.touch('left'), APPEARANCE.touch('right')]));
+  assert.deepEqual(skeleton.outcomes.flatMap(outcome => outcome.missing ?? []), []);
+  assert.deepEqual(skeleton.outcomes.flatMap(outcome => outcome.results.map(result => JSON.parse(result).notApplicable)), [['Meta hands', 'Wrist edge'], ['Meta hands', 'Wrist edge']]);
+
+  const unseen = await handlookCheck(t, { presets: listed, chosen: 'p-skin', meshes: ['p-skin'], answer: (question, choices) => question === APPEARANCE.metaHands ? 'No' : choices[0] });
+  assert.deepEqual(unseen.questions, ['vr', 'mr'].flatMap(() => [APPEARANCE.metaHands, APPEARANCE.touch('left'), APPEARANCE.touch('right')]));
+  assert.deepEqual(unseen.outcomes.flatMap(outcome => outcome.missing ?? []), ['VR: the Meta hands were not seen, so nothing was compared.', 'MR: the Meta hands were not seen, so nothing was compared.']);
 });
 
 test('a relaunch of Hand appearance keeps the question about the Quest\'s own hands done, since the relaunch does not ask it again', async t => {
   const reason = 'XR Build Dev could not start immersive mode (XR Build Dev stopped making startup progress). Quest is offline.';
-  const panel = await questPanel(t, { launch: 'immediate', check: 'handlook', part: 'vr', states: [QUEST_OPENING, { phase: 'idle', warning: reason }], again: [QUEST_DRAWN] });
+  const panel = await questPanel(t, { launch: 'immediate', check: 'handlook', part: 'vr', seconds: 0, states: [QUEST_OPENING, { phase: 'idle', warning: reason }], again: [QUEST_DRAWN] });
   const relaunches = [];
   const watch = watchSubsteps('handlook', { platform: 'headset' }, { answer: answerFirst, recover: async text => relaunches.push(text) > 0, reading: () => {} });
   await panel.run(watch.io);
@@ -2508,11 +2583,11 @@ test('Pointer and Input reaches each step\'s substeps in order: its start, then 
   assert.deepEqual(watch.verify(), [{ part: 'models', count: 6, reached: 6 }, { part: 'pointer', count: 21, reached: 21 }, { part: 'input', count: 6, reached: 6 }]);
 });
 
-test('Headset stereo photos reaches its substeps in order: the start and the hold, passing over the switches this Quest cannot make', async t => {
+test('Headset stereo photos starts in MR and skips captures that need switches this Quest cannot make', async t => {
   const panel = await questPanel(t, { launch: 'immediate', check: 'eyes', part: 'cable', seconds: 1, states: [QUEST_DRAWN] });
   const watch = watchSubsteps('eyes', { platform: 'headset' }, { answer: answerFirst, reading: () => {} });
   await panel.run(watch.io);
-  assert.deepEqual(watch.verify(), [{ part: 'cable', count: 4, reached: 2 }]);
+  assert.deepEqual(watch.verify(), [{ part: 'cable', count: 5, reached: 1 }]);
 });
 
 test('a camera recording reaches its substeps in order: its start, then the cue for each third the recorder lasts', windowsOnly, async t => {
@@ -2726,7 +2801,7 @@ test('Live Pointer reports a live change that reached the saved settings or outl
   assert.deepEqual(faults, ['Saved settings changed.', 'Temporary settings kept after Stop.']);
 });
 
-test('Next in Live Input skips the measuring but keeps the live changes and every question, and each row is marked moved on', async t => {
+test('Next in Live Input keeps the live changes and every question, and each row is marked moved on', async t => {
   const press = new AbortController();
   const { puts, events, readings } = await liveCheck(t, { part: 'input', press });
   assert.deepEqual(puts.map(body => body.headset), [{ hands: true }, { controllers: false }, { controllers: true }]);
@@ -2751,4 +2826,15 @@ test('Voice microphone in the headset starts one run, asks what the status line 
   assert.deepEqual(choices['Allow the microphone if the headset asks. What does the status line under the panel say?'], ['Listening', 'Microphone refused', 'Loading speech models', 'Could not tell']);
   assert.deepEqual(readings.map(row => row.label), ['Microphone', 'Speech', 'Push to talk']);
   assert.equal(copyLeft, false);
+});
+
+test('Headset VR and MR that Play opens in Meta Browser stops before Press Enter and Put on the headset, and names the reason', async t => {
+  const fellBack = { phase: 'running', warning: 'XR Build Dev not used: Java JDK is not installed (Headset setup). Press Enter in Meta Browser.', headset: { stage: 'enter', pageLoaded: true, frameReady: false, automatic: false } };
+  const panel = await questPanel(t, { launch: 'immediate', states: [fellBack], check: 'mode', part: 'cable-xr-dev' });
+  const said = [], questions = [];
+  const [file] = await panel.run({ instruction: text => said.push(text), answer: async question => { questions.push(question); return 'Yes'; }, reading: () => {} });
+  const log = fs.readFileSync(file, 'utf8');
+  assert.match(log, /Cable · XR Build Dev · Dev server: skipped, Play opened Meta Browser, and this test measures XR Build Dev only\. XR Build Dev not used: Java JDK is not installed \(Headset setup\)\./);
+  assert.doesNotMatch(log, /Press Enter in Meta Browser|Put on the headset/);
+  assert.deepEqual(questions, []);
 });

@@ -18,7 +18,8 @@ const cueCopy: [RegExp, string][] = [
   [/variant.*headset|starting .* on the Quest/i, 'Put on the headset'],
   [/disposable Dev server app/i, 'Preparing the app'],
   [/Plug the Quest into this PC by USB, put it on/i, 'Connect USB and open the headset home view'],
-  [/leave the cable in.*take the headset off/i, 'Leave USB connected and take off the headset until its screen goes dark'],
+  [/keep the cable in.*headset off for 10 seconds/i, 'Keep USB in, take off the headset for 10s, put it back on'],
+  [/leave the cable in.*take the headset off/i, 'Leave USB in and take off the headset until its screen is dark'],
   [/leave the cable in for this whole step/i, 'Put on the headset and leave USB connected'],
   [/put the headset back on.*home view/i, 'Put on the headset and wait for Home'],
   [/unplug the USB cable.*take the headset off/i, 'Unplug USB and take off the headset until the screen goes dark'],
@@ -36,11 +37,6 @@ const cueCopy: [RegExp, string][] = [
   [/pick up one controller and touch a button/i, 'Pick up one controller and touch a button with your free hand'],
   [/controllers only, controller on/i, 'Do you see both controller rays and models?'],
   [/raise your hands.*what worked/i, 'Raise your hands and press a trigger: what works?'],
-  [/look at your hands in the headset system menu/i, 'Bend your fingers and check your wrists in the headset menu'],
-  [/bend your fingers.*how do they look/i, 'Bend your fingers: how do they compare?'],
-  [/look at the wrist edge.*how does it look/i, 'How does the wrist edge compare?'],
-  [/touch a button with your left hand.*did it respond/i, 'Does a button respond to your left hand?'],
-  [/touch a button with your right hand.*did it respond/i, 'Does a button respond to your right hand?'],
   [/room visible in MR/i, 'Did the room and app backgrounds switch?'],
   [/is the app immersive with hands/i, 'Can you see the app and your hands?'],
   [/raise your hands.*ray from each hand/i, 'Put controllers down: does each hand show a ray?'],
@@ -73,7 +69,6 @@ const cueCopy: [RegExp, string][] = [
   [/recording the cameras/i, 'Hold one hand in view'],
   [/replaying the recording/i, 'Stop moving and leave the window open'],
   [/you can stop moving/i, 'You can stop moving'],
-  [/keep your hands and controllers as you answered/i, 'Keep your hands and controllers still'],
   [/switching.*Wear the headset/i, 'Wear the headset'],
   [/checking .*reload/i, 'Waiting for the app to reload'],
   [/checking that .* builds are current|checking that this PC has/i, 'Checking what the test needs'],
@@ -93,15 +88,30 @@ const cueCopy: [RegExp, string][] = [
   [/^required observations are missing/i, 'Some observations are missing'],
 ];
 
-export function testDialogMessage(text: string, error: boolean, question: boolean) {
+const headsetPreparationCopy: [RegExp, string][] = [
+  [/Android Browser Helper.*(?:missing|pin)/i, 'The Android Browser Helper is missing or changed'],
+  [/toolchain is not configured|Headset builds need a reviewed Android toolchain/i, 'The Headset toolchain is unavailable'],
+  [/signing (?:is not set up|operation is active|identity (?:changed|is invalid))/i, 'The app signing identity is not ready'],
+  [/Headset Setup is unavailable|Could not check packaging prerequisites/i, 'Could not check Headset Setup'],
+  [/no recorded Android platform-tools|Headset Setup record/i, 'Could not open Android platform-tools'],
+  [/test package is already installed/i, 'The test app is already installed'],
+  [/package result is outside/i, 'The package was written to an unexpected folder'],
+  [/could not identify the installed test package/i, 'Could not verify the installed test app'],
+];
+const headsetPreparationFailure = ['Could not check Headset Setup', 'Could not prepare the test app', 'Could not build the headset package', 'Could not install the test app', 'Could not verify the installed test app'];
+
+export function testDialogMessage(text: string, error: boolean, question: boolean, headsetPreparation?: number) {
   const failed = error || /\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/|\b(?:Error|Exception):|\banswered \d{3}\b/i.test(text);
-  const copy = (failed ? errorCopy : cueCopy).find(([pattern]) => pattern.test(text))?.[1];
-  if (copy) return copy;
-  if (failed) return 'See the log for details';
-  // Free-form tool progress can contain identifiers and local details. Only retain short, plain wearer prompts.
-  const line = text.trim().replace(/\s+/g, ' ');
-  if (question && line && line.length <= 64 && !/[.!?]\s|[a-z]:[\\/]|https?:\/\/|\/api\/|\b[\da-f]{12,}\b|\b(?:ADB|stderr|lockfile|TensorRT|CUDA|lease|framebuffer)\b/i.test(line)) {
-    return line[0].toUpperCase() + line.slice(1).replace(/\.$/, '');
+  if (failed && headsetPreparation !== undefined) {
+    const reason = headsetPreparationCopy.find(([pattern]) => pattern.test(text))?.[1];
+    if (reason) return reason;
   }
-  return question ? 'Choose what you see' : 'Test in progress';
+  const copy = (failed ? errorCopy : cueCopy).find(([pattern]) => pattern.test(text))?.[1];
+  if (copy && !(headsetPreparation !== undefined && copy === 'Finish Headset Setup')) return copy;
+  if (failed) return (headsetPreparation === undefined ? undefined : headsetPreparationFailure[headsetPreparation]) ?? 'See the log for details';
+  // A question is always shown in its own words, so the person knows what each answer means. Free-form tool progress can
+  // contain identifiers and local details, so it is never shown.
+  const line = text.trim().replace(/\s+/g, ' ');
+  if (question && line) return line[0].toUpperCase() + line.slice(1).replace(/\.$/, '');
+  return 'Test in progress';
 }

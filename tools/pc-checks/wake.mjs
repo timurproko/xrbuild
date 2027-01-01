@@ -31,7 +31,9 @@ export async function wakeCheck(run, seconds, { step, sleep, api, answer, readin
     const found = { waitS, movedOn: next.moved(), endedAtS: running ? null : endedAtS ?? 0, phase, lease, wearer: null, sensor: wakeAttempt(sameRun(state) ? log : []).sensor };
     run.note(`After the ${minutes}-minute wait the panel shows the run ${phase}${running ? ` with its frame lease ${lease ? 'current' : 'lapsed'}` : ''}; the check does not know whether the headset slept.`);
     if (running && answer) {
+      run.wear?.begin();
       const saw = await answer('Put the headset on. Does the app still draw?', ['Yes','No','Could not tell']);
+      run.wear?.end();
       found.wearer = /^(yes|y)$/i.test(saw) ? 'yes' : /^(no|n)$/i.test(saw) ? 'no' : 'unclear';
     }
     return found;
@@ -41,8 +43,8 @@ export async function wakeCheck(run, seconds, { step, sleep, api, answer, readin
     let survival = null, evidence = null;
     const next = movable(advance, signal);
     try {
-      await run.runOnHeadset('cable', seconds, run.headsetSource, async () => { survival = await observe(next); }, {
-        reload: false, tolerateEnd: true, beforeStart, next, drawn: 'App open', evidence: drawn => { evidence = drawn; },
+      await run.runOnHeadset('cable', 0, run.headsetSource, async () => { survival = await observe(next); }, {
+        reload: false, tolerateEnd: true, offHead: true, beforeStart, next, drawn: 'App open', evidence: drawn => { evidence = drawn; },
       });
     } catch (error) {
       const partial = [...(evidence ? wakeResults('Cable', evidence) : []), survivalLine(survival, null)];

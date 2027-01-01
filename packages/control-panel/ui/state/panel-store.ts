@@ -46,6 +46,16 @@ function createPanelState(initialNavigationRequest: { page: string | null }) {
     // The list is drawn only after the panel answered once; until then the sidebar stays empty, never "0 projects".
     projectsLoaded: false,
     projectsLoadError: null,
+    /**
+     * An Update's new page shows the apps, run and settings the page before it knew until the new panel has answered its
+     * reads (last-known.ts): Start, Build and Publish show Refreshing meanwhile.
+     */
+    lastKnown: false,
+    /**
+     * The screens and plugins are the ones the page before an Update knew until this page reads them (last-known.ts): Output
+     * and Input keep their values, disabled, and say Refreshing meanwhile.
+     */
+    knownLists: false,
     projectProblems: [],
     /** The publication statuses the list was read at; the event stream hands it back (live-events.js connect). */
     publicationStatusRevision: null,

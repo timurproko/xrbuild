@@ -2,6 +2,7 @@
 // The connection is saved in this browser like Dev server, never in a preset or the app.
 import { useSyncExternalStore } from 'react';
 import { readStored, writeStored } from '../../shared/storage.ts';
+import { HEADSET_USB_UNREAD } from '../../shared/models/headset-notices.ts';
 import type { HeadsetStatus } from '../../../src/headset-adb.ts';
 
 export type HeadsetConnection = 'cable' | 'wifi';
@@ -10,6 +11,8 @@ export type { HeadsetStatus } from '../../../src/headset-adb.ts';
 export const CONNECTION_KEY = 'xrb.headset.connection';
 const POLL_MS = 3_000;
 const READ_TIMEOUT_MS = 15_000;
+// The Disconnected press may restart adb's server or the Quest's adb and wait for the Quest to come back.
+const PRESS_TIMEOUT_MS = 35_000;
 // The panel shares device readings for one second; a confirming read must not reuse that answer.
 const CONFIRM_AFTER_MS = 1_050;
 
@@ -36,7 +39,7 @@ async function readDevice(connection: HeadsetConnection, fresh = false, manual =
     timer = setTimeout(() => {
       reject(new Error('The headset connection check timed out'));
       controller.abort();
-    }, READ_TIMEOUT_MS);
+    }, manual ? PRESS_TIMEOUT_MS : READ_TIMEOUT_MS);
   });
   const request = fetch(manual ? '/api/headset/device/refresh' : `/api/headset/device?connection=${connection}${fresh ? '&fresh=1' : ''}`, { signal: controller.signal, ...(manual ? { method: 'POST' } : {}) }).then(async response => {
     if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? `The panel answered ${response.status}`);
@@ -109,7 +112,7 @@ export function refreshCableConnection(): Promise<void> {
     if (!current()) return;
     status = next;
     toolsAvailable = next.tools;
-    if (!next.quest && !next.problem) cableRefreshNotice = 'Quest still not detected over USB. Check the cable and try again.';
+    if (!next.quest && !next.problem) cableRefreshNotice = next.usbNotice ?? HEADSET_USB_UNREAD;
     else if (!next.quest && next.reason?.startsWith('adb could not list devices:')) {
       status = { ...next, problem: false };
       cableRefreshNotice = 'Could not check the USB connection. Try again.';

@@ -715,9 +715,10 @@
   },
   {
     "method": "GET",
-    "path": "screenshots/media-sync",
+    "path": "screenshots/state",
     "feature": "screenshots",
-    "discovery": "wait"
+    "discovery": "independent",
+    "passive": true
   },
   {
     "method": "GET",
@@ -1658,12 +1659,6 @@
   {
     "method": "POST",
     "path": "screenshots/delete",
-    "feature": "screenshots",
-    "discovery": "independent"
-  },
-  {
-    "method": "POST",
-    "path": "screenshots/media-sync-note-ack",
     "feature": "screenshots",
     "discovery": "independent"
   },

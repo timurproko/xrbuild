@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import { APP_NAME, autoRouteSelection, createServer, ensureAutoRouteTarget, laun
 import { Panel } from '../src/panel.ts';
 import { launchPreviewBrowser, previewPageCapture } from '../src/preview-browser.ts';
 import { CURSOR_STYLES, DEFAULT_CURSOR_STYLE } from '@app/runtime';
+import { chromiumInstall } from './fixtures/chromium-install.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { withReceipt } from './run-settings.client.ts';
 
@@ -41,6 +43,12 @@ async function write(rel: string, data: string | Buffer) {
   await fs.writeFile(path.join(repo, rel), data);
 }
 
+// The panel builds an app with `corepack pnpm run`, and real apps pin their pnpm as the repository does. Without a pin,
+// Corepack asks the npm registry for the newest pnpm on every build, so a registry refusal (HTTP 429) failed the build.
+// The repository's own pin is the pnpm `corepack install` has already fetched, so these builds make no registry request.
+const { packageManager } = JSON.parse(await fs.readFile(new URL('../../../package.json', import.meta.url), 'utf8')) as { packageManager: string };
+const appPackage = (pkg: Record<string, unknown>) => JSON.stringify({ packageManager, ...pkg });
+
 /** Raw request with explicit headers (fetch would set Host and Origin itself). */
 async function request(method: string, urlPath: string, opts: { host?: string; origin?: string | null; body?: string | Buffer; type?: string } = {}) {
   if (opts.body === '{}') opts = { ...opts, body: JSON.stringify(await withReceipt(`http://127.0.0.1:${port}`, method, urlPath, {})) };
@@ -68,7 +76,7 @@ before(async () => {
   await write('projects/Apps/demo/xrb-project.json', JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist', platform: 'station', plugins: { station: { id: 'Demo', title: 'Demo', version: '0.1.0' } } }));
   await write('projects/Apps/demo/dist/index.html', '<h1>demo</h1>');
   await write('projects/Apps/demo/secret.txt', 'outside the entry folder');
-  await write('projects/unsorted/plain/package.json', JSON.stringify({ scripts: { build: 'vite build' } }));
+  await write('projects/unsorted/plain/package.json', appPackage({ scripts: { build: 'vite build' } }));
   await write('projects/Tests/rig-check/xrb-project.json', JSON.stringify({ name: 'Rig check', kind: 'test', entry: '.' }));
   await write('projects/Tests/rig-check/index.html', 'rig');
   port = await freePort();
@@ -192,7 +200,7 @@ test('deletes a package from its version folder, which goes once empty; unsafe v
 test('publication API delegates verified WebXR builds and confirms removal', async () => {
   const manifest = { name: 'Published', kind: 'app', target: 'webxr', entry: 'dist', scripts: { build: 'build' }, publication: { enabled: true, publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111', slug: 'published' } };
   await write('projects/Apps/published/xrb-project.json', JSON.stringify(manifest));
-  await write('projects/Apps/published/package.json', JSON.stringify({ scripts: { build: 'node build.mjs' } }));
+  await write('projects/Apps/published/package.json', appPackage({ scripts: { build: 'node build.mjs' } }));
   await write('projects/Apps/published/build.mjs', `import fs from 'node:fs/promises'; await fs.mkdir('dist',{recursive:true}); await fs.writeFile('dist/index.html','<h1>built automatically</h1>');`);
   await fs.mkdir(path.join(repo, 'node_modules'));
   await write('projects/Apps/published/dist/index.html', '<h1>stale</h1>');
@@ -310,7 +318,7 @@ test('simultaneous publication requests queue and each publishes its finalized p
     publication: { enabled: true, publisher: 'queue-fixture', id: '22222222-2222-4222-8222-222222222222', slug: 'queue-second' } };
   for (const [folder, manifest, marker] of [['queue-first', firstManifest, 'first'], ['queue-second', secondManifest, 'second']] as const) {
     await write(`projects/Apps/${folder}/xrb-project.json`, JSON.stringify(manifest));
-    await write(`projects/Apps/${folder}/package.json`, JSON.stringify({ scripts: { build: 'node build.mjs' } }));
+    await write(`projects/Apps/${folder}/package.json`, appPackage({ scripts: { build: 'node build.mjs' } }));
     await write(`projects/Apps/${folder}/build.mjs`, `import fs from 'node:fs/promises'; await fs.mkdir('dist',{recursive:true}); await fs.writeFile('dist/index.html','<title>${marker}</title>');`);
     await write(`projects/Apps/${folder}/icon.png`, Buffer.concat([PNG, Buffer.from(marker)]));
   }
@@ -374,7 +382,7 @@ test('a failed forced publication build never calls the publisher', async () => 
   const manifest = { name: 'Publish failure', kind: 'app', target: 'webxr', entry: 'dist', scripts: { build: 'build' },
     publication: { enabled: true, publisher: 'failure-fixture', id: '33333333-3333-4333-8333-333333333333', slug: 'publish-failure' } };
   await write(`projects/Apps/${folder}/xrb-project.json`, JSON.stringify(manifest));
-  await write(`projects/Apps/${folder}/package.json`, JSON.stringify({ scripts: { build: 'node build.mjs' } }));
+  await write(`projects/Apps/${folder}/package.json`, appPackage({ scripts: { build: 'node build.mjs' } }));
   await write(`projects/Apps/${folder}/build.mjs`, 'process.exit(3);');
   const original = panel.panel.publishers;
   let calls = 0;
@@ -1027,7 +1035,7 @@ test('separate project and integration roots keep project discovery out of the p
 
 test('app scripts run with the core source environment only', async () => {
   await write('projects/Apps/envcheck/xrb-project.json', JSON.stringify({ name: 'Env', kind: 'app', entry: 'dist', scripts: { build: 'build' } }));
-  await write('projects/Apps/envcheck/package.json', JSON.stringify({ name: 'envcheck', scripts: { build: `node -e "const f=require('fs');f.mkdirSync('dist',{recursive:true});f.writeFileSync('dist/index.html','ok');f.writeFileSync('env.json',JSON.stringify({core:process.env.XRB_CORE,channel:process.env.XRB_DISTRIBUTION_CHANNEL,projection:process.env.XRB_CAMERA_PROJECTION}))"` } }));
+  await write('projects/Apps/envcheck/package.json', appPackage({ name: 'envcheck', scripts: { build: `node -e "const f=require('fs');f.mkdirSync('dist',{recursive:true});f.writeFileSync('dist/index.html','ok');f.writeFileSync('env.json',JSON.stringify({core:process.env.XRB_CORE,channel:process.env.XRB_DISTRIBUTION_CHANNEL,projection:process.env.XRB_CAMERA_PROJECTION}))"` } }));
   await fs.mkdir(path.join(repo, 'node_modules'), { recursive: true });  // installed: no pnpm install in the test
   const r = await request('POST', '/api/projects/envcheck/build-web', { body: '{}' });
   assert.equal(r.status, 202, r.body);
@@ -1042,7 +1050,7 @@ test('explicit app rebuild always runs current source and keeps the last success
     publication: { enabled: true, publisher: 'fixture', id: '22222222-2222-4222-8222-222222222222', slug: 'force-rebuild' } };
   await write('projects/Apps/force-rebuild/xrb-project.json', JSON.stringify(manifest));
   const script = `node -e "const fs=require('fs');const n=+(fs.existsSync('count.txt')?fs.readFileSync('count.txt'):0)+1;fs.writeFileSync('count.txt',String(n));fs.mkdirSync('dist',{recursive:true});fs.writeFileSync('dist/index.html','build '+n)"`;
-  await write('projects/Apps/force-rebuild/package.json', JSON.stringify({ scripts: { build: script } }));
+  await write('projects/Apps/force-rebuild/package.json', appPackage({ scripts: { build: script } }));
   await fs.mkdir(path.join(repo, 'node_modules'), { recursive: true });
   for (const expected of ['1', '2']) {
     const started = await request('POST', '/api/projects/force-rebuild/rebuild-app', { body: '{}' });
@@ -1055,7 +1063,7 @@ test('explicit app rebuild always runs current source and keeps the last success
   }
   const receiptFile = path.join(repo, '.xrb/state/builds/force-rebuild.json');
   const successfulReceipt = await fs.readFile(receiptFile, 'utf8');
-  await write('projects/Apps/force-rebuild/package.json', JSON.stringify({ scripts: { build: `node -e "process.exit(7)"` } }));
+  await write('projects/Apps/force-rebuild/package.json', appPackage({ scripts: { build: `node -e "process.exit(7)"` } }));
   const failedStart = await request('POST', '/api/projects/force-rebuild/rebuild-app', { body: '{}' });
   assert.equal(failedStart.status, 202, failedStart.body);
   const failed = await panel.panel.jobs.wait(panel.panel.jobs.get(failedStart.json.id)!);
@@ -1173,8 +1181,9 @@ test('disabled packager-only platforms stay out of headset choices', async () =>
 
 test('preview browser uses the selected monitor and optional fullscreen startup', async () => {
   let launched: { executable: string; args: string[]; options: unknown } | null = null;
+  const browser = chromiumInstall();
   const execute = ((_file: string, args: string[], _options: unknown, done: (error: Error | null, stdout: string) => void) => {
-    done(null, JSON.stringify({ executable: 'C:\\Browser\\browser.exe', screens: [{ device: '\\\\.\\DISPLAY1', primary: true, x: 0, y: 0, width: 1920, height: 1080 }] }));
+    done(null, JSON.stringify({ executable: browser, screens: [{ device: '\\\\.\\DISPLAY1', primary: true, x: 0, y: 0, width: 1920, height: 1080 }] }));
   }) as any;
   const child = Object.assign(new EventEmitter(), { pid: 43210 });
   const start = ((executable: string, args: string[], options: unknown) => {
@@ -1183,7 +1192,7 @@ test('preview browser uses the selected monitor and optional fullscreen startup'
   }) as any;
   const launch = { started() {}, monitors: async () => [], execute, start };
   assert.equal(await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, { kind: 'primary' }, false, launch), child);
-  assert.equal(launched?.executable, 'C:\\Browser\\browser.exe');
+  assert.equal(launched?.executable, browser);
   assert.match(launched?.args[0] ?? '', /^--user-data-dir=.*xr-build-preview-/);
   assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--remote-debugging-pipe', '--do-not-de-elevate', '--enable-logging=stderr', '--log-level=2', '--new-window', '--window-position=200,112', '--window-size=1520,856', 'http://127.0.0.1:5181/fullscreen-preview.html']);
   assert.equal((launched?.options as any).windowsHide, false);
@@ -1208,7 +1217,7 @@ test('a Firefox-based preview of any name stays owned by the panel and opens a B
   }) as any;
   const child = Object.assign(new EventEmitter(), { pid: 43211, exitCode: null as number | null, signalCode: null });
   const start = ((executable: string, args: string[], options: unknown) => { launched = { executable, args, options: options as any }; return child; }) as any;
-  const launch = { started() {}, monitors: async () => [], execute, start };
+  const launch = { started() {}, monitors: async () => [], execute, start, profileRoot: await temporaryDirectory(t, { prefix: 'gecko-profiles' }) };
   await launchPreviewBrowser('http://127.0.0.1:5181/', 54321, { kind: 'primary' }, false, launch);
   child.exitCode = 0;
   assert.equal(launched!.executable, executable);
@@ -1220,6 +1229,31 @@ test('a Firefox-based preview of any name stays owned by the panel and opens a B
   assert.equal(launched!.options.stdio, 'ignore');
   // This preview's browser has already exited, so its capture fails at once with a message instead of waiting for a port.
   await assert.rejects(previewPageCapture(child as any)!(), { message: 'The browser did not open its screenshot connection: it closed first. Stop the preview and start it again.' });
+});
+
+// Source: a Firefox that a test started with a fresh profile added itself to the Windows sign-in programs (HKCU Run,
+// Mozilla-Firefox-<hash> with -os-autostart) on a developer PC; a preview must never do that to a person's account.
+test('a Firefox-based preview starts with launch on login turned off in its profile', async t => {
+  const folder = await temporaryDirectory(t, { prefix: 'gecko-browser' });
+  const executable = path.join(folder, 'firefox.exe');
+  await fs.writeFile(executable, '');
+  await fs.writeFile(path.join(folder, 'xul.dll'), '');
+  const execute = ((_file: string, _args: string[], _options: unknown, done: (error: Error | null, stdout: string) => void) => {
+    done(null, JSON.stringify({ executable, screens: [{ device: '\\\\.\\DISPLAY1', primary: true, x: 0, y: 0, width: 1920, height: 1080 }] }));
+  }) as any;
+  const child = Object.assign(new EventEmitter(), { pid: 43212, exitCode: null as number | null, signalCode: null });
+  let userJs: string | undefined;
+  // Read the moment the browser is started: Firefox runs with what its profile holds then.
+  const start = ((_executable: string, args: string[]) => { userJs = readFileSync(path.join(args[args.indexOf('--profile') + 1], 'user.js'), 'utf8'); return child; }) as any;
+  await launchPreviewBrowser('http://127.0.0.1:5181/', 54321, { kind: 'primary' }, false,
+    { started() {}, monitors: async () => [], execute, start, profileRoot: await temporaryDirectory(t, { prefix: 'gecko-profiles' }) });
+  child.exitCode = 0;
+  const prefs = Object.fromEntries([...(userJs ?? '').matchAll(/^user_pref\("([^"]+)", (true|false)\);$/gm)].map(([, name, value]) => [name, value === 'true']));
+  assert.deepEqual(prefs, {
+    'browser.startup.windowsLaunchOnLogin.defaultEnabled': false,
+    'browser.startup.windowsLaunchOnLogin.alreadyApplied': true,
+    'browser.startup.windowsLaunchOnLogin.enabled': false,
+  });
 });
 
 test('native Run reaches the host runner, while a WebXR Run must open the browser preview', async () => {
@@ -1341,6 +1375,13 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
       assert.equal(new URL(launched.url).pathname, '/pages/fullscreen-preview.html');
       assert.equal(new URL(launched.url).searchParams.has('target'), false);
       assert.equal(new URL(launched.url).hash.slice(1), dev.json.url);
+      assert.equal(new URL(launched.url).searchParams.has('microphone'), false, 'an app without Voice Assistant cannot ask for the microphone');
+      await request('POST', '/api/run/stop', { body: '{}' });
+      await write('projects/Apps/browser-run/xrb-project.json', JSON.stringify({ name: 'browser-run', kind: 'app', entry: 'dist', target: 'webxr', scripts: { dev: 'dev' }, inputs: ['keyboard'], display: 'desktop', cursor: 'ring', componentLibraries: { 'bundled:voice-assistant': { props: {} } } }));
+      await client.choose('browser-run', {});
+      const voice = await client.act('browser-run', 'preview', { mode: 'dev', token: 'voice-preview-token-1234' });
+      assert.equal(voice.status, 200, JSON.stringify(voice.json));
+      assert.equal(new URL(launched.url).searchParams.get('microphone'), '1', 'an app declaring Voice Assistant may ask for the microphone in its frame');
     } finally {
       previewRunner.startPreview = originalStartPreview;
       panel.panel.ensureInstalled = originalEnsureInstalled;

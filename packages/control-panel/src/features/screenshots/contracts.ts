@@ -1,16 +1,16 @@
-import type { MediaSyncReading } from '../../headset-adb.ts';
 import type { ScreenshotPlatform, ScreenshotRecord, ScreenshotStore } from '../../screenshots.ts';
 import type { VideoService, VideoStatus } from './video-service.ts';
 import type { VideoRecord } from '../../recordings-video.ts';
 import type { VideoFormat } from '../../video-formats.ts';
 
+export interface ScreenshotCaptureState { available: boolean; platform: ScreenshotPlatform | null; busy: boolean }
+
 export interface ScreenshotRoutePort {
   readonly store: ScreenshotStore;
   readonly video: VideoService;
-  capture(options?: { waitForMediaSync?: boolean }): Promise<ScreenshotRecord & { mediaSync?: MediaSyncReading }>;
-  list(): Promise<{ screenshots: ScreenshotRecord[]; videos: VideoRecord[]; video: VideoStatus; capture: { available: boolean; platform: ScreenshotPlatform | null; busy: boolean }; mediaSyncNote: boolean }>;
-  acknowledgeMediaSyncNote(): Promise<void>;
-  mediaSyncWindow(window: { since: string; removedAfter: number | null; until: string | null }): Promise<MediaSyncReading | null>;
+  capture(): Promise<ScreenshotRecord>;
+  captureState(): ScreenshotCaptureState;
+  list(): Promise<{ screenshots: ScreenshotRecord[]; videos: VideoRecord[]; video: VideoStatus; capture: ScreenshotCaptureState }>;
   videoFormats(): Promise<{ formats: VideoFormat[]; reason?: string }>;
   openFolder(record: ScreenshotRecord | null): Promise<void>;
   openVideoFolder(record: VideoRecord | null): Promise<void>;

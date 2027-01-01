@@ -20,6 +20,8 @@ export async function swapPage(origin, ping, doc = document, { update = false } 
     // This page keeps its old files until the new document takes over. Its event stream would reconnect to the new
     // panel and make the old code render data it cannot read, so the page keeps the view it has until then.
     doc.xrbStopPanelEvents?.();
+    // What the page shows now is what the updated page draws before the new panel answers (apps/last-known.ts).
+    if (update) doc.xrbKeepLastKnown?.();
     if (await swapInBackground(doc, { kind }).done) return 'reloading';
     const view = doc.defaultView;
     // Warm the page from the new server first, so the replacement document paints at once.

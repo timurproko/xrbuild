@@ -603,22 +603,6 @@ Delete. While the menu is open, no tooltip of the header's other buttons SHALL s
 - **WHEN** a person chooses Delete in the viewer and then Cancel
 - **THEN** the viewer still shows the same recording with focus, and nothing is removed
 
-### Requirement: Recordings tells the person once that the headset keeps a copy in their Meta account
-
-After a headset capture whose reading says media sync is on, Recordings SHALL show once, as the panel's warning with a Got it button, a note that the headset keeps a copy of each photo and video in the person's Meta account. Got it SHALL be saved on this PC. No note SHALL show when the reading says off or unread.
-
-#### Scenario: Sync on
-- **WHEN** a headset photo is taken and the headset said media sync is on
-- **THEN** Recordings shows the note until the person presses Got it, and not again on this PC
-
-#### Scenario: Sync off or unread
-- **WHEN** the headset said media sync is off or said nothing
-- **THEN** Recordings shows no note
-
-#### Scenario: The note's words
-- **WHEN** the note shows
-- **THEN** its title is "Your headset keeps a copy in your Meta account" and its text says Sync photos and videos is on, that deleting in XR Build does not delete the copy, how to turn it off in the headset's Settings > Camera, and that copies can be removed at meta.com/gallery
-
 ### Requirement: Compare's divider drags like a resize handle
 
 A stereo photo's Compare divider SHALL be a focusable separator with the sidebar's two-way resize cursor and its resize
@@ -739,3 +723,18 @@ The Recorder's settings SHALL offer a Video format choice (MP4 · H.264 by defau
 #### Scenario: Format the GPU cannot record
 - **WHEN** a GPU has no hardware AV1 encoder
 - **THEN** AV1 is not listed, and a video started in a format that no longer opens is refused with the reason
+
+### Requirement: A Hands take is named after its app
+
+A take the Recorder saves from a running app SHALL be named after that app, the same name the app's photos take, on
+Browser, Desktop, Station and Headset. A take recorded without an app SHALL keep the name Untitled take. A take saved
+before this SHALL keep the name it was saved with, since it does not record its app. A name the person types SHALL
+replace it as any rename does.
+
+#### Scenario: Take in a running app
+- **WHEN** a person records Hands while the app Sample runs in Browser
+- **THEN** the saved take is named Sample on its card and in the viewer's title
+
+#### Scenario: Take saved before
+- **WHEN** the drawer lists a take saved as Untitled take before takes were named after their app
+- **THEN** it still shows Untitled take, and its file is not rewritten

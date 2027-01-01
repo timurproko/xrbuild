@@ -77,12 +77,12 @@ export function PropertyField({ property, surface = 'react' }: { property: Prope
   }
   if (property.kind === 'range') {
     const { min, max, step, unit, value } = property;
-    const shown = `${value}${unit}`, locked = disabled ? tip(title) : {};
+    const shown = `${value}${unit}`, tooltip = tip(title);
     // The number is the form field; the unnamed slider mirrors it (wireNumberSlider). The stepper already shows the
     // number, so the slider's end shows only the unit, and nothing when there is none.
     return <FormField as="div" label={label} hint={hint} error={error}>
       <NumberSlider className="app-setting-range-row" label={label} name={name} min={min} max={max} step={step} defaultValue={value} required disabled={disabled} invalid={!!error} unit={unit || undefined} unitProps={{ 'data-app-setting-value': '' }}
-        numberProps={{ 'aria-label': `${label} value`, ...locked }} sliderProps={{ 'data-app-setting-range': unit, 'aria-valuetext': unit ? shown : undefined, ...locked }} />
+        numberProps={{ 'aria-label': `${label} value`, ...tooltip }} sliderProps={{ 'data-app-setting-range': unit, 'aria-valuetext': unit ? shown : undefined, ...tooltip }} />
     </FormField>;
   }
   const bounds = { min: property.min, max: property.max, step: property.step };

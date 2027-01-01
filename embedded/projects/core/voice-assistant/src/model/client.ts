@@ -3,6 +3,9 @@ import type { WorkerReply, WorkerRequest } from './worker.ts';
 
 export interface ModelStatus { state: 'idle' | 'loading' | 'ready' | 'failed'; device?: string; loadMs?: number; message?: string; loaded?: number; total?: number }
 
+/** The commands model's status as it changes, for a view that shows it. */
+export interface ModelStatusSource { readonly status: ModelStatus; subscribe(listener: (status: ModelStatus) => void): () => void }
+
 export interface WorkerModelOptions {
   device: VoiceSettings['device'];
   /** A server holding the model files; without it they come from the public model host. */
@@ -22,11 +25,12 @@ const DEVICES = { gpu: ['webgpu'], cpu: ['wasm'], either: ['webgpu', 'wasm'] } a
  * The commands model in a Web Worker, so loading and generating never block a frame. It loads on `load()`, or on the first
  * sentence when the app chose to load on first use. `Either` tries the graphics card and falls back to the processor.
  */
-export function createWorkerModel(options: WorkerModelOptions): CommandsModel & { load(): Promise<ModelStatus>; readonly status: ModelStatus } {
+export function createWorkerModel(options: WorkerModelOptions): CommandsModel & ModelStatusSource & { load(): Promise<ModelStatus> } {
   let worker: Worker | null = null, serial = 0, loading: Promise<ModelStatus> | null = null;
   let status: ModelStatus = { state: 'idle' };
   const waiting = new Map<number, { resolve(reply: WorkerReply): void; progress?(reply: WorkerReply): void }>();
-  const set = (next: ModelStatus) => { status = next; options.onStatus?.(next); };
+  const listeners = new Set<(status: ModelStatus) => void>();
+  const set = (next: ModelStatus) => { status = next; options.onStatus?.(next); for (const listener of listeners) listener(next); };
   const spawn = () => {
     if (!worker) {
       worker = options.worker ?? new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
@@ -36,6 +40,14 @@ export function createWorkerModel(options: WorkerModelOptions): CommandsModel & 
         if (event.data.type === 'progress') { entry.progress?.(event.data); return; }
         waiting.delete(event.data.id);
         entry.resolve(event.data);
+      };
+      // A worker whose script cannot load, or that dies, answers nothing: each request waiting on it ends as an error.
+      worker.onerror = (event: ErrorEvent) => {
+        event.preventDefault();
+        const message = event.message || 'The commands model worker could not start';
+        for (const [id, entry] of waiting) entry.resolve({ type: 'error', id, message });
+        waiting.clear();
+        worker?.terminate(); worker = null;
       };
     }
     return worker;
@@ -64,6 +76,7 @@ export function createWorkerModel(options: WorkerModelOptions): CommandsModel & 
   return {
     load,
     get status() { return status; },
+    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     async infer(input) {
       if ((await load()).state !== 'ready') throw new Error(status.message ?? 'The commands model is not ready');
       const reply = await request({ type: 'infer', id: ++serial, request: input });

@@ -16,7 +16,8 @@ export interface LaunchReadings {
 }
 export interface CheckIO {
   sessionHeader: string; signal: AbortSignal; ownedOnly: boolean;
-  recover(reason: string): Promise<boolean>;
+  prepareHeadsetPackage?(identity: Readonly<Record<string, string>>): Promise<void>;
+  recover(reason: string, signal?: AbortSignal): Promise<boolean>;
   completed(id: string): void;
   part(id: string): void; instruction(text: string, preparation?: string, displayInstruction?: string, stage?: 'prepare'|'launch'|'manual-enter'|'immersive-frame'): void;
   answer(question: string, choices: string[], signal: AbortSignal, display?: { question: string; settings?: string }): Promise<string>;

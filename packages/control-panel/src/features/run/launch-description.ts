@@ -57,6 +57,11 @@ export interface LaunchReadings {
   preparingPreview: boolean;
 }
 
+/** An app may ask for the microphone when it declares Voice Assistant, the library that listens: on Desktop and in Browser. */
+export function declaresMicrophone(m: Manifest): boolean {
+  return Object.hasOwn(m.componentLibraries ?? {}, 'bundled:voice-assistant');
+}
+
 /**
  * What a launch is made of before the host or the browser starts: the runtime config and host arguments, the app as the
  * launch uses it, the environment of its dev script, and the hold a running host keeps on a project's lock.
@@ -83,8 +88,7 @@ export class LaunchDescription {
       plugins.desktop = { ...desktopSettings, fullscreen: desktop.fullscreen, monitor: 0, ...(desktop.monitor?.kind === 'bound' ? { managedMonitor: desktop.monitor.targetKey } : {}) };
     const { selectedPluginDebugTopics, selectedInputInUse } = await import('../../debug-topic-contract.ts');
     const inUse = selectedInputInUse(catalog, providers.providers, [selection.input, ...selection.inputs ?? []]);
-    // The host lets an app open the microphone only when it declares Voice Assistant, the library that listens.
-    const microphone = Object.hasOwn(m.componentLibraries ?? {}, 'bundled:voice-assistant');
+    const microphone = declaresMicrophone(m);
     return { ...selection, plugins, debugTopics: selectedPluginDebugTopics(catalog, providers.providers, chosen), ...(Object.keys(inUse).length ? { inUse } : {}), ...(microphone ? { microphone: true as const } : {}) };
   }
 

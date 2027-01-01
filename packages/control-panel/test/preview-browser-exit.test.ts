@@ -8,11 +8,12 @@ import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { launchPreviewBrowser, removeOldPreviewProfiles, scrubbedBrowserLine } from '../src/preview-browser.ts';
+import { chromiumInstall } from './fixtures/chromium-install.ts';
 
 // The reported bug (browser launch refused with "the browser exited before its window appeared"): the scripted browser is Chrome
 // as measured on a PC where the panel runs as administrator - it ends with code 13 and one stderr line, before any window.
 const refusalLine = '[0101/120000.000:ERROR:chrome_main_delegate.cc(1)] Remote debugging pipe file descriptors are not open. C:\\Users\\someone\\AppData\\x http://127.0.0.1:5181/a';
-const screens = JSON.stringify({ executable: 'C:\\Chrome\\chrome.exe', elevated: true, screens: [
+const screens = JSON.stringify({ executable: chromiumInstall(), elevated: true, screens: [
   { device: '\\\\.\\DISPLAY1', primary: true, x: 0, y: 0, width: 1920, height: 1080 }, { device: '\\\\.\\DISPLAY2', primary: false, x: 1920, y: 0, width: 1920, height: 1080 }] });
 const targetKey = 'b'.repeat(64);
 const monitors = async () => [{ index: 1, device: '\\\\.\\DISPLAY2', name: 'Screen 2', primary: false, width: 1920, height: 1080, targetKey }, { index: 0, device: '\\\\.\\DISPLAY1', name: 'Screen 1', primary: true, width: 1920, height: 1080, targetKey: 'a'.repeat(64) }] as any;
@@ -187,8 +188,16 @@ test('old preview profiles that no running process names are removed, and one a 
   const root = await temporaryDirectory(t, { prefix: 'preview-profiles' });
   const old = path.join(root, `xr-build-preview-${randomUUID()}`), named = path.join(root, `xr-build-preview-${randomUUID()}`), unlike = path.join(root, 'xr-build-preview-notes');
   for (const dir of [old, named, unlike]) { mkdirSync(path.join(dir, 'Default'), { recursive: true }); writeFileSync(path.join(dir, 'Default', 'History'), 'x'); }
-  const browser = await running([`--user-data-dir=${named}`]);
-  onTeardown(t, () => stop(browser));
-  assert.deepEqual(await removeOldPreviewProfiles(root), { removed: [path.basename(old)], failed: [] });
+  // The real read of the running programs (PowerShell) once took past its 15 s limit on a busy CI runner, and the clean-up
+  // then rightly removed nothing. It answers here as it does while a browser runs with the named profile.
+  const browser = `"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --user-data-dir=${named} --no-first-run http://127.0.0.1:1/`;
+  const renderer = `"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --type=renderer --user-data-dir="${named}" --lang=en-US`;
+  const reads: string[] = [];
+  const execute = ((file: string, args: string[], _options: unknown, done: (error: null, out: string) => void) => {
+    reads.push(`${file} ${args.join(' ')}`);
+    done(null, JSON.stringify([browser, renderer]));
+  }) as any;
+  assert.deepEqual(await removeOldPreviewProfiles(root, { execute }), { removed: [path.basename(old)], failed: [] });
+  assert.deepEqual(reads.map(read => /^powershell\.exe .*Win32_Process/.test(read)), [true], 'the running programs were read once, from Windows');
   assert.deepEqual(readdirSync(root).sort(), [path.basename(named), path.basename(unlike)].sort());
 });

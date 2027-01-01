@@ -1,9 +1,13 @@
 import fs from 'node:fs';
+import { clientPortOf } from './client-port.ts';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout as pause } from 'node:timers/promises';
+import type { Job } from './jobs.ts';
+import type { PackagerSetupStatus } from '../ui/shared/models/package-setup.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { catalog, executeCheck, preparationFor, type CheckIO } from '@xr-build/pc-checks/engine';
 import { HttpError, readJson, sendJson } from './http.ts';
@@ -21,7 +25,16 @@ $owner=New-Object System.Windows.Forms.Form; $owner.TopMost=$true; $owner.ShowIn
 $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Windows application (*.exe)|*.exe'; $d.CheckFileExists=$true
 try { $owner.Show(); $owner.Activate(); if ($d.ShowDialog($owner) -eq 'OK') { [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write($d.FileName) } } finally { $d.Dispose(); $owner.Dispose() }`;
 
-type Ports = { core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>; hold(): () => void; /** The panel's Output lines since a time, for the report of a headset run. */ outputLines?(since: number): { at: number; line: string }[]; /** Ends a capture still recording when the run ends. */ endCaptures?(): Promise<void> };
+type SetupIdentity = Readonly<Record<string, string>>;
+type SetupWait = { identity: SetupIdentity; signal: AbortSignal; installing: Promise<void> | null; update(): void };
+type Ports = { headsetSetup?: {
+  status(identity: SetupIdentity): Promise<PackagerSetupStatus>;
+  install(identity: SetupIdentity, step: string, acceptTerms: boolean, signal: AbortSignal): Promise<Job>;
+  wait(job: Job, signal: AbortSignal): Promise<Job>;
+}; core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>;
+  /** Holds the host for a test; `browser` is where its Browser launches open. */ hold(browser?: string | null): () => void;
+  /** The program holding the connection from a client port, or null when it cannot be read. */ requester?(clientPort: number): Promise<string | null>;
+  /** The panel's Output lines since a time, for the report of a headset run. */ outputLines?(since: number): { at: number; line: string }[]; /** Ends a capture still recording when the run ends. */ endCaptures?(): Promise<void> };
 export class DebugTests {
   private readonly ports: Ports;
   private active: CheckRun | null = null;
@@ -34,6 +47,7 @@ export class DebugTests {
   }
   private respond: ((answer: string) => void) | null = null;
   private next: AbortController | null = null;
+  private setupWait: SetupWait | null = null;
   private selectedExe: { file: string; id: string; size: number; mtime: number } | null = null;
   private work: Promise<void> | null = null;
   private pending = false;
@@ -60,7 +74,7 @@ export class DebugTests {
     return this.exeChoice();
   }
   private exeChoice() { return this.selectedExe ? { id: this.selectedExe.id, name: path.basename(this.selectedExe.file) } : null; }
-  private async start(body: Record<string, unknown>) {
+  private async start(body: Record<string, unknown>, clientPort?: number) {
     const { check, part, platform, app } = body, spec = choices.find(c => c.id === check);
     if (!spec || typeof part !== 'string' || part !== 'all' && !spec.parts.some(p => p.id === part) || typeof platform !== 'string' || !spec.platforms.includes(platform) || typeof app !== 'string' || app.length > 200) throw new HttpError(400, 'Choose a compatible test, part and platform.');
     const exe = spec.id === 'installed-package' && body.exe === this.selectedExe?.id ? this.selectedExe : null;
@@ -69,6 +83,9 @@ export class DebugTests {
     if (this.active || this.pending || this.closing || this.ports.busy()) throw new HttpError(409, 'Stop the existing run before starting a test.');
     this.pending = true;
     let lease: ExclusiveLock | null = null, release: (() => void) | undefined;
+    // The check asks for its launches from the panel's own process, so a Browser launch opens in the browser this test was
+    // started from. It is read now, while this request still holds its connection.
+    const browser = clientPort && this.ports.requester ? this.ports.requester(clientPort) : Promise.resolve(null);
     try {
       if (exe) {
         const stat = await fs.promises.lstat(exe.file);
@@ -78,7 +95,7 @@ export class DebugTests {
       let build = 'unavailable';
       try { build = (await exec('git',['-C',this.ports.core,'rev-parse','HEAD'],{ encoding:'utf8', windowsHide:true, timeout:3000 })).stdout.trim(); } catch { /* An installed distribution need not contain Git metadata. */ }
       if (this.closing || this.ports.busy()) throw new HttpError(409, 'Another run started before this test.');
-      release = this.ports.hold();
+      release = this.ports.hold(await browser);
       const selection: CheckSelection = { check: spec.id, part, platform, app };
       const run: CheckRun = { ...selection, appLabel:exe ? path.basename(exe.file) : !app ? 'Cameras' : undefined, preparation:{steps:preparationFor(spec.id,part),current:0}, id: randomUUID(), build, start: Date.now(), status:'Running', outcome:'running', current:null, completed:[], prompt:null, instruction:'Preparing the selected check.', attempt:1, files:[], shareableLog:true };
       await this.ports.archive.begin(run);
@@ -91,6 +108,51 @@ export class DebugTests {
     } catch (error) { await lease?.release(); release?.(); throw error; }
     finally { this.pending = false; }
   }
+  private async prepareHeadsetPackage(run: CheckRun, identity: SetupIdentity, signal: AbortSignal, update: (stage: string) => void) {
+    const setup = this.ports.headsetSetup;
+    if (!setup) throw new Error('Headset Setup is unavailable.');
+    const wait: SetupWait = { identity, signal, installing: null, update: () => update('headset-setup') };
+    this.setupWait = wait;
+    try {
+      for (;;) {
+        signal.throwIfAborted();
+        if (wait.installing) await wait.installing;
+        signal.throwIfAborted();
+        const status = await setup.status(identity);
+        signal.throwIfAborted();
+        if (wait.installing) continue;
+        const missing = status.steps?.filter(step => step.state !== 'ready') ?? [];
+        if (status.state === 'ready' && !missing.length) return;
+        if (status.state === 'unavailable' || !missing.length) throw new Error(status.reason ?? 'Headset Setup could not be checked.');
+        if (JSON.stringify(run.headsetSetup?.status) !== JSON.stringify(status)) {
+          run.headsetSetup = { status, working: false };
+          run.instruction = `Headset Setup: ${missing.map(step => step.label).join(', ')}.`;
+          wait.update();
+        }
+        await pause(1000, undefined, { signal });
+      }
+    } finally {
+      this.setupWait = null;
+      delete run.headsetSetup;
+      await wait.installing;
+    }
+  }
+
+  private async installHeadsetTool(run: CheckRun, step: string, acceptTerms: boolean): Promise<Job> {
+    const wait = this.setupWait, setup = this.ports.headsetSetup;
+    if (!setup || !wait || wait.signal.aborted || !run.headsetSetup || wait.installing) throw new HttpError(409, 'This test is not waiting for a Headset Setup install.');
+    const view = run.headsetSetup;
+    view.working = true;
+    const started = Promise.resolve().then(() => setup.install(wait.identity, step, acceptTerms, wait.signal));
+    // The test waits for the admitted job independently of the browser that opened its progress dialog.
+    wait.installing = started.then(job => setup.wait(job, wait.signal), () => null).then(() => {}).finally(() => {
+      wait.installing = null;
+      if (this.setupWait === wait) { view.working = false; wait.update(); }
+    });
+    wait.update();
+    return started;
+  }
+
   private async execute(run: CheckRun, exe: string | null, signal: AbortSignal) {
     const { archive } = this.ports, observations: unknown[] = [], events: { at: number; stage: string }[] = [];
     // A capture taken from the header while this run is active is part of its report, under the step it happened in.
@@ -104,23 +166,25 @@ export class DebugTests {
     const complete = (id: string) => {if (!run.completed.includes(id)) run.completed.push(id);};
     const update = (stage: string) => {
       if (events.length < 1000) events.push({ at: Date.now(), stage });
-      const version = structuredClone(run), evidence = structuredClone(observations), timeline = structuredClone(events);
+      const { headsetSetup: _liveSetup, ...saved } = run;
+      const version = structuredClone(saved), evidence = structuredClone(observations), timeline = structuredClone(events);
       writes = writes.then(async () => { await archive.checkpoint(version, evidence, timeline); await archive.save(version); }).catch(error => { journalError = error; this.cancel?.abort(); });
       this.ports.log(`${run.check}: ${run.instruction}`); this.ports.changed(run.id);
     };
-    const question = async (text: string, options: string[], recovery = false, display?: { question: string; settings?: string }, accepted?: (answer: string) => void) => {
-      signal.throwIfAborted();
+    const question = async (text: string, options: string[], recovery = false, display?: { question: string; settings?: string }, accepted?: (answer: string) => void, questionSignal = signal) => {
+      questionSignal.throwIfAborted();
       run.prompt = { id: randomUUID(), question: display?.question ?? text, choices: options, recovery, settings:display?.settings }; run.instruction = text; run.displayInstruction = display?.question; update(recovery ? 'recovery' : 'observation');
       let stop: () => void = () => {};
       try { return await new Promise<string>((resolve, reject) => {
-        this.respond = answer => { accepted?.(answer); resolve(answer); }; stop = () => reject(new Error('Stopped')); signal.addEventListener('abort', stop, { once:true });
-      }); } finally { signal.removeEventListener('abort', stop); this.respond = null; run.prompt = null; }
+        this.respond = answer => { accepted?.(answer); resolve(answer); }; stop = () => reject(questionSignal.reason); questionSignal.addEventListener('abort', stop, { once:true });
+      }); } finally { questionSignal.removeEventListener('abort', stop); this.respond = null; run.prompt = null; }
     };
     const io: CheckIO = {
       ownedOnly:true, signal, sessionHeader:this.leaseHeader!,
-      recover: async reason => {
+      prepareHeadsetPackage: identity => this.prepareHeadsetPackage(run, identity, signal, update),
+      recover: async (reason, recoverSignal) => {
         run.diagnostic = reason; run.instruction = reason; update('stalled');
-        if (run.attempt > 1 || await question(reason,['Relaunch step','Save failure'],true) !== 'Relaunch step') return false;
+        if (run.attempt > 1 || await question(reason,['Relaunch step','Save failure'],true, undefined, undefined, recoverSignal) !== 'Relaunch step') return false;
         run.attempt++; run.instruction = 'Preparing a fresh launch for this step.'; update('relaunch'); return true;
       },
       advance: () => {
@@ -139,12 +203,12 @@ export class DebugTests {
         }
         run.instruction = text; run.displayInstruction = displayInstruction; update(stage ?? stageOf(text));
       },
-      answer: (text, options, _signal, display) => question(text, options, false, display, answer => {
-        if (['Could not tell','Could not compare','Reference unavailable'].includes(answer)) incomplete = true;
+      answer: (text, options, questionSignal, display) => question(text, options, false, display, answer => {
+        if (answer === 'Could not tell') incomplete = true;
         observations.push({ part:run.current, attempt:run.attempt, question:diagnosticText(text), answer:diagnosticText(answer) });
         run.prompt = null; run.instruction = 'Answer saved. Preparing the next step.'; run.displayInstruction = undefined;
         update('answer');
-      }),
+      }, questionSignal),
       reading: (value,part) => {
         const evidence = shareReading(value);
         if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) incomplete = true;
@@ -218,12 +282,18 @@ export class DebugTests {
     const body = await readJson<Record<string,unknown>>(req);
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400,'Expected a test selection.');
     if (route === '/pick') { if (this.active || this.pending) throw new HttpError(409,'A test is running.'); sendJson(res,200,await this.pick()); }
-    else if (route === '/start') sendJson(res,202,await this.start(body));
+    else if (route === '/start') sendJson(res,202,await this.start(body, clientPortOf(req)));
     else if (route === '/capture') {
       if (!this.active || !this.note || body.kind !== 'photo' && body.kind !== 'video' && body.kind !== 'hands') throw new HttpError(409,'No test is running to note a capture in.');
       this.note(body.kind === 'photo' ? 'Photo' : body.kind === 'video' ? 'Video' : 'Hands'); sendJson(res,200,{ noted:true });
     }
-    else if (route === '/answer' || route === '/stop' || route === '/next') {
+    else if (route === '/headset-setup') {
+      const run = this.active;
+      if (!run || body.run !== run.id || run.check !== 'headset-package') throw new HttpError(409, 'This test is no longer waiting for Headset Setup.');
+      if (typeof body.step !== 'string' || !/^[a-z0-9-]{1,40}$/.test(body.step) || typeof body.acceptTerms !== 'boolean') throw new HttpError(400, 'Choose a Headset Setup step and its licence acceptance.');
+      const job = await this.installHeadsetTool(run, body.step, body.acceptTerms);
+      sendJson(res, 202, { ...job, lines: undefined });
+    } else if (route === '/answer' || route === '/stop' || route === '/next') {
       const run = this.active; if (!run || body.run !== run.id) throw new HttpError(409,'This run is no longer active.');
       if (route === '/stop') this.cancel?.abort();
       else if (route === '/next') {

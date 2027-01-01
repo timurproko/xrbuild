@@ -103,7 +103,8 @@ export class RecordingLibrary {
     const handle = await fs.open(file, 'wx').catch(e => { if (e.code === 'EEXIST') throw new LibraryError('Recording library is busy; retry', 409); throw e; });
     try { return await work(); } finally { await handle.close(); await fs.unlink(file); }
   }
-  async writeMeta(id, value, replace) {
+  /** `beforeLink`, when given, runs after the metadata is staged and synced and right before a new one is linked into place; a throw there leaves no metadata. */
+  async writeMeta(id, value, replace, beforeLink) {
     checked(value,id);
     const { meta } = this.paths(id), temp = `${meta}.partial-${randomUUID()}`;
     const handle = await fs.open(temp, 'wx');
@@ -111,7 +112,7 @@ export class RecordingLibrary {
     finally { await handle.close(); }
     try {
       if (replace) await this.#withSidecar(meta, () => fs.rename(temp, meta));
-      else { await fs.link(temp, meta); await fs.unlink(temp); }
+      else { await beforeLink?.(); await fs.link(temp, meta); await fs.unlink(temp); }
     } catch (error) { await fs.rm(temp, { force: true }); throw error; }
   }
   /** Only the capture writer calls this after publishing a validated raw file. */
@@ -138,6 +139,12 @@ export class RecordingLibrary {
       } else if (action === 'range') { value.in = input.in; value.out = input.out; checked(value, value.id); }
       else if (action === 'delete') {
         const suffix = `.deleting-${randomUUID()}`, raw = files.raw + suffix, meta = files.meta + suffix;
+        // The saved still and a journal that is provably redundant go with the take. They go first, so a failure leaves the
+        // take whole to retry, and the still's publication takes this same lock, so none can appear after. A journal that is
+        // live, under recovery, recovered or unverified is left as it is: it may be the only evidence of a take.
+        await fs.rm(files.raw.replace(/\.json$/, '.still.json'), { force: true });
+        const { removeVerifiedJournal } = await import('./take-still.mjs');
+        await removeVerifiedJournal(this.root, current.id, { raw: files.raw });
         await fs.rename(files.raw, raw);
         try { await fs.rename(files.meta, meta); } catch (error) { await fs.rename(raw, files.raw); throw error; }
         await fs.unlink(raw); await fs.unlink(meta);

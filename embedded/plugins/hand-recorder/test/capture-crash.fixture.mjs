@@ -12,6 +12,10 @@ if(phase==='raw-before-meta'){
   RecordingLibrary.prototype.writeMeta=async()=>{throw Object.assign(new Error('fixture metadata storage failure'),{code:'ENOSPC'});};
   try{await w.finish(1000);}catch{/* Raw publication succeeded; actual metadata write failed. */}
   finally{RecordingLibrary.prototype.writeMeta=original;}
-}else if(phase==='metadata-published')await w.finish(1000);
+}else if(phase==='metadata-published'){
+  // The journal folder is removed once a take is published; a crash before that removal leaves it, as this does.
+  const move=fs.rename;fs.rename=async(from,...rest)=>{if(path.basename(String(from)).startsWith('.partial-'))throw new Error('crash before journal removal');return move(from,...rest);};
+  try{await w.finish(1000);}finally{fs.rename=move;}
+}
 // Bypass provider/storage cleanup exactly as an abruptly exiting process does.
 process.exit(0);

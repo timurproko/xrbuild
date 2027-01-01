@@ -158,7 +158,7 @@ function headsetRenderModel(p) {
   const unsupported = live?.renderingBaseline?.foveation?.supported === false;
   const foveation = { kind: 'range', label: 'Foveation', name: 'rendering.foveation', value: values.foveation, ...FOVEATION_RANGE, unit: '', error: null,
     disabled: unsupported, title: unsupported ? 'This headset browser cannot change foveation.'
-      : 'How much the edges of the view are drawn with less detail to save power: 0 is sharp everywhere, 1 is coarsest. Changes the running app at once.' };
+      : 'Draws far edges with less detail to save GPU time: 0 is sharp everywhere, 1 coarsest. Hard to see except on fine detail and text near edges. Changes the running app at once.' };
   return { selects: [aa, scale], foveation };
 }
 

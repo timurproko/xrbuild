@@ -58,11 +58,11 @@ export async function handsTake(run, { step, api, sleep, move, reading = () => {
 
 /**
  * The steps Browser, Cable and Wi-Fi, each when chosen. `launchBrowser` opens the app in the Browser; a Quest step runs its lane
- * through `withRelaunch` and takes one take in VR and one in MR (the lane's own return to VR is only held).
+ * through `withRelaunch` and takes one take in VR and one in MR (the return to MR is not recorded).
  */
 export async function webxrHandsCheck(run, options, io) {
   const { step, begin, withRelaunch, launchBrowser, seconds = 4 } = io;
-  const results = ["WebXR Hands recording (Browser, then the Quest's VR and MR over Cable and Wi-Fi; each lane starts in saved VR and leaves the app's Run settings as it found them):"];
+  const results = ["WebXR Hands recording (Browser, then the Quest's VR and MR over Cable and Wi-Fi; each lane starts in MR and leaves the app's Run settings as it found them):"];
   if (begin(options, 'browser')) {
     step('Browser: opening the app in the Browser. Keep a hand in front of the cameras when it asks.');
     await launchBrowser();
@@ -71,7 +71,7 @@ export async function webxrHandsCheck(run, options, io) {
   for (const [connection, link] of LINKS) {
     if (!begin(options, connection)) continue;
     const lane = MODE_LANES.find(candidate => candidate.id === `${connection}-xr-dev`);
-    step(`${link}: starting ${run.label} on the Quest. Put on the headset; each recording says when to move a hand.`);
+    step(`${link}: starting ${run.label} on the Quest. Each recording says when to move a hand.`);
     const row = await withRelaunch(run, () => run.runHeadsetLane(lane, 1, step, {
       during: (mode, name) => /back/.test(name) ? undefined : handsTake(run, { ...io, move: 'Move one hand in front of you now.' }, `${link} ${mode.toUpperCase()}`, seconds),
     }));

@@ -1,12 +1,12 @@
-import { MODE_LANES, NATIVE_STEP } from './mode-matrix.mjs';
+import { MODE_PARTS } from './mode-matrix.mjs';
 const specs = {
   inputs: [['hands', 'Hands only'], ['controllers', 'Controllers only'], ['both', 'Both']],
   handlook: [['vr','Hands preset · VR'], ['mr','Hands preset · MR']],
-  mode: [...MODE_LANES.map(l => [l.id, l.name]), [NATIVE_STEP.id, NATIVE_STEP.name]],
+  mode: MODE_PARTS.map(l => [l.id, l.name]),
   render: [['auto','Defaults'], ['aa-on','Anti-aliasing On'], ['aa-off','Anti-aliasing Off'], ['scale-150','Render scale 150%'], ['foveation-live','Foveation 0 at startup, then 1 and 0 while running'], ['foveation-one','Foveation 1'], ['foveation-off','Foveation 0, then 1 · Anti-aliasing Off'], ['foveation-on','Foveation 0, then 1 · Anti-aliasing On, layer without depth'], ['live-layer','Anti-aliasing and Render scale while running']],
   wake: [['cable','Wake on Play and check after a timed wait']],
   headset: [['cable','Cable launch and reload'], ['wifi','Wi-Fi launch and reload']],
-  'headset-package': [['library','Open from library'], ['ten-min','Still serving after 10 minutes'], ['offline','Open with Wi-Fi off']],
+  'headset-package': [['library','Open from library'], ['offline','Open with Wi-Fi off'], ['ten-min','Still serving after 10 minutes']],
   hands: [['capture','Hand tracking capture']], delay: [['timeline','Hand delay timeline']],
   sync: [['on','Sync on'], ['off','Sync off']], record: [['capture','Record cameras']],
   eyewidth: [['full','Full'], ['panel','Panel'], ['visual','Visual comparison']],
@@ -17,8 +17,8 @@ const specs = {
   shake: [['no-layer','No correction layer, Sync off'], ['sync-on','No correction layer, Sync on'], ...[0,50,100].map(n => [`smoothing-${n}`,`Smoothing, Prediction ${n}%`])],
   handpresets: [['first','First Hands preset'], ['second','Second Hands preset']],
   'installed-package': [['installed','Capture installed package']], launch: [['open','Open app'], ['reopen','Relaunch app'], ['stop-launching','Stop while the app is launching'], ['second-press','A second press while the app is launching'], ['monitors','Each connected monitor in turn']],
-  connection: [['cable','Cable: idle, sleep, wake, Play and unplug'], ['wifi','Wi-Fi: Play on a sleeping Quest'], ['recovery','Recovery: Cable after Wi-Fi, cable left in']],
-  recordings: [['capture','Photo and Hands'], ['video','Video']], 'webxr-hands': [['browser','Browser'], ['cable','Cable: VR, MR'], ['wifi','Wi-Fi: VR, MR']],
+  connection: [['cable','Cable: idle, sleep, wake, Play and unplug'], ['recovery','Recovery: Cable after Wi-Fi, cable left in'], ['wifi','Wi-Fi: Play on a sleeping Quest']],
+  recordings: [['capture','Photo and Hands'], ['video','Video']], 'webxr-hands': [['browser','Browser'], ['cable','Cable: MR, VR'], ['wifi','Wi-Fi: MR, VR']],
   eyes: [['cable','Cable: VR, MR, VR'], ['wifi','Wi-Fi: VR, MR, VR']],
   'voice-microphone': [['headset','Microphone, speech and Push to talk']],
   'pointer-input': [['models','Realistic models'], ['pointer','Live Pointer'], ['input','Live Input']],

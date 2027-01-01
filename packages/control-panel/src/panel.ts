@@ -46,6 +46,7 @@ import { stampedControllerMapping, type StampedControllerMapping } from './contr
 import { launchBlocker, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
 import { dataDir, log } from './env.ts';
 import { HeadsetWake, ManualHeadsetStartup, type HeadsetReport } from './headset-startup.ts';
+import { recoverCable, windowsQuestUsb, type QuestUsb } from './headset-usb.ts';
 import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, HeadsetUnreachable, headsetUnreachable, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type AdbDevice, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, reserveHeadsetRuntimeGateway, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
 import { prepareHeadsetDev } from './headset-dev-prewarm.ts';
@@ -89,7 +90,7 @@ import type { PluginRoutePort } from './features/plugins/routes.ts';
 import { rebuildProjectRoute } from './features/rebuild/project-routes.ts';
 import type { DeliveryNeeds } from './features/rebuild/contracts.ts';
 import { packagingBuildPort, packagingDeliveryPort, packagingIconPort, packagingProjectPort, packagingSetupPort, packagingSourcePort } from './features/packaging/ports.ts';
-import { admittedSelection, admitDelivery as admitPackagingDelivery, deliverySelection as selectPackagingDelivery, packageBuild as buildPackage, renderIcon as renderPackagingIcon, packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, sourceExport as exportPackagingSource, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
+import { admittedSelection, admitDelivery as admitPackagingDelivery, deliverySelection as selectPackagingDelivery, packageBuild as buildPackage, renderIcon as renderPackagingIcon, packageSetupStatus as getPackageSetupStatus, installPackagerStep, readPackagerSetup, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, sourceExport as exportPackagingSource, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
 import type { Packaging } from './features/packaging/contracts.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
@@ -99,7 +100,8 @@ import { ActivityLog, type ActivityLevel } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { fetchUpdateSources, loadedUpdateRevisions, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult } from './update.ts';
 import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
-import { packagerFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type HeadsetDevelopmentRuntime, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type PackagerSetupStep, type RoleSelection } from './packagers.ts';
+import { packagerFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type HeadsetDevelopmentRuntime, type IdentityField, type PackagerDiscovery, type RoleSelection } from './packagers.ts';
+import type { PackagerSetupStatus, PackagerSetupStep } from '../ui/shared/models/package-setup.ts';
 import { runRegistryOf, type RunRegistry } from './run-declarations.ts';
 import { selectPlatform, switchRunSettings } from '../ui/shared/models/platform-choice.ts';
 import { PackageList, packageOutput } from './packages.ts';
@@ -132,7 +134,8 @@ import { RunSettings } from './run-settings-api.ts';
 import { AppAi } from './app-ai.ts';
 import type { PluginServicesAvailability } from './plugin-services-availability.ts';
 import { HEADSET_ANDROID_TOOLS, HEADSET_WIFI_OTHER } from '../ui/shared/models/headset-notices.ts';
-import { launchPreviewBrowser } from './preview-browser.ts';
+import { clientPortOf } from './client-port.ts';
+import { launchPreviewBrowser, type PreviewRequester } from './preview-browser.ts';
 import type { MonitorPlacement } from './run-local-bindings.ts';
 import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
 import { type AdmittedRunSettings, type RunDisplay, type RunOperation } from './run-operation-snapshot.ts';
@@ -398,18 +401,20 @@ export class Panel {
   }
   private readonly diagnosticScope = new AsyncLocalStorage<object>();
   private diagnosticOwner: object | null = null;
+  /** The browser the running Debug test was started from, where its Browser launches open; null when it could not be read. */
+  private diagnosticBrowser: string | null = null;
   /**
    * A Debug test holds the host from its preparation to its end as a running app does: every page's status bar keeps
    * Restart and Rebuild unavailable and Update waits in the queue until the hold is released.
    */
-  acquireTestCapture(): () => void {
+  acquireTestCapture(browser: string | null = null): () => void {
     const release = this.acquireCapture('Debug Test');
     const owner = this.captureOwner;
-    this.diagnosticOwner = owner;
+    this.diagnosticOwner = owner; this.diagnosticBrowser = browser;
     this.events.emit('debug-test-hold', { held: true });
     return () => {
       if (this.diagnosticOwner !== owner) return;
-      this.diagnosticOwner = null; release();
+      this.diagnosticOwner = null; this.diagnosticBrowser = null; release();
       this.events.emit('debug-test-hold', { held: false });
       this.startQueuedUpdate();
     };
@@ -424,6 +429,13 @@ export class Panel {
   private testLaunchOwner(): object | undefined {
     const owner = this.diagnosticScope.getStore();
     return owner && owner === this.diagnosticOwner ? owner : undefined;
+  }
+  /**
+   * Which browser a Browser Play opens in: the one holding the request's connection. A Debug test's check asks from the
+   * panel's own process, so its launches open in the browser the test was started from.
+   */
+  private previewRequester(req: IncomingMessage): PreviewRequester {
+    return this.testLaunchOwner() ? { program: this.diagnosticBrowser } : clientPortOf(req) ?? 0;
   }
   private refuseCaptureConflict(): void {
     const owner = this.captureOwner;
@@ -673,7 +685,7 @@ export class Panel {
       nativeHandPolicy: () => this.nativeHandPolicy, clearNativeHandPolicy: () => { this.nativeHandPolicy = null; }, nativeHandSocket: () => this.nativeHandSocket,
       takeControllerAssets: () => { const assets = this.controllerAssets; this.controllerAssets = null; return assets; },
       setControllerAssetsCleanup: cleanup => { this.controllerAssetsCleanup = cleanup; },
-      clearHeadsetShot: () => { this.headsetShot?.link.cancelMediaSync(); this.headsetShot = null; }, cancelHeadsetEyes: () => this.headsetEyes.cancel(),
+      clearHeadsetShot: () => { this.headsetShot = null; }, cancelHeadsetEyes: () => this.headsetEyes.cancel(),
       clearPreviewProjection: () => { this.previewProjection = null; }, clearActiveRun: () => { this.activeRun = null; }, clearRunSettings: () => this.settingsFeature.clear(),
     });
     this.settingsFeature = new SettingsService({
@@ -1749,6 +1761,25 @@ export class Panel {
     return this.withPluginServices(async () => preparePackagingSetup(packagingSetupPort(this), await this.prepareProject(p), acceptTerms, step));
   }
 
+  private headsetSetupPackager() {
+    const packager = packagerFor(this.packagers, 'headset')?.packager;
+    if (!packager?.setupStatus) throw new HttpError(409, 'Headset Setup is unavailable.');
+    return packager;
+  }
+
+  headsetPackageSetupStatus(identity: Readonly<Record<string, string>>): Promise<PackagerSetupStatus> {
+    return this.withPluginServices(() => readPackagerSetup(this.headsetSetupPackager(), identity));
+  }
+
+  installHeadsetPackageTool(identity: Readonly<Record<string, string>>, step: string, acceptTerms: boolean, signal: AbortSignal): Promise<Job> {
+    return this.withPluginServices(async () => {
+      const packager = this.headsetSetupPackager();
+      const status = await readPackagerSetup(packager, identity);
+      if (signal.aborted) throw new HttpError(409, 'This test is no longer waiting for Headset Setup.');
+      return installPackagerStep(packager, status, step, acceptTerms, (title, work) => this.startJob('packager-setup', null, title, work));
+    });
+  }
+
   /** Source export is a Panel seam; the packaging feature owns its admitted delivery flow. */
   sourceExport(p: Project, body: RunAdmission = {}): Promise<Job> { return exportPackagingSource(packagingSourcePort(this), p, body); }
 
@@ -1969,8 +2000,6 @@ export class Panel {
     }
   }
   private headsetShot: { link: HeadsetLink; serial: string } | null = null;
-  /** The headset that took the last photo, kept after its run ends so a late media sync can still be read. */
-  private lastHeadsetShot: { link: HeadsetLink; serial: string } | null = null;
   private confirmedCableSerial: string | null = null;
   private cableRefresh: Promise<HeadsetStatus> | null = null;
   private readonly headsetStatusReads = new Map<HeadsetConnection, { availability: string; expiresAt: number; status: Promise<HeadsetStatus> }>();
@@ -1986,18 +2015,33 @@ export class Panel {
     this.headsetRuntimeStatusReads.delete('cable');
   }
 
+  /** Windows' USB list for the Quest, read on each Disconnected press. */
+  questUsb: () => Promise<QuestUsb> = windowsQuestUsb;
+  /** No Run, start, job or Debug test uses adb, so a recovery that drops adb's links hurts nothing. */
+  private adbIdle(): boolean { return !this.runner.busy && !this.preparingPreview && !this.preparingNativeRun && !this.debugTestHeld && !this.jobs.active().length; }
+
   refreshCableStatus(): Promise<HeadsetStatus> {
     if (this.cableRefresh) return this.cableRefresh;
     this.invalidateCableStatus();
     const work = (async () => {
-      const first = await this.headsetStatus('cable');
-      if (!first.quest) {
-        const link = await this.headsetAdb();
+      // Read-only and slow to start, so it runs beside adb's reads.
+      const windows = this.questUsb().catch((): QuestUsb => ({ entries: null }));
+      let found = await this.headsetStatus('cable');
+      const link = await this.headsetAdb();
+      if (!found.quest) {
         await link.reconnectOfflineCable(this.confirmedCableSerial, () => !this.runner.busy && !this.preparingPreview && !this.preparingNativeRun && !this.jobs.active().length);
         this.invalidateCableStatus();
-        return this.headsetStatus('cable');
+        found = await this.headsetStatus('cable');
       }
-      return first;
+      if (!link.adb) return found;
+      const fresh = () => { this.invalidateCableStatus(); return this.headsetStatus('cable'); };
+      const press = recoverCable(found, { run: link.adb, exe: await pinnedAdb(this.workspace), windows, idle: () => this.adbIdle(), read: fresh })
+        .catch(() => ({ status: found, line: 'the reading failed' }));
+      const logged = press.then(({ line }) => log(`[panel] Disconnected press: ${line}`));
+      // A Quest or a problem adb named is the answer; the reading is still logged.
+      if (found.quest || found.problem) return found;
+      await logged;
+      return (await press).status;
     })().finally(() => { if (this.cableRefresh === work) this.cableRefresh = null; });
     this.cableRefresh = work;
     return work;
@@ -2036,7 +2080,7 @@ export class Panel {
           const build = state.identity && state.remote ? await link.runtimeVersion(serial, state.remote).catch(() => null) : null;
           const outdated = !!state.identity && build !== null && build !== state.identity.version;
           return { installed: !!state.identity, termsUrl: runtime.termsUrl, ...(state.foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) };
-        }).catch(() => undefined).finally(() => { next.finishedAt = performance.now(); }) };
+        }).catch((error: unknown) => ({ installed: false, termsUrl: runtime.termsUrl, unverified: true as const, reason: `XR Build Dev could not be checked: ${error instanceof Error ? error.message : 'unknown error'}` })).finally(() => { next.finishedAt = performance.now(); }) };
       this.headsetRuntimeStatusReads.set(connection, next);
       read = next;
     }
@@ -2357,7 +2401,7 @@ export class Panel {
     // A remembered Wi-Fi Quest can be asleep or briefly off the network. Play waits for that same Quest until Stop; any
     // answer from it, a refusal or a missing browser included, ends Play as before.
     for (;;) {
-      let serial: string | undefined, identity: Promise<string | undefined> | undefined;
+      let serial: string | undefined, identity: Promise<string | undefined> | undefined, runtimeProblem = undefined as string | undefined;
       try {
         serial = await headsetStep(timing, 'Quest connection check', () => link.connect(connection, text => { if (current()) this.runner.note(text); }, timing, bound?.serial));
         check();
@@ -2369,12 +2413,13 @@ export class Panel {
           capability ? headsetStep(timing, 'signed runtime check', () => this.headsetRuntimeOn(link, reached, capability, timing).catch(error => {
             // A lookup the Quest did not answer over Wi-Fi is waited out rather than read as XR Build Dev being absent.
             if (connection === 'wifi' && headsetUnreachable(error)) throw error;
+            runtimeProblem = error instanceof Error ? error.message : 'unknown error';
             return null;
           })) : null,
           identity = connection === 'wifi' ? this.sameHeadset(link, reached, bound?.device) : undefined,
         ]);
         check();
-        return { link, serial: reached, browser, runtime, prepared: undefined, power, bound: { serial: reached, device: device ?? bound?.device } as HeadsetBinding };
+        return { link, serial: reached, browser, runtime, runtimeProblem, prepared: undefined, power, bound: { serial: reached, device: device ?? bound?.device } as HeadsetBinding };
       } catch (error) {
         const at = (error instanceof HeadsetUnreachable ? error.serial : undefined) ?? serial;
         if (connection !== 'wifi' || !headsetUnreachable(error) || !at || !current()) throw error;
@@ -2696,6 +2741,7 @@ export class Panel {
           } catch (error) { if (!live()) throw stopped(); await fallback(error); }
         } else {
           if (runtime && 'foreign' in runtime && runtime.foreign) warn(FOREIGN_RUNTIME);
+          else if (reach.runtimeProblem && !this.metaBrowserOnly) warn(`XR Build Dev not used: ${reach.runtimeProblem}. Press Enter in Meta Browser.`);
           await start(browser);
         }
       })().finally(() => { switching = false; });
@@ -2812,7 +2858,7 @@ export class Panel {
               timing.step('synchronize plugin services', () => this.synchronizePluginServices(true, readiness, timing)),
             ]);
           }
-          const admitted = { settings: await headsetStep(timing, 'Run receipt admitted', () => this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt }).catch(error => { throw this.loggedLaunchRefusal(p, headsetRun, error); })), clientPort: req.socket.remotePort ?? 0,
+          const admitted = { settings: await headsetStep(timing, 'Run receipt admitted', () => this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt }).catch(error => { throw this.loggedLaunchRefusal(p, headsetRun, error); })), clientPort: this.previewRequester(req),
             ...(headsetRun ? { connection: connection as HeadsetConnection, timing, preflightChecked: true } : {}) };
           const launch = (ctx?: JobContext) => {
             const lockedAt = performance.now();
@@ -2946,17 +2992,12 @@ export class Panel {
       captureHeadset: async target => {
         const quest = this.headsetShot;
         if (!quest) throw new HttpError(409, 'The headset is not connected to this run yet');
-        this.lastHeadsetShot = quest;
         // The Meta capture service's photo is one view, so in VR the running page draws its own scene through each eye of one
         // frame; in MR that photo is the only one holding the room.
         return takeHeadsetPhoto(this.headsetEyes, target, async file => {
-          try { return await quest.link.captureScreenshot(quest.serial, file); }
+          try { await quest.link.captureScreenshot(quest.serial, file); }
           catch (failure) { throw failure instanceof HeadsetError ? new HttpError(409, failure.message) : failure; }
         });
-      },
-      mediaSyncWindow: async ({ since, removedAfter, until }) => {
-        const quest = this.lastHeadsetShot;
-        return quest ? quest.link.readMediaSync(quest.serial, { headset: since, pcAt: 0 }, { once: true, removedAfter, until }) : null;
       },
       openFolder: async (folder, file) => {
         if (file) spawn('explorer.exe', [`/select,${file}`], { detached: true, stdio: 'ignore' }).unref();
@@ -3036,8 +3077,6 @@ export class Panel {
 
   beginDisposal(): void {
     this.disposing = true;
-    this.headsetShot?.link.cancelMediaSync();
-    this.lastHeadsetShot?.link.cancelMediaSync();
     this.clearHeadsetWarm();
     this.rebuild.closeKeeper();
     this.appAi.close();

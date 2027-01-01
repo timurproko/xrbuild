@@ -207,7 +207,7 @@ const UNOFFERED: Array<{ name: string; manifest: object; observed: object; facts
     fields: [{ id: 'display', value: 'desktop:0', options: [{ value: 'desktop:0', label: 'Main' }] },
       { id: 'inputs', value: ['mouse'], options: [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }] }] },
   { name: 'an unknown Headset controller model reads as Realistic', manifest: { kind: 'app', target: 'webxr', platform: 'headset', headset: { controllerModels: 'weird' } }, observed: MAIN_SCREEN,
-    fields: [{ id: 'mode', value: 'mr', options: [{ value: 'vr', label: 'VR' }, { value: 'mr', label: 'MR' }] },
+    fields: [{ id: 'mode', value: 'mr', options: [{ value: 'mr', label: 'MR' }, { value: 'vr', label: 'VR' }] },
       { id: 'inputs', value: ['hand', 'controller'], options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }] },
       { id: 'controllerModels', value: 'realistic', options: [{ value: 'off', label: 'Off' }, { value: 'simple', label: 'Simple ray' }, { value: 'realistic', label: 'Realistic' }] }] },
 ];

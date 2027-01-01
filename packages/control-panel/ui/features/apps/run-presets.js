@@ -7,7 +7,7 @@ export const runPresetNameProblem = name => /[^\s\p{Z}\p{Cf}\p{M}]/u.test(name) 
 
 /**
  * The presets icon of one app: the presets of its Run platform, and the one its values equal. Choosing one copies its values
- * to the app; only Save, Rename, Delete and reordering change a preset. Every change names the revision the menu showed, so a
+ * to the app. Library changes name the revision the menu showed, so a
  * list changed elsewhere is refused and shown again. `settings` are the page's Run settings (run-settings-state.js);
  * `locked()` tells whether the app runs, when its values stay as they are.
  */
@@ -17,9 +17,7 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
   const view = () => {
     const shown = settings.view(projectId), choice = shown?.choice;
     if (!shown) return null;
-    // Built-in names and values are read-only, not their position.
-    const presets = (shown?.presets ?? []).map(preset => preset.builtIn ? { ...preset, readOnly: true } : preset);
-    return { presets, platform: shown.platform, scope: scopeKey(), revision: shown.libraryRevision, selected: choice?.kind === 'preset' ? choice.id : CUSTOM_RUN };
+    return { presets: shown.presets ?? [], platform: shown.platform, scope: scopeKey(), revision: shown.libraryRevision, selected: choice?.kind === 'preset' ? choice.id : CUSTOM_RUN };
   };
   const unlocked = () => { if (locked()) throw new Error('Stop the app to change its Run values'); };
   async function mutate(operation, args, { presets, revision, platform: expected, scope: opened }) {
@@ -30,7 +28,7 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
     if (args.id !== undefined && !preset) throw new Error('Run preset is missing');
     if (operation === 'select') { unlocked(); await settings.apply(projectId, preset.id, revision, undefined, expected); }
     else if (operation === 'rename') await library({ action: 'rename', id: preset.id, name: args.name });
-    else if (operation === 'delete') await library({ action: 'delete', id: preset.id });
+    else if (operation === 'delete' || operation === 'restore') await library({ action: operation, id: preset.id });
     else if (operation === 'reorder') await library({ action: 'reorder', order: args.order });
     else if (operation === 'duplicate') await library({ action: 'add', name: args.name, values: preset.values });
     else if (operation === 'save') {

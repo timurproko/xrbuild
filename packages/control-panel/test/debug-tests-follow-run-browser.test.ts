@@ -18,12 +18,14 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 const HANDS = { id: 'hands-question', question: 'Raise your hands, then press a controller trigger. What worked?', choices: ['Hands only', 'Controller also worked', 'Neither', 'Could not tell'] };
 const AIM = { id: 'aim-question', question: 'Realistic: point at a button. Styles switch automatically. Where is the dot?', choices: ['On target', 'Offset', 'No dot', 'Could not tell'] };
 const LOOK = { id: 'look-question', question: 'Realistic: how does the dot look?', choices: ['Sharp', 'Blurred', 'No dot', 'Could not tell'] };
-const MEASURING = 'Answer saved. Measuring for a few seconds: keep your hands and controllers as you answered.';
+const NEXT_AIM = { id: 'next-aim-question', question: 'Simple ray: point at a button. Styles switch automatically. Where is the dot?', choices: ['On target', 'Offset', 'No dot', 'Could not tell'] };
+// What the dialog shows, with Next, once the next Controller Style's app draws and before its question (immersive.mjs).
+const NEXT_STYLE = 'Controller Style: Simple ray';
 const started = Date.now();
 const runAt = (current: 'hands' | 'controllers', prompt: CheckRun['prompt'], canAdvance = false): CheckRun => ({
   id: 'run-inputs', check: 'inputs', part: 'all', platform: 'headset', app: 'bundled:ui-kit', build: 'test', start: started,
   status: 'Running', outcome: 'running', current, completed: current === 'controllers' ? ['hands'] : [], canAdvance,
-  instruction: prompt?.question ?? MEASURING, attempt: 1, prompt, files: [],
+  instruction: prompt?.question ?? NEXT_STYLE, ...(prompt ? {} : { displayInstruction: NEXT_STYLE }), attempt: 1, prompt, files: [],
 });
 
 async function panelAndPage(t: any, run: (page: Page) => Promise<void>) {
@@ -69,11 +71,12 @@ async function panelAndPage(t: any, run: (page: Page) => Promise<void>) {
 }
 type Page = { evaluate(expression: string): Promise<any>; tests: { active: CheckRun | null; delay: number; held: boolean; reads: number; waiting: number; posts: { route: string; body: unknown; status: number }[] }; release(): void; changed(): void };
 
-// What the test dialog shows: its step, the question and the buttons that answer it, and whether it offers Next.
+// What the test dialog shows: its step, the question and the buttons that answer it, and whether the header's run control
+// offers Next step.
 const DIALOG = `(()=>{const d=document.querySelector('dialog[aria-labelledby="test-run-title"][open]');if(!d)return null;
   return {title:d.querySelector('.ds-dialog-title').textContent,step:d.querySelector('span.muted').textContent,question:d.querySelector('.ds-dialog-instruction').textContent,
-    answers:[...d.querySelectorAll('button')].filter(b=>!b.closest('.ds-dialog-header')).map(b=>b.textContent),next:[...d.querySelectorAll('.ds-dialog-header button')].some(b=>b.textContent==='Next')};})()`;
-const showing = (title: string, prompt: CheckRun['prompt'], next = false) => ({ title, step: title === 'Hands only' ? 'Step 1 of 3' : 'Step 2 of 3', question: prompt?.id === HANDS.id ? 'Raise your hands and press a trigger: what works?' : prompt?.id === AIM.id ? 'Point at a button: where is the dot?' : prompt?.question ?? 'Keep your hands and controllers still', answers: prompt ? [...prompt.choices, 'Other'] : [], next });
+    answers:[...d.querySelectorAll('button:not(.ds-drag-handle)')].map(b=>b.textContent),next:document.querySelector('#test-run-controls button[aria-label="Next step"]')?.disabled===false};})()`;
+const showing = (title: string, prompt: CheckRun['prompt'], next = false) => ({ title, step: title === 'Hands only' ? 'Step 1 of 3' : 'Step 2 of 3', question: prompt?.id === HANDS.id ? 'Raise your hands and press a trigger: what works?' : prompt?.id === AIM.id || prompt?.id === NEXT_AIM.id ? 'Point at a button: where is the dot?' : prompt?.question ?? NEXT_STYLE, answers: prompt ? [...prompt.choices, 'Other'] : [], next });
 const TOAST = `document.querySelector('.ds-toast[data-toast-id="debug-notice"]')?.textContent ?? null`;
 async function shows(page: Page, expected: unknown, withinMs: number, what: string) {
   const from = Date.now();
@@ -83,7 +86,8 @@ async function shows(page: Page, expected: unknown, withinMs: number, what: stri
   }
   assert.deepEqual(await page.evaluate(DIALOG), expected, `${what} within ${withinMs} ms (${page.tests.reads} reads)`);
 }
-const press = (page: Page, label: string) => page.evaluate(`[...document.querySelector('dialog[aria-labelledby="test-run-title"][open]').querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}).click()`);
+// An answer in the dialog, or Stop and Next step in the header's run control.
+const press = (page: Page, label: string) => page.evaluate(`([...document.querySelector('dialog[aria-labelledby="test-run-title"][open]').querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}) ?? document.querySelector('#test-run-controls button[aria-label=${JSON.stringify(label)}]')).click()`);
 
 test('a running Debug Tests page follows the run to its next step while events keep replacing slow reads, and after a lost event', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   await panelAndPage(t, async page => {
@@ -129,12 +133,12 @@ test('an answer, Next or Stop pressed after the run moved on shows the run as it
     assert.equal(await page.evaluate(TOAST), null, 'A refused answer shows no message');
 
     tests.active = runAt('controllers', null, true); page.changed();
-    await shows(page, showing('Controllers only', null, true), 5000, 'the measuring wait offers Next');
-    await pressAfterMove('Next', runAt('controllers', LOOK));
-    await shows(page, showing('Controllers only', LOOK), 2000, 'after the refused Next, the current question');
+    await shows(page, showing('Controllers only', null, true), 5000, 'the next style\'s wait offers Next');
+    await pressAfterMove('Next step', runAt('controllers', NEXT_AIM));
+    await shows(page, showing('Controllers only', NEXT_AIM), 2000, 'after the refused Next, the current question');
     assert.equal(await page.evaluate(TOAST), null, 'A refused Next shows no message');
 
-    await pressAfterMove('Stop test', null);
+    await pressAfterMove('Stop', null);
     await shows(page, null, 2000, 'after the refused Stop, the run has ended');
     assert.equal(await page.evaluate(TOAST), null, 'A refused Stop shows no message');
     assert.deepEqual(tests.posts, [

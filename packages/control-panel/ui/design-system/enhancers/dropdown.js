@@ -35,7 +35,7 @@ function drawPillState(owner,button,a,options){
  button.toggleAttribute('data-has-choice',!a.disabled()&&options.some(o=>o.value!==''&&!o.disabled&&values.has(o.value)));
 }
 
-export function display(owner,a){const button=owner.querySelector('.dropdown-btn'),source=owner.querySelector('select,input'),options=a.options();let label,mark=null,detail=null,icon=null,iconFallback=null;if(a.multiple){const selected=new Set(JSON.parse(a.value()||'[]'));const chosen=options.filter(o=>selected.has(o.value));const off=chosen.filter(o=>/\(unavailable\)$/.test(o.label||''));label=owner.dataset.summary||(chosen.length>1?`${chosen.length} selected${off.length?` · ${off.map(o=>o.label).join(', ')}`:''}`:chosen[0]?.label)||'None';}else{const current=options.find(o=>o.value===a.value());label=current?.label||(a.value()&&owner.dataset.labels?JSON.parse(owner.dataset.labels)[a.value()]:'')||owner.dataset.placeholder||'\u00a0';mark=current?.mark??null;detail=current?.detail??null;icon=current?.icon??null;iconFallback=current?.iconFallback??null;loadIcons(options);}const shown=`${mark??''}\0${icon??''}\0${label}\0${detail??''}`;if(button.dataset.dsShown!==shown){button.dataset.dsShown=shown;button.replaceChildren(...optionContent({label,mark,detail,icon,iconFallback}));}if(owner.classList.contains('ds-select-fit-options')){let sizer=button.querySelector('.ds-select-sizer');if(!sizer){sizer=document.createElement('span');sizer.className='ds-select-sizer';sizer.setAttribute('aria-hidden','true');button.append(sizer);}const labels=options.map(o=>o.label).join('\n');if(sizer.textContent!==labels)sizer.textContent=labels;}const disabled=a.disabled();if(button.disabled!==disabled)button.disabled=disabled;if(source?.getAttribute('aria-invalid')==='true')button.setAttribute('aria-invalid','true');else button.removeAttribute('aria-invalid');drawPillState(owner,button,a,options);}
+export function display(owner,a){const button=owner.querySelector('.dropdown-btn'),source=owner.querySelector('select,input'),options=a.options();let label,mark=null,detail=null,icon=null,iconFallback=null;if(a.multiple){const selected=new Set(JSON.parse(a.value()||'[]'));const chosen=options.filter(o=>selected.has(o.value));const off=chosen.filter(o=>/\(unavailable\)$/.test(o.label||''));label=owner.dataset.summary||(chosen.length>1?`${chosen.length} selected${off.length?` · ${off.map(o=>o.label).join(', ')}`:''}`:chosen[0]?.label)||'None';}else{const current=options.find(o=>o.value===a.value());label=current?.label||(a.value()&&owner.dataset.labels?JSON.parse(owner.dataset.labels)[a.value()]:'')||owner.dataset.placeholder||'\u00a0';mark=current?.mark??null;detail=current?.detail??null;icon=current?.icon??null;iconFallback=current?.iconFallback??null;loadIcons(options);}if(owner.dataset.busyDetail){label=owner.dataset.busyDetail;mark=detail=icon=iconFallback=null;}const shown=`${mark??''}\0${icon??''}\0${label}\0${detail??''}`;if(button.dataset.dsShown!==shown){button.dataset.dsShown=shown;button.replaceChildren(...optionContent({label,mark,detail,icon,iconFallback}));}if(owner.classList.contains('ds-select-fit-options')){let sizer=button.querySelector('.ds-select-sizer');if(!sizer){sizer=document.createElement('span');sizer.className='ds-select-sizer';sizer.setAttribute('aria-hidden','true');button.append(sizer);}const labels=options.map(o=>o.label).join('\n');if(sizer.textContent!==labels)sizer.textContent=labels;}const disabled=a.disabled();if(button.disabled!==disabled)button.disabled=disabled;if(source?.getAttribute('aria-invalid')==='true')button.setAttribute('aria-invalid','true');else button.removeAttribute('aria-invalid');drawPillState(owner,button,a,options);}
 
 export function position(list,owner,search){
  const r=owner.getBoundingClientRect();if(!owner.isConnected||r.width<=0||r.height<=0)return false;
@@ -78,7 +78,20 @@ export function renderList(state){
   if(!options.length){const empty=document.createElement('p');empty.className='ds-dropdown-empty';empty.textContent=search.empty;items.push(empty);}
   search.status.textContent=options.length?`${options.length} ${options.length===1?'result':'results'}`:search.empty;
  }
- (search?.results??state.list).replaceChildren(...items);positionDropdown(state);
+ (search?.results??state.list).replaceChildren(...items);state.drawn=listSignature(state.owner);state.values=state.a.options().map(o=>o.value);positionDropdown(state);
+}
+
+const listSignature=owner=>`${owner.dataset.options}\0${owner.dataset.labels}\0${owner.dataset.disabled??''}`;
+
+/** Draw an open list again when its options changed while it was open (names a browser showed once the person allowed it), keeping focus on the same option. */
+export function redrawOpenDropdown(owner){
+ if(open?.owner!==owner||open.drawn===listSignature(owner))return;
+ const state=open,enabled=()=>[...state.list.querySelectorAll('[role="option"]:not(:disabled)')];
+ const focused=state.values?.[Number(enabled()[state.index]?.dataset.i)];
+ renderList(state);
+ const index=enabled().findIndex(b=>state.values[Number(b.dataset.i)]===focused);
+ if(index>=0)state.index=index;
+ focusOption(state,true);
 }
 
 export function focusOption(state,preventScroll=false){
