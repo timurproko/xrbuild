@@ -6917,3 +6917,31 @@ A job that Cancel stopped SHALL never show a success title. Rebuild, Update, Run
 #### Scenario: Cancelling a build or an export
 - **WHEN** a person cancels a running package build or source export
 - **THEN** its window reads Cancelled over Stopped. Build again when ready. or Stopped. Export again when ready., never Package built or Source exported
+
+### Requirement: Content under the drawer keeps its closed look
+
+While the drawer is open, the main scrollbar SHALL keep the gaps below the header and above its bottom edge that it has with the drawer closed, at every drawer height and while the drawer is dragged. While the Apps list has no scrolling of its own, its section headings SHALL scroll with their cards; while it is pinned and scrolls, they SHALL stick at its top.
+
+#### Scenario: Main scrollbar with the drawer open
+- **WHEN** Jobs, Logs or Recordings is open at any height on a page whose workspace scrolls
+- **THEN** the main scrollbar starts as far below the header, and ends as far above the drawer, as it starts below the header and ends above the status bar with the drawer closed, at both ends of the scroll
+
+#### Scenario: Apps list under a tall drawer
+- **WHEN** the drawer is tall enough that the Apps list is no longer pinned, and the workspace scrolls
+- **THEN** each section heading stays at the top of its section and never covers a card
+
+#### Scenario: Pinned Apps list
+- **WHEN** the Apps list is pinned and scrolls
+- **THEN** its section headings stick at its top as before
+
+### Requirement: The render rate is named Rendering
+
+The header's render-rate widget on Apps and Hands SHALL have the tooltip Rendering. On Hands a second line SHALL keep giving the frame time, or No frames yet. The widget's own text SHALL keep its value and fps, and the hand-tracking widget's tooltip SHALL stay as it is.
+
+#### Scenario: Apps render rate
+- **WHEN** the person points at the render rate in the Apps header
+- **THEN** its tooltip reads Rendering, and a screen reader reads its value and fps with Rendering as its description
+
+#### Scenario: Hands render rate
+- **WHEN** the person points at the render rate in the Hands header
+- **THEN** its tooltip's first line reads Rendering and its second line the frame time or No frames yet
