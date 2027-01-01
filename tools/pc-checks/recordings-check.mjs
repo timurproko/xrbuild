@@ -6,7 +6,7 @@ import { recordingTake, takeLength as shown } from './webxr-hands-check.mjs';
 
 /**
  * Each result also reaches the report as a reading, a Photo and a Hands recording, each saying whether it was stored and
- * opened again, so a run whose file did not open reads as incomplete rather than recorded.
+ * opened again, so a run whose stored file did not open again reads as failed and one that stored none as incomplete.
  */
 export async function recordingsCheck(run, { step, api, sleep, move, reading = () => {} }) {
   const recorder = '/api/panel-extensions/bundled%3Ahand-recorder/';

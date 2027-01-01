@@ -2,6 +2,8 @@
 // tracker setting, kept apart from pc-checks.mjs because it only reads tables and result files (docs/pc-checks.md).
 
 export const ENGINE_NAMES = { tensorrt: 'TensorRT', cuda: 'CUDA' };
+/** Each result file bench:hands listed that did not open again: the replay made it and lost it, so the run fails, not reads incomplete. */
+export const replayFaults = runs => runs.filter(r => !r.result).map(r => `Result ${r.resultFile} did not open again.`);
 
 /** A markdown table as its header cells and its body rows, each a list of cells; separator rows are dropped. */
 export function parseTable(lines) {

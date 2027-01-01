@@ -6,6 +6,16 @@ export const pct = (values, p) => { const s = values.filter(Number.isFinite).sor
 export const fmt = x => x === null || x === undefined || !Number.isFinite(x) ? '-' : x.toFixed(1);
 export const median = values => pct(values, 0.5);
 
+/**
+ * The report's Hand timeline reading for a run's timeline `{ phase, error }` and the export it downloaded, or null. An export the
+ * panel made ready that did not download is stored but not opened, which fails the run; one never made ready is missing.
+ */
+export function timelineReading(timeline, trace) {
+  const stored = timeline?.phase === 'ready';
+  return { label: 'Hand timeline', stored, opened: !!trace,
+    ...(trace ? {} : { reason: stored ? timeline.error ?? 'The ready export did not download.' : `No hand timeline export (${timeline?.phase ?? 'none started'}).` }) };
+}
+
 // Hand timeline summary. The event layout (kind codes and fields) is the panel's hand timeline export (docs/debug.md).
 const row = (label, values) => `${label.padEnd(26)} p50 ${fmt(pct(values, .5)).padStart(6)}  p95 ${fmt(pct(values, .95)).padStart(6)}  p5 ${fmt(pct(values, .05)).padStart(6)}  n ${values.filter(Number.isFinite).length}`;
 const firstAtOrAfter = (sorted, t, key) => { let lo = 0, hi = sorted.length; while (lo < hi) { const m = (lo + hi) >> 1; if (key(sorted[m]) < t) lo = m + 1; else hi = m; } return lo; };

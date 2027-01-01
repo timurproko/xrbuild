@@ -55,8 +55,10 @@ test('the answers name a drop while plugged in, Asleep while worn, a refused Pla
   const samples = [read(3.1, 'idle', 'Connected', 'awake/running'), read(6.1, 'idle', 'Disconnected'), read(9.2, 'idle', 'Connected', 'awake/running'),
     read(12.2, 'asleep', 'Connected', 'awake/running'), read(15.3, 'asleep', 'Asleep', 'asleep/sleep'), read(18.3, 'awake', 'Asleep', 'awake/standby')];
   const plays = { plugged: { admitted: true }, unplugged: { admitted: false, reason: 'Plug in the Quest with a USB cable and turn on Developer Mode' } };
-  const { lines, answers } = connectionVerdicts({ samples, plays, recovery: { played: true, tcpip: false, miss: null, connectedBy: 'at the fresh read that choosing Cable makes' } });
+  const { lines, answers, faults } = connectionVerdicts({ samples, plays, recovery: { played: true, tcpip: false, miss: null, connectedBy: 'at the fresh read that choosing Cable makes' } });
   assert.deepEqual(answers, { stayed: false, asleepRight: false, playRight: true, recovered: null });
+  // XR2-1204: each answer the readings gave as no fails the run with it; a miss that did not recur answers nothing.
+  assert.deepEqual(faults, ['Stays Connected while plugged in: no.', 'Asleep only when asleep: no.']);
   assert.deepEqual(lines, [
     'Stays Connected while plugged in: no. 1 of 6 Cable reads with the cable in were Disconnected, in 1 drop, first +6.1 s in idle.',
     'Asleep only when asleep: no. Asleep in 1 read while worn, first +18.3 s in awake. Asleep in 1 of 2 reads after the screen went dark, first +15.3 s.',
@@ -65,6 +67,14 @@ test('the answers name a drop while plugged in, Asleep while worn, a refused Pla
     'Cable back after Wi-Fi without replugging: the miss did not recur (Cable read Connected at the fresh read that choosing Cable makes), so its cause and recovery are unverified.',
     'The Wi-Fi Play in Recovery found ADB over Wi-Fi already on, so it did not restart the Quest\'s ADB: the leg that caused the miss was not exercised.',
   ]);
+});
+
+// XR2-1204: a Cable miss after Wi-Fi that the Disconnected press did not bring back answers no, and the run fails with it.
+test('a Cable miss after Wi-Fi that needed a replug answers no and fails the run', () => {
+  const miss = classifyMiss(readInventory(devices(usbRow('offline'), wifiRow)), readPnp(PLUGGED_PNP));
+  const { lines, faults } = connectionVerdicts({ recovery: { played: true, tcpip: true, miss, recovered: null, recoveredBy: null, playAfter: false } });
+  assert.equal(lines.at(-1), `Cable back after Wi-Fi without replugging: no. Miss: ${miss.why}`);
+  assert.deepEqual(faults, ['Cable back after Wi-Fi without replugging: no.']);
 });
 
 // A panel and adb that behave as the reported miss did: the Wi-Fi Play's tcpip leaves the USB transport offline until
