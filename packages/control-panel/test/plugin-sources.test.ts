@@ -310,7 +310,7 @@ test('real plugin-source form resolves conflict and switches services without re
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(`${f.server.url}plugins/`, `!!document.querySelector('#plugin-source-form')`);
     assert.equal(await evaluate(`document.querySelector('.plugin-enable').disabled`), true);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#plugin-nav .proj .meta')].map(el => el.textContent)`), ['publisher', 'publisher']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#plugin-nav .proj .meta')].map(el => el.textContent)`), ['Publisher', 'Publisher']);
     await evaluate(`document.querySelector('#plugin-source-form .dropdown-btn').click()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(el => el.textContent)`), ['Embedded', 'Custom']);
     await evaluate(`document.querySelector('#plugin-source-form .dropdown-btn').click()`);

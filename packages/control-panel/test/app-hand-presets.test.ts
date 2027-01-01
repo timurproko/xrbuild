@@ -125,7 +125,7 @@ test('the log names the tracker Hands', async () => {
   const consoleSource = await fs.readFile(new URL('../ui/features/console/console.ts', import.meta.url), 'utf8');
   assert.match(consoleSource, /const LOG_SOURCE_LABELS(?:: Record<string, string>)? = \{ tracker: 'Hands', hands: 'Hands', dev: 'App' \};/);
   assert.match(consoleSource, /e\.source = isHandsSource\(e\.src\) \? 'hands'/, 'hand plugin lines and their debug output are the one Hands source');
-  assert.match(consoleSource, /const debugSourceLabel = \(source: string\) => `\$\{logSourceLabel\(source\.replace\(\/ debug\$\/, ''\)\)\} debug`;/);
+  assert.match(consoleSource, /const debugSourceLabel = \(source: string\) => \{ const name = logSourceLabel\(source\.replace\(\/ debug\$\/, ''\)\); return `\$\{name\.charAt\(0\)\.toUpperCase\(\)\}\$\{name\.slice\(1\)\} debug`; \};/);
 });
 
 test('the Hands dialog uses the shared editor with the app preset or its running copy', async () => {
