@@ -1956,15 +1956,15 @@ static void testIntelRefusal(const std::wstring& dir) {
     if (rec.poll(&result)) { ended = true; reason = result.reason; } else std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   EXPECT(ended);
-  // The fixed Intel reason, spelled here and not read back from the function under test: a refusal reached after a frame pool or an encoder was set up reads differently.
+  // The fixed Intel reason, spelled here and not read back from the function under test: the counter below is what shows no frame pool was set up first.
   EXPECT(reason == "Intel Quick Sync recording is not available in this release.");
   // Recorder::poll resets its core, so proven() after it proves nothing: the settled result carries the frame count.
   EXPECT(!result.recorded && result.frames == 0);
   // Refused before any frame pool was made, and the reservation is the same file, still empty.
   EXPECT(videorec::frameSetups() == setups);
   EXPECT(!reservedId.empty() && fileIdOf(file) == reservedId);
-  std::ifstream after(file, std::ios::binary);
-  EXPECT(std::string(std::istreambuf_iterator<char>(after), {}).empty());
+  std::error_code sized;
+  EXPECT(std::filesystem::file_size(file, sized) == 0 && !sized);
 }
 
 static void testVideoRecorder() {

@@ -815,16 +815,18 @@ test('the recordings Video part credits no save on close when the app exited bef
     if (url.endsWith('/video-start')) { pending = { id: `clip${++id}` }; return { id: pending.id }; }
     if (url.endsWith('/video-stop')) { taken.push(clip({ id: pending.id })); pending = null; return {}; }
     if (url.endsWith('/api/screenshots/list')) {
-      if (pending && id === 4 && seen) { taken.push(clip({ id: pending.id })); pending = null; }
       seen ||= !!pending && id === 4;
       return { screenshots: [], videos: taken, video: { id: pending?.id ?? null, phase: pending ? 'recording' : 'idle' } };
     }
     return {};
   };
   // The real AppRun.stopRun, on a panel whose run state is already idle at the recheck: it answers false and POSTs nothing.
-  const posts = [];
+  // The app saves its clip and exits between the library read that saw it recording and this recheck, so the finished row exists when the check skips Stop.
+  const posts = [], rechecks = [];
   const server = http.createServer((req, res) => {
     if (req.method === 'POST') posts.push(req.url);
+    if (req.url === '/api/run/state' && pending && id === 4 && seen) { taken.push(clip({ id: pending.id })); pending = null; }
+    if (req.url === '/api/run/state') rechecks.push('idle');
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(req.url === '/api/run/state' ? { phase: 'idle' } : {}));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -835,6 +837,8 @@ test('the recordings Video part credits no save on close when the app exited bef
   const outcome = await recordingsCheck(run, { step: () => {}, api, sleep: async () => {}, move: '', wants: part => part === 'video' });
   assert.equal(stops.length, 1, 'the check asked its own run to stop once');
   assert.deepEqual(posts, [], 'an app that had already exited is sent no owned Stop');
+  assert.ok(rechecks.length >= 1, 'the real recheck read the run state, which was idle');
+  assert.ok(outcome.results.some(line => /Video app end: not tested.*there was no run of its own to stop/.test(line) && !/stopping it failed/.test(line)), `the result says there was no owned run, not that stopping failed: ${outcome.results.join(' | ')}`);
   assert.ok(outcome.missing.includes('Video app end: the check did not close the app itself, so a save on close was not observed.'), outcome.missing.join(' | '));
   assert.ok(!outcome.faults.some(line => line.includes('app end')) && !outcome.results.some(line => /app end: the clip was saved/.test(line)), 'a clip the app saved by itself is no save on close');
 });
