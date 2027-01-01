@@ -134,19 +134,23 @@ test('cancelled aggregates skip, while failures and intentional skips still reac
   const required = job('required');
   assert.match(required, /^    name: CI required$/m); // Keep the protected check context unchanged.
   const gate = required.match(/^    if: \$\{\{ (.+) \}\}$/m)?.[1];
-  assert.equal(gate, "!cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)");
+  assert.equal(gate, "!cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'schedule' || needs.plan.result != 'skipped')");
   // This expression uses only the common JS/Actions boolean subset; evaluate the actual workflow gate.
-  const runs = new Function('cancelled', 'github', `return ${gate};`);
+  const runs = new Function('cancelled', 'github', 'needs', `return ${gate};`);
   for (const event of ['pull_request', 'push', 'schedule', 'workflow_dispatch']) {
-    for (const draft of [false, true]) {
-      for (const cancelled of [false, true]) {
-        assert.equal(runs(() => cancelled, { event_name: event, event: { pull_request: { draft } } }),
-          !cancelled && (event !== 'pull_request' || !draft), `${event}, draft=${draft}, cancelled=${cancelled}`);
+    for (const plan of ['success', 'skipped']) {
+      for (const draft of [false, true]) {
+        for (const cancelled of [false, true]) {
+          const held = event === 'schedule' && plan === 'skipped';
+          assert.equal(runs(() => cancelled, { event_name: event, event: { pull_request: { draft } } }, { plan: { result: plan } }),
+            !cancelled && (event !== 'pull_request' || !draft) && !held, `${event}, plan=${plan}, draft=${draft}, cancelled=${cancelled}`);
+        }
       }
     }
   }
   // A status function avoids Actions' implicit success() gate: failed needs must still be aggregated.
-  assert.doesNotMatch(gate, /always\(\)|success\(\)|needs\./);
+  assert.doesNotMatch(gate, /always\(\)|success\(\)/);
+  assert.deepEqual(gate.match(/needs\.[\w.]+/g), ['needs.plan.result'], 'a held-back scheduled try is the only reason to read needs');
   // The verdict itself (passes only when planned jobs succeeded, skips the rest, fails on a hold) is owned by MyWorkflows.
   assert.match(required, /uses: timurproko\/MyWorkflows\/actions\/ci-required@main/);
 });
