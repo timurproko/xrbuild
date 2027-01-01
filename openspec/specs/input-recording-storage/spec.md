@@ -8,7 +8,7 @@ Stores local app-input clips as independently typed tracks on a shared timeline,
 
 ### Requirement: Versioned separately stored tracks
 
-A recording SHALL use readable xrbuild-input-session version 3 JSON with a UUID, finite duration in milliseconds, source provenance and independently versioned typed tracks. Each track SHALL store its own payloads separately and map samples onto one shared timeline. Unknown versions or codecs SHALL fail explicitly. No recorded profile SHALL control playback.
+A recording SHALL use xrbuild-input-session version 3 with a UUID, finite duration in milliseconds, source provenance and independently versioned typed tracks, stored as readable JSON (version 3) or, for new recordings, in the binary take container that carries the same header, tracks and events. Each track SHALL store its own payloads separately and map samples onto one shared timeline. Unknown versions or codecs SHALL fail explicitly. No recorded profile SHALL control playback.
 
 #### Scenario: Mixed take
 - **WHEN** a clip contains hands, mouse and keyboard samples
@@ -89,7 +89,7 @@ Finalization SHALL be idempotent per take, preserve immutable UUID raw files and
 
 ### Requirement: Explicit recoverable partials
 
-Owned journals SHALL retain checksummed bounded prefixes and durable generation/phase checkpoints. Recovery SHALL require an explicit action and established owner inactivity or explicit scoped offline confirmation. It SHALL preserve an honest incomplete reason, never invent input or silently reclaim unknown locks. Passive inventory SHALL NOT recover, promote or delete partials, except as Verified journals are removed states.
+Owned journals, and a binary take that is its own journal, SHALL retain checksummed bounded prefixes and durable generation/phase checkpoints. Recovery SHALL require an explicit action and established owner inactivity or explicit scoped offline confirmation. It SHALL preserve an honest incomplete reason, never invent input or silently reclaim unknown locks. Passive inventory SHALL NOT recover, promote or delete partials, except as Verified journals are removed states.
 
 #### Scenario: Torn journal after crash
 - **WHEN** explicit recovery finds a torn or invalid tail after a valid prefix
@@ -97,8 +97,12 @@ Owned journals SHALL retain checksummed bounded prefixes and durable generation/
 - **AND** it preserves damaged journals until explicit cleanup
 
 #### Scenario: Active or uncertain owner
-- **WHEN** a take is owned by a live process, ownership is unverifiable or the manifest/lock generation changed
+- **WHEN** a take is owned by a live process, ownership is unverifiable, its owner note does not match it or the manifest/lock generation changed
 - **THEN** ordinary recovery refuses rather than taking over its files
+
+#### Scenario: Finished take whose metadata was not saved
+- **WHEN** a take has its seal but no metadata and its writer has let go of it (its owner note is gone, or its owner has ended)
+- **THEN** recovery publishes it under its own name even while the panel still runs, and refuses while the writer may still hold it, including when the writer ended inside Save
 
 #### Scenario: Repeated recovery after commit
 - **WHEN** recovery is repeated after metadata publication but before journal cleanup
@@ -106,7 +110,7 @@ Owned journals SHALL retain checksummed bounded prefixes and durable generation/
 
 ### Requirement: Existing library identity and privacy
 
-Storage SHALL remain under the server-resolved integration home's recordings directory with immutable UUID JSON and version-one metadata using seconds for name/range/duration. Technical plugin/config identity SHALL remain hand-recorder. Input and partials, including typed text, SHALL stay local and excluded from logs, packages, exports and product fixtures.
+Storage SHALL remain under the server-resolved integration home's recordings directory with an immutable UUID take file (`.xrtake` for new recordings, JSON for older ones, each named by its metadata's format) and version-one metadata using seconds for name/range/duration. Technical plugin/config identity SHALL remain hand-recorder. Input and partials, including typed text, SHALL stay local and excluded from logs, packages, exports and product fixtures.
 
 #### Scenario: Isolated home and existing settings
 - **WHEN** the storage foundation is used with a different project root or an isolated integration home
@@ -127,7 +131,7 @@ Opening a saved take SHALL read its raw file once, in blocks, to index it, run e
 #### Scenario: First Play
 - **WHEN** a take is played for the first time on a target
 - **THEN** its events are judged during the pass that opens it, and a later Play of the same file does not judge them again
-- **AND** replay into a running app starts in about 0.7 s for a 22 MB JSON take for now, measured and reported, and a file changed while it is opened is still refused
+- **AND** replay of a new-format take starts in 0.5 s or less, measured and reported, and a file changed while it is opened is still refused
 
 #### Scenario: Reads beyond the one pass
 - **WHEN** a header or track descriptor follows its events, a table is asked for after a tile-only read has begun, or a take has just been linked into the library
@@ -200,3 +204,31 @@ The journal folder of a take SHALL be removed once the take's raw file and metad
 #### Scenario: Delete that cannot finish
 - **WHEN** a take's still cannot be removed during Delete
 - **THEN** the take is left whole so Delete can be retried
+
+### Requirement: Binary take format for new recordings
+
+New recordings SHALL be saved as a binary `.xrtake` take (container version 4): a JSON head, checksummed deflate chunks of 200 ms (five to a one-second seek group), and an index and seal. Captured positions SHALL read back equal as float32, gaps, mouse and keyboard events SHALL keep their order, and nothing SHALL be dropped. Older formats SHALL stay readable through the same interface and SHALL NOT be converted.
+
+#### Scenario: Round trip
+- **WHEN** a take is written and opened
+- **THEN** every event equals what was captured, with positions as float32
+
+#### Scenario: Size
+- **WHEN** a minute of two Headset hands or of Desktop input is saved
+- **THEN** the take is at most 3 MB or 1.5 MB respectively
+
+#### Scenario: Older takes
+- **WHEN** a JSON v3 or v2 take is opened by the Recorder's reader, or a native `.hands` recording is replayed by its native path
+- **THEN** it reads as before and is not converted
+
+#### Scenario: Killed capture
+- **WHEN** a capture process ends before the take is finished
+- **THEN** the take file keeps every complete chunk, so that at the capture coordinator's normal cadence it loses at most the last second, opens as interrupted, lasts at least as far as its clock was known to have run (a quiet stretch is not cut off) and is published once by recovery, with no `.partial` folder
+
+#### Scenario: Damaged finished take
+- **WHEN** a take whose footer is all there and ends the file has a damaged chunk, index, trailing bytes or damaged seal bytes, in either seal field or both
+- **THEN** it is refused rather than opened in part, and a saved take whose file no longer has the digest it was saved with is refused rather than shown as a shorter take
+
+#### Scenario: Finished and complete are different
+- **WHEN** a take ended because input was lost or the user stopped early
+- **THEN** its file is finished (it has its footer) and its header says it is not complete
