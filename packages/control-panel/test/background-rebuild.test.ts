@@ -195,10 +195,13 @@ test('build output and package manager folders are never inputs', () => {
   for (const name of ['src/main.js', 'app.json', 'package.json', 'runtime/package.json']) assert.equal(isBuildNoise(name), false, name);
 });
 
-test('background rebuilds default on, off in a managed test run, and an environment value or a saved setting decides', () => {
+test('background rebuilds default on, off in a managed or plain node:test run, and an environment value or a saved setting decides', () => {
   assert.equal(backgroundRebuildEnabled(null, {}), true);
   assert.equal(backgroundRebuildEnabled(null, { XRB_TEST_RUN: 'token', XRB_TEST_ROOT: 'root' }), false);
   assert.equal(backgroundRebuildEnabled(true, { XRB_TEST_RUN: 'token', XRB_TEST_ROOT: 'root' }), true);
+  assert.equal(backgroundRebuildEnabled(null, { NODE_TEST_CONTEXT: 'child-v8' }), false, 'a plain node --test run');
+  assert.equal(backgroundRebuildEnabled(true, { NODE_TEST_CONTEXT: 'child-v8' }), false, 'the person\'s saved setting is not the fixture\'s');
+  assert.equal(backgroundRebuildEnabled(true, { NODE_TEST_CONTEXT: 'child-v8', XRB_BACKGROUND_REBUILD: 'on' }), true);
   assert.equal(backgroundRebuildEnabled(false, {}), false);
   assert.equal(backgroundRebuildEnabled(false, { XRB_BACKGROUND_REBUILD: 'on' }), true);
   assert.equal(backgroundRebuildEnabled(true, { XRB_BACKGROUND_REBUILD: 'off' }), false);

@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import { withoutRawObserverEnvironment } from '../src/raw-hand-socket.ts';
 import { rawPacket as packet } from './raw-hand.fixture.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { reportsReady } from './host-stand-in.ts';
 function fixture(sourceCount = 1) {
   let now = 1000;
   const broker = new RawHandPublicationBroker(() => now, () => ({ close() {} }));
@@ -106,7 +107,7 @@ test('managed host receives only private launch bootstrap; receipts bind to that
     const request = { projectId: 'app', mode: 'built' as const, hostExe: process.execPath, projectDir: root, entryDir: root, panelUrl: 'http://127.0.0.1:33333', handPolicy: 'native' as const, captureInputKinds:['hands'], rawSources: [{ owner: 'core', id: 'simulated', runtimeName: 'simulated', version:'1.2.3' }] };
     for (const receipt of [true, false]) {
       const script = `const b=JSON.parse(process.env.APP_RAW_HAND_OBSERVER);if(${receipt})console.log('@rawhands '+JSON.stringify({version:1,url:'ws://127.0.0.1:33334/hands',sources:['simulated']}));console.log('private-bootstrap-present '+!!b.token);setTimeout(()=>{},150);`;
-      const exit = once(runner, 'exit'); await runner.start({ ...request, hostArgs: ['--input-type=module', '-e', script, '--'] });
+      const exit = once(runner, 'exit'); await runner.start({ ...request, hostArgs: ['--input-type=module', '-e', reportsReady(script), '--'] });
       assert.equal(broker.sources().sources.length, 1);
       assert.deepEqual(runner.captureState()!.enabledKinds,['hands']);
       assert.equal(runner.captureState()!.sessionId,broker.sources().sources[0].sessionId);

@@ -12,10 +12,8 @@ export function RunSwitch({ f, sync = false }: { f: RunSwitchModel; sync?: boole
   const tooltip = f.tooltip ?? undefined;
   return (
     <Field as="div" label={<span id={f.labelId} data-tooltip={tooltip}>{f.label}</span>}>
-      <span className="settings-debug-switch run-option-switch" data-tooltip={tooltip}>
-        <Switch ref={input} sides={f.sides} {...f.attributes} data-run-inverted={f.inverted ? '' : undefined} aria-labelledby={f.labelId}
-          aria-description={f.description} data-no-tooltip="" defaultChecked={f.checked} disabled={f.disabled} />
-      </span>
+      <Switch ref={input} sides={f.sides} wrapperClassName="settings-debug-switch run-option-switch" hint={tooltip} {...f.attributes} data-run-inverted={f.inverted ? '' : undefined}
+        aria-labelledby={f.labelId} aria-description={f.description} data-no-tooltip="" defaultChecked={f.checked} disabled={f.disabled} />
     </Field>
   );
 }

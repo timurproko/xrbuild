@@ -34,7 +34,7 @@ test('the shared switch names both positions on its sides, mirrored when its on 
   // Mirroring keeps the standard look: the thumb on the right shows the accent track, on the left the grey one.
   assert.match(css, /\.ds-switch\.ds-switch-reversed input\[type="checkbox"\]:not\(:checked\) \{ background: var\(--ds-interactive\); border-color: var\(--ds-interactive\); \}/);
   assert.match(css, /\.ds-switch\.ds-switch-reversed input\[type="checkbox"\]:checked \{ background: var\(--ds-surface-subtle\); border-color: var\(--ds-border-default\); \}/);
-  assert.match(css, /\.ds-switch\.ds-switch-reversed:hover input\[type="checkbox"\]:not\(:disabled\)/);
+  assert.match(css, /\.ds-switch\.ds-switch-reversed input\[type="checkbox"\]:hover:not\(:disabled\) \{ border-color: var\(--ds-hover-line\); \}/);
   // The sided switch adds no track, thumb or size rules of its own beyond the mirror: sizes stay the standard switch's.
   assert.doesNotMatch(css, /\.ds-switch-sides[^{]*input[^{]*\{[^}]*(width|height|::before)/);
   // Side labels are subordinate to the field title: smaller, regular weight, muted; the active side only changes colour.

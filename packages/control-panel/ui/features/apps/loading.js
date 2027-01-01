@@ -279,9 +279,10 @@ export const loadMonitors = ({ quiet = false } = {}) => {
 const refreshMonitors = () => { if (!document.hidden && state.monitorsLoaded && Date.now() - state.monitorsAt > 5 * 60_000) loadMonitors({ quiet: true }).then(() => renderDetail()).catch(() => {}); };
 
 /*
- * Last known plugin services. Platforms, packaging and publishers load with plugin services, which are absent until a
- * pending component rebuild finishes and while the panel starts: the last good answer shows every platform tab at once
- * instead of one by one.
+ * Last known plugin services. Platforms, packaging and publishers load with plugin services, which the panel serves without
+ * (`servicesAbsent`) while it reloads them, as it does after an Update: the last answer that carried them shows every
+ * platform tab at once instead of one by one. Every such answer is kept, also while a Rebuild is pending: a page opened by
+ * the Update's restart would otherwise have only Desktop to show.
  */
 const SERVICES_CACHE = 'panel.lastServices';
 
@@ -338,15 +339,13 @@ export const backgroundWorkOnly = () => {
  */
 export const quietJobs = new Set();
 
-export const servicesPending = () => state.projects.some(p => componentsPending(p));
-
 /**
- * Plugins for platform choices: the live answer once loaded and complete, otherwise the last known one. A read the
- * restarting panel refused leaves no live answer, so the last known one stands in until the next read: the lower
+ * Plugins for platform choices: the live answer once loaded with its plugin services, otherwise the last known one. A read
+ * the restarting panel refused leaves no live answer, so the last known one stands in until the next read: the lower
  * Settings card then shows the Run platform's sections from its first frame instead of the app's own target's.
  */
 export function pluginsView() {
-  if (state.pluginsLoaded && state.plugins && !state.plugins.servicesAbsent && !servicesPending()) return state.plugins;
+  if (state.pluginsLoaded && state.plugins && !state.plugins.servicesAbsent) return state.plugins;
   return readServicesCache().plugins ?? state.plugins;
 }
 
@@ -367,7 +366,7 @@ export const loadPlugins = async ({ quiet = false, required = false } = {}) => {
       state.plugins = { ...known, agentsEnabled: state.plugins.agentsEnabled ?? known.agentsEnabled };
     }
     state.pluginsLoaded = true;
-    if (state.plugins && !state.plugins.servicesAbsent && !servicesPending()) writeServicesCache({ plugins: state.plugins });
+    if (state.plugins && !state.plugins.servicesAbsent) writeServicesCache({ plugins: state.plugins });
     for (const { id } of allProjects()) representProject(id);
     renderDetail();
   } finally {

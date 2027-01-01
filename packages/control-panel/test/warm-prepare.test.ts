@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { once } from 'node:events';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
+import { reportsReady } from './host-stand-in.ts';
 import { readPluginPrefs, savePluginPrefs, updatePluginPrefs, PLUGIN_PREFS } from '../src/plugin-manager.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
@@ -217,7 +218,7 @@ test('approved warm handoff asks before stopping a running app', { timeout: 3000
   onTeardown(t, async () => { await server.panel.runner.stop(100); await server.close(); });
   await fs.writeFile(path.join(root, 'index.html'), '<!doctype html><title>Running app</title>');
   const app = path.join(root, 'app.mjs');
-  await fs.writeFile(app, 'setInterval(() => {}, 1000);');
+  await fs.writeFile(app, reportsReady('setInterval(() => {}, 1000);'));
   await server.panel.runner.start({ projectId: 'running-app', mode: 'built', hostExe: process.execPath, hostArgs: [app], projectDir: root, entryDir: root });
   assert.equal(server.panel.runner.busy, true);
   server.panel.warmRestartEnabled = true;
@@ -241,7 +242,7 @@ test('review finding: shutdown still stops the app when discovery and cancelled 
   const root = await temporaryDirectory(t, { prefix: 'warm-shutdown-timeout' });
   const server = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
   const app = path.join(root, 'app.mjs');
-  await fs.writeFile(app, 'setInterval(() => {}, 1000);');
+  await fs.writeFile(app, reportsReady('setInterval(() => {}, 1000);'));
   await fs.writeFile(path.join(root, 'index.html'), '<!doctype html><title>Running app</title>');
   let finishDiscovery!: () => void, finishJob!: () => void;
   const discoveryGate = new Promise<void>(resolve => { finishDiscovery = resolve; });
