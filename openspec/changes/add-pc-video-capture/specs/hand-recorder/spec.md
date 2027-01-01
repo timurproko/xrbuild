@@ -32,7 +32,7 @@ A side-by-side stereo clip SHALL keep both eyes in one timeline. Its tile and vi
 
 ### Requirement: Recoverable, bounded video files
 
-A clip SHALL be written as fragments while it records and kept with a reason when it ends early. The clip's file SHALL decide its record: one whole fragment or more keeps it and none removes it, its width, length and eye layout are read from the file, and two panels finishing one clip SHALL leave one outcome whichever finishes first, even when a delete runs meanwhile. A clip whose writer process still runs SHALL not be finished by another. A start whose output name is already taken SHALL leave that file as it was and keep no clip. Recording SHALL not start below 1 GiB free or when the free space cannot be read and SHALL end saved when under 256 MiB remains.
+A clip SHALL be written as fragments and kept with a reason when it ends early. Its file SHALL decide its record (one whole fragment keeps it, none removes it; size and eye layout come from the file), so two panels finishing one clip leave one outcome, even beside a delete. A live writer's clip SHALL not be finished by another, and a taken output name keeps its file and no clip. Recording SHALL not start below 1 GiB free or with free space unreadable and SHALL end saved under 256 MiB.
 
 #### Scenario: Disk nearly full
 - **WHEN** free space falls below 256 MiB during a recording
