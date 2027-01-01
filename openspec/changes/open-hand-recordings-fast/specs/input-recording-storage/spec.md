@@ -2,7 +2,7 @@
 
 ### Requirement: One-pass reading of a saved take
 
-Opening a saved take SHALL read its raw file once, in blocks, to index it, run every check and compute its content hash, with the same interface and the same refusals as reading it in separate passes. A consumer MAY ask to see each checked event during that pass, so it need not read the file again. The file is read again only for a file whose header or track descriptor follows its events, for a table asked for after a tile-only read has begun, and once more, through one pinned handle, for a newly saved take after it is linked into the library. Clearing a verified journal in the background MAY hash the raw file; that read belongs to the clean-up, never to opening a tile or the viewer.
+Opening a saved take SHALL read its raw file once, in blocks, to index it, run every check and compute its content hash, with the same interface and the same refusals as reading it in separate passes. A consumer MAY ask to see each checked event during that pass, so it need not read the file again. The file is read again only in the cases the scenarios name.
 
 #### Scenario: Header after the tracks
 - **WHEN** a valid file stores its header or a track descriptor after the events
@@ -11,6 +11,14 @@ Opening a saved take SHALL read its raw file once, in blocks, to index it, run e
 #### Scenario: First Play
 - **WHEN** a take is played for the first time on a target
 - **THEN** its events are judged during the pass that opens it, and a later Play of the same file does not judge them again
+
+#### Scenario: Reads beyond the one pass
+- **WHEN** a header or track descriptor follows its events, a table is asked for after a tile-only read has begun, or a take has just been linked into the library
+- **THEN** the file is read again for that case only, the last through one pinned handle before anything else is published
+
+#### Scenario: Background journal clean-up
+- **WHEN** a verified journal is cleared in the background
+- **THEN** the clean-up may hash the raw file, and opening a tile or the viewer never does
 
 ### Requirement: Reading stays pinned to the opened file
 
