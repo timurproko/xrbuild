@@ -16,6 +16,8 @@ import { dialogSettings } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
 import { HEADSET_LAUNCH_PARTS, partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
 import { launchCheck } from './launch-steps.mjs';
+import { clock, logFileFor, RunLog, shownPath } from './run-log.mjs';
+export { fileStamp, logFileFor, RunLog, shownPath } from './run-log.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
@@ -101,62 +103,6 @@ function captureSeconds(check, part) {
 export const catalog = () => CHECKS.map((check, index) => ({ id: check.id, title: check.title, number: numberOf(check, index), parts: partsFor(check.id).map(part => ({...part, seconds:captureSeconds(check, part.id)})), platforms: platformsFor(check.id) }));
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 
-const pad2 = n => String(n).padStart(2, '0');
-/** Local time, safe in a file name: 2026-12-22-201157. */
-export function fileStamp(date) {
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}-${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}`;
-}
-
-/** The log of one run, named by its check and start time, in the output folder (this script's folder by default). */
-export function logFileFor(check, outFolder, startedAt) {
-  return path.join(outFolder, `pc-check-${check}-${fileStamp(startedAt)}.txt`);
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// The log: every line goes to the console and to the file at once, so a run that stops halfway still leaves its log.
-
-export class RunLog {
-  constructor(file) {
-    this.file = file;
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, '');
-    this.progressShown = false;
-  }
-  /** A line for the person and the log. */
-  say(text = '') { this.endProgress(); console.log(fitConsole(text)); this.write(text); }
-  /** A line for the log only, such as collected log files. */
-  record(text = '') { this.write(text); }
-  /** A line the console rewrites in place (a countdown); the log keeps one copy of it every 10 s. */
-  progress(text, keep) {
-    process.stdout.write(`\r${text.padEnd(79)}`);
-    this.progressShown = true;
-    if (keep) this.write(`[${clock()}] ${text}`);
-  }
-  endProgress() { if (this.progressShown) { process.stdout.write('\n'); this.progressShown = false; } }
-  /** Removes the progress line from the window, for a step whose next line says the same with its time. */
-  clearProgress() { if (this.progressShown) { process.stdout.write(`\r${' '.repeat(79)}\r`); this.progressShown = false; } }
-  write(text) { fs.appendFileSync(this.file, `${text}\n`); }
-}
-
-/** Breaks lines at spaces to fit the window, which would otherwise split words; the log keeps whole lines. */
-function fitConsole(text) {
-  const width = process.stdout.isTTY ? (process.stdout.columns || 80) - 1 : 0;
-  if (width < 20) return text;
-  return text.split('\n').map(line => {
-    const parts = [];
-    let rest = line;
-    while (rest.length > width) {
-      const cut = rest.lastIndexOf(' ', width);
-      if (cut <= 0) break; // one word longer than the window, such as a folder path: the window wraps it
-      parts.push(rest.slice(0, cut));
-      rest = rest.slice(cut + 1);
-    }
-    parts.push(rest);
-    return parts.join('\n');
-  }).join('\n');
-}
-
-const clock = () => new Date().toTimeString().slice(0, 8);
 const execution = new AsyncLocalStorage();
 const context = () => execution.getStore() ?? {};
 const wants = (options, part) => !options.part || options.part === 'all' || options.part === part;
@@ -845,6 +791,8 @@ export class AppRun {
   /** Waits for the hand timeline and saves it beside the log. */
   async saveTimeline(file) {
     const trace = await this.timelineTrace();
+    // The timeline's verdicts reach only the log; without the export they are missing, and the report says so.
+    context().reading?.({ label: 'Hand timeline', stored: !!trace, ...(trace ? {} : { reason: `No hand timeline export (${this.timeline?.phase ?? 'none started'}).` }) });
     if (!trace) return null;
     fs.writeFileSync(file, JSON.stringify({ meta: { app: this.label, savedAt: new Date().toISOString(), host: this.first }, ...trace }));
     return trace;
@@ -910,7 +858,7 @@ const observationIO = (run, step) => ({ step, api, sleep, ask, signal: context()
 } });
 const RUNNERS = {
   wake: (run, options, step) => wakeCheck(run, secondsOf('wake', options), { ...observationIO(run, step), answer: context().answer ? ask : null }),
-  connection: (run, options, step) => connectionCheck(run, { ...observationIO(run, step), begin: part => begin(options, part), instruction: text => context().instruction?.(text), signal: context().signal }),
+  connection: (run, options, step) => connectionCheck(run, { ...observationIO(run, step), begin: part => begin(options, part), instruction: (text, display) => context().instruction?.(text, undefined, display), signal: context().signal }),
   async 'headset-package'(run, options, step) {
     return headsetPackageCheck(run, step, api, sleep, { advance: () => context().advance?.(), signal: context().signal, reading:context().reading, begin: part => begin(options, part), wants: part => wants(options, part), answer: context().answer ? ask : null });
   },
@@ -924,9 +872,9 @@ const RUNNERS = {
     return { phases: [], results: liveResults(rows) };
   },
   'voice-microphone': async (run, options, step) => (await import('./voice-check.mjs')).voiceMicrophoneCheck(run, step, observationIO(run, step), () => begin(options, 'headset')),
-  recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE }),
+  recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE, reading: context().reading }),
   eyes: (run, options, step) => eyesCheck(run, options, { step, api, begin, withRelaunch, seconds: secondsOf('eyes', options), ask: context().answer ? ask : null }),
-  'webxr-hands': async (run, options, step) => (await import('./webxr-hands-check.mjs')).webxrHandsCheck(run, options, { step, api, sleep, begin, withRelaunch, move: MOVE, launchBrowser: () => RUNNERS.launch(run, { ...options, platform: 'browser', part: 'open' }, step) }),
+  'webxr-hands': async (run, options, step) => (await import('./webxr-hands-check.mjs')).webxrHandsCheck(run, options, { step, api, sleep, begin, withRelaunch, move: MOVE, reading: context().reading, launchBrowser: () => RUNNERS.launch(run, { ...options, platform: 'browser', part: 'open' }, step) }),
   async handlook(run, options, step) {
     const { presets } = await api(run.port, 'GET', '/api/hands/presets');
     const results = [];
@@ -1942,7 +1890,7 @@ async function captureCheck(options) {
   log.say(`XR Build PC check: ${check.title} (${check.id}), about ${check.minutes} minutes: ${check.about(options.seconds ?? check.seconds)}.`);
   log.record(`Started ${startedAt.toString()}`);
   log.record(`${context().ownedOnly ? '' : `Computer ${os.hostname()} | `}Windows ${os.release()} | Node.js ${process.version}`);
-  log.say(`Log file: ${context().ownedOnly ? path.basename(options.logFile) : options.logFile}`);
+  log.say(`Log file: ${shownPath(options.logFile, context().ownedOnly)}`);
   log.say('The check leaves your saved settings as it found them.');
 
   let run = null, outcome = null, failure = null, sample = null;
@@ -2060,7 +2008,7 @@ async function captureCheck(options) {
       log.say(`[${clock()}] The check stopped: ${failure.message}`);
       log.say('Local file saved up to the stop:');
     } else log.say(`[${clock()}] Finished. Saved locally:`);
-    for (const file of files) log.say(`  ${context().ownedOnly ? path.basename(file) : file}`);
+    for (const file of files) log.say(`  ${shownPath(file, context().ownedOnly)}`);
     if (putBack) log.say(putBack);
     // The last lines of the log, so a reader finds the answer without scrolling past the host log.
     for (const line of outcome?.closing ?? []) log.record(line);

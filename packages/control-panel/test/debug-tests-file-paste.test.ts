@@ -64,11 +64,11 @@ test('Debug Tests copies actual report, check log and ZIP files for Explorer and
   const lease = await archive.lock();
   try {
     await archive.begin(run);
-    await fs.writeFile(path.join(archive.folder(id),log),'Live Pointer: the controller models and their rays were visible.\n');
+    await fs.writeFile(path.join(archive.folder(run),log),'Live Pointer: the controller models and their rays were visible.\n');
+    await fs.writeFile(path.join(archive.folder(run),retry),retryText);
     await archive.finish({ ...run, status:'Done', outcome:'recorded', current:'input', completed:['models','pointer','input'] }, [
       { part:'pointer', attempt:1, question:'Hold both controllers and point at a button on the panel. Do you see the controller models and their rays?', answer:'Models and rays' },
     ], []);
-    await fs.writeFile(path.join(archive.publicRoot,id,retry),retryText);
   } finally { await lease.release(); }
   const panel = createServer({ repo:REPO, workspace, diagnosticsDir, port:await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port,'127.0.0.1',resolve)); t.after(() => panel.close());
