@@ -200,6 +200,7 @@ export async function packageBuild(port: PackagingBuildPort, project: Project, b
   // The Domain a package freezes is the admitted Desktop value, which may replace app.json's (already checked) one.
   try { checkedDomain(manifest.domain); }
   catch (error) { throw new HttpError(400, (error as Error).message); }
+  await port.voicePackageInput?.(manifest);
   await port.checkHandPackageSupport(settings);
   const prepare = () => port.withPluginServices(async () => preparePackageBuild(port, await port.prepareProject(project), body, admission));
   if (waiting) return port.startPackageJob(project.id, `Build package: ${manifest.name}`, async context => (await prepare()).work(context));

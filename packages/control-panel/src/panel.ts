@@ -1803,10 +1803,8 @@ export class Panel {
   /** The Run declarations of the platforms discovered now: the built-ins and each available owner's checked one. */
   runRegistry(): RunRegistry { return runRegistryOf(this.packagers.found); }
 
-  async packageBuild(p: Project, body: { version?: string; confirm?: string[] } & RunAdmission): Promise<Job> {
-    const { settings } = await this.admitDelivery(p, 'build', body);
-    await this.refuseMissingVoiceFiles(projectRunOperation(this.manifestOf(p), settings));
-    return buildPackage(packagingBuildPort(this), p, { ...body, settings });
+  packageBuild(p: Project, body: { version?: string; confirm?: string[] } & RunAdmission): Promise<Job> {
+    return buildPackage(packagingBuildPort(this), p, body);
   }
 
   renderIcon(p: Project): Job { return renderPackagingIcon(packagingIconPort(this), p); }

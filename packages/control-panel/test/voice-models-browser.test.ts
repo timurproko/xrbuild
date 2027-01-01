@@ -27,6 +27,7 @@ test('approved Models dialog requires acceptance and keeps settings available wh
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (input, init) => originalFetch(input === url ? `http://127.0.0.1:${address.port}/recording` : input, init);
   t.after(() => { globalThis.fetch = originalFetch; });
+  if (process.env.XRB_PROOF_DIR) await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     try {
       await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -98,6 +99,7 @@ test('approved Models row follows saved language selection and shows the real ca
   const catalogue = path.join(f.core, 'embedded/projects/core/voice-assistant/voice-files.json');
   await fs.mkdir(path.dirname(catalogue), { recursive: true });
   await fs.copyFile(path.join(REPO, 'embedded/projects/core/voice-assistant/voice-files.json'), catalogue);
+  if (process.env.XRB_PROOF_DIR) await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 1000, deviceScaleFactor: 1, mobile: false });
     const until = async (expr: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
