@@ -14,8 +14,8 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 const APP = 'bundled:ui-kit';
 const UI_KIT = path.join(REPO, 'embedded/projects/core/ui-kit');
 const questions = [
-  { check: 'inputs', part: 'hands', question: 'Raise your hands, then press a controller trigger. What worked?' },
-  { check: 'handlook', part: 'vr', question: 'Open the Quest menu and look closely at its hands, then close it.' },
+  { check: 'inputs', part: 'hands', choice: 'Controller also worked' },
+  { check: 'handlook', part: 'vr', choice: 'Reference seen' },
 ] as const;
 
 // The engine still presents the real questions. Stand in only for preparing the disposable app and the headset's launch,
@@ -89,7 +89,7 @@ async function headsetPanel(t: TestContext) {
 test('headset test questions can take and copy photos before old Recordings reads finish', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120000 }, async t => {
   const { server, api, eyeSize, lapseFrame } = await headsetPanel(t);
   const camera = 'document.querySelector(\'#test-run-controls button[aria-label="Take photo"]\')';
-  const instruction = 'document.querySelector(\'dialog[aria-labelledby="test-run-title"][open] .ds-dialog-instruction\')';
+  const answers = 'document.querySelectorAll(\'dialog[aria-labelledby="test-run-title"][open] button\')';
   const recordings = 'document.querySelector(\'[data-console-item="plugin-bundled-hand-recorder-recordings"]\')';
   const tiles = 'document.querySelectorAll(\'#activity-plugin-bundled-hand-recorder-recordings .ds-media-card\')';
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -122,15 +122,17 @@ test('headset test questions can take and copy photos before old Recordings read
         }
         return response;
       };` });
-    for (const { check, part, question } of questions) {
+    for (const { check, part, choice } of questions) {
       await navigate(`${server.url}debug/?photo=${check}#test`, `${camera} && ${recordings} && ${EVENTS_OPEN}`);
       await until('photoTest.lists === 1 && photoTest.hands === 1', 'both library responses are held before launch');
       assert.equal(await evaluate(`${camera}.disabled`), true, 'the camera waits for a running app');
       const { id } = await api('/start', { check, part, platform: 'headset', app: APP });
       const events = setInterval(() => server.hub.send('run', server.panel.runner.state()), 500);
       try {
-        const asking = `${instruction}?.textContent === ${JSON.stringify(question)}`;
+        const asking = `[...${answers}].some(button => button.textContent === ${JSON.stringify(choice)})`;
         await until(asking, `the actual ${check} test reaches its first question`);
+        const promptBefore = ((await api()) as TestState).active?.prompt;
+        assert.ok(promptBefore?.choices.includes(choice));
         const count = await evaluate('photoTest.events');
         if (check === 'handlook') lapseFrame();
         await until(`photoTest.events >= ${count + 2}`, 'the headset run keeps sending events over the held reads');
@@ -153,7 +155,8 @@ test('headset test questions can take and copy photos before old Recordings read
         await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
         await until(`document.querySelector('dialog.shot-viewer .ds-copy-pill.is-shown')?.textContent === 'Copied'`, 'the viewer confirms Copy image');
         assert.deepEqual(await evaluate(`(async () => { const [item] = await navigator.clipboard.read(); const image = await createImageBitmap(await item.getType('image/png')); return [image.width, image.height]; })()`), eyeSize);
-        assert.equal(await evaluate(asking), true, 'capturing and copying do not answer or dismiss the question');
+        assert.equal(await evaluate(asking), true, 'the question is still visible after copying');
+        assert.equal(((await api()) as TestState).active?.prompt?.id, promptBefore.id, 'capturing and copying do not answer the question');
         await shot(`${check}-copied`);
       } finally {
         clearInterval(events);
