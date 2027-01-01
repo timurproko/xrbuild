@@ -45,9 +45,13 @@ function photoFile(kind: PhotoKind): Buffer {
   return png(1280, 360, x => x < 640 ? RED : x >= 640 + 256 && x < 640 + 448 ? BLUE : CLEAR);
 }
 
-/** A Hands take as the Recorder writes it: by default one second and three provider frames, in a version 3 input session; `frames` makes a longer one, 5 ms apart. */
+/**
+ * A Hands take as the Recorder writes it, as a version 3 JSON input session. By default it is one second long with three provider
+ * frames (at 0, 400 and 800 ms); any other `frames` makes a take of that many frames 5 ms apart, lasting `frames * 5` ms.
+ */
+const takeDurationMs = (frames: number) => frames === 3 ? 1000 : frames * 5;
 function takeDocument(id: string, createdUtc: string, frames = 3) {
-  const offsets = frames === 3 ? [0, 400, 800] : Array.from({ length: frames }, (_, i) => i * 5), durationMs = frames === 3 ? 1000 : frames * 5;
+  const offsets = frames === 3 ? [0, 400, 800] : Array.from({ length: frames }, (_, i) => i * 5), durationMs = takeDurationMs(frames);
   const events = offsets.map((offsetMs, i) => {
     const frame = decodeMessage(handsMessage([{ id: 1 }], 1000 + offsetMs, i + 1)) as HandsMessage;
     return { trackId: 'hands', trackSequence: i + 1, clipSequence: i + 1, offsetMs, sourceSequence: i + 1, clocks: { captureMs: frame.captureTimeMs, publishMs: frame.hostTimeMs, arrivalMs: null }, uncertaintyMs: 0, origin: 'physical', data: { type: 'publication', sample: { sequence: i + 1, captureTimeMs: frame.captureTimeMs, publishTimeMs: frame.hostTimeMs, frame } } };
@@ -63,7 +67,7 @@ export async function writeHandsTake(folder: string, name: string, createdUtc: s
   const id = randomUUID(), file = path.join(folder, `${id}.json`);
   await fs.mkdir(folder, { recursive: true });
   await fs.writeFile(file, JSON.stringify(takeDocument(id, createdUtc, frames)));
-  await fs.writeFile(path.join(folder, `${id}.meta.json`), JSON.stringify({ version: 1, id, name, duration: frames === 3 ? 1 : frames * 0.005, in: 0, out: frames === 3 ? 1 : frames * 0.005, createdUtc, ...(current ? { kinds: ['hands'], platform: 'desktop' } : {}) }, null, 2) + '\n');
+  await fs.writeFile(path.join(folder, `${id}.meta.json`), JSON.stringify({ version: 1, id, name, duration: takeDurationMs(frames) / 1000, in: 0, out: takeDurationMs(frames) / 1000, createdUtc, ...(current ? { kinds: ['hands'], platform: 'desktop' } : {}) }, null, 2) + '\n');
   return { id, file };
 }
 
