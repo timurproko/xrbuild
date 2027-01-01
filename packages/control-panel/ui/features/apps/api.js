@@ -242,7 +242,9 @@ export function keepProjectIcons(nav) {
     // Keep React's image node in place. Warm the resource once, including for rows not in the current tab.
     const show = () => {
       if (drawn.dataset.projectIcon !== src) return;
-      drawn.src = kept.src;
+      // The attribute, not kept.src, which the browser resolves to an absolute URL: the row keeps the same source
+      // string every other view draws an app's icon from.
+      drawn.setAttribute('src', kept.getAttribute('src'));
       drawn.classList.remove('icon-loading');
     };
     if (kept.classList.contains('icon-loading')) {
