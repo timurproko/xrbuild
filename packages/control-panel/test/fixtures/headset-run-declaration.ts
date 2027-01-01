@@ -12,7 +12,7 @@ export const HEADSET_RUN = {
   parameters: [
     { id: 'mode', label: 'Output', control: 'dropdown', default: 'mr',
       tooltip: "VR uses the app's background. MR shows your room behind the app when the headset browser supports it.",
-      options: [{ value: 'vr', label: 'VR' }, { value: 'mr', label: 'MR' }],
+      options: [{ value: 'mr', label: 'MR' }, { value: 'vr', label: 'VR' }],
       binding: { path: 'headset.mode', elideDefault: true }, record: { path: 'headset.mode' } },
     { id: 'inputs', label: 'Input', control: 'multi-select', default: ['hand', 'controller'],
       options: [{ value: 'hand', label: 'Hands' }, { value: 'controller', label: 'Controllers' }],

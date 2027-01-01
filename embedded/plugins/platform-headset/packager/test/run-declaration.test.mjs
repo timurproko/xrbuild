@@ -20,7 +20,7 @@ test('Headset declares Output, Input, Hand ray, Controller models and Controller
  assert.deepEqual(d.parameters.map(p=>[p.id,p.label,p.control,p.default]),[['mode','Output','dropdown','mr'],['inputs','Input','multi-select',['hand','controller']],['handRay','Hand ray','switch',false],['controllerModels','Controller models','dropdown','realistic'],['controllerRay','Controller ray','switch',true],['dev','Dev server','switch',false]]);
  assert.deepEqual(d.parameters[3].options.map(o=>o.value),['off','simple','realistic']);
  assert.deepEqual(d.parameters[3].visibleWhen,{includes:[{param:'inputs'},'controller']});
- assert.deepEqual(d.parameters[0].options.map(o=>o.value),['vr','mr']);
+ assert.deepEqual(d.parameters[0].options.map(o=>o.value),['mr','vr']);
  assert.deepEqual(d.parameters[2].visibleWhen,{includes:[{param:'inputs'},'hand']});
  // A realistic model without its ray: on unless stored false, only while Controllers is selected, in the Pointer tab.
  assert.deepEqual([d.parameters[4].visibleWhen,d.parameters[4].placement,d.parameters[4].binding,d.parameters[4].summary],[{includes:[{param:'inputs'},'controller']},'pointer',{path:'headset.controllerRay',elideDefault:true},false]);
