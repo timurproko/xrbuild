@@ -31,11 +31,11 @@ const commitCount = (n: number) => `${n} commit${n === 1 ? '' : 's'}`;
 function agoText(ms: number, now: number) {
   const s = (now - ms) / 1000;
   if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   const days = Math.floor(s / 86400);
-  if (days < 14) return `${days} day${days === 1 ? '' : 's'} ago`;
-  return `${Math.floor(days / 7)} weeks ago`;
+  if (days < 14) return `${days}d ago`;
+  return `${Math.floor(days / 7)}w ago`;
 }
 
 /** Cached status only: a successful explicit Update is what establishes fresh default-branch equality. */

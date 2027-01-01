@@ -57,9 +57,18 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     await until(`${STATUS}?.hint === 'Refresh USB connection'`, 'the status names the missing Quest');
     assert.deepEqual(await evaluate(STATUS), { text: 'Disconnected', tone: 'neutral', hint: 'Refresh USB connection' });
     // The approved recovery pill stays retryable when a fresh USB inventory is still empty.
+    // The captain's ask: "when i click disconnected the icon lets animate but label stay disconnected". While the press
+    // refreshes, only the icon spins: the badge keeps its words and width, and a screen reader hears it refreshing.
+    const badge = `(() => { const b = document.querySelector('[data-headset-status]'); return { text: b.textContent, width: b.getBoundingClientRect().width, label: b.getAttribute('aria-label') }; })()`;
+    const idle = await evaluate(badge) as { width: number }, held = Promise.withResolvers<void>(), unheld = panel.headsetStatus;
+    panel.headsetStatus = async (...args: unknown[]) => { await held.promise; return unheld(...args); };
     await evaluate(`document.querySelector('[data-headset-status]').focus()`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: String.fromCharCode(13) });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    try {
+      await until(`document.querySelector('[data-headset-status]')?.getAttribute('aria-busy') === 'true'`, 'the press refreshes');
+      assert.deepEqual(await evaluate(badge), { text: 'Disconnected', width: idle.width, label: 'Disconnected. Refreshing USB connection' });
+    } finally { held.resolve(); panel.headsetStatus = unheld; }
     await until(`document.querySelector('[data-headset-problem]')?.textContent.includes('still not detected over USB')`);
     assert.equal(await evaluate(`document.activeElement === document.querySelector('[data-headset-status]')`), true);
     assert.equal(await evaluate(`document.querySelector('[data-headset-status]').getAttribute('aria-label')`), 'Disconnected. Refresh USB connection');
