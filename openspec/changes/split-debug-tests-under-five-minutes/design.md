@@ -30,9 +30,10 @@ declared waits and the tests still over five minutes, with the split that brings
   `begin` now answers only for the steps the test runs (`runsStep`), so a runner needs no change beyond reading its
   steps from the test rather than a fixed id. Step counts, substeps, Prerequisites, the wear limit and the panel's
   per-check rules resolve the family with `familyOf`.
-- **Sleeping headset.** The off-head wait ends once adb reads the Quest asleep and a minute has passed, and waits at
-  most 3 minutes, so its waits add up to five minutes. A split into Cable and the sleep would still declare six
-  minutes of waits, so it was not chosen.
+- **Sleeping headset.** The off-head wait with the app open ends a minute after adb reads the Quest asleep, so the app
+  has been open on a sleeping Quest for that minute, and waits at most 3 minutes, so its waits add up to five minutes.
+  An unattended run reads no power, as before Play, and waits the 3 minutes. A split into Cable and the sleep would
+  still declare six minutes of waits, so it was not chosen.
 - **Kept recording.** Turn wait and Tracker tuning replay the newest Camera recording the test archive keeps. It is a
   Prerequisites row with a state, ready when a kept recording exists, and the panel hands its folder to the check, as
   Prerequisites hands over a test copy. An unattended run names it with `--recording`.

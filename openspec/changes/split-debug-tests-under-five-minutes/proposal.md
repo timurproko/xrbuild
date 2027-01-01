@@ -10,8 +10,8 @@ Pointer and Input 6:30, Headset Render variants 5:39, Hand shake by speed 7:25, 
 - A test over the limit is split into tests that each run some of its steps with its runner, substeps and
   Prerequisites. The test keeps its id and number for its first part; the others get new numbers and sit beside it.
 - Quest connection: Cable, and Wi-Fi with Cable after Wi-Fi.
-- Play on a sleeping headset: the off-head wait with the app open ends once adb reads the Quest asleep and a minute has
-  passed, and waits at most 3 minutes.
+- Play on a sleeping headset: the off-head wait with the app open ends a minute after adb reads the Quest asleep, and
+  waits at most 3 minutes.
 - Live Pointer and Input: Live Pointer, and Realistic models with Live Input.
 - Headset Render variants: Anti-aliasing with Render scale, and Foveation.
 - Hand shake by speed: Sync, and Smoothing.

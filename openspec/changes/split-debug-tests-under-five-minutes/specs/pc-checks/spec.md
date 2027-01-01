@@ -59,3 +59,27 @@ Each Debug Test's All steps SHALL take at most five minutes from Play to its res
 #### Scenario: A test is split
 - **WHEN** a test over the limit is split
 - **THEN** its tests together run each of its steps once in its order, its first test keeps its id, number and saved results, the others take new numbers and are listed beside it, and All steps of each runs only that test's steps
+
+### Requirement: The wake check reports the survival wait without claiming a sleep
+
+After the panel confirms a draw, check 15 SHALL wait with the app open, at most 3 minutes, and report that wait, what adb read of the Quest's power, the run's phase and the frame lease. It SHALL NOT claim a sleep adb did not read, or that the app drew. A wearer's answer SHALL be kept apart and SHALL stay when the run ends afterwards. Survival SHALL be not measured only when the run ended during the wait or the check stopped before it.
+
+#### Scenario: Run still going after the wait
+
+- **WHEN** the run is still going after the wait
+- **THEN** the result gives the wait, when adb read the Quest asleep or that it never did or that the check read no power, the run's phase and the frame lease, and gives the wearer's answer apart
+
+#### Scenario: The wait ends a minute after the Quest reads asleep
+
+- **WHEN** adb reads the Quest asleep during the wait with the app open
+- **THEN** the wait ends a minute later, or at 3 minutes if that comes first, and the dialog counts the minute down
+
+#### Scenario: Run ends during the survival wait
+
+- **WHEN** the run ends during the survival wait
+- **THEN** the result says survival was not measured and about when the run ended
+
+#### Scenario: Run ends after the observation
+
+- **WHEN** the run ends after the survival observation and the wearer's answer
+- **THEN** the result keeps the observation and the answer and adds that the run ended afterwards

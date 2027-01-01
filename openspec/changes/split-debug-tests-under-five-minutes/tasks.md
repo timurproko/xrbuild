@@ -6,8 +6,8 @@
 
 ## 2. Play on a sleeping headset
 
-- [ ] 2.1 The off-head wait with the app open ends once adb reads the Quest asleep and a minute has passed, and waits at most 3 minutes
-- [ ] 2.2 Test: the wait ends at a minute when the Quest reads asleep, and the test leaves the over-limit list
+- [x] 2.1 The off-head wait with the app open ends a minute after adb reads the Quest asleep, and waits at most 3 minutes
+- [x] 2.2 Test: the wait ends a minute after the Quest reads asleep, and the test leaves the over-limit list
 
 ## 3. Live Pointer and Input
 

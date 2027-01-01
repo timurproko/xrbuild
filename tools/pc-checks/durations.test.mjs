@@ -32,6 +32,6 @@ test('each test declares the waits its check really makes', () => {
   const waits = id => total(declaredWaits(id));
   assert.deepEqual({ headset: waits('headset'), eyes: waits('eyes'), mode: waits('mode'), render: waits('render'), 'webxr-hands': waits('webxr-hands') },
     { headset: 4, eyes: 0, mode: 24, render: 34, 'webxr-hands': 24 });
-  assert.deepEqual(declaredWaits('wake').map(([name]) => name), ['Falls asleep, up to', 'Off the head with the app open']);
+  assert.deepEqual(declaredWaits('wake').map(([name]) => name), ['Falls asleep, up to', 'Off the head with the app open, up to']);
   for (const id of ['wake', 'eyes']) assert.equal(CHECKS.find(check => check.id === id).seconds, undefined, `${id} holds nothing`);
 });
