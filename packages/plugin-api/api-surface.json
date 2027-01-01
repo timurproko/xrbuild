@@ -157,6 +157,10 @@
       "kind": "function",
       "length": 1
     },
+    "fileHolders": {
+      "kind": "function",
+      "length": 1
+    },
     "findCmake": {
       "kind": "function",
       "length": 0
@@ -231,6 +235,10 @@
     "installPythonRuntime": {
       "kind": "function",
       "length": 2
+    },
+    "inUseBy": {
+      "kind": "function",
+      "length": 1
     },
     "isIconColor": {
       "kind": "function",
@@ -529,6 +537,10 @@
       "length": 1
     },
     "recordPluginBuildSuccess": {
+      "kind": "function",
+      "length": 1
+    },
+    "removeHeldFolder": {
       "kind": "function",
       "length": 1
     },
