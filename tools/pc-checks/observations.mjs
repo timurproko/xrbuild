@@ -3,9 +3,11 @@ import { dialogSettings } from './dialog-copy.mjs';
 import { switchHeadsetModes } from './mode-check.mjs';
 import { seenWhile } from './summaries.mjs';
 import { countedPause } from './waits.mjs';
+import { checkChoices, YES_NO, yesNoOther, isYes } from './answers.mjs';
 
 export async function askObservation({ answer, signal, log, ownedOnly }, question, choices, display) {
   if (!answer) throw new Error(`Wearer observation required: ${question}`);
+  checkChoices(question, choices);
   const observation = await answer(question, choices, signal, display);
   log?.record(`${question} ${ownedOnly && !choices.includes(observation) ? 'Custom observation (local only)' : observation}`);
   return observation;
@@ -59,13 +61,13 @@ export async function collectInputs(run, variant, io) {
         rows.push(row); reading(row);
       };
       if (style) {
-        await asked(`${name}: point at a button. Styles switch automatically. Where is the dot?`, ['On target','Offset','No dot','Could not tell'], `${name}: aim`, {question:'Point at a button: where is the dot?'});
-        await asked(`${name}: how does the dot look?`, ['Sharp','Blurred','No dot','Could not tell'], `${name}: dot look`, {question:'How does the dot look?'});
+        await asked(`${name}: point at a button. Styles switch automatically. Is the dot on the button?`, YES_NO, `${name}: aim`, {question:'Point at a button: is the dot on it?'});
+        await asked(`${name}: is the dot sharp?`, YES_NO, `${name}: dot look`, {question:'Is the dot sharp?'});
       } else if (variant.controllers) {
-        await asked('Put both controllers down and raise your hands.', ['Hands raised','Could not tell'], 'Before pickup');
-        await asked('Pick up one controller and touch a button with your other hand.', ['Picked up','Could not tell'], 'After pickup');
+        await asked('Put both controllers down and raise your hands. Are your hands up?', YES_NO, 'Before pickup');
+        await asked('Pick up one controller and touch a button with your other hand. Did you?', YES_NO, 'After pickup');
       } else {
-        await asked('Raise your hands, then press a controller trigger. What worked?', ['Hands only','Controller also worked','Neither','Could not tell'], 'Hands only');
+        await asked('Raise your hands, then press a controller trigger. Did only the hands work?', YES_NO, 'Hands only');
       }
     }, advance, style ? `Controller Style: ${name}` : `Input: ${variant.name}`));
   }
@@ -81,7 +83,6 @@ export const APPEARANCE = {
   skeleton: 'You should see skeleton hands: do they bend with your fingers?',
   touch: side => `Touch a button with your ${side} hand: does it respond?`,
 };
-const COMPARE = ['Same','Different','No hands','Could not tell'];
 
 /** Whether the preset draws a hand mesh: true, false, or null when the panel could not say, which asks every question. */
 async function drawsMesh(run, api, presetId) {
@@ -127,16 +128,16 @@ export async function collectAppearance(run, part, presets, io, lookSeconds) {
     // Every question waits for the app: asked before the launch, the Meta hands left the wearer with no app to compare.
     // Nothing reads the run until the last answer, so the Quest menu shown over the app cannot fail the step.
     let metaHands = null;
-    if (mesh === false) await ask(APPEARANCE.skeleton, ['Yes','No','No hands','Could not tell'], { question: APPEARANCE.skeleton, settings: shown });
+    if (mesh === false) await ask(APPEARANCE.skeleton, YES_NO, { question: APPEARANCE.skeleton, settings: shown });
     else {
-      metaHands = await ask(APPEARANCE.metaHands, ['Yes','No']) === 'Yes';
+      metaHands = isYes(await ask(APPEARANCE.metaHands, YES_NO));
       // Without the Meta hands there is nothing to compare with: the comparison is missing, not answered.
       if (metaHands) {
-        await ask(APPEARANCE.wrist, COMPARE);
-        await ask(APPEARANCE.fingers, COMPARE, { question: APPEARANCE.fingers, settings: shown });
+        await ask(APPEARANCE.wrist, YES_NO);
+        await ask(APPEARANCE.fingers, YES_NO, { question: APPEARANCE.fingers, settings: shown });
       }
     }
-    for (const side of ['left','right']) await ask(APPEARANCE.touch(side), ['Yes','No','Could not tell']);
+    for (const side of ['left','right']) await ask(APPEARANCE.touch(side), YES_NO);
     if (stop.moved() && !flagged) reading({ ...settings, mode: surveyedMode, presetName, movedOn: true });
     return { preset: presetName, mode: surveyedMode, observed: true, hands: mesh === false ? 'skeleton' : 'mesh',
       ...(mesh === false ? { notApplicable: ['Meta hands', 'Wrist edge'] } : { metaHands }), movedOn: stop.moved() };

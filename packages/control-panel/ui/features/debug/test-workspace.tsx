@@ -5,7 +5,8 @@ import { Badge, Card, CardHeading, CollapseButton, Field, Flex, Grid, Icon, Icon
 import { EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { SearchBar } from '../../design-system/composites/search-field.tsx';
 import { SidebarItem, SidebarList, SidebarSection } from '../../design-system/composites/sidebar-list.tsx';
-import { setRunStatus } from '../../design-system/design-system.js';
+import { setHeaderRunStatus as setRunStatus } from '../shell/run-status.js';
+import { testStatus } from './test-status.ts';
 import { runControlTarget, setRunControlTarget, type RunControlHost } from '../../design-system/run-control-target.ts';
 import { useStoredFlag, useStoredValue } from '../../shared/storage.ts';
 import type { CheckItem, CheckRun, TestState } from '../../shared/models/debug-tests.ts';
@@ -14,7 +15,7 @@ import { TestRunControl } from './run-control.tsx';
 import { stepLabels } from './step-labels.ts';
 import { HeadsetNeed } from '../apps/headset-status.tsx';
 import { APP_ICON_FALLBACK, appIconSrc, type IconProject } from '../apps/app-icon.ts';
-import { PathDialog, testApi, TestHistory } from './test-files.tsx';
+import { ConfirmDeleteAll, PathDialog, testApi, TestHistory } from './test-files.tsx';
 import { PrerequisiteRows, QuestReader, usePrerequisites, type QuestState } from './prerequisites.tsx';
 import { prerequisiteSummary, type SummaryRow } from './prerequisite-summary.ts';
 
@@ -71,7 +72,7 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
   const [id,choose]=useState(initial.active?.check ?? sessionStorage.getItem('debug.tests.case') ?? 'inputs'),[part,setPart]=useState(initial.active?.part ?? 'all'),[platformChoice,setPlatformChoice]=useStoredValue('debug.tests.platform'),[foldedGroups,setFoldedGroups]=useStoredValue('debug.tests.folded');
   const [returnCount,markReturn]=useState(0), caseList=useRef<HTMLDivElement>(null), revealCase=useRef(false);
   const [prerequisitesFolded,setPrerequisitesFolded]=useStoredFlag('debug.tests.prerequisitesCollapsed'), [quest,setQuest]=useState<QuestState|null>(null);
-  const [app,setApp]=useState(initial.active?.app ?? localStorage.getItem('panel.selected') ?? ''), [search,setSearch]=useState<string|null>(null),[tab,setTab]=useState('steps'),[pathMenu,setPathMenu]=useState(false),[pending,setPending]=useState(false),[linkError,setLinkError]=useState('');
+  const [app,setApp]=useState(initial.active?.app ?? localStorage.getItem('panel.selected') ?? ''), [search,setSearch]=useState<string|null>(null),[tab,setTab]=useState('steps'),[pathMenu,setPathMenu]=useState(false),[deleteAll,setDeleteAll]=useState(false),[pending,setPending]=useState(false),[linkError,setLinkError]=useState('');
   const revision=useRef(0), shown=useRef(0), asked=useRef(0), locked=useRef(false), searchBar=useRef<HTMLDivElement>(null), badge=useRef<HTMLSpanElement>(null), runControl=useRef<HTMLDivElement>(null);
   const run = state.active, spec = state.catalog.find(c=>c.id === (run?.check ?? id)) ?? state.catalog[0], selectedApp=projects.find(p=>p.id===app);
   // The catalog names each test's platforms: a one-platform test fixes it, and a test with several keeps the person's last
@@ -94,7 +95,7 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
     : unmet.state==='missing' && unmet.installable ? `${unmet.update ? 'Update' : 'Install'} ${unmet.label} first` : `${unmet.label}: ${unmet.detail ?? 'not ready'}`;
   // Each step shows the newest result that reached it on the platform and app chosen in Run, selected or not.
   const labels = stepLabels(spec, history.filter(r=>r.platform===platform && r.app===app), run?.status==='Running' && run.check===spec.id ? run : null);
-  const running=run?.status==='Running', showing=mode==='test' || !!run, stateLabel=running?'Running':state.busy?'Busy':warnings.includes('Choose a workspace app.')?'Choose app':warnings.length || held || questBlock || linkError?'Not ready':'Ready';
+  const running=run?.status==='Running', showing=mode==='test' || !!run, stateLabel=running?testStatus(run!).label:state.busy?'Busy':warnings.includes('Choose a workspace app.')?'Choose app':warnings.length || held || questBlock || linkError?'Not ready':'Ready';
   // Reads can finish out of order: one shows unless a read started after it already shows. Showing only the latest read
   // started would keep the page at an old step for as long as panel events start reads faster than one finishes, as a
   // Quest app's input report does each second.
@@ -171,11 +172,12 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
         <CollapseButton name="test-prerequisites" controls="test-prerequisites-body" collapsed={prerequisitesFolded} onToggle={()=>setPrerequisitesFolded(!prerequisitesFolded)} label="prerequisites" /></CardHeading>
         <ul id="test-prerequisites-body" hidden={prerequisitesFolded} className="ds-setup-checks ds-setup-even" aria-label="Before Play">{prerequisites.list && <PrerequisiteRows list={prerequisites.list} selection={selection} locked={pending || state.busy || !!run} warn={notify} done={()=>void prerequisites.read(true)} />}{needs.map(need=><li className="ds-setup-step" key={need.text}><span className="ds-setup-label">{need.text}</span>{need.live==='headset'?<HeadsetNeed/>:need.live==='free'?(state.busy && !run?<Badge tone="warn">Busy</Badge>:<Badge tone="ok">Free</Badge>):null}</li>)}</ul>
       </Card>}
-      <Card><Stack><Tabs label="Test results" selected={tab} onSelect={setTab} tabs={[{key:'steps',label:'Tests',count:spec.parts.length,panelId:'test-results'},{key:'history',label:'Results',count:history.length,panelId:'test-results'}]} actions={<Popover icon="more-vertical" label="Actions">{close=><><MenuItem onClick={()=>{close();consoleDrawer()?.show('log');}}>Open Logs</MenuItem><MenuItem disabled={!history.some(r=>r.files.length)} onClick={()=>{close();setPathMenu(true);}}>Copy local path</MenuItem></>}</Popover>} />
+      <Card><Stack><Tabs label="Test results" selected={tab} onSelect={setTab} tabs={[{key:'steps',label:'Tests',count:spec.parts.length,panelId:'test-results'},{key:'history',label:'Results',count:history.length,panelId:'test-results'}]} actions={<Popover icon="more-vertical" label="Actions">{close=><><MenuItem onClick={()=>{close();consoleDrawer()?.show('log');}}>Open Logs</MenuItem><MenuItem disabled={!history.some(r=>r.files.length)} onClick={()=>{close();setPathMenu(true);}}>Copy local path</MenuItem><MenuItem tone="danger" data-act="delete-all-results" disabled={!history.length || running} onClick={()=>{close();setDeleteAll(true);}}>Delete all results</MenuItem></>}</Popover>} />
       <div id="test-results" role="tabpanel">{tab==='history'?<TestHistory runs={history} spec={spec} appName={v=>projects.find(p=>p.id===v)?.manifest?.name ?? v} targets={targets} remove={run=>void action(()=>testApi('/delete',{run}))} warn={notify}/>:<ul className="ds-choice-list ds-setup-checks ds-setup-even ds-setup-choices" aria-label="Test steps">{[...(spec.parts.length>1?[{id:'all',name:'All steps',seconds:undefined}]:[]),...spec.parts].map(p=><li className="ds-setup-step" key={p.id}><button type="button" aria-label={p.name} aria-pressed={p.id===part || spec.parts.length===1} onClick={()=>setPart(p.id)}><Flex as="span" gap={8}>{p.id==='all'?<Icon name="layers"/>:<span className="muted mono">{String(spec.parts.indexOf(p)+1).padStart(2,'0')}</span>}<span>{p.name}</span><Spacer/>{labels.has(p.id) && <Badge tone={labels.get(p.id)!.tone}>{labels.get(p.id)!.word}</Badge>}</Flex></button></li>)}</ul>}</div></Stack></Card>
       {(linkError || state.error) && <EmptyState error role="alert">{linkError || state.error}</EmptyState>}</Stack>
     </>}
     {running && <RunModal run={run} spec={spec} pending={pending} clock={clock} answer={answer=>void action(()=>testApi('/answer',{run:run.id,prompt:run.prompt?.id,answer}),true)} />}
+    {deleteAll && <ConfirmDeleteAll close={()=>setDeleteAll(false)} confirm={()=>{setDeleteAll(false);void action(async()=>{const {failed}=await testApi<{failed:{run:string;reason:string}[]}>('/delete-all',{check:spec.id});if(failed.length)notify(`${failed.length} ${failed.length===1?'result':'results'} could not be deleted and stay listed: ${failed.map(f=>f.reason).join('; ')}`);});}}/>}
     {pathMenu && <PathDialog runs={history} close={()=>setPathMenu(false)}/>}
   </>;
 }

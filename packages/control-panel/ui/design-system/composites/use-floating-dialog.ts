@@ -14,7 +14,7 @@ const BOTTOM = '.ds-status-bar, .ds-console';
  * to while its content changes, pulled back between the header, the window's sides and the status bar or open drawer when
  * the window, the drawer or the dialog resizes. Confirmations keep the modal dialog.
  */
-export function useFloatingDialog() {
+export function useFloatingDialog({ scaleKey = null }: { scaleKey?: string | null } = {}) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = dialog.current;
@@ -63,6 +63,12 @@ export function useFloatingDialog() {
     };
     // Where the person put it; null until a drag, so the opening place follows the header's height.
     let wanted: { x: number; y: number } | null = null, drag: { id: number; dx: number; dy: number } | null = null;
+    // A window that scales (scaleKey): `preferred` is the size the person chose, 1 being the smallest, the size it opens at;
+    // `scale` is what fits the browser window now, and the choice comes back when the room does. The scale is CSS zoom,
+    // so text, controls and spacing grow together and stay sharp; its lengths below are divided by it.
+    let preferred = 1, scale = 1, grow: { id: number; width: number; height: number } | null = null;
+    if (scaleKey) { try { preferred = Math.max(1, Number(localStorage.getItem(scaleKey)) || 1); } catch { /* unreadable: the smallest size */ } }
+    const remember = () => { if (scaleKey) try { localStorage.setItem(scaleKey, String(preferred)); } catch { /* not kept */ } };
     const place = () => {
       // The page header, the status bar and the open drawer stay uncovered, so their controls can always be pressed: the
       // dialog keeps between them and scrolls inside when the space is too short for all of it.
@@ -71,11 +77,45 @@ export function useFloatingDialog() {
       d.style.setProperty('--ds-dialog-floating-top', `${header}px`);
       d.style.setProperty('--ds-dialog-floating-bottom', `${innerHeight - floor}px`);
       d.style.maxHeight = `${Math.max(0, floor - top - MARGIN)}px`;
+      if (scaleKey) {
+        // The size at the smallest scale, then the largest scale whose window fits between the header and the bottom chrome.
+        const small = smallest(), room = Math.max(1, Math.min((innerWidth - 2 * MARGIN) / small.width, (floor - top - MARGIN) / small.height));
+        scale = Math.min(Math.max(1, preferred), room);
+        d.style.zoom = String(scale); d.dataset.scale = scale.toFixed(3);
+        d.style.setProperty('--ds-dialog-floating-top', `${header / scale}px`);
+        d.style.setProperty('--ds-dialog-floating-bottom', `${(innerHeight - floor) / scale}px`);
+      }
+      d.style.maxHeight = `${Math.max(0, floor - top - MARGIN) / scale}px`;
       const box = d.getBoundingClientRect(), from = wanted ?? { x: (innerWidth - box.width) / 2, y: top };
-      d.style.left = `${Math.round(Math.min(Math.max(MARGIN, from.x), Math.max(MARGIN, innerWidth - box.width - MARGIN)))}px`;
-      d.style.top = `${Math.round(Math.min(Math.max(top, from.y), Math.max(top, floor - box.height - MARGIN)))}px`;
+      const round = (value: number) => Math.round(value * 100) / 100;
+      d.style.left = `${round(Math.min(Math.max(MARGIN, from.x), Math.max(MARGIN, innerWidth - box.width - MARGIN)) / scale)}px`;
+      d.style.top = `${round(Math.min(Math.max(top, from.y), Math.max(top, floor - box.height - MARGIN)) / scale)}px`;
+    };
+    /** The window's whole size on screen at the smallest scale: its width, and its height if nothing scrolled. */
+    const smallest = () => {
+      const box = d.getBoundingClientRect();
+      return { width: box.width / scale, height: Math.max(1, Math.max(d.scrollHeight, d.clientHeight) * scale / scale) };
+    };
+    const resizing = (event: PointerEvent) => {
+      if (!grow || event.pointerId !== grow.id) return;
+      const box = d.getBoundingClientRect();
+      // The top-left corner stays; the pointer's distance from it, against the smallest size, sets the scale in proportion.
+      preferred = Math.max(1, ((event.clientX - box.left) / grow.width + (event.clientY - box.top) / grow.height) / 2);
+      wanted = { x: box.left, y: box.top }; place();
+      // What the person sees is what they chose: dragging past the largest fit does not pile up a size to pull back from.
+      preferred = scale;
     };
     const down = (event: PointerEvent) => {
+      const grip = scaleKey ? (event.target as Element).closest('.ds-dialog-resize') : null;
+      if (grip && event.button === 0) {
+        const small = smallest(), box = d.getBoundingClientRect();
+        grow = { id: event.pointerId, width: small.width, height: small.height };
+        wanted = { x: box.left, y: box.top };
+        try { grip.setPointerCapture(event.pointerId); } catch { /* see below */ }
+        d.dataset.resizing = '';
+        event.preventDefault();
+        return;
+      }
       const target = event.target as Element, band = target.closest('.ds-dialog-header');
       if (event.button !== 0 || !band || !d.contains(band) || (target.closest(interactive) && !target.closest('.ds-drag-handle'))) return;
       const box = d.getBoundingClientRect();
@@ -86,17 +126,27 @@ export function useFloatingDialog() {
       event.preventDefault();
     };
     const move = (event: PointerEvent) => {
+      if (grow) { resizing(event); return; }
       if (!drag || event.pointerId !== drag.id) return;
       wanted = { x: event.clientX - drag.dx, y: event.clientY - drag.dy };
       place();
     };
     const up = (event: PointerEvent) => {
+      if (grow && event.pointerId === grow.id) { grow = null; delete d.dataset.resizing; remember(); const box = d.getBoundingClientRect(); wanted = { x: box.left, y: box.top }; return; }
       if (!drag || event.pointerId !== drag.id) return;
       drag = null; delete d.dataset.dragging;
       // Keep the clamped place, so a later resize starts from where the dialog is, not from beyond the edge.
       const box = d.getBoundingClientRect(); wanted = { x: box.left, y: box.top };
     };
     const key = (event: KeyboardEvent) => {
+      if (scaleKey && (event.target as Element).closest('.ds-dialog-resize')) {
+        const change = { ArrowRight: 0.1, ArrowUp: 0.1, ArrowLeft: -0.1, ArrowDown: -0.1 }[event.key];
+        if (change === undefined && event.key !== 'Home') return;
+        event.preventDefault();
+        const box = d.getBoundingClientRect(); wanted = { x: box.left, y: box.top };
+        preferred = Math.max(1, event.key === 'Home' ? 1 : scale + change!); place(); preferred = scale; remember();
+        return;
+      }
       const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
       if (!step || !(event.target as Element).closest('.ds-drag-handle')) return;
       event.preventDefault();
@@ -113,12 +163,14 @@ export function useFloatingDialog() {
     d.addEventListener('pointerup', up);
     d.addEventListener('pointercancel', up);
     d.addEventListener('keydown', key);
+    const reset = (event: MouseEvent) => { if (scaleKey && (event.target as Element).closest('.ds-dialog-resize')) { preferred = 1; place(); remember(); } };
+    d.addEventListener('dblclick', reset);
     addEventListener('resize', place);
     return () => {
       resized.disconnect(); bars.disconnect(); removeEventListener('resize', place); cancelAnimationFrame(frame);
       for (const part of inert) part.inert = false;
       d.removeEventListener('pointerdown', down); d.removeEventListener('pointermove', move);
-      d.removeEventListener('pointerup', up); d.removeEventListener('pointercancel', up); d.removeEventListener('keydown', key);
+      d.removeEventListener('pointerup', up); d.removeEventListener('pointercancel', up); d.removeEventListener('keydown', key); d.removeEventListener('dblclick', reset);
     };
   }, []);
   return dialog;

@@ -1,0 +1,5 @@
+- [x] Rebuild the Quest connection test and its stand-in tests
+- [x] Enforce Yes or No answers with a check
+- [x] Header bar and status phases
+- [x] Delete all results
+- [x] Update docs/pc-checks.md and the pc-checks spec

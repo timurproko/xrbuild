@@ -72,7 +72,7 @@ test('the package check waits for Headset on and a awake Quest before opening, a
   const answer = async (question, choices) => { events.push(choices[0]); return choices[0]; };
   const sleep = async ms => t.mock.timers.tick(ms);
   await assert.rejects(headsetPackageCheck(run, () => {}, api, sleep, { begin: only, wants: only, answer }), /resumed WebXRCustomTabActivity was not found/);
-  assert.deepEqual(events.slice(0, 4), ['wear', 'Headset on', 'wake', 'monkey'], 'the app opens only after the answer and a wake');
+  assert.deepEqual(events.slice(0, 4), ['wear', 'Yes', 'wake', 'monkey'], 'the app opens only after the answer and a wake');
   const log = recorded.join('\n');
   assert.match(log, /Activity line: \* Task\{1 #7 A=10000:dev\.embeddedcheck\.app/);
   assert.match(log, /Activity line: mResumedActivity: .*com\.oculus\.browser/);

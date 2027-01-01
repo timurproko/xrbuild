@@ -85,7 +85,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     assert.deepEqual(preparation,['1. Prepare UI Kit and check USBNot ready','2. Build the headset package','3. Transfer and install','4. Verify the installed package']);
     // The captain's ask: "lets not have stop next button here". The dialog holds only the answers; Stop and Next step are
     // in the header's run control, Next disabled while the preparation question waits for its answer.
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('dialog[open] button:not(.ds-drag-handle)'),b=>b.textContent)`),['Retry preparation','Save failure']);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('dialog[open] button:not(.ds-drag-handle):not(.ds-dialog-resize)'),b=>b.textContent)`),['Retry preparation','Save failure']);
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#test-run-controls .ds-run-control > .ds-run-button'),b=>[b.getAttribute('aria-label'),b.disabled,!!b.getClientRects().length])`),[['Stop',false,true],['Next step',true,true]]);
   });
   // Rejoining from a fresh browser has no prior user activation, so Chrome may send a non-cancelable close request.
@@ -128,7 +128,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
       return {centre:Math.round(r(handle).x+r(handle).width/2-(r(d).x+r(d).width/2)),aboveTitle:r(handle).bottom<=r(d.querySelector('h3')).top,inBand:r(handle).top>=r(head).top,grip:handle.innerHTML===Object.assign(document.createElement('template'),{innerHTML:iconSvg('grip')}).innerHTML,label:handle.getAttribute('aria-label'),
         surface:s.backgroundColor===getComputedStyle(document.body).backgroundColor,select:s.userSelect,cursor:s.cursor,fullWidth:Math.round(r(head).width)===d.clientWidth};})()`);
     assert.deepEqual(band,{centre:0,aboveTitle:true,inBand:true,grip:true,label:'Move the test dialog; use arrow keys',surface:true,select:'none',cursor:'grab',fullWidth:true});
-    assert.deepEqual(await evaluate(`[${stopButton}.getAttribute('aria-label'),document.querySelector('#test-run-controls [role=status]').textContent,Array.from(${header}.querySelectorAll('.ds-run-pause')).filter(b=>b.getClientRects().length).length]`),['Stop','Running',0]);
+    assert.deepEqual(await evaluate(`[${stopButton}.getAttribute('aria-label'),document.querySelector('#test-run-controls [role=status]').textContent,Array.from(${header}.querySelectorAll('.ds-run-pause')).filter(b=>b.getClientRects().length).length]`),['Stop','Launching',0]);
     // The captain's ask for capture during a test: the shared capture slot sits in this control, between Stop and Next step
     // and the status.
     await wait(evaluate,`!!document.querySelector('#test-run-controls .ds-run-extension .shot-camera')`);
@@ -189,40 +189,38 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     assert.equal(await evaluate(`document.querySelectorAll('[inert]').length`),0,'The page takes clicks again once the test ends');
     await evaluate(`${resultTab('Results')}.click()`);
     // The approved Results rows: the Jobs row with the outcome on its stripe and pill, the report and saved files inside.
-    const row=`document.querySelector('#test-results .item')`, trash=`${row}.querySelector('[aria-label^="Delete result "]')`, rowCopy=`${row}.querySelector('[aria-label^="Copy ZIP of result "]')`;
+    const row=`document.querySelector('#test-results .item')`, trash=`${row}.querySelector('[aria-label^="Delete result "]')`, rowCopy=`${row}.querySelector('[aria-label^="Copy output of result "]')`;
     await wait(evaluate,`!!${row}`);
     assert.deepEqual(await evaluate(`[${row}.querySelector('.title').textContent,${row}.querySelector('.main .detail').textContent.split(' · ').slice(0,2).join(' · '),${row}.querySelector('.value .state').textContent,${row}.classList.contains('tone-neutral')]`),
       ['Open with Wi-Fi off','UI Kit · Headset','Stopped',true]);
     assert.equal(await evaluate(`getComputedStyle(${trash}).opacity`),'0','Delete waits for the row to be hovered or focused');
-    // The closed row copies the run's ZIP too, from a Copy button left of Delete with the report's file tooltip.
-    assert.deepEqual(await evaluate(`[...${row}.querySelector('.value').children].map(e=>e.getAttribute('aria-label')?.replace(/ of result .*| result .*/,'') ?? e.className)`),['Copy ZIP','Delete','state neutral']);
-    assert.deepEqual(await evaluate(`[${rowCopy}.dataset.tooltip,${rowCopy}.disabled,getComputedStyle(${rowCopy}).opacity]`),['Copy file',false,'0']);
+    // The closed row's Copy sits left of Delete and puts the whole Output on the clipboard as text.
+    assert.deepEqual(await evaluate(`[...${row}.querySelector('.value').children].map(e=>e.getAttribute('aria-label')?.replace(/ of result .*| result .*/,'') ?? e.className)`),['Copy output','Delete','state neutral']);
+    assert.deepEqual(await evaluate(`[${rowCopy}.dataset.tooltip,${rowCopy}.disabled,getComputedStyle(${rowCopy}).opacity]`),['Copy output',false,'0']);
+    await send('Browser.grantPermissions',{permissions:['clipboardReadWrite','clipboardSanitizedWrite'],origin:new URL(panel.url).origin});
+    await evaluate(`${rowCopy}.click()`);
+    await wait(evaluate,`!!${row}.querySelector('.ds-copy-pill.is-shown')`);
+    const copied = (await evaluate(`navigator.clipboard.readText()`) as string).replace(/\r\n/g,'\n');
+    assert.match(copied,/^===== pc-check-headset-package-[^\n]*\.txt =====\n/);
+    assert.ok(copied.includes('\n===== report.json =====\n'),'the report is in the same text');
     // The rule that shows it on hover shows it to a keyboard too, once focus is in the row.
     await evaluate(`${trash}.focus()`);
     await wait(evaluate,`getComputedStyle(${trash}).opacity==='1'`);
     await evaluate(`${row}.querySelector('summary').click()`);
     await wait(evaluate,`!!${row}.querySelector('pre.log')`);
-    // While the result is open its Copy stays in sight, since it is the one way to copy the ZIP.
-    await evaluate(`document.activeElement.blur()`); await sleep(400);
-    assert.equal(await evaluate(`getComputedStyle(${rowCopy}).opacity`),'1');
-    assert.equal(await evaluate(`!!${row}.querySelector('[aria-label="Saved files"] .state')`),false);
-    assert.equal(await evaluate(`!!${row}.querySelector('[aria-label="Copy full report"]')`),true);
-    const saved = await evaluate(`Array.from(${row}.querySelectorAll('[aria-label="Saved files"] li'), li => {
-      const name = li.querySelector('.ds-setup-label').textContent;
-      return { name, buttons: [...li.querySelectorAll('button')].map(button => button.getAttribute('aria-label')) };
-    })`) as {name:string;buttons:string[]}[];
-    // The ZIP holds every file the run saved, so it is the only row; the result's own Copy copies it.
-    assert.equal(saved.length,1); assert.match(saved[0]?.name ?? '',/^pc-check-headset-package-.*\.zip$/);
-    assert.deepEqual(saved[0].buttons,[`Show ${saved[0].name} in Explorer`]);
-    // A forwarded request must never touch the host clipboard or announce success; rapid repeats share the pending action.
-    await send('Network.enable');
-    await send('Network.setExtraHTTPHeaders',{headers:{'X-Forwarded-For':'192.0.2.16'}});
-    await evaluate(`(() => { const copy=${rowCopy}; copy.click(); copy.click(); })()`);
-    await wait(evaluate,`!!${button(`Download ${saved[0].name}`)}`);
-    assert.equal(await evaluate(`performance.getEntriesByName(location.origin+'/api/debug/tests/copy-file').length`),1);
-    assert.equal(await evaluate(`!!${row}.querySelector('.ds-copy-pill.is-shown')`),false);
-    assert.match(await evaluate(`${row}.querySelector('.ds-notice-row').textContent`),/only on the computer running the panel/);
-    await send('Network.setExtraHTTPHeaders',{headers:{}});
+    assert.equal(await evaluate(`${row}.querySelector('summary').firstChild.textContent`),'Output');
+    // Open, the row's own Copy hides and only the one inside the log block shows; it copies the same text.
+    assert.equal(await evaluate(`!!${row}.querySelector('.value [aria-label^="Copy output of result "]')`),false);
+    assert.equal(await evaluate(`${row}.querySelectorAll('[aria-label="Copy output"]').length`),1);
+    assert.equal((await evaluate(`${row}.querySelector('pre.log').textContent`) as string).replace(/\r\n/g,'\n'),copied);
+    await evaluate(`navigator.clipboard.writeText('')`);
+    await evaluate(`${row}.querySelector('[aria-label="Copy output"]').click()`);
+    await wait(evaluate,`${row}.querySelector('.ds-copy-pill.is-shown')!==null`);
+    assert.equal((await evaluate(`navigator.clipboard.readText()`) as string).replace(/\r\n/g,'\n'),copied);
+    // No ZIP and no file list: the last line is the run's folder with the icon that opens it.
+    const runId = await evaluate(`${row}.dataset.run`) as string;
+    assert.equal(await evaluate(`!!${row}.querySelector('[aria-label="Saved files"]')`),false);
+    assert.deepEqual(await evaluate(`Array.from(${row}.querySelectorAll('[aria-label="Run folder"] li'), li => [li.querySelector('.ds-setup-label').textContent, [...li.querySelectorAll('button')].map(button => button.getAttribute('aria-label'))])`),[[runId,[`Open folder ${runId}`]]]);
     // Delete asks first, in a dialog that keeps its dimming; Cancel keeps the result and Delete removes it.
     await evaluate(`${trash}.click()`);
     await wait(evaluate,`!!document.querySelector('dialog[aria-labelledby="test-delete-title"][open]')`);

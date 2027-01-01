@@ -6,7 +6,6 @@ import fs from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { TestArchive } from '../src/debug-test-archive.ts';
-import { inspectZip } from '../src/artifact-zip.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
@@ -173,9 +172,6 @@ test('Debug Tests downloads one saved artifact by ID without exposing raw captur
     method:'POST',headers:{origin:new URL(panel.url).origin,'content-type':'application/json',...extra},body:JSON.stringify(body),
   });
   const selected={run:run.id,artifact};
-  const remote=await call('copy-file',selected,{'x-forwarded-for':'192.0.2.16'});
-  assert.equal(remote.status,409);
-  assert.deepEqual(await remote.json(),{error:'Copy file is available only on the computer running the panel.'});
   assert.equal((await call('download-file',{run:randomUUID(),artifact})).status,404);
   assert.equal((await call('download-file',{...selected,artifact:logName,path:path.join(workspace,logName)})).status,404);
   assert.equal((await call('download-file',{...selected,artifact:raw})).status,403);
@@ -192,7 +188,7 @@ test('Debug Tests downloads one saved artifact by ID without exposing raw captur
 });
 
 // The ZIP-first request includes earlier attempts and every shareable file of the run's folder, not private journals or raw camera files.
-test('Debug Tests ZIP includes every shareable file of the run for recorded, stopped and older results', async t => {
+test('Debug Tests Output holds every shareable text file of the run for recorded, stopped and older results', async t => {
   const workspace = await temporaryDirectory(t,{prefix:'debug-test-zip'}), diagnosticsDir = path.join(workspace,'diagnostics');
   const archive = new TestArchive(diagnosticsDir), panel = createServer({ repo:REPO, workspace, diagnosticsDir, port:await freePort() });
   await new Promise<void>(resolve=>panel.server.listen(panel.port,'127.0.0.1',resolve)); t.after(()=>panel.close());
@@ -228,31 +224,20 @@ test('Debug Tests ZIP includes every shareable file of the run for recorded, sto
       await archive.finish({...run,status:'Done',outcome},[{part,attempt:1,question,answer}],[]);
     } finally { await lock.release(); }
     const saved = (await archive.history()).find(item=>item.id===run.id)!;
-    const bundle = await call('download-file',run.id,'archive');
-    assert.equal(bundle.status,200); assert.match(bundle.headers.get('content-disposition')!,new RegExp(`^attachment; filename="pc-check-${check}-\\d{4}-\\d{2}-\\d{2}-\\d{6}\\.zip"$`));
-    const file = path.join(workspace,`${run.id}.zip`); await fs.writeFile(file,Buffer.from(await bundle.arrayBuffer()));
-    const names = ['report.json',log,...hasTimeline?[retry,trace]:[],...legacy?['observations.txt']:[]];
-    const entries = new Map<string,Buffer>();
-    await inspectZip(file,async (name,stream) => {
-      const chunks:Buffer[]=[];
-      for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-      entries.set(name,Buffer.concat(chunks));
-    });
-    assert.deepEqual([...entries.keys()].sort(),names.sort());
-    for (const name of names) {
-      const individual = await call('download-file',run.id,saved.files.find(item=>item.name===name)!.id);
-      assert.equal(individual.status,200);
-      assert.deepEqual(entries.get(name),Buffer.from(await individual.arrayBuffer()),`${outcome}${legacy?' legacy':''}: ${name}`);
-    }
-    if (hasTimeline) {
-      assert.deepEqual(JSON.parse(entries.get(trace)!.toString()),numericTimeline);
-      assert.equal(entries.get(retry)!.toString(),'Retried the check after the first launch ended.');
-    }
-    assert.equal(entries.get(log)!.toString(),legacy ? `Read [path omitted]\n${measurements}\n[private process output omitted]\n${finished}` : measurements);
-    if (legacy) {
-      assert.equal(entries.get('observations.txt')!.toString(),`${question}\n${answer}\n`);
-      assert.equal(await fs.readFile(path.join(archive.folder(run),'observations.txt'),'utf8'),`${question}\nPrivate wearer note\n`);
-    }
+    const { text: output, folder } = await (await call('output',run.id)).json() as { text: string; folder: string };
+    assert.equal(folder,run.id);
+    const sections = new Map<string,string>();
+    for (const part of output.split(/^===== /m).slice(1)) { const end = part.indexOf(' =====\n'); sections.set(part.slice(0,end),part.slice(end+7)); }
+    const headings = [...sections.keys()];
+    assert.equal(headings[0],hasTimeline ? retry : log,'the readable log, the newest attempt first, is first');
+    assert.equal(headings.filter(name => !name.startsWith('Not included')).at(-1),'report.json','the report is last but for the list of what is left out');
+    assert.deepEqual(headings.filter(name => name.endsWith('.txt')).sort(),[log,...hasTimeline?[retry]:[],...legacy?['observations.txt']:[]].sort());
+    assert.equal(sections.get(log)!.trimEnd(),(legacy ? `Read [path omitted]\n${measurements}\n[private process output omitted]\n${finished}` : measurements));
+    if (legacy) assert.equal(sections.get('observations.txt')!.trimEnd(),`${question}\n${answer}`);
+    assert.equal(JSON.parse(sections.get('report.json')!).run,run.id);
+    // A raw timeline is named with its size, not pasted.
+    assert.equal(output.includes('"meta"'),false);
+    if (hasTimeline) assert.match(sections.get("Not included; attach these files from the run's folder (folder icon below)")!,new RegExp(`^${trace.replace(/\./g,'\\.')} \\(`));
     assert.equal((await call('delete',run.id)).status,200);
     await assert.rejects(fs.stat(path.join(archive.folder(run),saved.files[0].name)),{code:'ENOENT'});
   }

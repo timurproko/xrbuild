@@ -36,6 +36,7 @@ import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
 import { wakeCheck } from './wake.mjs';
 import { connectionCheck, panelAdb } from './connection.mjs';
+import { YES_NO, yesNoOther, isYes } from './answers.mjs';
 import { recordingsCheck } from './recordings-check.mjs';
 import { eyesCheck } from './eyes-check.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
@@ -96,7 +97,7 @@ export const CHECKS = [
   { id: 'webxr-hands', number: 26, debugOnly: true, title: 'WebXR Hands recording', minutes: 15, about: () => 'records a short Hands take in the Browser (ending that run mid-take) and in MR and VR on the Quest over Cable and Wi-Fi, reads each back and logs a refused source with its reason; a lane this Quest cannot run is skipped and named' },
   { id: 'handlook', number: 20, title: 'Hand appearance', minutes: 6, about: () => 'compares hand appearance and touch in VR and MR' },
   { id: 'launch', number: 21, title: 'App launch', minutes: 2, about: () => 'opens and relaunches the selected app with fresh readiness checks; on Browser and Desktop it also stops it while it is launching, presses Play twice and tries each monitor, and records elevation, monitor, step times, the result and leftover processes' },
-  { id: 'connection', number: 22, debugOnly: true, title: 'Quest connection by cable and Wi-Fi', minutes: 15, about: () => 'reads the Run badge, adb and the Quest\'s power every 3 s through idle, sleep, wake, Play and unplug on the cable, Play on a sleeping Quest over Wi-Fi, and Cable after Wi-Fi with the cable left in' },
+  { id: 'connection', number: 22, debugOnly: true, title: 'Quest connection by cable and Wi-Fi', minutes: 15, about: () => 'sleeps, wakes and reads the Quest over adb itself, reads the Run badge, adb and the Quest\'s power every 3 s through idle, sleep, wake and Play on the cable, Cable after Wi-Fi with the cable left in, and the unplug, Play on a sleeping Quest, the unworn app and the replug over Wi-Fi' },
   { id: 'voice-microphone', number: 27, debugOnly: true, title: 'Voice microphone in the headset', minutes: 5, about: () => 'starts a disposable Dev server copy of a Voice Assistant app on the Quest over the cable and asks what its status line says once the microphone is allowed, whether a spoken command reached the app and whether Push to talk works' },
   { id: 'pointer-input', number: 23, debugOnly: true, title: 'Live Pointer and Input', minutes: 10, about: () => 'starts a disposable Dev server copy on the Quest once per step (Realistic models, Live Pointer, Live Input), changes the Controller switch, Ray pointer\'s and Dot\'s Modes, the pointer\'s look and Input while it runs and asks what you see after each change' },
 ];
@@ -951,7 +952,7 @@ const RUNNERS = {
           if (Date.now() > deadline) throw new Error('The selected app did not become ready.');
           if (await next.pause(500)) break;
         }
-        if (platform === 'browser' && await ask('Is the newly opened app visible and drawing?', ['Visible','Not visible','Could not tell']) !== 'Visible') throw new Error('The new browser view was not confirmed.');
+        if (platform === 'browser' && !isYes(await ask('Is the newly opened app visible and drawing?', YES_NO))) throw new Error('The new browser view was not confirmed.');
       }
       return next.moved();
     };
@@ -978,11 +979,9 @@ const RUNNERS = {
     step('starting Dev server on the Wi-Fi link while the USB cable is still connected.');
     const wifi = await withRelaunch(run, () => run.runOnHeadset('wifi', seconds, run.headsetSource, async next => {
       step('unplug the USB cable from the Quest. Leave the headset on the same Wi-Fi as this PC.');
-      if (context().answer) {
-        await ask('Unplug the cable, then continue.', ['Continue']);
-      } else run.note(`Unattended run: waiting up to ${UNPLUG_WAIT_S} s for the cable to be unplugged.`);
+      if (!context().answer) run.note(`Unattended run: waiting up to ${UNPLUG_WAIT_S} s for the cable to be unplugged.`);
       const waited = Date.now(), limit = (context().answer ? UNPLUG_ASKED_S : UNPLUG_WAIT_S) * 1000;
-      const count = countDown(limit / 1000, 'Still on the cable. Stopping.', { upTo: true, show: wait => context().instruction?.('Checking the cable is out', undefined, 'Checking the cable is out', undefined, wait) });
+      const count = countDown(limit / 1000, 'Still on the cable. Stopping.', { upTo: true, show: wait => context().instruction?.('Unplug the USB cable from the Quest', undefined, 'Unplug the USB cable from the Quest', undefined, wait) });
       for (;;) {
         const usb = await api(run.port, 'GET', '/api/headset/device?connection=cable');
         if (!usb.quest || usb.quest.transport !== 'usb') break;
@@ -1112,8 +1111,8 @@ const RUNNERS = {
     try {
       const row = await withRelaunch(run, () => run.runHeadsetLane(lane, Math.min(8, secondsOf('mode', options)), step, {
         measure: true,
-        ready: context().answer ? async () => await ask('Put on the headset. Can you see the room?', ['Yes', 'No', 'Could not tell']) === 'Yes' : null,
-        finish: context().answer ? () => ask('Did VR show the app background, and is the room visible again in MR?', ['Yes, both', 'The room was missing in MR', "The app's background was missing in VR", 'Could not tell'], { question: 'Did VR show the app and MR show the room again?' }) : null,
+        ready: context().answer ? async () => isYes(await ask('Put on the headset. Can you see the room?', YES_NO)) : null,
+        finish: context().answer ? () => ask('Did VR show the app background, and is the room visible again in MR?', YES_NO, { question: 'Did VR show the app and MR show the room again?' }) : null,
       }));
       if (row.skipped) context().reading?.({ label: 'Output', skipped: true, link: lane.connection, server: lane.server });
       const missing = row.skipped ? [{ part: lane.id, text: row.skipped }] : row.measured ? [] : [{ part: null, text: row.gap ? `Frame times missing: ${row.gap}.` : 'Frame times missing.' }];
@@ -1262,7 +1261,7 @@ const RUNNERS = {
     }
     if (!begin(options, 'visual')) return { phases: Object.values(phases), results: Object.values(phases).map(phaseSummary), missing: phases.panel ? eyeWidthGaps(report).map(text => ({ part: 'panel', text })) : [] };
     if (!phases.panel) await switchEyeWidth(run, 'panel');
-    step('what you saw. The app stays at Panel while you look and answer.');
+    step('what you saw. The app switches between Full and Panel, then stays at Panel while you answer.');
     const verdict = await askEyeWidthVerdict(run);
     if (!phases.full) return { results: [`Observation: ${verdict ?? 'not recorded'}`], missing: eyeWidthGaps(report) };
     return { phases: [phases.full, phases.panel], results: eyeWidthResults({ full: phases.full, panel: phases.panel, report, verdict }), faults: eyeWidthFaults({ panel: phases.panel, report }).map(text => ({ part: 'panel', text })), missing: eyeWidthGaps(report).map(text => ({ part: 'panel', text })) };
@@ -1590,18 +1589,21 @@ async function switchEyeWidth(run, mode) {
 }
 
 /**
- * Asks what the person saw at Panel. Enter alone switches between Panel and Full, so they can compare the two on the
- * display; the words they type end it. Null in an unattended run, which asks nothing.
+ * The panel alternates Full and Panel itself, holding each for a few counted seconds, then asks one Yes or No whether thin
+ * edges, small text and the hand looked the same at both. Other is for a look neither answer fits (shimmer, or a different
+ * depth), which only the wearer can describe. Null in an unattended run, which asks nothing.
  */
+const EYE_WIDTH_LOOK_S = 6;
 async function askEyeWidthVerdict(run) {
   if (!context().answer) { run.note('Unattended run: the question is skipped.'); return null; }
-  let mode = 'panel';
-  for (;;) {
-    const reply = await ask(`Look at thin edges, small text and your hand at ${EYE_WIDTH_NAMES[mode]}. What changed?`, ['Switch width', 'No difference', 'Shimmer', 'Different depth', 'Could not tell']);
-    if (reply && reply !== 'Switch width') return reply;
-    mode = mode === 'full' ? 'panel' : 'full';
-    await run.setRendering({ eyeWidth: mode });
+  for (const mode of ['full', 'panel', 'full', 'panel']) {
+    await switchEyeWidth(run, mode);
+    context().instruction?.(`Eye width ${EYE_WIDTH_NAMES[mode]}`, `Eye width ${EYE_WIDTH_NAMES[mode]}`);
+    await countedPause(EYE_WIDTH_LOOK_S, 'Asking what you saw.', ms => run.sleep?.(ms) ?? new Promise(done => setTimeout(done, ms)));
   }
+  const reply = await ask('Do thin edges, small text and your hand look the same at both widths?',
+    yesNoOther('Shimmer or a different depth between the widths fits neither Yes nor No, and only the wearer can describe it.'));
+  return isYes(reply) ? 'The same at both widths' : reply === 'No' ? 'Different between the widths' : reply;
 }
 
 /** One cue per third of the recording, so it holds a hand at rest, slow moves and fast moves. */
@@ -1886,7 +1888,7 @@ function folderSize(folder) {
 
 // A full run's numbered steps: finding the panel, closing the app and the results, and the check's own. Mode: its lane's start, three worn holds and two live switches; Embedded package: preparing, building, installing, verifying and restoring, one put-on for its library and Wi-Fi off steps, and the Wi-Fi off and 10-minute steps' own; Microphone: its start and the headset's Stop;
 // Input choices: each start, and when the person answers, what collectInputs numbers; App launch: Open, Relaunch and, on Browser and Desktop, Stop while launching, a second press and each monitor (one step for all monitors), which with finding the panel, closing and the results make 8 on Browser and Desktop and 5 on Headset; Recorder photo and Hands: its five; Headset stereo photos: on each link, its start and four live switches; WebXR Hands: the Browser's start, App launch's Open, its take and its ending, and on each link its start, two live switches and two takes. A relaunch repeats steps, so the total grows rather than being passed.
-const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': (_, options) => { const ids = selectedParts('headset-package', options.part).map(part => part.id); return 8 + ids.filter(id => id !== 'library').length + (ids.some(id => id !== 'ten-min') ? 1 : 0); }, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 9, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: (_, options) => 3 + selectedParts('handlook', options.part).reduce((n, part) => n + (part.id === 'vr' ? 4 : 1), 0), 'pointer-input': 9, launch: (_, options) => options.platform === 'headset' ? 5 : 8, recordings: 8, eyes: (_, options) => 3 + 5 * selectedParts('eyes', options.part).length, 'webxr-hands': (_, options) => 3 + selectedParts('webxr-hands', options.part).reduce((n, part) => n + (part.id === 'browser' ? 4 : 5), 0), 'voice-microphone': 5 };
+const STEP_COUNTS = { wake: 5, connection: (_, options) => 3 + selectedParts('connection', options.part).length, 'headset-package': (_, options) => { const ids = selectedParts('headset-package', options.part).map(part => part.id); return 8 + ids.filter(id => id !== 'library').length + (ids.some(id => id !== 'ten-min') ? 1 : 0); }, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 9, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: (_, options) => 3 + selectedParts('handlook', options.part).reduce((n, part) => n + (part.id === 'vr' ? 4 : 1), 0), 'pointer-input': 9, launch: (_, options) => options.platform === 'headset' ? 5 : 8, recordings: 8, eyes: (_, options) => 3 + 5 * selectedParts('eyes', options.part).length, 'webxr-hands': (_, options) => 3 + selectedParts('webxr-hands', options.part).reduce((n, part) => n + (part.id === 'browser' ? 4 : 5), 0), 'voice-microphone': 5 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
