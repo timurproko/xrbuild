@@ -40,6 +40,13 @@ export class BuildNeeds {
   constructor(ports: BuildPorts) { this.ports = ports; }
 
   /** `fresh` runs bench:hands again rather than use its answer from the last minute. */
+  /** The rows `rows` lists for these needs, by name only, before they are read. */
+  names(needs: PrerequisiteGroup[]): { id: string; label: string }[] {
+    const all: [PrerequisiteGroup, string, string][] = [['host', 'host', 'XR Build host'], ['hand-tracker', 'hand-tracker', 'Hand tracker'], ['camera-recorder', 'camera-recorder', 'Camera recorder'],
+      ['bench-hands', 'bench-hands', 'bench:hands'], ['ascendis', 'ascendis', 'Ascendis'], ['smoothing', 'smoothing', 'Smoothing']];
+    return all.filter(([need]) => needs.includes(need)).map(([, id, label]) => ({ id, label }));
+  }
+
   async rows(needs: PrerequisiteGroup[], check: string, part: string, fresh: boolean): Promise<TestPrerequisite[]> {
     const { workspace } = this.ports, items: TestPrerequisite[] = [];
     const ready = (id: string, label: string): TestPrerequisite => ({ id, label, state: 'ready' });

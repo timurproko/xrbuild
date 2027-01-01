@@ -16,57 +16,20 @@ import { stepLabels } from './step-labels.ts';
 import { HeadsetNeed } from '../apps/headset-status.tsx';
 import { APP_ICON_FALLBACK, appIconSrc, type IconProject } from '../apps/app-icon.ts';
 import { ConfirmDeleteAll, PathDialog, testApi, TestHistory } from './test-files.tsx';
-import { PrerequisiteRows, QuestReader, usePrerequisites, type QuestState } from './prerequisites.tsx';
-import { prerequisiteSummary, type SummaryRow } from './prerequisite-summary.ts';
+import { keepSummary, keptSummary, prefetchPrerequisites, PrerequisiteRows, QuestReader, usePrerequisites, type QuestState } from './prerequisites.tsx';
+import { freeBadge, prerequisiteSummary, type SummaryPill, type SummaryRow } from './prerequisite-summary.ts';
+import { camera, testNeeds, wifiOnly } from './test-needs.ts';
 
 type Project = { id: string; icon?: IconProject['icon']; manifest?: { kind?: string; name?: string; iconColor?: string; iconShape?: string; scripts?: {dev?:string}; appSettings?: {id:string;type:string}[] } };
 type Props = { initial: TestState; projects: Project[]; host: HTMLElement; overlay: HTMLElement; controls: HTMLElement; notify(text: string): void };
 const targets: Record<string,string> = {desktop:'Desktop',browser:'Browser',headset:'Headset'};
 const groups = ['Headset','Desktop','Cross-platform'];
 const group = (c: CheckItem) => c.platforms.length > 1 ? groups[2] : targets[c.platforms[0]];
-const camera = ['turn','tune','record'];
 const readList = (value: string|null): string[] => { try { const list = JSON.parse(value ?? '[]'); return Array.isArray(list) ? list.filter(v=>typeof v==='string') : []; } catch { return []; } };
 const consoleDrawer = () => (document as Document & { xrbConsole?: { show(tab:string):void; hide():void } }).xrbConsole;
-/** A need the person meets before Play; `live` names the state the panel reads for it now. */
-type Need = { text: string; live?: 'headset' | 'free' };
-const cameras: Need = {text:'Hand-tracking cameras connected to this PC'}, moveHand: Need = {text:'Sit at the display and move a hand when asked'};
-const holdHand: Need = {text:'Hold a hand in view when asked: still, then slow, then fast'}, wear: Need = {text:'Wear the headset during the test'};
-const quest: Need = {text:'Quest connected over USB',live:'headset'};
-/**
- * Only unmet needs that block Play go in warnings, each about the app, which shows below the control that chooses it;
- * checklist rows can also describe a test's effects.
- */
-function preparation(spec: CheckItem, platform: string, app: Project|undefined, exe: TestState['exe']) {
-  const warnings: string[] = [], needs: Need[] = [];
-  if (spec.id === 'installed-package') {
-    if (!exe) warnings.push('Choose an installed Windows executable.');
-    needs.push({text:'No other package or panel app running',live:'free'},cameras,moveHand);
-  } else if (camera.includes(spec.id)) {
-    needs.push(cameras,holdHand,{text:'Save your work before the test closes the app'},{text:'The test saves camera images on this PC'});
-  } else {
-    if (!app) warnings.push('Choose a workspace app.');
-    if (spec.id === 'headset-package') {
-      if (app && app.id !== 'bundled:ui-kit') warnings.push('Select UI Kit for the embedded package check.');
-      needs.push({text:'Exactly one Quest connected over USB',live:'headset'},wear);
-      needs.push({text:'The test installs and removes a temporary app on the headset'});
-    } else if (platform === 'headset') {
-      if (app && !app.manifest?.scripts?.dev) warnings.push('Choose an app with a Dev server script.');
-      needs.push(quest,wear);
-      if (spec.id === 'headset') needs.push({text:'Quest and PC on the same Wi-Fi; unplug USB when asked'});
-      if (spec.id === 'wake') needs.push({text:'Take the headset off when asked, until its screen is dark'});
-      if (spec.id === 'inputs' || spec.id === 'pointer-input') needs.push({text:'Both controllers within reach'});
-      if (spec.id === 'handlook') needs.push({text:'Uses the Hands preset chosen in the app\'s Headset Hands tab, or the default hand.'});
-    } else if (platform === 'desktop') {
-      if (spec.id === 'scene') {
-        if (app && !app.manifest?.appSettings?.some(v=>v.id==='sceneDetail' && v.type==='enum')) warnings.push('Select an app with the Scene detail setting.');
-      }
-      if (spec.id === 'cameraview') needs.push({text:'An app whose hands come from the hand-tracking cameras'});
-      if (spec.id === 'handpresets') needs.push({text:'At least two saved Hands presets'});
-      if (spec.id !== 'launch') needs.push(cameras,moveHand);
-    }
-  }
-  return {needs,warnings};
-}
+const VERB_HELD = { build: 'Build', prepare: 'Prepare', install: 'Install', verify: 'Verify', setup: 'Set up' } as const;
+/** The Debug Tests test copy of an app (tools/pc-checks/preparation.mjs), which is never offered as the app to test. */
+const testCopy = (id: string) => /(?:^|\/)pc-test-[0-9a-f]{12}$/.test(id);
 function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
   const [state,setState]=useState(initial), [mode,setMode]=useState(initial.active?'test':(location.hash === '#test' ? 'test' : sessionStorage.getItem('debug.mode') || 'overlay'));
   const [id,choose]=useState(initial.active?.check ?? sessionStorage.getItem('debug.tests.case') ?? 'inputs'),[part,setPart]=useState(initial.active?.part ?? 'all'),[platformChoice,setPlatformChoice]=useStoredValue('debug.tests.platform'),[foldedGroups,setFoldedGroups]=useStoredValue('debug.tests.folded');
@@ -79,23 +42,32 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
   // choice among them. A running test keeps the platform it started on.
   const platform = run?.platform ?? (spec.platforms.length === 1 ? spec.platforms[0] : spec.platforms.includes(platformChoice ?? '') ? platformChoice! : spec.platforms[0]);
   const folded = new Set<string>(readList(foldedGroups)), fold=(title:string)=>{const next=new Set(folded);if(!next.delete(title))next.add(title);setFoldedGroups(JSON.stringify([...next]));};
-  const {needs,warnings}=preparation(spec,platform,selectedApp,state.exe), history=state.history.filter(r=>r.check === spec.id);
+  const {needs,warnings}=testNeeds(spec,platform,part,selectedApp,state.exe), history=state.history.filter(r=>r.check === spec.id);
   // What the test needs installed or built holds Play until it is ready; the test's window never installs, rebuilds, updates
   // or asks for a license.
-  const selection={check:spec.id,platform,part}, prerequisites=usePrerequisites(selection,!!run), unmet=prerequisites.list?.items.find(item=>item.state!=='ready');
-  // A test, platform and app that need nothing show no Prerequisites block, nor one while its first read is pending.
+  const usesApp=!camera.includes(spec.id) && spec.id!=='installed-package', selection={check:spec.id,platform,part,...(usesApp?{app}:{})}, prerequisites=usePrerequisites(selection,!!run), unmet=prerequisites.list?.items.find(item=>item.state!=='ready');
+  // A test, platform and app that need nothing show no Prerequisites block. Its rows draw together once the panel's are
+  // known, remembered or named, so none moves when the others arrive. A step over Wi-Fi alone ends on the panel's Wi-Fi row,
+  // where the cable row ends the others.
+  const lastRow=wifiOnly(spec.id,part) ? prerequisites.list?.items.find(item=>item.id==='quest-wifi') : undefined;
   const prerequisiteBlock=needs.length>0 || !!prerequisites.list?.items.length, needsQuest=needs.some(need=>need.live==='headset');
   // Play starts on the Quest as it does in Apps: not while none answers, and before its first read; Play wakes an asleep one.
   const questBlock=needsQuest && !run ? (quest ? quest.blocker : 'Looking for a Quest…') : null;
-  // Folded, the heading counts the rows with a state and names the one state to act on that is not an install.
+  // Folded, the heading counts the rows and names the one state to act on that is not an install. It shows a count only once
+  // every row is read: until then the last count for this selection, or Refreshing when there is none, so it changes once.
+  const settled=prerequisites.fresh && (!needsQuest || (!!quest && quest.label!=='Refreshing'));
   const summary=prerequisiteSummary([...(prerequisites.list?.items ?? []).map((item):SummaryRow=>({kind:'item',item,installing:prerequisites.list?.installing===item.id})),
-    ...needs.flatMap((need):SummaryRow[]=>need.live==='headset' ? [{kind:'quest',label:quest?.label ?? 'Refreshing',blocks:!!questBlock}] : need.live==='free' ? [{kind:'free',busy:state.busy && !run}] : [])]);
-  const held=prerequisites.list?.installing ? 'Wait for the install to finish' : !unmet ? undefined
+    ...needs.map((need):SummaryRow=>need.live==='headset' ? {kind:'quest',badge:quest ? {text:quest.label,tone:quest.tone} : {text:'Refreshing',tone:'neutral'}} : {kind:'free',busy:state.busy && !run})]);
+  const pills:SummaryPill[]=settled ? summary : keptSummary(prerequisites.key) ?? [{text:'Refreshing',tone:'neutral'}];
+  useEffect(()=>{if(settled)keepSummary(prerequisites.key,summary);},[settled,prerequisites.key,JSON.stringify(summary)]);
+  // A remembered Ready never starts a test: Play waits for this selection's own read.
+  const checking=!run && !prerequisites.fresh;
+  const held=prerequisites.list?.installing ? 'Wait for the install to finish' : checking ? 'Checking prerequisites' : !unmet ? undefined
     : unmet.state==='missing' && unmet.fix ? `${unmet.fix==='rebuild' ? 'Rebuild' : 'Update'} ${unmet.label} first`
-    : unmet.state==='missing' && unmet.installable ? `${unmet.update ? 'Update' : 'Install'} ${unmet.label} first` : `${unmet.label}: ${unmet.detail ?? 'not ready'}`;
+    : unmet.state==='missing' && unmet.installable ? `${unmet.update ? 'Update' : unmet.verb ? VERB_HELD[unmet.verb] : 'Install'} ${unmet.label} first` : `${unmet.label}: ${unmet.detail ?? 'not ready'}`;
   // Each step shows the newest result that reached it on the platform and app chosen in Run, selected or not.
   const labels = stepLabels(spec, history.filter(r=>r.platform===platform && r.app===app), run?.status==='Running' && run.check===spec.id ? run : null);
-  const running=run?.status==='Running', showing=mode==='test' || !!run, stateLabel=running?testStatus(run!).label:state.busy?'Busy':warnings.includes('Choose a workspace app.')?'Choose app':warnings.length || held || questBlock || linkError?'Not ready':'Ready';
+  const running=run?.status==='Running', showing=mode==='test' || !!run, stateLabel=running?testStatus(run!).label:state.busy?'Busy':warnings.includes('Choose a workspace app.')?'Choose app':warnings.length || (held && !checking) || questBlock || linkError?'Not ready':checking?'Refreshing':'Ready';
   // Reads can finish out of order: one shows unless a read started after it already shows. Showing only the latest read
   // started would keep the page at an old step for as long as panel events start reads faster than one finishes, as a
   // Quest app's input report does each second.
@@ -168,9 +140,9 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
       {warnings.map(text=><Notice key={text} message={text}/>)}</Stack></Card>
       {needsQuest && <QuestReader onChange={setQuest}/>}
       {prerequisiteBlock && <Card className="ds-card-fold" collapsible collapsed={prerequisitesFolded} aria-labelledby="test-prerequisites-title"><CardHeading><h2 id="test-prerequisites-title">Prerequisites</h2>
-        {prerequisitesFolded && summary.length>0 && <Flex as="span" className="ds-card-heading-summary" wrap={false} style={{gap:'var(--ds-space-chip)'}} data-prerequisite-summary="">{summary.map(pill=><Badge key={pill.text} tone={pill.tone}>{pill.text}</Badge>)}</Flex>}
+        {prerequisitesFolded && pills.length>0 && <Flex as="span" className="ds-card-heading-summary" wrap={false} style={{gap:'var(--ds-space-chip)'}} data-prerequisite-summary="">{pills.map(pill=><Badge key={pill.text} tone={pill.tone}>{pill.text}</Badge>)}</Flex>}
         <CollapseButton name="test-prerequisites" controls="test-prerequisites-body" collapsed={prerequisitesFolded} onToggle={()=>setPrerequisitesFolded(!prerequisitesFolded)} label="prerequisites" /></CardHeading>
-        <ul id="test-prerequisites-body" hidden={prerequisitesFolded} className="ds-setup-checks ds-setup-even" aria-label="Before Play">{prerequisites.list && <PrerequisiteRows list={prerequisites.list} selection={selection} locked={pending || state.busy || !!run} warn={notify} done={()=>void prerequisites.read(true)} />}{needs.map(need=><li className="ds-setup-step" key={need.text}><span className="ds-setup-label">{need.text}</span>{need.live==='headset'?<HeadsetNeed/>:need.live==='free'?(state.busy && !run?<Badge tone="warn">Busy</Badge>:<Badge tone="ok">Free</Badge>):null}</li>)}</ul>
+        <ul id="test-prerequisites-body" hidden={prerequisitesFolded} className="ds-setup-checks ds-setup-even" aria-label="Before Play">{prerequisites.list && <PrerequisiteRows list={{...prerequisites.list,items:prerequisites.list.items.filter(item=>item!==lastRow)}} selection={selection} locked={pending || state.busy || !!run} warn={notify} done={()=>void prerequisites.read(true)} />}{prerequisites.list && needs.map(need=><li className="ds-setup-step" key={need.text}><span className="ds-setup-label">{need.text}</span>{need.live==='headset'?<HeadsetNeed/>:<Badge tone={freeBadge(state.busy && !run).tone}>{freeBadge(state.busy && !run).text}</Badge>}</li>)}{prerequisites.list && lastRow && <PrerequisiteRows list={{...prerequisites.list,items:[lastRow]}} selection={selection} locked={pending || state.busy || !!run} warn={notify} done={()=>void prerequisites.read(true)} />}</ul>
       </Card>}
       <Card><Stack><Tabs label="Test results" selected={tab} onSelect={setTab} tabs={[{key:'steps',label:'Tests',count:spec.parts.length,panelId:'test-results'},{key:'history',label:'Results',count:history.length,panelId:'test-results'}]} actions={<Popover icon="more-vertical" label="Actions">{close=><><MenuItem onClick={()=>{close();consoleDrawer()?.show('log');}}>Open Logs</MenuItem><MenuItem disabled={!history.some(r=>r.files.length)} onClick={()=>{close();setPathMenu(true);}}>Copy local path</MenuItem><MenuItem tone="danger" data-act="delete-all-results" disabled={!history.length || running} onClick={()=>{close();setDeleteAll(true);}}>Delete all results</MenuItem></>}</Popover>} />
       <div id="test-results" role="tabpanel">{tab==='history'?<TestHistory runs={history} spec={spec} appName={v=>projects.find(p=>p.id===v)?.manifest?.name ?? v} targets={targets} remove={run=>void action(()=>testApi('/delete',{run}))} warn={notify}/>:<ul className="ds-choice-list ds-setup-checks ds-setup-even ds-setup-choices" aria-label="Test steps">{[...(spec.parts.length>1?[{id:'all',name:'All steps',seconds:undefined}]:[]),...spec.parts].map(p=><li className="ds-setup-step" key={p.id}><button type="button" aria-label={p.name} aria-pressed={p.id===part || spec.parts.length===1} onClick={()=>setPart(p.id)}><Flex as="span" gap={8}>{p.id==='all'?<Icon name="layers"/>:<span className="muted mono">{String(spec.parts.indexOf(p)+1).padStart(2,'0')}</span>}<span>{p.name}</span><Spacer/>{labels.has(p.id) && <Badge tone={labels.get(p.id)!.tone}>{labels.get(p.id)!.word}</Badge>}</Flex></button></li>)}</ul>}</div></Stack></Card>
@@ -181,8 +153,13 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
     {pathMenu && <PathDialog runs={history} close={()=>setPathMenu(false)}/>}
   </>;
 }
+const readProjects=()=>fetch('/api/projects').then(async response=>{if(!response.ok)throw new Error('Cannot read workspace apps.');return (await response.json()).projects as Project[];});
+let earlyProjects:Promise<Project[]>|null=null;
+/** Starts the reads the tests draw from, the apps and the last shown test's Prerequisites, while the Debug page loads. */
+export function prefetchTests() { prefetchPrerequisites(); earlyProjects=readProjects(); earlyProjects.catch(()=>{}); }
 export async function mountTests(host: HTMLElement, overlay: HTMLElement, controls: HTMLElement, notify: Props['notify']) {
-  const [initial,projects]=await Promise.all([testApi<TestState>(),fetch('/api/projects').then(async response=>{if(!response.ok)throw new Error('Cannot read workspace apps.');return (await response.json()).projects as Project[];})]);
+  const projected=earlyProjects ?? readProjects(); earlyProjects=null;
+  const [initial,projects]=await Promise.all([testApi<TestState>(),projected]);
   // Drawn before this resolves: the Debug page reveals its content (page-loading.js) right after, and must not show it half drawn.
-  const root=createRoot(host);flushSync(()=>root.render(<Workspace host={host} initial={initial} projects={projects.filter(p=>p.manifest?.kind==='app')} overlay={overlay} controls={controls} notify={notify}/>));return ()=>root.unmount();
+  const root=createRoot(host);flushSync(()=>root.render(<Workspace host={host} initial={initial} projects={projects.filter(p=>p.manifest?.kind==='app' && !testCopy(p.id))} overlay={overlay} controls={controls} notify={notify}/>));return ()=>root.unmount();
 }

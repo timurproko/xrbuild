@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { SCRIPT_FOLDER } from './engine.mjs';
 import { optionsFor, runCheck } from './fixtures/check-options.mjs';
+import { buildTestPackage } from './preparation.mjs';
 
 const checkout = path.resolve(SCRIPT_FOLDER, '../..');
 const uiKit = { id: 'bundled:ui-kit', manifest: { name: 'UI Kit' } };
@@ -61,17 +62,18 @@ test('embedded headset package stop: an installed panel is not a fallback when n
   assert.ok(requests.every(request => request.route === 'GET /api/ping' && request.port !== '5180'));
 });
 
-test('embedded headset package stop: log the missing Android tools record before copying, with no install steps', async t => {
+test('embedded headset package stop: log the missing Android tools record, with no copy or install steps', async t => {
   setPanelPort(t, '6021');
   const root = await temporaryDirectory(t, { prefix: 'headset-no-setup' });
   const requests = stubPanels(t, { 6021: { workspace: root } });
-  const options = optionsFor(['headset-package', '--out', root]);
+  // Prerequisites built the package before Play; the check itself copies, builds and installs nothing.
+  const options = { ...optionsFor(['headset-package', '--out', root]), prepared: { package: { apk: 'embedded-check.apk', sha256: '0', version: '1.0.0' } } };
   await assert.rejects(runCheck(options), setupNotice);
   assert.match(await fs.readFile(options.logFile, 'utf8'), setupNotice);
   assert.ok(requests.every(request => request.port === '6021' && request.method === 'GET'));
 });
 
-test('UI Kit export follow-up: the headset-package check keeps the original README in its disposable copy', async t => {
+test('UI Kit export follow-up: building the test package keeps the original README in its temporary UI Kit copy', async t => {
   const root = await temporaryDirectory(t, { prefix: 'headset-copy' });
   const source = new URL('../../embedded/projects/core/ui-kit/README.md', import.meta.url);
   const original = await fs.readFile(source);
@@ -110,8 +112,8 @@ test('UI Kit export follow-up: the headset-package check keeps the original READ
     }
   });
 
-  const options = optionsFor(['headset-package', '--port', '6022', '--out', root]);
-  await assert.rejects(runCheck(options), { message: cableNotice });
+  // The build stops at the first request this stand-in does not answer, and still removes its copy.
+  await assert.rejects(buildTestPackage({ port: 6022, workspace: root, projectsRoot: root }));
   assert.ok(readmeBeforeRemoval?.equals(original), 'the check must leave the copied README byte-for-byte intact');
   assert.deepEqual(await fs.readFile(source), original);
 });

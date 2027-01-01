@@ -71,3 +71,16 @@ test('the Debug Test window and its run carry no install control or setup state'
   assert.deepEqual((await members(path.join(UI, 'shared/models/debug-tests.ts'), 'CheckRun')).filter(name => /setup|install|licen[cs]e|terms/i.test(name)), []);
   assert.deepEqual((await members(path.join(CHECKS, 'engine.d.mts'), 'CheckIO')).filter(name => /setup|install|licen[cs]e|terms/i.test(name)), []);
 });
+
+// What a test builds, copies, transfers, installs, exports or verifies is a Prerequisites row, made ready before Play by
+// tools/pc-checks/preparation.mjs from the row's button; after Play a check only reads what was prepared. No other check
+// source may ask the panel for a copy or a package, or install or remove an app on the Quest.
+test('no check copies, builds, installs or removes a test app after Play: only preparation.mjs does', async () => {
+  const PREPARES: [RegExp, string][] = [[/\/duplicate\b/, 'a copy of an app'], [/\/package\b/, 'a package build'], [/^(?:install|install-multiple|uninstall)$/, 'an adb install or uninstall'], [/\/source-export\b|\/export\b/, 'an export']];
+  const files = (await readdir(CHECKS)).filter(name => name.endsWith('.mjs') && !name.endsWith('.test.mjs') && name !== 'preparation.mjs').map(name => path.join(CHECKS, name));
+  const found: string[] = [];
+  for (const file of files) for (const { text, line } of (await texts(file)).found) for (const [pattern, what] of PREPARES) if (pattern.test(text)) found.push(`${path.basename(file)}:${line} asks for ${what}: ${JSON.stringify(text)}`);
+  assert.deepEqual(found, [], 'Declare it in preparationFor (tools/pc-checks/parts.mjs) and do it in preparation.mjs');
+  const { source } = await texts(path.join(CHECKS, 'preparation.mjs'));
+  assert.ok(source.text.includes('/duplicate') && source.text.includes("'install'"), 'the rule reads the calls preparation.mjs makes');
+});

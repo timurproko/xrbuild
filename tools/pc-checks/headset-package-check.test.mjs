@@ -8,7 +8,7 @@ import { embeddedPage, headsetPackageCheck, headsetPackageIdentity, offHeadVerdi
 
 const ID = headsetPackageIdentity.id;
 
-test('the ten-minute read sends Host localhost:<port>, which the embedded server requires', async t => {
+test('the 3-minute read sends Host localhost:<port>, which the embedded server requires', async t => {
   const hosts = [];
   const server = http.createServer((request, response) => {
     hosts.push(request.headers.host);
@@ -32,18 +32,18 @@ test('the off-head result says whether the device slept or the server stopped', 
 });
 
 function quest(events) {
-  let installed = false, wakefulness = 'Asleep';
+  let wakefulness = 'Asleep';
   const out = stdout => ({ stdout });
   return async (_adb, args) => {
     if (args[0] === 'devices') return out('List of devices attached\nQUEST1 device usb:1\n');
     const [verb, ...rest] = args.slice(2), line = rest.join(' ');
-    if (verb === 'install') { installed = true; return out('Success'); }
-    if (verb === 'uninstall') { events.push('uninstall'); installed = false; return out('Success'); }
+    if (verb === 'install') { events.push('install'); return out('Success'); }
+    if (verb === 'uninstall') { events.push('uninstall'); return out('Success'); }
     if (verb === 'get-state') return out('device');
     if (verb === 'logcat') return out([
       '01-01 10:00:00.000 1 1 I Other: unrelated line', `01-01 10:00:01.000 2 2 E AndroidRuntime: FATAL EXCEPTION in ${ID}`,
       '01-01 10:00:02.000 3 3 I TWA: TWA verification failed', '01-01 10:00:03.000 4 4 I Other: password=hunter2 in nothing related'].join('\n'));
-    if (line === 'pm path ' + ID) { if (!installed) throw Object.assign(new Error('none'), { code: 1 }); return out('package:/data/app/x/base.apk'); }
+    if (line === 'dumpsys package ' + ID) return out('    versionName=7.0.0');
     if (line.startsWith('dumpsys power')) return out(`mWakefulness=${wakefulness}`);
     if (line.startsWith('input keyevent')) { events.push('wake'); wakefulness = 'Awake'; return out(''); }
     if (line.startsWith('dumpsys activity activities')) return out([`  * Task{1 #7 A=10000:${ID} U=0}`, '  noise line', '  mResumedActivity: ActivityRecord{1 u0 com.oculus.browser/.Other t3}'].join('\n'));
@@ -67,7 +67,7 @@ test('the package check waits for Headset on and a awake Quest before opening, a
     if (method === 'POST') return { id: 1 };
     return { manifest: { plugins: {} }, manifestMtimeMs: 1 };
   };
-  const run = { port: 1, id: 'demo', workspace: root, packageAdb: 'adb', exec: quest(events), log: { record: line => recorded.push(line) }, wear: { begin() { events.push('wear'); }, end() {} } };
+  const run = { port: 1, id: 'demo', workspace: root, packageAdb: 'adb', testPackage: { apk: zip, sha256: '0', version: '7.0.0' }, exec: quest(events), log: { record: line => recorded.push(line) }, wear: { begin() { events.push('wear'); }, end() {} } };
   const only = part => part === 'library';
   const answer = async (question, choices) => { events.push(choices[0]); return choices[0]; };
   const sleep = async ms => t.mock.timers.tick(ms);
@@ -79,5 +79,5 @@ test('the package check waits for Headset on and a awake Quest before opening, a
   assert.match(log, /Logcat line: .*AndroidRuntime/);
   assert.match(log, /Logcat line: .*TWA verification failed/);
   assert.doesNotMatch(log, /hunter2|unrelated line|noise line/);
-  assert.equal(events.at(-1), 'uninstall', 'the test app is removed');
+  assert.ok(!events.includes('install') && !events.includes('uninstall'), 'the check keeps the test app Prerequisites installed');
 });

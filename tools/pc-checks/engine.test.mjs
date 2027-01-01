@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { optionsFor, runCheck } from './fixtures/check-options.mjs';
+import { optionsFor, runCheck, withPrepared } from './fixtures/check-options.mjs';
 import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewGaps, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, shownPath, presentResults, recordingCue, refreshRepeats, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './engine.mjs';
 import { replayFaults, sweepRows, tensorrtGaps, tensorrtState, tuneVerdicts } from './tune.mjs';
 import { renderFaults, renderGaps } from './render-results.mjs';
@@ -1894,7 +1894,7 @@ async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = nul
   Object.assign(WAKE_WAIT_S, { asleep: 0, again });
   const out = await temporaryDirectory(t, { prefix: 'pc-wake-log' });
   const options = { ...optionsFor(['wake', '--app', 'launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 };
-  const [file] = await (panel ? executeCheck({ ...options, id:'wake-selection', part:'cable', platform:'headset' }, around({
+  const [file] = await (panel ? executeCheck(await withPrepared({ ...options, id:'wake-selection', part:'cable', platform:'headset' }, true), around({
     ownedOnly: true, answer: async (_question, choices) => choices[0], reading: row => readings.push(row),
     // `press`: the person presses Next once the wait after the draw has been announced.
     ...(press ? { advance: () => ({ signal: press.signal, end() {} }), instruction: text => { if (/Take the headset off again/.test(text)) press.abort(); } } : {}),
@@ -2072,7 +2072,7 @@ async function handlookCheck(t, { presets, chosen, around = io => io, fallback =
   t.after(() => new Promise(resolve => server.close(resolve)));
   const out = await temporaryDirectory(t, { prefix: 'pc-handlook-log' });
   const options = optionsFor(['handlook', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
-  await executeCheck({ ...options, seconds: 0, id: 'handlook-selection', part: 'all', platform: 'headset' }, around({
+  await executeCheck(await withPrepared({ ...options, seconds: 0, id: 'handlook-selection', part: 'all', platform: 'headset' }, true), around({
     ownedOnly: true, part: part => events.push(`part:${part}`), reading: row => readings.push(row), measurements: outcome => outcomes.push(outcome),
     answer: async (question, choices) => { assert.equal(appearance, 'mr', 'wearer questions always follow a return to MR'); events.push(question); menu = question === APPEARANCE.metaHands && phase === 'running'; return answer(question, choices); },
   }));
@@ -2180,7 +2180,7 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
   // A Debug Tests-only check is not on the console, so its options are what the panel passes.
   const port = String(server.address().port), options = ['eyes', 'webxr-hands', 'pointer-input', 'voice-microphone'].includes(check) || seconds !== null ? { check, part, app: 'launcher', port: Number(port), out, render: null, tracking: null, step: null, seconds }
     : optionsFor([check, '--part', part, '--app', 'launcher', '--port', port, '--out', out]);
-  return { run: io => executeCheck({ ...options, id: 'quest-wait', part, platform: 'headset' }, { ownedOnly: true, ...io }) };
+  return { run: async io => executeCheck(await withPrepared({ ...options, id: 'quest-wait', part, platform: 'headset' }, true), { ownedOnly: true, ...io }) };
 }
 const QUEST_OPENING = { phase: 'starting', headset: { stage: 'opening', pageLoaded: false, frameReady: false, automatic: true } };
 const QUEST_LOADED = { phase: 'running', headset: { stage: 'opening', pageLoaded: true, frameReady: false, automatic: true } };
@@ -2561,7 +2561,7 @@ async function liveCheck(t, { part = 'all', leaky = false, strayDot = false, pre
   // The options Debug Tests passes (packages/control-panel/src/debug-tests.ts): the console does not offer this test.
   const options = { check, id: 'live-selection', part, platform: 'headset', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null };
   let faults = null;
-  const [file] = await executeCheck(options, around({
+  const [file] = await executeCheck(await withPrepared(options, true), around({
     ownedOnly: true, reading: row => readings.push(row), measurements: outcome => { faults = outcome.faults; },
     answer: async (question, offered) => { events.push(`ask ${question}`); choices[question] = offered; press?.abort(); return offered[0]; },
     ...(press ? { advance: () => ({ signal: press.signal, end() {} }) } : {}),

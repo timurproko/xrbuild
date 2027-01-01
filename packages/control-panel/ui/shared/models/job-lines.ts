@@ -264,7 +264,7 @@ export function jobFailureMessage(job: JobLike): string {
   const kind: Record<string, string> = { run: 'preparing the app', 'preview-run': 'preparing the app', 'source-export': 'exporting source', package: 'building the package',
     'packager-setup': 'installing support', 'tool-setup': 'installing tools', 'headset-runtime': 'installing XR Build Dev', publication: 'publishing', 'icon-render': 'rendering the icon',
     'cache-cleanup': 'cleaning the cache', 'desktop-setup': 'setting up Desktop', 'mesh-setup': 'installing hand mesh support', update: 'updating',
-    'project-refresh': 'refreshing the app', 'publisher-account': 'signing in', 'publisher-setup': 'setting up the publisher' };
+    'project-refresh': 'refreshing the app', 'publisher-account': 'signing in', 'publisher-setup': 'setting up the publisher', 'test-preparation': 'preparing the test' };
   const kindName = job.kind ?? '', operationName = job.operation ?? '';
   const work = (kindName === 'publication' && Object.hasOwn(operation, operationName) ? operation[operationName] : undefined)
     ?? (Object.hasOwn(kind, kindName) ? kind[kindName] : 'building');

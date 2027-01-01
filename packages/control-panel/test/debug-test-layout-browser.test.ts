@@ -130,7 +130,7 @@ test('Tests shares Prerequisites row height and gaps and clears dividers beside 
 test('Debug Tests dialog displays short package and unexpected errors', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t=>{
   const server=await panel(t);
   await withBrowser(async({navigate,evaluate})=>{
-    for (const [state,expected] of [['conflict','Choose Rebuild'],['failed','Package build failed: Packaging operation ended without a result. See log']]) {
+    for (const [state,expected] of [['conflict','Choose Rebuild'],['failed','See the log for details']]) {
       await navigate(`${server.url}gallery/fixtures/dialogs.html?state=test-layout-${state}`,`document.documentElement.dataset.fixtureReady==='true' && !!document.querySelector('dialog[open] .ds-dialog-instruction')`);
       assert.equal(await evaluate(`document.querySelector('dialog[open] .ds-dialog-instruction').textContent`),expected);
     }

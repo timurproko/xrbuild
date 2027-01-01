@@ -31,7 +31,8 @@ final class EmbeddedServer {
         thread.start();
     }
     static synchronized void stop() {
-        try { if (socket != null) socket.close(); } catch (IOException ignored) { }
+        // Who stopped it, with its callers: Android writes System.err to logcat, so a report of a server gone quiet shows why.
+        try { if (socket != null) { new Throwable("EmbeddedServer: Server stopped").printStackTrace(); socket.close(); } } catch (IOException ignored) { }
         socket = null;
         if (clients != null) clients.shutdownNow();
         clients = null;

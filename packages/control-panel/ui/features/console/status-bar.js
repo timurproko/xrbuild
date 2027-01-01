@@ -48,7 +48,7 @@ export const EXPORTING_LABEL = 'Exporting';
  */
 export const PROGRESS_LABELS = Object.freeze({ update: UPDATING_LABEL, 'host-rebuild': REBUILDING_LABEL, package: 'Building',
   'source-export': EXPORTING_LABEL, publication: 'Publishing', 'packager-setup': 'Setting up', 'tool-setup': 'Setting up', 'headset-runtime': 'Installing',
-  'desktop-setup': 'Setting up', 'mesh-setup': 'Setting up' });
+  'desktop-setup': 'Setting up', 'mesh-setup': 'Setting up', 'test-preparation': 'Preparing' });
 /** The job kinds that set up tools rather than build or export. */
 export const SETUP_KINDS = Object.freeze(['packager-setup', 'tool-setup', 'headset-runtime', 'desktop-setup', 'mesh-setup']);
 /**
