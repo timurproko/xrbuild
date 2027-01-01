@@ -223,7 +223,7 @@ export const action = (fn) => (...args) => fn(...args).catch(report);
 function projectIcon(src) {
   let img = projectIcons.get(src);
   if (img) return img;
-  img = new Image(); img.alt = ''; img.draggable = false; img.decoding = 'async'; img.dataset.projectIcon = '';
+  img = new Image(); img.decoding = 'async';
   img.classList.add('icon-loading');
   img.addEventListener('load', () => img.classList.remove('icon-loading'));
   img.addEventListener('error', () => { img.classList.remove('icon-loading'); if (img.src !== ICON_FALLBACK) img.src = ICON_FALLBACK; });
@@ -233,12 +233,23 @@ function projectIcon(src) {
   return img;
 }
 
-/** Puts each card's kept icon in place of the freshly drawn one, and loads the icons of every app ahead. */
 export function keepProjectIcons(nav) {
   for (const drawn of nav.querySelectorAll('.proj img[data-icon-src]')) {
-    const kept = projectIcon(drawn.dataset.iconSrc);
-    // One card per app: an element already in this list (a search showing it twice) gets a copy instead.
-    drawn.replaceWith(kept.isConnected && nav.contains(kept) ? kept.cloneNode() : kept);
+    const src = drawn.dataset.iconSrc;
+    if (drawn.dataset.projectIcon === src) continue;
+    drawn.dataset.projectIcon = src;
+    const kept = projectIcon(src);
+    // Keep React's image node in place. Warm the resource once, including for rows not in the current tab.
+    const show = () => {
+      if (drawn.dataset.projectIcon !== src) return;
+      drawn.src = kept.src;
+      drawn.classList.remove('icon-loading');
+    };
+    if (kept.classList.contains('icon-loading')) {
+      drawn.removeAttribute('src');
+      drawn.classList.add('icon-loading');
+      kept.addEventListener('load', show, { once: true });
+    } else show();
   }
   for (const p of [...state.projects, ...state.archived]) projectIcon(iconSrc(p));
 }

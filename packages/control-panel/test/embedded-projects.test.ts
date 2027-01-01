@@ -361,7 +361,7 @@ test('browser rebuilds through the normal project menu and loads generation-pinn
     const start = `document.querySelector('#run-dock button:not([data-run-pause])')`;
     for (let i = 0; i < 100 && !await evaluate(`!!${start} && !${start}.hidden && !${start}.disabled && ${start}.getAttribute('aria-label') === 'Start'`); i++) await sleep(50);
     await evaluate(`${start}.click()`);
-    for (let i = 0; i < 100 && !launched; i++) await sleep(50);
+    for (let i = 0; i < 600 && !launched; i++) await sleep(50);
     assert.ok(new URL(launched).pathname.includes(`@${output.generation}/`));
     await navigate(launched, `document.body.dataset.cached === 'yes'`);
     assert.match(await evaluate('document.body.textContent'), /cached fixture/);

@@ -6681,7 +6681,7 @@ The host SHALL show its window when it is told to, also when the panel started i
 
 ### Requirement: Apps stacks in a narrow window
 
-Apps, Debug Tests, Settings and Plugins SHALL stack their sidebar above their content below 758 px instead of scrolling sideways, and use 12 px inline padding on stacked cards. While side by side, Apps SHALL fit the displayed sidebar to the space left by the details minimum, gap and padding on load and on window resize, without changing the saved width.
+Apps, Debug Tests, Settings, Plugins and Design SHALL stack their sidebar above their content below 758 px instead of scrolling sideways, and use 12 px inline padding on stacked cards. The stacked sidebar SHALL end above the content whether the console drawer is open or closed. While side by side, Apps SHALL fit the displayed sidebar to the space left by the details minimum, gap and padding on load and on window resize, without changing the saved width.
 
 #### Scenario: Desktop Render in a 390px window
 - **WHEN** a person opens Desktop Render in a 390px-wide window
@@ -6708,6 +6708,15 @@ Apps, Debug Tests, Settings and Plugins SHALL stack their sidebar above their co
 - **WHEN** the person narrows the window to 800 px without reloading
 - **THEN** the sidebar gets narrower, the details stay beside it, and the page does not scroll sideways
 - **AND** when the window returns to its former width the sidebar returns to 400 px without another drag
+
+#### Scenario: Design below the workspace breakpoint
+- **WHEN** a person opens the Design section in a 390 px window
+- **THEN** the component list sits above the page, both lie inside the window, and the page does not scroll sideways
+
+#### Scenario: A stacked page with the console drawer open
+- **GIVEN** a window 420 px wide
+- **WHEN** a person opens the console drawer on Apps with an app selected, Settings, Plugins, Debug Tests or Design
+- **THEN** the sidebar ends above the content instead of covering it
 
 ### Requirement: Browser launch removes its preview profiles
 

@@ -14,7 +14,7 @@ const within = (root, file) => { const rel = path.relative(root,file); return re
 
 export async function headsetPackageAdb(workspace) {
   const config = path.join(workspace, 'config', 'plugins', 'platform-headset');
-  const setup = 'In that panel, open Build → Headset → Setup, finish or repair Headset Setup, then rerun check 16.';
+  const setup = 'In that panel, open Build → Headset → Setup, finish or repair Headset Setup, then rerun the test.';
   let record;
   try { record = JSON.parse(await fs.readFile(path.join(config, 'installed.json'), 'utf8')); }
   catch (error) {

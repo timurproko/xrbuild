@@ -449,7 +449,9 @@ body[data-app-run="active"]:not([data-test-run="active"]) #test-run-controls { d
    sideways: below --ds-workspace-min, 758 px under 1200 px (the compact sidebar, the detail minimum, one gap and both sides'
    inline space). A media query cannot read those tokens, so this width follows them by hand. */
 @media (width < 758px) {
-  .ds-workspace-grid--stackable { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-8); }
+  /* Rows take their content's height: the console drawer gives the workspace a fixed height, and a sidebar that clips its
+     overflow has no minimum height, so an auto row would shrink under it and the content would start behind the sidebar. */
+  .ds-workspace-grid--stackable { min-width: 0; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: var(--ds-space-8); }
   .ds-workspace-grid--stackable > .ds-card-stack > :is(.card, .ds-card):not([data-flush]),
   .ds-workspace-grid--stackable > .ds-workspace-flow .ds-card-stack > :is(.card, .ds-card):not([data-flush]) { --card-block: var(--ds-space-12); --card-inline: var(--ds-space-12); padding: var(--card-block) var(--card-inline); }
   /* A card nested deeper in the content, such as the Apps tabbed card, keeps the top edge its page set for its tabs and

@@ -177,6 +177,29 @@ export async function embeddedInputs(core: string, excluded: string | string[] =
   const split = scope === 'whole' ? { shared: fingerprint, units: Object.fromEntries(packages.map(pkg => [pkg.name, fingerprint])) as Record<string, string> } : splitInputs(tree, digests, packages);
   return { ...tree, root, sourceFingerprint: tree.fingerprint, fingerprint, scope, ...split };
 }
+/**
+ * Sizes, modification and change times and inode numbers of every file `embeddedInputs` reads, without reading any: equal stamps mean the same
+ * fingerprint. The change time moves on any write, even one that restores the modification time. A directory that cannot be read
+ * contributes its error code, so a change there still moves the stamp.
+ */
+export async function embeddedInputsStamp(core: string): Promise<string> {
+  const base = canonicalFuturePath(core), parts: string[] = [];
+  const walk = async (dir: string, label: string): Promise<void> => {
+    const names = await fs.readdir(dir).catch((error: NodeJS.ErrnoException) => { parts.push(`${label}\0${error.code}`); return [] as string[]; });
+    const stats = await inFileBatches(names.sort().filter(name => !label.startsWith('embedded') || !omit(name)), async name => ({ name, stat: await fs.lstat(path.join(dir, name)).catch(() => null) }));
+    for (const { name, stat } of stats) {
+      const next = `${label}/${name}`;
+      if (!stat) parts.push(`${next}\0gone`);
+      else if (stat.isDirectory()) await walk(path.join(dir, name), next);
+      else parts.push(`${next}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}\0${stat.ino}`);
+    }
+  };
+  await walk(path.join(base, 'embedded'), 'embedded');
+  for (const relative of CORE_TREES) await walk(path.join(base, relative), relative);
+  const files = await inFileBatches(CORE_FILES, async relative => ({ relative, stat: await fs.lstat(path.join(base, relative)).catch(() => null) }));
+  for (const { relative, stat } of files) parts.push(stat ? `${relative}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}\0${stat.ino}` : `${relative}\0missing`);
+  return inputHash(parts.join('\n'));
+}
 /** The package an `embedded/` entry belongs to: the deepest package directory that holds it, or none (shared). */
 export function packageOwner<T extends InputPackage>(packages: readonly T[]): (name: string) => T | undefined {
   const deepest = [...packages].sort((a, b) => b.relative.length - a.relative.length);

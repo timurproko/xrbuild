@@ -100,7 +100,6 @@ test('left list sidebars share Apps geometry without sharing selection or search
     })()`);
     assert.deepEqual(await measure('#projects'), { ...grouped, labelInset: null, labelGap: null, itemGap: null, groupGap: null });
     assert.equal(await evaluate(`!!document.querySelector('#projects .ds-add-action')`), false, 'Archive does not gain a creation action');
-    // A one-shot synthetic pointerover loses its anchor when the startup inventory redraws the sidebar.
     await until(`document.body.hasAttribute('data-panel-loaded')`);
     const searchPoint = await evaluate(`(() => {
       const { x, y, width, height } = document.querySelector('#search-open').getBoundingClientRect();

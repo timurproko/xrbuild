@@ -1,7 +1,7 @@
-// The ask behind these tests: one standard script for PC checks, where the person picks a check by an argument or a
-// menu number, the script starts the app, and every log lands in the script's own folder for local inspection.
+// The check engine's tests: tools/pc-checks/engine.mjs and the modules it runs. Checks start in-process through
+// fixtures/check-options.mjs, as Debug Tests starts them.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -9,7 +9,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, shownPath, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
+import { optionsFor, runCheck } from './fixtures/check-options.mjs';
+import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, shownPath, presentResults, recordingCue, refreshRepeats, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './engine.mjs';
 import { replayFaults, sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 import { renderFaults } from './render-results.mjs';
 import { eyeWidthFaults, inputsFaults } from './summaries.mjs';
@@ -20,70 +21,9 @@ import { partsFor } from './parts.mjs';
 import { watchSubsteps } from './fixtures/substeps-watch.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
-const script = path.join(folder, 'pc-checks.mjs');
 
-test('a check is picked by its name or by its menu number, with options after it', () => {
-  assert.equal(parseCommand(['sync']).check, 'sync');
-  const typed = parseCommand(['2', '--app', 'Launcher']);
-  assert.equal(typed.check, 'delay');
-  assert.equal(typed.app, 'Launcher');
-  assert.equal(parseCommand(['1']).check, 'hands');
-  assert.equal(parseCommand(['3']).check, 'sync');
-  assert.equal(parseCommand(['4', '--seconds', '30']).check, 'record');
-  assert.equal(parseCommand(['5']).check, 'eyewidth');
-  assert.equal(parseCommand(['10']).check, 'present');
-  assert.equal(parseCommand(['present', '--app', 'Launcher']).app, 'Launcher');
-  assert.equal(parseCommand(['eyewidth', '--app', 'Launcher']).app, 'Launcher');
-  const turn = parseCommand(['6', '--seconds', '30']);
-  assert.equal(turn.check, 'turn');
-  assert.equal(turn.seconds, 30);
-  assert.equal(parseCommand(['7', '--seconds', '30']).check, 'tune');
-  assert.equal(parseCommand(['tune']).check, 'tune');
-  assert.equal(parseCommand(['9']).check, 'cameraview');
-  assert.equal(parseCommand(['cameraview', '--app', 'Ascendis']).app, 'Ascendis');
-});
-
-test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['22']), /There is no check 22\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 15 \(wake\), 16 \(headset-package\), 17 \(mode\), 18 \(inputs\), 19 \(installed-package\), 20 \(handlook\), 21 \(launch\)\./);
-  assert.throws(() => parseCommand(['99']), /There is no check 99\..*15 \(wake\), 16 \(headset-package\)/);
-  // Live Pointer and Input needs a wearer's answers, so only Debug Tests offers it.
-  assert.throws(() => parseCommand(['pointer-input']), /There is no check pointer-input\./);
-  assert.equal(parseCommand(['13']).check, 'handpresets');
-  assert.equal(parseCommand(['14']).check, 'render');
-  assert.equal(parseCommand(['15']).check, 'wake');
-  assert.equal(parseCommand(['17']).check, 'mode');
-  assert.equal(parseCommand(['18']).check, 'inputs');
-  assert.equal(parseCommand(['16']).check, 'headset-package');
-  assert.equal(parseCommand(['headset-package']).check, 'headset-package');
-  assert.equal(parseCommand(['11']).check, 'headset');
-  assert.equal(parseCommand(['12']).check, 'shake');
-  assert.equal(parseCommand(['shake', '--app', 'Ascendis']).app, 'Ascendis');
-  assert.throws(() => parseCommand(['hands', '--seconds', '5']), /--seconds must be a whole number from 10 to 600\./);
-  assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the .*installed-package checks only\./);
-  assert.throws(() => parseCommand(['cameraview', '--seconds', '30']), /--seconds applies to the .*installed-package checks only\./);
-  assert.throws(() => parseCommand(['hands', '--render', '60', '--tracking', '30', '--step', '10']), /apply to the sync check only/);
-});
-
-// Installed-package acceptance: the same number or name selects the installed executable, not a panel app.
-test('installed-package accepts an executable and duration, but refuses panel options', () => {
-  const exe = 'C:\\Installed Apps\\Sample Station\\Sample Station.exe';
-  const byNumber = parseCommand(['19', '--exe', exe, '--seconds', '30']);
-  assert.equal(byNumber.check, 'installed-package');
-  assert.equal(byNumber.exe, exe);
-  assert.equal(byNumber.seconds, 30);
-  assert.equal(parseCommand(['installed-package', `--exe=${exe}`]).exe, exe);
-  assert.throws(() => parseCommand(['19', '--app', 'Launcher']), /Use --exe with installed-package/);
-  assert.throws(() => parseCommand(['hands', '--exe', exe]), /--exe applies to the installed-package check only/);
-});
-
-test('the requested embedded package check is available from the real command line', () => {
-  const output = execFileSync(process.execPath, [script, '--list'], { encoding: 'utf8' });
-  assert.match(output, /^16 headset-package:/m);
-  assert.equal(parseCommand(['headset-package']).check, 'headset-package');
-});
-
-test('a run writes its log into the folder of the script, and Git leaves that log out of the checkout', () => {
-  const log = logFileFor('hands', parseCommand(['hands']).out, new Date(2026, 11, 22, 20, 11, 57));
+test('a run writes its log into the check folder, and Git leaves that log out of the checkout', () => {
+  const log = logFileFor('hands', optionsFor(['hands']).out, new Date(2026, 11, 22, 20, 11, 57));
   assert.equal(log, path.join(folder, 'pc-check-hands-2026-12-22-201157.txt'));
   const timeline = log.replace(/\.txt$/, '-hand-timeline.json');
   const recording = path.join(folder, 'pc-check-record-2026-12-22-201157-recording', 'manifest.json');
@@ -92,8 +32,7 @@ test('a run writes its log into the folder of the script, and Git leaves that lo
   assert.equal(ignored(log), true);
   assert.equal(ignored(timeline), true);
   assert.equal(ignored(recording), true);
-  assert.equal(ignored(script), false);
-  assert.equal(ignored(path.join(folder, 'pc-checks.cmd')), false);
+  assert.equal(ignored(path.join(folder, 'engine.mjs')), false);
 });
 
 // The ask for the recording: hold the hand still, then move it slowly, then fast, so the replay has rest and motion.
@@ -173,11 +112,7 @@ test('a check that cannot reach the panel still writes its log, saying why it st
     const server = net.createServer().listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => resolve(port)); });
     server.on('error', reject);
   });
-  const child = spawn(process.execPath, [script, 'hands', '--port', String(port), '--out', out], { env: { ...process.env, XRB_PC_CHECKS_UNATTENDED: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  let stdout = '';
-  child.stdout.on('data', chunk => { stdout += chunk; });
-  const code = await new Promise(resolve => child.on('exit', resolve));
-  assert.equal(code, 1);
+  await assert.rejects(runCheck(optionsFor(['hands', '--port', String(port), '--out', out])), error => error.logged === true);
   const logs = fs.readdirSync(out);
   assert.equal(logs.length, 1);
   assert.match(logs[0], /^pc-check-hands-\d{4}-\d{2}-\d{2}-\d{6}\.txt$/);
@@ -185,7 +120,6 @@ test('a check that cannot reach the panel still writes its log, saying why it st
   assert.match(text, /Step 1 of 5: finding the XR Build control panel/);
   assert.match(text, new RegExp(`Stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.`));
   assert.match(text, new RegExp(`The check stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.\\nLocal file saved up to the stop:\\n`));
-  assert.match(stdout, /Stopped: No XR Build panel answers/);
 });
 
 // The ask for the turn check: record the cameras while the person moves a hand, then let bench:hands turn replay that
@@ -275,23 +209,28 @@ async function standInPanel(t, { workspace, host }) {
 }
 
 /**
- * Runs pc-checks.mjs unattended, as an agent tries a check, and resolves to its exit code, output folder and log.
- * `benchExe` sets XRB_TRACKER_BENCH_EXE; the caller's own is left out, so a developer's setting cannot supply the exe.
- * `localAppData` stands in for the folder whose XRBuild\logs\host.log the script reads, so a test never reads the
- * developer's own host.log.
+ * Runs a check in-process with the options of its command words, as an agent tries it unattended. Resolves to whether it
+ * stopped (code 1), its output folder, the files it wrote and its log. `benchExe` sets XRB_TRACKER_BENCH_EXE; the caller's
+ * own is left out, so a developer's setting cannot supply the exe. `localAppData` stands in for the folder whose
+ * XRBuild\logs\host.log the check reads, so a test never reads the developer's own host.log.
  */
 async function runUnattended(t, args, { benchExe, localAppData } = {}) {
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-out' });
-  const env = { ...process.env, XRB_PC_CHECKS_UNATTENDED: '1' };
-  delete env.XRB_TRACKER_BENCH_EXE;
-  if (benchExe) env.XRB_TRACKER_BENCH_EXE = benchExe;
-  if (localAppData) env.LOCALAPPDATA = localAppData;
-  const child = spawn(process.execPath, [script, ...args, '--out', out], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  child.stdout.resume(); child.stderr.resume();
-  const code = await new Promise(resolve => child.on('exit', resolve));
+  const values = { XRB_TRACKER_BENCH_EXE: benchExe };
+  if (localAppData) values.LOCALAPPDATA = localAppData;
+  setEnv(t, values);
+  let code = 0, error = null;
+  try { await runCheck(optionsFor([...args, '--out', out])); } catch (failure) { code = 1; error = failure; }
   const names = fs.readdirSync(out).sort();
   const log = names.find(name => name.endsWith('.txt'));
-  return { code, out, names, log: log ? fs.readFileSync(path.join(out, log), 'utf8') : '' };
+  return { code, out, names, log: log ? fs.readFileSync(path.join(out, log), 'utf8') : '', error };
+}
+
+/** Sets environment variables for one test; a value of undefined removes the variable. Restored when the test ends. */
+function setEnv(t, values) {
+  const saved = Object.fromEntries(Object.keys(values).map(name => [name, process.env[name]]));
+  for (const [name, value] of Object.entries(values)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+  t.after(() => { for (const [name, value] of Object.entries(saved)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
 }
 
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -333,7 +272,7 @@ for (const [check, part, expected] of [
   const workspace = await standInWorkspace(t), out = await temporaryDirectory(t,{prefix:'pc-checks-selection'});
   const port = await standInPanel(t,{workspace,host:{...currentTracker,exe:path.join(workspace,'host','app-host.exe')}});
   const starts=[], completed=[], measured=new Set();
-  await executeCheck(parseCommand([check,'--part',part,'--port',String(port),'--out',out,'--seconds','10']), {
+  await executeCheck(optionsFor([check,'--part',part,'--port',String(port),'--out',out,'--seconds','10']), {
     part:id=>starts.push(id), completed:id=>completed.push(id),
     reading:(row,id)=>{ if (row.label==='Benchmark replay' && Number.isFinite(row.trackingRate)) measured.add(id); },
   });
@@ -576,11 +515,10 @@ test('the present check starts the app with the option off, then on, and prints 
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  const saved = { local: process.env.LOCALAPPDATA, unattended: process.env.XRB_PC_CHECKS_UNATTENDED };
+  const saved = { local: process.env.LOCALAPPDATA };
   process.env.LOCALAPPDATA = local;
-  process.env.XRB_PC_CHECKS_UNATTENDED = '1';
-  t.after(() => { for (const [name, value] of [['LOCALAPPDATA', saved.local], ['XRB_PC_CHECKS_UNATTENDED', saved.unattended]]) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
-  const files = await runCheck({ ...parseCommand(['present', '--port', String(server.address().port), '--out', out]), holdSeconds: 2 });
+  t.after(() => { if (saved.local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = saved.local; });
+  const files = await runCheck({ ...optionsFor(['present', '--port', String(server.address().port), '--out', out]), holdSeconds: 2 });
   assert.deepEqual(runs.map(({ receipt, ...launch }) => launch), [
     { handTimeline: true, syncRender: false, presentNextRefresh: false },
     { handTimeline: true, syncRender: false, presentNextRefresh: false },
@@ -641,10 +579,9 @@ for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings 
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  const saved = { local: process.env.LOCALAPPDATA, unattended: process.env.XRB_PC_CHECKS_UNATTENDED };
+  const saved = { local: process.env.LOCALAPPDATA };
   process.env.LOCALAPPDATA = local;
-  process.env.XRB_PC_CHECKS_UNATTENDED = '1';
-  t.after(() => { for (const [name, value] of [['LOCALAPPDATA', saved.local], ['XRB_PC_CHECKS_UNATTENDED', saved.unattended]]) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
+  t.after(() => { if (saved.local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = saved.local; });
   // The options Debug Tests passes: the console does not offer this test.
   const readings = [];
   const files = await executeCheck({ check: 'recordings', id: 'capture', part: 'capture', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false, reading: value => readings.push(value) });
@@ -668,7 +605,7 @@ for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings 
 
 // The ask: every file of a run lives in its one folder under the person's .xrbuild/diagnostics, and the paths the log prints
 // say so. A Debug Tests log is shared as it is, so it names that folder from %USERPROFILE%, never by the user name, and a
-// file outside the person's folder by its name alone; the console script's own log keeps full paths.
+// file outside the person's folder by its name alone.
 test('a Debug Tests log names its files from the person\'s folder, never by the user name', () => {
   const home = path.join(path.parse(process.cwd()).root, 'Users', 'Field Tester'), name = 'pc-check-recordings-2026-12-31-191916.txt';
   const file = path.join(home, '.xrbuild', 'diagnostics', 'recordings', 'adbbee4a-e32c-4cdb-88ca-49cb6802cfbb', name);
@@ -767,7 +704,7 @@ for (const mode of ['reads', 'unswitchable', 'broken', 'lingering', 'settling', 
 // the tracker wrist of the hand seen most and each draw's sample and display time (packages/sdk/test/data/trim-timelines.mjs).
 // XR2-660's lab scripts (bins.ts, ahead.ts) read the same timelines: the hand tracker's wrist jitter rose from 0.5 mm still to 3.7 mm
 // above 0.8 m/s, and the pose a draw used was 22.9 ms old at its sample and 82.5 ms at its display target (15.1 and 65.2 ms
-// with the next-refresh present). The expected numbers below were worked out by a separate script, not by pc-checks.mjs.
+// with the next-refresh present). The expected numbers below were worked out by a separate script, not by the check engine.
 const handTimelines = JSON.parse(fs.readFileSync(path.join(folder, '..', '..', 'packages', 'sdk', 'test', 'data', 'hand-timelines-2026-12-25.json'), 'utf8'));
 const medianOf = values => [...values].sort((a, b) => a - b)[Math.ceil(values.length / 2) - 1];
 /** One trimmed run as a hand timeline: tracker wrists (18) with their admits (11), and each draw's sample (13) and drawn wrist (17), which sits on the tracker's own path at the display target. */
@@ -881,11 +818,8 @@ test('the shake check starts the app five times, sets Sync render and the layers
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  const env = { local: process.env.LOCALAPPDATA, unattended: process.env.XRB_PC_CHECKS_UNATTENDED };
-  process.env.LOCALAPPDATA = local;
-  process.env.XRB_PC_CHECKS_UNATTENDED = '1';
-  t.after(() => { for (const [name, value] of [['LOCALAPPDATA', env.local], ['XRB_PC_CHECKS_UNATTENDED', env.unattended]]) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
-  const files = await runCheck({ ...parseCommand(['shake', '--port', String(server.address().port), '--out', out]), holdSeconds: 2 });
+  setEnv(t, { LOCALAPPDATA: local });
+  const files = await runCheck({ ...optionsFor(['shake', '--port', String(server.address().port), '--out', out]), holdSeconds: 2 });
   const asks = writes.filter(w => w.route === 'POST /api/projects/launcher/run').map(w => [w.body.handTimeline, w.body.syncRender]);
   assert.deepEqual(asks, [[true, false], [true, true], [true, false], [true, false], [true, false]]);
   assert.deepEqual(writes.filter(w => w.route === 'POST /api/run/frame-governor').map(w => w.body.tuning), [{ frameGovernorMinFps: 45, frameGovernorTargetHz: 60, frameGovernorStepFps: 10 }]);
@@ -956,7 +890,7 @@ async function standInPlatformPanel(t, { platform, handState = 'running', onRunn
   process.env.LOCALAPPDATA = local;
   t.after(() => { if (saved === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = saved; });
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-platform' });
-  const check = () => runCheck({ ...parseCommand(['hands', '--app', 'Ascendis', '--port', String(server.address().port), '--out', out]), seconds: 2 });
+  const check = () => runCheck({ ...optionsFor(['hands', '--app', 'Ascendis', '--port', String(server.address().port), '--out', out]), seconds: 2 });
   const log = () => fs.readFileSync(path.join(out, fs.readdirSync(out)[0]), 'utf8');
   return { panel, requests, check, log };
 }
@@ -1469,7 +1403,7 @@ test('headset capture starts Wi-Fi before unplugging and edits and removes only 
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const out = await temporaryDirectory(t, { prefix: 'pc-headset-log' });
-  const [file] = await runCheck({ ...parseCommand(['headset', '--app', 'Launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 });
+  const [file] = await runCheck({ ...optionsFor(['headset', '--app', 'Launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 });
   assert.deepEqual(requests, ['duplicate launcher', 'start cable with cable connected', 'read cable same-document re-entry', 'read cable reload', 'stop cable',
     'start wifi with cable connected', 'read unplugged cable', 'read wifi same-document re-entry', 'read wifi reload', 'stop wifi', 'delete copy']);
   assert.equal(fs.readFileSync(source, 'utf8'), original);
@@ -1739,10 +1673,7 @@ test('the handpresets check starts the app with the first two Hands presets, one
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   const before = structuredClone(saved.values);
-  const env = { unattended: process.env.XRB_PC_CHECKS_UNATTENDED };
-  process.env.XRB_PC_CHECKS_UNATTENDED = '1';
-  t.after(() => { if (env.unattended === undefined) delete process.env.XRB_PC_CHECKS_UNATTENDED; else process.env.XRB_PC_CHECKS_UNATTENDED = env.unattended; });
-  const files = await runCheck({ ...parseCommand(['handpresets', '--port', String(server.address().port), '--out', out]), holdSeconds: 2 });
+  const files = await runCheck({ ...optionsFor(['handpresets', '--port', String(server.address().port), '--out', out]), holdSeconds: 2 });
   assert.deepEqual(chosenAtStart, ['p-first', 'p-second'], 'each run starts with the next listed preset, Default skipped');
   assert.deepEqual(saved.values, before, 'the app\'s saved Hands preset is put back');
   const text = fs.readFileSync(files[0], 'utf8');
@@ -1836,7 +1767,7 @@ async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = nul
   t.after(() => Object.assign(WAKE_WAIT_S, waits));
   Object.assign(WAKE_WAIT_S, { asleep: 0, again });
   const out = await temporaryDirectory(t, { prefix: 'pc-wake-log' });
-  const options = { ...parseCommand(['wake', '--app', 'launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 };
+  const options = { ...optionsFor(['wake', '--app', 'launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 };
   const [file] = await (panel ? executeCheck({ ...options, id:'wake-selection', part:'cable', platform:'headset' }, around({
     ownedOnly: true, answer: async (_question, choices) => choices[0], reading: row => readings.push(row),
     // `press`: the person presses Next once the wait after the draw has been announced.
@@ -1993,7 +1924,7 @@ async function handlookCheck(t, { presets, chosen, around = io => io }) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const out = await temporaryDirectory(t, { prefix: 'pc-handlook-log' });
-  const options = parseCommand(['handlook', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
+  const options = optionsFor(['handlook', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
   await executeCheck({ ...options, id: 'handlook-selection', part: 'all', platform: 'headset' }, around({
     ownedOnly: true, part: part => events.push(`part:${part}`), reading: row => readings.push(row),
     answer: async (question, choices) => { events.push(question); menu = question === HANDLOOK_REFERENCE && phase === 'running'; return choices[0]; },
@@ -2085,7 +2016,7 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
   const out = await temporaryDirectory(t, { prefix: 'pc-quest-wait-log' });
   // A Debug Tests-only check is not on the console, so its options are what the panel passes.
   const port = String(server.address().port), options = ['eyes', 'webxr-hands', 'pointer-input', 'voice-microphone'].includes(check) || seconds !== null ? { check, part, app: 'launcher', port: Number(port), out, render: null, tracking: null, step: null, seconds }
-    : parseCommand([check, '--part', part, '--app', 'launcher', '--port', port, '--out', out]);
+    : optionsFor([check, '--part', part, '--app', 'launcher', '--port', port, '--out', out]);
   return { run: io => executeCheck({ ...options, id: 'quest-wait', part, platform: 'headset' }, { ownedOnly: true, ...io }) };
 }
 const QUEST_OPENING = { phase: 'starting', headset: { stage: 'opening', pageLoaded: false, frameReady: false, automatic: true } };
@@ -2298,7 +2229,7 @@ test('a camera recording reaches its substeps in order: its start, then the cue 
   const workspace = await standInWorkspace(t), out = await temporaryDirectory(t, { prefix: 'pc-checks-substeps' });
   const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe: path.join(workspace, 'host', 'app-host.exe') } });
   const watch = watchSubsteps('record', {}, {});
-  await executeCheck(parseCommand(['record', '--part', 'capture', '--port', String(port), '--out', out, '--seconds', '10']), watch.io);
+  await executeCheck(optionsFor(['record', '--part', 'capture', '--port', String(port), '--out', out, '--seconds', '10']), watch.io);
   // The stand-in recorder ends within a second or two, so how many cues it reaches depends on the machine.
   const [capture] = watch.verify();
   assert.deepEqual([capture.part, capture.count, watch.positions('capture')[0]], ['capture', 4, 0]);

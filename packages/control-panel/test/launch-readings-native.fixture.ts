@@ -21,7 +21,6 @@ test('App launch on Desktop with the real host writes its readings for every ste
   f.panel.runner.start = (request: any) => f.start({ ...request, hostArgs: [...request.hostArgs, '--gpu=0'], hostExe: host, acquisitionHelper: undefined });
   const port = (f.server.server.address() as { port: number }).port, out = path.join(process.env.XRB_TEST_ROOT ?? process.env.TEMP!, 'launch-readings-report');
   fs.mkdirSync(out, { recursive: true });
-  process.env.XRB_PC_CHECKS_UNATTENDED = '1';
   let files: string[] = [];
   try {
     files = await executeCheck({ check: 'launch', id: 'native', part: 'all', platform: 'desktop', app: 'desk', port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false, answer: async () => 'Visible' });

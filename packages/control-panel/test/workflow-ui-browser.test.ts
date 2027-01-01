@@ -60,7 +60,6 @@ test('empty capability UI hides Publish/All and workflow switches retain the tit
     const tabs = '#detail [aria-label="Project workflow"]';
     await navigate(panel.url, `document.body?.hasAttribute('data-panel-loaded') && !!document.querySelector('[data-surface="publish"]')`);
     assert.equal(await evaluate(`document.querySelector('${title}')?.textContent`), 'Stable Sample');
-    // Apps now draws the name in its sidebar, whose list can be redrawn after a workflow save. Only the workflow tab strip must stay mounted.
     await evaluate(`window.fixtureTabs=document.querySelector('${tabs}'); window.fixtureTabsRemoved=false;
       window.fixtureObserver=new MutationObserver(records=>{for(const record of records)for(const node of record.removedNodes)if(node===fixtureTabs || node.contains?.(fixtureTabs))fixtureTabsRemoved=true;});
       fixtureObserver.observe(document.querySelector('#detail'),{childList:true,subtree:true});`);

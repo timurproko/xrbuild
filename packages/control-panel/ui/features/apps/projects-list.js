@@ -118,10 +118,7 @@ function showProjectMenu(id, event) {
 export function renderProjects(forceRename = false) {
   if (state.renaming && !forceRename) return;  // live updates must not throw away a name being typed
   const nav = $('#projects');
-  const focused = document.activeElement?.classList.contains('ds-search-input') ? document.activeElement : null;
-  const caret = focused ? [focused.selectionStart, focused.selectionEnd] : null;
   const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
-  hideSidebarShell();
   const archive = state.view === 'archive';
   const query = state.search?.trim().toLowerCase() ?? '';
   const searching = query !== '';
@@ -137,6 +134,7 @@ export function renderProjects(forceRename = false) {
     };
   };
   if (!state.projectsLoaded) {
+    hideSidebarShell();
     // Nothing is known yet: no tabs or counts. A failed first load says so and offers Retry instead of an empty list.
     if (!state.projectsLoadError) { hideSidebarRecovery(); nav.replaceChildren(); return; }
     showSidebarRecovery(nav, state.projectsLoadError, action(async () => { state.projectsLoadError = null; renderProjects(); await loadProjects(); }));
@@ -196,9 +194,7 @@ export function renderProjects(forceRename = false) {
   });
   keepProjectIcons(nav);
   const list = nav.querySelector('.nav-list');
-  list.scrollTop = scroll;
-  const input = nav.querySelector('.ds-search-input');
-  if (input && caret) { input.focus(); input.setSelectionRange(...caret); }  // live updates re-render while typing
+  if (list.scrollTop !== scroll) list.scrollTop = scroll;
 }
 
 

@@ -62,7 +62,7 @@ export const HANDS_WAIT_S = 360;
 export const HANDS_LATE_S = 15;
 
 // `seconds` is the default of --seconds for the checks that take it; `about` names the length the run will use.
-// `debugOnly`: run from Debug Tests alone, never offered by pc-checks.cmd, because a check the person runs belongs there.
+// `debugOnly`: a check that needs a wearer's answers or a choice of steps, so only Debug Tests runs it.
 export const CHECKS = [
   { id: 'hands', title: 'Hands', seconds: 60, about: s => `move a hand for ${s} s; records page and hand rates and the app logs`, minutes: 2 },
   { id: 'delay', title: 'Hand delay', about: () => '60-second hand timeline from camera to display', minutes: 2 },
@@ -92,7 +92,7 @@ export const CHECKS = [
   { id: 'voice-microphone', number: 27, debugOnly: true, title: 'Voice microphone in the headset', minutes: 5, about: () => 'starts a disposable Dev server copy of a Voice Assistant app on the Quest over the cable and asks what its status line says once the microphone is allowed, whether a spoken command reached the app and whether Push to talk works' },
   { id: 'pointer-input', number: 23, debugOnly: true, title: 'Live Pointer and Input', minutes: 10, about: () => 'starts a disposable Dev server copy on the Quest once per step (Realistic models, Live Pointer, Live Input), changes the Controller switch, Ray pointer\'s and Dot\'s Modes, the pointer\'s look and Input while it runs and asks what you see after each change' },
 ];
-/** A check's menu number: its place in the list unless it names one, so a number another change holds is never reused. */
+/** A check's number: its place in the list unless it names one, so a number another change holds is never reused. */
 export const numberOf = (c, i) => c.number ?? i + 1;
 function captureSeconds(check, part) {
   if (['turn','tune'].includes(check.id)) return part === 'capture' ? check.seconds : undefined;
@@ -150,13 +150,13 @@ async function findHeadsetPackagePanel(port) {
   const panels = candidates.filter(p => p && path.isAbsolute(p.workspace ?? '') &&
     (port || (p.core && path.isAbsolute(p.core) && path.relative(checkout, p.core) === '')));
   if (!panels.length) throw new Error(port
-    ? `No XR Build panel with a workspace answers on port ${port}. Open the intended panel and rerun 16 --port ${port}.`
-    : `No development panel from this checkout answers on port ${DEV_PANEL_PORTS.join(' or ')}. Open XR Build Dev, then rerun check 16. For another panel, use 16 --port followed by its port.`);
-  if (panels.length > 1) throw new Error(`Development panels answer on ports ${panels.map(p => p.port).join(' and ')}. Use 16 --port followed by the port of the panel you want.`);
+    ? `No XR Build panel with a workspace answers on port ${port}. Open the intended panel and rerun the test.`
+    : `No development panel from this checkout answers on port ${DEV_PANEL_PORTS.join(' or ')}. Open XR Build Dev, then rerun the test.`);
+  if (panels.length > 1) throw new Error(`Development panels answer on ports ${panels.map(p => p.port).join(' and ')}. Close the one you do not want, then rerun the test.`);
   const panel = panels[0];
   const { projects = [] } = await api(panel.port, 'GET', '/api/projects');
   const project = projects.find(p => p.id === 'bundled:ui-kit');
-  if (!project) throw new Error(`The panel on port ${panel.port} does not list the bundled UI Kit. Open the intended XR Build Dev panel and rerun check 16.`);
+  if (!project) throw new Error(`The panel on port ${panel.port} does not list the bundled UI Kit. Open the intended XR Build Dev panel and rerun the test.`);
   return { ...panel, project, label: appName(project) };
 }
 
