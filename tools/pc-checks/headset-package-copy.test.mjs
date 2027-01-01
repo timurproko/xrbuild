@@ -42,7 +42,7 @@ test('embedded headset package stop: select the open checkout panel even when th
   const root = await temporaryDirectory(t, { prefix: 'headset-panel' });
   const dev = path.join(root, 'checkout', '.xrbuild');
   const requests = stubPanels(t, { 5180: { workspace: path.join(root, 'profile', '.xrbuild') }, 5181: { workspace: dev } });
-  const options = optionsFor(['16', '--out', root]);
+  const options = optionsFor(['headset-package', '--out', root]);
   await assert.rejects(runCheck(options), error => error.logged === true);
   const log = await fs.readFile(options.logFile, 'utf8');
   assert.ok(log.includes(`Found the panel on port 5181; its workspace is ${dev}.`));
@@ -56,7 +56,7 @@ test('embedded headset package stop: an installed panel is not a fallback when n
     5180: { workspace: path.join(root, 'profile', '.xrbuild') },
     5192: { repo: path.join(root, 'another-checkout'), workspace: path.join(root, 'another-workspace') },
   });
-  const options = optionsFor(['16', '--out', root]);
+  const options = optionsFor(['headset-package', '--out', root]);
   await assert.rejects(runCheck(options), /No development panel.*Open XR Build Dev, then rerun the test/);
   assert.ok(requests.every(request => request.route === 'GET /api/ping' && request.port !== '5180'));
 });
@@ -65,7 +65,7 @@ test('embedded headset package stop: log Headset Setup guidance before copying i
   setPanelPort(t, '6021');
   const root = await temporaryDirectory(t, { prefix: 'headset-no-setup' });
   const requests = stubPanels(t, { 6021: { workspace: root } });
-  const options = optionsFor(['16', '--out', root]);
+  const options = optionsFor(['headset-package', '--out', root]);
   await assert.rejects(runCheck(options), setupNotice);
   assert.match(await fs.readFile(options.logFile, 'utf8'), setupNotice);
   assert.ok(requests.every(request => request.port === '6021' && request.method === 'GET'));
@@ -105,7 +105,7 @@ test('UI Kit export follow-up: the headset-package check keeps the original READ
     }
   });
 
-  const options = optionsFor(['16', '--port', '6022', '--out', root]);
+  const options = optionsFor(['headset-package', '--port', '6022', '--out', root]);
   await assert.rejects(runCheck(options), { message: cableNotice });
   assert.ok(readmeBeforeRemoval?.equals(original), 'the check must leave the copied README byte-for-byte intact');
   assert.deepEqual(await fs.readFile(source), original);
