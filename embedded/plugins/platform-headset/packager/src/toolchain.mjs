@@ -4,7 +4,7 @@ import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {META_HELPER} from './meta-helper.mjs';
 import {contextPaths,inside,plain,read,relative} from './ownership.mjs';
-import {ANDROID_SDK,GRADLE,JDK,LIBRARY,PLATFORM_TOOLS,installedAndroidSdk,installedGradle,installedJdk,installedMetaHelper,installedPlatformTools,installedTools,libraryLoaded,libraryRoot} from './install.mjs';
+import {ANDROID_SDK,GRADLE,JDK,LIBRARY,PLATFORM_TOOLS,installedAndroidSdk,installedGradle,installedJdk,installedMetaHelper,installedPlatformTools,installedSdkAdb,installedTools,libraryLoaded,libraryRoot} from './install.mjs';
 const digest=b=>createHash('sha256').update(b).digest('hex'),loaded=new Map();
 /**
  * Every library file's identity (size, change time, file id): cheap to read, and any edit, replacement or addition
@@ -66,24 +66,35 @@ export async function toolchainSteps(context,{verify}={}){
  const present=async p=>typeof p==='string'&&path.isAbsolute(p)&&await plain(p).then(()=>true,()=>false);
  let library=null;try{library=await toolchainDescriptor(context,{quick:true});}catch{}
  const recorded=await installedTools(context),receipt=recorded.library;
+ // A tool this checklist recorded at another version than it pins is older: it counts as missing and its row offers
+ // Update. A record without a version, or a tool a hand-made descriptor names instead, is kept as it is.
+ const older=(item,version,used)=>typeof item?.version==='string'&&item.version!==version&&(used===undefined||used===item.path||used===item.command);
  // A hand-made descriptor can coexist with an old Setup receipt. Only the matching managed install needs this refresh.
- const staleCache=library&&context.config.values.toolchainFile==='toolchain.json'&&receipt?.path===library.root&&receipt.version===library.source.version
-  &&library.module===path.join(library.root,LIBRARY.module)&&library.gradleReadOnlyCache===(receipt.readOnlyCache??path.join(library.paths.config,'tools','gradle-ro-cache'))
-  &&library.jdkPath===recorded.jdk?.path&&library.sdkPath===recorded.androidSdk?.path&&library.gradleCommand===recorded.gradle?.command&&receipt.metaHelper!==META_HELPER.version;
- const ready={jdk:await present(d?.jdkPath)||!!await installedJdk(context),'android-sdk':await present(d?.sdkPath)||!!await installedAndroidSdk(context),gradle:await present(d?.gradleCommand)||!!await installedGradle(context),library:!!library&&!staleCache};
+ const managed=!!library&&context.config.values.toolchainFile==='toolchain.json'&&receipt?.path===library.root
+  &&library.module===path.join(library.root,LIBRARY.module)&&library.gradleReadOnlyCache===(receipt.readOnlyCache??path.join(library.paths.config,'tools','gradle-ro-cache'));
+ const sameTools=managed&&library.jdkPath===recorded.jdk?.path&&library.sdkPath===recorded.androidSdk?.path&&library.gradleCommand===recorded.gradle?.command;
+ const staleCache=sameTools&&receipt.version===library.source.version&&receipt.metaHelper!==META_HELPER.version;
+ const update={jdk:older(recorded.jdk,JDK.version,d?.jdkPath),'android-sdk':older(recorded.androidSdk,ANDROID_SDK.version,d?.sdkPath),gradle:older(recorded.gradle,GRADLE.version,d?.gradleCommand),
+  'meta-helper':older(recorded.metaHelper,META_HELPER.version),library:managed&&(staleCache||older(receipt,LIBRARY.version))};
+ const ready={jdk:!update.jdk&&(await present(d?.jdkPath)||!!await installedJdk(context)),'android-sdk':!update['android-sdk']&&(await present(d?.sdkPath)||!!await installedAndroidSdk(context)),
+  gradle:!update.gradle&&(await present(d?.gradleCommand)||!!await installedGradle(context)),library:!!library&&!update.library};
+ const updated=(step,version)=>update[step.id]?{...step,update:true,detail:`Needs update to ${version}`}:step;
  // Installable rows carry their upstream license; the checklist asks before downloading.
- const jdk={id:'jdk',label:'Java JDK',installable:process.platform==='win32',termsUrl:JDK.license,detail:`Eclipse Temurin ${JDK.version}, about ${Math.round(JDK.size/1048576)} MB`};
+ const jdk=updated({id:'jdk',label:'Java JDK',installable:process.platform==='win32',termsUrl:JDK.license,detail:`Eclipse Temurin ${JDK.version}, about ${Math.round(JDK.size/1048576)} MB`},JDK.version);
  // The SDK's package manager runs on the JDK, so it installs only once the JDK is ready.
  const jdkReady=!!await installedJdk(context),sdkInstallable=process.platform==='win32'&&jdkReady;
- const sdk={id:'android-sdk',label:'Android SDK',installable:sdkInstallable,...(sdkInstallable?{termsUrl:ANDROID_SDK.license}:{}),detail:jdkReady?`CLI tools ${ANDROID_SDK.version}, platform tools, build tools ${ANDROID_SDK.buildTools} and Android 16, about ${Math.round(ANDROID_SDK.installedSize/1048576)} MB`:'Install Java JDK first'};
- const gradle={id:'gradle',label:'Gradle',installable:sdkInstallable,...(sdkInstallable?{termsUrl:GRADLE.license}:{}),detail:jdkReady?`Gradle ${GRADLE.version}, about ${Math.round(GRADLE.size/1048576)} MB`:'Install Java JDK first'};
+ const sdk=updated({id:'android-sdk',label:'Android SDK',installable:sdkInstallable,...(sdkInstallable?{termsUrl:ANDROID_SDK.license}:{}),detail:jdkReady?`CLI tools ${ANDROID_SDK.version}, platform tools, build tools ${ANDROID_SDK.buildTools} and Android 16, about ${Math.round(ANDROID_SDK.installedSize/1048576)} MB`:'Install Java JDK first'},ANDROID_SDK.version);
+ const gradle=updated({id:'gradle',label:'Gradle',installable:sdkInstallable,...(sdkInstallable?{termsUrl:GRADLE.license}:{}),detail:jdkReady?`Gradle ${GRADLE.version}, about ${Math.round(GRADLE.size/1048576)} MB`:'Install Java JDK first'},GRADLE.version);
  const helperInstalled=!!await installedMetaHelper(context,{verify});
  ready['meta-helper']=helperInstalled;
  const toolsReady=ready.jdk&&ready['android-sdk']&&ready.gradle,libraryInstallable=process.platform==='win32'&&toolsReady&&helperInstalled;
- const helperStep={id:'meta-helper',label:"Meta's Android Browser Helper",installable:process.platform==='win32',termsUrl:META_HELPER.license,detail:`Version ${META_HELPER.version}, about ${Math.round(META_HELPER.size/1024)} KB; packaged apps carry it so Meta's browser opens them immersive. Meta Platform Technologies SDK License`};
- const libraryDetail=!toolsReady?'Install Java JDK, Android SDK and Gradle first':!helperInstalled?"Install Meta's Android Browser Helper first":staleCache?"Refresh the offline build cache for Meta's Android Browser Helper":`Bubblewrap core ${LIBRARY.version} and offline caches for published apps, about ${Math.round(LIBRARY.installedSize/1048576)} MB plus build dependencies`;
- const libraryStep={id:'library',label:'Packaging library',installable:libraryInstallable,...(libraryInstallable?{termsUrl:LIBRARY.license}:{}),detail:libraryDetail};
- const platformTools={id:'platform-tools',label:'Android platform-tools (adb)',installable:process.platform==='win32',termsUrl:PLATFORM_TOOLS.license,detail:`Platform-Tools ${PLATFORM_TOOLS.version}, about ${Math.round(PLATFORM_TOOLS.size/1048576)} MB; runs apps on a Quest over USB or Wi-Fi without publishing`};
- ready['platform-tools']=!!await installedPlatformTools(context);
+ const helperStep=updated({id:'meta-helper',label:"Meta's Android Browser Helper",installable:process.platform==='win32',termsUrl:META_HELPER.license,detail:`Version ${META_HELPER.version}, about ${Math.round(META_HELPER.size/1024)} KB; packaged apps carry it so Meta's browser opens them immersive. Meta Platform Technologies SDK License`},META_HELPER.version);
+ const libraryDetail=!toolsReady?'Install Java JDK, Android SDK and Gradle first':!helperInstalled?"Install Meta's Android Browser Helper first":staleCache?"Refresh the offline build cache for Meta's Android Browser Helper":update.library?`Needs update to ${LIBRARY.version}`:`Bubblewrap core ${LIBRARY.version} and offline caches for published apps, about ${Math.round(LIBRARY.installedSize/1048576)} MB plus build dependencies`;
+ const libraryStep={id:'library',label:'Packaging library',installable:libraryInstallable,...(libraryInstallable?{termsUrl:LIBRARY.license}:{}),...(update.library?{update:true}:{}),detail:libraryDetail};
+ // The panel runs this step's adb, else the Android SDK's (headset-adb.ts pinnedAdb); either one makes the step ready.
+ const platformToolsRecord=await installedPlatformTools(context);
+ update['platform-tools']=!!platformToolsRecord&&older(platformToolsRecord,PLATFORM_TOOLS.version);
+ const platformTools=updated({id:'platform-tools',label:'Android platform-tools (adb)',installable:process.platform==='win32',termsUrl:PLATFORM_TOOLS.license,detail:`Platform-Tools ${PLATFORM_TOOLS.version}, about ${Math.round(PLATFORM_TOOLS.size/1048576)} MB; runs apps on a Quest over USB or Wi-Fi without publishing`},PLATFORM_TOOLS.version);
+ ready['platform-tools']=platformToolsRecord?!update['platform-tools']:await installedSdkAdb(context);
  return[jdk,sdk,gradle,helperStep,libraryStep,platformTools].map(step=>({...step,state:ready[step.id]?'ready':'missing'}));
 }

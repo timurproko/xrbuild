@@ -90,6 +90,8 @@ export interface ServerOptions {
   /** Debug Tests results (default: the person's `.xrbuild/diagnostics`). */
   diagnosticsDir?: string;
   debugTestRunner?: ConstructorParameters<typeof DebugTests>[1];
+  /** `null`: Debug Tests list no prerequisites, for tests of what a run does after Play in a workspace with no tools. */
+  debugTestPrerequisites?: null;
   /** Where earlier versions kept Debug Tests results; set only by a real launch, so its results move once. */
   legacyDiagnosticsDir?: string;
   port?: number;
@@ -397,16 +399,22 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }}, opts.legacyDiagnosticsDir),
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
     hold: browser => panel.acquireTestCapture(browser), requester: requestingProgram,
-    headsetSetup: {
-      status: identity => panel.headsetPackageSetupStatus(identity),
-      install: (identity, step, acceptTerms, signal) => panel.withTestCapture(() => panel.installHeadsetPackageTool(identity, step, acceptTerms, signal)),
-      wait: (job, signal) => {
-        const stop = () => { if (job.state === 'queued' || job.state === 'running') panel.jobs.cancel(job.id); };
-        signal.addEventListener('abort', stop, { once: true });
-        if (signal.aborted) stop();
-        return panel.jobs.wait(job).finally(() => signal.removeEventListener('abort', stop));
+    // A test's installs run from its Prerequisites before Play, through the same Headset setup rows and XR Build Dev
+    // install as the Build and Headset tabs, with the license acceptance given on each row.
+    ...(opts.debugTestPrerequisites === null ? {} : { prerequisites: {
+      setup: identity => panel.headsetPackageSetupStatus(identity),
+      install: (identity, step, acceptTerms) => panel.installHeadsetPackageTool(identity, step, acceptTerms),
+      headset: async () => {
+        const status = await panel.headsetStatus('cable'), runtime = status.runtime;
+        return { tools: status.tools && !status.setup, runtime: !status.quest || status.quest.transport !== 'usb' || status.problem ? null
+          : runtime ? { installed: runtime.installed, termsUrl: runtime.termsUrl, ...(runtime.outdated ? { outdated: true } : {}) } : 'checking' };
       },
-    },
+      installRuntime: async (acceptTerms, update) => {
+        if (update) await panel.headsetRuntimeRemove('cable');
+        return panel.headsetRuntimeSetup('cable', acceptTerms);
+      },
+      wait: async job => { const current = panel.jobs.get(job.id); return current ? panel.jobs.wait(current) : job; },
+    } }),
     outputLines: since => panel.headsetOutputLines(since),
     endCaptures: async () => {
       const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { phase?: string; take?: { id: string } | null } } | undefined;

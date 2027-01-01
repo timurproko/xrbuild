@@ -1,6 +1,12 @@
 export interface CheckPart { id: string; name: string; seconds?: number }
 export interface CheckItem { id: string; title: string; number: number; parts: CheckPart[]; platforms: string[] }
 export function preparationFor(check: string, part: string): string[];
+/** What a test needs installed before Play, as the groups the panel lists under Prerequisites (parts.mjs). */
+export type PrerequisiteGroup = 'headset-setup' | 'adb' | 'xr-build-dev';
+export function prerequisitesFor(check: string, platform: string, part?: string): PrerequisiteGroup[];
+export const ADB_MISSING: string;
+/** The Embedded Headset package test's app, whose signing identity Headset setup checks. */
+export const headsetPackageIdentity: Readonly<{ id: string; title: string; version: string }>;
 export function fileStamp(date: Date): string;
 /** The live Pointer and Input test's reading labels, and the saved fields it reads back after Stop. */
 export const LIVE_LABELS: readonly string[];
@@ -16,7 +22,8 @@ export interface LaunchReadings {
 }
 export interface CheckIO {
   sessionHeader: string; signal: AbortSignal; ownedOnly: boolean;
-  prepareHeadsetPackage?(identity: Readonly<Record<string, string>>): Promise<void>;
+  /** Throws with a short reason when something the test needs installed is no longer ready; never installs. */
+  prerequisites?(): Promise<void>;
   recover(reason: string, signal?: AbortSignal): Promise<boolean>;
   completed(id: string): void;
   part(id: string): void; instruction(text: string, preparation?: string, displayInstruction?: string, stage?: 'prepare'|'launch'|'manual-enter'|'immersive-frame'): void;

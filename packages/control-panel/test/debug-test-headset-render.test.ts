@@ -25,7 +25,7 @@ for (const scenario of [
   test(`Debug Tests ${scenario.name}`, { timeout: 30_000 }, async t => {
     const workspace = await temporaryDirectory(t, { prefix: 'check-xr-render' });
     const port = await freePort();
-    const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port, devSnapshot: true });
+    const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port, devSnapshot: true, debugTestPrerequisites: null });
     const client = runSettingsClient(app.url);
     const prepared = Promise.withResolvers<{ copy: string; view: RunSettingsView }>(), proceed = Promise.withResolvers<void>();
     const finished = Promise.withResolvers<void>();

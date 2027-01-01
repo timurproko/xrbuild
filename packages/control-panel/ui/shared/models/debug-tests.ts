@@ -1,5 +1,3 @@
-import type { PackagerSetupStatus } from './package-setup.ts';
-
 export interface CheckItem { id: string; title: string; number: number; parts: { id: string; name: string; seconds?: number }[]; platforms: string[] }
 export interface CheckSelection { check: string; part: string; app: string; platform: string }
 export interface RunFile { id: string; name: string; reference?: string; location?: 'test-runs' | 'test-captures' }
@@ -19,7 +17,6 @@ export interface CheckRun extends CheckSelection {
   outcome: 'running' | 'recorded' | 'failed' | 'incomplete' | 'stopped' | 'interrupted';
   appLabel?: string;
   preparation?: {steps: string[]; current: number};
-  headsetSetup?: { status: PackagerSetupStatus; working: boolean };
   /** Where the current step is among its questions and instructions to act on; `current` is -1 before the first. */
   substeps?: { count: number; current: number };
   /** The check is in a wait or a measurement the person can end with Next. */
@@ -30,4 +27,18 @@ export interface CheckRun extends CheckSelection {
   prompt: { id: string; question: string; choices: string[]; recovery?: boolean; settings?: string } | null;
   files: RunFile[];
 }
+/**
+ * One thing a test needs installed before Play, listed under Prerequisites with its own Install and license. A test's window
+ * never installs or asks for a license: Play waits until every item is ready.
+ */
+export interface TestPrerequisite {
+  id: string; label: string; state: 'ready' | 'missing' | 'blocked';
+  /** Why it is not ready, in a few words: what it needs first, or that it needs an update. */
+  detail?: string;
+  /** Install (or Update) can get it from here; a licensed item installs only once its license is accepted. */
+  installable?: boolean; termsUrl?: string; update?: boolean;
+  /** The last install's reason when it failed, until the next install or until the item reads ready. */
+  failed?: string;
+}
+export interface TestPrerequisites { items: TestPrerequisite[]; ready: boolean; installing: string | null }
 export interface TestState { busy: boolean; catalog: CheckItem[]; active: CheckRun | null; history: CheckRun[]; error: string | null; exe: { id: string; name: string } | null }

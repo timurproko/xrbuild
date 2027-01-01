@@ -1,4 +1,5 @@
 import { movable } from './next.mjs';
+import { questReason } from './parts.mjs';
 
 // What the person should do, or what the panel waits for, from the panel's own run state, in a few plain words. Every headset
 // test that waits for the first immersive frame says it through this one function.
@@ -142,7 +143,7 @@ export async function observeHeadset(run, values, api, sleep, step, observe, adv
   await api(run.port, 'PUT', `/api/projects/${run.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: configured });
   view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
   const device = await api(run.port, 'GET', '/api/headset/device?connection=cable');
-  if (!device.quest || device.problem || device.setup) throw new Error(device.reason || 'Connect an authorized headset over USB.');
+  if (!device.quest || device.problem || device.setup) throw new Error(questReason(device, null) || 'Connect an authorized headset over USB.');
   const previous = (await run.state()).headset?.frameDocument;
   run.started = true; run.startedMs = null;
   // Next stays offered through the wait and the measuring that follows, and once pressed it stays pressed for this step.

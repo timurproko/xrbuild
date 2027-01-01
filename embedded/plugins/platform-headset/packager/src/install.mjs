@@ -178,6 +178,12 @@ export async function installedPlatformTools(context) {
   return typeof tools?.path === 'string' && await exists(adbFile(tools.path)) ? tools : null;
 }
 
+/** The adb inside the checklist-installed Android SDK, which the panel runs when no separate platform-tools are recorded. */
+export async function installedSdkAdb(context) {
+  const sdk = (await installedTools(context)).androidSdk?.path;
+  return typeof sdk === 'string' && path.isAbsolute(sdk) && await exists(adbFile(path.join(sdk, 'platform-tools')));
+}
+
 /** Downloads, verifies and unpacks the pinned platform-tools, then records their folder. Safe to repeat. */
 export async function installPlatformTools(context, {log, fetchImpl = globalThis.fetch, extract = extractZip, signal} = {}) {
   if (process.platform !== 'win32' && extract === extractZip) throw Error('Installing platform-tools from the checklist is supported on Windows');

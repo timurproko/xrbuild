@@ -4,7 +4,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
 
-import { prep } from './parts.mjs';
+import { ADB_MISSING, prep } from './parts.mjs';
 import { movable } from './next.mjs';
 
 const exec = promisify(execFile);
@@ -15,13 +15,12 @@ const within = (root, file) => { const rel = path.relative(root,file); return re
 
 export async function headsetPackageAdb(workspace) {
   const config = path.join(workspace, 'config', 'plugins', 'platform-headset');
-  const setup = 'In that panel, open Build → Headset → Setup, finish or repair Headset Setup, then rerun the test.';
   let record;
   try { record = JSON.parse(await fs.readFile(path.join(config, 'installed.json'), 'utf8')); }
   catch (error) {
     const reason = error.code === 'ENOENT' ? 'is missing' : 'could not be read';
     // Build also needs the recorded, verified Meta helper. An adb on PATH cannot stand in for the setup record.
-    throw new Error(`The selected workspace’s Headset Setup record ${reason}. ${setup}`, { cause: error });
+    throw new Error(`The workspace's Android tools record ${reason}.`, { cause: error });
   }
   const sdk = record?.androidSdk?.path;
   for (const folder of [record?.platformTools?.path, typeof sdk === 'string' ? path.join(sdk, 'platform-tools') : null]) {
@@ -29,7 +28,7 @@ export async function headsetPackageAdb(workspace) {
     const exe = path.join(folder, process.platform === 'win32' ? 'adb.exe' : 'adb');
     if (await fs.stat(exe).then(stat => stat.isFile(), () => false)) return exe;
   }
-  throw new Error(`The selected workspace has no recorded Android platform-tools. ${setup}`);
+  throw new Error(ADB_MISSING);
 }
 
 export async function headsetPackageCheck(run, step, api, sleep, { begin, wants, answer, reading, advance, signal }) {

@@ -5,18 +5,17 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
-import { setTimeout as pause } from 'node:timers/promises';
 import type { Job } from './jobs.ts';
-import type { PackagerSetupStatus } from '../ui/shared/models/package-setup.ts';
+import type { PackagerSetupStatus, PackagerSetupStep } from '../ui/shared/models/package-setup.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { catalog, executeCheck, preparationFor, type CheckIO } from '@xr-build/pc-checks/engine';
+import { catalog, executeCheck, headsetPackageIdentity, preparationFor, prerequisitesFor, type CheckIO } from '@xr-build/pc-checks/engine';
 import { HttpError, readJson, sendJson } from './http.ts';
 import { brokenResult, missingResult, shareReading, stageOf } from './debug-test-readings.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { copyWindowsFile, requireFileCopyHost } from './debug-test-clipboard.ts';
 import { diagnosticLog, diagnosticText } from './debug-test-diagnostics.ts';
 import { plainDirectoryParents, type ExclusiveLock } from './private-storage.ts';
-import type { CheckItem, CheckRun, CheckSelection } from '../ui/shared/models/debug-tests.ts';
+import type { CheckItem, CheckRun, CheckSelection, TestPrerequisite, TestPrerequisites } from '../ui/shared/models/debug-tests.ts';
 
 const exec = promisify(execFile);
 const choices: CheckItem[] = catalog();
@@ -26,12 +25,35 @@ $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Windows applicatio
 try { $owner.Show(); $owner.Activate(); if ($d.ShowDialog($owner) -eq 'OK') { [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write($d.FileName) } } finally { $d.Dispose(); $owner.Dispose() }`;
 
 type SetupIdentity = Readonly<Record<string, string>>;
-type SetupWait = { identity: SetupIdentity; signal: AbortSignal; installing: Promise<void> | null; update(): void };
-type Ports = { headsetSetup?: {
-  status(identity: SetupIdentity): Promise<PackagerSetupStatus>;
-  install(identity: SetupIdentity, step: string, acceptTerms: boolean, signal: AbortSignal): Promise<Job>;
-  wait(job: Job, signal: AbortSignal): Promise<Job>;
-}; core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>;
+/** XR Build Dev on the Quest connected by USB, as Headset reads it: null while no Quest answers there. */
+export type RuntimeState = { installed: boolean; outdated?: boolean; termsUrl?: string } | null | 'checking';
+/** The Quest connection as the Headset status shows it: `tools` is the adb the panel reaches the Quest through. */
+export type HeadsetState = { tools: boolean; runtime: RuntimeState };
+/**
+ * What the panel installs for a test before Play. Without it, a test lists no prerequisites: tests that run checks with
+ * stub ports start straight away.
+ */
+type StartedJob = Omit<Job, 'lines'>;
+type PrerequisitePorts = {
+  /** Headset setup's rows; with an app identity, also that app's signing. */
+  setup(identity?: SetupIdentity): Promise<PackagerSetupStatus>;
+  install(identity: SetupIdentity | undefined, step: string, acceptTerms: boolean): Promise<StartedJob>;
+  headset(): Promise<HeadsetState>;
+  /** Installs XR Build Dev on the Quest; `update` replaces an older copy first. */
+  installRuntime(acceptTerms: boolean, update: boolean): Promise<StartedJob>;
+  /** The job once it ended. */
+  wait(job: StartedJob): Promise<StartedJob>;
+};
+const RUNTIME = 'xr-build-dev', ADB = 'platform-tools';
+/** A failure's first line in a few words, with folder paths reduced to their last name. */
+export const shortReason = (text: string) => {
+  const line = (text.split(/\r?\n/).find(part => part.trim()) ?? '').trim().replace(/(?:[A-Za-z]:)?[\\/](?:[^\s'"`\\/]+[\\/])+([^\\/\s'"`]+)/g, '$1');
+  return (line.length > 120 ? `${line.slice(0, 119)}…` : line) || 'Install failed.';
+};
+const setupItem = ({ id, label, state, detail, installable, termsUrl, update }: PackagerSetupStep): TestPrerequisite => state === 'ready' ? { id, label, state }
+  : { id, label, state, ...(detail && (update || !installable || state === 'blocked') ? { detail: update ? 'Needs update' : detail } : {}),
+    ...(installable ? { installable } : {}), ...(termsUrl ? { termsUrl } : {}), ...(update ? { update } : {}) };
+type Ports = { prerequisites?: PrerequisitePorts; core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>;
   /** Holds the host for a test; `browser` is where its Browser launches open. */ hold(browser?: string | null): () => void;
   /** The program holding the connection from a client port, or null when it cannot be read. */ requester?(clientPort: number): Promise<string | null>;
   /** The panel's Output lines since a time, for the report of a headset run. */ outputLines?(since: number): { at: number; line: string }[]; /** Ends a capture still recording when the run ends. */ endCaptures?(): Promise<void> };
@@ -47,7 +69,9 @@ export class DebugTests {
   }
   private respond: ((answer: string) => void) | null = null;
   private next: AbortController | null = null;
-  private setupWait: SetupWait | null = null;
+  /** The install running from Prerequisites, and each item's last failed install, by item id. */
+  private installing: string | null = null;
+  private readonly failures = new Map<string, string>();
   private selectedExe: { file: string; id: string; size: number; mtime: number } | null = null;
   private work: Promise<void> | null = null;
   private pending = false;
@@ -81,12 +105,16 @@ export class DebugTests {
     if (spec.id === 'installed-package' && !exe) throw new HttpError(400, 'Choose the installed Windows application first.');
     if (spec.id !== 'installed-package' && !['record','turn','tune'].includes(spec.id) && !app) throw new HttpError(400, 'Choose a workspace app.');
     if (this.active || this.pending || this.closing || this.ports.busy()) throw new HttpError(409, 'Stop the existing run before starting a test.');
+    if (this.installing) throw new HttpError(409, 'Wait for the install under Prerequisites to finish.');
     this.pending = true;
     let lease: ExclusiveLock | null = null, release: (() => void) | undefined;
     // The check asks for its launches from the panel's own process, so a Browser launch opens in the browser this test was
     // started from. It is read now, while this request still holds its connection.
     const browser = clientPort && this.ports.requester ? this.ports.requester(clientPort) : Promise.resolve(null);
     try {
+      // Everything the test needs installed is ready before it starts; its window never installs or asks for a license.
+      const unmet = (await this.prerequisites(spec.id, platform, part)).items.find(item => item.state !== 'ready');
+      if (unmet) throw new HttpError(409, `${unmet.label} is not ready. Install it under Prerequisites.`);
       if (exe) {
         const stat = await fs.promises.lstat(exe.file);
         if (!stat.isFile() || stat.size !== exe.size || stat.mtimeMs !== exe.mtime) throw new HttpError(409, 'The installed app changed. Choose it again.');
@@ -108,49 +136,66 @@ export class DebugTests {
     } catch (error) { await lease?.release(); release?.(); throw error; }
     finally { this.pending = false; }
   }
-  private async prepareHeadsetPackage(run: CheckRun, identity: SetupIdentity, signal: AbortSignal, update: (stage: string) => void) {
-    const setup = this.ports.headsetSetup;
-    if (!setup) throw new Error('Headset Setup is unavailable.');
-    const wait: SetupWait = { identity, signal, installing: null, update: () => update('headset-setup') };
-    this.setupWait = wait;
-    try {
-      for (;;) {
-        signal.throwIfAborted();
-        if (wait.installing) await wait.installing;
-        signal.throwIfAborted();
-        const status = await setup.status(identity);
-        signal.throwIfAborted();
-        if (wait.installing) continue;
-        const missing = status.steps?.filter(step => step.state !== 'ready') ?? [];
-        if (status.state === 'ready' && !missing.length) return;
-        if (status.state === 'unavailable' || !missing.length) throw new Error(status.reason ?? 'Headset Setup could not be checked.');
-        if (JSON.stringify(run.headsetSetup?.status) !== JSON.stringify(status)) {
-          run.headsetSetup = { status, working: false };
-          run.instruction = `Headset Setup: ${missing.map(step => step.label).join(', ')}.`;
-          wait.update();
-        }
-        await pause(1000, undefined, { signal });
-      }
-    } finally {
-      this.setupWait = null;
-      delete run.headsetSetup;
-      await wait.installing;
+  /** The items the chosen test, platform and part need installed, each with its state, as Prerequisites lists them. */
+  private async prerequisites(check: string, platform: string, part: string): Promise<TestPrerequisites> {
+    const port = this.ports.prerequisites, groups = port ? prerequisitesFor(check, platform, part) : [];
+    const items: TestPrerequisite[] = [], adbLabel = 'Android platform-tools (adb)';
+    const rows = async (identity?: SetupIdentity) => (await port!.setup(identity).catch(() => null))?.steps ?? [];
+    if (port && groups.includes('headset-setup')) {
+      const steps = await rows(headsetPackageIdentity);
+      if (!steps.length) items.push({ id: 'headset-setup', label: 'Headset setup', state: 'blocked', detail: 'Could not be checked' });
+      for (const step of steps) items.push(setupItem(step));
     }
+    const headset = port && (groups.includes('adb') || groups.includes('xr-build-dev')) ? await port.headset().catch(() => null) : null;
+    if (port && groups.includes('adb')) {
+      // The adb the Headset status uses counts as installed, so this row never disagrees with a connected Quest.
+      const step = headset?.tools ? undefined : (await rows()).find(row => row.id === ADB);
+      items.push(headset?.tools ? { id: ADB, label: adbLabel, state: 'ready' } : step ? setupItem(step) : { id: ADB, label: adbLabel, state: 'blocked', detail: 'Could not be checked' });
+    }
+    if (port && groups.includes('xr-build-dev')) {
+      const label = 'XR Build Dev on the Quest', adb = items.find(item => item.id === ADB), runtime = headset?.runtime ?? null;
+      items.push(adb?.state !== 'ready' ? { id: RUNTIME, label, state: 'blocked', detail: `Needs ${adbLabel} first` }
+        : runtime === 'checking' ? { id: RUNTIME, label, state: 'blocked', detail: 'Checking the Quest' }
+        : !runtime ? { id: RUNTIME, label, state: 'blocked', detail: 'Connect the Quest over USB to check' }
+        : runtime.installed && !runtime.outdated ? { id: RUNTIME, label, state: 'ready' }
+        : { id: RUNTIME, label, state: 'missing', installable: true, ...(runtime.termsUrl ? { termsUrl: runtime.termsUrl } : {}),
+          ...(runtime.outdated ? { update: true, detail: 'Needs update' } : {}) });
+    }
+    for (const item of items) {
+      if (item.state === 'ready') this.failures.delete(item.id);
+      const failed = this.failures.get(item.id);
+      if (failed) item.failed = failed;
+    }
+    return { items, ready: items.every(item => item.state === 'ready') && !this.installing, installing: this.installing };
   }
 
-  private async installHeadsetTool(run: CheckRun, step: string, acceptTerms: boolean): Promise<Job> {
-    const wait = this.setupWait, setup = this.ports.headsetSetup;
-    if (!setup || !wait || wait.signal.aborted || !run.headsetSetup || wait.installing) throw new HttpError(409, 'This test is not waiting for a Headset Setup install.');
-    const view = run.headsetSetup;
-    view.working = true;
-    const started = Promise.resolve().then(() => setup.install(wait.identity, step, acceptTerms, wait.signal));
-    // The test waits for the admitted job independently of the browser that opened its progress dialog.
-    wait.installing = started.then(job => setup.wait(job, wait.signal), () => null).then(() => {}).finally(() => {
-      wait.installing = null;
-      if (this.setupWait === wait) { view.working = false; wait.update(); }
-    });
-    wait.update();
-    return started;
+  /** Starts one item's install from Prerequisites, with the license acceptance the person gave on its row. */
+  private async installPrerequisite(body: Record<string, unknown>): Promise<StartedJob> {
+    const { check, platform, part, step, acceptTerms } = body, port = this.ports.prerequisites;
+    if (typeof check !== 'string' || typeof platform !== 'string' || typeof part !== 'string' || typeof step !== 'string' || typeof acceptTerms !== 'boolean') throw new HttpError(400, 'Choose a prerequisite and its license acceptance.');
+    if (this.active || this.pending || this.ports.busy()) throw new HttpError(409, 'Stop the running test before installing.');
+    if (this.installing || !port) throw new HttpError(409, 'Another install is running.');
+    const spec = choices.find(c => c.id === check);
+    if (!spec || !spec.platforms.includes(platform)) throw new HttpError(400, 'Choose a test and platform.');
+    const item = (await this.prerequisites(spec.id, platform, part)).items.find(entry => entry.id === step);
+    if (!item || item.state !== 'missing' || !item.installable) throw new HttpError(409, 'This prerequisite cannot be installed now.');
+    if (item.termsUrl && !acceptTerms) throw new HttpError(409, 'Accept the license before installing.');
+    this.installing = step; this.failures.delete(step);
+    const failed = (error: unknown) => { this.failures.set(step, shortReason(error instanceof Error ? error.message : String(error))); };
+    let job: StartedJob;
+    try {
+      job = step === RUNTIME ? await port.installRuntime(acceptTerms, !!item.update)
+        : await port.install(prerequisitesFor(check, platform, part).includes('headset-setup') ? headsetPackageIdentity : undefined, step, acceptTerms);
+    } catch (error) { this.installing = null; failed(error); this.ports.changed(''); throw error; }
+    // The outcome stays on the item's row after the progress dialog closes, whichever page started the install.
+    void port.wait(job).then(done => { if (done.state === 'failed') failed(done.error ?? 'Install failed.'); }, failed)
+      .finally(() => { this.installing = null; this.ports.changed(''); });
+    return job;
+  }
+
+  /** The first item the run's test needs that is no longer ready, if any. */
+  private async lost(run: CheckRun): Promise<TestPrerequisite | undefined> {
+    return (await this.prerequisites(run.check, run.platform, run.part)).items.find(item => item.state !== 'ready');
   }
 
   private async execute(run: CheckRun, exe: string | null, signal: AbortSignal) {
@@ -166,8 +211,7 @@ export class DebugTests {
     const complete = (id: string) => {if (!run.completed.includes(id)) run.completed.push(id);};
     const update = (stage: string) => {
       if (events.length < 1000) events.push({ at: Date.now(), stage });
-      const { headsetSetup: _liveSetup, ...saved } = run;
-      const version = structuredClone(saved), evidence = structuredClone(observations), timeline = structuredClone(events);
+      const version = structuredClone(run), evidence = structuredClone(observations), timeline = structuredClone(events);
       writes = writes.then(async () => { await archive.checkpoint(version, evidence, timeline); await archive.save(version); }).catch(error => { journalError = error; this.cancel?.abort(); });
       this.ports.log(`${run.check}: ${run.instruction}`); this.ports.changed(run.id);
     };
@@ -181,7 +225,7 @@ export class DebugTests {
     };
     const io: CheckIO = {
       ownedOnly:true, signal, sessionHeader:this.leaseHeader!,
-      prepareHeadsetPackage: identity => this.prepareHeadsetPackage(run, identity, signal, update),
+      prerequisites: async () => { const item = await this.lost(run); if (item) throw new Error(`${item.label} is no longer ready. See Prerequisites.`); },
       recover: async (reason, recoverSignal) => {
         run.diagnostic = reason; run.instruction = reason; update('stalled');
         if (run.attempt > 1 || await question(reason,['Relaunch step','Save failure'],true, undefined, undefined, recoverSignal) !== 'Relaunch step') return false;
@@ -251,6 +295,9 @@ export class DebugTests {
         } catch (error) {
           signal.throwIfAborted();
           const reason = (error as Error).message; run.diagnostic = reason; run.instruction = reason; update('failed');
+          // Something the test needs went missing after Play: the run ends and the item shows under Prerequisites again.
+          const gone = await this.lost(run).catch(() => undefined);
+          if (gone) throw new Error(`${gone.label} is no longer ready. See Prerequisites.`);
           if (run.attempt > 1 || run.current || /could not confirm cancellation|could not remove|could not close/i.test(reason)) throw error;
           if (await question(reason, ['Retry preparation','Save failure'], true) !== 'Retry preparation') throw error;
           run.attempt++; run.current = null; run.substeps = undefined; if (run.preparation) run.preparation.current = 0; run.instruction = 'Checking prerequisites again.'; update('retry');
@@ -287,11 +334,12 @@ export class DebugTests {
       if (!this.active || !this.note || body.kind !== 'photo' && body.kind !== 'hands') throw new HttpError(409,'No test is running to note a capture in.');
       this.note(body.kind === 'photo' ? 'Photo' : 'Hands'); sendJson(res,200,{ noted:true });
     }
-    else if (route === '/headset-setup') {
-      const run = this.active;
-      if (!run || body.run !== run.id || run.check !== 'headset-package') throw new HttpError(409, 'This test is no longer waiting for Headset Setup.');
-      if (typeof body.step !== 'string' || !/^[a-z0-9-]{1,40}$/.test(body.step) || typeof body.acceptTerms !== 'boolean') throw new HttpError(400, 'Choose a Headset Setup step and its licence acceptance.');
-      const job = await this.installHeadsetTool(run, body.step, body.acceptTerms);
+    else if (route === '/prerequisites') {
+      const { check, platform, part } = body, spec = choices.find(c => c.id === check);
+      if (!spec || typeof platform !== 'string' || !spec.platforms.includes(platform) || typeof part !== 'string') throw new HttpError(400, 'Choose a test and platform.');
+      sendJson(res, 200, await this.prerequisites(spec.id, platform, part));
+    } else if (route === '/install') {
+      const job = await this.installPrerequisite(body);
       sendJson(res, 202, { ...job, lines: undefined });
     } else if (route === '/answer' || route === '/stop' || route === '/next') {
       const run = this.active; if (!run || body.run !== run.id) throw new HttpError(409,'This run is no longer active.');

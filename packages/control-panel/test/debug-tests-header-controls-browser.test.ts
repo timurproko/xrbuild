@@ -22,7 +22,7 @@ const running = (check: string, platform: string, fields: Partial<CheckRun>): Ch
   id: `run-${check}`, check, part: 'all', platform, app: 'bundled:ui-kit', build: 'test', start: started,
   status: 'Running', outcome: 'running', current: null, completed: [], instruction: '', attempt: 1, prompt: null, files: [], ...fields,
 });
-const PREPARATION = { steps: ['Check Headset Setup', 'Prepare UI Kit and check USB', 'Build the headset package', 'Transfer and install', 'Verify the installed package'], current: 0 };
+const PREPARATION = { steps: ['Prepare UI Kit and check USB', 'Build the headset package', 'Transfer and install', 'Verify the installed package'], current: 0 };
 // Each state a run shows, with the title its dialog then shows and whether Next step may be pressed.
 const STATES: { what: string; run: CheckRun; title: string; next: boolean }[] = [
   { what: 'a Desktop test preparing', title: 'Prepare test', next: false,
@@ -74,6 +74,8 @@ test('Debug Tests: Stop and Next step sit in the header\'s run control in every 
     };
     on<{ requestId: string; request: { url: string; method: string; postData?: string } }>('Fetch.requestPaused', ({ requestId, request }) => {
       if (request.method === 'GET') { reply(requestId, { catalog: checks, busy: false, active: tests.active, history: [], exe: null, error: null }); return; }
+      // What a test needs installed is read between tests; none is needed here.
+      if (request.url.endsWith('/prerequisites')) { reply(requestId, { items: [], ready: true, installing: null }); return; }
       tests.posts.push({ route: new URL(request.url).pathname.slice('/api/debug/tests'.length), body: JSON.parse(request.postData ?? '{}') });
       reply(requestId, { accepted: true });
     });

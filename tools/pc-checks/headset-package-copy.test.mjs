@@ -9,7 +9,7 @@ import { optionsFor, runCheck } from './fixtures/check-options.mjs';
 const checkout = path.resolve(SCRIPT_FOLDER, '../..');
 const uiKit = { id: 'bundled:ui-kit', manifest: { name: 'UI Kit' } };
 const cableNotice = 'Plug in the Quest with a USB cable and turn on Developer Mode';
-const setupNotice = /Headset Setup record is missing.*Build → Headset → Setup.*rerun the test/;
+const setupNotice = /The workspace's Android tools record is missing\./;
 
 function setPanelPort(t, port) {
   const previous = process.env.XRB_PANEL_PORT;
@@ -61,7 +61,7 @@ test('embedded headset package stop: an installed panel is not a fallback when n
   assert.ok(requests.every(request => request.route === 'GET /api/ping' && request.port !== '5180'));
 });
 
-test('embedded headset package stop: log Headset Setup guidance before copying if the selected workspace has no record', async t => {
+test('embedded headset package stop: log the missing Android tools record before copying, with no install steps', async t => {
   setPanelPort(t, '6021');
   const root = await temporaryDirectory(t, { prefix: 'headset-no-setup' });
   const requests = stubPanels(t, { 6021: { workspace: root } });

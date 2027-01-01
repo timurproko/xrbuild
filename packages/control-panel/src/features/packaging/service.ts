@@ -387,16 +387,18 @@ export async function packageSetupStatus(manifest: Manifest, registry: PackagerD
   return readPackagerSetup(packager, packageIdentityOf(manifest, packaging.platform, packager.identityFields, publishedOnly(packager)));
 }
 
-export async function readPackagerSetup(packager: Packager, identity: Readonly<Record<string, string>>): Promise<PackagerSetupStatus> {
+/** Without an identity, only the packager's tool rows: an app's own rows (its signing) need the app. */
+export async function readPackagerSetup(packager: Packager, identity?: Readonly<Record<string, string>>): Promise<PackagerSetupStatus> {
   if (!packager.setupStatus) return { state: 'ready' };
   let status: unknown;
-  try { status = await packager.setupStatus({ identity: Object.freeze(identity) }); }
+  try { status = await packager.setupStatus(identity ? { identity: Object.freeze(identity) } : undefined); }
   catch { return { state: 'unavailable', reason: 'Could not check packaging prerequisites. Try again later.' }; }
   if (!validSetupStatus(status)) return { state: 'unavailable', reason: 'Packager returned an invalid prerequisite status.' };
   const { state, reason, termsUrl, steps } = status;
   return { state, ...(reason !== undefined ? { reason } : {}), ...(termsUrl !== undefined ? { termsUrl } : {}),
-    ...(steps ? { steps: steps.map(({ id, label, state: stepState, detail, installable, termsUrl: stepTerms }) => ({ id, label, state: stepState,
-      ...(detail !== undefined ? { detail } : {}), ...(installable ? { installable } : {}), ...(stepTerms ? { termsUrl: stepTerms } : {}) })) } : {}) };
+    ...(steps ? { steps: steps.map(({ id, label, state: stepState, detail, installable, termsUrl: stepTerms, update }) => ({ id, label, state: stepState,
+      ...(detail !== undefined ? { detail } : {}), ...(installable ? { installable } : {}), ...(stepTerms ? { termsUrl: stepTerms } : {}),
+      ...(update && stepState === 'missing' ? { update } : {}) })) } : {}) };
 }
 
 export function selectedPackager(manifest: Manifest, registry: PackagerDiscovery) {

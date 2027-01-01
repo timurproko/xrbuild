@@ -11,7 +11,7 @@ import { backdropPixels } from './helpers/backdrop-pixels.ts';
 
 test('Debug Test: choose a later part and stop in its preparation dialog without launching the package', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+90000}, async t=>{
   const workspace=await temporaryDirectory(t,{prefix:'debug-test-ui'});
-  const panel=createServer({repo:REPO,workspace,diagnosticsDir:path.join(workspace,'diagnostics'),port:await freePort()});
+  const panel=createServer({repo:REPO,workspace,diagnosticsDir:path.join(workspace,'diagnostics'),port:await freePort(),debugTestPrerequisites:null});
   await new Promise<void>(resolve=>panel.server.listen(panel.port,'127.0.0.1',resolve));t.after(()=>panel.close());
   // No Quest on the cable, whatever this computer has plugged in.
   panel.panel.headsetStatus = async () => ({ tools: true, quest: null, reason: 'No Quest is connected over USB.', problem: false });
@@ -78,7 +78,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await wait(evaluate,`!!document.querySelector('dialog[open]') && !!${button('Retry preparation')}`);
     assert.equal(await evaluate(`document.querySelector('dialog[open] strong.ds-dialog-title').textContent`),'Prepare test');
     const preparation = await evaluate(`Array.from(document.querySelectorAll('dialog [aria-label="Preparation progress"] li'),li=>li.textContent)`);
-    assert.deepEqual(preparation,['1. Check Headset SetupNot ready','2. Prepare UI Kit and check USB','3. Build the headset package','4. Transfer and install','5. Verify the installed package']);
+    assert.deepEqual(preparation,['1. Prepare UI Kit and check USBNot ready','2. Build the headset package','3. Transfer and install','4. Verify the installed package']);
     // The captain's ask: "lets not have stop next button here". The dialog holds only the answers; Stop and Next step are
     // in the header's run control, Next disabled while the preparation question waits for its answer.
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('dialog[open] button:not(.ds-drag-handle)'),b=>b.textContent)`),['Retry preparation','Save failure']);

@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { adbInterface, adbServerPid, adbVersion, badgeOf, classifyMiss, connectionVerdicts, describeInventory, describePnp, drops, powerWords, readInventory, readPnp, transportSteps, PLUGGED_LEGS, AWAKE_LEGS } from './connection-evidence.mjs';
 import { movable } from './next.mjs';
+import { ADB_MISSING } from './parts.mjs';
 import { wakeAttempt } from './wake-evidence.mjs';
 
 const exec = promisify(execFile);
@@ -370,7 +371,7 @@ async function recoveryStep(ctx) {
 /** The check's runner: `begin(part)` says whether the person chose that part, and marks where it starts. */
 export async function connectionCheck(run, { step, api, ask: answer, reading, begin, instruction, signal, advance }, { readers = null, times = TIMES } = {}) {
   const adb = readers ? null : await panelAdb(run.workspace);
-  if (!readers && !adb) throw new Error('The workspace has no Android tools from Headset Setup. Finish Headset Setup in the panel, then run this test again.');
+  if (!readers && !adb) throw new Error(ADB_MISSING);
   readers ??= machineReaders(adb);
   const readings = new Readings(run, { api, readers, signal, times, instruction }), stops = [], moves = [];
   const ctx = { run, api, readers, readings, step, ask: answer, reading, instruction, signal, times };
