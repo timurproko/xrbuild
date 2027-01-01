@@ -1,8 +1,9 @@
 // What the Apps page knew when an Update restarted the panel, handed to the page the restart loads. The new panel's first
 // reads wait for its plugin discovery, which takes seconds after a restart; the new page draws the apps, the run and the
-// selected app's settings from these values at once, shows, and replaces them as the panel answers. Start, Build and
-// Publish show Refreshing meanwhile (state.lastKnown), and Restarting stays up until the reads have loaded.
-import { buildSettings, runSettings } from './api.js';
+// selected app's settings, its Debug choices and the app icons from these values at once, shows, and replaces them as the
+// panel answers. Start, Build and Publish show Refreshing meanwhile (state.lastKnown), and Restarting stays up until the
+// reads have loaded.
+import { activity, buildSettings, knownProjectIcons, runSettings, seedProjectIcons } from './api.js';
 import { state } from './core.js';
 import { knownProjectsAnswer, showKnownProjects } from './loading.js';
 
@@ -17,10 +18,14 @@ const MAX_AGE_MS = 120000;
 export function keepLastKnown(view = window) {
   const projects = knownProjectsAnswer();
   if (!projects) return;
-  const selected = state.selected;
-  const known = { at: Date.now(), repo: state.repo, workspace: state.workspace, projects, run: state.run, packages: state.packages, selected,
-    views: selected ? { run: runSettings.view(selected) ?? null, build: buildSettings.view(selected) ?? null } : null };
-  try { view.sessionStorage.setItem(KEY, JSON.stringify(known)); } catch { /* Without it the new page waits for its reads, as before. */ }
+  // Without the values (a full quota, an icon the canvas refuses) the new page waits for its reads, as before.
+  try {
+    const selected = state.selected;
+    const known = { at: Date.now(), repo: state.repo, workspace: state.workspace, projects, run: state.run, packages: state.packages, selected,
+      views: selected ? { run: runSettings.view(selected) ?? null, build: buildSettings.view(selected) ?? null } : null,
+      debug: activity?.debug?.known?.() ?? null, icons: knownProjectIcons() };
+    view.sessionStorage.setItem(KEY, JSON.stringify(known));
+  } catch (error) { console.warn('The values this page knew were not kept for the page after the restart', error); }
 }
 
 /** Taken once: the values are for the one page the restart loads. */
@@ -49,6 +54,8 @@ export async function showLastKnown(known) {
       if (known.views.run) runSettings.seed(known.selected, known.views.run);
       if (known.views.build) buildSettings.seed(known.selected, known.views.build);
     }
+    if (known.debug) activity?.debug?.seed?.(known.debug);
+    if (known.icons) seedProjectIcons(known.icons);
     state.lastKnown = true;
     await showKnownProjects(known.projects);
     return true;

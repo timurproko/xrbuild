@@ -481,18 +481,23 @@ async function writeDemoApp(workspace: string, manifest: object = DEMO_APP) {
 }
 const demoCaption = `document.querySelector('[name="appSettings.caption"]')`;
 const startControl = `document.querySelector('#run-dock button:not([data-run-pause])')`;
+const debugSection = `!!document.querySelector('[data-settings-key="debug"]')`;
+const demoIcon = `(() => { const img = [...document.querySelectorAll('.proj')].find(row => row.textContent.includes('Demo'))?.querySelector('img');
+  return !!img?.complete && img.naturalWidth > 0 && !img.classList.contains('icon-loading'); })()`;
 
 // The owner asked that after an Update the new page shows at once, drawn from the values the page before it knew, while the
-// new panel's first reads run: only the affected control shows Refreshing, and Start never shows ready on those values.
+// new panel's first reads run: only the affected control shows Refreshing, and Start never shows ready on those values. The
+// rest stays as it was, the Debug settings and the app's icon included, so nothing moves when the reads answer.
 test('after an Update the new page shows the app it knew while the new panel reads, with Start refreshing', options, async t => {
-  const projectsRead = Promise.withResolvers<void>();
+  const reads = Promise.withResolvers<void>();
   let projectsAsked = false;
   const f = await activationFixture(t, {
     async prepareReplacement(server) {
       interceptReads(server, (route, response, forward) => {
-        if (route?.split('?')[0] !== '/api/projects') return false;
-        projectsAsked = true;
-        void projectsRead.promise.then(() => { if (!response.destroyed) forward(); });
+        const at = route?.split('?')[0] ?? '';
+        if (at !== '/api/projects' && at !== '/api/debug' && !at.endsWith('/icon')) return false;
+        if (at === '/api/projects') projectsAsked = true;
+        void reads.promise.then(() => { if (!response.destroyed) forward(); });
         return true;
       });
     },
@@ -502,31 +507,33 @@ test('after an Update the new page shows the app it knew while the new panel rea
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'demo');` });
       const ready = `${demoCaption}?.value === 'Example' && !${startControl}.disabled && ${startControl}.dataset.tooltip === 'Start'`;
-      await navigate(f.url, `document.body.hasAttribute('data-panel-loaded') && ${ready}`);
+      await navigate(f.url, `document.body.hasAttribute('data-panel-loaded') && ${ready} && ${debugSection} && ${demoIcon}`);
       await evaluate(`window.__beforeUpdate = true; ${olderFiles}`);
       await until(() => f.original.hub.size > 0, 'Apps connected before Update');
       await f.start();
       await until(() => projectsAsked, 'the new page asked the new panel for its apps');
-      await until(() => evaluate(`!window.__beforeUpdate && !document.body.hasAttribute('data-page-shell-pending') && ${demoCaption}?.value === 'Example'`),
-        'the new page shows the app and its settings while the read runs');
-      assert.deepEqual(await evaluate(`({ restarting: ${labelShown}, disabled: ${startControl}.disabled, tooltip: ${startControl}.dataset.tooltip })`),
-        { restarting: true, disabled: true, tooltip: 'Refreshing' }, 'Start waits for the new panel under Restarting');
-      projectsRead.resolve();
-      await until(() => evaluate(`${label}?.hidden && ${ready}`), 'Start is ready once the restart is over');
+      await until(() => evaluate(`!window.__beforeUpdate && !document.body.hasAttribute('data-page-shell-pending') && ${demoCaption}?.value === 'Example' && ${demoIcon}`),
+        'the new page shows the app, its icon and its settings while the reads run');
+      assert.deepEqual(await evaluate(`({ restarting: ${labelShown}, disabled: ${startControl}.disabled, tooltip: ${startControl}.dataset.tooltip, debug: ${debugSection} })`),
+        { restarting: true, disabled: true, tooltip: 'Refreshing', debug: true }, 'Start waits for the new panel under Restarting; Debug stays');
+      reads.resolve();
+      await until(() => evaluate(`${label}?.hidden && ${ready} && ${debugSection}`), 'Start is ready once the restart is over');
     });
-  } finally { projectsRead.resolve(); }
+  } finally { reads.resolve(); }
 });
 
 // The owner's picture showed an app as broken while XR Build restarted after an Update: the panel still answering ran the code
-// from before the Update and read the updated manifest with it. Until the restart the page keeps the apps it knew.
-test('after an Update the page keeps the apps it knew until the restart instead of the old panel reading the updated files', options, async t => {
+// from before the Update and read the updated manifest with it. Until the restart the page keeps the apps and plugins it knew.
+test('after an Update the page keeps the apps and plugins it knew until the restart instead of the old panel reading the updated files', options, async t => {
   const f = await activationFixture(t);
   f.original.panel.onRestart = () => {};
-  const reads = { projects: 0, packages: 0 };
+  const reads = { projects: 0, packages: 0, plugins: 0, navigation: 0 };
   interceptReads(f.original, route => {
     const at = route?.split('?')[0];
     if (at === '/api/projects') reads.projects++;
     if (at === '/api/packages') reads.packages++;
+    if (at === '/api/plugins') reads.plugins++;
+    if (at === '/api/navigation') reads.navigation++;
     return false;
   });
   await writeDemoApp(f.workspace.checkout);
@@ -544,6 +551,11 @@ test('after an Update the page keeps the apps it knew until the restart instead 
     assert.equal(reads.projects, before.projects, 'the page did not read the apps from the panel that runs the code from before the Update');
     assert.deepEqual(await evaluate(`({ caption: ${demoCaption}?.value ?? null, errors: document.querySelector('#detail .errors')?.textContent ?? null })`),
       { caption: 'Example', errors: null });
+    const beforePlugins = { ...reads };
+    f.original.hub.send('plugins-changed', {});
+    // A plugin change reads the navigation right before the plugins (live-events.js).
+    await until(() => reads.navigation > beforePlugins.navigation, 'the page acted on the plugin change');
+    assert.equal(reads.plugins, beforePlugins.plugins, 'the page did not read the plugins from the panel that runs the code from before the Update');
   });
 });
 

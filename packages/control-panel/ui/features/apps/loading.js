@@ -147,7 +147,7 @@ export async function loadProjects(afterDiscovery = false) {
   await projectReads.afterChange(afterDiscovery);
 }
 
-let heldForUpdate = false, reloadHeld = false;
+let heldForUpdate = false, reloadHeld = false, pluginsHeld = false;
 
 /** Loads the projects again for an event or a timer; a read already under way still shows what it read. */
 export async function reloadProjectsInBackground(afterDiscovery = false) {
@@ -157,13 +157,16 @@ export async function reloadProjectsInBackground(afterDiscovery = false) {
 
 /**
  * From the moment an Update changes the files until the panel restarts, the panel that answers still runs the code from
- * before the Update and reads the updated files with it: an app whose manifest uses something new would show as broken.
- * Meanwhile the list keeps the apps it last read, and a reload an event asks for waits. Letting go reloads once if one was
- * asked for; a page that carries on with the new panel reads it anyway (live-events.js).
+ * before the Update and reads the updated files with it: an app whose manifest uses something new would show as broken,
+ * and its plugin list can miss platforms (Headset) while it prepares the restart. Meanwhile the page keeps the apps and
+ * plugins it last read, and a reload asked for waits. Letting go reloads once what was asked for; a page that carries on
+ * with the new panel reads it anyway (live-events.js).
  */
 export function holdProjectReloads(held) {
   heldForUpdate = held;
-  if (held || !reloadHeld) return;
+  if (held) return;
+  if (pluginsHeld) { pluginsHeld = false; loadPlugins({ quiet: true }).catch(report); }
+  if (!reloadHeld) return;
   reloadHeld = false;
   reloadProjectsInBackground().catch(report);
 }
@@ -394,6 +397,7 @@ export let pluginRequests = 0;
 
 /** `quiet` is for the panel's own timers: the screens list stays shown while the read runs. */
 export const loadPlugins = async ({ quiet = false, required = false } = {}) => {
+  if (heldForUpdate && !required) { pluginsHeld = true; return; }
   if (!quiet) pluginRequests++;
   if (state.pluginsLoaded && !quiet) redrawSettingsCard();
   try {
