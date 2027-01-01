@@ -107,19 +107,15 @@ export class BrowserBuild {
     const before = p.workingRoot ? await effectiveInputFingerprint(repo, p) : null;
     // Taken before the build, so an edit made while it runs leaves the receipt behind the files and the app out of date.
     const inputs = await this.buildInputsOf(p, m);
+    const saved = await readProject(p.dir, p.id, p.section);
+    if (!saved?.manifest) throw new Error('Project settings changed during Build. Review them and try again.');
     if (p.workingRoot) await markEffectiveBuildFailed(repo, workspace, p);
     await this.clearDevDependencyCache(p, ctx);
     await this.executeBrowserBuild(p, m, ctx, install.refresh ?? false, install.unfrozen ?? false);
     if (before && before !== await effectiveInputFingerprint(repo, p)) throw new HttpError(409, 'Project source changed during Build; try again');
     const entry = this.port.entryOf(p, m);
-    if (p.workingRoot) {
-      const currentMtimeMs = (await fs.stat(path.join(p.dir, projectManifest(p)))).mtimeMs;
-      if (currentMtimeMs !== p.manifestMtimeMs) throw new Error('Project settings changed during Build. Review them and try again.');
-    } else {
-      const current = await readProject(p.dir, p.id, p.section);
-      const now = await this.buildInputsOf(p, current?.manifest ?? m);
-      if (JSON.stringify(now.manifest) !== JSON.stringify(inputs.manifest)) throw new Error('Project settings changed during Build. Review them and try again.');
-    }
+    const current = await readProject(p.dir, p.id, p.section);
+    if (!current?.manifest || JSON.stringify(current.manifest) !== JSON.stringify(saved.manifest)) throw new Error('Project settings changed during Build. Review them and try again.');
     await this.recordBrowserBuild(p, entry, inputs);
     await verifyBuildReceipt(workspace, p.id, p.manifestMtimeMs, entry, undefined, inputs);
   }

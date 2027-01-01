@@ -888,7 +888,7 @@ const RUNNERS = {
   wake: (run, options, step) => wakeCheck(run, secondsOf('wake', options), { ...observationIO(run, step), answer: context().answer ? ask : null }),
   connection: (run, options, step) => connectionCheck(run, { ...observationIO(run, step), begin: part => begin(options, part), instruction: (text, display, wait) => context().instruction?.(text, undefined, display, undefined, wait), countdown: (...count) => context().countdown?.(...count), signal: context().signal }),
   async 'headset-package'(run, options, step) {
-    return headsetPackageCheck(run, step, api, sleep, { advance: () => context().advance?.(), signal: context().signal, reading:context().reading, begin: part => begin(options, part), wants: part => wants(options, part), answer: context().answer ? ask : null });
+    return headsetPackageCheck(run, step, api, sleep, { advance: () => context().advance?.(), signal: context().signal, reading:context().reading, watchPackage:context().watchPackage, begin: part => begin(options, part), wants: part => wants(options, part), answer: context().answer ? ask : null });
   },
   async 'pointer-input'(run, options, step) {
     const rows = [];

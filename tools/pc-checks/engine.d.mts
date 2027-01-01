@@ -34,6 +34,7 @@ export interface CheckIO {
   sessionHeader: string; signal: AbortSignal; ownedOnly: boolean;
   /** Throws with a short reason when something the test needs installed is no longer ready; never installs. */
   prerequisites?(): Promise<void>;
+  watchPackage?(projectId: string, line: (text: string) => void): () => void;
   recover(reason: string, signal?: AbortSignal): Promise<boolean>;
   completed(id: string): void;
   part(id: string): void; instruction(text: string, preparation?: string, displayInstruction?: string, stage?: 'prepare'|'launch'|'manual-enter'|'immersive-frame', wait?: TestWait | null): void;

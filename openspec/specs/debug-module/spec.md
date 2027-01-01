@@ -1357,3 +1357,15 @@ An opened Debug test result SHALL copy its ZIP with the result's own copy button
 #### Scenario: Opening a result
 - **WHEN** a person opens a result that has a ZIP
 - **THEN** the ZIP row shows Show in Explorer and no copy button, and the result's copy button stays in sight while it is open
+
+### Requirement: Headset preparation failures identify their cause
+
+An unknown headset preparation failure SHALL show a short line naming the failed step, the first sentence of its reason without local paths, and how to find details.
+
+#### Scenario: Headset package build fails
+- **WHEN** a headset package preparation job fails for an otherwise unknown reason
+- **THEN** the test window names the package build and its first reason sentence and points to the log
+
+#### Scenario: No reason is available
+- **WHEN** headset preparation fails without a reason
+- **THEN** the window retains its generic step failure message
