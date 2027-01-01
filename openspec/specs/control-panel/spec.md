@@ -915,7 +915,7 @@ The Hands Display widget SHALL show the active mesh layer's choice disabled and 
 
 ### Requirement: One run control per header
 
-Each page's Start/Stop SHALL share one fixed-width control, centred in the header, with its lifecycle status, so neither part moves as the state changes. The status SHALL be as wide as its longest caption, centred, coloured yellow while starting, green while running, red while stopping or failed and muted when idle. The running app's dot in the Apps list SHALL follow the same status at the same moment.
+Each page's Start/Stop SHALL share one fixed-width control, centred in the header (after the brand in a window 620px wide or narrower), with its lifecycle status, so neither part moves as the state changes. The status SHALL be as wide as its longest caption, centred, coloured yellow while starting, green while running, red while stopping or failed and muted when idle. The running app's dot in the Apps list SHALL follow the same status at the same moment.
 
 #### Scenario: Run captions
 - **WHEN** the run control shows a state
@@ -940,6 +940,11 @@ Each page's Start/Stop SHALL share one fixed-width control, centred in the heade
 #### Scenario: Longer contributed lifecycle captions
 - **WHEN** the caption changes among Ready, Running, Recording, Saving, Stopped and the other standard lifecycle words
 - **THEN** the same fixed status width fits those captions, Start/Pause/Record retain their positions and the whole pill remains centered
+
+#### Scenario: Narrow window
+- **WHEN** Apps, Hands or Debug is open in a 420px-wide window and the run control shows any status, a recording's red counter included
+- **THEN** the run control follows the brand instead of sitting centred, covers neither the brand nor the controls beside it, and its whole status lies inside the window
+- **AND** header controls that no longer fit on the line wrap onto the next
 
 ### Requirement: Restart keeps the page consistent
 
@@ -6657,3 +6662,19 @@ The host SHALL show its window when it is told to, also when the panel started i
 #### Scenario: A windowed app on a chosen monitor
 - **WHEN** a windowed app runs on a chosen monitor and the host has proved its monitor
 - **THEN** the app's window is visible on that monitor
+
+### Requirement: Apps stacks in a narrow window
+
+Apps and Debug Tests SHALL stack their list above their content wherever the window is too narrow to show both side by side, 758px under 1200px, instead of scrolling sideways. Stacked, every card SHALL use 12px inline padding, so the cards line up.
+
+#### Scenario: Desktop Render in a 390px window
+- **WHEN** a person opens Desktop Render in a 390px-wide window
+- **THEN** the app list sits above the app's cards, the page does not scroll sideways, and every Render dropdown, its arrow included, lies inside the window
+
+#### Scenario: Between the narrow and the full layout
+- **WHEN** the Apps window is 700px wide
+- **THEN** the app list sits above the app's cards and the page does not scroll sideways, while the header keeps its run control centred
+
+#### Scenario: Wide enough for both
+- **WHEN** the Apps window is 758px wide or wider
+- **THEN** the app list stays beside the app's cards
