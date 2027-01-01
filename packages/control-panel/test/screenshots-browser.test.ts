@@ -766,7 +766,13 @@ test('each recording is one card: picture edge to edge, marks together top right
     // The look of a card and of a sidebar app row once its colour transitions end: the outline's colour and width, the
     // fill, the corner and any shadow, with the card's and its picture's boxes so a change of look is seen not to move them.
     const SIDEBAR = '#projects button.ds-sidebar-list-item', row = (current: boolean) => `[...document.querySelectorAll('${SIDEBAR}')].find(r => (r.getAttribute('aria-current') === 'true') === ${current})`;
-    const look = (expr: string) => evaluate(`(async () => { const e = ${expr}; await Promise.allSettled(e.getAnimations().map(a => a.finished)); const s = getComputedStyle(e), after = getComputedStyle(e, '::after'), p = e.querySelector('.ds-media-card-picture');
+    // The sidebar is drawn anew every 30 s and on each list update, which replaces its rows: a row read across a redraw has
+    // left the page and has an empty computed style, and its replacement starts unhovered, then fades its hover in. So the
+    // look is read from the element still in the page, once it is under the pointer when it should be and its fade ended.
+    const look = (expr: string, hovered = false) => evaluate(`(async () => { let e;
+      for (;;) { e = ${expr}; if (${hovered} && !e.matches(':hover')) { await new Promise(requestAnimationFrame); continue; }
+        await Promise.allSettled(e.getAnimations().map(a => a.finished)); if (e.isConnected && e === (${expr})) break; }
+      const s = getComputedStyle(e), after = getComputedStyle(e, '::after'), p = e.querySelector('.ds-media-card-picture');
       return { look: [s.borderTopColor, s.borderRightColor, s.borderBottomColor, s.borderLeftColor, s.borderTopWidth, s.backgroundColor, s.borderTopLeftRadius, s.boxShadow, after.content === 'none' ? 'none' : after.boxShadow],
         boxes: [e, p].filter(Boolean).map(b => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }) }; })()`) as Promise<{ look: string[]; boxes: number[][] }>;
     const hover = async (expr: string) => {
@@ -789,10 +795,10 @@ test('each recording is one card: picture edge to edge, marks together top right
       await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
       await away();
       const rest = { card: await look(headset), row: await look(row(false)) }, chosen = { card: await look(station), row: await look(row(true)) };
-      await hover(headset); const hovered = await look(headset);
-      await hover(row(false)); const rowHovered = await look(row(false));
-      await hover(station); const both = await look(station);
-      await hover(row(true)); const rowBoth = await look(row(true));
+      await hover(headset); const hovered = await look(headset, true);
+      await hover(row(false)); const rowHovered = await look(row(false), true);
+      await hover(station); const both = await look(station, true);
+      await hover(row(true)); const rowBoth = await look(row(true), true);
       await away();
       assert.deepEqual(rest.card.look, rest.row.look, `${theme}: a card at rest looks as an app row at rest`);
       assert.deepEqual(chosen.card.look, chosen.row.look, `${theme}: the selected card looks as the selected app row`);

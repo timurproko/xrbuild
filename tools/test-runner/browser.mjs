@@ -67,19 +67,52 @@ export async function endProfileProcesses(selection, { platform = process.platfo
 }
 
 const hasExited = child => child.exitCode !== null || child.signalCode !== null;
-const within = (promise, ms) => new Promise(resolve => {
-  const timer = setTimeout(() => resolve(false), ms);
-  promise.then(() => { clearTimeout(timer); resolve(true); });
-});
+const seconds = ms => `${(ms / 1000).toFixed(1)} s`;
 
-/** Ends the browser's whole process tree while its root still lives, so a helper it is creating goes with it. */
+/**
+ * Whether the child exits within `ms`. At the limit Windows is asked rather than the 'exit' event: a test process kept
+ * busy past the limit runs the limit's timer before the exit it queued meanwhile, so a browser that exited long before
+ * reads as still running. Elsewhere an exited child stays listed until Node reaps it, so there only the event counts.
+ */
+function exitedWithin(child, exited, ms, platform) {
+  // A process Windows refuses to answer for is read as running, so its ending goes on and its error names it.
+  const gone = () => { try { return !running(child.pid); } catch { return false; } };
+  return new Promise(resolve => {
+    const timer = setTimeout(() => platform === 'win32' && gone() ? exited.then(() => resolve(true)) : resolve(false), ms);
+    exited.then(() => { clearTimeout(timer); resolve(true); });
+  });
+}
+
+/**
+ * Ends the browser's whole process tree while its root still lives, so a helper it is creating goes with it. Returns how
+ * that went, for the error of a browser that then does not exit.
+ */
 async function endTree(child, platform) {
   if (platform === 'win32') {
-    const taskkill = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
-    const ended = await new Promise(resolve => execFile(taskkill, ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 10_000 }, error => resolve(!error)));
-    if (ended) return;
+    const taskkill = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'), started = performance.now();
+    const error = await new Promise(resolve => execFile(taskkill, ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 10_000 }, resolve));
+    const took = seconds(performance.now() - started);
+    if (!error) return `taskkill ended its tree in ${took}`;
+    child.kill('SIGKILL');
+    return `taskkill failed in ${took} (${error.killed ? 'stopped at its 10 s limit' : (error.message.split(/\r?\n/).find(line => /ERROR/i.test(line)) ?? error.message).trim()}), so only the browser was ended`;
   }
   child.kill('SIGKILL');
+  return 'the browser was sent SIGKILL';
+}
+
+// What Windows holds of a process that did not exit after it was ended: a process whose threads wait in the kernel
+// (pending disk I/O, a driver) cannot finish terminating, while one no longer listed has exited.
+const PROCESS_VIEW = target => `$ErrorActionPreference = 'Stop'; $p = Get-Process -Id ${target} -ErrorAction SilentlyContinue
+if (-not $p) { 'Windows no longer lists it'; return }
+$threads = @($p.Threads | Group-Object { if ([string]$_.ThreadState -eq 'Wait') { "waiting ($($_.WaitReason))" } else { [string]$_.ThreadState } } | ForEach-Object { "$($_.Count) $($_.Name)" })
+$started = try { $p.StartTime.ToString('HH:mm:ss.fff') } catch { 'unknown' }
+$cpu = try { '{0:N1} s' -f $p.TotalProcessorTime.TotalSeconds } catch { 'unknown' }
+"Windows still lists $($p.ProcessName).exe ${target}: started $started, CPU $cpu, $($p.HandleCount) handles, threads: $(if ($threads.Count) { $threads -join ', ' } else { 'none' })"`;
+
+function processView(pid, platform) {
+  if (platform !== 'win32') return Promise.resolve(running(pid) ? 'it still runs' : 'it no longer runs');
+  return new Promise(resolve => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PROCESS_VIEW(pid)], { windowsHide: true, timeout: 30_000 },
+    (error, stdout, stderr) => resolve(error ? `Windows could not be asked about it: ${stderr.trim() || error.message}` : stdout.trim())));
 }
 
 /**
@@ -91,10 +124,12 @@ export async function endTestBrowser(child, { profile, graceMs = BROWSER_EXIT_GR
   if (!child.pid) return { forced: false, ended: [] };
   const exited = hasExited(child) ? Promise.resolve() : new Promise(resolve => child.once('exit', () => resolve()));
   let forced = false;
-  if (!await within(exited, graceMs)) {
+  if (!await exitedWithin(child, exited, graceMs, platform)) {
     forced = true;
-    await endTree(child, platform);
-    if (!await within(exited, ENDED_EXIT_LIMIT_MS)) throw new Error(`Browser ${child.pid} did not exit after it was ended`);
+    const ending = await endTree(child, platform);
+    if (!await exitedWithin(child, exited, ENDED_EXIT_LIMIT_MS, platform)) {
+      throw new Error(`Browser ${child.pid} did not exit within ${seconds(ENDED_EXIT_LIMIT_MS)} after it was ended (${ending}). ${await processView(child.pid, platform)}`);
+    }
   }
   // A crash ends the browser as abruptly as a forced end does.
   const abrupt = forced || child.exitCode !== 0;

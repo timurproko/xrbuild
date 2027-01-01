@@ -26,7 +26,7 @@ test('Apps and Design Main use the same layout templates, card rhythm and docume
     const measure = (design: boolean) => evaluate(`(()=>{
       const header=document.querySelector('.ds-app-bar'),layout=document.querySelector('${design ? '.design-layout' : '#dashboard'}'),sidebar=document.querySelector('${design ? '#design-nav' : '#projects'}'),cards=[...document.querySelectorAll('${design ? '.design-tiles > .design-tile' : appsCards}')],first=cards[0];
       const sh=sidebar.firstElementChild,style=getComputedStyle(layout),h=header.getBoundingClientRect(),r=layout.getBoundingClientRect(),s=sidebar.getBoundingClientRect(),card=first.getBoundingClientRect(),cs=getComputedStyle(first),a=cards[0].getBoundingClientRect(),b=cards[1].getBoundingClientRect(),bar=document.querySelector('${pageBar}').getBoundingClientRect();
-      return {padding:[style.paddingTop,style.paddingRight,style.paddingBottom,style.paddingLeft],edges:[r.left,innerWidth-r.right],header:h.height,sidebar:s.width,sidebarHeading:[sh.getBoundingClientRect().height,getComputedStyle(sh).marginBottom],font:cs.fontFamily,contentLeft:card.left,firstTop:card.top-h.bottom,cardPadding:[cs.paddingTop,cs.paddingRight,cs.paddingLeft],cardGap:b.top-a.bottom,track:[bar.top,innerWidth-bar.right,bar.width,bar.height],gutter:innerWidth-document.documentElement.clientWidth,shared:layout.classList.contains('ds-workspace-grid')&&sidebar.classList.contains('ds-workspace-sidebar')};
+      return {padding:[style.paddingTop,style.paddingRight,style.paddingBottom,style.paddingLeft],edges:[r.left,innerWidth-r.right],header:h.height,sidebar:s.width,sidebarHeading:[sh.getBoundingClientRect().height,getComputedStyle(sh).marginBottom],font:cs.fontFamily,contentLeft:card.left,firstTop:card.top-h.bottom,cardPadding:[cs.paddingTop,cs.paddingRight,cs.paddingLeft],cardGap:b.top-a.bottom,track:[bar.top,innerWidth-bar.right,bar.width,bar.height],gutter:innerWidth-document.documentElement.clientWidth,stacked:style.gridTemplateColumns.trim().split(/\\s+/).length===1,shared:layout.classList.contains('ds-workspace-grid')&&sidebar.classList.contains('ds-workspace-sidebar')};
     })()`);
     for (const width of [1900, 1280, 900, 390]) for (const theme of ['light', 'dark']) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 650, deviceScaleFactor: 1, mobile: false });
@@ -40,7 +40,10 @@ test('Apps and Design Main use the same layout templates, card rhythm and docume
       await until(`!!document.querySelector('${pageBar}')`);
       const design = await measure(true);
       assert.equal(design.shared, true);assert.equal(apps.shared, true);
-      for (const key of ['padding','edges','sidebar','sidebarHeading','track','gutter']) assert.deepEqual(design[key], apps[key], `${width}/${theme}: ${key}`);
+      // Apps stacks its list above its cards where the two stop fitting side by side, and its header wraps there; Design keeps
+      // its sidebar beside the content and scrolls sideways, so only the layout padding and the scrollbar gutter stay shared.
+      const shared = apps.stacked ? ['padding','gutter'] : ['padding','edges','sidebar','sidebarHeading','track','gutter'];
+      for (const key of shared) assert.deepEqual(design[key], apps[key], `${width}/${theme}: ${key}`);
       if (width > 700) assert.equal(design.header, apps.header);
       await evaluate(`document.querySelector('${pageBar}').dispatchEvent(new WheelEvent('wheel',{deltaY:100,cancelable:true}))`);
       assert.ok(await evaluate(`scrollY`)>0);

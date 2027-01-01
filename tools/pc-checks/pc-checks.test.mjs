@@ -1695,7 +1695,9 @@ async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = nul
     if (route === '/api/run/state') return send({ phase: gone() ? 'idle' : phase, projectId: id, startedMs: connection ? 1 : null });
     if (route === '/api/run') {
       const ended = gone() || phase === 'idle';
-      runReads++;
+      // Only reads of the launched run count: the check reads the run while its launch request is in flight, and a loaded
+      // PC can serve such a read before the launch, which made a run end one read early.
+      if (connection) runReads++;
       const state = ended ? { phase: 'idle', projectId: id, startedMs: connection ? 1 : null } : { phase, projectId: id, startedMs: 1, headset: { automatic: lane === 'XR Build Dev', frameReady: true, stage: 'immersive', frameDocument: `${connection}-doc` } };
       served(state, { project: { id } });
       return send({ state, log: stopped ? [...log, ...afterStop] : log });

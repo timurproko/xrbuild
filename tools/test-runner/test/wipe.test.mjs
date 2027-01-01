@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { RUN_MARKER, RUN_PURPOSE } from '../scratch.mjs';
 import { onTeardown, temporaryDirectory } from '../temp.mjs';
-import { listScratchRuns, processMayRun, wipeScratchRuns } from '../wipe.mjs';
+import { liveProcesses } from '../processes.mjs';
+import { listScratchRuns, wipeScratchRuns } from '../wipe.mjs';
 
 const user = os.userInfo().username;
 async function run(parent, name, marker, payload = 'x'.repeat(100)) {
@@ -61,7 +62,8 @@ test('wipe includes idle xrbuild runs never workflow owners', async t => {
   assert.deepEqual((await wipeScratchRuns([path.join(parent, 'missing')], { recentMs: 0 })).parents[0].absent, true);
   await assert.rejects(listScratchRuns('relative'), /absolute/);
   await assert.rejects(listScratchRuns(path.parse(parent).root), /volume root/);
-  assert.equal(processMayRun(process.pid), true); assert.equal(processMayRun(0), true, 'an invalid pid is never proof of absence');
+  const mayRun = liveProcesses({ snapshot: async () => ({ running: new Set() }) });
+  assert.equal(await mayRun(process.pid), true); assert.equal(await mayRun(0), true, 'an invalid pid is never proof of absence');
 });
 
 test('a run stays while its test command or recent writes survive a killed runner', async t => {
@@ -93,4 +95,23 @@ test('a run that cannot be inspected is kept with its reason and the other runs 
   assert.deepEqual(listed.untouched, [{ name: 'r-noread', path: unreadable, reason: 'in use: could not be inspected (EACCES)' }]);
   await wipeScratchRuns([parent], options);
   assert.ok(await exists(unreadable)); assert.equal(await exists(idle), false);
+});
+
+// Intent: the explicit wipe behind pnpm panel:dev:clean removes an idle run whose process has exited even when Windows
+// refuses to open its id, and never a run whose process still runs (XR2-1048's sweep checks the same ids this way).
+test('an exited run whose process id Windows refuses to open is wiped, a running one is kept', async t => {
+  const parent = await temporaryDirectory(t, { prefix: 'wipe' });
+  const exited = await run(parent, 'r-gone01', { pid: 424242 });
+  const live = await run(parent, 'r-runs01', { pid: 424343, children: [424344] });
+  const refused = pid => { if ([424242, 424343, 424344].includes(pid)) throw Object.assign(new Error('access denied'), { code: 'EPERM' }); };
+  // Until the listing is read, nothing is known: a failed listing keeps the run.
+  const unlistable = liveProcesses({ kill: refused, snapshot: async () => { throw new Error('Could not list processes'); } });
+  assert.deepEqual((await listScratchRuns(parent, { mayRun: unlistable, recentMs: 0 })).runs, []);
+  const mayRun = liveProcesses({ kill: refused, snapshot: async () => ({ running: new Set([424343, 424344]) }) });
+  const listed = await listScratchRuns(parent, { mayRun, recentMs: 0 });
+  assert.deepEqual(listed.runs.map(r => r.name), ['r-gone01']);
+  assert.equal(Object.fromEntries(listed.untouched.map(u => [u.name, u.reason]))['r-runs01'], 'in use by process 424343');
+  const report = await wipeScratchRuns([parent], { mayRun, recentMs: 0 });
+  assert.equal(report.parents[0].runs[0].result, 'removed');
+  assert.equal(await exists(exited), false); assert.ok(await exists(live));
 });
