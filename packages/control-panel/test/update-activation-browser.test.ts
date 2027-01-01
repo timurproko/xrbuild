@@ -4,6 +4,7 @@ import { createServer as createPreparer, type IncomingMessage, type ServerRespon
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { onTeardown } from '@xr-build/test-runner/temp';
+import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort, type RunState } from '../src/host-runner.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
@@ -15,14 +16,21 @@ async function until(predicate: () => unknown | Promise<unknown>, reason: string
   assert.fail(reason);
 }
 
-async function activationFixture(t: TestContext, { coreAdvances = true, prepareReplacement, finishWorkspace } : {
+async function activationFixture(t: TestContext, { coreAdvances = true, prepareReplacement, finishWorkspace, debug = false } : {
   coreAdvances?: boolean;
   prepareReplacement?(server: ReturnType<typeof createServer>, workspace: string): Promise<void>;
   finishWorkspace?: Promise<void>;
+  /** Ships the Debug plugin in the core, so a Desktop app's settings have their Debug section. */
+  debug?: boolean;
 } = {}) {
   let close = async () => {};
   onTeardown(t, () => close());
   const f = await fixture(t), port = await freePort();
+  if (debug) {
+    for (const dir of ['embedded/plugins/debug', 'packages/charts/src']) await fs.cp(path.join(REPO, dir), path.join(f.core.publisher, dir), { recursive: true });
+    git(f.core.publisher, 'add', '.'); git(f.core.publisher, 'commit', '-qm', 'debug plugin'); git(f.core.publisher, 'push', '-q', 'origin', 'HEAD:main');
+    git(f.core.checkout, 'pull', '-q', '--ff-only');
+  }
   const builds: string[] = [], posts: string[] = [], stopped: number[] = [];
   let oldRestarts = 0, replacementRestarts = 0, replacement: ReturnType<typeof createServer> | undefined;
   const make = () => {
@@ -492,6 +500,7 @@ test('after an Update the new page shows the app it knew while the new panel rea
   const reads = Promise.withResolvers<void>();
   let projectsAsked = false;
   const f = await activationFixture(t, {
+    debug: true,
     async prepareReplacement(server) {
       interceptReads(server, (route, response, forward) => {
         const at = route?.split('?')[0] ?? '';
