@@ -16,8 +16,10 @@ on:
 
 permissions: {}
 
+# Queues a newer triage behind a waiting one: without queue: max GitHub may cancel a waiting try's triage, which would skip a failing night.
 concurrency:
   group: nightly-triage
+  queue: max
 
 jobs:
   triage:
