@@ -17,6 +17,8 @@ export interface CheckRun extends CheckSelection {
   outcome: 'running' | 'recorded' | 'failed' | 'incomplete' | 'stopped' | 'interrupted';
   appLabel?: string;
   preparation?: {steps: string[]; current: number};
+  /** Where the current step is among its questions and instructions to act on; `current` is -1 before the first. */
+  substeps?: { count: number; current: number };
   /** The check is in a wait or a measurement the person can end with Next. */
   canAdvance?: boolean;
   current: string | null; completed: string[]; instruction: string; attempt: number;
