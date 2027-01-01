@@ -98,7 +98,7 @@ test('approved Models dialog requires acceptance and keeps settings available wh
       await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
       await until(`${models}?.textContent.includes('Prerequisite')`);
       await evaluate(`${models}.querySelector('button').click()`);
-      const reason = JSON.stringify('Connection failed: read ECONNRESET (2 tries)');
+      const reason = JSON.stringify('The connection was reset (2 tries)');
       await until(`${models}.querySelector('.field-error')?.textContent === ${reason}`);
       assert.equal(requests, 2);
       assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);

@@ -159,6 +159,30 @@ function connectionCause(error: unknown): string {
   return detail instanceof Error ? detail.message || (detail as NodeJS.ErrnoException).code || inner?.message || inner?.code || (error instanceof Error && error.message) || 'Unknown error' : String(detail) || 'Unknown error';
 }
 
+const CONNECTION_WORDS: readonly (readonly [RegExp, string])[] = [
+  [/^(ECONNRESET|ECONNABORTED|EPIPE|UND_ERR_SOCKET)$/, 'The connection was reset'],
+  [/^(ETIMEDOUT|UND_ERR_\w*TIMEOUT)$/, 'The connection timed out'],
+  [/^(ENOTFOUND|EAI_AGAIN)$/, 'The download host was not found'],
+  [/^ECONNREFUSED$/, 'The download host refused the connection'],
+  [/^(ENETUNREACH|EHOSTUNREACH|ENETDOWN)$/, 'The network is unreachable'],
+];
+
+/** The Models row's words for a lost connection; the job's message keeps the system's own code. */
+function connectionWords(stop: RequestStop): string {
+  const codes: string[] = [];
+  const visit = (item: unknown, depth: number) => {
+    if (!(item instanceof Error) || depth > 4) return;
+    const code = (item as NodeJS.ErrnoException).code;
+    if (typeof code === 'string') codes.push(code);
+    codes.push(...item.message.match(/\b(?:E[A-Z_]{3,}|UND_ERR_\w+)\b/g) ?? []);
+    if (item instanceof AggregateError) for (const inner of item.errors) visit(inner, depth + 1);
+    visit(item.cause, depth + 1);
+  };
+  visit(stop.cause, 0);
+  for (const code of codes) for (const [pattern, words] of CONNECTION_WORDS) if (pattern.test(code)) return words;
+  return stop.cause ? 'The connection failed' : 'The connection closed early';
+}
+
 /**
  * Requests the rest of a file into its partial file: from `received` when the host answers exactly that range, or
  * from the start when it sends the whole file. Resolves with the bytes the partial file then holds.
@@ -223,8 +247,9 @@ async function downloadFile(core: string, workspace: string, entry: VoiceFile, t
     received = stop.keep ? await keepBytes(part, record, entry, signal) : (await discard(part, record), 0);
     if (!stop.retry || attempt > delays.length) {
       const tries = attempt > 1 ? ` after ${attempt} tries` : '', count = attempt > 1 ? ` (${attempt} tries)` : '', name = path.posix.basename(entry.path);
-      const reason = { connection: `Connection failed: ${stop.detail}`, http: `The server answered ${stop.detail}`, range: 'The server sent the wrong byte range',
-        size: `${name} is larger than its pinned size`, checksum: `${name} did not match its SHA-256`, disk: `Could not save ${name}: ${stop.detail}` }[stop.kind];
+      const reason = { connection: connectionWords(stop), http: `The server answered ${stop.detail}`, range: 'The server sent the wrong byte range',
+        size: `${name} is larger than its pinned size`, checksum: `${name} did not match its SHA-256`,
+        disk: stop.detail === 'ENOSPC' ? `Not enough disk space for ${name}` : `Could not save ${name}` }[stop.kind];
       const advice = ['connection', 'http', 'range'].includes(stop.kind) ? 'Check the connection and press Download again; finished files and received bytes are kept.' : 'Press Download again; finished files are kept.';
       throw new VoiceDownloadError(`Could not download ${entry.path}${tries}: ${stop.detail}. ${advice}`, `${reason}${count}`, { cause: stop.cause ?? stop });
     }

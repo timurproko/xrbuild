@@ -132,7 +132,7 @@ test('when retries end the short reason stays and the next download continues fr
   const failing = scripted(() => dropAfter(data.subarray(0, 10)), () => { throw reset(); });
   await assert.rejects(downloadVoiceFiles(core, workspace, [recording], { fetcher: failing.fetcher, retryDelays: [0] }), (error: VoiceDownloadError) => {
     assert.ok(error instanceof VoiceDownloadError);
-    assert.equal(voiceFailureReason(error), 'Connection failed: read ECONNRESET (2 tries)');
+    assert.equal(voiceFailureReason(error), 'The connection was reset (2 tries)');
     assert.equal(error.message, 'Could not download speech-models/en-color-blue.wav after 2 tries: read ECONNRESET. Check the connection and press Download again; finished files and received bytes are kept.');
     return true;
   });

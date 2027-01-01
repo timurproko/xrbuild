@@ -117,7 +117,7 @@ for (const failure of ['fetch', 'stream', 'aggregate-code', 'aggregate-inner'] a
   assert.equal(result.state, 'failed');
   const cause = { fetch: 'DNS unavailable', stream: 'connection reset', 'aggregate-code': 'ETIMEDOUT', 'aggregate-inner': 'connect failed' }[failure];
   assert.equal(result.error, `Could not download speech-models/en-color-blue.wav after 2 tries: ${cause}. Check the connection and press Download again; finished files and received bytes are kept.`);
-  assert.equal((await f.request('GET', `${f.route}/voice-models`)).json.failure, `Connection failed: ${cause} (2 tries)`);
+  assert.equal((await f.request('GET', `${f.route}/voice-models`)).json.failure, `${failure === 'aggregate-code' ? 'The connection timed out' : 'The connection failed'} (2 tries)`);
   assert.deepEqual(await fs.readdir(folder), failure === 'stream' ? ['en-color-blue.wav.part', 'en-color-blue.wav.part.json', 'finished.wav'] : ['finished.wav']);
   assert.deepEqual(await fs.readFile(path.join(folder, 'finished.wav')), data);
   const ranges: (string | null)[] = [];
