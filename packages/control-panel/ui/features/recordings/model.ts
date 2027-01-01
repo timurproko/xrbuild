@@ -22,11 +22,6 @@ export function tileHint(item: Item): string {
 }
 /** `fileUtc` is when the take's file was last written, sent for an older take saved without `createdUtc`. */
 export interface Take { id: string; name: string; duration: number; in: number; out: number; revision: string; createdUtc?: string; fileUtc?: string; kinds?: string[]; platform?: string; origin?: 'user' | 'workspace' }
-/** The note a headset capture owes the person once, when the headset says it keeps a copy in their Meta account. */
-export const MEDIA_SYNC_NOTE = {
-  title: 'Your headset keeps a copy in your Meta account',
-  text: 'Sync photos and videos is on, so your headset also keeps a copy of each photo and video in your Meta account. Deleting it in XR Build does not delete that copy. To stop it, turn off Sync photos and videos in the headset\'s Settings > Camera. You can remove copies at meta.com/gallery.',
-} as const;
 export interface PhotoCapture { available: boolean; platform: string | null; busy: boolean }
 export interface HandsCapture {
   busy: boolean; phase: string; error?: string;
@@ -53,9 +48,8 @@ export interface RecordingsState {
    * succeeds, so a list read before the file went cannot draw it again; it leaves only when the deletion fails.
    */
   deleted: string[];
-  mediaSyncNote: boolean;
 }
-export const initial: RecordingsState = { photos: [], photoCapture: { available: false, platform: null, busy: false }, takes: [], handsCapture: null, platform: 'all', format: 'all', deleted: [], mediaSyncNote: false };
+export const initial: RecordingsState = { photos: [], photoCapture: { available: false, platform: null, busy: false }, takes: [], handsCapture: null, platform: 'all', format: 'all', deleted: [] };
 
 export function createStore() {
   let state = initial;

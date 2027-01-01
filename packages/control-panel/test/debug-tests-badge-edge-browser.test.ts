@@ -22,8 +22,9 @@ const LAYOUT = `(() => {
 })()`;
 
 // The captain's ask: "align running with other labels on right". A part's Running badge in Debug Tests ends where
-// Prerequisites' Ready and the headset's state end, and so does Done, the other badge a part shows there. The part's
-// number and name stay in their columns.
+// Prerequisites' Ready and the headset's state end, and so does Done, the other badge a part shows there, and All steps'
+// own Running while its run goes on ("All steps shows its own run's outcome"). The part's number and name stay in their
+// columns.
 test('Debug Tests: a part\'s Running and Done badges end at the right edge of Prerequisites\' badges, wide and narrow', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'debug-tests-badge-edge' });
   const panel = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port: await freePort() });
@@ -55,7 +56,7 @@ test('Debug Tests: a part\'s Running and Done badges end at the right edge of Pr
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/debug/tests', requestStage: 'Response' }] });
     // One page for both widths: a navigation would cancel a poll the test is still holding.
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-    await navigate(`${panel.url}debug/#test`, `!!document.querySelector('dialog[aria-labelledby="test-run-title"][open]') && document.querySelectorAll('#test-results .ds-choice-list > li > button > .ds-flex > .state').length === 2`);
+    await navigate(`${panel.url}debug/#test`, `!!document.querySelector('dialog[aria-labelledby="test-run-title"][open]') && document.querySelectorAll('#test-results .ds-choice-list > li > button > .ds-flex > .state').length === 3`);
     for (let i = 0; i < 100 && !await evaluate(`document.querySelector('[aria-label="Before Play"] [data-headset-status]')?.textContent === 'Disconnected'`); i++) await sleep(50);
     for (const width of [1280, 390]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -65,10 +66,10 @@ test('Debug Tests: a part\'s Running and Done badges end at the right edge of Pr
       assert.deepEqual(checks.map(check => check.label), ['Ready', 'Disconnected'], `${width} px: Prerequisites shows UI Kit's Ready and the headset's state`);
       const edge = checks[0].right;
       assert.equal(checks[1].right, edge, `${width} px: Prerequisites' badges share their right edge`);
-      assert.deepEqual(rows.map(row => [row.label, row.end.split(' ')[0]]), [['All steps', 'text'], [spec!.parts[0].name, 'badge'], [spec!.parts[1].name, 'badge'], [spec!.parts[2].name, 'text']], `${width} px: the first part done, the second running`);
+      assert.deepEqual(rows.map(row => [row.label, row.end.split(' ')[0]]), [['All steps', 'badge'], [spec!.parts[0].name, 'badge'], [spec!.parts[1].name, 'badge'], [spec!.parts[2].name, 'text']], `${width} px: All steps running, the first part done, the second running`);
       // A part is a button whose 1 px frame lights on hover; the badge ends inside it, within that pixel of the edge.
       const badges = rows.filter(row => row.end.startsWith('badge'));
-      assert.deepEqual(badges.map(row => row.end), ['badge Done', 'badge Running']);
+      assert.deepEqual(badges.map(row => row.end), ['badge Running', 'badge Done', 'badge Running']);
       for (const row of badges) assert.ok(edge - row.endRight >= 0 && edge - row.endRight <= 1, `${width} px: ${row.end} ends at Prerequisites' badge edge (${row.endRight} against ${edge})`);
       const parts = rows.slice(1);
       assert.equal(new Set(parts.map(row => row.leadLeft)).size, 1, `${width} px: the step numbers stay in one column`);

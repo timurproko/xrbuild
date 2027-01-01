@@ -102,6 +102,3 @@ button.ds-run-button.shot-camera:is([data-mode="hands"], .recorder-record) svg {
 .ds-console > .ds-tab-toolbar:has(> .ds-tab-toolbar-center > [id$="-recordings-center"]:not([hidden]):not(:empty)) { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
 
 .rec-capture-menu button[aria-checked="true"]::after { content: '✓'; color: var(--ds-interactive); margin-left: var(--ds-space-12); }
-
-/* The one-time note about the headset keeping a copy: title, text and Got it stacked above the grid. */
-.rec-sync-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ds-space-6); margin-block-end: var(--ds-space-10); }

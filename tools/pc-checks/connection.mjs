@@ -195,7 +195,7 @@ async function snapshot({ run, readings, readers }, label) {
 async function cableStep(ctx, plays) {
   const { readings, step, ask, run, times } = ctx;
   step('Cable: idle, sleep, wake, Play and unplug, read every 3 s.');
-  await ask('Plug the Quest into this PC by USB. Leave it off your head and wake its screen.', ['Ready']);
+  await ask('Plug the Quest into this PC by USB. Leave it off your head and wake its screen.', ['Ready'], { question: 'Connect USB and wake the screen with the headset off' });
   await readings.hold('settling', times.lagS, 'cable', 'Cable: settling');
   await readings.hold('idle', times.idleS, undefined, 'Cable: idle');
   readings.set('falling asleep');
@@ -307,7 +307,7 @@ async function wifiStep(ctx) {
 
 async function recoveryRound(ctx, round) {
   const { readings, ask, instruction, times } = ctx;
-  if (round === 1) await ask('Plug the Quest in by USB and leave it off your head. Leave the cable in for this step.', ['Ready']);
+  if (round === 1) await ask('Plug the Quest in by USB and leave it off your head. Leave the cable in for this step.', ['Ready'], { question: 'Leave USB connected and keep the headset off' });
   readings.set(round > 1 ? 'restarting' : 'baseline', 'cable');
   const ready = await readings.until(onCable, round > 1 ? times.restartS : times.legS, round > 1 ? 'Recovery: restarting' : 'Recovery: Cable');
   if (ready && round > 1) readings.set('baseline');

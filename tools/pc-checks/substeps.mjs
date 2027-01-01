@@ -5,7 +5,7 @@
 // `lead` exists only when the step asks it first, so the list is fixed at the first substep reached.
 import { LIVE_STEPS } from './live.mjs';
 import { MODE_PARTS } from './mode-matrix.mjs';
-import { stylesOf } from './observations.mjs';
+import { APPEARANCE, stylesOf } from './observations.mjs';
 import { partsFor } from './parts.mjs';
 import { INPUT_VARIANTS } from './summaries.mjs';
 
@@ -28,9 +28,11 @@ const LISTS = {
     if (variant.controllers) return [start, say('Put both controllers down and raise your hands.'), MEASURING, say('Pick up one controller and touch a button with your other hand.'), MEASURING];
     return [start, say('Raise your hands, then press a controller trigger.'), MEASURING];
   },
-  handlook: part => [say('Open the Quest menu and look closely at its hands'), ...(part === 'vr' ? [switchTo('VR'), skippable('Look at both hands'), switchTo('MR')] : []),
-    say(`In ${part.toUpperCase()}, how do the app's fingers look`), say("How does the app's wrist edge look"),
-    ...['left', 'right'].map(side => say(part === 'vr' ? `Did a button respond to your ${side} hand in VR?` : `Does a button respond when you touch it with your ${side} hand?`))],
+  // A hand mesh preset asks for the Meta hands, the wrist edge and the fingers; a skeleton preset starts at its own fingers
+  // question, so its list drops the two it never asks. Without the Meta hands, the comparisons are passed over.
+  handlook: () => [say(APPEARANCE.metaHands, { lead: true }), say(APPEARANCE.wrist, { lead: true, skip: true }),
+    say(/^(Bend your fingers:|You should see skeleton hands:)/, { skip: true }),
+    ...['left', 'right'].map(side => say(APPEARANCE.touch(side)))],
   mode: () => [say(`${MODE_PARTS[0].name}: starting`), skippable('Put on the headset. Can you see the room?'),
     switchTo('VR'), switchTo('MR'), skippable('Did VR show the app background')],
   eyes: part => [say(`${LINKS[part]}: starting`), switchTo('VR'), switchTo('MR'), switchTo('VR'), switchTo('MR')],
@@ -112,8 +114,8 @@ export function followSubsteps(options, interaction) {
   const steps = substepTracker(options.check, options, state => interaction.substeps(state));
   return { ...interaction,
     part: id => { steps.part(id); interaction.part?.(id); },
-    instruction: (text, preparation) => { steps.text(text); interaction.instruction?.(text, preparation); },
-    ...(interaction.answer ? { answer: (question, choices, signal) => { steps.text(question); return interaction.answer(question, choices, signal); } } : {}),
+    instruction: (text, ...detail) => { steps.text(text); interaction.instruction?.(text, ...detail); },
+    ...(interaction.answer ? { answer: (question, ...detail) => { steps.text(question); return interaction.answer(question, ...detail); } } : {}),
     ...(interaction.recover ? { recover: async reason => { const again = await interaction.recover(reason); if (again) steps.relaunch(); return again; } } : {}),
   };
 }

@@ -19,6 +19,7 @@ import { headsetWaitText, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
 import { partsFor } from './parts.mjs';
 import { watchSubsteps } from './fixtures/substeps-watch.mjs';
+import { APPEARANCE } from './observations.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
 
@@ -1971,9 +1972,9 @@ test('the selected cable part does not credit Play with the hand-back caused by 
 // app. Every question must follow its part's launch, and the Quest menu opened over the running app must not fail the step.
 // `presets`: GET /api/hands/presets as the panel answers it; `chosen`: the source app's saved Headset Hands choice;
 // `around`: wraps the panel's CheckIO, as watchSubsteps does; `fallback`: the browser has no mixed reality, so a run saved in
-// MR draws in VR and the panel says so as its run state does.
-const HANDLOOK_REFERENCE = 'Open the Quest menu and look closely at its hands, then close it.';
-async function handlookCheck(t, { presets, chosen, around = io => io, fallback = false }) {
+// MR draws in VR and the panel says so as its run state does. `meshes`: the presets that draw a hand mesh, as GET
+// /api/hands/postprocessing answers for each; every other preset draws only a skeleton. `answer`: the wearer's answer.
+async function handlookCheck(t, { presets, chosen, around = io => io, fallback = false, meshes = [], answer = (question, choices) => choices[0] }) {
   const root = await temporaryDirectory(t, { prefix: 'pc-handlook' });
   const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
   fs.mkdirSync(path.dirname(source), { recursive: true });
@@ -1982,7 +1983,7 @@ async function handlookCheck(t, { presets, chosen, around = io => io, fallback =
   const headset = { general: { mode: 'mr', inputs: ['hand', 'controller'] }, ...(chosen ? { hands: { presetId: chosen } } : {}) };
   let phase = 'idle', startedMs = 0, copy, id, saved = { values: {}, revision: 'w0' }, menu = false, appearance = 'mr', change = null;
   // `events`: each part begun, each launch request and each question, in the order the panel saw them.
-  const launches = [], readings = [], events = [];
+  const launches = [], readings = [], events = [], outcomes = [];
   const server = http.createServer(async (req, res) => {
     const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     const chunks = [];
@@ -1992,6 +1993,10 @@ async function handlookCheck(t, { presets, chosen, around = io => io, fallback =
     if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
     if (route === '/api/projects') return send({ projects: [project] });
     if (route === '/api/hands/presets') return send({ presets, selected: 'default', revision: 'h1' });
+    if (route?.startsWith('/api/hands/postprocessing?presetId=')) {
+      const mesh = meshes.includes(decodeURIComponent(route.split('=')[1]));
+      return send({ choice: { version: 1, selected: mesh ? { owner: 'bundled:meshes', id: 'skin' } : null, settings: {} } });
+    }
     if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: headset });
     if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
       id = body.folder; copy = path.join(root, 'projects/unsorted', id, 'index.html');
@@ -2026,11 +2031,11 @@ async function handlookCheck(t, { presets, chosen, around = io => io, fallback =
   const out = await temporaryDirectory(t, { prefix: 'pc-handlook-log' });
   const options = optionsFor(['handlook', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
   await executeCheck({ ...options, seconds: 0, id: 'handlook-selection', part: 'all', platform: 'headset' }, around({
-    ownedOnly: true, part: part => events.push(`part:${part}`), reading: row => readings.push(row),
-    answer: async (question, choices) => { assert.equal(appearance, 'mr', 'wearer questions always follow a return to MR'); events.push(question); menu = false; return choices[0]; },
+    ownedOnly: true, part: part => events.push(`part:${part}`), reading: row => readings.push(row), measurements: outcome => outcomes.push(outcome),
+    answer: async (question, choices) => { assert.equal(appearance, 'mr', 'wearer questions always follow a return to MR'); events.push(question); menu = question === APPEARANCE.metaHands && phase === 'running'; return answer(question, choices); },
   }));
   const questions = events.filter(event => event !== 'launch' && !event.startsWith('part:') && !event.startsWith('switch:'));
-  return { launches, readings, events, questions, copy };
+  return { launches, readings, events, questions, copy, outcomes };
 }
 
 // XR2-1238: MR that fell back to VR, because the browser has no mixed reality, is no reading of MR: Hand appearance asks no MR
@@ -2043,14 +2048,15 @@ test('Hand appearance marks MR that fell back to VR skipped and asks it nothing,
 });
 
 test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset Hands tab shows, logs its name and asks only once the app is open', async t => {
-  const none = await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }] });
+  const none = await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }], meshes: ['default'] });
   assert.deepEqual(none.launches.map(values => values.general), [{ mode: 'mr', inputs: ['hand'] }, { mode: 'mr', inputs: ['hand'] }]);
   assert.deepEqual(none.launches.map(values => values.hands), [undefined, undefined], 'no preset is named, so the run uses the base default');
   assert.deepEqual(none.readings.map(row => [row.mode, row.presetName]), [['vr', 'Default'], ['mr', 'Default']]);
   assert.ok(!fs.existsSync(none.copy), 'the disposable copy is removed');
-  assert.deepEqual(none.events.slice(0, 6), ['part:vr', 'launch', HANDLOOK_REFERENCE, 'switch:vr', 'switch:mr',
-    "In VR, how do the app's fingers look next to the Quest's own hands?"]);
-  assert.ok(none.questions.includes('Did a button respond to your right hand in VR?'));
+  assert.deepEqual(none.events, ['vr', 'mr'].flatMap(part => [`part:${part}`, 'launch', ...(part === 'vr' ? ['switch:vr', 'switch:mr'] : []), APPEARANCE.metaHands, APPEARANCE.wrist, APPEARANCE.fingers,
+    APPEARANCE.touch('left'), APPEARANCE.touch('right')]),
+  'each part launches the app before its first question, and a lapsed lease while the Quest menu is open does not end the step');
+  assert.deepEqual(none.outcomes.flatMap(outcome => outcome.missing ?? []), []);
 
   const listed = [{ id: 'default', name: 'Default' }, { id: 'p-studio', name: 'Studio' }, { id: 'p-lab', name: 'Lab' }];
   const first = await handlookCheck(t, { presets: listed });
@@ -2294,10 +2300,27 @@ test('Headset VR and MR asks in MR, switches to VR and back, and reaches each su
   assert.deepEqual(watch.positions('cable-xr-dev'), [0, 1, 2, 3, 4]);
 });
 
-test('Hand appearance reaches each mode\'s substeps in order: the Quest\'s own hands, then the four questions about the app\'s', async t => {
+test('Hand appearance reaches each mode\'s substeps in order: a mesh preset\'s Meta hands and four questions, a skeleton preset\'s three', async t => {
   let watch;
+  await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }], meshes: ['default'], around: io => (watch = watchSubsteps('handlook', { platform: 'headset' }, io)).io });
+  assert.deepEqual(watch.verify(), [{ part: 'vr', count: 5, reached: 5 }, { part: 'mr', count: 5, reached: 5 }]);
   await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }], around: io => (watch = watchSubsteps('handlook', { platform: 'headset' }, io)).io });
-  assert.deepEqual(watch.verify(), [{ part: 'vr', count: 8, reached: 8 }, { part: 'mr', count: 5, reached: 5 }]);
+  assert.deepEqual(watch.verify(), [{ part: 'vr', count: 3, reached: 3 }, { part: 'mr', count: 3, reached: 3 }]);
+});
+
+// The captain ran Hand appearance with UI Kit, whose Hands preset draws a skeleton, and was asked to compare skin and a wrist
+// edge it cannot draw. A skeleton preset must be asked only whether its bones follow the fingers, the rest recorded as not
+// applicable so the run still ends done; and Meta hands the wearer could not see must leave the comparison missing.
+test('Hand appearance asks a skeleton preset only about its bones and a touch, and leaves the comparison missing without the Meta hands', async t => {
+  const listed = [{ id: 'default', name: 'Default' }, { id: 'p-skeleton', name: 'Skeleton' }, { id: 'p-skin', name: 'Skin' }];
+  const skeleton = await handlookCheck(t, { presets: listed, chosen: 'p-skeleton', meshes: ['p-skin'] });
+  assert.deepEqual(skeleton.questions, ['vr', 'mr'].flatMap(() => [APPEARANCE.skeleton, APPEARANCE.touch('left'), APPEARANCE.touch('right')]));
+  assert.deepEqual(skeleton.outcomes.flatMap(outcome => outcome.missing ?? []), []);
+  assert.deepEqual(skeleton.outcomes.flatMap(outcome => outcome.results.map(result => JSON.parse(result).notApplicable)), [['Meta hands', 'Wrist edge'], ['Meta hands', 'Wrist edge']]);
+
+  const unseen = await handlookCheck(t, { presets: listed, chosen: 'p-skin', meshes: ['p-skin'], answer: (question, choices) => question === APPEARANCE.metaHands ? 'No' : choices[0] });
+  assert.deepEqual(unseen.questions, ['vr', 'mr'].flatMap(() => [APPEARANCE.metaHands, APPEARANCE.touch('left'), APPEARANCE.touch('right')]));
+  assert.deepEqual(unseen.outcomes.flatMap(outcome => outcome.missing ?? []), ['VR: the Meta hands were not seen, so nothing was compared.', 'MR: the Meta hands were not seen, so nothing was compared.']);
 });
 
 test('a relaunch of Hand appearance keeps the question about the Quest\'s own hands done, since the relaunch does not ask it again', async t => {
@@ -2307,8 +2330,8 @@ test('a relaunch of Hand appearance keeps the question about the Quest\'s own ha
   const watch = watchSubsteps('handlook', { platform: 'headset' }, { answer: answerFirst, recover: async text => relaunches.push(text) > 0, reading: () => {} });
   await panel.run(watch.io);
   assert.deepEqual(relaunches, [reason]);
-  assert.deepEqual(watch.verify(), [{ part: 'vr', count: 8, reached: 8 }]);
-  assert.deepEqual(watch.positions('vr'), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(watch.verify(), [{ part: 'vr', count: 5, reached: 5 }]);
+  assert.deepEqual(watch.positions('vr'), [0, 1, 2, 3, 4]);
 });
 
 test('Wake on a sleeping Quest reaches its substeps in order: taking the headset off, its dark screen, the draw, then putting it on', async t => {

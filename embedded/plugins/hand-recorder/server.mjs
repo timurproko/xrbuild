@@ -123,6 +123,15 @@ export async function createPanelExtension(context) {
     // A removal that failed is tried again the next time the tile is shown.
     await removeVerifiedJournal(path.dirname(raw), id, { raw }).catch(() => { tidied.delete(key); });
   }
+  // Once per panel start: journals an older version left beside takes it deleted. Only a released, finished journal whose take and metadata are both gone is removed.
+  void (async () => {
+    const root = library.current.root;
+    for (const item of await fs.readdir(root, { withFileTypes: true }).catch(() => [])) {
+      const id = item.isDirectory() && /^\.partial-(.+)$/.exec(item.name)?.[1];
+      const { raw, meta } = id ? library.current.paths(id) : {};
+      if (id && capture.activeId !== id && !await fs.lstat(raw).catch(() => null) && !await fs.lstat(meta).catch(() => null)) { await removeVerifiedJournal(root, id, { raw, meta }).catch(() => {}); }
+    }
+  })();
   async function still(id) {
     const entry = await library.entry(id), raw = library.paths(id).raw, key = identityKey(entry.id, await fs.lstat(raw));
     const found = await readStill(raw);
