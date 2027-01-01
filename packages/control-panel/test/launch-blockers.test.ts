@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { launchBlocker, restartBlocker, type LaunchState } from '../src/launch-blockers.ts';
 import { isRestartingResponse } from '../ui/features/shell/navigation.js';
-import { isPanelNetworkError, isPluginDiscoveryPending } from '../ui/shared/models/panel-availability.ts';
+import { isPanelNetworkError, isPluginDiscoveryPending, isRestartUndelivered } from '../ui/shared/models/panel-availability.ts';
 import { appSource } from './app-source.ts';
 
 test('no blocker when the panel is idle', () => {
@@ -65,7 +65,7 @@ async function reportHarness() {
   const document = { xrbPanelRestarting: false };
   const ask = async (options: Record<string, unknown>) => { asked.push(options); return options.closeOnly ? null : answer; };
   const showErrorDialog = (options: Record<string, unknown>) => { asked.push(options); };
-  const report = new Function('ask', 'restartPanel', 'console', 'isRestartingResponse', 'isPanelNetworkError', 'isPluginDiscoveryPending', 'showErrorDialog', 'document', 'statusBar', `${source}; return report;`)(ask, async () => { restarts++; }, { error() {} }, isRestartingResponse, isPanelNetworkError, isPluginDiscoveryPending, showErrorDialog, document, { connectionLost() { reconnects++; } }) as (e: unknown) => void;
+  const report = new Function('ask', 'restartPanel', 'console', 'isRestartingResponse', 'isPanelNetworkError', 'isPluginDiscoveryPending', 'isRestartUndelivered', 'showErrorDialog', 'document', 'statusBar', `${source}; return report;`)(ask, async () => { restarts++; }, { error() {} }, isRestartingResponse, isPanelNetworkError, isPluginDiscoveryPending, isRestartUndelivered, showErrorDialog, document, { connectionLost() { reconnects++; } }) as (e: unknown) => void;
   return { asked, report, document, reconnects: () => reconnects, restarts: () => restarts, answer: (value: unknown) => { answer = value; } };
 }
 

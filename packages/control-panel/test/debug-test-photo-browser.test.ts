@@ -163,7 +163,7 @@ test('while a Debug test asks its question, the header camera takes a photo, the
 
     // Answered, the test ends and removes its copy of the app; the photo stays in Recordings.
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-    await api('debug/tests/answer', { run: id, prompt: asked!.id, answer: 'Visible' });
+    await api('debug/tests/answer', { run: id, prompt: asked!.id, answer: 'Yes' });
     for (const end = Date.now() + 20000; (await api('debug/tests')).active;) { assert.ok(Date.now() < end, 'the test ends'); await sleep(50); }
     assert.ok(copy && !(await fs.stat(copy).catch(() => null)), `the test removed its copy: ${copy}`);
     await navigate(app.url + 'debug/?after=1#test', `!!document.querySelector('${recordings}')`);

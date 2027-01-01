@@ -7,6 +7,7 @@ import {freePort} from '../src/host-runner.ts';
 import {createServer} from '../src/server.ts';
 import {fixture,git,snapshot} from './helpers/update-fixture.ts';
 import {restartPanelWhenIdle} from '../ui/features/shell/navigation.js';
+import {RESTART_UNDELIVERED_CODE,RESTART_UNDELIVERED_MESSAGE} from '../ui/shared/models/panel-availability.ts';
 import {UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter,reviewPresentation,reviewTitle,reviewedCommits,updateTooltip} from '../ui/features/console/rebuild-dialog.ts';
 import { appSource } from './app-source.ts';
 
@@ -205,6 +206,37 @@ for (const replaced of [false, true]) test(replaced
   assert.deepEqual(requests, replaced ? [idleRestart] : [idleRestart, idleRestart]);
   assert.deepEqual(result, replaced ? 'resumed' : { refused: 'Restart is unavailable' });
   assert.equal(resumed, replaced ? 1 : 0);
+});
+
+// The panel's front answers this to a request it still held as XR Build restarted fully (panel-front.ts).
+test('Rebuild follows a full restart that left its Restart request not started', async t => {
+  const origin = 'http://127.0.0.1:5181';
+  const priorDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  let resumed = 0;
+  const doc = Object.assign(new EventTarget(), {
+    documentElement: { dataset: {} }, querySelectorAll: () => [],
+    defaultView: { MutationObserver: class { observe() {} disconnect() {} } },
+    xrbUiRevision: 'same-assets', xrbPanelResume: () => { resumed++; },
+  });
+  Object.defineProperty(globalThis, 'document', { value: doc, configurable: true });
+  t.after(() => {
+    if (priorDocument) Object.defineProperty(globalThis, 'document', priorDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  });
+  let requests = 0, closedPings = 0;
+  t.mock.method(globalThis, 'fetch', async (url: URL) => {
+    if (url.pathname === '/api/ping') {
+      // The old front closed its port with that answer; the new panel answers a moment later.
+      if (requests && closedPings++ < 2) throw new TypeError('Failed to fetch');
+      return Response.json({ app: 'ds-control-panel', instanceId: requests ? 'replacement' : 'original', ready: true, uiRevision: 'same-assets' });
+    }
+    if (url.pathname !== '/api/restart') return new Response(null, { status: 404 });
+    requests++;
+    return Response.json({ error: RESTART_UNDELIVERED_MESSAGE, details: { code: RESTART_UNDELIVERED_CODE } }, { status: 503 });
+  });
+  assert.equal(await restartPanelWhenIdle(origin, { pause: async () => {} }), 'resumed');
+  assert.equal(requests, 1, 'the Restart request is never sent again');
+  assert.equal(resumed, 1);
 });
 
 test('Update tooltip is quiet about ahead-only history and explains how divergence is handled', () => {

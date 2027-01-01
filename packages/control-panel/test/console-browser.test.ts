@@ -536,6 +536,7 @@ test('the Logs dot clears when a new run empties the log list while Logs is not 
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
     await navigate(panel.url, ready, { loading: true });
+    await until(EVENTS_OPEN);
     await evaluate(`document.querySelector('[data-console-item="jobs"]').click()`);
     // An error line lights the Logs dot while Logs is unseen; a new run then starts over with no other lines.
     panel.panel.runner.emit('log', 'Error: fixture failure');

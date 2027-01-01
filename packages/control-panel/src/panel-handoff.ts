@@ -219,7 +219,7 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
   function close(coldRestart = false) {
     return closingWork ??= (async () => {
       closing = true;
-      if (started) await front.close();
+      if (started) await front.close({ restarting: coldRestart });
       await Promise.all([...children].map(child => stopWorker(child).catch(() => {})));
       if (coldRestart) {
         try { await coldRestartAction(); events.emit('cold-restart'); }
