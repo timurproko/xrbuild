@@ -20,7 +20,7 @@ test('Start does not bring back the applied Update offer when discovery is offli
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Room preview', kind: 'app', target: 'webxr', entry: 'dist', inputs: [] }));
   await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Room preview</title><h1>Room preview</h1>');
   const applied = await f.workspace.publish('shared.txt', 'Updated room preview defaults\n');
-  const server = createServer({ repo: f.core.checkout, workspace, port: await freePort() });
+  const server = createServer({ askOrigin: true, repo: f.core.checkout, workspace, port: await freePort() });
   const panel = server.panel;
   const releasePreview = Promise.withResolvers<void>();
   onTeardown(t, async () => { releasePreview.resolve(); await server.close(); });

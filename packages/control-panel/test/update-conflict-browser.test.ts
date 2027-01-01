@@ -26,7 +26,7 @@ async function heldPanel(t: TestContext, { coreMoves = false } = {}) {
   await fs.writeFile(path.join(dir, 'shared.txt'), 'Local shared work\n');
   const target = await f.workspace.publish('shared.txt', 'Remote shared work\n');
   if (coreMoves) await f.core.publish('other.txt', 'Remote core work\n');
-  const server = createServer({ repo: f.core.checkout, workspace: dir, port: await freePort() });
+  const server = createServer({ askOrigin: true, repo: f.core.checkout, workspace: dir, port: await freePort() });
   server.panel.desktopSetup = { isBusy: async () => false } as never;
   server.panel.updateDeps = { git: f.runner, outputsReady: async () => true, rebuild: async () => [] };
   server.panel.restartActivities = () => ['Test holds the idle restart'];

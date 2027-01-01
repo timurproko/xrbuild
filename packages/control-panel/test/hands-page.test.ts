@@ -103,7 +103,6 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
 test('Hands grid opacity defaults to 0.1 and preserves stored values', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-grid' });
   const panel = createServer({ repo: path.resolve(ui, '../../..'), workspace, port: await freePort() });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
@@ -128,7 +127,6 @@ test('Hands grid opacity defaults to 0.1 and preserves stored values', { skip: !
 test('the up arrows on Object position, Grid opacity and Mesh brightness step their numbers', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-steppers' });
   const panel = createServer({ repo: path.resolve(ui, '../../..'), workspace, port: await freePort() });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
@@ -149,7 +147,6 @@ test('the up arrows on Object position, Grid opacity and Mesh brightness step th
 test('Object, Object position and Grid opacity picks are remembered and shown again after a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-remember' });
   const panel = createServer({ repo: path.resolve(ui, '../../..'), workspace, port: await freePort() });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
@@ -175,7 +172,6 @@ test('Object, Object position and Grid opacity picks are remembered and shown ag
 test('a Display choice stays as set when the Display box redraws', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-display' });
   const panel = createServer({ repo: path.resolve(ui, '../../..'), workspace, port: await freePort() });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
   try {
     await withBrowser(async ({ navigate, evaluate }) => {

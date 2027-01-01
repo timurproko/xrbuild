@@ -17,7 +17,7 @@ async function pendingPanel(t: Parameters<typeof temporaryDirectory>[0], repos?:
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Pending', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
   await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Pending</title>');
   const port = await freePort();
-  const server = createServer({ repo, workspace, port });
+  const server = createServer({ askOrigin: repos !== undefined, repo, workspace, port });
   onTeardown(t, () => server.close());
   server.panel.packagers = { found: [], problems: [] };
   server.panel.publishers = { found: [], problems: [] };

@@ -105,6 +105,8 @@ export interface ServerOptions {
   developerMode?: boolean;
   /** Isolated development launch: refuse repository advancement (also inherited across restart). */
   devSnapshot?: boolean;
+  /** Ask origin whether an Update is out: only a real launch and tests of Update itself do; other panels answer no remote question. */
+  askOrigin?: boolean;
   /** Re-evaluate the Start-menu auto route on browser document refreshes. */
   autoRoute?: AutoRouteOptions;
   /** override for tests: the panel's services */
@@ -263,6 +265,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   if (opts.panel) hub.forward(events);
   // An isolated development snapshot never offers Update, so it never reads (and fetches) the list one would open.
   if (opts.devSnapshot ?? !!process.env.XRB_DEV_SNAPSHOT) panel.remoteUpdates.prepare = null;
+  if (!opts.askOrigin) panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   panel.panelUrl = url;
   panel.designSetupHelp = opts.developerMode === true ? async () => {
     const { prerequisiteSetupFixture } = await import('../ui/gallery/fixtures/prerequisite-setup-fixture.js');
@@ -1023,7 +1026,7 @@ export async function launch(opts: LaunchOptions): Promise<{ result: 'started'; 
   const selectedProjects = opts.projects ?? projectsDir(process.env, opts.workspace ?? WORKSPACE);
   const existing = await existingLaunch(opts, selectedProjects);
   if (existing) return existing;
-  const s = createServer({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects: selectedProjects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute, legacyDiagnosticsDir: opts.legacyDiagnosticsDir });
+  const s = createServer({ askOrigin: true, port: opts.port, repo: opts.repo, workspace: opts.workspace, projects: selectedProjects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute, legacyDiagnosticsDir: opts.legacyDiagnosticsDir });
   // All plugin children inherit the running core, never a stale shell selection.
   Object.assign(process.env, pluginEnvironment(s.panel.repo));
   await s.panel.rememberUpdateStartup();
@@ -1046,7 +1049,7 @@ async function launchFront(opts: LaunchOptions) {
   const projects = opts.projects ?? projectsDir(process.env, opts.workspace ?? WORKSPACE);
   const existing = await existingLaunch(opts, projects);
   if (existing) return existing;
-  const supervisor = frontSupervisor({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute, legacyDiagnosticsDir: opts.legacyDiagnosticsDir });
+  const supervisor = frontSupervisor({ askOrigin: true, port: opts.port, repo: opts.repo, workspace: opts.workspace, projects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute, legacyDiagnosticsDir: opts.legacyDiagnosticsDir });
   await supervisor.start();
   const url = `http://127.0.0.1:${opts.port}/`;
   log(`[panel] listening on ${url} (core ${opts.repo ?? REPO}, workspace ${opts.workspace ?? WORKSPACE}, projects ${projects})`);

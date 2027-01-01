@@ -10,7 +10,6 @@ test('Apps, Hands, Debug and shared active-app headers reserve exactly one capti
   const workspace = await temporaryDirectory(t, { prefix: 'header-layout' });
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   // Inert runner-state fixture, not a native app or provider: the shared header consumes this HTTP state.
   const original = server.panel.runner.state.bind(server.panel.runner); let active = false;
   server.panel.runner.state = () => active ? { ...original(), phase: 'running', projectId: 'example', startedMs: 1 } : original();

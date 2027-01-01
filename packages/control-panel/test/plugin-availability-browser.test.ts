@@ -25,7 +25,6 @@ async function fixture(t: TestContext) {
   }
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   const runState = server.panel.runner.state.bind(server.panel.runner);
   server.panel.runner.state = () => ({ ...runState(), phase: 'starting', projectId: 'bundled:launcher', startedMs: 1 });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));

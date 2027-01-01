@@ -78,7 +78,6 @@ for (const action of ['close', 'invalidate'] as const) test(`${action} aborts pe
 
 test('unresponsive activation times out, does not retry on polls, and cannot strand startup', { timeout: 20000 }, async t => {
   const f = await gatedFixture(t), server = createServer({ repo: f.core, workspace: f.workspace, port: await freePort() });
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   onTeardown(t, () => server.close());
   try {
     await bounded(server.panel.loadInitialServices(), 12000);
@@ -114,7 +113,6 @@ test('an activation that finishes after the limit is listed by the next status w
 
 test('the first extension read during a job reconciles instead of answering an empty list', async t => {
   const f = await fixture(t), port = await freePort(), server = createServer({ repo: f.core, workspace: f.workspace, port });
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   onTeardown(t, () => server.close());
   let release!: () => void;
@@ -172,7 +170,6 @@ test('global invalidation and close permanently retire subscriptions and descrip
 
 test('same-origin extension HTTP operations and allowlisted browser files', async t => {
   const f = await fixture(t), port = await freePort(), server = createServer({ repo: f.core, workspace: f.workspace, port });
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   onTeardown(t, () => server.close());
   const origin = `http://127.0.0.1:${port}`;
@@ -203,7 +200,6 @@ test('managed inventory marks only enabled plugins with a missing service, and m
     if (source) await fs.writeFile(path.join(dir, 'server.mjs'), source);
   }
   const server = createServer({ repo: f.core, workspace: f.workspace, port });
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   onTeardown(t, () => server.close());
   const origin = `http://127.0.0.1:${port}`;
@@ -222,7 +218,6 @@ test('completed requests can leave owned background work that blocks idle restar
   const f = await fixture(t);
   await fs.writeFile(path.join(f.plugin, 'server.mjs'), `export function createPanelExtension(){let active=false;return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},busy(){return active},request(action){if(action==='start')active=true;if(action==='finish')active=false;return {active}}}}`);
   const server = createServer({ repo: f.core, workspace: f.workspace, port: await freePort() });
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   let restarts = 0, quits = 0;
   server.panel.onRestart = () => { restarts++; }; server.panel.onQuit = () => { quits++; };
   await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
