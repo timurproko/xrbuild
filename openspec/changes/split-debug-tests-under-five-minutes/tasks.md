@@ -11,8 +11,8 @@
 
 ## 3. Live Pointer and Input
 
-- [ ] 3.1 Live Pointer and Input is two tests, Live Pointer, and Realistic models with Live Input, and leaves the over-limit list
-- [ ] 3.2 Test: All steps of Realistic models with Live Input asks only its two steps' questions
+- [x] 3.1 Live Pointer and Input is two tests, Live Pointer, and Realistic models with Live Input, and leaves the over-limit list
+- [x] 3.2 Test: All steps of Realistic models with Live Input asks only its two steps' questions
 
 ## 4. Headset Render variants
 

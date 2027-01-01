@@ -2178,7 +2178,7 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
   t.after(() => new Promise(resolve => { for (const socket of sockets) socket.destroy(); server.close(resolve); }));
   const out = await temporaryDirectory(t, { prefix: 'pc-quest-wait-log' });
   // A Debug Tests-only check is not on the console, so its options are what the panel passes.
-  const port = String(server.address().port), options = ['eyes', 'webxr-hands', 'pointer-input', 'voice-microphone'].includes(check) || seconds !== null ? { check, part, app: 'launcher', port: Number(port), out, render: null, tracking: null, step: null, seconds }
+  const port = String(server.address().port), options = ['eyes', 'webxr-hands', 'pointer-input', 'pointer-models', 'voice-microphone'].includes(check) || seconds !== null ? { check, part, app: 'launcher', port: Number(port), out, render: null, tracking: null, step: null, seconds }
     : optionsFor([check, '--part', part, '--app', 'launcher', '--port', port, '--out', out]);
   return { run: async io => executeCheck(await withPrepared({ ...options, id: 'quest-wait', part, platform: 'headset' }, true), { ownedOnly: true, ...io }) };
 }
@@ -2404,10 +2404,12 @@ test('a relaunch of Wake on a sleeping Quest takes its dots back to taking the h
   assert.deepEqual(watch.positions('cable'), [0, 1, 0, 1, 2, 3]);
 });
 
-test('Pointer and Input reaches each step\'s substeps in order: its start, then the question after each live change', async t => {
-  let watch;
-  await liveCheck(t, { around: io => (watch = watchSubsteps('pointer-input', { platform: 'headset' }, io)).io });
-  assert.deepEqual(watch.verify(), [{ part: 'models', count: 6, reached: 6 }, { part: 'pointer', count: 21, reached: 21 }, { part: 'input', count: 6, reached: 6 }]);
+test('Live Pointer, and Realistic models and Live Input, reach each step\'s substeps in order: its start, then the question after each live change', async t => {
+  let pointer, rest;
+  await liveCheck(t, { around: io => (pointer = watchSubsteps('pointer-input', { platform: 'headset' }, io)).io });
+  assert.deepEqual(pointer.verify(), [{ part: 'pointer', count: 21, reached: 21 }]);
+  await liveCheck(t, { check: 'pointer-models', around: io => (rest = watchSubsteps('pointer-models', { platform: 'headset' }, io)).io });
+  assert.deepEqual(rest.verify(), [{ part: 'models', count: 6, reached: 6 }, { part: 'input', count: 6, reached: 6 }]);
 });
 
 test('Headset stereo photos starts in MR and skips captures that need switches this Quest cannot make', async t => {
@@ -2448,7 +2450,7 @@ function firstFrameWatch() {
   };
 }
 const FIRST_FRAME_TESTS = [['inputs', 'hands'], ['handlook', 'vr'], ['render', partsFor('render')[0].id], ['mode', 'cable-xr-dev'], ['eyes', 'cable'],
-  ['webxr-hands', 'cable'], ['pointer-input', 'models'], ['launch', 'open'], ['headset', 'cable'], ['voice-microphone', 'headset']];
+  ['webxr-hands', 'cable'], ['pointer-models', 'models'], ['launch', 'open'], ['headset', 'cable'], ['voice-microphone', 'headset']];
 for (const [check, part] of FIRST_FRAME_TESTS) test(`${check} replaces its waiting text the moment its app draws`, async t => {
   const watch = firstFrameWatch();
   const panel = await questPanel(t, { launch: 'open-until-frame', check, part, states: [{ phase: 'idle' }, { phase: 'starting' }, QUEST_OPENING, QUEST_LOADED, QUEST_DRAWN], served: watch.served });
@@ -2569,39 +2571,57 @@ async function liveCheck(t, { part = 'all', leaky = false, strayDot = false, pre
   return { starts, puts, events, readings, choices, faults, log: fs.readFileSync(file, 'utf8'), copyLeft: fs.existsSync(copy) };
 }
 
-test('All steps start each step on its own run and change the running app before each question about the change', async t => {
-  const { starts, puts, events, readings, faults, log, copyLeft } = await liveCheck(t);
-  assert.deepEqual(starts.map(values => [values.general.inputs, values.general.controllerModels, values.general.handRay ?? null]), [
-    [['controller'], 'realistic', null], [['hand','controller'], 'realistic', true], [['controller'], 'realistic', false],
-  ]);
-  assert.deepEqual(starts[1].pointer, { rayColor: '#ffffff', rayDot: true, handDot: true, controllerDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' });
-  // The patches the panel's Pointer tab sends a running app for each choice (savePointerChoice in save-settings.js).
-  const rays = (controller, hand) => ({ controllerModels: 'realistic', controllerRay: controller, handRay: hand });
-  const changes = [
-    [{ controllerModels: 'simple', controllerRay: true }, 'Controller Off'], [{ controllerModels: 'realistic', controllerRay: true }, 'Controller On'],
-    [rays(false, true), 'Ray pointer Hands'], [rays(true, false), 'Ray pointer Controllers'], [rays(true, true), 'Ray pointer both'],
-    [{ pointer: { rayDot: true, handDot: false, controllerDot: true } }, 'Dot Controllers'], [{ pointer: { rayDot: true, handDot: true, controllerDot: false } }, 'Dot Hands'],
-    [{ pointer: { rayDot: true, handDot: true, controllerDot: true } }, 'Dot both'],
-    [{ pointer: { rayColor: '#ff3b30' } }, 'Ray Colour red'], [{ pointer: { dotStyle: 'ring' } }, 'Dot Style Ring'], [{ pointer: { dotScale: 3 } }, 'Dot Scale 3'],
-    [{ pointer: { dotColor: '#ffd60a' } }, 'Dot Colour yellow'], [rays(false, false), 'Ray pointer None'], [{ pointer: { rayDot: false, handDot: false, controllerDot: false } }, 'Dot None'],
-    [{ hands: true }, 'Hands are now on'], [{ controllers: false }, 'Controllers are now off'], [{ controllers: true }, 'Controllers are on again'],
-  ];
-  assert.deepEqual(puts, changes.map(([headset], i) => ({ run: i < 14 ? 2 : 3, headset })));
+// The patches the panel's Pointer tab sends a running app for each choice (savePointerChoice in save-settings.js), and
+// Input's, each with the start of the question asked right after it.
+const liveRays = (controller, hand) => ({ controllerModels: 'realistic', controllerRay: controller, handRay: hand });
+const POINTER_CHANGES = [
+  [{ controllerModels: 'simple', controllerRay: true }, 'Controller Off'], [{ controllerModels: 'realistic', controllerRay: true }, 'Controller On'],
+  [liveRays(false, true), 'Ray pointer Hands'], [liveRays(true, false), 'Ray pointer Controllers'], [liveRays(true, true), 'Ray pointer both'],
+  [{ pointer: { rayDot: true, handDot: false, controllerDot: true } }, 'Dot Controllers'], [{ pointer: { rayDot: true, handDot: true, controllerDot: false } }, 'Dot Hands'],
+  [{ pointer: { rayDot: true, handDot: true, controllerDot: true } }, 'Dot both'],
+  [{ pointer: { rayColor: '#ff3b30' } }, 'Ray Colour red'], [{ pointer: { dotStyle: 'ring' } }, 'Dot Style Ring'], [{ pointer: { dotScale: 3 } }, 'Dot Scale 3'],
+  [{ pointer: { dotColor: '#ffd60a' } }, 'Dot Colour yellow'], [liveRays(false, false), 'Ray pointer None'], [{ pointer: { rayDot: false, handDot: false, controllerDot: false } }, 'Dot None'],
+];
+const INPUT_CHANGES = [[{ hands: true }, 'Hands are now on'], [{ controllers: false }, 'Controllers are now off'], [{ controllers: true }, 'Controllers are on again']];
+const askedRightAfter = (events, changes) => {
   for (const [headset, words] of changes) {
     const at = events.indexOf(`put ${JSON.stringify(headset)}`);
     assert.ok(events[at + 1].startsWith(`ask ${words}`), `${words} is asked right after its change: ${events[at + 1]}`);
   }
-  assert.equal(events.filter(line => line.startsWith('ask ')).length, 5 + 20 + 5);
-  assert.deepEqual(readings.filter(row => !row.saved).slice(-5).map(row => [row.label, row.hands, row.controllers]), [
-    ['Controllers only', 0, 2], ['Hands added', 2, 2], ['Picked up', 2, 2], ['Controllers removed', 2, 0], ['Controllers back', 2, 2],
-  ]);
+};
+const endsOnItsTotal = log => assert.match((log.match(/Step \d+ of \d+: .*/g) ?? []).at(-1) ?? '', /^Step (\d+) of \1: results\r?$/);
+
+test('All steps of Live Pointer starts one run and changes the running app before each question about the change', async t => {
+  const { starts, puts, events, readings, faults, log, copyLeft } = await liveCheck(t);
+  assert.deepEqual(starts.map(values => [values.general.inputs, values.general.controllerModels, values.general.handRay ?? null]), [[['hand','controller'], 'realistic', true]]);
+  assert.deepEqual(starts[0].pointer, { rayColor: '#ffffff', rayDot: true, handDot: true, controllerDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' });
+  assert.deepEqual(puts, POINTER_CHANGES.map(([headset]) => ({ run: 1, headset })));
+  askedRightAfter(events, POINTER_CHANGES);
+  assert.equal(events.filter(line => line.startsWith('ask ')).length, 20);
   assert.deepEqual(readings.find(row => row.saved), { label: 'Saved after Stop', saved: { changed: [], temporaryCleared: true } });
-  assert.match(log, /Waist aim: 0:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim/);
   assert.match(log, /Controller Off: 2:2:0 \(hands:controllers:tracked\), page models simple, model off/);
   assert.match(log, /Hand ray dot on tip: 2:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim, drawn 1 mm from the ray's tip\r?\n/);
   assert.match(log, /Saved after Stop: saved Input and Pointer unchanged; the run's temporary settings are gone/);
+  endsOnItsTotal(log);
   assert.deepEqual(faults, []);
   assert.equal(copyLeft, true, 'the test copy is kept for the next run');
+});
+
+test('All steps of Realistic models and Live Input starts each of its two steps on its own run and asks only their questions', async t => {
+  const { starts, puts, events, readings, faults, log } = await liveCheck(t, { check: 'pointer-models' });
+  assert.deepEqual(starts.map(values => [values.general.inputs, values.general.controllerModels, values.general.handRay ?? null]), [
+    [['controller'], 'realistic', null], [['controller'], 'realistic', false],
+  ]);
+  assert.deepEqual(puts, INPUT_CHANGES.map(([headset]) => ({ run: 2, headset })));
+  askedRightAfter(events, INPUT_CHANGES);
+  assert.equal(events.filter(line => line.startsWith('ask ')).length, 5 + 5);
+  assert.deepEqual(readings.filter(row => !row.saved).slice(-5).map(row => [row.label, row.hands, row.controllers]), [
+    ['Controllers only', 0, 2], ['Hands added', 2, 2], ['Picked up', 2, 2], ['Controllers removed', 2, 0], ['Controllers back', 2, 2],
+  ]);
+  assert.equal(readings.find(row => row.saved), undefined, 'Saved after Stop is Live Pointer\'s');
+  assert.match(log, /Waist aim: 0:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim/);
+  endsOnItsTotal(log);
+  assert.deepEqual(faults, []);
 });
 
 // The ask: Live Pointer asks, once for a hand ray and once for a controller ray, whether the dot is on the ray's tip
@@ -2630,14 +2650,14 @@ test('Live Pointer reports a live change that reached the saved settings or outl
 
 test('Next in Live Input keeps the live changes and every question, and each row is marked moved on', async t => {
   const press = new AbortController();
-  const { puts, events, readings } = await liveCheck(t, { part: 'input', press });
+  const { puts, events, readings } = await liveCheck(t, { check: 'pointer-models', part: 'input', press });
   assert.deepEqual(puts.map(body => body.headset), [{ hands: true }, { controllers: false }, { controllers: true }]);
   assert.equal(events.filter(line => line.startsWith('ask ')).length, 5);
   assert.deepEqual(readings.map(row => row.movedOn), [true, true, true, true, true]);
 });
 
 test('Live Input selected by itself starts one run and makes only its own changes', async t => {
-  const { starts, puts, readings } = await liveCheck(t, { part: 'input' });
+  const { starts, puts, readings } = await liveCheck(t, { check: 'pointer-models', part: 'input' });
   assert.deepEqual(starts.map(values => values.general.inputs), [['controller']]);
   assert.deepEqual(puts.map(body => body.headset), [{ hands: true }, { controllers: false }, { controllers: true }]);
   assert.equal(readings.some(row => row.saved), false);

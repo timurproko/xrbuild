@@ -11,6 +11,10 @@ export const SPLITS = Object.freeze({
     about: () => 'sleeps, wakes and reads the Quest over adb itself, and reads the Run badge, adb and the Quest\'s power every 3 s through idle, sleep, wake and Play on the cable' },
   'connection-wifi': { family: 'connection', parts: ['recovery', 'wifi'], number: 28, title: 'Quest connection over Wi-Fi', minutes: 4,
     about: () => 'reads the Run badge, adb and the Quest\'s power every 3 s through Cable after Wi-Fi with the cable left in, then the unplug, Play on a sleeping Quest, the unworn app and the replug over Wi-Fi' },
+  'pointer-input': { family: 'pointer-input', parts: ['pointer'], title: 'Live Pointer', minutes: 4,
+    about: () => 'starts the test copy of the app on the Quest, changes the Controller switch, Ray pointer\'s and Dot\'s Modes and the pointer\'s look while it runs, asks what you see after each change, and checks the saved values after Stop' },
+  'pointer-models': { family: 'pointer-input', parts: ['models', 'input'], number: 29, title: 'Realistic models and Live Input', minutes: 3,
+    about: () => 'starts the test copy of the app on the Quest once per step, asks whether the controller models move and the dot sits on the panel from three heights, then changes Input while it runs and asks what you see after each change' },
 });
 
 /** The family whose runner, substeps and Prerequisites a test uses: its own id unless it is split. */
