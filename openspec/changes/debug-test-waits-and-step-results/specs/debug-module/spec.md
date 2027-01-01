@@ -10,7 +10,7 @@ Each step in a Debug test's Tests list SHALL show, at its right, its own outcome
 
 #### Scenario: A reading no step takes
 - **WHEN** a Headset VR and MR run got every answer right but no frame times
-- **THEN** All steps shows Incomplete with the reason `Frame times missing.`, and each step that did its part shows Done
+- **THEN** All steps shows Incomplete with a reason that starts `Frame times missing`, and each step that did its part shows Done
 
 #### Scenario: A result saved before steps kept their own
 - **WHEN** a saved run holds no outcome of its own for its steps

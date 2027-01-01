@@ -61,4 +61,4 @@ A Debug Test SHALL give each broken result and each reading that is not valid th
 
 #### Scenario: A reading no step takes
 - **WHEN** a Headset VR and MR run ends with no frame times
-- **THEN** the run is incomplete with `Frame times missing.` and each step that did its part is done
+- **THEN** the run is incomplete with a reason that starts `Frame times missing` and each step that did its part is done
