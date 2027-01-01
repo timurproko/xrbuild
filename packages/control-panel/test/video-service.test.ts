@@ -336,11 +336,3 @@ test('a host that reports Video off refuses Start with its reason while formats 
   assert.match(service.status().reason ?? '', /Intel Quick Sync/);
   assert.deepEqual(await service.list(), []);
 });
-
-// Intent (XR2-979 review): the running host's refusal outranks a settings probe that offers formats for another adapter; with no refusal the probe's offer stands.
-test('the video formats route prefers the running host\'s refusal to the probe\'s offer', async () => {
-  const probe = async () => ({ formats: ['h264' as VideoFormat] });
-  const formats = (status: { available: boolean; reason: string | null }) => ScreenshotService.prototype.videoFormats.call({ ports: { videoFormats: probe }, video: { status: () => status } } as never);
-  assert.deepEqual(await formats({ available: false, reason: 'Intel Quick Sync recording is not available in this release.' }), { formats: [], reason: 'Intel Quick Sync recording is not available in this release.' });
-  assert.deepEqual(await formats({ available: true, reason: null }), { formats: ['h264'] });
-});

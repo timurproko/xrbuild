@@ -678,6 +678,13 @@ const VIDEO_TITLES = {
   wrongeye: 'fails a real clip whose steady picture is the right eye, and nothing else',
   busy: 'leaves a library that answers 429 for every clip read incomplete, never failed',
   unreadbase: 'starts no resize or app-end recording when the library cannot be read before it',
+  ambiguous: 'leaves a clip whose picture changes between equal ends incomplete, never Left or Failed',
+  stoponly: 'fails a resize whose clip ended only when the cleanup Stop ended it',
+  stoperror: 'fails a resize whose clip ended only by a Stop that then answered an error',
+  earlyend: 'fails a resize whose clip had already ended before the display changed view',
+  second429: 'leaves a second whole read that is busy incomplete, not failed',
+  second404: 'fails a clip that is gone when it is read a second time',
+  drift: 'still checks the codec when the display changed its size, and leaves only the size comparisons incomplete',
 };
 for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${VIDEO_TITLES[mode]}`, async t => {
   const switchable = mode !== 'unswitchable';
@@ -688,14 +695,16 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
   let phase = 'idle', flat = false;
   const views = [], asked = [];
   // The real modes serve a clip made by the shipped FFmpeg: one steady colour, red for the left eye and blue for the wrong one, against a photo of red and blue halves.
-  const real = ['valid', 'wrongeye', 'busy', 'unreadbase'].includes(mode), W = real ? 320 : 1920, H = real ? 120 : 1080, ms = real ? 6000 : 6100;
+  const real = ['valid', 'wrongeye', 'busy', 'unreadbase', 'ambiguous', 'stoponly', 'stoperror', 'earlyend', 'second429', 'second404', 'drift'].includes(mode), W = real ? 320 : 1920, H = real ? 120 : 1080, ms = real ? 6000 : 6100;
   const bin = path.join(fileURLToPath(new URL('../../.cache/native-deps/ffmpeg/bin', import.meta.url)));
   if (real && !fs.existsSync(path.join(bin, 'ffmpeg.exe'))) return t.skip('the shipped FFmpeg is not in the cache');
-  const mp4 = real ? (execFileSync(path.join(bin, 'ffmpeg.exe'), ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${mode === 'wrongeye' ? '0x0000ff' : '0xff0000'}:s=${W}x${H}:r=30:d=6`, '-c:v', 'mpeg4', '-g', '30', '-pix_fmt', 'yuv420p', '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov', 'pipe:1'], { maxBuffer: 1 << 26 })) : null;
+  const scene = mode === 'ambiguous' ? ['-f', 'lavfi', '-i', `color=c=0xff0000:s=${W}x${H}:r=30:d=2`, '-f', 'lavfi', '-i', `color=c=0x0000ff:s=${W}x${H}:r=30:d=2`, '-f', 'lavfi', '-i', `color=c=0xff0000:s=${W}x${H}:r=30:d=2`, '-filter_complex', 'concat=n=3:v=1:a=0'] : ['-f', 'lavfi', '-i', `color=c=${mode === 'wrongeye' ? '0x0000ff' : '0xff0000'}:s=${W}x${H}:r=30:d=6`];
+  const mp4 = real ? (execFileSync(path.join(bin, 'ffmpeg.exe'), ['-v', 'error', ...scene, '-c:v', 'mpeg4', '-g', '30', '-pix_fmt', 'yuv420p', '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov', 'pipe:1'], { maxBuffer: 1 << 26 })) : null;
   const photo = real ? stereoPhoto() : null;
   const clips = { flat: { id: '20261231-100000-station-ab12', width: W, height: H, platform: 'station', durationMs: ms, state: 'complete' }, deep: { id: '20261231-100100-station-cd34', width: W, height: H, platform: 'station', durationMs: ms, state: 'complete' } };
   const clip = () => flat ? clips.flat : clips.deep, taken = [];
   // Each start is a clip of its own, as the panel's are; one still recording is listed only once it has ended.
+  const wholeReads = {};
   let recording = false, pending = null, starts = 0, saving = 0, hung = 0, appEnded = false, shownAfterEnd = false, afterEnd = 0;
   const ftyp = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(12)]);
   const server = http.createServer((req, res) => {
@@ -705,7 +714,7 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
       const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
       const url = new URL(req.url, 'http://127.0.0.1');
       calls.push(`${req.method} ${url.pathname}${url.search}`);
-      const status = { stereo: !flat, eyeW: W, eyeH: H, pageFpsCap: 60, frameGovernor: false, pageFps: recording ? 57 : 60, handsHz: 23, hands: 1, handState: 'running' };
+      const status = { stereo: !flat, eyeW: mode === 'drift' && recording ? W + 2 : W, eyeH: H, pageFpsCap: 60, frameGovernor: false, pageFps: recording ? 57 : 60, handsHz: 23, hands: 1, handState: 'running' };
       if (url.pathname === '/api/ping') return send({ app: 'ds-control-panel', repo: null, workspace: 'stand-in' });
       if (url.pathname === '/api/projects') return send({ projects: [{ id: 'launcher', manifest: { name: 'Launcher' } }] });
       if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs: Date.now(), capture: { epoch: 'e' }, status });
@@ -713,21 +722,23 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
       if (url.pathname === '/api/projects/launcher/run' && req.method === 'POST') { phase = 'running'; return send({}); }
       if (url.pathname === '/api/run/stop') { phase = 'idle'; if (mode === 'settling') saving = 2; if (pending) { appEnded = true; taken.push(pending); pending = null; recording = false; } return send({}); }
       if (url.pathname === '/api/run') return send({ log: [] });
-      if (url.pathname === '/api/run/view' && req.method === 'POST') { if (!switchable) return send({ error: 'its display has no switchable session' }, 409); flat = JSON.parse(body).flat === true; views.push(flat ? '2D' : '3D'); if (pending) { if (mode !== 'unlisted') taken.push(pending); pending = null; recording = false; } return send({}); }
-      if (url.pathname === '/api/screenshots/video-formats') return send(mode === 'refused' ? { formats: [], reason: 'Intel Quick Sync recording is not available in this release.' } : { formats: real ? ['mpeg4'] : ['h264', 'hevc'] });
+      if (url.pathname === '/api/run/view' && req.method === 'POST') { if (!switchable) return send({ error: 'its display has no switchable session' }, 409); flat = JSON.parse(body).flat === true; views.push(flat ? '2D' : '3D'); if (pending && !(starts === 3 && ['stoponly', 'stoperror'].includes(mode))) { if (mode !== 'unlisted') taken.push({ ...pending, state: 'partial', reason: "The app's size changed while recording." }); pending = null; recording = false; } return send({}); }
+      if (url.pathname === '/api/screenshots/video-formats') return send(mode === 'refused' ? { formats: [], reason: 'Intel Quick Sync recording is not available in this release.' } : { formats: mode === 'drift' ? ['h264'] : real ? ['mpeg4'] : ['h264', 'hevc'] });
       if (url.pathname === '/api/host' && real) return send({ exe: path.join(bin, 'app-host.exe') });
       if (url.pathname === '/api/screenshots/capture' && real) return send({ id: 'photo' });
       if (url.pathname === '/api/screenshots/image' && real) { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(photo); }
       if (url.pathname === '/api/screenshots/list' && mode === 'preunread' && !starts) return send({ error: 'unreadable' }, 500);
       if (url.pathname === '/api/screenshots/list' && mode === 'unreadbase' && starts >= 2 && !pending && !calls.at(-2).includes('video-stop')) return send({ error: 'unreadable' }, 500);
       if (url.pathname === '/api/screenshots/video-start') { asked.push(JSON.parse(body || '{}').format); recording = true; pending = { ...clip(), id: `${clip().id.slice(0, -4)}${String(++starts).padStart(4, '0')}` }; return send({ id: pending.id }); }
-      if (url.pathname === '/api/screenshots/video-stop') { recording = false; const stopped = pending; if (mode !== 'unlisted') taken.push(pending); pending = null; return send(stopped); }
+      if (url.pathname === '/api/screenshots/video-stop') { recording = false; const stopped = pending; if (mode !== 'unlisted') taken.push(pending); pending = null; return mode === 'stoperror' && starts === 3 ? send({ error: 'closing the clip failed' }, 500) : send(stopped); }
       if (url.pathname === '/api/screenshots/list' && mode === 'slow' && appEnded) { if (shownAfterEnd) { hung ||= Date.now(); return; } shownAfterEnd = true; }
       if (url.pathname === '/api/screenshots/list' && mode === 'phaseless' && appEnded) return send({ screenshots: [], videos: taken, capture: { available: true, platform: 'desktop', busy: false } });
       if (url.pathname === '/api/screenshots/list' && mode === 'unread' && appEnded && ++afterEnd > 1) return afterEnd === 2 ? send({ screenshots: [], videos: taken, video: { phase: 'saving' }, capture: { available: true, platform: 'desktop', busy: false } }) : send({ error: 'unreadable' }, 500);
-      if (url.pathname === '/api/screenshots/list') return send({ screenshots: [], videos: taken, video: { phase: pending || mode === 'lingering' ? 'recording' : saving-- > 0 ? 'saving' : 'idle' }, capture: { available: true, platform: 'desktop', busy: false } });
+      if (url.pathname === '/api/screenshots/list' && mode === 'earlyend' && starts === 3 && pending) { taken.push({ ...pending, state: 'complete' }); pending = null; recording = false; }
+      if (url.pathname === '/api/screenshots/list') return send({ screenshots: [], videos: [...taken, ...(pending ? [{ ...pending, state: 'recording' }] : [])], video: { phase: pending || mode === 'lingering' ? 'recording' : saving-- > 0 ? 'saving' : 'idle' }, capture: { available: true, platform: 'desktop', busy: false } });
       if (url.pathname === '/api/screenshots/video' && mode === 'broken') return send({ error: 'gone' }, 404);
       if (url.pathname === '/api/screenshots/video' && mode === 'busy') return send({ error: 'busy' }, 429);
+      if (url.pathname === '/api/screenshots/video' && !req.headers.range && ['second429', 'second404'].includes(mode) && (wholeReads[url.searchParams.get('id')] = (wholeReads[url.searchParams.get('id')] ?? 0) + 1) === 2) return send({ error: 'second read' }, mode === 'second429' ? 429 : 404);
       if (url.pathname === '/api/screenshots/video' && real) { const ranged = /^bytes=0-1023$/.test(req.headers.range ?? ''); res.writeHead(ranged ? 206 : 200, { 'content-type': 'video/mp4' }); return res.end(ranged ? mp4.subarray(0, 1024) : mp4); }
       if (url.pathname === '/api/screenshots/video') { res.writeHead(206, { 'content-type': 'video/mp4' }); return res.end(ftyp); }
       send({ error: `no ${url.pathname}` }, 404);
@@ -748,7 +759,13 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
   }
   if (mode === 'refused') { assert.deepEqual(faults, []); assert.deepEqual(missing, ['Video: this PC records no video format (Intel Quick Sync recording is not available in this release.).']); assert.ok(!calls.some(call => call.includes('video-start'))); return assert.match(text, /Video: not tested, this PC records no video format \(Intel Quick Sync/); }
   if (mode === 'preunread') { assert.deepEqual(faults, []); assert.ok(!calls.some(call => call.includes('video-start') || call.includes('video-stop')), 'an unread baseline starts and stops no recording'); assert.equal(missing.filter(line => /^Video (?:H\.264|HEVC) [23]D: .*could not be read before/.test(line)).length, 4, missing.join(' | ')); return assert.match(text, /Video H\.264 2D: not recorded, the library could not be read before it started/); }
-  if (mode === 'valid') { assert.deepEqual(faults, []); assert.deepEqual(missing, [], 'a valid clip of the left eye, its resize clip and its app-end clip leave nothing incomplete'); assert.match(text, /mpeg4 3D eye pixels: the steady picture matches the left half/); assert.match(text, /Video resize: the clip is complete.*the recorder is idle/); assert.match(text, /Video app end: the clip was saved as complete/); assert.doesNotMatch(text, /ended only when stopped/); return; }
+  if (mode === 'valid') { assert.deepEqual(faults, []); assert.deepEqual(missing, [], 'a valid clip of the left eye, its resize clip and its app-end clip leave nothing incomplete'); assert.match(text, /mpeg4 3D eye pixels: the steady picture matches the left half/); assert.match(text, /Video resize: the clip is partial.*size changed.*the recorder is idle/); assert.match(text, /Video resize decoded: \d+ pictures/); assert.match(text, /Video app end: the clip was saved as complete/); assert.doesNotMatch(text, /ended only when stopped/); return; }
+  if (mode === 'ambiguous') { assert.deepEqual(faults, [], 'a changing picture is no observed wrong eye'); assert.deepEqual(missing, ["Video mpeg4 3D: the clip's picture changes, so it cannot say which eye it holds."]); return assert.match(text, /eye pixels: NOT PROVEN/); }
+  if (mode === 'stoponly' || mode === 'stoperror') { assert.deepEqual(faults, ['Video resize: the clip did not end when the display changed size; it ended only when stopped.'], 'the cleanup Stop never decides the outcome'); assert.deepEqual(missing, []); if (mode === 'stoperror') assert.match(text, /stopping answered/); return; }
+  if (mode === 'earlyend') { assert.deepEqual(faults, ['Video resize: the clip was already complete before the display changed view, so the change did not end it.']); return assert.deepEqual(missing, []); }
+  if (mode === 'second429') { assert.deepEqual(faults, []); return assert.deepEqual(missing, ['Video mpeg4 2D: the stored bytes could not be read again to compare.', 'Video mpeg4 3D: the stored bytes could not be read again to compare.']); }
+  if (mode === 'second404') { assert.deepEqual(faults, ['Video mpeg4 2D: the stored clip disappeared while it was read back.', 'Video mpeg4 3D: the stored clip disappeared while it was read back.']); return assert.deepEqual(missing, []); }
+  if (mode === 'drift') { assert.deepEqual(faults, ['Video H.264 2D: stored as mpeg4, not the h264 that was asked for.', 'Video H.264 3D: stored as mpeg4, not the h264 that was asked for.'], 'a wrong codec is still seen when the size was not held'); assert.match(text, /not compared with the display/); assert.ok(missing.some(line => /changed its mode or size/.test(line)), missing.join(' | ')); return; }
   if (mode === 'wrongeye') { assert.deepEqual(faults, ['Video mpeg4 3D: the steady picture holds the right eye, not the left.']); assert.deepEqual(missing, []); return; }
   if (mode === 'busy') { assert.deepEqual(faults, [], 'a busy library is no observed wrong clip'); assert.ok(missing.includes('Video mpeg4 2D: the stored clip could not be fetched.') && missing.includes('Video resize: the stored clip could not be fetched.') && missing.includes('Video app end: the stored clip could not be fetched.'), missing.join(' | ')); return; }
   if (mode === 'unreadbase') { assert.deepEqual(faults, []); assert.equal(asked.length, 2, 'no recording starts on an unread baseline'); assert.ok(missing.includes('Video resize: the library could not be read before the recording.') && missing.includes('Video app end: the library could not be read before the recording.'), missing.join(' | ')); return; }
@@ -782,7 +799,7 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
   assert.ok(!calls.some(call => call.includes('video-eye')), 'a clip has no per-eye export to read');
   for (const view of ['H\\.264 2D', 'HEVC 3D']) assert.match(text, new RegExp(`Video ${view} page rate: 60\\.0 fps with recording off, 57\\.0 fps with it on \\(-3\\.0 fps\\)`));
   assert.match(text, /Video teardown: no recording is left running\./);
-  assert.match(text, /Video resize: the clip is complete, 6\.1 s.*the recorder is idle/);
+  assert.match(text, /Video resize: the clip is partial, 6\.1 s.*size changed.*the recorder is idle/);
   assert.match(text, /Video app end: the clip was saved as complete, 6\.1 s; no duplicate clip; the recorder is idle\./);
   assert.match(text, /Video H\.264 3D decoded: not read \(the panel did not name the host program\)\./, 'a header-only file is never read as decoded');
   assert.match(text, /Video H\.264 3D source: the app kept its mode and size while it was recorded\./);

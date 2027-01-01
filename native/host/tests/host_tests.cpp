@@ -1966,6 +1966,8 @@ static void testVideoRecorder() {
   } else {
     const std::vector<videorec::Offered> offered = videorec::probeFormats(device.Get());
     if (offered.empty()) { std::printf("NOT PROVEN: no hardware encoder here opens any format\n"); g_liveNotProven++; }
+    // The admission boundary on the real rendering device: a GPU this release refuses offers nothing, so no frame pool or encoder is reached for it.
+    if (!videorec::unavailableOn(device.Get()).empty()) EXPECT(offered.empty());
     constexpr int w = 1280, h = 360;
     auto page = makeTestPage(device.Get(), context.Get(), w, h);
     EXPECT(page != nullptr);

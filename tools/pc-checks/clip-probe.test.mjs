@@ -6,14 +6,14 @@ import test from 'node:test';
 import { codedFor, describeProbe, describeSource, probeClip } from './clip-probe.mjs';
 
 const clip = { durationMs: 6000, dropped: 0 };
-const decoded = (over = {}) => { const first = over.first ?? [200, 20, 20]; return { pictures: 180, firstMs: 0, lastMs: 5970, widestGapMs: 34, seekedMs: 3000, first, last: first, ...over }; };
-const photo = { left: [205, 25, 20], right: [20, 25, 205] };
+const decoded = (over = {}) => { const first = over.first ?? [200, 20, 20]; return { pictures: 180, firstMs: 0, lastMs: 5970, widestGapMs: 34, seekedMs: 3000, first, samples: [first, first, first], ...over }; };
+const photo = { left: [205, 25, 20], right: [20, 25, 205], after: { left: [205, 25, 20], right: [20, 25, 205] } };
 
 test('a clip whose picture matches the photo\'s left half reads as the left eye, evenly paced and seekable', () => {
   const faults = [], words = describeProbe('Video 3D', clip, decoded(), photo, faults).join(' ');
   assert.match(words, /cadence even/);
   assert.match(words, /a seek to the middle showed the picture at 3\.0 s/);
-  assert.match(words, /matches the left half of a photo taken just before, so it holds the left eye/);
+  assert.match(words, /matches the left half of the photos taken around it, so it holds the left eye/);
   assert.deepEqual(faults, []);
 });
 
@@ -26,7 +26,7 @@ test('one picture and a photo of one colour are not called proven', () => {
 
 test('a picture that is not the photo\'s left half is not proven, a stalled cadence is named, and a lost seek fails', () => {
   const faults = [], missing = [];
-  assert.match(describeProbe('t', clip, decoded({ first: [18, 22, 200], last: [200, 20, 20] }), photo, faults, missing).join(' '), /NOT PROVEN, the clip's picture changes/);
+  assert.match(describeProbe('t', clip, decoded({ first: [18, 22, 200], samples: [[18, 22, 200], [18, 22, 200], [200, 20, 20]] }), photo, faults, missing).join(' '), /NOT PROVEN, the clip's picture changes/);
   assert.deepEqual(faults, [], 'a changing picture cannot be tied to the untimed photo');
   assert.equal(missing.length, 1);
   assert.match(describeProbe('t', clip, decoded({ first: [18, 22, 200] }), photo, faults, missing).join(' '), /steady picture matches the right half/);
@@ -34,7 +34,7 @@ test('a picture that is not the photo\'s left half is not proven, a stalled cade
   faults.length = 0;
   assert.match(describeProbe('t', clip, decoded({ first: [20, 200, 20] }), photo, faults, missing).join(' '), /matches neither half/);
   assert.equal(missing.length, 2);
-  assert.match(describeProbe('t', clip, decoded({ last: null }), photo, faults, missing).join(' '), /NOT PROVEN, the clip's picture changes/);
+  assert.match(describeProbe('t', clip, decoded({ samples: null }), photo, faults, missing).join(' '), /NOT PROVEN, the clip's picture changes/);
   assert.deepEqual(faults, []);
   missing.length = 1;
   describeProbe('t', clip, decoded({ pictures: 1 }), null, faults, missing);
@@ -47,7 +47,7 @@ test('a picture that is not the photo\'s left half is not proven, a stalled cade
 
 // Colours 30 apart sit inside the 40 tolerance of each other, so the picture fits both halves of the photo.
 test('a picture that fits both halves of the photo is not named as either eye', () => {
-  const faults = [], close = { left: [100, 0, 0], right: [130, 0, 0] };
+  const faults = [], close = { left: [100, 0, 0], right: [130, 0, 0], after: { left: [100, 0, 0], right: [130, 0, 0] } };
   const either = describeProbe('t', clip, decoded({ first: [115, 0, 0] }), close, faults).join(' ');
   assert.match(either, /eye pixels: NOT PROVEN, the picture is within tolerance of both halves/);
   assert.doesNotMatch(either, /holds the (left|right) eye/);
@@ -82,6 +82,19 @@ test('a stored clip is read against its format and the display\'s picture size, 
   assert.deepEqual(badFaults, ['v: stored as h264, not the hevc that was asked for.', "v: coded 2560x720, not the display's 1280x720."]);
   assert.match(bad, /coded 2560x720, not the display's 1280x720/);
   assert.match(bad, /3 were dropped while recording/);
+});
+
+// Intent (XR2-1252 review): a clip that starts and ends on one colour but changes between, or photos that disagree, cannot name the eye.
+test('a clip that changes between two equal ends, or photos that disagree, is missing, never Left or Failed', () => {
+  const faults = [], missing = [], red = [200, 20, 20], blue = [18, 22, 200];
+  const ends = describeProbe('t', clip, decoded({ first: red, samples: [red, blue, blue, red] }), photo, faults, missing).join(' ');
+  assert.match(ends, /NOT PROVEN, the clip's picture changes/);
+  const moved = describeProbe('t', clip, decoded(), { ...photo, after: { left: blue, right: red } }, faults, missing).join(' ');
+  assert.match(moved, /NOT PROVEN, the app's picture changed between the photos/);
+  const lone = describeProbe('t', clip, decoded(), { ...photo, after: null }, faults, missing).join(' ');
+  assert.match(lone, /NOT PROVEN, no photo could be taken after the recording/);
+  assert.deepEqual(faults, []);
+  assert.equal(missing.length, 3);
 });
 
 // Intent (XR2-1252 review): an unreadable or ambiguous observation leaves the run Incomplete, and only a wrong observed output fails it.

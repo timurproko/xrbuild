@@ -386,7 +386,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // ffprobe.exe beside the host through a build target that runs on every build, so a changed notice is copied too. Setup resources, prerequisite admission and dependency pins other than FFmpeg's are unchanged.
 // Reviewed for one-eye video: video_recorder.cpp copies and encodes only the left half of a stereo page, and refuses Intel before
 // it builds any frames; main.cpp and host_tests.cpp follow. Prerequisite admission, setup resources and dependency pins are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'ce69d02bdd1b538b3bfe4b309705c6e6b098546e01470eb8d76e413e63c2b0fc';
+// Reviewed for the Intel refusal by vendor: video_recorder.cpp/.h add refusalFor(), which unavailableOn() applies to the rendering device before
+// any frame or encoder is set up, and host_tests.cpp asserts it and that a refused real device offers no format. Prerequisite admission, setup resources and dependency pins are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'fcf58b514dfaffac103bdacb62f0483154bb76b6d9508767de0f3064f9dbacb2';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

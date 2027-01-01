@@ -1163,7 +1163,7 @@ export class Panel {
       clearFreshness: () => { this.freshness = null; },
       clearHeadsetStatus: () => this.clearHeadsetStatus(),
       settingInUse: key => this.settingsInUse.get(key) ?? null,
-      coreConfigChoices: (plugin, key) => plugin === RECORDER_PLUGIN && key === 'videoFormat' ? this.videoFormats.choices() : null,
+      coreConfigChoices: (plugin, key) => plugin === RECORDER_PLUGIN && key === 'videoFormat' ? this.videoFormatChoices() : null,
       pluginDirs: () => this.pluginDirs(),
       nativeProvidersSeam: () => this.nativeProviders,
       nativeProviders: (repo, workspace, presentation) => this.nativeProviders(repo, workspace, presentation),
@@ -2898,6 +2898,12 @@ export class Panel {
   private screenshotFeature?: ScreenshotService;
   private videoFormatsFeature?: VideoFormats;
   /** The formats this PC's GPU records, probed by the display host and kept per GPU and driver beside the recordings. */
+  /** The Recorder setting's choices: the running display host's own refusal outranks the idle capability probe, which still serves when no app runs. */
+  private async videoFormatChoices(): ReturnType<VideoFormats['choices']> {
+    const refused = this.runner.videoRefusal();
+    return refused ? { options: [], problem: refused } : await this.videoFormats.choices();
+  }
+
   private get videoFormats(): VideoFormats {
     return this.videoFormatsFeature ??= new VideoFormats({
       host: async () => { const host = await resolvedHostFreshness(this.repo, this.workspace); return host.exists ? { exe: host.exe } : { problem: host.hostProblem ?? 'The display host is not built.' }; },
@@ -2931,7 +2937,12 @@ export class Panel {
         start: (file, format, owner, fileId) => this.runner.startHostVideo(file, format, owner, fileId),
       },
       videoFormat: () => this.recorderFormat(),
-      videoFormats: async () => { const offer = await this.videoFormats.offered(); return { formats: offer.formats, reason: offer.reason || undefined }; },
+      videoFormats: async () => {
+        const refused = this.runner.videoRefusal();
+        if (refused) return { formats: [], reason: refused };
+        const offer = await this.videoFormats.offered();
+        return { formats: offer.formats, reason: offer.reason || undefined };
+      },
       captureHeadset: async target => {
         const quest = this.headsetShot;
         if (!quest) throw new HttpError(409, 'The headset is not connected to this run yet');

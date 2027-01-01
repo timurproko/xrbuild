@@ -657,6 +657,9 @@ export class HostRunner extends EventEmitter {
   /** The display host's process id: the writer of a clip, which a recovery must see gone before it touches the file. */
   videoWriterPid(): number | null { return this.host?.pid ?? null; }
 
+  /** The running display host's own refusal to record (its rendering GPU), apart from there being no host at all. */
+  videoRefusal(): string | null { return this.s.phase === 'running' && this.host ? this.s.status?.videoOff ?? null : null; }
+
   /** Why the running display host cannot record video, or null when it can. */
   videoAvailability(): string | null {
     if (this.s.phase !== 'running' || !this.host) return 'The display host is not running.';
