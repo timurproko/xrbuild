@@ -8,6 +8,7 @@ import {toast} from '../../design-system/enhancers/toast.js';
 import {announceUpdateNotice, heldRefusal, repoLabel, updateDetails} from './update-notice.js';
 import {displayJobLines, failureSummary, jobFailureMessage, queuedJobText, stageProgress} from '../../shared/models/job-lines.ts';
 import {INSTALL_TITLES, installedItem} from '../../shared/models/install-window.ts';
+import {CANCELLED, cancelledJob} from '../../shared/models/cancelled.ts';
 
 import type {RebuildRepoResult, RebuildJob, RebuildPresentation, RebuildRecovery, LogReader, ReviewHandlers, RebuildProgressController, JobProgressAction, ReservedJobProgress, JobInPlaceOptions, UpdateRepoStatus, IncomingChangeRecord, IncomingRepoRecord, IncomingReadRecord, ReviewView} from './rebuild-dialog-types.ts';
 export type {RebuildRepoResult, RebuildJob, RebuildPresentation, RebuildRecovery, ReviewHandlers, RebuildProgressController, JobProgressAction, ReservedJobProgress, JobInPlaceOptions, UpdateRepoStatus, IncomingChangeRecord, IncomingRepoRecord, IncomingReadRecord, ReviewView} from './rebuild-dialog-types.ts';
@@ -274,12 +275,19 @@ export function jobLineProgress(lines: string[] = [], stage: string | null = nul
   return step ? { at: step.at, total: step.total } : null;
 }
 
+/** What a cancelled job's window and pop-up say under Cancelled: how to pick the work up again. */
+export function cancelledNote(job: RebuildJob): string {
+  return job.kind === 'update' ? 'Stopped. Completed source changes stay on disk; retry Update to finish interrupted work.'
+    : ['run', 'preview-run'].includes(job.kind ?? '') ? 'Stopped. Run again when ready.'
+      : job.kind === 'packager-setup' || job.kind === 'desktop-setup' ? 'Press Install to try again.' : 'Stopped. Rebuild again when ready.';
+}
+
 export function rebuildPresentation(job: RebuildJob | null, error = ''): RebuildPresentation {
   const packageSetup = job?.kind === 'packager-setup', installs = packageSetup || job?.kind === 'desktop-setup';
-  if (!error && (job?.cancelled || job?.state === 'cancelled')) return {
-    state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : installs ? INSTALL_TITLES.cancelled : ['run', 'preview-run'].includes(job.kind ?? '') ? 'Run cancelled' : 'Rebuild cancelled',
+  if (!error && job && cancelledJob(job)) return {
+    state: 'failed', title: CANCELLED,
     // Under an install's title, the line names what was being installed.
-    message: (installs && installedItem(job.title)) || job.error || 'Cancelled', output: displayJobLines(job.lines).join('\n') || 'Cancelled', running: false, succeeded: false, cancelled: true,
+    message: (installs && installedItem(job.title)) || cancelledNote(job), output: displayJobLines(job.lines).join('\n') || CANCELLED, running: false, succeeded: false, cancelled: true,
   };
   const running = !error && (!job || job.state === 'running' || job.state === 'queued');
   const failed = !!error || job?.state === 'failed';
@@ -636,8 +644,7 @@ async function followJobStatus(safe: string, started: RebuildJob, options: JobIn
       options.onJob?.(job);
       if (['done', 'failed', 'cancelled'].includes(job.state)) {
         options.onComplete?.(job);
-        if (job.cancelled || job.state === 'cancelled') toast({title: job.error || `${label} cancelled`, tone: 'info',
-          message: job.kind === 'update' ? 'Stopped. Completed source changes stay on disk; retry Update to finish interrupted work.' : label === 'Run' ? 'Stopped. Run again when ready.' : label === 'Setup' ? 'Press Install to try again.' : 'Stopped. Rebuild again when ready.'});
+        if (cancelledJob(job)) toast({title: CANCELLED, tone: 'info', message: cancelledNote(job)});
         // A visible Retry must not share the failed job's operation while a restart check is pending.
         if (job.state !== 'done' || job.cancelled) return job;
         announceUpdateNotice(job, { origin: safe });

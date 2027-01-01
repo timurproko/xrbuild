@@ -97,8 +97,8 @@ test('setup action descriptions use sentence capitalization without changing job
 
 // Intent: every window that installs something is titled Installing while it runs, with its step count as Updating
 // shows it when the install reports steps, and the line below names only the item; then Installed, Install failed or
-// Install cancelled.
-test('an install window reads Installing with its counted step, then Installed, Install failed or Install cancelled',()=>{
+// Cancelled.
+test('an install window reads Installing with its counted step, then Installed, Install failed or Cancelled',()=>{
   const title='Install Packaging library (headset)';
   const counted=rebuildPresentation({id:1,kind:'packager-setup',title,state:'running',lines:['Step 1 of 3: library','npm warn deprecated glob@10.5.0']});
   assert.deepEqual([counted.title,counted.progress,counted.message],['Installing',{at:1,total:3},'Packaging library (headset)…']);
@@ -106,10 +106,23 @@ test('an install window reads Installing with its counted step, then Installed, 
   assert.deepEqual([plain.title,plain.progress],['Installing',null],'an install without steps shows no count');
   const kept=rebuildPresentation({id:1,kind:'packager-setup',title,state:'running',counted:'Step 2 of 3: gradle-cache',lines:Array.from({length:200},(_,i)=>`> Task :app:${i}`)});
   assert.deepEqual(kept.progress,{at:2,total:3},'the count stays once long output pushes its line out of the last lines');
-  assert.deepEqual(['done','failed','cancelled'].map(state=>rebuildPresentation({id:1,kind:'packager-setup',title,state:state as 'done',error:state==='done'?null:'stopped',cancelled:state==='cancelled'}).title),['Installed','Install failed','Install cancelled']);
+  assert.deepEqual(['done','failed','cancelled'].map(state=>rebuildPresentation({id:1,kind:'packager-setup',title,state:state as 'done',error:state==='done'?null:'stopped',cancelled:state==='cancelled'}).title),['Installed','Install failed','Cancelled']);
   assert.equal(rebuildPresentation({id:1,kind:'packager-setup',title,state:'cancelled',cancelled:true,error:'Job cancelled'}).message,'Packaging library (headset)');
-  assert.deepEqual(['running','done','failed','cancelled'].map(state=>rebuildPresentation({id:2,kind:'desktop-setup',title:'install desktop build tools',state:state as 'done',error:state==='failed'?'broken':null,cancelled:state==='cancelled'}).title),['Installing','Installed','Install failed','Install cancelled']);
+  assert.deepEqual(['running','done','failed','cancelled'].map(state=>rebuildPresentation({id:2,kind:'desktop-setup',title:'install desktop build tools',state:state as 'done',error:state==='failed'?'broken':null,cancelled:state==='cancelled'}).title),['Installing','Installed','Install failed','Cancelled']);
   assert.equal(rebuildPresentation({id:2,kind:'desktop-setup',state:'done',result:{restartRequired:true}}).title,'Restart required','a result that asks for a restart keeps its own title');
+});
+
+// Asked for: after a Cancel no window shows a success title; every kind reads the one shared Cancelled, in its window
+// and in its pop-up, with a line on how to start the work again.
+test('a cancelled Rebuild, Update or Run reads Cancelled in its window and pop-up',async()=>{
+  const stopped=(kind:string)=>rebuildPresentation({id:3,kind,title:kind,state:'cancelled',cancelled:true,error:'Job cancelled',lines:['CANCELLED: Job cancelled']});
+  assert.deepEqual(['host-rebuild','update','run'].map(kind=>[stopped(kind).title,stopped(kind).message,stopped(kind).cancelled]),[
+    ['Cancelled','Stopped. Rebuild again when ready.',true],
+    ['Cancelled','Stopped. Completed source changes stay on disk; retry Update to finish interrupted work.',true],
+    ['Cancelled','Stopped. Run again when ready.',true]]);
+  assert.equal(rebuildPresentation({id:3,kind:'host-rebuild',state:'running',cancelling:true}).title,'Rebuilding','a job still stopping is not cancelled yet');
+  const component=await fs.readFile(path.resolve(import.meta.dirname,'../ui/features/console/rebuild-dialog.ts'),'utf8');
+  assert.match(component,/if \(cancelledJob\(job\)\) toast\(\{title: CANCELLED, tone: 'info', message: cancelledNote\(job\)\}\)/,'the pop-up reads the same Cancelled and line');
 });
 
 test('all host rebuild entry points consume one full dialog component',async()=>{

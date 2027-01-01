@@ -1,7 +1,9 @@
 // What every window that installs something says, so each install reads alike wherever it starts.
 
-/** An install window's title, in the panel's short pattern (Rebuilding, Rebuilt, Rebuild failed, Rebuild cancelled). */
-export const INSTALL_TITLES = Object.freeze({ running: 'Installing', done: 'Installed', failed: 'Install failed', cancelled: 'Install cancelled' });
+import { CANCELLED } from './cancelled.ts';
+
+/** An install window's title, in the panel's short pattern (Rebuilding, Rebuilt, Rebuild failed), and every job's Cancelled. */
+export const INSTALL_TITLES = Object.freeze({ running: 'Installing', done: 'Installed', failed: 'Install failed', cancelled: CANCELLED });
 export type InstallState = keyof typeof INSTALL_TITLES;
 
 /**

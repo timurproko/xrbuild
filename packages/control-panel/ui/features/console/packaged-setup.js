@@ -39,7 +39,7 @@ export function packagedSetupAdapter(prerequisite, bridge) {
       // This is the host's normalized result AFTER a fresh store check, not converter exit success.
       if (!only(result, ['state']) || !['available', 'cancelled', 'failed'].includes(result.state)) failure();
       if (result.state === 'available') return { done: true, message: 'Prerequisites are ready.' };
-      // The title already says Install failed or Install cancelled; the log keeps the whole sentence.
+      // The title already says Install failed or Cancelled; the log keeps the whole sentence.
       const output = `${result.state === 'cancelled' ? 'Install cancelled.' : 'Install failed.'} Choose a file and try again.`;
       return { done: false, retry: true, cancelled: result.state === 'cancelled', message: 'Choose a file and try again.', output };
     },

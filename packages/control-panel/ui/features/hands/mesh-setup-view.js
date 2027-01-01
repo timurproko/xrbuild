@@ -44,7 +44,7 @@ export function openSetupView({ adapter, start = false, document: doc = globalTh
     help.addEventListener('keydown', event => { if (event.key === 'Enter') void openHelp(event); });
     let plan = null, selected = null, running = false, done = false, hidden = false, cancelling = false, lead = '';
     // The window's own title until Install runs, then every install window's: Installing (with its step count),
-    // Installed, Install failed or Install cancelled. `words` keeps the own title for a failure before any install.
+    // Installed, Install failed or Cancelled. `words` keeps the own title for a failure before any install.
     let shown = title;
     const progress = value => setProgressTitle(heading, shown, value);
     const state = (value, words = { running: INSTALL_TITLES.running, done: INSTALL_TITLES.done, failed: INSTALL_TITLES.failed }[value] ?? title) => {
