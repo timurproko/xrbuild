@@ -2250,6 +2250,11 @@ The lower Settings header SHALL have exactly one Run preset menu, using a slider
 - **THEN** a previously chosen matching record wins, otherwise the first match in stable menu order wins
 - **AND** forced values, unavailable runtime values and session overrides do not affect the match
 
+#### Scenario: Save to mirrors the preset menu
+- **WHEN** the person opens Save to from the Run presets menu
+- **THEN** the dialog lists New preset… and every named preset the menu shows, including shipped presets, in the same relative order
+- **AND** Custom is not a named target
+
 #### Scenario: Apply, save and reset
 - **WHEN** a person chooses a preset, explicitly saves a new or existing preset, or resets to defaults
 - **THEN** Apply copies the checked named record from the accepted library revision only into the accepted working-copy revision, Save updates only the explicitly chosen library record for that platform, and reset restores applicable portable defaults without changing the library
