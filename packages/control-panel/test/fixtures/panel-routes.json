@@ -129,13 +129,13 @@
     "method": "DELETE",
     "path": "projects/example/icon",
     "feature": "projects",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "DELETE",
     "path": "projects/example/run-settings",
     "feature": "projects",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "GET",
@@ -981,7 +981,7 @@
     "method": "PATCH",
     "path": "layout/platform-slots",
     "feature": "workspace",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "PATCH",
@@ -1005,13 +1005,13 @@
     "method": "POST",
     "path": "activity",
     "feature": "run",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
     "path": "activity/clear",
     "feature": "run",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
@@ -1029,7 +1029,7 @@
     "method": "POST",
     "path": "background-rebuild",
     "feature": "rebuild",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
@@ -1341,13 +1341,13 @@
     "method": "POST",
     "path": "preview/close",
     "feature": "run",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
     "path": "preview/projection",
     "feature": "run",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
@@ -1465,6 +1465,12 @@
   },
   {
     "method": "POST",
+    "path": "projects/example/portable-run/reset",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
     "path": "projects/example/preview",
     "feature": "projects",
     "discovery": "sync"
@@ -1563,25 +1569,25 @@
     "method": "POST",
     "path": "run/cameras",
     "feature": "run",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
     "path": "run/clear-log",
     "feature": "run",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
     "path": "run/frame-governor",
     "feature": "run",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
     "path": "run/pause",
     "feature": "run",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
@@ -1593,25 +1599,25 @@
     "method": "POST",
     "path": "run/stop-owned",
     "feature": "run",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
     "path": "run/stop-foreign",
     "feature": "run",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
     "path": "run/view",
     "feature": "run",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
     "path": "screenshots/capture",
     "feature": "screenshots",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
@@ -1623,7 +1629,7 @@
     "method": "POST",
     "path": "screenshots/media-sync-note-ack",
     "feature": "screenshots",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "POST",
@@ -1665,7 +1671,7 @@
     "method": "PUT",
     "path": "app-data-folder",
     "feature": "settings",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "PUT",
@@ -1785,7 +1791,7 @@
     "method": "PUT",
     "path": "layout",
     "feature": "workspace",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "PUT",
@@ -1827,25 +1833,37 @@
     "method": "PUT",
     "path": "portable-presets",
     "feature": "workspace",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/active-run-slot",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/ai",
+    "feature": "projects",
     "discovery": "sync"
   },
   {
     "method": "PUT",
     "path": "projects/example/app-cursor",
     "feature": "projects",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "PUT",
     "path": "projects/example/app-rendering",
     "feature": "projects",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "PUT",
     "path": "projects/example/icon",
     "feature": "projects",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "PUT",
@@ -1855,14 +1873,26 @@
   },
   {
     "method": "PUT",
+    "path": "projects/example/portable-run",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
+    "path": "projects/example/portable-run/overlay",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "PUT",
     "path": "projects/example/run-settings",
     "feature": "projects",
-    "discovery": "sync"
+    "discovery": "independent"
   },
   {
     "method": "PUT",
     "path": "projects/example/runtime-settings",
     "feature": "projects",
-    "discovery": "sync"
+    "discovery": "independent"
   }
 ]

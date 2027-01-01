@@ -1146,7 +1146,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // Headset Play supplies its own combined fresh discovery/readiness gate before admission.
     const headsetPlay = is('POST', 'projects', '*', 'headset-run') ||
       (/^(?:(?:bundled|workspace):)?archive$/.test(api[1] ?? '') && is('POST', 'projects', '*', '*', 'headset-run'));
-    if (!routeMatch && !independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !headsetPlay) {
+    // An activity line or clearing the list touches only the panel's in-memory log.
+    const activityWrite = is('POST', 'activity') || is('POST', 'activity', 'clear');
+    if (!routeMatch && !independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !headsetPlay && !activityWrite) {
       if (method === 'GET') {
         // Portable Run views check live capabilities and return a receipt, so they wait for the real scan unless a job
         // runs (Panel.readsUseLoadedServices): the scan cannot change those services then, and an action still checks the
