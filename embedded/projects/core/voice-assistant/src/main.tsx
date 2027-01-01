@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import * as THREE from 'three';
 import { mountApp } from '@app/runtime/react';
 import { connectComponentSettings } from '@app/runtime';
-import { VoiceAssistant, VoiceAssistantProvider, VoiceRegistry, VoiceSpeechProvider, SpeechController, createMicrophone, createWorkerEngine, createWorkerModel, readVoiceSettings, type ModelStatus } from './index.ts';
+import { VoiceAssistant, VoiceAssistantProvider, VoiceRegistry, VoiceSpeechProvider, SpeechController, createMicrophone, createWorkerEngine, createWorkerModel, readVoiceSettings } from './index.ts';
 import { publishSpeechDebug } from './speech/debug.ts';
 import { TALK_ACTION, TALK_KEY, isTypingTarget } from './speech/talk.ts';
 import { DeveloperView } from './developer/developer-view.tsx';
@@ -29,8 +29,7 @@ const modelHost = loopback ? query.get('voice-models') ?? undefined : undefined;
 const runtimeHost = loopback ? query.get('voice-runtime') ?? undefined : undefined;
 const dtype = loopback ? (query.get('voice-dtype') as 'q4f16' | 'q4' | 'fp16' | null) ?? undefined : undefined;
 
-let modelStatus: ModelStatus = { state: 'idle' };
-const model = createWorkerModel({ device: voice.device, modelHost, runtimeHost, dtype, onStatus: status => { modelStatus = status; } });
+const model = createWorkerModel({ device: voice.device, modelHost, runtimeHost, dtype });
 const assistant = new VoiceAssistant({ registry: new VoiceRegistry(), model, settings: voice });
 // The speech files come from the public hosts; a page on this machine may point at a test server. The microphone opens only
 // when listening starts: at the start of the app in Continuous, at the first press in Push to talk.
@@ -50,7 +49,7 @@ const showDeveloperView = (on: boolean) => {
   if (on && !overlay) {
     const host = document.body.appendChild(document.createElement('div'));
     const root = createRoot(host);
-    root.render(<DeveloperView assistant={assistant} status={() => modelStatus} />);
+    root.render(<DeveloperView assistant={assistant} model={model} />);
     overlay = { host, root };
     // The page's own handle for a browser test and for typing into the console; present only while the view is.
     (window as unknown as { voiceAssistant?: unknown }).voiceAssistant = assistant;

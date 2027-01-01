@@ -34,7 +34,7 @@ import { discoverHandProviders, handProviderKey, type HandProviderKey } from '..
 import { compatibleLaunchUrl } from '../../launch-aliases.ts';
 import { LiveHands } from '../../hands-live.ts';
 import { RunHandsDelivery } from './hands-delivery.ts';
-import { LaunchDescription } from './launch-description.ts';
+import { LaunchDescription, declaresMicrophone } from './launch-description.ts';
 import { HandCorrectionArtifacts } from '../../hand-correction-artifacts.ts';
 import { discoverHandMeshPlugins, type HandMeshRegistry } from '../../hand-mesh-plugins.ts';
 import { HandMeshRun } from '../../hand-mesh-run.ts';
@@ -273,6 +273,8 @@ export class RunLaunch<Precheck = unknown> {
         wrapper.searchParams.set('route', route);
         wrapper.searchParams.set('token', token);
         wrapper.searchParams.set('session', session);
+        // The wrapper frames the app on its own dev origin and lets only that origin ask for the microphone.
+        if (declaresMicrophone(m)) wrapper.searchParams.set('microphone', '1');
         return open(wrapper.href, started, current);
       });
     } catch (e) {

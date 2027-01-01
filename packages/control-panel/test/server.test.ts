@@ -1375,6 +1375,13 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
       assert.equal(new URL(launched.url).pathname, '/pages/fullscreen-preview.html');
       assert.equal(new URL(launched.url).searchParams.has('target'), false);
       assert.equal(new URL(launched.url).hash.slice(1), dev.json.url);
+      assert.equal(new URL(launched.url).searchParams.has('microphone'), false, 'an app without Voice Assistant cannot ask for the microphone');
+      await request('POST', '/api/run/stop', { body: '{}' });
+      await write('projects/Apps/browser-run/xrb-project.json', JSON.stringify({ name: 'browser-run', kind: 'app', entry: 'dist', target: 'webxr', scripts: { dev: 'dev' }, inputs: ['keyboard'], display: 'desktop', cursor: 'ring', componentLibraries: { 'bundled:voice-assistant': { props: {} } } }));
+      await client.choose('browser-run', {});
+      const voice = await client.act('browser-run', 'preview', { mode: 'dev', token: 'voice-preview-token-1234' });
+      assert.equal(voice.status, 200, JSON.stringify(voice.json));
+      assert.equal(new URL(launched.url).searchParams.get('microphone'), '1', 'an app declaring Voice Assistant may ask for the microphone in its frame');
     } finally {
       previewRunner.startPreview = originalStartPreview;
       panel.panel.ensureInstalled = originalEnsureInstalled;

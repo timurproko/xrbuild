@@ -21,7 +21,7 @@ export function browserStartupBudget(options: { now?: () => number; timeoutMs?: 
   } });
 }
 
-export function browserArguments(profile: string, { initialUrl = 'about:blank', logToStderr = false, deviceScaleFactor, headed = false }: { initialUrl?: string; logToStderr?: boolean; deviceScaleFactor?: number; headed?: boolean } = {}): string[] {
+export function browserArguments(profile: string, { initialUrl = 'about:blank', logToStderr = false, deviceScaleFactor, headed = false, fakeMicrophone = false }: { initialUrl?: string; logToStderr?: boolean; deviceScaleFactor?: number; headed?: boolean; fakeMicrophone?: boolean } = {}): string[] {
   return [...(headed ? [] : ['--headless=new']), '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     // Like the native host, keep ownership on elevated Windows runners instead of
     // asking Explorer to relaunch the browser under a different token/process.
@@ -38,7 +38,9 @@ export function browserArguments(profile: string, { initialUrl = 'about:blank', 
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
     ...(logToStderr ? ['--enable-logging=stderr'] : []),
     // A real display scale: CDP device-metrics emulation reports the ratio but keeps 1x border snapping.
-    ...(deviceScaleFactor ? [`--force-device-scale-factor=${deviceScaleFactor}`] : []), initialUrl];
+    ...(deviceScaleFactor ? [`--force-device-scale-factor=${deviceScaleFactor}`] : []),
+    // Chrome's own fake microphone, for a page that asks for one; the permission is still the browser's to give.
+    ...(fakeMicrophone ? ['--use-fake-device-for-media-stream'] : []), initialUrl];
 }
 
 /**
