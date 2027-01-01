@@ -46,6 +46,9 @@ button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 /
 .ds-setup-choices > .ds-setup-step:has(> button:is([aria-pressed="true"], :hover, :focus-visible)),
 .ds-setup-choices > .ds-setup-step:has(+ .ds-setup-step > button:is([aria-pressed="true"], :hover, :focus-visible)) { border-bottom-color: transparent; }
 .ds-stack:has(> [role="tabpanel"] > .ds-setup-choices) { row-gap: var(--card-block); }
+/* An empty note alone in a card's tab panel keeps the card's side padding above and below it too. */
+.ds-stack:has(> [role="tabpanel"] > .empty-note:only-child) { row-gap: var(--card-inline); }
+:is(.ds-card, .card) > .ds-stack:last-child > [role="tabpanel"]:last-child > .empty-note:only-child { margin-block-end: calc(var(--card-inline) - var(--card-block)); }
 :is(.ds-card, .card) > .ds-setup-even:last-child { margin-block-start: calc(var(--card-block) - var(--ds-space-stack)); }
 :is(.ds-card, .card) > .ds-card-heading:has(+ .ds-setup-even:last-child) { margin-block-end: 0; }
 /* ===== Tier 1: primitive tokens ===== */
@@ -704,12 +707,13 @@ input.ds-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-
 .ds-spinner { display: inline-block; width: 28px; height: 28px; flex: none; border-radius: var(--ds-radius-round); border: 3px solid var(--ds-border-default); border-top-color: currentColor; animation: ds-spin var(--ds-duration-spin) linear infinite; }
 .ds-spinner.ds-spinner-small { width: 13px; height: 13px; border-width: 2px; border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
 .ds-spinner.ds-spinner-accent { color: var(--ds-interactive); }
-/* Step dots (StepDots): one dot per part of a step, in the interactive colour for the parts done, stretched to a pill for
-   the current part and in the hover border's stronger grey for the parts to come, so they stay visible. A long row wraps. */
+/* Step dots (StepDots): one round dot per part of a step, all the same size: the current part in the interactive colour,
+   the parts done in the quieter hover line and the parts to come in the hover border's stronger grey, so they stay visible.
+   A long row wraps. */
 .ds-step-dots { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-6); }
-.ds-step-dot { flex: none; width: var(--ds-space-8); height: var(--ds-space-8); border-radius: var(--ds-radius-pill); background: var(--ds-border-hover); transition: width var(--ds-duration-base), background-color var(--ds-duration-base); }
-.ds-step-dot:is([data-state="done"], [data-state="current"]) { background: var(--ds-interactive); }
-.ds-step-dot[data-state="current"] { width: var(--ds-space-20); }
+.ds-step-dot { flex: none; width: var(--ds-space-8); height: var(--ds-space-8); border-radius: var(--ds-radius-pill); background: var(--ds-border-hover); transition: background-color var(--ds-duration-base); }
+.ds-step-dot[data-state="done"] { background: var(--ds-hover-line); }
+.ds-step-dot[data-state="current"] { background: var(--ds-interactive); }
 @media (prefers-reduced-motion: reduce) { .ds-step-dot { transition: none; } }
 /* A busy action keeps its label and is disabled; one small spinner follows the last button of its row (busyAfter()), as
    tall as the button, so nothing in the row moves when work starts or ends. */
@@ -1085,7 +1089,7 @@ button.ds-search-close[data-search-clear] { flex: none; width: 28px; padding: 0;
 .ds-action-pill { position: absolute; z-index: var(--ds-z-overlap); translate: -100% -50%; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity var(--ds-duration-slower); }
 .ds-action-pill.is-shown { opacity: 1; transition: none; }
 @media (prefers-reduced-motion: reduce) { .ds-action-pill { transition: none; } }
-.empty-note { display: flex; align-items: center; justify-content: center; gap: var(--ds-space-10); padding: var(--ds-space-12) var(--ds-space-16); border: 1px dashed var(--ds-border-default); border-radius: var(--ds-radius-lg); background: color-mix(in srgb, var(--ds-text-primary) 2%, transparent); color: color-mix(in srgb, var(--ds-text-secondary) 62%, transparent); font-size: var(--ds-font-size-md); line-height: var(--ds-line-height-snug); text-align: center; }
+.empty-note { display: flex; align-items: center; justify-content: center; gap: var(--ds-space-10); margin: 0; padding: var(--ds-space-12) var(--ds-space-16); border: 1px dashed var(--ds-border-default); border-radius: var(--ds-radius-lg); background: color-mix(in srgb, var(--ds-text-primary) 2%, transparent); color: color-mix(in srgb, var(--ds-text-secondary) 62%, transparent); font-size: var(--ds-font-size-md); line-height: var(--ds-line-height-snug); text-align: center; }
 .empty-note.ds-empty-plain { border: 0; border-radius: 0; background: transparent; }
 .empty-note[hidden] { display: none; }
 .ds-unsaved-label { margin-left: auto; color: var(--ds-warning); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-medium); letter-spacing: normal; text-transform: none; white-space: nowrap; }

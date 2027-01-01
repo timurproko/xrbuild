@@ -145,7 +145,7 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | `Segmented`, `SegmentedButton` | `fill` stretches the buttons | `selected` (`aria-pressed`), disabled; `label` names the group |
 | `FilterChip` | `label` or a coloured indicator; `tone` warn, error or a source's own word | `pressed`; the count keeps room for its widest digits |
 | `Spinner`, `BusyMark` | `size` md, sm; `accent` | `label` announces it as a status, otherwise it is decorative; `BusyMark` follows a busy button |
-| `StepDots` | `count`; `current`, -1 before the first part | one dot per part: done, current (stretched to a pill) and to come; read out as "Part 2 of 4"; a long row wraps |
+| `StepDots` | `count`; `current`, -1 before the first part | one round dot per part, all the same size: done (quieter grey), current (interactive colour) and to come; read out as "Part 2 of 4"; a long row wraps |
 | `Alert` | `tone` warning (default) or error | the error banner hides itself while empty |
 | `Disclosure` | | closed, `open`; `summary` is the line that opens it |
 | `Stat` | `tone` good, warn, bad; optional `icon` | draw it inside `.stats-dock` |

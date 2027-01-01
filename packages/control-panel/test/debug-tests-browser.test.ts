@@ -40,6 +40,9 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await wait(evaluate,`document.querySelectorAll('[aria-label="Case catalog"] .ds-sidebar-list-item').length===1`);
     await evaluate(`document.querySelector('.ds-sidebar-list-item').click()`);
     await evaluate(`${resultTab('Results')}.click()`);await wait(evaluate,`!!document.querySelector('#test-results .empty-note')`);assert.equal(await evaluate(`document.querySelector('#test-results .empty-note').textContent`),'Run this test to see its results.');
+    // Below is read to the end of the card's content: a narrow window's card column may stretch a card taller than it.
+    const emptySpace = await evaluate(`(()=>{const n=document.querySelector('#test-results .empty-note'),card=n.closest('.card'),c=card.getBoundingClientRect(),s=getComputedStyle(card),r=n.getBoundingClientRect(),t=card.querySelector('.ds-tabs').getBoundingClientRect(),px=v=>Math.round(v*10)/10;return {above:px(r.top-t.bottom),below:px(n.closest('.card > .ds-stack').getBoundingClientRect().bottom+parseFloat(s.paddingBottom)-r.bottom),left:px(r.left-c.left-parseFloat(s.borderLeftWidth)),right:px(c.right-parseFloat(s.borderRightWidth)-r.right),side:parseFloat(s.paddingLeft)}})()`);
+    assert.deepEqual(emptySpace, {above:emptySpace.side,below:emptySpace.side,left:emptySpace.side,right:emptySpace.side,side:emptySpace.side}, 'the empty Results note has the card\'s side padding above, below and at its sides');
     await evaluate(`${resultTab('Tests')}.click()`);
     await wait(evaluate,`!!${button('Open with Wi-Fi off')}`);
     // The captain's ask: the headset's state shows once, in Prerequisites, and refreshes the USB connection there as the
