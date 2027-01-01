@@ -109,18 +109,25 @@ for (const failure of ['fetch', 'stream', 'aggregate-code', 'aggregate-inner'] a
     } }, { highWaterMark: 0 }));
   };
   t.after(() => { globalThis.fetch = originalFetch; });
+  f.server.panel.voiceRetryDelays = [0];
   const started = await f.request('POST', `${f.route}/voice-models`, { acceptTerms: true });
   assert.equal(started.status, 202);
   const job = f.server.panel.jobs.get(started.json.id); assert.ok(job);
   const result = await f.server.panel.jobs.wait(job);
   assert.equal(result.state, 'failed');
-  assert.equal(result.error, `Could not download speech-models/en-color-blue.wav: ${{ fetch: 'DNS unavailable', stream: 'connection reset', 'aggregate-code': 'ETIMEDOUT', 'aggregate-inner': 'connect failed' }[failure]}. Check the connection and press Download again; finished files are kept.`);
-  assert.deepEqual(await fs.readdir(folder), ['finished.wav']);
+  const cause = { fetch: 'DNS unavailable', stream: 'connection reset', 'aggregate-code': 'ETIMEDOUT', 'aggregate-inner': 'connect failed' }[failure];
+  assert.equal(result.error, `Could not download speech-models/en-color-blue.wav after 2 tries: ${cause}. Check the connection and press Download again; finished files and received bytes are kept.`);
+  assert.equal((await f.request('GET', `${f.route}/voice-models`)).json.failure, `Connection failed: ${cause} (2 tries)`);
+  assert.deepEqual(await fs.readdir(folder), failure === 'stream' ? ['en-color-blue.wav.part', 'en-color-blue.wav.part.json', 'finished.wav'] : ['finished.wav']);
   assert.deepEqual(await fs.readFile(path.join(folder, 'finished.wav')), data);
-  globalThis.fetch = (input, init) => input === file.url ? Promise.resolve(new Response(data)) : originalFetch(input, init);
+  const ranges: (string | null)[] = [];
+  globalThis.fetch = (input, init) => input === file.url ? (ranges.push(new Headers(init?.headers).get('range')), Promise.resolve(new Response(data))) : originalFetch(input, init);
   const retried = await f.request('POST', `${f.route}/voice-models`, {});
   const retryJob = f.server.panel.jobs.get(retried.json.id); assert.ok(retryJob);
   assert.equal((await f.server.panel.jobs.wait(retryJob)).state, 'done');
+  assert.deepEqual(ranges, [failure === 'stream' ? 'bytes=100-' : null]);
+  assert.equal((await f.request('GET', `${f.route}/voice-models`)).json.failure, null);
+  assert.deepEqual(await fs.readdir(folder), ['en-color-blue.wav', 'finished.wav']);
   assert.deepEqual(await fs.readFile(path.join(folder, 'en-color-blue.wav')), data);
 });
 

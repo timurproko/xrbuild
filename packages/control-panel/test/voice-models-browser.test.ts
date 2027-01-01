@@ -89,6 +89,32 @@ test('approved Models dialog requires acceptance and keeps settings available wh
       await until(`${models}.textContent.includes('On this PC')`);
       assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);
       assert.deepEqual(await fs.readFile(path.join(f.workspace, 'models/voice-assistant', file.path)), data);
+      // When its retries end, the row keeps the reason beside Download, also after a reload, until the next press.
+      await fs.rm(path.join(f.workspace, 'models/voice-assistant', file.path));
+      f.server.panel.voiceRetryDelays = [0];
+      let requests = 0;
+      globalThis.fetch = (input, init) => input === url ? (requests++, Promise.reject(new TypeError('fetch failed', { cause: new Error('read ECONNRESET') }))) : originalFetch(input, init);
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+      await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+      await until(`${models}?.textContent.includes('Prerequisite')`);
+      await evaluate(`${models}.querySelector('button').click()`);
+      const reason = JSON.stringify('Connection failed: read ECONNRESET (2 tries)');
+      await until(`${models}.querySelector('.field-error')?.textContent === ${reason}`);
+      assert.equal(requests, 2);
+      assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);
+      assert.equal(await evaluate(`${models}.querySelector('button').textContent.trim()`), 'Download');
+      await evaluate(`${models}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await capture('voice-models-fixture-failed.png');
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+      await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+      await until(`${models}?.querySelector('.field-error')?.textContent === ${reason}`);
+      await evaluate(`${models}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await capture('voice-models-fixture-failed-reloaded.png');
+      globalThis.fetch = (input, init) => originalFetch(input === url ? `http://127.0.0.1:${address.port}/recording` : input, init);
+      await evaluate(`${models}.querySelector('button').click()`);
+      await until(`${models}.textContent.includes('On this PC')`);
+      assert.equal(await evaluate(`!!${models}.querySelector('.field-error')`), false);
+      assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);
     } finally { release(); }
   });
 });
