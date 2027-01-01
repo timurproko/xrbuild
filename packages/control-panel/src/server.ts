@@ -503,6 +503,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     },
     settings: settingsPort,
     update: panel.updateRoutePort,
+    platform: panel.panelStatusPort,
     packaging: { packages: panel.packages, openFolder: async channel => {
       const out = path.join(panel.workspace, 'builds', channel);
       await fs.mkdir(out, { recursive: true });
@@ -762,7 +763,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('cache-control', 'no-store');
       return sendJson(res, 200, choice);
     }
-    if (await panel.route(method, api, req, res)) return;
     throw new HttpError(404, `no route ${method} ${url.pathname}`);
   }
 

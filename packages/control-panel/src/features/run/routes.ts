@@ -1,5 +1,6 @@
 import { cursorStyleChoices } from '@app/runtime/core';
-import { HttpError, readJson, sendJson } from '../../http.ts';
+import { HttpError, readBody, readJson, sendJson } from '../../http.ts';
+import { ActivityRejected } from '../../activity-log.ts';
 import { defineFeature } from '../../platform/routes.ts';
 import { GOVERNOR_TUNING, isGovernorTuning, type GovernorTuning } from '../../../ui/shared/models/frame-governor-tuning.ts';
 import type { RunRoutePorts } from './contracts.ts';
@@ -131,6 +132,23 @@ export const run = defineFeature<RunRoutePorts>('run', (ports, route) => [
     if (!pid || !ports.runner.state().foreign.some((f) => f.pid === pid)) throw new HttpError(400, 'not a host reported as running elsewhere');
     await ports.runner.stopForeign(pid);
     sendJson(res, 200, ports.runner.state());
+    return HANDLED;
+  }),
+  route('GET', 'activity', 'independent', true, ({ res }) => {
+    sendJson(res, 200, { entries: ports.activity.list() });
+    return HANDLED;
+  }),
+  route('POST', 'activity', 'independent', true, async ({ req, res }) => {
+    // A line is short: the body is capped well below the panel's general JSON limit.
+    let body: unknown;
+    try { body = JSON.parse((await readBody(req, 16384)).toString('utf8') || '{}'); } catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(400, 'body is not valid JSON'); }
+    try { sendJson(res, 200, { entry: ports.activity.append(body as never) }); }
+    catch (error) { if (error instanceof ActivityRejected) throw new HttpError(400, error.message); throw error; }
+    return HANDLED;
+  }),
+  route('POST', 'activity/clear', 'independent', false, ({ res }) => {
+    ports.activity.clear();
+    sendJson(res, 200, { cleared: true });
     return HANDLED;
   }),
 ], { decodeLiterals: 'joined' });

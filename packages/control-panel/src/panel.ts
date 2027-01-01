@@ -60,6 +60,7 @@ import { setPanelNotifier } from './plugin-service.ts';
 import { closeServices, pluginReloadMode, within, type LoadedService } from './plugin-reload.ts';
 import { openSetupHelp } from './setup-help.ts';
 import type { SetupHelpLink } from '../ui/shared/models/setup-help.ts';
+import type { PanelStatusPort } from './features/platform/routes.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
 import { RawHandPublicationBroker } from './raw-hand-publications.ts';
 import { InputCaptureTargets } from './capture-targets.ts';
@@ -69,7 +70,7 @@ import { RecordedInputBroker } from './recorded-input.ts';
 import { HostRunner, type HostLaunchOptions, type RunMode, type RunState } from './host-runner.ts';
 import { settingInUseText, handStatusText } from './plugin-manager.ts';
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, resolvePluginCatalog, discoverProjectCatalog, scopedProjectFolder, type PluginCatalog } from './extension-catalog.ts';
-import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
+import { HttpError, readJson, sendJson, type EventHub } from './http.ts';
 import type { ScreenshotRecord } from './screenshots.ts';
 import { HeadsetEyeBroker, takeHeadsetPhoto } from './headset-eye-capture.ts';
 import { ScreenshotService } from './features/screenshots/service.ts';
@@ -91,10 +92,9 @@ import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
 import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
 import { admitJob as runAdmitJob, admitLaunch as runAdmitLaunch, cancellableLaunch as runCancellableLaunch, captureConflictRefusal, CaptureRegistry, projectAdmissionRefusal, restartFileWriteRefusal, RUNTIME_FILE_JOBS, updateAdmissionRefusal, withRestartFileWrite as runRestartFileWrite, withSettingsWrite as runSettingsWrite } from './features/jobs/service.ts';
-import { ActivityLog, ActivityRejected, type ActivityLevel } from './activity-log.ts';
+import { ActivityLog, type ActivityLevel } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
-import { fastForward, fetchUpdateSources, loadedUpdateRevisions, runGit, WORKSPACE_MARKER, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult } from './update.ts';
-import { readBackupDiff, readHeldDiff, readHeldReview } from './update-held-review.ts';
+import { fetchUpdateSources, loadedUpdateRevisions, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult } from './update.ts';
 import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
 import { packagerFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type HeadsetDevelopmentRuntime, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type PackagerSetupStep, type RoleSelection } from './packagers.ts';
 import { runRegistryOf, type RunRegistry } from './run-declarations.ts';
@@ -532,6 +532,13 @@ export class Panel {
     liveHands: () => this.liveHands,
     stopRun: () => this.stopRun(),
     launchCore: (p, action, req, res) => this.projectRoute('POST', p, [action], req, res),
+    // The log is built in the constructor, after this field.
+    activity: { list: () => this.activity.list(), append: entry => this.activity.append(entry), clear: () => this.activity.clear() },
+  };
+  readonly panelStatusPort: PanelStatusPort = {
+    freshness: () => this.panelFreshness(),
+    pluginRestartNeeded: () => this.extensions.needsRestart() || this.pluginServiceStatus().recovery === 'restart',
+    instanceId: () => this.instanceId, updateActivation: () => this.updateActivation(), updateQueued: () => this.updateQueued,
   };
   /** The panel's preview state and build that the preview file serving reads, bound by name rather than the whole Panel. */
   // Each port reads the method when it is called, so a replaced method (a test seam) is the one that answers.
@@ -799,7 +806,7 @@ export class Panel {
       refuseCaptureConflict: () => { if (!this.debugTestHeld) this.refuseCaptureConflict(); }, restartPending: () => this.restartPending,
       restartPreparing: () => this.restartPreparing, handsBusy: () => this.handSessions.busy,
       appHoldsHost: () => this.appHoldsHost(), quitPending: () => this.quitPending,
-      desktopSetupBusy: () => this.desktopSetup.isBusy(), fetchSources: signal => fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git, signal }),
+      desktopSetupBusy: () => this.desktopSetup.isBusy(), pauseRemoteChecks: () => this.remoteUpdates.pause(), resumeRemoteChecks: () => this.remoteUpdates.checkWhenStarted(), fetchSources: signal => fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git, signal }),
       log: text => log(text), queuedRetryMs: () => QUEUED_UPDATE_RETRY_MS,
     });
     this.remoteUpdates.prepare = (status, signal) => this.updateFeature.prepareOffer(status, signal);
@@ -1318,14 +1325,6 @@ export class Panel {
   private appHoldsHost(): boolean { return this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.debugTestHeld; }
 
   private startUpdateJob(heldReviewToken?: string): Job { return this.updateFeature.startUpdateJob(heldReviewToken); }
-
-  private async readUpdateReview<T>(read: () => Promise<T>): Promise<T> {
-    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'Wait for Update to finish before reviewing conflicts');
-    const reading = read();
-    this.updateFeature.trackHeldRead(reading);
-    return reading;
-  }
-
 
   /**
    * Fetch now; checkout, dependency setup, native rebuild and the panel restart wait for the app or Debug test to stop.
@@ -2939,73 +2938,6 @@ export class Panel {
   async route(method: string, api: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const key = `${method} ${api.join('/')}`;
     switch (key) {
-      case 'GET panel': {
-        const freshness = this.panelFreshness();
-        const pluginRestartNeeded = this.extensions.needsRestart() || this.pluginServiceStatus().recovery === 'restart';
-        sendJson(res, 200, { ...freshness, outdated: freshness.outdated || pluginRestartNeeded, pluginRestartNeeded, instanceId: this.instanceId, updateActivation: this.updateActivation(), updateQueued: this.updateQueued });
-        return true;
-      }
-      case 'GET update/conflict': {
-        try {
-          res.setHeader('cache-control', 'no-store');
-          sendJson(res, 200, await this.readUpdateReview(() => readHeldReview(this.workspace, this.updateDeps.git ?? runGit)));
-        } catch { throw new HttpError(409, 'The held update changed; run Update again'); }
-        return true;
-      }
-      case 'POST update/conflict/replan': {
-        const lines: string[] = [];
-        const context: JobContext = { line: text => lines.push(text), run: async () => { throw new Error('Review cannot run a build'); } };
-        try {
-          const review = await this.readUpdateReview(() => this.updateFeature.replan(() => this.remoteUpdates.pause(), async () => {
-            const git = this.updateDeps.git ?? runGit;
-            const result = await fastForward(this.workspace, context, { git, role: 'workspace', lfs: 'required', marker: WORKSPACE_MARKER, reviewOnly: true });
-            return result.held?.length ? readHeldReview(this.workspace, git) : null;
-          }));
-          sendJson(res, 200, { review, lines });
-        } catch { throw new HttpError(409, 'Could not safely replan Update; inspect the workspace and try again'); }
-        // A check the replan held back runs now.
-        finally { void this.remoteUpdates.checkWhenStarted(); }
-        return true;
-      }
-      case 'GET update/conflict/diff': {
-        const q = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams;
-        try {
-          res.setHeader('cache-control', 'no-store');
-          sendJson(res, 200, { lines: await this.readUpdateReview(() => readHeldDiff(this.workspace, this.updateDeps.git ?? runGit, q.get('token') ?? '', q.get('file') ?? '')) });
-        } catch { throw new HttpError(409, 'The held update changed; run Update again'); }
-        return true;
-      }
-      case 'GET update/conflict/backup-diff': {
-        const q = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams;
-        try {
-          res.setHeader('cache-control', 'no-store');
-          sendJson(res, 200, { lines: await this.readUpdateReview(() => readBackupDiff(this.workspace, this.updateDeps.git ?? runGit, q.get('ref') ?? '', q.get('file') ?? '')) });
-        } catch { throw new HttpError(409, 'Could not compare the saved copy'); }
-        return true;
-      }
-      case 'POST update/conflict': {
-        const { token } = await readJson<{ token?: unknown }>(req);
-        if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw new HttpError(400, 'A reviewed Update is required');
-        if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before updating');
-        if (this.appHoldsHost()) { sendJson(res, 202, this.queueUpdate(token)); return true; }
-        sendJson(res, 202, jobSummary(this.startUpdateJob(token)));
-        return true;
-      }
-      case 'GET activity':
-        sendJson(res, 200, { entries: this.activity.list() });
-        return true;
-      case 'POST activity': {
-        // A line is short: the body is capped well below the panel's general JSON limit.
-        let body: unknown;
-        try { body = JSON.parse((await readBody(req, 16384)).toString('utf8') || '{}'); } catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(400, 'body is not valid JSON'); }
-        try { sendJson(res, 200, { entry: this.activity.append(body as never) }); }
-        catch (error) { if (error instanceof ActivityRejected) throw new HttpError(400, error.message); throw error; }
-        return true;
-      }
-      case 'POST activity/clear':
-        this.activity.clear();
-        sendJson(res, 200, { cleared: true });
-        return true;
       case 'POST restart': {
         const checkRestart = () => {
           const kinds = this.jobs.active().map(job => job.kind), blocked = restartBlocker(kinds);

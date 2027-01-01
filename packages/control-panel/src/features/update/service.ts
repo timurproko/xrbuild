@@ -1,5 +1,6 @@
-import { fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from '../../update.ts';
-import type { Job } from '../../jobs.ts';
+import { fastForward, fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runGit, runUpdate, updateStatus, WORKSPACE_MARKER, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from '../../update.ts';
+import type { Job, JobContext } from '../../jobs.ts';
+import { readBackupDiff, readHeldDiff, readHeldReview, type HeldDiffLine, type HeldReview } from '../../update-held-review.ts';
 import { HttpError } from '../../http.ts';
 import { readIncoming, type IncomingRead, type PullNumbers } from '../../update-incoming.ts';
 import type { RemoteUpdateStatus } from '../../remote-updates.ts';
@@ -235,6 +236,54 @@ export class UpdateFeature implements UpdateRoutePort {
       await this.incomingRead?.work.catch(() => {});
       return await work();
     } finally { this.replans--; }
+  }
+
+  /** A held review's read: refused while an Update runs, and tracked so shutdown waits for it. */
+  private async readReview<T>(read: () => Promise<T>): Promise<T> {
+    if (this.ports.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'Wait for Update to finish before reviewing conflicts');
+    const reading = read();
+    this.trackHeldRead(reading);
+    return reading;
+  }
+
+  private get git() { return this.ports.deps().git ?? runGit; }
+
+  async heldReview(): Promise<HeldReview> {
+    try { return await this.readReview(() => readHeldReview(this.ports.workspace, this.git)); }
+    catch { throw new HttpError(409, 'The held update changed; run Update again'); }
+  }
+
+  async replanHeldReview(): Promise<{ review: HeldReview | null; lines: string[] }> {
+    const lines: string[] = [];
+    const context: JobContext = { line: text => lines.push(text), run: async () => { throw new Error('Review cannot run a build'); } };
+    try {
+      const review = await this.readReview(() => this.replan(() => this.ports.pauseRemoteChecks(), async () => {
+        const git = this.git;
+        const result = await fastForward(this.ports.workspace, context, { git, role: 'workspace', lfs: 'required', marker: WORKSPACE_MARKER, reviewOnly: true });
+        return result.held?.length ? readHeldReview(this.ports.workspace, git) : null;
+      }));
+      return { review, lines };
+    } catch { throw new HttpError(409, 'Could not safely replan Update; inspect the workspace and try again'); }
+    // A check the replan held back runs now.
+    finally { void this.ports.resumeRemoteChecks(); }
+  }
+
+  async heldDiff(token: string, file: string): Promise<HeldDiffLine[]> {
+    try { return await this.readReview(() => readHeldDiff(this.ports.workspace, this.git, token, file)); }
+    catch { throw new HttpError(409, 'The held update changed; run Update again'); }
+  }
+
+  async backupDiff(ref: string, file: string): Promise<HeldDiffLine[]> {
+    try { return await this.readReview(() => readBackupDiff(this.ports.workspace, this.git, ref, file)); }
+    catch { throw new HttpError(409, 'Could not compare the saved copy'); }
+  }
+
+  /** Starts the Update a held review's token names, or queues it while an app holds the host. */
+  async startReviewed(token: unknown): Promise<{ status: number; body: unknown }> {
+    if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw new HttpError(400, 'A reviewed Update is required');
+    if (await this.ports.desktopSetupBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before updating');
+    if (this.ports.appHoldsHost()) return { status: 202, body: this.queueUpdate(token) };
+    return { status: 202, body: { ...this.startUpdateJob(token), lines: undefined } };
   }
 
   trackHeldRead(reading: Promise<unknown>): void {

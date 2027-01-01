@@ -1,3 +1,4 @@
+import type { ActivityLog } from '../../activity-log.ts';
 import type { HostRunner } from '../../host-runner.ts';
 import type { LiveHands } from '../../hands-live.ts';
 import type { HeadsetRunTiming } from '../../headset-run-timing.ts';
@@ -36,6 +37,7 @@ export interface PreviewBuiltDocument {
 export type LaunchAction = 'preview' | 'run';
 
 export interface RunRoutePorts {
+  activity: Pick<ActivityLog, 'list' | 'append' | 'clear'>;
   runner: Pick<HostRunner, 'busy' | 'state' | 'logLines' | 'clearLog' | 'setPaused' | 'stop' | 'stopForeign' | 'setCameras' | 'setView'
     | 'setFrameGovernor' | 'setFrameGovernorTuning' | 'setPreviewView' | 'closePreview'>;
   previewProjection(): PreviewScope | null;
