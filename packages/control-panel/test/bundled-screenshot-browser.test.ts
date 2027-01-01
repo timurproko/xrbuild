@@ -47,13 +47,17 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
       const { x, y } = await evaluate(`(() => { const r = (${element}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number };
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     };
-    const until = async (condition: () => Promise<boolean>, message: string) => {
+    // A message given as a function is read at the timeout, so it shows the page as it was when the wait gave up.
+    const until = async (condition: () => Promise<boolean>, message: string | (() => Promise<string>)) => {
       for (let i = 0; i < 100; ++i) {
         if (await condition()) return;
         await sleep(100);
       }
-      assert.fail(message);
+      assert.fail(typeof message === 'string' ? message : await message());
     };
+    // The camera stays disabled until its last press has listed the new photo, and the drawer's own 2-second refresh can show
+    // that photo first: a click then would do nothing. Each later photo is pressed the moment the camera takes presses again.
+    const press = (photo: string) => until(() => evaluate(`(camera => Boolean(camera && !camera.disabled && (camera.click(), true)))(${camera})`), `the camera takes the ${photo}`);
     for (const [slug, name] of [['ui-kit', 'UI Kit'], ['launcher', 'Launcher']]) {
       const projectId = `bundled:${slug}`, source = path.join(REPO, 'embedded/projects/core', slug);
       const { name: projectName } = JSON.parse(await fs.readFile(path.join(source, 'app.json'), 'utf8'));
@@ -90,13 +94,13 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
           canvas.getContext('2d').drawImage(image, 0, 0); return canvas.toDataURL('image/jpeg').split(',')[1];
         })()`), 'base64');
         eyes.mock.mockImplementation(async () => { throw new EyeFallbackError('old-app'); });
-        await evaluate(`${camera}.click()`);
+        await press(`${name} mono photo`);
         await until(async () => (await server.panel.screenshots.list()).some(entry => entry.appName === name && entry.mono), `${name} mono photo was saved`);
         const mono = (await server.panel.screenshots.list()).find(entry => entry.appName === name && entry.mono)!;
         assert.deepEqual([mono.layout, mono.scene, mono.mode, path.extname(mono.file), mono.mono], ['single', undefined, undefined, '.jpg', 'The app on the headset is older than this panel and cannot give two eyes']);
         assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(mono)), jpg);
         const details = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card[data-tooltip*="Mono"]')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}))`;
-        await until(() => evaluate(`${details}.length === 1`), `${name} mono tile says why it is mono: ${await evaluate("JSON.stringify([...document.querySelectorAll('.ds-media-card')].map(t => [t.dataset.tooltip, t.getAttribute('aria-label')]))")}`);
+        await until(() => evaluate(`${details}.length === 1`), async () => `${name} mono tile says why it is mono: ${await evaluate("JSON.stringify([...document.querySelectorAll('.ds-media-card')].map(t => [t.dataset.tooltip, t.getAttribute('aria-label')]))")}`);
         // The hint opens with when the photo was made, which screenshots-browser.test.ts owns; the rest says why it is mono.
         const why = ' · Mono · The app on the headset is older than this panel and cannot give two eyes';
         const hint: string = await evaluate(`${details}[0].dataset.tooltip.replace(/\\s/g, ' ')`);
@@ -108,7 +112,7 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         // Intent (captain, XR2-1116): in MR the photo is the headset's own picture with the room: one picture, with no Stereo mark
         // and no words that call it a fallback.
         eyes.mock.mockImplementation(async () => 'room' as const);
-        await evaluate(`${camera}.click()`);
+        await press(`${name} MR photo`);
         await until(async () => (await server.panel.screenshots.list()).some(entry => entry.appName === name && entry.mode === 'mr'), `${name} MR photo was saved`);
         const room = (await server.panel.screenshots.list()).find(entry => entry.appName === name && entry.mode === 'mr')!;
         assert.deepEqual([room.layout, room.scene, room.mono, path.extname(room.file)], ['single', undefined, undefined, '.jpg']);
