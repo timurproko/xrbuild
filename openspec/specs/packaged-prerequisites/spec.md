@@ -93,18 +93,6 @@ Build SHALL freeze prerequisite metadata, checked validator/converter files and 
 - **WHEN** a target loses prerequisite fields or changes installed tool/resource paths despite a verified input tree
 - **THEN** final reconciliation fails instead of certifying the target's claim
 
-### Requirement: First-party view identity relief is exact and non-visible
-
-Existing internal view identifiers SHALL be admitted only through audited first-party resource provenance binding exact bytes, destinations and non-visible occurrences. Plugins SHALL NOT grant that authority. User-visible branding, author paths, secrets, unsafe entries and integrity failures SHALL remain blocking. No existing UI class or style SHALL be renamed to evade scanning.
-
-#### Scenario: Unchanged shared resource
-- **WHEN** a resolver-proven core view resource contains only its audited internal class or style identifiers
-- **THEN** those exact occurrences pass while unrelated content receives ordinary delivery checks
-
-#### Scenario: Copied or altered resource
-- **WHEN** a plugin copies a resource, adds visible branding or reuses its proof for another destination or changed bytes
-- **THEN** the exception is refused and normal blocking gates apply
-
 ### Requirement: Unsupported hosts and targets cannot silently omit first-run support
 
 A package using this declaration SHALL require checked host and target support for its prerequisite protocol and shared-view resources. Unsupported or unverifiable capability versions SHALL refuse delivery with update guidance. Metadata or fixture support SHALL NOT certify a working native first-run consumer, and capability checks SHALL NOT execute an unchecked host.
@@ -441,3 +429,23 @@ Supported release paths SHALL have end-to-end coverage through real built and ex
 #### Scenario: Frozen presentation and panel compatibility
 - **WHEN** native/package regressions exercise initial, running, failed and Done states alongside a long-running panel install
 - **THEN** packaged Install remains disabled in place without Cancel, panel Cancel still cancels its job, Done hides the row, and approved layout/style metrics remain unchanged
+
+### Requirement: Setup resources are checked by their content
+
+The setup resources SHALL carry no branding exception and no byte pin. The build SHALL refuse a setup file that names the build tool, reaches an outside address, or, in the bundle, loads code, makes a network call or uses the panel's request transport, and SHALL refuse a bundle input outside the setup's own folders. Plugins SHALL NOT grant any relief, and author paths, secrets, unsafe entries and integrity failures SHALL remain blocking.
+
+#### Scenario: Shipped resource names the build tool
+- **WHEN** a setup resource holds a joined or short build-tool name
+- **THEN** the build refuses it and the package gate refuses the same name in the shipped file
+
+#### Scenario: Shipped resource reaches outside
+- **WHEN** a setup resource holds an outside address, a stylesheet fetch, a network or code-loading call or the panel's `/api/` transport
+- **THEN** the build refuses it
+
+#### Scenario: Bundle reads an unrelated module
+- **WHEN** the setup bundle imports a module outside the setup's own folders
+- **THEN** the build refuses it
+
+#### Scenario: Copied or altered resource
+- **WHEN** a plugin copies a resource or reuses its proof for another destination or changed bytes
+- **THEN** the proof is refused and the normal blocking gates apply
