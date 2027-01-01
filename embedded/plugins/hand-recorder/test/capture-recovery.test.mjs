@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createCaptureWriter } from '../capture-writer.mjs';
+import { createCaptureWriter } from './legacy-json-writer.mjs';
 import { recoverCapture } from '../capture-recovery.mjs';
 import { RecordingLibrary } from '../library.mjs';
 import { openRecording } from '../input-reader.mjs';

@@ -37,7 +37,7 @@ async function fixture(t,options={}){
     for(const h of handles)if(h.source===source.sourceEpoch)h.deliver(structuredClone(e));
   };
   const start=(commandId='start')=>capture.start({commandId,headerId:'header',targetEpoch:target.targetEpoch});
-  const read=async()=>{const r=await openRecording(path.join(home,'recordings',capture.status().latestSavedId+'.json'));const events=[];for await(const e of r.events())events.push(e);const header=r.header,tracks=r.tracks;await r.close();return{header,tracks,events};};
+  const read=async()=>{const r=await openRecording(path.join(home,'recordings',capture.status().latestSavedId+'.xrtake'));const events=[];for await(const e of r.events())events.push(e);const header=r.header,tracks=r.tracks;await r.close();return{header,tracks,events};};
   return {home,capture,abort,source,start,read,emit,advance,broadcast,get wall(){return now;},gap(sequence,captureTimeMs){source.lastSequence=sequence;for(const h of handles)h.deliver({kind:'gap',sequence,throughSequence:sequence,captureTimeMs,publishTimeMs:null,reason:'invalid-joint'});},get target(){return target;},set target(v){target=v;broadcast();},set max(v){max=v;},get held(){return held;},get reservations(){return reservations;},get releases(){return releases;},get finishes(){return finishes;},set externalBusy(v){held=v;},get handleCount(){return handles.size;}};
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve));

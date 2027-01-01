@@ -11,7 +11,7 @@ import { presentHands, round } from './frame-table.mjs';
 import { PointSampler } from './framing.mjs';
 
 const STILL_BYTES = 64 * 1024, KEEP_TIES = 64;
-export const stillPath = raw => raw.replace(/\.json$/, '.still.json');
+export const stillPath = raw => raw.replace(/\.(json|xrtake)$/, '.still.json');
 export const journalDirectory = (root, id) => path.join(root, `.partial-${id}`);
 const missing = error => { if (error.code === 'ENOENT') return null; throw error; };
 /** What tells one version of a file from another: where it is stored, its size and both of its change times. */

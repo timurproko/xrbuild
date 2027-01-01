@@ -1,15 +1,23 @@
+// Captures a take straight into its binary file (`<id>.xrtake`, see take-codec.mjs). The file is its own journal: each
+// finished second is appended as one checksummed chunk and synced at a checkpoint, so a take that is cut short keeps every
+// complete chunk and loses at most the last second. Nothing is written beside it.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { libraryRoot, PLATFORMS } from './library.mjs';
+import { RecordingLibrary, libraryRoot, PLATFORMS } from './library.mjs';
 import { UUID, rawJSON, clipLimit } from './format.mjs';
 import { INPUT_LIMITS, demand, owned, progress, validateTrack, validateEvent, validateInputHeader, integer, label } from './input-format.mjs';
 import { boundedJSONSize } from './input-bounds.mjs';
-import { ordinaryDirectory } from './input-json.mjs';
-import { atomicJSON, appendRecord, journalPath } from './capture-journal.mjs';
-import { assembleAndPublish, persistManifest } from './capture-publish.mjs';
-import { removeVerifiedJournal } from './take-still.mjs';
+import { ordinaryDirectory, regular } from './input-json.mjs';
+import { syncDirectory } from './capture-journal.mjs';
+import { openRecording } from './input-reader.mjs';
+import { boundIdentity, stillCollector, writeStill } from './take-still.mjs';
+import { CHUNK_HEADER, headFrame, indexFrame, encodeBody, encodeRecord, newMemory, frameChunk, inflateChunk, decodeRecords } from './take-codec.mjs';
+
+const writeAt = async (handle, bytes, position) => {
+  for (let at = 0; at < bytes.length;) { const r = await handle.write(bytes, at, bytes.length - at, position + at); demand(r.bytesWritten > 0, 'Short storage write'); at += r.bytesWritten; }
+};
 export async function createCaptureWriter(home,options) {
   const {tracks: suppliedTracks, id=randomUUID(),createdUtc=new Date().toISOString(),maxDurationSeconds=120,latenessMs=100,limits={}}=options;
   demand(Array.isArray(suppliedTracks)&&suppliedTracks.length>0&&suppliedTracks.length<=INPUT_LIMITS.tracks);
@@ -19,22 +27,52 @@ export async function createCaptureWriter(home,options) {
   demand(Number.isFinite(latenessMs)&&latenessMs>=0&&latenessMs<=1000);
   tracks.forEach(validateTrack); demand(new Set(tracks.map(t=>t.trackId)).size===tracks.length);
   const cap={...INPUT_LIMITS}; for(const [key,value]of Object.entries(limits)){ demand(['bytes','events','queueBytes','queueRecords'].includes(key)&&integer(value)&&value>0&&value<=cap[key]); cap[key]=value; }
-  const root=await ordinaryDirectory(libraryRoot(home),true),dir=path.join(root,'.partial-'+id);
-  await fs.mkdir(dir); const generation=randomUUID();
-  const manifest={version:1,id,generation,...(options.platform?{platform:options.platform}:{}),owner:{pid:process.pid,startedAt:new Date(performance.timeOrigin).toISOString(),host:os.hostname()},released:false,createdUtc,maxDurationSeconds,latenessMs,tracks:tracks.map(owned),checkpoint:{durationMs:0,clipSequence:0,sizes:tracks.map(()=>0)},final:null};
-  const initialBytes=Buffer.byteLength(rawJSON(manifest))+8192; demand(initialBytes<cap.bytes,'Descriptors exceed take byte budget');
-  const handles=[];
-  try { await atomicJSON(path.join(dir,'owner.json'),{generation,...manifest.owner},false); await atomicJSON(path.join(dir,'manifest.json'),manifest,false); for(let i=0;i<tracks.length;i++)handles.push(await fs.open(journalPath(dir,i),'wx')); }
-  catch(e){await Promise.all(handles.map(h=>h.close()));throw e;}
-  const states=tracks.map(()=>progress()),pending=[],sizes=tracks.map(()=>0);
-  let chain=Promise.resolve(),watermark=-1,sequence=0,ordinal=0,count=0,queuedBytes=0,peakBytes=0,peakRecords=0,bytes=initialBytes,terminal=null,admitting=true,finishPromise=null,checkpointPromise=null,closed=false,cleanupVerified=false;
+  const library=new RecordingLibrary(home),root=await ordinaryDirectory(libraryRoot(home),true),files=library.paths(id),file=files.take;
+  const head={format:'xrbuild-input-take',version:4,id,createdUtc,...(options.platform?{platform:options.platform}:{}),timeline:{clock:'active-monotonic',pausedTime:'excluded',latenessMs},owner:{pid:process.pid,startedAt:new Date(performance.timeOrigin).toISOString(),host:os.hostname()},tracks:tracks.map(owned)};
+  const initialBytes=Buffer.byteLength(rawJSON(head))+8192; demand(initialBytes<cap.bytes,'Descriptors exceed take byte budget');
+  // A take never replaces a file that already has its name, in either format.
+  for(const existing of [files.raw,file])if(await fs.lstat(existing).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;}))throw new Error('A recording with this ID already exists');
+  const handle=await fs.open(file,'wx+'); let position=0;
+  try { const first=headFrame(head); await writeAt(handle,first,0); position=first.length; await handle.sync(); await syncDirectory(root); }
+  catch(e){await handle.close().catch(()=>{});await fs.rm(file,{force:true});throw e;}
+  const states=tracks.map(()=>progress()),pending=[],chunks=[],memory={current:newMemory()};
+  let chain=Promise.resolve(),watermark=-1,sequence=0,ordinal=0,count=0,queuedBytes=0,peakBytes=0,peakRecords=0,bytes=initialBytes,terminal=null,admitting=true,finishPromise=null,checkpointPromise=null,closed=false,cleanupVerified=false,checkpointMs=0;
+  let records=[],open=null;
   const fail=(reason,offset=null)=>{terminal??={reason,offset}; if(offset!==null)terminal.offset=terminal.offset===null?offset:Math.min(terminal.offset,offset);admitting=false;};
+  // Writes the second in hand as one chunk. `open` notes what the index says about it.
+  const flush=async()=>{
+    if(!records.length)return; const raw=Buffer.concat(records),{frame,compressed}=await frameChunk(raw,records.length);
+    await writeAt(handle,frame,position); chunks.push({at:position,compressed,raw:raw.length,events:records.length,firstMs:open.firstMs,lastMs:open.lastMs,firstClip:open.firstClip,lastClip:open.lastClip,trackFirst:open.trackFirst});
+    position+=frame.length; records=[]; open=null; memory.current=newMemory();
+  };
   const drain=()=>{ chain=chain.then(async()=>{
     pending.sort((a,b)=>a.event.offsetMs-b.event.offsetMs||a.ordinal-b.ordinal);
-    while(pending.length&&pending[0].event.offsetMs<=watermark){ const item=pending.shift(); queuedBytes-=item.bytes; const event={...item.event,clipSequence:++sequence}; sizes[item.index]+=await appendRecord(handles[item.index],event); }
+    while(pending.length&&pending[0].event.offsetMs<=watermark){
+      const item=pending.shift(); queuedBytes-=item.bytes; const event={...item.event,clipSequence:++sequence},second=Math.floor(event.offsetMs/1000);
+      if(open&&open.second!==second)await flush();
+      open??={second,firstMs:event.offsetMs,firstClip:event.clipSequence,trackFirst:tracks.map(()=>null)};
+      open.lastMs=event.offsetMs; open.lastClip=event.clipSequence; open.trackFirst[item.index]??=event.offsetMs;
+      records.push(encodeRecord(item.index,event,item.encoded,memory.current));
+    }
+    // Nothing later than the watermark can belong to a finished second.
+    if(open&&watermark>=(open.second+1)*1000)await flush();
   }).catch(e=>{fail('storage-write-failed');throw e;}); chain.catch(()=>{}); return chain; };
-  const release=async()=>{if(closed)return;closed=true;admitting=false; await Promise.all(handles.map(h=>h.close()));cleanupVerified=true;manifest.released=true;await persistManifest(dir,manifest);await fs.unlink(path.join(dir,'owner.json'));};
-  const api={ id,generation,dir,
+  const release=async()=>{if(closed)return;closed=true;admitting=false;await handle.close();cleanupVerified=true;};
+  // Drops every event at or after `end`, which is only needed when a take stopped earlier than what was already written.
+  const trim=async end=>{
+    const first=chunks.findIndex(c=>c.lastMs>=end); if(first<0)return; const entry=chunks[first],payload=Buffer.alloc(entry.compressed);
+    const read=await handle.read(payload,0,payload.length,entry.at+CHUNK_HEADER); demand(read.bytesRead===payload.length,'Truncated recording');
+    const header=Buffer.alloc(CHUNK_HEADER);await handle.read(header,0,CHUNK_HEADER,entry.at);
+    const raw=inflateChunk(payload,{compressed:entry.compressed,raw:entry.raw,crc:header.readUInt32LE(16)}),decoded=decodeRecords(raw,tracks,entry.events);
+    const kept=decoded.events.findIndex(e=>e.offsetMs>=end); demand(kept>=0);
+    await handle.truncate(entry.at); position=entry.at; chunks.length=first;
+    if(kept>0){
+      const part=raw.subarray(0,decoded.ends[kept-1]),{frame,compressed}=await frameChunk(part,kept),events=decoded.events.slice(0,kept),trackFirst=tracks.map(()=>null);
+      events.forEach((e,i)=>{trackFirst[decoded.trackAt[i]]??=e.offsetMs;});
+      await writeAt(handle,frame,position); chunks.push({at:position,compressed,raw:part.length,events:kept,firstMs:events[0].offsetMs,lastMs:events.at(-1).offsetMs,firstClip:events[0].clipSequence,lastClip:events.at(-1).clipSequence,trackFirst}); position+=frame.length;
+    }
+  };
+  const api={ id,generation:id,file,
     get status(){return owned({admitting,terminal,watermark,committedEvents:sequence,admittedEvents:count,queuedBytes,peakBytes,peakRecords,reservedBytes:bytes,closed,cleanupVerified});},
     enqueue(candidate,ingressOrdinal){
       if(!admitting||closed)return false;
@@ -49,15 +87,15 @@ export async function createCaptureWriter(home,options) {
         if(value.offsetMs<=watermark){fail('late-event',value.offsetMs);return false;}
         const size=boundedJSONSize(value, tracks[index].bounds.eventBytes)+32;
         if(bytes+size>cap.bytes||queuedBytes+size>cap.queueBytes){fail('capture-overflow',value.offsetMs);return false;}
-        const e=owned(value); if(e.data.type==='clock-segment')p.mapping=e.data.mapping;
-        states[index]=p;ordinal=ingressOrdinal;count++;bytes+=size;queuedBytes+=size;peakBytes=Math.max(peakBytes,queuedBytes);pending.push({event:e,index,ordinal:ingressOrdinal,bytes:size});peakRecords=Math.max(peakRecords,pending.length);return true;
+        const encoded=encodeBody(tracks[index],value),e=owned(value); if(e.data.type==='clock-segment')p.mapping=e.data.mapping;
+        states[index]=p;ordinal=ingressOrdinal;count++;bytes+=size;queuedBytes+=size;peakBytes=Math.max(peakBytes,queuedBytes);pending.push({event:e,index,ordinal:ingressOrdinal,bytes:size,encoded});peakRecords=Math.max(peakRecords,pending.length);return true;
       } catch(e){fail('invalid-input',offset);return false;}
     },
     sealPartial(reason,offset=null){demand(label(reason)&& (offset===null||Number.isFinite(offset)&&offset>=0&&offset<=maxDurationSeconds*1000));fail(reason,offset);},
     advanceWatermark(value){demand(!closed&&Number.isFinite(value)&&value>=watermark&&value<=maxDurationSeconds*1000,'Invalid watermark');watermark=value;return drain();},
     checkpoint(activeMs){
-      demand(!checkpointPromise&&!finishPromise&&!closed&&Number.isFinite(activeMs)&&activeMs>=manifest.checkpoint.durationMs&&activeMs<=maxDurationSeconds*1000);
-      const task=(async()=>{await api.advanceWatermark(activeMs);await Promise.all(handles.map(h=>h.sync()));manifest.checkpoint={durationMs:activeMs,clipSequence:sequence,sizes:[...sizes]};await persistManifest(dir,manifest);})();
+      demand(!checkpointPromise&&!finishPromise&&!closed&&Number.isFinite(activeMs)&&activeMs>=checkpointMs&&activeMs<=maxDurationSeconds*1000);
+      const task=(async()=>{await api.advanceWatermark(activeMs);await handle.sync();checkpointMs=activeMs;})();
       checkpointPromise=task;task.then(()=>{checkpointPromise=null;},()=>{checkpointPromise=null;});return task;
     },
     finish(durationMs,stopReason='user',name='Untitled take'){
@@ -65,20 +103,41 @@ export async function createCaptureWriter(home,options) {
       finishPromise=(async()=>{
         if(pendingCheckpoint)await pendingCheckpoint;
         demand(!closed&&Number.isFinite(durationMs)&&durationMs>0&&durationMs<=maxDurationSeconds*1000,'Invalid final duration');demand(typeof name==='string'&&name.length<=100&&name.trim()&&!/[\x00-\x1f]/.test(name),'Invalid recording name');
-        const end=terminal?.offset===null?Math.min(durationMs,manifest.checkpoint.durationMs):Math.min(durationMs,terminal?.offset??durationMs);demand(end>0,'No usable recording prefix');
+        const end=terminal?.offset===null?Math.min(durationMs,checkpointMs):Math.min(durationMs,terminal?.offset??durationMs);demand(end>0,'No usable recording prefix');
         // Future/out-of-fence events are deliberately excluded, never appended to the take.
         for(let i=pending.length-1;i>=0;i--)if(pending[i].event.offsetMs>=end){queuedBytes-=pending[i].bytes;pending.splice(i,1);}
-        watermark=Math.max(watermark,end);await drain();await Promise.all(handles.map(h=>h.sync()));
-        manifest.checkpoint={durationMs:end,clipSequence:sequence,sizes:[...sizes]};
+        watermark=Math.max(watermark,end);await drain();await flush();await trim(end);
         const header={kind:'xrbuild-input-session',version:3,id,createdUtc,durationMs:end,complete:!terminal,stopReason:terminal?.reason??stopReason,integrity:{endMs:end,reason:terminal?.reason??null},timeline:{clock:'active-monotonic',pausedTime:'excluded',latenessMs}};validateInputHeader(header);
-        manifest.final={header,name:name.trim(),hash:null,stage:'sealed'};await persistManifest(dir,manifest);
-        const published={},entry=await assembleAndPublish(home,dir,manifest,{published});await release();
-        // The journal is redundant once the take is published and verified. A failure here never fails the save: the leftover
-        // folder is removed, and the tile still made, the next time the take's tile is opened.
-        await removeVerifiedJournal(root,id,{raw:published.raw,hash:manifest.final.hash,identity:published.identity}).catch(()=>{});return entry;
+        const total=chunks.reduce((sum,c)=>sum+c.events,0),tail=indexFrame({chunks,events:total,final:{durationMs:header.durationMs,complete:header.complete,stopReason:header.stopReason,integrity:header.integrity,name:name.trim()}});
+        await writeAt(handle,tail,position);position+=tail.length;await handle.sync();await release();
+        return await publishTake(library,files,{id,name:name.trim(),platform:options.platform,expected:header});
       })().catch(async e=>{fail('finalization-failed');await release().catch(()=>{});throw e;});return finishPromise;
     },
-    async abandon(){demand(!finishPromise,'Finalization already owns the take');admitting=false;if(checkpointPromise)await checkpointPromise.catch(()=>{});await chain.catch(()=>{});await release();},
+    /** Stops without saving. A file that holds no complete chunk has nothing to recover and is removed; any other is left for recovery. */
+    async abandon(){demand(!finishPromise,'Finalization already owns the take');admitting=false;if(checkpointPromise)await checkpointPromise.catch(()=>{});await chain.catch(()=>{});await release();if(!chunks.length)await fs.rm(file,{force:true});},
   };
   return api;
+}
+
+/**
+ * Makes the sealed file at `files.take` a visible take. The file is read once by the reader, which also collects the tile's
+ * still; nothing is linked or copied, so the file that was verified is the file that is published. A take that cannot be
+ * published stays where it is, whole, for recovery.
+ */
+export async function publishTake(library,files,{id,name,platform,expected=null}) {
+  const collected=stillCollector(); let still=null,verified=null,header,kinds;
+  const reader=await openRecording(files.take,{observe:collected.observe});
+  try { header=reader.header; kinds=[...new Set(reader.tracks.map(t=>t.kind))]; demand(header.id===id&&(!expected||rawJSON(header)===rawJSON(expected)),'Published recording hash conflict'); still=collected.result(header.durationMs); verified=reader.identity; } finally { await reader.close(); }
+  await regular(files.take);
+  return library.locked(async()=>{
+    const meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+    demand(!meta,'Published recording metadata conflict');
+    const bound=boundIdentity(verified,await fs.lstat(files.take)); demand(bound,'Recording changed after it was verified');
+    const standing=async()=>demand(boundIdentity(bound,await fs.lstat(files.take)),'Published recording changed before it was completed');
+    await library.writeMeta(id,{version:1,id,name,duration:header.durationMs/1000,in:0,out:header.durationMs/1000,createdUtc:header.createdUtc,kinds,...(platform?{platform}:{})},false,standing);
+    let result; try { result=await library.entry(id); await standing(); } catch(error) { await fs.rm(files.meta,{force:true}); throw error; }
+    // The still is published under this lock from the identity found above, so it never describes a replaced file or outlives a Delete; one that cannot be saved never fails the save.
+    if(still)await writeStill(files.take,still,bound).catch(()=>{});
+    return result;
+  },true);
 }

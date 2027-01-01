@@ -45,6 +45,8 @@ export function parseJSON(bytes) {
  */
 export class JSONCursor {
   constructor(handle, at = 0, end = Infinity, { hash = null } = {}) { this.handle = handle; this.at = at; this.end = end; this.base = -1; this.bytes = Buffer.alloc(0); this.hash = hash; this.hashed = at; }
+  /** Hands the cursor the first block it would read itself, already read by the caller, so no byte is read twice. */
+  prime(block) { this.base = 0; this.bytes = block; if (this.hash) { this.hash.update(block); this.hashed = block.length; } }
   async fill() {
     if (this.at >= this.end) return;
     if (this.at < this.base || this.at >= this.base + this.bytes.length) {

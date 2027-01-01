@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { RecordingLibrary } from '../library.mjs';
-import { createCaptureWriter } from '../capture-writer.mjs';
+import { createCaptureWriter } from './legacy-json-writer.mjs';
 import { track,event } from './storage-fixtures.mjs';
 const [home,phase]=process.argv.slice(2),h=track(),w=await createCaptureWriter(home,{tracks:[h]});
 const candidate=event(h);delete candidate.clipSequence;w.enqueue(candidate,1);await w.checkpoint(100);

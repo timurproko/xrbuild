@@ -1,10 +1,12 @@
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { UUID, MAX_CLIP_BYTES } from './format.mjs';
 
 /** The platforms a take can come from; a take without one is shown as Unknown. */
 export const PLATFORMS = Object.freeze(['browser', 'desktop', 'station', 'headset']);
+export const TAKE_EXTENSION = '.xrtake';
 export class LibraryError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
 const missing = e => { if (e.code === 'ENOENT') return null; throw e; };
 const revision = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -58,7 +60,9 @@ export class RecordingLibrary {
   }
   paths(id) {
     if (typeof id !== 'string' || !UUID.test(id)) throw new LibraryError('Invalid recording ID');
-    return { raw: path.join(this.root, `${id}.json`), meta: path.join(this.root, `${id}.meta.json`) };
+    const json = path.join(this.root, `${id}.json`), take = path.join(this.root, `${id}${TAKE_EXTENSION}`);
+    // A take is one file: the binary one when it exists, otherwise the JSON one older versions wrote.
+    return { raw: existsSync(take) ? take : json, take, meta: path.join(this.root, `${id}.meta.json`) };
   }
   async ensure(create = false) { return directory(this.root, create); }
   async entry(id) {
@@ -142,7 +146,7 @@ export class RecordingLibrary {
         // The saved still and a journal that is provably redundant go with the take. They go first, so a failure leaves the
         // take whole to retry, and the still's publication takes this same lock, so none can appear after. A journal that is
         // live, under recovery, recovered or unverified is left as it is: it may be the only evidence of a take.
-        await fs.rm(files.raw.replace(/\.json$/, '.still.json'), { force: true });
+        await fs.rm(files.raw.replace(/\.(json|xrtake)$/, '.still.json'), { force: true });
         const { removeVerifiedJournal } = await import('./take-still.mjs');
         await removeVerifiedJournal(this.root, current.id, { raw: files.raw });
         await fs.rename(files.raw, raw);

@@ -112,27 +112,31 @@ const uint = (n: unknown): n is number => Number.isSafeInteger(n) && Number(n) >
 const id = (s: unknown): s is string => typeof s === 'string' && s.length > 0 && s.length <= 160 && !/[\x00-\x1f\x7f]/.test(s);
 const obj = (o: unknown): o is Record<string, any> => !!o && Object.getPrototypeOf(o) === Object.prototype;
 const keys = (o: Record<string, any>, names: string[]) => Object.keys(o).length === names.length && names.every(k => Object.hasOwn(o, k));
-function freeze<T>(value: T): T { if (value && typeof value === 'object') { for (const v of Object.values(value)) freeze(v); Object.freeze(value); } return value; }
+function freeze<T>(value: T): T { if (value && typeof value === 'object') { const items = value as any; for (const k in items) { const v = items[k]; if (v && typeof v === 'object') freeze(v); } Object.freeze(value); } return value; }
 /** Bounded JSON copy before validators: no getters, prototypes, cycles, binary views or nonfinite values. */
 export function recordedInputCopy<T>(input: T, maxBytes = RECORDED_INPUT_LIMITS.eventBytes): T {
-  let nodes = 0, chars = 0; const seen = new Set<object>();
+  let nodes = 0, chars = 0, scalars = 0; const path: object[] = [];
   function copy(v: any, depth: number): any {
     recordedInputAssert(++nodes <= 150000 && depth <= 32, 'input-bound');
-    if (v === null || typeof v === 'boolean') return v;
-    if (typeof v === 'number') { recordedInputAssert(finite(v)); return v; }
+    if (v === null || typeof v === 'boolean') { scalars += 5; return v; }
+    if (typeof v === 'number') { recordedInputAssert(finite(v)); scalars += 26; return v; }
     if (typeof v === 'string') { chars += v.length; recordedInputAssert(chars <= maxBytes && v.length <= maxBytes, 'input-bound'); return v; }
-    recordedInputAssert(v && typeof v === 'object' && (Array.isArray(v) || obj(v)) && !seen.has(v)); seen.add(v);
-    const result: any = Array.isArray(v) ? [] : {};
-    for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(v))) {
-      if (Array.isArray(v) && k === 'length') continue;
+    recordedInputAssert(v && typeof v === 'object' && (Array.isArray(v) || obj(v)) && !path.includes(v)); path.push(v);
+    const list = Array.isArray(v), result: any = list ? [] : {}, names = Object.getOwnPropertyNames(v); let count = 0;
+    for (let i = 0; i < names.length; i++) {
+      const k = names[i];
+      if (list && k === 'length') continue;
+      const d = Object.getOwnPropertyDescriptor(v, k)!; count++;
       recordedInputAssert('value' in d && d.enumerable && k !== '__proto__' && k !== 'constructor' && k !== 'prototype');
       chars += k.length; recordedInputAssert(chars <= maxBytes, 'input-bound'); result[k] = copy(d.value, depth + 1);
     }
-    if (Array.isArray(v)) recordedInputAssert(Object.keys(result).length === v.length && v.length <= 150000);
-    seen.delete(v); return result;
+    if (list) recordedInputAssert(count === v.length && v.length <= 150000);
+    path.pop(); return result;
   }
   const result = copy(input, 0);
-  recordedInputAssert(new TextEncoder().encode(JSON.stringify(result)).byteLength <= maxBytes, 'input-bound');
+  // Strings may escape to six bytes per character and multi-byte UTF-8 to three; numbers print in at most 25 characters. A
+  // conservative bound skips the exact serialisation, which only runs near the limit.
+  if (chars * 6 + scalars + nodes * 4 > maxBytes) recordedInputAssert(new TextEncoder().encode(JSON.stringify(result)).byteLength <= maxBytes, 'input-bound');
   return freeze(result);
 }
 function modifiers(m: unknown): m is RecordedModifiers { return obj(m) && keys(m, ['shift','ctrl','alt','meta','capsLock','numLock']) && Object.values(m).every(v => typeof v === 'boolean'); }

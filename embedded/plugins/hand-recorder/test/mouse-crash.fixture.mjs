@@ -1,7 +1,7 @@
 // Abrupt exit with an actual capture-created mixed take; synthetic sources, isolated disposable storage.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createCaptureWriter } from '../capture-writer.mjs';
+import { createCaptureWriter } from './legacy-json-writer.mjs';
 import { captureFixture,flush } from './mouse-capture.fixture.mjs';
 let checkpointWork;
 const f=await captureFixture({after(){}},{kinds:['hands','mouse'],createWriter:async(...args)=>{

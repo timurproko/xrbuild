@@ -96,6 +96,33 @@ export function validateEvent(track, e, p = progress(), duration = Infinity) {
   if (sourceTime !== null) { demand(map, 'Missing source clock mapping'); demand(Math.abs(sourceTime - map.sourceOriginMs + map.offsetOriginMs - e.offsetMs) <= (map.uncertaintyMs ?? 0) + (e.uncertaintyMs ?? 0) + 0.001, 'Invalid source clock mapping'); }
   p.sequence = sequence; p.offset = e.offsetMs; p.clip = e.clipSequence; return e;
 }
+/**
+ * The checks of `validateEvent` for a hand frame that the binary codec rebuilt: its shape is fixed by the decoder (every
+ * list has its one length, every field its one type, floats are finite), so only what a value can still get wrong is judged:
+ * order, clocks, ranges and the sample's place after the one before it. Any other event goes through `validateEvent`.
+ */
+export function validateFrameEvent(track, e, p) {
+  demand(e.trackSequence === p.sequence + 1 && e.clipSequence > p.clip && time(e.offsetMs) && e.offsetMs >= p.offset, 'Invalid take record');
+  const c = e.clocks, s = e.data.sample;
+  demand((c.arrivalMs === null || time(c.arrivalMs)) && (e.uncertaintyMs === null || time(e.uncertaintyMs)) && time(c.captureMs), 'Invalid take record');
+  if (track.kind === 'hands') {
+    const f = s.frame, seen = new Set();
+    demand(s.sequence >= 1 && Number.isSafeInteger(s.sequence) && time(s.captureTimeMs) && finite(s.publishTimeMs) && f.hostTimeMs >= f.captureTimeMs && finite(f.trackingHz) && f.trackingHz >= 0 && f.trackingHz <= 1000, 'Invalid take record');
+    for (const hand of f.hands) {
+      demand(hand.handedness >= -1 && hand.handedness <= 1 && !seen.has(hand.id) && hand.scores.every(v => v >= 0 && v <= 1.25), 'Invalid take record'); seen.add(hand.id);
+    }
+    const old = p.sample; demand(!old || s.sequence > old.sequence && s.captureTimeMs >= old.captureTimeMs && s.publishTimeMs >= old.publishTimeMs, 'Invalid or out-of-order raw observation');
+    p.sample = { sequence: s.sequence, captureTimeMs: s.captureTimeMs, publishTimeMs: s.publishTimeMs };
+  } else {
+    demand(integer(s.sequence) && s.sequence > 0 && integer(s.frameEpoch) && (s.hands.length < 2 || s.hands[0].handedness !== s.hands[1].handedness), 'Invalid take record');
+    for (const hand of s.hands) for (const joint of hand.joints) demand(joint.radius === undefined || joint.radius >= 0, 'Invalid take record');
+    const old = p.webxr; demand(!old || s.sequence > old.sequence && s.captureTimeMs >= old.captureTimeMs && s.frameEpoch >= old.frameEpoch, 'WebXR hand samples out of order');
+    p.webxr = { sequence: s.sequence, captureTimeMs: s.captureTimeMs, frameEpoch: s.frameEpoch };
+  }
+  const map = p.mapping ?? track.clock.mappings.filter(m => m.sourceOriginMs <= c.captureMs).at(-1);
+  demand(map, 'Missing source clock mapping'); demand(Math.abs(c.captureMs - map.sourceOriginMs + map.offsetOriginMs - e.offsetMs) <= (map.uncertaintyMs ?? 0) + (e.uncertaintyMs ?? 0) + 0.001, 'Invalid source clock mapping');
+  p.sequence = e.trackSequence; p.offset = e.offsetMs; p.clip = e.clipSequence; return e;
+}
 export function owned(value) {
   boundedJSONSize(value, INPUT_LIMITS.eventBytes);
   const copy = JSON.parse(rawJSON(value));

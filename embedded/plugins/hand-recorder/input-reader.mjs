@@ -5,6 +5,8 @@ import { validateHeader, validateSample } from './format.mjs';
 import { INPUT_LIMITS, demand, owned, progress, validateInputHeader, validateTrack, validateEvent, v2Track } from './input-format.mjs';
 import { createHash } from 'node:crypto';
 import { JSONCursor, regular, same } from './input-json.mjs';
+import { MAGIC } from './take-codec.mjs';
+import { openBinaryTake } from './take-reader.mjs';
 /**
  * `observe(track)`, when given, is called once per track and may return a function that then receives each of that
  * track's checked events (the same records `events()` yields) during this one pass, so a consumer can judge every event
@@ -14,10 +16,13 @@ export async function openRecording(file, { observe } = {}) {
   const absolute = path.resolve(file), stat = await regular(absolute), handle = await fs.open(absolute, 'r');
   try {
     demand(same(stat, await handle.stat()), 'Recording changed during open');
+    // A binary take announces itself in its first bytes; every other file is read as JSON.
+    const lead = Buffer.allocUnsafe(Math.min(65536, stat.size)), { bytesRead } = await handle.read(lead, 0, lead.length, 0), first = lead.subarray(0, bytesRead);
+    if (first.length >= MAGIC.length && first.subarray(0, MAGIC.length).equals(MAGIC)) return await openBinaryTake({ absolute, stat, handle, observe });
     // One forward pass reads each 64 KB block once: it parses the structure, validates and indexes each event as it
     // goes, and hashes the same bytes. Only a file whose header or track descriptor comes after its events needs a
     // second read of those events, because they cannot be checked before the header they are checked against is known.
-    const hasher = createHash('sha256'), cursor = new JSONCursor(handle, 0, stat.size, { hash: hasher }), header = {}, streams = []; let samples = null, samplesStream = null;
+    const hasher = createHash('sha256'), cursor = new JSONCursor(handle, 0, stat.size, { hash: hasher }), header = {}, streams = []; cursor.prime(first); let samples = null, samplesStream = null;
     let total = 0, indexCount = 0, firstCapture = null, lastCapture = null;
     const legacyFile = () => header.kind === 'xrbuild-hand-session';
     const consume = (stream, item) => {

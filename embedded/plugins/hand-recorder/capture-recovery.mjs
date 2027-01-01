@@ -8,6 +8,8 @@ import { boundedJSON, validateManifest, journalPath, journalRecord, JOURNAL_MAX 
 import { assembleAndPublish, persistManifest } from './capture-publish.mjs';
 import { openRecording } from './input-reader.mjs';
 import { RecordingLibrary } from './library.mjs';
+import { publishTake } from './capture-writer.mjs';
+import { readTakeHead } from './take-reader.mjs';
 function alive(pid) { try { process.kill(pid,0); return true; } catch(e) { if(e.code==='ESRCH') return false; throw new Error('Owner liveness is unknown'); } }
 async function prefix(dir,m) {
   const streams=[];let total=0;
@@ -25,8 +27,25 @@ async function prefix(dir,m) {
     return {durationMs,maxClipSequence:sequence,verifiedSizes};
   } finally {await Promise.all(streams.map(s=>s.h.close()));}
 }
+/**
+ * A binary take is its own journal, so recovery only publishes what is already in the file: every complete chunk, read as an
+ * interrupted take. A take whose owner may still be writing it, or that is on another computer, is refused as a journal is.
+ */
+async function recoverTake(library,files,id,offlineGeneration) {
+  const meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+  if(meta)return library.entry(id);
+  const head=await readTakeHead(files.take);demand(head.id===id,'Recording ID conflict');
+  if(head.owner){
+    const local=head.owner.host===os.hostname();
+    if(local)demand(!alive(head.owner.pid),'Recording owner is alive (including possible PID reuse)');
+    else demand(offlineGeneration===id,'Owner is unverifiable; explicit offline generation required');
+  }
+  return publishTake(library,files,{id,name:'Recovered take',platform:head.platform});
+}
 export async function recoverCapture(home,id,{offlineGeneration=null}={}) {
-  demand(typeof id==='string'&&UUID.test(id),'Recovery requires a UUID');const library=new RecordingLibrary(home),dir=path.join(library.root,'.partial-'+id);await ordinaryDirectory(dir);
+  demand(typeof id==='string'&&UUID.test(id),'Recovery requires a UUID');const library=new RecordingLibrary(home),dir=path.join(library.root,'.partial-'+id);
+  const binary=library.paths(id);if(await fs.lstat(binary.take).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;}))return recoverTake(library,binary,id,offlineGeneration);
+  await ordinaryDirectory(dir);
   const manifestFile=path.join(dir,'manifest.json'),snapshot=await boundedJSON(manifestFile),m=validateManifest(snapshot.value,id);m.tracks.forEach(validateTrack);
   // Returning an already visible matching item is read-only, not owner takeover.
   const files=library.paths(id),meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});

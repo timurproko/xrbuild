@@ -1,7 +1,7 @@
 // Owner-local synthetic fixture command. Cross-owner CEF tests invoke this process instead of
 // importing a private writer or constructing playback files themselves. Playback still uses the sole reader.
 import fs from 'node:fs/promises';
-import { createCaptureWriter } from '../capture-writer.mjs';
+import { createCaptureWriter } from './legacy-json-writer.mjs';
 const [home, planFile] = process.argv.slice(2);
 if (!home || !planFile) throw Error('Expected fixture home and plan');
 const plan = JSON.parse(await fs.readFile(planFile, 'utf8'));
