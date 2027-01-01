@@ -538,7 +538,7 @@ test('recovery judges the owner again after the metadata is staged and before it
 });
 
 test('the coordinator ends a quiet take whose timeline budget is spent at its last verified checkpoint, saves it once and frees the workspace', async t => {
-  let now = 1000, releases = 0, ticker = null;
+  let now = 1000, releases = 0, ticker = null, checkpointing = null;
   const home = await scratch(t), mouse = track('mouse');
   const target = { targetId: 'app', targetEpoch: 'run', sessionId: 'session', headerId: 'header', kind: 'app', running: true, paused: false, changedAtMs: 1000, enabledKinds: ['mouse'], streams: [{ kind: 'mouse', id: 'm', epoch: 'one', lastSequence: 1, clockMapping: { offsetMs: 900, uncertaintyMs: 0 } }] };
   const snapshot = () => structuredClone({ targets: [target] });
@@ -552,12 +552,14 @@ test('the coordinator ends a quiet take whose timeline budget is spent at its la
     inputActivityV1: { version: 1, available: () => true, reserveCapture() { return { release() { releases++; } }; } },
   } }, { adapters: [adapter], capabilityReason: 'missing', unsupportedReason: 'unsupported' }, {
     now: () => now, setInterval: fn => { ticker = fn; return null; }, clearInterval() {}, setTimeout: () => null, clearTimeout() {},
-    createWriter: (root, options) => createCaptureWriter(root, { ...options, limits: { bytes: 12000 } }),
+    createWriter: async (root, options) => { const writer = await createCaptureWriter(root, { ...options, limits: { bytes: 12000 } }), checkpoint = writer.checkpoint.bind(writer); writer.checkpoint = ms => { const running = checkpoint(ms); checkpointing = running.then(() => {}, () => {}); return running; }; return writer; },
   });
   t.after(() => capture.close());
   await capture.start({ commandId: 'start', headerId: 'header', targetEpoch: 'run' });
-  for (let i = 0; i < 8000 && capture.status().phase === 'recording'; i++) { now += 25; ticker(); await new Promise(resolve => setImmediate(resolve)); }
-  for (let i = 0; i < 300 && capture.status().phase === 'recording' || capture.status().phase === 'saving'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  // The fake clock advances only as real checkpoints finish, so a slow disk cannot use the ticks up before the budget is spent.
+  let ticks = 0; for (; ticks < 8000 && capture.status().phase === 'recording'; ticks++) { now += 25; ticker(); if (checkpointing) { await checkpointing; checkpointing = null; } await new Promise(resolve => setImmediate(resolve)); }
+  assert.ok(ticks < 8000, 'the timeline budget ended the take');
+  const deadline = Date.now() + 10000; while (['recording', 'saving'].includes(capture.status().phase) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
   const status = capture.status();
   assert.equal(status.phase, 'saved', JSON.stringify(status.error)); assert.equal(status.latestSavedPartialReason, 'capture-overflow'); assert.equal(releases, 1, 'the workspace is released once, after the writer is verifiably closed');
   const library = new RecordingLibrary(home), entries = await library.list(); assert.equal(entries.length, 1, 'one save');
