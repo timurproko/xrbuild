@@ -1,6 +1,5 @@
-// What the panel reads of a recorded MP4 without decoding it: its top-level boxes, its fragments and their length. The host
-// writes a fragmented MP4 (`moov`, then `moof` + `mdat` pairs), so a file that was cut short still holds every fragment that
-// was finished, and `inspectFragments` says where the last whole one ends.
+// What the panel reads of a recorded fragmented MP4 (`moov`, then `moof` + `mdat` pairs) without decoding it: a file cut short
+// still holds every finished fragment, and `inspectFragments` says where the last whole one ends.
 import fs from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import type { VideoFormat } from './video-formats.ts';

@@ -54,7 +54,6 @@ export function eyeArguments(request: Pick<EyeExportRequest, 'eye' | 'input' | '
 /** Runs the shipped `ffmpeg` once and resolves when it exits having written the eye's clip. */
 export function exportEye(request: EyeExportRequest): Promise<void> {
   return new Promise((resolve, reject) => {
-    // A request already cancelled never starts the program.
     if (request.signal?.aborted) { reject(new EyeExportError('The export was cancelled')); return; }
     const child = (request.spawn ?? spawn)(request.exe, [...request.prefix ?? [], ...eyeArguments(request)], { windowsHide: true, stdio: [request.bytes === undefined ? 'ignore' : 'pipe', 'ignore', 'pipe'] });
     // A clip with a cut-off tail is read through a pipe, so the program sees exactly the bytes the viewer plays and no more.
@@ -77,13 +76,10 @@ export function exportEye(request: EyeExportRequest): Promise<void> {
       request.signal?.removeEventListener('abort', abort);
       if (error) reject(error); else resolve();
     };
-    // The program may still hold the output open after it is killed: this settles only when it has closed, so the caller never
-    // removes an output a live program still writes.
     let grace: ReturnType<typeof setTimeout> | undefined;
     const stop = (error: EyeExportError) => {
       if (stopped) return;
       stopped = error;
-      // A program that cannot be stopped must not leave the caller's response pending for ever: it is answered after a grace.
       grace = setTimeout(() => finish(stopped ?? error), request.killGraceMs ?? 10_000);
       try { child.kill(); } catch { /* the grace answers for a program that cannot be stopped */ }
     };
@@ -108,7 +104,6 @@ export function exportEye(request: EyeExportRequest): Promise<void> {
       if (code !== 0) { finish(fail(out.trim().split(/\r?\n/).at(-1) || 'The export did not finish')); return; }
       if (!fed) { finish(fail('The export did not read the whole video')); return; }
       if (!await fs.stat(request.output).then(stats => stats.size > 0, () => false)) { finish(fail('The export did not finish')); return; }
-      // The size is read once more at the end: an export can pass its budget and finish between two polls.
       const size = request.maxBytes === undefined ? 0 : await fs.stat(request.output).then(stats => stats.size, () => 0);
       if (request.maxBytes !== undefined && size > request.maxBytes) finish(fail('The saved eye grew past the free space reserved for it.')); else finish();
     });

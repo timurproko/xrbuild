@@ -680,7 +680,8 @@ test('a Debug Tests log names its files from the person\'s folder, never by the 
 // XR2-979 pc-capture (comparison design, captain's run XR2-983): the Video part records through the Recordings library, in every format the
 // GPU offers, in 2D and then in 3D of one Station display, reads each clip back by byte range and exports each eye of the stereo one; a display that cannot
 // switch says so for that view instead of failing the check.
-for (const switchable of [true, false]) test(`the recordings Video part ${switchable ? 'records every offered format in 2D then 3D, reads each clip back and exports each eye of the 3D ones' : 'says a display that cannot switch views was not tested'}`, async t => {
+for (const mode of ['reads', 'unswitchable', 'broken']) test(`the recordings Video part ${mode === 'reads' ? 'records every offered format in 2D then 3D, reads each clip back and exports each eye of the 3D ones' : mode === 'broken' ? 'fails the saved report with its reason when a stored clip cannot be read back' : 'says a display that cannot switch views was not tested'}`, async t => {
+  const switchable = mode !== 'unswitchable';
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-video' });
   const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' });
   fs.mkdirSync(path.join(local, 'XRBuild', 'logs'), { recursive: true });
@@ -712,6 +713,7 @@ for (const switchable of [true, false]) test(`the recordings Video part ${switch
       if (url.pathname === '/api/screenshots/video-start') { asked.push(JSON.parse(body || '{}').format); recording = true; pending = { ...clip(), id: `${clip().id.slice(0, -4)}${String(++starts).padStart(4, '0')}` }; return send({ id: pending.id }); }
       if (url.pathname === '/api/screenshots/video-stop') { recording = false; const stopped = pending; taken.push(pending); pending = null; return send(stopped); }
       if (url.pathname === '/api/screenshots/list') return send({ screenshots: [], videos: taken, video: { phase: pending ? 'recording' : 'idle' }, capture: { available: true, platform: 'desktop', busy: false } });
+      if (url.pathname === '/api/screenshots/video' && mode === 'broken') return send({ error: 'gone' }, 404);
       if (url.pathname === '/api/screenshots/video') { res.writeHead(206, { 'content-type': 'video/mp4' }); return res.end(ftyp); }
       if (url.pathname === '/api/screenshots/video-eye') { res.writeHead(200, { 'content-type': 'video/mp4' }); return res.end(Buffer.concat([ftyp, Buffer.alloc(4072, url.searchParams.get('eye') === 'left' ? 1 : 2)])); }
       send({ error: `no ${url.pathname}` }, 404);
@@ -723,8 +725,14 @@ for (const switchable of [true, false]) test(`the recordings Video part ${switch
   process.env.LOCALAPPDATA = local;
   process.env.XRB_PC_CHECKS_UNATTENDED = '1';
   t.after(() => { for (const [name, value] of [['LOCALAPPDATA', saved.local], ['XRB_PC_CHECKS_UNATTENDED', saved.unattended]]) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
-  const files = await executeCheck({ check: 'recordings', id: 'video', part: 'video', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false });
+  let faults = null;
+  const files = await executeCheck({ check: 'recordings', id: 'video', part: 'video', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false, measurements: outcome => { faults = outcome.faults; } });
   const text = fs.readFileSync(files[0], 'utf8');
+  if (mode === 'broken') {
+    assert.deepEqual(faults.slice(0, 2), ['Video H.264 2D: the stored clip could not be fetched.', 'Video H.264 3D: the stored clip could not be fetched.']);
+    return;
+  }
+  assert.deepEqual(faults, [], 'a clip whose decoding was not observed is not a failure');
   assert.ok(!calls.some(call => call.includes('hand-recorder')), 'the Video part leaves photos and Hands alone');
   if (!switchable) {
     assert.match(text, /Video 2D: not tested, this display cannot switch to 2D \(POST \/api\/run\/view answered 409: its display has no switchable session\)\./);

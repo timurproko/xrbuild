@@ -1,9 +1,8 @@
 // Videos of a running app: where they are kept and what is known about each. They live in the person's own user profile
 // (`.xrbuild/recordings/video/<app>/<id>.mp4` with `<id>.json` beside it), never in a workspace, so a clip is never
-// committed by accident. A record is written when the clip starts, marked `recording` and naming the process that writes it;
-// whatever finishes it (the host's answer, the run ending, the panel restarting) links one outcome file beside it, `complete` or
-// `partial` with the reason, which stands in its place. The reservation stays as the clip's owner token. Reading never changes a
-// file: only `finish` and the recovery of a clip whose writer is gone do.
+// committed by accident. A record marked `recording` is written at Start; whatever finishes the clip links one `complete` or
+// `partial` outcome file beside it, which stands in its place, and the reservation stays as the owner token. Reading never changes
+// a file: only `finish` and the recovery of a clip whose writer is gone do.
 import fs from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
@@ -238,10 +237,8 @@ export class VideoStore {
   async finish(record: VideoRecord, outcome: { dropped?: number; reason?: string }): Promise<VideoRecord | null> {
     const kept = await this.readRecord(record.app, record.id);
     if (!kept) return null;
-    // An id deleted and taken again is another clip: a finisher of the first one never ends or returns it.
     if (kept.token !== record.token) return null;
     if (kept.state !== 'recording') return kept;
-    // Whatever ends here ends the pin too: the writer is gone, so the file's number can no longer be handed on.
     await this.unpin(kept.id);
     // The file is read through the handle that was checked to be the reserved one. A name that holds nothing, or another file, ends
     // the reservation alone and touches no file; bytes this panel cannot tell are kept for the next recovery and never listed.
@@ -253,7 +250,6 @@ export class VideoStore {
     }
     let found: Fragments | null;
     try { found = await inspectFragments(handle); } catch (error) {
-      // Bytes that cannot be read decide nothing; a header that is not one this panel reads is no clip of this panel's.
       if ((error as NodeJS.ErrnoException).code) return null;
       await this.dropReservation(kept);
       return null;
@@ -298,7 +294,6 @@ export class VideoStore {
 
   private async readRecord(app: string, id: string): Promise<VideoRecord | null> {
     try {
-      // A cached app folder is trusted no further than a scanned one: its ancestry is checked on every read.
       await this.realRoot();
       await this.realDirectory(this.appDir(app));
       // The reservation is the clip's one owner token: an outcome without it belongs to a deleted clip and is never read.
@@ -307,7 +302,6 @@ export class VideoStore {
       if (typeof reserved === 'string') return null;
       const record = ended ? JSON.parse(await fs.readFile(await this.regularFile(this.ended(app, id)), 'utf8')) as VideoRecord : reserved;
       if (record.id !== id || record.app !== app || !isScreenshotPlatform(record.platform) || record.file !== `${id}.mp4` || !['recording', 'complete', 'partial'].includes(record.state)) return null;
-      // A clip made before a file was named by its number and token is not this panel's to list, change or remove.
       if (!reserved.fileId || !reserved.token || record.token !== reserved.token || record.fileId !== reserved.fileId) return null;
       if (record.state !== 'recording') await (await this.openClip(record)).close();
       return record;

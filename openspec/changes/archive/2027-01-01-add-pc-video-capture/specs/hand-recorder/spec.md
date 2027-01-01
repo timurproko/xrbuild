@@ -2,7 +2,7 @@
 
 ### Requirement: One Recordings drawer
 
-The Recordings drawer SHALL list photos, videos and Hands takes newest first with platform and format filters, show each take's recording platform, and open a take without sending it to a running app. Replay SHALL happen only through "Replay in running app".
+The Recordings drawer SHALL list photos, videos and Hands takes newest first with platform and format filters, show each take's recording platform, and open a take without sending it to a running app. Nothing in the panel SHALL send a take into a running app; replay SHALL start only through the Recorder's own requests.
 
 #### Scenario: Open a take
 - **WHEN** a person opens a Hands tile
@@ -32,7 +32,7 @@ A side-by-side stereo clip SHALL keep both eyes in one timeline. Its tile and vi
 
 ### Requirement: Recoverable, bounded video files
 
-A clip SHALL be written as fragments and kept with a reason when it ends early. Its file SHALL decide its record (one whole fragment keeps it, none removes it; size and eye layout come from the file), so two panels finishing one clip leave one outcome, even beside a delete. A live writer's clip SHALL not be finished by another, and a taken output name keeps its file and no clip. Recording SHALL not start below 1 GiB free or with free space unreadable and SHALL end saved under 256 MiB.
+A clip SHALL be written as fragments and kept with a reason when it ends early. Its file SHALL decide its record (one whole fragment keeps it, none removes it; size, length and eye layout come from the file), so two panels finishing one clip leave one outcome, even beside a delete. A live writer's clip SHALL not be finished by another, and a taken output name keeps its file and no clip. Recording SHALL not start below 1 GiB free or with free space unreadable and SHALL end saved under 256 MiB.
 
 #### Scenario: Disk nearly full
 - **WHEN** free space falls below 256 MiB during a recording

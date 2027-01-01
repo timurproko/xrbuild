@@ -27,7 +27,6 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
   const handle: Route['handle'] = async ({ method, path, req, res }) => {
     const rest = path.split('/').slice(1);
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-    // The request's body is read once.
     type Body = { id?: unknown; kind?: unknown; take?: unknown };
     let given: Promise<Body> | undefined;
     const bodyOf = () => given ??= method === 'GET' ? Promise.resolve<Body>({ id: url.searchParams.get('id') }) : readJson<Body>(req);
@@ -106,7 +105,6 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
     }
     if (key === 'GET video-formats') { sendJson(res, 200, { formats: await service.videoFormats() }); return { handled: true }; }
     if (key === 'POST video-stop') { sendJson(res, 200, await service.video.stop()); return { handled: true }; }
-    // A clip being written is neither played nor exported: its file is still growing under the host.
     const finished = async () => {
       const record = await clip();
       if (record.state === 'recording' || record.id === service.video.activeId) throw new HttpError(409, 'Stop the recording before playing or saving it');
@@ -115,7 +113,6 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
     if (key === 'GET video') {
       // The clip is read through one handle checked to be its reserved file, so a file put at its name since is never served.
       const record = await finished(), file = await service.video.store.openClip(record).catch(() => { throw new HttpError(404, 'That video is no longer there'); });
-      // The handle is released here once, whatever ends the request: a refusal, a throw while the answer is set up, or the stream.
       try {
         const onDisk = (await file.stat().catch(() => { throw new HttpError(404, 'That video is no longer there'); })).size;
         // A clip ends where its last whole fragment does; a fragment the host was cut off in is never served, and a file shorter than that is no clip.
@@ -134,7 +131,6 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       const record = await finished(), eye = url.searchParams.get('eye');
       if (eye !== 'left' && eye !== 'right') throw new HttpError(400, 'Choose the left or the right eye');
       if (record.layout !== 'sbs') throw new HttpError(409, 'This video has one view, not two eyes');
-      // One staged export at a time bounds the disk it uses; a download that has already gone away starts none.
       if (exporting) throw new HttpError(409, 'Another eye is being saved; try again when it has finished.');
       const cancel = new AbortController();
       res.once('close', () => { if (!res.writableFinished) cancel.abort(); });
@@ -175,7 +171,6 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
     defineRoute('POST', 'screenshots/media-sync-note-ack', 'screenshots', 'independent', false, handle),
     defineRoute('GET', 'screenshots/image', 'screenshots', 'wait', false, handle),
     defineRoute('POST', 'screenshots/capture', 'screenshots', 'independent', false, handle),
-    // Deleting a photo or a video reads and removes only its own files, so it does not wait for a plugin check.
     defineRoute('POST', 'screenshots/delete', 'screenshots', 'independent', false, handle),
     defineRoute('POST', 'screenshots/open-folder', 'screenshots', 'independent', false, handle),
     defineRoute('POST', 'screenshots/video-start', 'screenshots', 'sync', false, handle),

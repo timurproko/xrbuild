@@ -1,7 +1,6 @@
 // Video of a running app: one clip at a time, owned by the run it was started in. The host writes the file as it goes, in
-// whole fragments; this service reserves the clip, watches the disk, and ends it on Stop, when the run ends, or when the host
-// cannot go on. The file decides what is kept: one whole fragment keeps the clip, none removes it, and the first reason a clip
-// ends early is the one it keeps.
+// whole fragments; this service reserves the clip, watches the disk, and ends it on Stop, run end or host loss. The file decides
+// what is kept, and the first reason a clip ends early is the one it keeps.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { HttpError } from '../../http.ts';
@@ -96,7 +95,6 @@ export class VideoService {
 
   private async begin(run: ScreenshotRun, owner: object | null, asked?: VideoFormat): Promise<VideoRecord> {
     const sameRun = () => { if (this.ports.host.owner() !== owner) throw new HttpError(409, 'The run ended before the recording started.'); };
-    // Space that cannot be read is not space: recording that may fill the disk is not started.
     const free = await this.ports.freeBytes(this.store.videoRoot).catch(() => null);
     sameRun();
     if (free === null) throw new HttpError(409, 'The free space where videos are kept could not be read, so recording was not started.');
@@ -116,7 +114,6 @@ export class VideoService {
       await this.store.removeReservation(record).catch(() => {});
       throw error instanceof HttpError ? error : new HttpError(409, (error as Error).message);
     }
-    // The clip's one terminal outcome settles it, whatever else happens to this request.
     const current: Active = { record, phase: 'starting', startedAt: Date.now(), stereo: false, handle, blind: 0, done: undefined as unknown as Promise<VideoRecord> };
     current.done = handle.closed.then(answer => this.settle(current, answer));
     current.done.catch(() => {});
@@ -132,7 +129,6 @@ export class VideoService {
       await Promise.race([current.done.catch(() => {}), new Promise(resolve => setTimeout(resolve, this.ports.closeMs ?? 20_000).unref?.())]);
       throw error instanceof HttpError ? error : new HttpError(409, (error as Error).message);
     } finally { clearTimeout(timer); }
-    // A clip the host already closed is settled by that outcome.
     if (current.settling) return current.done;
     current.stereo = started.stereo;
     current.phase = 'recording';

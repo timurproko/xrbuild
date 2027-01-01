@@ -1,6 +1,5 @@
-// The video formats a person can record, and which of them this PC's GPU can record. The display host opens each format's
-// hardware encoder on the rendering GPU once (`--video-formats=probe`); that answer is kept per GPU and driver, so an unchanged
-// PC reads one small file and starts no encoder.
+// The video formats a person can record, and which this PC's GPU can record: the display host opens each hardware encoder once
+// (`--video-formats=probe`) and the answer is kept per GPU and driver.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -58,7 +57,6 @@ export class VideoFormats {
     const kept = await this.read();
     if (kept && sameMachine(kept, key)) return kept;
     const probe = await this.ports.query(host.exe, 'probe');
-    // A probe that found no library is not kept: the next ask runs it again once the files are there.
     if (!probe.reason) await this.write(probe);
     return probe;
   }

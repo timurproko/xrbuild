@@ -13,10 +13,10 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   const recorder = '/api/panel-extensions/bundled%3Ahand-recorder/';
   step(`starting ${run.label} with its saved settings. The first start after an update can take a few minutes.`);
   await run.start({ handTimeline: false });
-  const results = [], used = new Set();
+  const results = [], faults = [], used = new Set();
   if (wants('capture')) { begin('capture'); await photoAndHands(); }
   if (wants('video')) { begin('video'); await video(); }
-  return { phases: [], results };
+  return { phases: [], results, faults };
 
   // One test, every format this GPU records, both views of the Station display: each clip is recorded in 2D, then in 3D, and read back the same way.
   async function video() {
@@ -112,16 +112,18 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const base = `http://127.0.0.1:${run.port}/api/screenshots`;
     const host = await api(run.port, 'GET', '/api/host').catch(() => ({}));
     const whole = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`);
-    if (!whole.ok) { results.push(`${tag} decoded: not read (the clip could not be fetched, status ${whole.status}).`); return; }
+    if (!whole.ok) { results.push(`${tag} decoded: not read (the clip could not be fetched, status ${whole.status}).`); faults.push(`${tag}: the stored clip could not be fetched.`); return; }
     const stored = Buffer.from(await whole.arrayBuffer());
     const ranged = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`, { headers: { range: 'bytes=0-1023' } });
     const head = ranged.ok ? Buffer.from(await ranged.arrayBuffer()) : Buffer.alloc(0);
-    results.push(`${tag} range: ${ranged.status === 206 && head.equals(stored.subarray(0, 1024)) ? 'the first 1 KiB by byte range is the stored bytes' : `byte range did not return the stored bytes (status ${ranged.status})`}.`);
+    const rangeOk = ranged.status === 206 && head.equals(stored.subarray(0, 1024));
+    results.push(`${tag} range: ${rangeOk ? 'the first 1 KiB by byte range is the stored bytes' : `byte range did not return the stored bytes (status ${ranged.status})`}.`);
+    if (!rangeOk) faults.push(`${tag}: a byte range did not return the stored bytes.`);
     const eyes = [];
     if (clip.layout !== 'sbs') eyes.push({ label: 'picture', bytes: stored });
     else for (const eye of ['left', 'right']) {
       const exported = await fetch(`${base}/video-eye?id=${encodeURIComponent(clip.id)}&eye=${eye}`);
-      if (!exported.ok) { results.push(`${tag} ${eye} eye: could not be exported (status ${exported.status}).`); return; }
+      if (!exported.ok) { results.push(`${tag} ${eye} eye: could not be exported (status ${exported.status}).`); faults.push(`${tag}: the ${eye} eye could not be exported.`); return; }
       const body = Buffer.from(await exported.arrayBuffer());
       results.push(`${tag} ${eye} eye: exported, ${body.byteLength} bytes.`);
       eyes.push({ label: eye, bytes: body });
@@ -133,14 +135,16 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     if (tools) for (const entry of eyes.filter(entry => entry.label !== 'picture')) probes.push(await probeClip(tools, entry.bytes));
     const failed = [source, ...probes].find(probe => probe?.error);
     if (!tools) results.push(`${tag} decoded: not read (the panel did not name the host program).`);
-    else if (failed) results.push(`${tag} decoded: FFmpeg could not read it (${failed.error}).`);
+    else if (failed) { results.push(`${tag} decoded: FFmpeg could not read it (${failed.error}).`); faults.push(`${tag}: FFmpeg could not decode it.`); }
     else {
       results.push(...describeSource(tag, { format, dropped: clip.dropped }, source, clip.layout === 'sbs' ? { left: probes[0], right: probes[1] } : null));
       results.push(...describeProbe(tag, clip, source, probes[0] ?? source, probes[1] ?? null, photoHalves));
     }
     const again = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`);
     const after = again.ok ? Buffer.from(await again.arrayBuffer()) : Buffer.alloc(0);
-    results.push(`${tag} stored bytes: ${sha(after) === sha(stored) ? 'unchanged by reading and exporting' : 'changed while the clip was read back'}.`);
+    const unchanged = sha(after) === sha(stored);
+    results.push(`${tag} stored bytes: ${unchanged ? 'unchanged by reading and exporting' : 'changed while the clip was read back'}.`);
+    if (!unchanged) faults.push(`${tag}: the stored bytes changed while it was read back.`);
   }
 
   // A clip that was ended by a resize or by the app closing is decoded before its metadata is taken for a playable video.
@@ -148,8 +152,9 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const host = await api(run.port, 'GET', '/api/host').catch(() => ({}));
     if (!host.exe) return `${tag} decoded: NOT PROVEN (the panel did not name the host program).`;
     const response = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/video?id=${encodeURIComponent(clip.id)}`);
-    if (!response.ok) return `${tag} decoded: not read (the clip could not be fetched, status ${response.status}).`;
+    if (!response.ok) { faults.push(`${tag}: the stored clip could not be fetched.`); return `${tag} decoded: not read (the clip could not be fetched, status ${response.status}).`; }
     const probe = await probeClip(toolsBeside(host.exe), Buffer.from(await response.arrayBuffer()));
+    if (probe.error) faults.push(`${tag}: FFmpeg could not decode it.`);
     return probe.error ? `${tag} decoded: FFmpeg could not read it (${probe.error}).` : `${tag} decoded: ${probe.pictures} pictures over ${((probe.lastMs - probe.firstMs) / 1000).toFixed(1)} s, ${probe.width}x${probe.height}.`;
   }
 
