@@ -133,7 +133,7 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
     const state = `[...document.querySelectorAll('[data-status-item]')].map(b=>[b.dataset.statusItem,b.hidden?'hidden':b.getAttribute('aria-disabled')==='true'?'disabled':'enabled',b.dataset.tooltip])`;
     const shown = async () => (await evaluate(state)).map((item: string[]) => item[1]);
     // With no stale panel code, Update shows; a stale host source asks for nothing, the keeper rebuilds it.
-    assert.deepEqual(await evaluate(state), [['restart', 'enabled', 'Restart the panel'], ['update', 'enabled', 'New commits on core']]);
+    assert.deepEqual(await evaluate(state), [['restart', 'enabled', ''], ['update', 'enabled', 'New commits on core']]);
     const colour=(id:string)=>evaluate(`getComputedStyle(document.querySelector('[data-status-item="${id}"]')).color`);
     // Only the shown, runnable item can be clicked.
     await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{restart:()=>ran.push('restart'),update:()=>ran.push('update')}});for(const b of document.querySelectorAll('[data-status-item]'))b.click();`);
@@ -146,7 +146,14 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
     await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{rebuildAll:()=>ran.push('rebuild-all')}});document.querySelector('[data-status-menu="more"]').click()`);
     assert.deepEqual(await evaluate(`[document.querySelector('.ds-status-more-menu').hidden,[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)]`), [false, ['Rebuild', 'Restart']]);
     assert.deepEqual(await evaluate(`[...document.querySelector('.ds-status-more-menu').children].map(el=>el.matches('[role="group"]')?el.querySelector('.label').textContent:el.tagName==='HR'?'separator':el.textContent)`), ['Panels', 'separator', 'Rebuild', 'Restart']);
-    assert.equal(await evaluate(`document.querySelector('[data-status-more="rebuildAll"]').dataset.tooltip`), 'Rebuild everything from zero');
+    // Asked for: "i dont need these tooltips" of Rebuild's "Rebuild everything from zero" and Restart's "Restart the panel".
+    // A tooltip shows 250 ms after the pointer rests (tooltips.js), so only a longer rest shows that none comes.
+    for (const selector of ['[data-status-more="rebuildAll"]', '[data-status-item="restart"]']) {
+      const at = await evaluate(`(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+      await sleep(400);
+      assert.equal(await evaluate(`[...document.querySelectorAll('.ds-tooltip')].filter(t=>t.isConnected).map(t=>t.textContent).join()`), '', `${selector}: no tooltip on hover`);
+    }
     await evaluate(`document.xrbConsole.jobs.set(9991,{id:9991,kind:'publication',state:'running',title:'Fixture job'});document.xrbConsole.jobsChanged()`);
     await until(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')==='true'`);
     await evaluate(`(() => { const restart = document.querySelector('[data-status-item="restart"]'); restart.click(); restart.focus(); })()`);
@@ -389,7 +396,6 @@ test('More offers Restart to an up-to-date panel and during a starting launch, a
     const until=async(expected:string,message:string)=>{let seen='';for(let i=0;i<100;i++){seen=await evaluate(blockers);if(seen===expected)return;await sleep(30);}assert.fail(`${message}: ${seen}`);};
     await navigate(new URL('/calibration/',panel.url).href,`!!document.xrbConsole && !!document.querySelector('[data-status-menu="more"]')`,{loading:true});
     await until('available / available','an up-to-date panel offers Restart as it offers Rebuild');
-    assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').dataset.tooltip`),'Restart the panel');
     phase('starting');
     await until('available / Stop the running app first','a launch still starting leaves Restart available');
     phase('running');
