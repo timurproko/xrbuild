@@ -14,6 +14,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { assertOwnRecordingsOnly } from './recordings-fixture.ts';
 import type { HostClip, HostVideoStop, VideoHostPort } from '../src/features/screenshots/video-service.ts';
 
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
@@ -33,6 +34,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
   panel.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
+  await assertOwnRecordingsOnly(panel);
 
   const runner = panel.panel.runner as unknown as { set(patch: Record<string, unknown>): void };
   const running = (startedMs: number, platform = 'station') => runner.set({ projectId: 'bundled:cube', projectName: 'Cube', platform, phase: 'running', startedMs, channelUrl: `ws://fixture/${startedMs}` });

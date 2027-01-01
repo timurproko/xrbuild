@@ -66,6 +66,13 @@ export async function writeHandsTake(folder: string, name: string, createdUtc: s
   return { id, file };
 }
 
+/** Before any page opens: the Recorder lists no Hands take, so a panel reading a library other than its own empty recordings root shows itself by listing that library's takes. */
+export async function assertOwnRecordingsOnly(panel: ReturnType<typeof createServer>) {
+  await panel.panel.extensions.refresh();
+  const listed = await panel.panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { entries: { id: string }[] } | undefined;
+  assert.deepEqual(listed?.entries, [], 'the Recorder reads only the empty disposable recordings root');
+}
+
 /** `at` is when it was made, in epoch milliseconds. */
 export interface Seeded { id: string; name: string; folder: string; file: string; at: number }
 interface Recordings { photos?: (string | { name: string; kind: PhotoKind })[]; legacy?: string[]; user?: string[] }
