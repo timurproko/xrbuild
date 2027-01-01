@@ -18,7 +18,7 @@ A Play press on Browser, Desktop or Headset SHALL take the launch lock before ru
 
 ### Requirement: Stop ends a launch at any step
 
-Stop SHALL end a launch during admission, the job queue, the Dev server wait and the browser window or host wait, leave no browser, host, Dev server or app build running, and free the lock only once the work the launch started and the run's shutdown have ended.
+Stop SHALL end a launch during admission, the job queue, the Dev server wait and the browser window or host wait, and free the lock once the work the launch started and the run's shutdown have ended. A process Stop could not show ended SHALL make Stop fail and name it; a refusal that acquired nothing, or a cleanup shown complete, leaves Play ready at once.
 
 #### Scenario: Stop during admission
 - **WHEN** Stop is pressed while the press is still in admission
@@ -27,6 +27,10 @@ Stop SHALL end a launch during admission, the job queue, the Dev server wait and
 #### Scenario: Stop before the press reaches its door
 - **WHEN** Stop is pressed after a Play request reached the panel but before it took the lock
 - **THEN** that request starts nothing and ends as stopped
+
+#### Scenario: A process that could not be shown ended
+- **WHEN** Stop ends a launch but a Dev server, browser or mesh process could not be shown ended
+- **THEN** Stop fails naming it, and the next Stop reports it once
 
 #### Scenario: Stop during a wait for the window
 - **WHEN** Stop is pressed while the browser window is being waited for

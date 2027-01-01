@@ -9,6 +9,7 @@ Two presses of Play on Browser or Desktop could both get in, because the launch 
 - Every failed launch writes one log line with the app, platform, failing step, time in each step and the step's evidence.
 - The lock is released in one place, however the launch ends, so a refused or stopped launch can be pressed again at once.
 - The page ignores a second Play press from the first.
+- Stop reports any process it could not show ended. Dev processes stay on the polling tracker, whose limit tasks.md names, until the standalone launcher takes them over.
 
 ## Impact
 
