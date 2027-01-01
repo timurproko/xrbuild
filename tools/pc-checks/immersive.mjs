@@ -97,7 +97,7 @@ export async function freshImmersion(run, job, api, sleep, previous, wait = {}) 
         if (state.phase === 'running' && head?.frameReady && head.frameDocument && head.frameDocument !== previous) {
           run.startedMs = state.startedMs;
           outcome = 'drawn';
-          run.waiting(wait.drawn);
+          run.waiting(wait.drawn, { display: wait.drawn });
           return head;
         }
       }

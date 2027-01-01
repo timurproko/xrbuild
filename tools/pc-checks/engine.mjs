@@ -463,7 +463,7 @@ export class AppRun {
               const { frameReady, frameDocument, automatic } = state.headset ?? {};
               if (state.phase === 'running' && frameReady && frameDocument && frameDocument !== previousDocument && (previousDocument === null || state.startedMs === runStartedMs)) {
                 if (previousDocument === null) this.startedMs = runStartedMs = state.startedMs;
-                if (shown) context().instruction?.(options.drawn);
+                if (shown) context().instruction?.(options.drawn, undefined, options.drawn);
                 outcome = 'drawn';
                 return { document: frameDocument, runtime: automatic === true };
               }
