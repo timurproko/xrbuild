@@ -400,3 +400,34 @@ test('picking Constraints while Smoothing is still saving keeps both layers', { 
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
 });
+
+// Intent: a browser that saved the old Display choices (`raw`: the tracker's own skeleton beside the corrected one, `layer`: the first
+// layer's output) opens to the same picture as before. The first skeleton card's Input skeleton is `raw`, the second's is `layer`, and
+// the header switch is `skeleton`; any other old value is ignored, so no box shows a different layer's skeleton.
+test('an old saved raw or layer Display choice shows as the matching card\'s Input skeleton and the header switch', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'old-display-values' }), core = path.resolve(import.meta.dirname, '../../..');
+  const port = await freePort(), app = createServer({ repo: core, workspace, port });
+  app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
+  onTeardown(t, () => app.close());
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const url = `http://127.0.0.1:${port}/hands/`, ready = `document.body?.dataset.handsView==='ready' && (document.querySelector('#hands-layer-picker')?.dataset.options ?? '').split('|').includes('core/constraints')`;
+    const settle = async (root: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('${root}').dataset.dirty==='false' && document.querySelector('${root}').dataset.saving==='false'`)) return; await sleep(30); } };
+    const pick = (key: string) => evaluate(`{const select=document.querySelector('#hands-layer-value');select.value='${key}';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    await navigate(url, ready);
+    await pick('core/experimental-refiner'); await settle('#hands-correction-root');
+    await pick('core/constraints'); await settle('#hands-constraints-root');
+    await evaluate(`dispatchEvent(new Event('pagehide'))`);
+    // [stored value, header switch, Smoothing (first) Input skeleton, Constraints (second) Input skeleton]
+    const cases: Array<[string | null, boolean, boolean, boolean]> = [
+      [null, true, false, false], ['["skeleton","mesh"]', true, false, false], ['["skeleton","raw","mesh"]', true, true, false],
+      ['["skeleton","raw","layer","mesh"]', true, true, true], ['["raw","layer"]', false, true, true], ['["layer"]', false, false, true], ['["raw"]', false, true, false],
+    ];
+    for (const [stored, ...expected] of cases) {
+      await evaluate(`${stored === null ? `localStorage.removeItem('xrb.hands.display')` : `localStorage.setItem('xrb.hands.display', ${JSON.stringify(stored)})`}`);
+      await navigate(url, `${ready} && !!document.querySelector('#hands-constraints-root [data-layer-input]') && !document.querySelector('#hands-constraints-root [data-layer-input]').disabled`);
+      assert.deepEqual(await evaluate(`[document.querySelector('[data-skeleton-shown]').checked, ...['#hands-correction-root', '#hands-constraints-root'].map(root => document.querySelector(root + ' [data-layer-input]').checked)]`), expected, `saved ${stored}`);
+      await evaluate(`dispatchEvent(new Event('pagehide'))`);
+    }
+  });
+});

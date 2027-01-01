@@ -2,7 +2,7 @@
 
 ### Requirement: Viewer display menu
 
-DISPLAY SHALL offer independent skeleton/mesh visibility and opaque mesh color/brightness. Managed apps SHALL receive acknowledged run-bound drawing overrides without changing profiles, browser preferences, acquisition, gestures or layer settings. Idle preferences and scene controls SHALL stay browser-local. One Skeleton choice SHALL draw the final skeleton, after every layer that is on, and only it and the mesh SHALL affect app drawing. The Display tab's Skeleton heading switch and the Display box's Skeleton checkbox SHALL be the same choice.
+DISPLAY SHALL offer independent skeleton/mesh visibility and opaque mesh color/brightness. Managed apps SHALL receive acknowledged run-bound drawing overrides without changing profiles, browser preferences, acquisition, gestures or layer settings; idle preferences and scene controls SHALL stay browser-local. One Skeleton choice SHALL draw the final skeleton, and its Display tab heading switch SHALL be the same choice as the Display box's Skeleton checkbox.
 
 #### Scenario: Hiding the skeleton
 - **WHEN** Skeleton is unchecked, or its heading switch is turned Off, while a mesh runs
