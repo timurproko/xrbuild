@@ -1916,7 +1916,7 @@ async function captureCheck(options) {
   const envPort = Number(process.env.XRB_PANEL_PORT) || null;
   const ports = options.port ? [options.port] : [...new Set([envPort, ...PANEL_PORTS].filter(Boolean))];
 
-  log.say(`XR Build PC check: ${check.title} (${check.id}), about ${check.minutes} minutes: ${check.about(options.seconds ?? check.seconds)}.`);
+  log.say(`XR Build PC check: ${check.title} (${check.id})${check.minutes ? `, about ${check.minutes} minutes` : ''}: ${check.about(options.seconds ?? check.seconds)}.`);
   log.record(`Started ${startedAt.toString()}`);
   log.record(`${context().ownedOnly ? '' : `Computer ${os.hostname()} | `}Windows ${os.release()} | Node.js ${process.version}`);
   log.say(`Log file: ${shownPath(options.logFile, context().ownedOnly)}`);

@@ -9,6 +9,10 @@ import { countedPause } from './waits.mjs';
 
 const FORMAT_NAMES = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1' };
 
+/** The fixed waits of this check, in seconds, that durations.mjs adds up: the Hands recording, each video clip's page-rate reads (off, then on twice), and the resize and app-end pauses. */
+export const WAIT_S = { hands: 5, rate: [4, 3, 3], resize: [2, 3], end: 2 };
+export const VIDEO_FORMATS = Object.keys(FORMAT_NAMES).length;
+
 /** The Photo and Hands results also reach the report as readings that say whether each was stored and opened again, so a stored file that did not open again reads as failed and one not stored as incomplete. */
 export async function recordingsCheck(run, { step, api, sleep, move, wants = () => true, begin = () => {}, reading = () => {} }) {
   const recorder = '/api/panel-extensions/bundled%3Ahand-recorder/';
@@ -84,7 +88,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   async function recordOne(name, shown, format) {
     const tag = `Video ${FORMAT_NAMES[format] ?? format} ${name}`;
     step(`polling the ${name} page rate four times, a second apart, with recording off.`);
-    const off = await pageRate(4);
+    const off = await pageRate(WAIT_S.rate[0]);
     step(`recording the running app as a video in ${name}.`);
     const before = await listed(10_000);
     if (!before) { results.push(`${tag}: not recorded, the library could not be read before it started.`); missing.push(`${tag}: the library could not be read before the recording.`); return; }
@@ -93,8 +97,8 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     if (started.error) { results.push(`${tag}: not recorded (${started.error}).`); missing.push(`${tag}: the recording did not start.`); return; }
     if (known.has(started.id)) { faults.push(`${tag}: the panel gave back a clip id already in the library.`); return; }
     if (!fresh(tag, started.id)) return;
-    const onFirst = await pageRate(3);
-    const onLast = await pageRate(3);
+    const onFirst = await pageRate(WAIT_S.rate[1]);
+    const onLast = await pageRate(WAIT_S.rate[2]);
     const on = onFirst === null || onLast === null ? onFirst ?? onLast : (onFirst + onLast) / 2;
     const after = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
     // A recording whose app changed mode or size, or whose page rate was never read, has nothing sound to compare against.
@@ -224,13 +228,13 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     if (started.error) { results.push(`Video resize: not tested (${started.error}).`); missing.push('Video resize: the recording did not start.'); return; }
     if (known.videos.some(entry => entry.id === started.id)) { faults.push('Video resize: the panel gave back a clip id already in the library.'); return; }
     if (!fresh('Video resize', started.id)) return;
-    await sleep(2000);
+    await sleep(WAIT_S.resize[0] * 1000);
     // The owned clip must be the one recording just before the change: a clip that ended earlier is no recovery from it.
     const viewBefore = (await api(run.port, 'GET', '/api/run/state', undefined, 5000).catch(() => ({}))).status;
     const live = await recordingNow(started.id);
     step('changing the display view while the video records.');
     const switched = await api(run.port, 'POST', '/api/run/view', { flat: !!viewBefore?.stereo }).catch(error => ({ error: error.message }));
-    await sleep(3000);
+    await sleep(WAIT_S.resize[1] * 1000);
     const changed = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
     const moved = !!viewBefore && !!changed && (viewBefore.stereo !== changed.stereo || viewBefore.eyeW !== changed.eyeW || viewBefore.eyeH !== changed.eyeH);
     const unproven = !switched.error && !moved;
@@ -265,7 +269,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     if (second.error) { results.push(`Video app end: not tested (${second.error}).`); missing.push('Video app end: the recording did not start.'); return; }
     if (before.videos.some(entry => entry.id === second.id)) { faults.push('Video app end: the panel gave back a clip id already in the library.'); return; }
     if (!fresh('Video app end', second.id)) return;
-    await sleep(2000);
+    await sleep(WAIT_S.end * 1000);
     // The owned clip must be recording when the app closes: a clip already finished is no save on close.
     const live = await recordingNow(second.id);
     const closed = await run.stopRun().catch(() => null);
@@ -308,9 +312,9 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const reason = before.capture?.targets?.[0]?.reason || 'no recording target';
     return hands(`Hands: not offered by this app (${reason}).`, { skipped: true, reason });
   }
-  step(`recording Hands for 5 seconds. ${move}`);
+  step(`recording Hands for ${WAIT_S.hands} seconds. ${move}`);
   await api(run.port, 'POST', recorder + 'capture-start', { commandId: randomUUID(), headerId: target.headerId, targetEpoch: target.targetEpoch, only: 'hands' });
-  await countedPause(5, 'Reading the take back.', sleep);
+  await countedPause(WAIT_S.hands, 'Reading the take back.', sleep);
   const active = recordingTake((await api(run.port, 'GET', recorder + 'state')).capture);
   if (!active) return hands('Hands: the recording ended before it was stopped.', { reason: 'The recording ended before it was stopped.' });
   await api(run.port, 'POST', recorder + 'capture-stop', { takeId: active.id });

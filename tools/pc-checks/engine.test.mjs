@@ -634,6 +634,7 @@ for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings 
   const readings = [];
   const files = await executeCheck({ check: 'recordings', id: 'capture', part: 'capture', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false, reading: value => readings.push(value) });
   const text = fs.readFileSync(files[0], 'utf8');
+  assert.match(text.split('\n')[0], /^XR Build PC check: Recorder photo, Hands and video \(recordings\): takes a photo/);
   assert.match(text, /Photo: 1920x1080 single desktop; opened again, 2048 bytes\./);
   assert.deepEqual(readings[0], { label: 'Photo', stored: true, opened: true, bytes: 2048, width: 1920, height: 1080, layout: 'single', platform: 'desktop' });
   if (hands === 'opened') {

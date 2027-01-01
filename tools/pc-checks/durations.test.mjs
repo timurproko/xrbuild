@@ -27,11 +27,11 @@ test('the embedded package waits 3 minutes off the head, and its All steps fit i
 });
 
 // The holds each check really makes, read from its code: Headset holds each run 2 s, Wake and Stereo photos hold none, Mode
-// holds MR, VR and MR again, Render holds after each live change too, and WebXR Hands records six takes.
+// holds MR, VR and MR again, Render holds after each live change too, WebXR Hands records six takes, and Recorder reads the page rate 10 s on each of three formats in 2D and 3D.
 test('each test declares the waits its check really makes', () => {
   const waits = id => total(declaredWaits(id));
-  assert.deepEqual({ headset: waits('headset'), eyes: waits('eyes'), mode: waits('mode'), render: waits('render'), 'webxr-hands': waits('webxr-hands') },
-    { headset: 4, eyes: 0, mode: 24, render: 34, 'webxr-hands': 24 });
+  assert.deepEqual({ headset: waits('headset'), eyes: waits('eyes'), mode: waits('mode'), render: waits('render'), 'webxr-hands': waits('webxr-hands'), recordings: waits('recordings') },
+    { headset: 4, eyes: 0, mode: 24, render: 34, 'webxr-hands': 24, recordings: 72 });
   assert.deepEqual(declaredWaits('wake').map(([name]) => name), ['Falls asleep, up to', 'Off the head with the app open']);
   for (const id of ['wake', 'eyes']) assert.equal(CHECKS.find(check => check.id === id).seconds, undefined, `${id} holds nothing`);
 });
