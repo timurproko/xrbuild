@@ -822,8 +822,11 @@ export class HostRunner extends EventEmitter {
   /** Stops a host the panel did not start, the clean way. */
   async stopForeign(pid: number, graceMs = STOP_GRACE_MS): Promise<void> {
     // The same retry-then-forced order as the panel's own host: a hidden or busy host may ignore a close request.
-    const exited = (async () => { while (this.processAlive(pid)) await sleep(100); })();
-    if (!await closeUntilGone(this.kill, pid, true, graceMs, exited)) {
+    // The poll stops with the grace, so a process that outlives it (the force kill follows) leaves no timer running.
+    let polling = true;
+    const exited = (async () => { while (polling && this.processAlive(pid)) await sleep(100); })();
+    const gone = await closeUntilGone(this.kill, pid, true, graceMs, exited).finally(() => { polling = false; });
+    if (!gone) {
       this.addLog(`[panel] the other host (pid ${pid}) did not exit within ${graceMs / 1000} s: ending it by force`);
       await this.kill(pid, true);
     }
