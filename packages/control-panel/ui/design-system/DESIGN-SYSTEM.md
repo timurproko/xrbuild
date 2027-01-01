@@ -141,6 +141,7 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | `ColorField` | | disabled, `error` |
 | `CompactFields`, `packFields` | two or three fields to a column; `packFields` groups each run of switches and steppers | wraps the last field when the column is too narrow |
 | `Badge` | `tone` neutral, none, ok, warn (also `busy`), err, rebuild, live, run | |
+| `Count` | the number after a heading or tab label, such as Archive's or an Update list checkout's | the one count pill: `Tabs`, `Collapsible` and `DataTable` draw their counts with it |
 | `Separator` | `orientation` horizontal, vertical | decorative or announced |
 | `Tooltip`, `tip` | | |
 | `Toggle` | the rounded pill; `compact` (a plain checkbox with words is `Checkbox`) | checked, disabled, `busy` (spinner in place of the checkbox); `tooltip`; the label takes `className`, the checkbox the rest |
