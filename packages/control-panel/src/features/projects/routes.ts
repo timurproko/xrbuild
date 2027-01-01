@@ -171,6 +171,13 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
     routes.push(route('POST', `${prefix}/headset-run`, 'independent', false, context => handle({ ...context, params: { ...context.params, rest: 'headset-run' } })));
   for (const action of ['open-folder', 'open-manifest'])
     routes.push(route('POST', `projects/:project/${action}`, 'independent', false, context => handle({ ...context, params: { ...context.params, rest: action } })));
+  // An app's own settings write only its manifest, icon and Run documents, validated from files on disk; a view they answer with
+  // reads the loaded services as a page read does, and Run, Build and Publish check their receipt after their own scan. A forced
+  // plugin scan before them took 1 to 5 s on a real panel. The manifest (its publisher validates the publication) and the AI
+  // settings (the AI plugin checks them) still go through the scanned routes above.
+  for (const [method, setting] of [['PUT', 'run-settings'], ['DELETE', 'run-settings'], ['PUT', 'runtime-settings'], ['PUT', 'app-cursor'], ['PUT', 'app-rendering'],
+    ['PUT', 'icon'], ['DELETE', 'icon'], ['PUT', 'portable-run'], ['PUT', 'portable-run/overlay'], ['POST', 'portable-run/reset'], ['PUT', 'active-run-slot']] as const)
+    routes.push(route(method, `projects/:project/${setting}`, 'independent', false, context => handle({ ...context, params: { ...context.params, rest: setting } })));
   routes.push(route('GET', 'projects', 'wait-stale', false, async ({ res }) => {
     sendJson(res, 200, await service.list(res.getHeader('x-ds-plugin-discovery') === 'checking'));
     return { handled: true as const };

@@ -25,8 +25,9 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
  * and an interrupted scan could not record a verdict for reuse.
  * Keep verifier 2 for the pinned vendor scan options: the portable verifier never passes them, so no verdict changes.
  * Verifier 3: the marker scan also finds the build tool's short name on its own, so a native file can newly be marked.
+ * Hash refreshed, verifier kept at 3: the pool's worker error handler only wraps a non-Error value in an Error for the @types/node 26 typing; no verdict changes.
  */
-const RECORDED = { verifier: 3, files: '0b7de85ddc03e03c001c2dfbbfae53b43ea29afad44942c3b8eaeddfdfcacf5d' };
+const RECORDED = { verifier: 3, files: '1409f38db31e44dd139828ffa09c4e5a897e9203ea52cb50f0b5a0fdad8a658b' };
 
 async function verifierFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('portable-verifier-files\0');

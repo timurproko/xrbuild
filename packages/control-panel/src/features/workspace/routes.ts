@@ -21,7 +21,9 @@ export const workspace = defineFeature<WorkspaceRoutePorts>('workspace', (worksp
   route('POST', 'projects/new', 'sync', false, async context => ({ status: 200, body: await workspace.createProject(context) })),
   route('POST', 'projects/create', 'sync', false, async context => ({ status: 200, body: await workspace.createManifest(context) })),
   route('GET', 'layout/platform-slots', 'wait', false, async () => ({ status: 200, body: await workspace.platformSlots() })),
-  route('PATCH', 'layout/platform-slots', 'sync', false, async context => ({ status: 200, body: await workspace.updatePlatformSlots(context) })),
-  route('PUT', 'layout', 'sync', false, async context => ({ status: 200, body: await workspace.updateLayout(context) })),
-  route('PUT', 'portable-presets', 'sync', false, async context => ({ status: 200, body: await workspace.portablePresets(context) })),
+  // These settings writes read and write only panel and workspace files, never plugin files or loaded plugin services. A forced
+  // plugin scan before them took 1 to 5 s on a real panel, and past its 10 s deadline on a busy PC it refused the save.
+  route('PATCH', 'layout/platform-slots', 'independent', false, async context => ({ status: 200, body: await workspace.updatePlatformSlots(context) })),
+  route('PUT', 'layout', 'independent', false, async context => ({ status: 200, body: await workspace.updateLayout(context) })),
+  route('PUT', 'portable-presets', 'independent', false, async context => ({ status: 200, body: await workspace.portablePresets(context) })),
 ]);

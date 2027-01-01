@@ -138,7 +138,8 @@ export async function projectSettingsRoute(port: SettingsRoutePort, method: stri
 
 export const settings = defineFeature<SettingsRoutePort>('settings', (port, route) => [
   route('GET', 'app-data-folder', 'wait', true, context => appDataFolder(context, port)),
-  route('PUT', 'app-data-folder', 'sync', true, context => appDataFolder(context, port)),
+  // Saving the folder writes one workspace file; it changes no plugin file and reads no plugin service.
+  route('PUT', 'app-data-folder', 'independent', true, context => appDataFolder(context, port)),
   route('GET', 'component-settings', 'wait', true, context => componentSettings(context, port)),
   route('GET', 'app-cursor', 'wait', true, context => appCursor(context, port)),
   route('GET', 'app-rendering', 'wait', true, context => appRendering(context, port)),

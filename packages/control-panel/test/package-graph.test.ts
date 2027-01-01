@@ -5,8 +5,13 @@ import {test} from 'node:test';
 import {Panel,lockImporters,packageGraphReady} from '../src/panel.ts';
 import {temporaryDirectory} from '@xr-build/test-runner/temp';
 import {discoverProjectCatalog} from '../src/extension-catalog.ts';
+import {REPO} from '../src/env.ts';
 
 const hub={send(){}} as ConstructorParameters<typeof Panel>[2];
+// What pnpm 9.15.9 writes for the workspace template with one app, projects/unsorted/plain. With a dependency it writes
+// the same lock to node_modules/.pnpm/lock.yaml; without one it writes no node_modules at all.
+const LOCK_WITH_DEPENDENCY="lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .: {}\n\n  projects/unsorted/plain:\n    dependencies:\n      picocolors:\n        specifier: 1.1.1\n        version: 1.1.1\n\npackages:\n\n  picocolors@1.1.1:\n    resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}\n\nsnapshots:\n\n  picocolors@1.1.1: {}\n";
+const LOCK_WITHOUT_DEPENDENCIES="lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .: {}\n\n  projects/unsorted/plain: {}\n";
 
 test('workspace package readiness detects stale locks and package manifests',async(t)=>{
   const root=await temporaryDirectory(t,{prefix:'panel-package-graph'});
@@ -17,16 +22,16 @@ test('workspace package readiness detects stale locks and package manifests',asy
   const panel=new Panel('core',root,hub,root,true);
   await panel.ensureInstalled({line(){},async run(){}});
   assert.equal(await packageGraphReady(root),true,'a successful setup records the package manifests it installed');
-  await fs.writeFile(path.join(root,'pnpm-lock.yaml'),"lockfileVersion: '9.0'\r\nvalue: current\r\n");
-  assert.equal(await packageGraphReady(root),false,'a pinned graph needs the virtual-store lock');
+  await fs.writeFile(path.join(root,'pnpm-lock.yaml'),LOCK_WITH_DEPENDENCY.replaceAll('\n','\r\n'));
+  assert.equal(await packageGraphReady(root),false,'a graph whose lock pins a dependency needs the virtual-store lock');
   await fs.mkdir(path.join(root,'node_modules','.pnpm'),{recursive:true});
-  await fs.writeFile(path.join(root,'node_modules','.pnpm','lock.yaml'),"lockfileVersion: '9.0'\nvalue: current\n");
+  await fs.writeFile(path.join(root,'node_modules','.pnpm','lock.yaml'),LOCK_WITH_DEPENDENCY);
   assert.equal(await packageGraphReady(root),true,'line endings do not make an installed graph stale');
   await fs.writeFile(path.join(root,'package.json'),'{"private":true}\n');
   assert.equal(await packageGraphReady(root),false,'a changed package manifest requires setup even when the lock copies still match');
   await panel.ensureInstalled({line(){},async run(){}});
   assert.equal(await packageGraphReady(root),true);
-  await fs.writeFile(path.join(root,'pnpm-lock.yaml'),"lockfileVersion: '9.0'\r\nvalue: updated\r\n");
+  await fs.writeFile(path.join(root,'pnpm-lock.yaml'),LOCK_WITH_DEPENDENCY.replaceAll('1.1.1','1.1.0').replaceAll('\n','\r\n'));
   assert.equal(await packageGraphReady(root),false,'a pulled lockfile change requires setup before import');
 });
 
@@ -78,6 +83,23 @@ test('with a lockfile, only the folders it installs need dependency links',async
   assert.equal(await packageGraphReady(root),true,'folders outside the lockfile do not keep the workspace stale');
   await fs.rm(path.join(root,'plugins/pack/node_modules'),{recursive:true});
   assert.equal(await packageGraphReady(root),false,'an installed folder without its links is stale');
+});
+
+// A workspace whose apps declare no dependencies stayed stale after every install: pnpm writes no virtual-store lock there.
+test('a workspace whose apps declare no dependencies is ready after the panel installs it',async(t)=>{
+  const root=await temporaryDirectory(t,{prefix:'panel-package-empty'}), core=await temporaryDirectory(t,{prefix:'panel-package-core'});
+  for(const name of ['package.json','pnpm-workspace.yaml']) await fs.copyFile(path.join(REPO,'templates','workspace',name),path.join(root,name));
+  await fs.mkdir(path.join(root,'projects','unsorted','plain'),{recursive:true});
+  await fs.writeFile(path.join(root,'projects','unsorted','plain','package.json'),'{"name":"plain","private":true}\n');
+  const panel=new Panel(core,root,hub,root,true);
+  await panel.ensureInstalled({line(){},async run(){await fs.writeFile(path.join(root,'pnpm-lock.yaml'),LOCK_WITHOUT_DEPENDENCIES);}});
+  assert.equal(await packageGraphReady(root),true);
+  assert.equal(panel.preparations.refusal(await panel.preparations.pending({action:'notice'}),{action:'notice'}),null,'the Rebuild needed notice does not list workspace packages');
+  assert.equal(panel.preparations.refusal(await panel.preparations.pending({action:'package'}),{action:'package'}),null,'Build package is not refused');
+  // pnpm removes the virtual-store lock at the install after the last dependency goes, so one left over means that install has not run.
+  await fs.mkdir(path.join(root,'node_modules','.pnpm'),{recursive:true});
+  await fs.writeFile(path.join(root,'node_modules','.pnpm','lock.yaml'),LOCK_WITH_DEPENDENCY);
+  assert.equal(await packageGraphReady(root),false,'a virtual-store lock left from an earlier dependency is stale');
 });
 
 // XR2-1144: the Embedded Headset package Debug test copies UI Kit into the workspace and then asks for a package.

@@ -73,7 +73,7 @@ type Page = { evaluate(expression: string): Promise<any>; tests: { active: Check
 const DIALOG = `(()=>{const d=document.querySelector('dialog[aria-labelledby="test-run-title"][open]');if(!d)return null;
   return {title:d.querySelector('.ds-dialog-title').textContent,step:d.querySelector('span.muted').textContent,question:d.querySelector('.ds-dialog-instruction').textContent,
     answers:[...d.querySelectorAll('button')].filter(b=>!b.closest('.ds-dialog-header')).map(b=>b.textContent),next:[...d.querySelectorAll('.ds-dialog-header button')].some(b=>b.textContent==='Next')};})()`;
-const showing = (title: string, step: string, prompt: CheckRun['prompt'], next = false) => ({ title, step, question: prompt?.question ?? MEASURING, answers: prompt ? [...prompt.choices, 'Other'] : [], next });
+const showing = (title: string, prompt: CheckRun['prompt'], next = false) => ({ title, step: 'All steps', question: prompt?.id === HANDS.id ? 'Raise your hands and press a trigger: what works?' : prompt?.id === AIM.id ? 'Point at a button: where is the dot?' : prompt?.question ?? 'Keep your hands and controllers still', answers: prompt ? [...prompt.choices, 'Other'] : [], next });
 const TOAST = `document.querySelector('.ds-toast[data-toast-id="debug-notice"]')?.textContent ?? null`;
 async function shows(page: Page, expected: unknown, withinMs: number, what: string) {
   const from = Date.now();
@@ -88,7 +88,7 @@ const press = (page: Page, label: string) => page.evaluate(`[...document.querySe
 test('a running Debug Tests page follows the run to its next step while events keep replacing slow reads, and after a lost event', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   await panelAndPage(t, async page => {
     const { tests } = page;
-    await shows(page, showing('Hands only', 'Step 1 of 3', HANDS), 20000, 'the first step');
+    await shows(page, showing('Hands only', HANDS), 20000, 'the first step');
     // On the Quest the app reports its inputs every second and each report is a panel event, so the page starts a read
     // about once a second. Here a read takes longer than the time between two events.
     tests.delay = 700;
@@ -97,20 +97,20 @@ test('a running Debug Tests page follows the run to its next step while events k
       const before = tests.reads;
       for (const end = Date.now() + 20000; tests.reads < before + 4; await sleep(50)) assert.ok(Date.now() < end, 'The events bring reads');
       tests.active = runAt('controllers', AIM);
-      await shows(page, showing('Controllers only', 'Step 2 of 3', AIM), 2500, 'with events every 300 ms and reads of 700 ms, the next step shows');
+      await shows(page, showing('Controllers only', AIM), 2500, 'with events every 300 ms and reads of 700 ms, the next step shows');
     } finally { clearInterval(events); }
     tests.delay = 0;
     for (const end = Date.now() + 5000; tests.waiting; await sleep(20)) assert.ok(Date.now() < end, 'The reads finish');
     // The next question comes with no event at all.
     tests.active = runAt('controllers', LOOK);
-    await shows(page, showing('Controllers only', 'Step 2 of 3', LOOK), 2500, 'with its event lost, the next question shows');
+    await shows(page, showing('Controllers only', LOOK), 2500, 'with its event lost, the next question shows');
   });
 });
 
 test('an answer, Next or Stop pressed after the run moved on shows the run as it is now, without a message, and answers nothing', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   await panelAndPage(t, async page => {
     const { tests } = page;
-    await shows(page, showing('Hands only', 'Step 1 of 3', HANDS), 20000, 'the first step');
+    await shows(page, showing('Hands only', HANDS), 20000, 'the first step');
     // The run moves on and the page's reads are kept from it, so it still shows the old step when the person presses. The
     // press comes just after a read the page asked by itself, a second before its next one: the read that follows within
     // half a second is the press's own.
@@ -125,13 +125,13 @@ test('an answer, Next or Stop pressed after the run moved on shows the run as it
       page.release();
     };
     await pressAfterMove('Hands only', runAt('controllers', AIM));
-    await shows(page, showing('Controllers only', 'Step 2 of 3', AIM), 2000, 'after the refused answer, the current question');
+    await shows(page, showing('Controllers only', AIM), 2000, 'after the refused answer, the current question');
     assert.equal(await page.evaluate(TOAST), null, 'A refused answer shows no message');
 
     tests.active = runAt('controllers', null, true); page.changed();
-    await shows(page, showing('Controllers only', 'Step 2 of 3', null, true), 5000, 'the measuring wait offers Next');
+    await shows(page, showing('Controllers only', null, true), 5000, 'the measuring wait offers Next');
     await pressAfterMove('Next', runAt('controllers', LOOK));
-    await shows(page, showing('Controllers only', 'Step 2 of 3', LOOK), 2000, 'after the refused Next, the current question');
+    await shows(page, showing('Controllers only', LOOK), 2000, 'after the refused Next, the current question');
     assert.equal(await page.evaluate(TOAST), null, 'A refused Next shows no message');
 
     await pressAfterMove('Stop test', null);

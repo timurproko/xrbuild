@@ -11,7 +11,9 @@ export const rebuild = defineFeature<RebuildRoutePort>('rebuild', (service, rout
     sendJson(res, 200, service.backgroundRebuildState());
     return { handled: true };
   }),
-  route('POST', 'background-rebuild', 'sync', false, async ({ req, res }) => {
+  // The switch only saves the setting and starts or stops the background watcher, whose rebuilds start as their own jobs at any
+  // time anyway. Retry, setup and rebuild below start rebuild or install work, so they keep the scan.
+  route('POST', 'background-rebuild', 'independent', false, async ({ req, res }) => {
     const { enabled } = await readJson<{ enabled?: unknown }>(req);
     if (typeof enabled !== 'boolean') throw new HttpError(400, 'enabled must be true or false');
     sendJson(res, 200, service.setBackgroundRebuild(enabled));

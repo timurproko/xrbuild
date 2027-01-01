@@ -78,6 +78,11 @@ Browser run (`src/preview-browser.ts`) opens on the empty `ui/pages/preview-hold
 A Browser launch that is refused says which step failed (monitor gone, window never appeared, more than one window, window on
 another screen, browser search timed out, browser exited, browser program could not start) and writes `Browser launch of <app> refused (<reason>)` to the panel log.
 Every Browser launch, on the primary screen too, waits for whichever comes first: the window, the started browser's exit, or Stop. An exit ends the window search at once, so the refusal comes in about a second, and its panel log line carries the exit code, lifetime, whether XR Build is elevated and the browser's last error lines. A launch stopped before its browser starts starts none.
+Each Browser launch starts the browser with a fresh profile, `xr-build-preview-<uuid>` in the temp folder. When the browser
+exits, the panel ends whatever still runs with that profile (under any program name), waits up to 10 seconds for it to
+exit, since its open files keep the profile, and then removes it. A profile that still cannot be removed is named in one
+panel log line, and a later Browser launch removes it: each launch removes the profiles no running process names on
+its command line, never one of this panel's running previews, and logs one line for those it could not.
 
 On the page, `ui/shared/models/run-settings-state.ts` holds the served view with the edits still being saved, writes them one at a time and
 hands out a receipt only when nothing is pending. `project.served` is the app as the panel sent it; `project.manifest` is that
@@ -958,8 +963,19 @@ Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwi
 - When a `pnpm test:focus` command fails or is stopped, every process still using a browser profile (`--user-data-dir`)
   inside its run is ended first (Windows), since a test file stopped from outside never ended its browsers.
 - The run is removed after success, failure and Ctrl+C, after the child has exited; its exit status is kept, and a
-  removal failure is printed and makes a passing run fail. `--keep` or `XRB_TEST_KEEP_OUTPUT=1` keeps it and prints
-  where; kept workflow output still follows the workflow's own task cleanup.
+  removal failure is printed and makes a passing run fail. The run's marker goes last, so a run that could not be
+  removed stays recognizable. `--keep` or `XRB_TEST_KEEP_OUTPUT=1` keeps it and prints where (its marker records
+  `keep`); kept workflow output still follows the workflow's own task cleanup.
+- On Windows, each run in the fallback also removes what earlier runs left there: runs whose command was killed
+  before its cleanup, and `<prefix>-<6>` test folders of tests run without the runner. A marked run of yours goes
+  once its recorded processes have exited and nothing in it changed for 15 minutes; an unmarked folder (or a run
+  without its marker) once nothing in it changed for a day. Nothing goes while a running process names it on its
+  command line (a browser's `--user-data-dir`) or while Windows refuses to rename it (a file in it is open, or a
+  process works in it); the rename to `.xrb-removing-<pid>-<name>` also claims it, so two runs never remove the same
+  folder. Kept runs and other users' runs stay. The removal runs alongside the tests; a run that ends sooner waits
+  for it until 10 seconds after its start and leaves the rest to the next run. It prints one line for what it removed
+  and one for what it could not. Workflow scratch and an explicit `XRB_TEST_ROOT` are never swept: their owners
+  clean them.
 - Paths are checked before anything runs: the real parent must be a plain, unaliased, writable folder (no junction,
   short 8.3 name or substituted drive) outside the checkout's sources, short enough for the 196-character public
   build fixture tail within 254 visible characters (so at most 48 characters). If `%ProgramData%/XRBuild/s` cannot be
@@ -970,7 +986,7 @@ Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwi
   `@xr-build/test-runner/temp`: one short `<prefix>-<6>` folder directly below the run, removed when the test ends
   after resources registered with `onTeardown(t, close)` have stopped. Keep suppresses deletion, never shutdown.
 - Task scratch itself (`DELIVERY_SCRATCH`, its marker, crashed-task aging and finish cleanup) belongs to the delivery
-  workflow; this repository adds no task manager or sweeper. A run left by a crash is removed with its task.
+  workflow; this repository adds no task manager or sweeper there. A run left by a crash is removed with its task.
 
 Tests: `node --test "test/**/*.test.ts"` in `packages/sdk`, `packages/ui-kit`, `packages/app-icon`,
 `packages/control-panel` (Node runs the .ts directly; no TypeScript parameter properties, type stripping refuses
@@ -987,9 +1003,11 @@ Live core runtime: while an embedded app (UI Kit, Launcher) runs with **Dev serv
 edits to `packages/runtime` (its `package.json`, `README.md` and `src/`) into that run's working-generation runtime
 copy, so the dev server hot-reloads UI kit, theme and SDK changes without a rebuild. The run log names the link and
 each mirrored file. Each replacement is staged beside its destination and published by rename, so readers see a
-complete old or new file, never a temporarily empty manifest or partial module. Failed replacements retain the old
-file and remove their staging file. The copy stays equal to the core runtime, so the next Run or Build accepts it; built runs,
-packaging and custom projects' own `runtime/` copies are never mirrored.
+complete old or new file, never a temporarily empty manifest or partial module. On Windows the panel retries briefly
+when a reader blocks the rename. If replacement still fails, the panel keeps the old file, removes the staging file and
+rechecks that path on a later pass while the run is active, even if it is not saved again. The copy catches up to the
+core runtime, so the next Run or Build accepts it. Built runs, packaging and custom projects' own `runtime/` copies
+are never mirrored.
 
 Workspace apps' core copies: an app made by Copy or Duplicate carries its own `runtime/` (`"@app/runtime":
 "file:./runtime"`) and `libraries/<name>/` copies of the component libraries it uses. **Rebuild** always brings
@@ -1064,7 +1082,10 @@ until the job ends, and a page polling extensions would otherwise hold all six o
 so its ping could not get through and it showed **Session closed**. Only freshness-dependent actions have the 10-second
 deadline; they refuse with retry guidance without starting a second scan or replaying the action.
 A page read starts a new discovery only when the last one is over 30 seconds old, or over one second while plugin
-services wait to load a found change or report a problem; every action rescans first. Open pages poll gated reads
+services wait to load a found change or report a problem. An action that installs, sets up, removes, builds, runs or
+publishes, or uses a plugin service, rescans first. Settings writes, Hands edits, running-app and preview controls,
+activity lines and photos change no plugin file and need no fresh plugin data, so they answer without a scan; the route
+table in each feature's `routes.ts` says which is which. Open pages poll gated reads
 several times a second, so a shorter age keeps discovery running most of the time.
 When diagnosing, try `/api/ping` and `/api/run/state` first. Discovery lasting over two seconds writes stage
 timings to the workspace's `logs\panel\control-panel.log`. If ping itself stalls, investigate the process or main thread instead.

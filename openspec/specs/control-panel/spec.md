@@ -915,7 +915,7 @@ The Hands Display widget SHALL show the active mesh layer's choice disabled and 
 
 ### Requirement: One run control per header
 
-Each page's Start/Stop SHALL share one fixed-width control, centred in the header, with its lifecycle status, so neither part moves as the state changes. The status SHALL be as wide as its longest caption, centred, coloured yellow while starting, green while running, red while stopping or failed and muted when idle. The running app's dot in the Apps list SHALL follow the same status at the same moment.
+Each page's Start/Stop SHALL share one fixed-width control, centred in the header (after the brand in a window 620px wide or narrower), with its lifecycle status, so neither part moves as the state changes. The status SHALL be as wide as its longest caption, centred, coloured yellow while starting, green while running, red while stopping or failed and muted when idle. The running app's dot in the Apps list SHALL follow the same status at the same moment.
 
 #### Scenario: Run captions
 - **WHEN** the run control shows a state
@@ -940,6 +940,11 @@ Each page's Start/Stop SHALL share one fixed-width control, centred in the heade
 #### Scenario: Longer contributed lifecycle captions
 - **WHEN** the caption changes among Ready, Running, Recording, Saving, Stopped and the other standard lifecycle words
 - **THEN** the same fixed status width fits those captions, Start/Pause/Record retain their positions and the whole pill remains centered
+
+#### Scenario: Narrow window
+- **WHEN** Apps, Hands or Debug is open in a 420px-wide window and the run control shows any status, a recording's red counter included
+- **THEN** the run control follows the brand instead of sitting centred, covers neither the brand nor the controls beside it, and its whole status lies inside the window
+- **AND** header controls that no longer fit on the line wrap onto the next
 
 ### Requirement: Restart keeps the page consistent
 
@@ -3237,7 +3242,7 @@ Default cleanup SHALL preserve the development identity store and bindings. Only
 
 ### Requirement: Repository test and native-check scratch consumption
 
-Repository test and disposable native-check commands SHALL use workflow-provided DELIVERY_SCRATCH unless the caller explicitly selects test storage, otherwise one documented repository fallback. They SHALL allocate and clean only owned per-run children after success, failure and graceful cancellation, unless keeping output was explicitly requested. Workflow task allocation, markers, crash aging and finish cleanup SHALL remain workflow-owned.
+Repository test and disposable native-check commands SHALL use workflow-provided DELIVERY_SCRATCH unless the caller explicitly selects test storage, otherwise one documented repository fallback. They SHALL clean their owned per-run children after success, failure and graceful cancellation unless keeping output was requested, and SHALL remove old leftovers no live run uses only below the Windows fallback. Workflow task scratch SHALL remain workflow-owned.
 
 #### Scenario: Workflow supplies task scratch
 - **WHEN** a supported test or disposable native-check command starts with DELIVERY_SCRATCH set
@@ -3255,9 +3260,21 @@ Repository test and disposable native-check commands SHALL use workflow-provided
 - **WHEN** the person explicitly requests the unified keep-output switch
 - **THEN** fixture and runner cleanup retain the run output and print its location, while workflow-owned task retention remains governed by delivery
 
+#### Scenario: A run cannot be removed
+- **WHEN** a run's own removal fails because something below it is still in use
+- **THEN** its ownership marker stays until everything else in it is gone, so a later run still recognizes it by its recorded processes
+
 #### Scenario: Wrapper is killed without teardown
 - **WHEN** a run cannot execute its final cleanup after a crash
-- **THEN** workflow-owned task recovery is delegated to delivery's ownership/age policy, and this repository adds no competing task/root sweeper
+- **THEN** workflow-owned task recovery stays with delivery's ownership/age policy and an explicit test-storage parent stays with its caller; only a later run below the Windows fallback removes the leftover
+
+#### Scenario: Old leftovers in the Windows fallback
+- **WHEN** a run starts below the Windows fallback and finds an earlier run of the same user whose recorded processes have exited, or a test folder made without the runner, that nothing changed within its quiet time
+- **THEN** it claims each such folder by renaming it, removes it alongside its tests, prints one line with what it removed and one with what it could not, and leaves what its time did not reach for a later run
+
+#### Scenario: A fallback leftover may still be in use
+- **WHEN** a fallback folder's recorded process still runs, a running process names it on its command line, something below it changed within its quiet time, Windows refuses to rename it, it was kept on request or it belongs to another user
+- **THEN** the folder stays, and links inside the fallback are never followed
 
 #### Scenario: Durable runtime or caller folder exists
 - **WHEN** scratch is selected for validation
@@ -6657,3 +6674,35 @@ The host SHALL show its window when it is told to, also when the panel started i
 #### Scenario: A windowed app on a chosen monitor
 - **WHEN** a windowed app runs on a chosen monitor and the host has proved its monitor
 - **THEN** the app's window is visible on that monitor
+
+### Requirement: Apps stacks in a narrow window
+
+Apps and Debug Tests SHALL stack their list above their content wherever the window is too narrow to show both side by side, 758px under 1200px, instead of scrolling sideways. Stacked, every card SHALL use 12px inline padding, so the cards line up.
+
+#### Scenario: Desktop Render in a 390px window
+- **WHEN** a person opens Desktop Render in a 390px-wide window
+- **THEN** the app list sits above the app's cards, the page does not scroll sideways, and every Render dropdown, its arrow included, lies inside the window
+
+#### Scenario: Between the narrow and the full layout
+- **WHEN** the Apps window is 700px wide
+- **THEN** the app list sits above the app's cards and the page does not scroll sideways, while the header keeps its run control centred
+
+#### Scenario: Wide enough for both
+- **WHEN** the Apps window is 758px wide or wider
+- **THEN** the app list stays beside the app's cards
+
+### Requirement: Browser launch removes its preview profiles
+
+Each Browser launch SHALL start its browser with a fresh profile and remove that profile after the browser exits, once every process naming the profile has exited. A profile that still cannot be removed SHALL be named in one panel log line and removed by a later launch. A launch SHALL NOT remove a profile that a running process names or that belongs to one of this panel's running previews.
+
+#### Scenario: A helper outlives the browser
+- **WHEN** the preview browser exits while a process that names its profile still runs
+- **THEN** the panel ends that process, waits for it to exit and only then removes the profile
+
+#### Scenario: A profile cannot be removed
+- **WHEN** the profile still cannot be removed after that wait
+- **THEN** one panel log line names the profile folder, and the next Browser launch removes it once nothing holds it
+
+#### Scenario: Another preview still runs
+- **WHEN** a Browser launch finds old preview profiles while another preview's browser still runs
+- **THEN** the running browser's profile stays, and the profiles no running process names are removed

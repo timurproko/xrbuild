@@ -216,7 +216,7 @@ export function workerJobContext(): { ctx: JobContext; dispose: () => void } {
       const code = await runProcess(cmd, args, text => console.log(text), opts, abort.signal);
       if (code !== 0) throw new Error(`Command exited with ${code}`);
     } },
-    dispose() { process.off('message', cancel); process.off('disconnect', disconnect); if (process.connected) process.disconnect(); },
+    dispose() { process.off('message', cancel); process.off('disconnect', disconnect); if (process.connected) process.disconnect?.(); },
   };
 }
 
