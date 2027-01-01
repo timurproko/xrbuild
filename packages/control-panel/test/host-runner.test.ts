@@ -317,7 +317,7 @@ test('stop: gentle first, forced after the grace period, with a warning', async 
   });
   await runner.start({ projectId: 'apps/a', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry, hostArgs: [host] });
   await runner.stop(300);
-  assert.deepEqual(kills.map((k) => k.force), [false, true]);
+  assert.ok(kills.length >= 2 && kills.slice(0, -1).every(k => !k.force) && kills.at(-1)!.force, 'clean closes repeat, then one forced kill');
   assert.equal(runner.state().phase, 'idle');
   assert.equal(runner.state().last?.forced, true);
   assert.match(runner.state().warning!, /replug/);
@@ -326,7 +326,23 @@ test('stop: gentle first, forced after the grace period, with a warning', async 
   await runner.start({ projectId: 'debug:background', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry, hostArgs: [host, '--background=on'] });
   await runner.stop(300);
   assert.equal(kills[0].hidden, true, 'only explicit background hosts use hidden-window closure');
-  assert.deepEqual(kills.map(k => k.force), [false, true], 'a genuinely unresponsive hidden host still retains the force fallback');
+  assert.ok(kills.slice(0, -1).every(k => !k.force) && kills.at(-1)!.force, 'a genuinely unresponsive hidden host still retains the force fallback');
+});
+
+// Intent (XR2-1082): a clean close sent before the host has its window is refused, so Stop sends it again.
+test('stop: a clean close the host ignored is sent again and needs no forced kill', async t => {
+  const entry = await temporaryDirectory(t, { prefix: 'panel-entry' });
+  await fs.writeFile(path.join(entry, 'index.html'), 'x');
+  const host = await fakeHost(t, `setInterval(() => {}, 1000);`);
+  const kills: boolean[] = [];
+  const runner = new HostRunner(async () => [], async (pid, force) => {
+    kills.push(force);
+    if (force || kills.length > 1) process.kill(pid);
+  });
+  await runner.start({ projectId: 'apps/a', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry, hostArgs: [host] });
+  await runner.stop(5000);
+  assert.deepEqual(kills, [false, false]);
+  assert.equal(runner.state().last?.forced, false);
 });
 
 test('exit code 3 right after start: another host is running', async t => {

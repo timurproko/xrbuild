@@ -41,6 +41,7 @@ export * from './host-channel.ts';
 export * from './host-process.ts';
 
 const STOP_GRACE_MS = 20_000;
+const CLOSE_RETRY_MS = 500;
 const LOG_KEEP = 500;
 
 export class HostRunner extends EventEmitter {
@@ -617,19 +618,35 @@ export class HostRunner extends EventEmitter {
     if (this.host !== host) { await closed; return; }
     this.set({ phase: 'stopping' });
     if (!host.pid || host.exitCode !== null || host.signalCode !== null) { await closed; return; }
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const hidden = host.spawnargs.includes('--background=on') || host.spawnargs.includes('--background=1');
+    const done = await this.closeUntilGone(host.pid, hidden, graceMs, closed, () => host.exitCode === null && host.signalCode === null);
+    if (!done && this.host === host) {
+      this.forced = true;
+      this.addLog(`[panel] the host did not exit within ${graceMs / 1000} s: ending it by force`);
+      await this.kill(host.pid, true);
+    }
+    await closed;
+  }
+
+  /**
+   * A clean close sent before the host has its window is refused and never reaches it, so it is sent again every
+   * CLOSE_RETRY_MS until the process exits (even while its cleanup still runs) or the grace ends. Each try is raced against both, since the hidden-host
+   * close can take up to 15 s. Returns whether the process exited in time.
+   */
+  private async closeUntilGone(pid: number, hidden: boolean, graceMs: number, exited: Promise<unknown>, alive: () => boolean = () => true): Promise<boolean> {
+    let gone = false;
+    const goneSignal = exited.then(() => { gone = true; return true; });
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    const wait = (ms: number) => new Promise<false>(resolve => { timers.push(setTimeout(() => resolve(false), ms)); });
+    const until = Date.now() + graceMs;
     try {
-      const hidden = host.spawnargs.includes('--background=on') || host.spawnargs.includes('--background=1');
-      await this.kill(host.pid, false, hidden);
-      const done = await Promise.race([closed.then(() => true), new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), graceMs); })]);
-      if (!done && this.host === host) {
-        this.forced = true;
-        this.addLog(`[panel] the host did not exit within ${graceMs / 1000} s: ending it by force`);
-        await this.kill(host.pid, true);
+      while (!gone && alive() && Date.now() < until) {
+        await Promise.race([this.kill(pid, false, hidden), goneSignal, wait(until - Date.now())]);
+        if (!gone) await Promise.race([goneSignal, wait(Math.min(CLOSE_RETRY_MS, Math.max(0, until - Date.now())))]);
       }
-      await closed;
+      return gone || !alive();
     } finally {
-      clearTimeout(timer);
+      timers.forEach(clearTimeout);
     }
   }
 
@@ -827,11 +844,9 @@ export class HostRunner extends EventEmitter {
 
   /** Stops a host the panel did not start, the clean way. */
   async stopForeign(pid: number, graceMs = STOP_GRACE_MS): Promise<void> {
-    await this.kill(pid, false, true);
-    // The same gentle-then-forced order as the panel's own host: a hidden or busy host may ignore the first request.
-    const until = Date.now() + graceMs;
-    while (this.processAlive(pid) && Date.now() < until) await sleep(100);
-    if (this.processAlive(pid)) {
+    // The same retry-then-forced order as the panel's own host: a hidden or busy host may ignore a close request.
+    const exited = (async () => { while (this.processAlive(pid)) await sleep(100); })();
+    if (!await this.closeUntilGone(pid, true, graceMs, exited)) {
       this.addLog(`[panel] the other host (pid ${pid}) did not exit within ${graceMs / 1000} s: ending it by force`);
       await this.kill(pid, true);
     }
