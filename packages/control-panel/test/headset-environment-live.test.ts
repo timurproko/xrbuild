@@ -29,10 +29,11 @@ test('the live Environment: bound to its Output, session and lifetime; refused f
     assert.ok(served.environment.remainingMs > 0 && served.environment.remainingMs <= 8000, 'it serves the time left of its one deadline');
     assert.equal(held().confirmedEnvironment, undefined, 'nothing is confirmed before a frame drew it');
     // Only the page the host accepted is answered about the Environment: a page it replaced, one that has not claimed yet and one that names none get neither a pick nor a count.
-    for (const other of ['55555555-5555-4555-8555-555555555555', '']) {
+    const foreignReply = async () => { for (const other of ['55555555-5555-4555-8555-555555555555', '']) {
       const foreign = (await f.request('GET', scope.replace(/page=.*$/, `page=${other}`))).json;
       assert.equal(foreign.environment, undefined); assert.equal(foreign.environmentSession, undefined); assert.equal(foreign.environmentConfirmed, undefined);
-    }
+    } };
+    await foreignReply();
     const older = await put(await ask(0, '#112233', { sent: Date.now() - 1000 }));
     assert.equal(older.status, 409, 'an older but still live choice than the one held'); assert.match(older.json.error, /newer Environment choice is already held/);
     assert.equal((await put(await ask(2, '#112233', { document: '22222222-2222-4222-8222-222222222222' }))).status, 409, 'another page');
@@ -46,20 +47,21 @@ test('the live Environment: bound to its Output, session and lifetime; refused f
     bump();
     const after = await reply();
     assert.equal(after.environment, undefined, 'a request of an ended session is not served'); assert.ok(after.environmentSession > session, 'and every reply says which session it serves');
-    receipt(4); assert.equal(held().confirmedEnvironment, undefined, 'and not confirmed');
+    assert.equal(receipt(4), 205, 'its report is answered as refused, so the page learns without a poll'); assert.equal(held().confirmedEnvironment, undefined, 'and not confirmed');
     assert.equal((await put(before)).status, 409, 'nor admitted late');
     assert.equal((await f.request('GET', '/api/projects/launcher/runtime-settings')).json.headset.environment, undefined, 'a panel opened now never adopts it');
 
     // One deadline from the pick also ends an admitted request, whichever step comes late: no service, no receipt, no adoption.
     assert.equal((await put(await ask(5, '#778899'))).status, 200);
     skew = 9000;
-    assert.equal((await reply()).environment, undefined); receipt(5);
+    assert.equal((await reply()).environment, undefined); assert.equal(receipt(5), 205);
     assert.equal(held().confirmedEnvironment, undefined);
     assert.equal((await f.request('GET', '/api/projects/launcher/runtime-settings')).json.headset.environment, undefined);
     skew = 0;
 
-    assert.equal((await put(await ask(6, '#aabbcc'))).status, 200); receipt(6);
+    assert.equal((await put(await ask(6, '#aabbcc'))).status, 200); assert.equal(receipt(6), 204);
     assert.equal(held().confirmedEnvironment.color, '#aabbcc', 'the owning live request is confirmed by its frame');
+    await foreignReply(); // a receipt now exists, and still another page is given none of it
     assert.deepEqual((await reply()).environmentConfirmed, { requestId: id(6), color: '#aabbcc' }, 'and every reply says so, so the page can tell a refused receipt from a counted one');
     assert.equal((await put(await ask(7, '#010203'))).status, 200); receipt(6);
     assert.equal(held().confirmedEnvironment.color, '#aabbcc', 'another request id confirms nothing');

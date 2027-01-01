@@ -10,7 +10,7 @@ type RuntimeSettings = { headset?: { environmentOutput?: string; environment?: E
  * `key` is the headset state the form displays: page, immersive session and Output receipt (`output`, as the run state shows
  * them, which is also what the service checks a pick against). A pick, a read, an open picker and its queue each belong to one key.
  */
-type Entry = { projectId: string; startedMs: number; document: string | null; page: string | null; key: string | null; output: string | null; hydrated: boolean; confirmed: string | null; pending: { requestId: string; color: string } | null; warning: string | null; timer?: ReturnType<typeof setTimeout>; expiry?: ReturnType<typeof setTimeout>; retry?: ReturnType<typeof setTimeout>; idle?: ReturnType<typeof setTimeout>; reads: Promise<void> };
+type Entry = { projectId: string; startedMs: number; document: string | null; page: string | null; key: string | null; output: string | null; hydrated: boolean; confirmed: string | null; pending: { requestId: string; color: string } | null; warning: string | null; warnId: string | null; timer?: ReturnType<typeof setTimeout>; expiry?: ReturnType<typeof setTimeout>; retry?: ReturnType<typeof setTimeout>; idle?: ReturnType<typeof setTimeout>; reads: Promise<void> };
 
 // One deadline, from the moment the person picks: the service refuses, serves and confirms the pick only until then (ENVIRONMENT_LIFETIME_MS).
 const CONFIRM_MS = 8000, READ_MS = 400, READ_TIMEOUT_MS = 2000, RETRY_MS = 1000, IDLE_MS = 2000;
@@ -56,7 +56,7 @@ export function observeLiveEnvironment(run: LiveRun | null) {
   }
   if (!current || current.projectId !== run.projectId || current.startedMs !== run.startedMs) {
     if (current) stop(current);
-    current = { projectId: run.projectId, startedMs: run.startedMs, document: null, page: null, key: null, output: null, hydrated: false, confirmed: null, pending: null, warning: null, reads: Promise.resolve() };
+    current = { projectId: run.projectId, startedMs: run.startedMs, document: null, page: null, key: null, output: null, hydrated: false, confirmed: null, pending: null, warning: null, warnId: null, reads: Promise.resolve() };
   }
   const document = run.headset?.frameReady ? run.headset.frameDocument ?? null : null;
   const output = document ? runOutput(run) : null;
@@ -67,7 +67,7 @@ export function observeLiveEnvironment(run: LiveRun | null) {
   stop(current);
   if (document && document !== current.page) current.confirmed = null;
   if (document) current.page = document;
-  Object.assign(current, { document, key, output, hydrated: false, pending: null, warning: null });
+  Object.assign(current, { document, key, output, hydrated: false, pending: null, warning: null, warnId: null });
   if (document) void hydrate(current, document, key, output!);
 }
 
@@ -107,7 +107,9 @@ function finish(entry: Entry, requestId: string, warning: string | null, confirm
   if (!active(entry) || entry.pending?.requestId !== requestId) return;
   stop(entry);
   entry.pending = null;
-  entry.warning = warning;
+  // A warning belongs to the attempt that raised it: an older attempt settling never erases a newer attempt's warning.
+  if (warning) { entry.warning = warning; entry.warnId = requestId; }
+  else if (!entry.warnId || entry.warnId === requestId) { entry.warning = null; entry.warnId = null; }
   if (confirmed) entry.confirmed = confirmed;
   redrawSettingsCard();
   idle(entry);
@@ -125,10 +127,12 @@ function idle(entry: Entry): void {
     const { document, key, output } = entry;
     try {
       const held = await readSettings(entry), receipt = held.confirmedEnvironment;
-      if (active(entry) && entry.document === document && entry.key === key && !entry.pending && held.environmentOutput === output && receipt?.document === document && receipt.color !== entry.confirmed) {
+      if (active(entry) && entry.document === document && entry.key === key && !entry.pending && held.environmentOutput === output && receipt?.document === document) {
+        // The swatch follows the host's confirmed color; a warning goes only with the receipt of the attempt it is about.
+        let changed = receipt.color !== entry.confirmed;
         entry.confirmed = receipt.color;
-        entry.warning = null;
-        redrawSettingsCard();
+        if (entry.warnId === receipt.requestId) { entry.warning = null; entry.warnId = null; changed = true; }
+        if (changed) redrawSettingsCard();
       }
     } catch { /* the next round reads again */ }
     if (active(entry) && entry.document === document && entry.key === key) idle(entry);
@@ -164,11 +168,12 @@ export async function changeLiveEnvironment(p: { id: string }, color: string, at
   const made = at ? at.output : view.output;
   if (!entry.document || !made || made !== entry.output || !view.ready) { entry.warning = 'Environment changes when the headset draws again'; redrawSettingsCard(); return entry.warning; }
   const remaining = CONFIRM_MS - (Date.now() - sent);
-  if (remaining <= 0) { entry.warning = 'Could not confirm Environment'; redrawSettingsCard(); return entry.warning; }
+  if (remaining <= 0) { entry.warning = 'Could not confirm Environment'; entry.warnId = `late:${sent}`; redrawSettingsCard(); return entry.warning; }
   const requestId = crypto.randomUUID(), document = entry.document, key = entry.key, output = entry.output!;
   stop(entry);
   entry.pending = { requestId, color };
-  entry.warning = null;
+  entry.warning = null; entry.warnId = null;
+  redrawSettingsCard();
   entry.expiry = setTimeout(() => expire(entry, requestId, document, color), remaining);
   redrawSettingsCard();
   try {

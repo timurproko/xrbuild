@@ -2251,8 +2251,9 @@ export class Panel {
     if (environmentSeen) {
       const environmentProject = this.previewProjection?.projectId, current = environmentProject ? this.runtimeSettings(environmentProject)?.headset : undefined;
       const state = this.runner.state(), frame = state.phase === 'running' ? state.headset?.frameDocument : undefined;
-      if (environmentProject && current?.environment && frame && current.environment.document === frame && current.environment.requestId === environmentSeen[1] && this.environmentLive(environmentProject, current.environment)) this.setRuntimeSettings(environmentProject, { headset: { ...current, confirmedEnvironment: current.environment } });
-      return result;
+      if (environmentProject && current?.environment && frame && current.environment.document === frame && current.environment.requestId === environmentSeen[1] && this.environmentLive(environmentProject, current.environment)) { this.setRuntimeSettings(environmentProject, { headset: { ...current, confirmedEnvironment: current.environment } }); return result; }
+      // The page learns from the report itself that this draw did not count (205), so it need not wait for a poll; it does not end the run.
+      return 205;
     }
     const seen = /^mode:(mr|vr):([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.exec(input.stage);
     const projectId = this.previewProjection?.projectId;

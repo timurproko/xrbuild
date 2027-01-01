@@ -14,11 +14,15 @@ export function resolveEnvironment(value: unknown): EnvironmentChoice | undefine
 /** A poll reply as the page read it: what the host serves now, what it has confirmed, and the immersive session it serves. */
 export type EnvironmentReply = { environment?: { requestId: string; color: string; remainingMs: number }; confirmed?: { requestId: string; color: string }; session: number; polledAt: number };
 
+/** How long a drawn pick's report may wait in the ordered report queue (the lease) before nobody is assumed to answer it. */
+const REPORT_WAIT_MS = 5000;
+
 /**
  * The Color this page shows. A live request replaces it only on a frame that can show it (`beforeFrame`), and `afterFrame`
  * reports that request once, after the frame drew it. The host decides whether that report counted, and only a poll tells the page:
- * a drawn pick stays (also across an Exit, so an accepted one is still there on the first frame of the next session) until the host
- * confirms it or its own deadline passes on a frame, whichever poll happens to arrive, and then the last confirmed color comes back.
+ * a drawn pick stays (also across an Exit, so an accepted one is still there on the first frame of the next session) until the host's
+ * answer to that very report (`settle`, carried on the report path) or a poll says otherwise, and a refused one gives way to the last
+ * confirmed color. Only if no answer ever comes does a pick's deadline, plus the time a report can wait, end it.
  * A reply counts only if it names the host's count for this page's current session: the host counts each session start and
  * exit once (so start k is 2k-1 and exit k is 2k), the page counts the same two events, and anything read before the last
  * of them reached the host is from another session.
@@ -28,7 +32,8 @@ export class XrEnvironment {
   /** the color the host last confirmed (first the saved one): what shows again when a pick is not confirmed */
   private known: string | undefined;
   private wanted: { requestId: string; color: string; until: number } | undefined;
-  private awaiting: { requestId: string; until: number } | undefined;
+  /** drawn, in order, and not answered yet */
+  private awaiting: Array<{ requestId: string; color: string; until: number }> = [];
   private readonly retired = new Set<string>();
   private started = 0;
   private inSession = false;
@@ -39,33 +44,45 @@ export class XrEnvironment {
   /** The session the host is counting has begun here (after this page reported it). */
   sessionStarted(): void { this.started++; this.inSession = true; }
 
-  /** An immersive session ended: its unconfirmed request never draws. A pick already drawn keeps showing until its deadline, so one the host accepted is not replaced by the older color while the page re-enters. */
+  /** An immersive session ended: its unconfirmed request never draws. A pick already drawn keeps showing until the host answers its report, so one it accepted is not replaced by the older color while the page re-enters. */
   endSession(): void {
     this.inSession = false;
     this.drop();
     this.lapse();
   }
 
-  /** A drawn pick the host did not confirm by its deadline is retired, and the last confirmed color returns. */
+  /** What the host answered to the report of one drawn pick (on the report itself, so no poll is needed). Older draws were answered before it, in order. */
+  settle(requestId: string, accepted: boolean): void {
+    const at = this.awaiting.findIndex(entry => entry.requestId === requestId);
+    if (at < 0) return;
+    const [entry] = this.awaiting.splice(0, at + 1).slice(-1);
+    if (accepted) this.known = entry!.color;
+    this.show();
+  }
+
+  private show(): void { this.color = this.awaiting.at(-1)?.color ?? this.known; }
+
+  /** A drawn pick nobody answered, long after its deadline and the time a report can wait, is retired. */
   private lapse(): void {
-    if (!this.awaiting || performance.now() <= this.awaiting.until) return;
-    this.retired.add(this.awaiting.requestId);
-    this.awaiting = undefined;
-    this.color = this.known;
+    const now = performance.now(), before = this.awaiting.length;
+    this.awaiting = this.awaiting.filter(entry => now <= entry.until + REPORT_WAIT_MS || !this.retired.add(entry.requestId));
+    if (this.awaiting.length !== before) this.show();
   }
 
   /** What one poll read. A reply of another session changes nothing: neither its pick nor its omission. */
   reply(reply: EnvironmentReply): void {
     if (!this.inSession || reply.session !== 2 * this.started - 1) return;
-    if (reply.confirmed) this.known = reply.confirmed.color;
-    if (this.awaiting) {
-      if (reply.confirmed?.requestId === this.awaiting.requestId) this.awaiting = undefined;
-      else if (reply.polledAt > this.awaiting.until) { this.retired.add(this.awaiting.requestId); this.awaiting = undefined; }
+    if (reply.confirmed) {
+      this.known = reply.confirmed.color;
+      const at = this.awaiting.findIndex(entry => entry.requestId === reply.confirmed!.requestId);
+      if (at >= 0) this.awaiting.splice(0, at + 1);
     }
-    if (!this.awaiting) this.color = this.known;
+    // An unconfirmed pick a poll started after its deadline still does not confirm was refused.
+    this.awaiting = this.awaiting.filter(entry => reply.polledAt <= entry.until || !this.retired.add(entry.requestId));
+    this.show();
     const asked = reply.environment;
     if (!asked) { this.wanted = undefined; return; }
-    if (this.retired.has(asked.requestId) || this.awaiting?.requestId === asked.requestId) return;
+    if (this.retired.has(asked.requestId) || this.awaiting.some(entry => entry.requestId === asked.requestId)) return;
     // Counted from the start of the read, so the time the reply took only shortens what is left.
     if (this.wanted?.requestId !== asked.requestId) this.wanted = { requestId: asked.requestId, color: asked.color, until: reply.polledAt + asked.remainingMs };
   }
@@ -83,7 +100,7 @@ export class XrEnvironment {
 
   afterFrame(report: (stage: string) => void, owned: boolean): void {
     if (!owned || !this.wanted) return;
-    this.awaiting = { requestId: this.wanted.requestId, until: this.wanted.until };
+    this.awaiting.push({ requestId: this.wanted.requestId, color: this.wanted.color, until: this.wanted.until });
     this.retired.add(this.wanted.requestId);
     report(`environment:${this.wanted.requestId}:ok`);
     this.wanted = undefined;

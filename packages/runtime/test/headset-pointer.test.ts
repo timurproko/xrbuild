@@ -75,7 +75,7 @@ test('a held poll body read after re-entry is not drawn, another page\'s answer 
   };
   // Headers arrive at once; the body of the first read (served at count 1) is held until after the page left and re-entered.
   const heldBody = (call: number, gate: Promise<void>) => {
-    if (call > 0) return Promise.resolve(new Response(JSON.stringify(body(3))));
+    if (call > 0) return new Promise<Response>(() => {});
     const stream = new ReadableStream({ async start(c) { await gate; c.enqueue(new TextEncoder().encode(JSON.stringify(body(1, pick)))); c.close(); } });
     return Promise.resolve(new Response(stream));
   };
@@ -83,9 +83,9 @@ test('a held poll body read after re-entry is not drawn, another page\'s answer 
   held.env.endSession(); held.env.sessionStarted();
   const reentered = performance.now();
   held.release();
-  for (let i = 0; i < 100 && held.starts.length < 2; i++) await new Promise(r => setTimeout(r, 2));
+  for (let i = 0; i < 100 && held.starts.length < 1; i++) await new Promise(r => setTimeout(r, 2));
   held.stop();
-  // The frame right after the release, before any newer answer could clear the pick if it had wrongly been taken.
+  // Every later read hangs, so the frame right after the first callback is the one that would draw a wrongly taken pick.
   held.env.beforeFrame(true);
   assert.equal(held.env.shown, '#000000', 'the held pick of the old session is not drawn on the first frame after the body arrives');
   assert.ok(held.asked.every(asked => asked === page), 'every read names the page');

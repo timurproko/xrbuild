@@ -842,6 +842,7 @@ export class Runtime {
 
   private async detectXr(): Promise<void> {
     const preview = this.immersiveRun = immersivePreview();
+    if (preview) preview.outcome = (stage, accepted) => { const id = /^environment:(.+):ok$/.exec(stage)?.[1]; if (id) this.xrEnvironment.settle(id, accepted); };
     let entered = false, lapsed = false;
     const enterAutomatic = () => {
       if (preview?.automatic && !entered && this.xrMode && preview.usable() && !this.disposed) {

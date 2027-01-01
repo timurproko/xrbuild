@@ -77,7 +77,9 @@ test('a pick drawn on time that the host did not confirm gives way to the last c
   env.endSession();
   assert.equal(env.shown, '#333333', 'an Exit before any poll does not decide it: the pick keeps showing, as an accepted one must on re-entry');
   now = 6700; env.beforeFrame(true);
-  assert.equal(env.shown, '#111111', 'its own deadline, met on a frame, retires it even when no poll ever answers');
+  assert.equal(env.shown, '#333333', 'the report may still be waiting its turn, so the deadline alone does not end it');
+  now = 12000; env.beforeFrame(true);
+  assert.equal(env.shown, '#111111', 'with no answer at all, the deadline plus the time a report can wait retires it');
 });
 
 test('a pick the host accepted survives an Exit before the next poll, and a refused one is undone by the first answer even with a newer pick waiting', (t) => {
@@ -95,6 +97,34 @@ test('a pick the host accepted survives an Exit before the next poll, and a refu
   // A refused pick is undone by the reply that shows it unconfirmed after its deadline, although a newer pick waits undrawn.
   env.reply({ environment: ask('b', '#222222', 1000), confirmed: { requestId: 'a', color: '#111111' }, session: 3, polledAt: 6000 });
   env.beforeFrame(true); env.afterFrame(() => {}, true);
-  env.reply({ environment: ask('c', '#333333', 5000), confirmed: { requestId: 'a', color: '#111111' }, session: 3, polledAt: 7100 });
-  assert.equal(env.shown, '#111111', 'the refused pick is gone on that reply, not one poll later');
+  // The newer pick arrives on an earlier reply, while b is still inside its deadline; the later reply is the one that shows b unconfirmed.
+  env.reply({ environment: ask('c', '#333333', 5000), confirmed: { requestId: 'a', color: '#111111' }, session: 3, polledAt: 6500 });
+  assert.equal(env.shown, '#222222', 'b is still drawn while its deadline has not passed');
+  env.reply({ confirmed: { requestId: 'a', color: '#111111' }, session: 3, polledAt: 7100 });
+  assert.equal(env.shown, '#111111', 'the refused pick is gone on that reply, with the newer pick waiting undrawn');
+});
+
+test('the host answer to the drawn report decides at once, also on the first frame of the next session and after the deadline', (t) => {
+  let now = 0; t.mock.method(performance, 'now', () => now);
+  const draw = (env: XrEnvironment, id: string, color: string, remainingMs = 1000) => {
+    env.reply({ environment: ask(id, color, remainingMs), session: 1, polledAt: now }); env.beforeFrame(true); env.afterFrame(() => {}, true);
+  };
+  const refused = new XrEnvironment();
+  refused.enter({ color: '#000000' }); inSession(refused); draw(refused, 'a', '#111111');
+  refused.endSession(); inSession(refused);
+  refused.settle('a', false);
+  refused.beforeFrame(true);
+  assert.equal(refused.shown, '#000000', 'a refused draw is gone on the first new frame, with no poll answered');
+  const accepted = new XrEnvironment();
+  accepted.enter({ color: '#000000' }); inSession(accepted); draw(accepted, 'a', '#111111');
+  accepted.endSession(); inSession(accepted);
+  now = 3000; accepted.beforeFrame(true);
+  accepted.settle('a', true);
+  assert.equal(accepted.shown, '#111111', 'an accepted draw answered after its deadline stays');
+  now = 20000; accepted.beforeFrame(true);
+  assert.equal(accepted.shown, '#111111', 'and no later deadline takes it back');
+  const order = new XrEnvironment();
+  order.enter({ color: '#000000' }); inSession(order); draw(order, 'a', '#111111'); draw(order, 'b', '#222222');
+  order.settle('b', false);
+  assert.equal(order.shown, '#000000', 'the answer to a later report settles the older draw before it too');
 });

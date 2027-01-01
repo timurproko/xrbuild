@@ -43,6 +43,8 @@ class ManualImmersivePreview {
   private endSession: () => Promise<void> = async () => {};
   private onEnded = () => {};
   private onLapse = () => {};
+  /** The host's answer to a report of a drawn Environment: counted (204) or refused (205). A refusal does not end the page. */
+  outcome: (stage: string, accepted: boolean) => void = () => {};
   private leave = () => { void this.end(true, true, CLOSE_GRACE_MS); };
 
   private readonly endpoint: URL | null;
@@ -127,7 +129,9 @@ class ManualImmersivePreview {
         this.changed();
         while (this.reports.length && this.usable()) {
           const sending = this.reports[0]!, report = await this.send(sending);
-          if (report.status !== 204) { void this.end(true, false, CLOSE_GRACE_MS); return; }
+          const environment = sending.startsWith('environment:');
+          if (report.status !== 204 && !(environment && report.status === 205)) { void this.end(true, false, CLOSE_GRACE_MS); return; }
+          if (environment) this.outcome(sending, report.status === 204);
           // The one that was sent: a newer histogram may have replaced it in the queue meanwhile, and the next report must stay.
           const at = this.reports.indexOf(sending);
           if (at >= 0) this.reports.splice(at, 1);
