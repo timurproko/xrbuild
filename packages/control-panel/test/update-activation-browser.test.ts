@@ -348,7 +348,7 @@ const installNoPackages = async () => { throw new Error('This fixture installs n
  * console extension read is held: what the page draws meanwhile comes from what it knew. `removed`: the Update took the
  * plugin away. Resolves what the page showed before, what it showed in each of a few looks during the restart, and after.
  */
-async function stationRestart(t: TestContext, { freshDocument, removed = false, after }: { freshDocument: boolean; removed?: boolean; after: object }) {
+async function stationRestart(t: TestContext, { freshDocument, removed = false, drawer = false, after }: { freshDocument: boolean; removed?: boolean; drawer?: boolean; after: object }) {
   const workspaceBuild = Promise.withResolvers<void>(), reload = Promise.withResolvers<void>(), extensionRead = Promise.withResolvers<void>();
   const answered = new Set<string>();
   let extensionRequested = false;
@@ -382,7 +382,7 @@ async function stationRestart(t: TestContext, { freshDocument, removed = false, 
       plugins: { station: { id: 'com.example.viewer', title: 'Viewer Demo', version: '0.1.8' } } });
     await writeWorkspaceFile(f.workspace.checkout, 'projects/apps/viewer/dist/index.html', '<title>Viewer</title>');
     await f.original.panel.loadInitialServices();
-    let seen: { before: Shown; during: Shown[]; after: Shown } | undefined;
+    let seen: { before: Shown; during: Shown[]; after: Shown; drawerBefore: string | null; drawerDuring: (string | null)[]; underline: { selected: string; under: string | null } } | undefined;
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         addEventListener('pagereveal', event => event.viewTransition?.skipTransition(), { once: true });
@@ -407,6 +407,9 @@ async function stationRestart(t: TestContext, { freshDocument, removed = false, 
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
       await until(() => evaluate(`!!document.querySelector('#act-package') && document.querySelectorAll('.ds-run-extension button').length === 2
         && !!document.querySelector('[data-console-item$="recordings"]') && !!document.querySelector('[data-status-item]:not([hidden])')`), 'the Build tab with a Rebuild pending');
+      if (drawer) await evaluate(`document.querySelector('[data-console-item$="recordings"]').click()`);
+      const drawerTitle = () => evaluate(`(() => { const d = document.querySelector('#ds-console'); return d && !d.hidden ? d.querySelector('.ds-console-title')?.textContent ?? null : null; })()`) as Promise<string | null>;
+      const drawerBefore = await drawerTitle();
       const before = await settled();
       await snap('before');
       await evaluate(`window.__beforeUpdate = true; ${freshDocument ? olderFiles : 'void 0'}`);
@@ -419,8 +422,8 @@ async function stationRestart(t: TestContext, { freshDocument, removed = false, 
       assert.equal(await evaluate(`window.__beforeUpdate === true`), !freshDocument, 'the intended browser handoff path ran');
       await until(() => evaluate(`!!document.querySelector('#projects [data-id="viewer"]') && getComputedStyle(document.querySelector('#dashboard')).visibility === 'visible'
         && !document.querySelector('#dashboard').inert && document.body.hasAttribute('data-panel-loaded')`), 'the Apps page shows its content under Restarting');
-      const during: Shown[] = [];
-      for (let look = 0; look < 5; look++) { during.push(await shown()); await sleep(200); }
+      const during: Shown[] = [], drawerDuring: (string | null)[] = [];
+      for (let look = 0; look < 5; look++) { during.push(await shown()); drawerDuring.push(await drawerTitle()); await sleep(200); }
       assert.equal(await evaluate(labelShown), true, 'Restarting shows through these looks');
       await snap('during');
       reload.resolve(); extensionRead.resolve();
@@ -430,7 +433,12 @@ async function stationRestart(t: TestContext, { freshDocument, removed = false, 
       for (let look = 0; look < 80 && JSON.stringify(withoutCards(await shown())) !== wanted; look++) await sleep(100);
       const final = await settled();
       await snap('after');
-      seen = { before, during, after: final };
+      // The tab the underline sits under: the strip's tab whose box holds the indicator's centre.
+      const underline = await evaluate(`(() => { const strip = document.querySelector('.project-workflow-tabs'), tabs = [...strip.querySelectorAll('[role=tab]')].filter(tab => !tab.hidden);
+        const mark = strip.querySelector('.ds-tab-indicator')?.getBoundingClientRect(), centre = mark ? mark.left + mark.width / 2 : null;
+        const under = tabs.find(tab => { const box = tab.getBoundingClientRect(); return centre !== null && centre >= box.left && centre <= box.right; });
+        return { selected: strip.querySelector('[role=tab][aria-selected=true]')?.textContent.trim(), under: under?.textContent.trim() ?? null }; })()`) as { selected: string; under: string | null };
+      seen = { before, during, after: final, drawerBefore, drawerDuring, underline };
     });
     return seen!;
   } finally { workspaceBuild.resolve(); reload.resolve(); extensionRead.resolve(); }
@@ -445,14 +453,23 @@ for (const freshDocument of [false, true]) test(`an Update restart keeps every p
   assert.deepEqual(after, before, 'the Build tab after the restart');
 });
 
+// The owner asked that the page stay as it was while XR Build restarts. A console drawer open on a plugin's tab, Recordings, keeps
+// that tab when the restart reloads the page, instead of falling back to Logs until the plugin loads.
+test('a reloaded page keeps the console drawer on a plugin tab while XR Build restarts', options, async t => {
+  const { drawerBefore, drawerDuring } = await stationRestart(t, { freshDocument: true, drawer: true, after: STATION_BUILD });
+  assert.equal(drawerBefore, 'Recordings', 'the drawer shows Recordings before the Update');
+  assert.deepEqual(drawerDuring, Array(5).fill('Recordings'), 'the drawer keeps Recordings in every look during the restart');
+});
+
 // The owner asked that a plugin the Update removed or turned off goes once the new panel has loaded: what the page remembered
 // from before does not keep it. The app stays on its own platform, which shows unavailable.
 test('a plugin an Update removed goes once the new panel has loaded', options, async t => {
   const gone = { tabs: ['Run', 'Publish', 'Build'], platforms: ['Desktop', 'Station (chosen) (unavailable)'], embedded: false, title: null, version: null, build: null,
     runControls: [], consoleTabs: ['Jobs', 'Logs', 'Debug'] };
-  const { before, after } = await stationRestart(t, { freshDocument: true, removed: true, after: gone });
+  const { before, after, underline } = await stationRestart(t, { freshDocument: true, removed: true, after: gone });
   assert.deepEqual(withoutCards(before), STATION_BUILD, 'the Build tab before the Update');
   assert.deepEqual(withoutCards(after), gone, 'the Build tab once the new panel has loaded');
+  assert.deepEqual(underline, { selected: 'Build', under: 'Build' }, 'the selected-tab underline sits under the selected tab');
 });
 
 // Found by an intermittent CI failure: a status bar read begun before the disconnect answered after it and closed the notice.

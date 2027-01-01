@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { containedPath, withinRoot, type ResolvedPlugin } from './extension-catalog.ts';
 import { embeddedWorkspacePlan, runEmbeddedWorkspace } from './embedded-workspace.ts';
-import { buildJson, buildStateDirectory, componentFingerprint, embeddedInputs, inputHash, rebuildScope, UPGRADE_NOTE, writeBuildReceipt } from './embedded-inputs.ts';
+import { buildJson, buildStateDirectory, componentFingerprint, embeddedInputs, embeddedInputsStamp, inputHash, rebuildScope, UPGRADE_NOTE, writeBuildReceipt } from './embedded-inputs.ts';
 import { JobIssue, throwIfJobCancelled, type JobContext } from './jobs.ts';
 import { isRetentionLock, readOwnedLock, takeOwnedLock } from './owned-lock.ts';
 import { timed } from './step-timing.ts';
@@ -82,6 +82,35 @@ function inputFence() {
     },
   };
 }
+/**
+ * Readiness is asked many times a minute, and each ask re-hashed every input to prove the saved fingerprint still holds. The
+ * whole-source digest is shared instead: it is hashed again only when a walk of file sizes and modification times
+ * (embeddedInputsStamp) moved, and concurrent callers share one run. A failure is not kept. The installed output is still
+ * walked on every ask: it has no cheaper check, and an edit to it must fail closed.
+ */
+const wholeReads = new Map<string, { stamp: string; value: Promise<string> }>();
+const planReads = new Map<string, { stamp: string; value: Promise<Awaited<ReturnType<typeof componentInputs>>> }>();
+export function dropServiceReadiness(core: string): void {
+  wholeReads.delete(canonicalFuturePath(core)); planReads.delete(canonicalFuturePath(core));
+}
+async function wholeFingerprint(core: string, observe: Parameters<typeof embeddedInputs>[4]): Promise<string> {
+  const key = canonicalFuturePath(core), stamp = await embeddedInputsStamp(core), held = wholeReads.get(key);
+  if (held?.stamp === stamp) return held.value;
+  const value = embeddedInputs(core, [], [], 'whole', observe).then(inputs => inputs.fingerprint);
+  const entry = { stamp, value };
+  wholeReads.set(key, entry);
+  value.catch(() => { if (wholeReads.get(key) === entry) wholeReads.delete(key); });
+  return value;
+}
+/** The same sharing for the full read that plans the workspace, used when no validated fingerprint is held. */
+async function sharedComponentInputs(core: string) {
+  const key = canonicalFuturePath(core), stamp = await embeddedInputsStamp(core), held = planReads.get(key);
+  if (held?.stamp === stamp) return held.value;
+  const value = componentInputs(core), entry = { stamp, value };
+  planReads.set(key, entry);
+  value.catch(() => { if (planReads.get(key) === entry) planReads.delete(key); });
+  return value;
+}
 /** Whether a receipt holds the one fingerprint of before per-package fingerprints, so this rebuild happens once. */
 export async function preparedWithOneFingerprint(file: string, current: { fingerprint: string; whole: string }): Promise<boolean> {
   if (current.fingerprint === current.whole) return false;
@@ -118,6 +147,7 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
     throw error;
   } finally {
     await lock.close(); await fs.unlink(lockFile);
+    dropServiceReadiness(core);
     if (committed) notifyOutputCommitted(core, workspace);
   }
 }
@@ -162,9 +192,9 @@ async function serviceReadiness(core: string, workspace: string, measure: Measur
     const fence = inputFence();
     const [output, proof] = await Promise.allSettled([
       measure('installed component inventory', () => installedFingerprint(runtime, fence.observe)),
-      measure('component inputs and plan', () => embeddedInputs(core, [], [], 'whole', fence.observe)),
+      measure('component inputs and plan', () => wholeFingerprint(core, fence.observe)),
     ]);
-    const matches = proof.status === 'fulfilled' && proof.value.fingerprint === cached.whole && await fence.unchanged();
+    const matches = proof.status === 'fulfilled' && proof.value === cached.whole && await fence.unchanged();
     const current = await buildJson(receipt).catch(() => null);
     if (keyOf(current) === key && !await rebuilding()) {
       if (output.status === 'rejected') throw output.reason;
@@ -176,7 +206,7 @@ async function serviceReadiness(core: string, workspace: string, measure: Measur
   }
   const [output, inputs] = await Promise.allSettled([
     measure('installed component inventory', () => installedFingerprint(runtime)),
-    measure('component inputs and plan', () => componentInputs(core)),
+    measure('component inputs and plan', () => sharedComponentInputs(core)),
   ]);
   if (output.status === 'rejected') throw output.reason;
   if (output.value !== saved.output) throw unsafe();

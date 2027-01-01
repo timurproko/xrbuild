@@ -203,7 +203,9 @@ document.xrbPanelResume = async ({ update = false } = {}) => {
   await Promise.all([loadProjects(), loadRun()]);
   const monitors = loadMonitors();
   if (update) void monitors.catch(report);
-  await Promise.all([loadPackages(), loadHost({ quiet: true, required: update }), loadPanelFreshness(), update ? null : monitors]);
+  // After an Update the swap waits for plugins, not for /api/host, which feeds only the Rebuild needed state and is the slow read.
+  if (update) void loadHost({ quiet: true }).catch(report);
+  await Promise.all([loadPackages(), update ? loadPlugins({ quiet: true, required: true }) : loadHost({ quiet: true }), loadPanelFreshness(), update ? null : monitors]);
   if (state.page === 'plugins' || state.page === 'settings') await loadManagedPlugins();
 };
 
@@ -251,8 +253,10 @@ void Promise.all([projectToolsReady, freshnessReady]).then(async () => {
 
 initialContentReady = initialPage === 'projects' ? Promise.all([pageReady, projectDataReady.catch(report), debugDataReady]) : pageReady;
 
+// An Update's swap waits for plugins, tabs and platforms, not for /api/host: that read only feeds the Rebuild needed state and is the slowest.
+const updateToolsReady = !pageLoading.updateRestart ? null : projectDataReady.then(() => Promise.all([loadPackages(), loadPlugins({ quiet: true, required: true })])).catch(report);
 const updateContent = pageLoading.updateRestart
-  ? Promise.all([navigationReady, initialPage === 'projects' ? projectToolsReady : null]) : undefined;
+  ? Promise.all([navigationReady, initialPage === 'projects' ? updateToolsReady : null]) : undefined;
 if (updateContent) {
   await initialContentReady;
 } else {
