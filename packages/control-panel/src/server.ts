@@ -154,6 +154,8 @@ export interface ServerOptions {
   autoRoute?: AutoRouteOptions;
   /** override for tests: the panel's services */
   panel?: Panel;
+  /** override for tests: a disposable recordings library root, set before any service reads the default one */
+  recordingsRoot?: string;
   /** override for tests: the folder the panel's browser assets are served from and, in developer mode, watched */
   uiDir?: string;
   /** override for tests: the projects feature's narrow route ports */
@@ -404,6 +406,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const hub = new EventHub();
   const events = opts.panel?.events ?? new EventBus();
   const panel = opts.panel ?? new Panel(core, workspace, hub, projects, workspaceKind === 'user' || workspaceKind === 'repository', events);
+  if (opts.recordingsRoot) panel.recordingsUserRoot = opts.recordingsRoot;
   if (opts.panel) hub.forward(events);
   // An isolated development snapshot never offers Update, so it never reads (and fetches) the list one would open.
   if (opts.devSnapshot ?? !!process.env.XRB_DEV_SNAPSHOT) panel.remoteUpdates.prepare = null;
@@ -661,8 +664,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     hold: () => panel.acquireTestCapture(),
     outputLines: since => panel.headsetOutputLines(since),
     endCaptures: async () => {
-      const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { take?: { id: string } | null } } | undefined;
-      const take = state?.capture?.take;
+      const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { phase?: string; take?: { id: string } | null } } | undefined;
+      // The Recorder keeps its last take after saving it; only a take still arming or recording needs stopping.
+      const take = ['arming', 'recording'].includes(state?.capture?.phase ?? '') ? state?.capture?.take : null;
       if (take) await panel.extensions.invoke('bundled:hand-recorder', 'capture-stop', 'POST', { takeId: take.id });
     },
     changed: run => events.emit('debug-test',{run}), log: text => panel.activity.append({ source: 'panel', text }) }, opts.debugTestRunner);

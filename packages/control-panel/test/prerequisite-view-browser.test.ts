@@ -16,12 +16,9 @@ test('the reviewed authored template is pinned and resources contain no authorin
   assert.equal(createHash('sha256').update(template).digest('hex'), '93f1701b74dd6ae1c484d0c692c9809359dfd5d90fb5218ed62194ca54f22f9b');
   const resources = await buildPrerequisiteResources();
   for (const [file, text] of Object.entries(resources.files)) assert.doesNotMatch(text, /XR Build|\/api\/|setup-input|XMLHttpRequest|Choose Rebuild|https?:\/\//i, file);
-  const stripComments = (source: string) => source.replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
-  const setup = stripComments(await fs.readFile(new URL('../ui/design-system/components/setup.css', import.meta.url), 'utf8'));
   for (const [file, path] of [['design-system.css', 'design-system/design-system.css'], ['style.css', 'pages/style.css'], ['hands.css', 'features/hands/hands.css']]) {
-    const source = stripComments(await fs.readFile(new URL(`../ui/${path}`, import.meta.url), 'utf8'));
-    const expected = file === 'design-system.css' ? source.replace('@import url("./components/setup.css");', setup) : source;
-    assert.equal(resources.files[file], expected, 'shared stylesheet bytes, with comments omitted and the setup import inlined');
+    const source = await fs.readFile(new URL(`../ui/${path}`, import.meta.url), 'utf8');
+    assert.equal(resources.files[file], source.replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, ''), 'actual stylesheet bytes, only comments omitted');
   }
   await resources.verify();
 });

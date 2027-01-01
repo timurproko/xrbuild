@@ -15,9 +15,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 // XR2-933: the camera must save and list a screenshot while an embedded app runs on Headset.
 test('the camera saves and lists Headset screenshots for UI Kit and Launcher', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'bundled-shots' });
-  const profile = process.env.USERPROFILE; process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'shots-profile' }); t.after(() => { process.env.USERPROFILE = profile; });
-  const port = await freePort(), server = createServer({ repo: REPO, workspace, port });
-  process.env.USERPROFILE = profile; // The panel read the temporary profile above; Chrome cannot start without the real one.
+  const port = await freePort(), server = createServer({ repo: REPO, workspace, port, recordingsRoot: await temporaryDirectory(t, { prefix: 'shots-profile' }) });
   onTeardown(t, () => server.close());
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   server.server.listen(port, '127.0.0.1');

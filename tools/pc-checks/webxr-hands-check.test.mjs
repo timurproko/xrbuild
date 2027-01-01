@@ -5,20 +5,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webxrHandsCheck } from './webxr-hands-check.mjs';
 
-function fixture({ hands = '', platform = 'browser' } = {}) {
+/**
+ * Answers as the Recorder does: its last take stays in its state once saved, and only the phase says it still records.
+ * `endsEarly`: each take ends by itself (the headset slept) before the check stops it.
+ */
+function fixture({ hands = '', platform = 'browser', endsEarly = false } = {}) {
   const calls = [];
-  let taking = null, nextTake = 0;
+  let phase = 'idle', take = null, nextTake = 0;
   const entries = [];
+  const save = duration => { entries.push({ id: take.id, duration, kinds: ['webxr-hands'], platform }); phase = 'saved'; };
   const frames = [{ t: 0, hands: [{ handedness: 'right', k: [[0, 0, 0], null, [1, 1, 1], [2, 2, 2]], s: 0.75 }] }, { t: 16, hands: [] }];
   const api = async (port, method, path, body) => {
     calls.push(`${method} ${path.split('/').at(-1)}${body?.only ? ` only=${body.only}` : ''}`);
-    if (path.endsWith('/state')) return { entries: [...entries], capture: { take: taking, targets: [{ headerId: 'h', targetEpoch: 'e', platform, eligible: hands === '', reason: hands, groups: { hands } }] } };
-    if (path.endsWith('/capture-start')) { taking = { id: `take-${++nextTake}` }; return {}; }
-    if (path.endsWith('/capture-stop')) { entries.push({ id: taking.id, duration: 5, kinds: ['webxr-hands'], platform }); taking = null; return {}; }
+    if (path.endsWith('/state')) return { entries: [...entries], capture: { phase, take, targets: [{ headerId: 'h', targetEpoch: 'e', platform, eligible: hands === '', reason: hands, groups: { hands } }] } };
+    if (path.endsWith('/capture-start')) { take = { id: `take-${++nextTake}` }; phase = 'recording'; if (endsEarly) save(2); return {}; }
+    if (path.endsWith('/capture-stop')) { if (phase === 'recording') save(5); return {}; }
     if (path.endsWith('/skeleton')) return { id: body.id, durationMs: 5000, bones: [], frames, poster: 0 };
     throw new Error(path);
   };
-  const run = { port: 1, label: 'Fixture app', started: true, async stopRun() { if (taking) { entries.push({ id: taking.id, duration: 3, kinds: ['webxr-hands'], platform }); taking = null; } } };
+  const run = { port: 1, label: 'Fixture app', started: true, async stopRun() { if (phase === 'recording') save(3); } };
   return { api, run, calls, steps: [] };
 }
 const parts = (...ids) => ({ part: ids.join(',') });
@@ -41,6 +46,15 @@ test('the Browser step records Hands only, then ends the run mid-take and reads 
   assert.match(results[1], /^Browser: stored 5 s \(stopped by the person\) as webxr-hands on browser; 2 frames read back, 75% of joints valid\./);
   assert.match(results[2], /stored 3 s \(the run ended during the take\)/);
   assert.equal(f.run.started, false);
+});
+
+// Intent: the fix for a stop that left a take recording. A take that ended before the check stopped it (the headset slept)
+// is reported as ended, never stopped again or counted as stopped by the person.
+test('a take that ended by itself is reported as ended, not stopped', async () => {
+  const f = fixture({ endsEarly: true });
+  const { results } = await webxrHandsCheck(f.run, parts('browser'), io(f));
+  assert.equal(results[1], 'Browser: the recording ended before it was stopped.');
+  assert.equal(f.calls.includes('POST capture-stop'), false);
 });
 
 test('a refused source logs its reason, starts nothing and uses no device', async () => {
