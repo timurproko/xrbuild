@@ -750,6 +750,12 @@ test('a binary take opens reading its file exactly once, whole, and hashes what 
   assert.equal(reader.hash, await hashOf(file), 'the hash is of the bytes that were read');
 });
 
+test('a saved take that was cut short on disk is refused, not shown as a shorter take', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), { entry } = await saveBinary(userHome, 1500), raw = binaryOf(userHome, entry.id), extension = await service(t, userHome);
+  const bytes = await fs.readFile(raw); await fs.writeFile(raw, bytes.subarray(0, bytes.length - 5));
+  await assert.rejects(extension.request('skeleton', 'POST', { id: entry.id }), /since it was saved/);
+});
+
 test('the viewer routes show a binary take as they show a JSON one: its still, every frame across chunks, In and Out without a reread, and a refusal of a changed file', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), { entry } = await saveBinary(userHome, 1500), raw = binaryOf(userHome, entry.id), extension = await service(t, userHome);
   await fs.access(stillPath(raw));

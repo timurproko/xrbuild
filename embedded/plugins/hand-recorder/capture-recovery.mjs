@@ -28,29 +28,36 @@ async function prefix(dir,m) {
 }
 /**
  * A binary take is its own journal, so recovery only publishes what is already in the file. The file is opened once, and the
- * checks of who may still be writing it are made on that same opened file. A finished take (sealed) has no writer left, so
- * it is published whoever still runs; one that was cut short is refused while its owner may be alive or is on another computer.
+ * checks of who may still be writing it are made on that same opened file. While a writer holds a take it keeps an owner note
+ * beside it, removed only once the file is sealed and verifiably closed: a take with the note is refused while its owner may be
+ * alive or is on another computer, sealed or not; one without it that is sealed has no writer left, and one that is neither
+ * sealed nor noted is judged by the owner in its head.
  */
 async function recoverTake(library,files,id,offlineGeneration) {
-  // Under the library lock a take that is sealed has been closed by its writer, which seals, closes and publishes holding it.
-  return library.locked(async()=>{
-    const pinned=await regular(files.take);
-    const meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
-    if(meta){
-      // A visible take is returned only when its metadata describes this very file, by the digest it was committed with.
-      const entry=await library.entry(id);demand(entry.format==='xrtake'&&entry.sha256,'Published recording metadata conflict');
-      const reader=await openRecording(files.take);
-      try{demand(reader.header.id===id&&entry.createdUtc===reader.header.createdUtc&&entry.duration===reader.header.durationMs/1000&&entry.sha256===reader.hash,'Published recording metadata conflict');}finally{await reader.close();}
-      return entry;
-    }
-    return publishTake(library,files,{id,pinned,authorize:async reader=>{
-      demand(reader.header.id===id,'Recording ID conflict');
-      if(reader.stats.sealed)return;
-      const owner=reader.origin.owner;
-      if(owner.host===os.hostname())demand(!alive(owner.pid),'Recording owner is alive (including possible PID reuse)');
-      else demand(offlineGeneration===id,'Owner is unverifiable; explicit offline generation required');
-    }},{locked:true});
-  },true);
+  const pinned=await regular(files.take),marker=files.take+'.owner';
+  const note=await boundedJSON(marker).then(r=>r.value,e=>{if(e.code==='ENOENT')return null;throw e;});
+  const mayWrite=owner=>{
+    if(owner.host===os.hostname())demand(!alive(owner.pid),'Recording owner is alive (including possible PID reuse)');
+    else demand(offlineGeneration===id,'Owner is unverifiable; explicit offline generation required');
+  };
+  const meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+  if(meta){
+    // A visible take is returned only when its metadata describes this very file, by the digest it was committed with.
+    const entry=await library.entry(id);demand(entry.format==='xrtake'&&entry.sha256,'Published recording metadata conflict');
+    const reader=await openRecording(files.take);
+    try{demand(reader.header.id===id&&entry.createdUtc===reader.header.createdUtc&&entry.duration===reader.header.durationMs/1000&&entry.sha256===reader.hash,'Published recording metadata conflict');if(note){demand(note.id===id&&JSON.stringify(note.owner)===JSON.stringify(reader.origin.owner),'Recording owner note conflict');mayWrite(note.owner);}}finally{await reader.close();}
+    if(note)await fs.rm(marker,{force:true});
+    return entry;
+  }
+  const entry=await publishTake(library,files,{id,pinned,authorize:async reader=>{
+    demand(reader.header.id===id,'Recording ID conflict');
+    const owner=reader.origin.owner;
+    if(note){demand(note.id===id&&JSON.stringify(note.owner)===JSON.stringify(owner),'Recording owner note conflict');mayWrite(owner);return;}
+    if(reader.stats.sealed)return;
+    mayWrite(owner);
+  }});
+  if(note)await fs.rm(marker,{force:true});
+  return entry;
 }
 /** The library that holds `id`: the folder the panel saves Hands takes in, or else the flat one older versions used. */
 async function locate(home,id) {

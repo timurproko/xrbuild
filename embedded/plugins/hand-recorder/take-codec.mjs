@@ -1,7 +1,8 @@
 // The binary take format (`.xrtake`, container version 4 of the input-session file): records and chunk frames.
 //
-//   file   = MAGIC, u32 headLength, head JSON, u32 crc32(head), chunk*, [index]
+//   file   = MAGIC, u32 headLength, head JSON, u32 crc32(head), (chunk | time)*, [index]
 //   chunk  = "CHNK", u32 compressedLength, u32 rawLength, u32 eventCount, u32 crc32(compressed), deflate-raw(records)
+//   time   = "TIME", f64 ms, u32 crc32(the f64): the take's clock had reached ms (written at a checkpoint, between chunks)
 //   index  = "XIDX", u32 length, u32 crc32(json), json { chunks, events, final }, then the seal "XEND", u32 length of that json
 //
 // A finished file is told from one cut short by its footer, the index and seal in full: a file that has it, even with the
@@ -17,7 +18,7 @@ import { demand, INPUT_LIMITS } from './input-format.mjs';
 import { parseJSON } from './input-json.mjs';
 
 export const MAGIC = Buffer.from('XRTAKE4\n');
-export const CHUNK_TAG = 'CHNK', INDEX_TAG = 'XIDX', SEAL_TAG = 'XEND', SEAL_BYTES = 8, CHUNK_HEADER = 20;
+export const CHUNK_TAG = 'CHNK', INDEX_TAG = 'XIDX', SEAL_TAG = 'XEND', TIME_TAG = 'TIME', SEAL_BYTES = 8, CHUNK_HEADER = 20, TIME_BYTES = 16;
 /** A chunk's records, inflated, stay within this (one record is at most a track's event budget); the writer closes a chunk before it would pass it. */
 export const MAX_CHUNK_BYTES = 4 * 1024 * 1024, MAX_CHUNK_PAYLOAD = MAX_CHUNK_BYTES + 65536, CHUNK_TARGET_BYTES = 1024 * 1024;
 /** The span of a block, which divides the one-second seek groups of the layout. */
@@ -205,6 +206,10 @@ export function headFrame(head) {
 export function indexFrame(index) {
   const json = Buffer.from(compactJSON(index)), out = Buffer.alloc(12 + json.length + SEAL_BYTES); out.write(INDEX_TAG, 0, 'latin1'); out.writeUInt32LE(json.length, 4); out.writeUInt32LE(crc32(json), 8); json.copy(out, 12);
   out.write(SEAL_TAG, 12 + json.length, 'latin1'); out.writeUInt32LE(json.length, 16 + json.length); return out;
+}
+/** A timeline frontier, written at a checkpoint between chunks: the take's own clock is known to have reached `ms`, events or not. */
+export function timeFrame(ms) {
+  const out = Buffer.alloc(TIME_BYTES); out.write(TIME_TAG, 0, 'latin1'); out.writeDoubleLE(ms, 4); out.writeUInt32LE(crc32(out.subarray(4, 12)), 12); return out;
 }
 /** Whether the last bytes of a file are a seal. */
 export const isSeal = tail => tail.length === SEAL_BYTES && tail.toString('latin1', 0, 4) === SEAL_TAG;

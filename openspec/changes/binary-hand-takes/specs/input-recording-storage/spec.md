@@ -18,11 +18,11 @@ New recordings SHALL be saved as a binary `.xrtake` take (container version 4): 
 
 #### Scenario: Killed capture
 - **WHEN** a capture process ends before the take is finished
-- **THEN** the take file keeps every complete chunk, so that at the capture coordinator's normal cadence it loses at most the last second, opens as interrupted and is published once by recovery, with no `.partial` folder
+- **THEN** the take file keeps every complete chunk, so that at the capture coordinator's normal cadence it loses at most the last second, opens as interrupted, lasts at least as far as its clock was known to have run (a quiet stretch is not cut off) and is published once by recovery, with no `.partial` folder
 
 #### Scenario: Damaged finished take
-- **WHEN** a take that has its index and seal has a damaged chunk, index, trailing bytes or damaged seal bytes
-- **THEN** it is refused rather than opened in part
+- **WHEN** a take whose footer is all there and ends the file has a damaged chunk, index, trailing bytes or damaged seal bytes, in either seal field or both
+- **THEN** it is refused rather than opened in part, and a saved take whose file no longer has the digest it was saved with is refused rather than shown as a shorter take
 
 #### Scenario: Finished and complete are different
 - **WHEN** a take ended because input was lost or the user stopped early
@@ -53,12 +53,12 @@ A binary take is its own journal: every complete synced chunk is a checksummed p
 - **AND** it preserves damaged journals until explicit cleanup
 
 #### Scenario: Active or uncertain owner
-- **WHEN** a take is owned by a live process, ownership is unverifiable or the manifest/lock generation changed
+- **WHEN** a take is owned by a live process, ownership is unverifiable, its owner note does not match it or the manifest/lock generation changed
 - **THEN** ordinary recovery refuses rather than taking over its files
 
 #### Scenario: Finished take whose metadata was not saved
-- **WHEN** a take has its seal but no metadata and its writer has let go of the library
-- **THEN** recovery publishes it under its own name even while the panel still runs, and refuses while the writer still holds the library
+- **WHEN** a take has its seal but no metadata and its writer has let go of it (its owner note is gone, or its owner has ended)
+- **THEN** recovery publishes it under its own name even while the panel still runs, and refuses while the writer may still hold it, including when the writer ended inside Save
 
 #### Scenario: Repeated recovery after commit
 - **WHEN** recovery is repeated after metadata publication but before journal cleanup

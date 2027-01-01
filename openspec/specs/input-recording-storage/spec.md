@@ -138,11 +138,11 @@ New recordings SHALL be saved as a binary `.xrtake` take (container version 4): 
 
 #### Scenario: Killed capture
 - **WHEN** a capture process ends before the take is finished
-- **THEN** the take file keeps every complete chunk, so that at the capture coordinator's normal cadence it loses at most the last second, opens as interrupted and is published once by recovery, with no `.partial` folder
+- **THEN** the take file keeps every complete chunk, so that at the capture coordinator's normal cadence it loses at most the last second, opens as interrupted, lasts at least as far as its clock was known to have run (a quiet stretch is not cut off) and is published once by recovery, with no `.partial` folder
 
 #### Scenario: Damaged finished take
-- **WHEN** a take that has its index and seal has a damaged chunk, index, trailing bytes or damaged seal bytes
-- **THEN** it is refused rather than opened in part
+- **WHEN** a take whose footer is all there and ends the file has a damaged chunk, index, trailing bytes or damaged seal bytes, in either seal field or both
+- **THEN** it is refused rather than opened in part, and a saved take whose file no longer has the digest it was saved with is refused rather than shown as a shorter take
 
 #### Scenario: Finished and complete are different
 - **WHEN** a take ended because input was lost or the user stopped early

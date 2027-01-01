@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { UUID } from './format.mjs';
 import { INPUT_LIMITS, demand, label, progress, validateEvent, validateFrameEvent, validateInputHeader, validateTrack, owned } from './input-format.mjs';
 import { regular, same, parseJSON } from './input-json.mjs';
-import { MAGIC, CHUNK_TAG, INDEX_TAG, SEAL_BYTES, CHUNK_HEADER, MAX_CHUNK_BYTES, MAX_CHUNK_EVENTS, MAX_CHUNK_PAYLOAD, HEAD_LIMIT, crc32, isSeal, decodeRecords, inflateChunk, freezeDeep } from './take-codec.mjs';
+import { MAGIC, CHUNK_TAG, INDEX_TAG, TIME_TAG, TIME_BYTES, SEAL_BYTES, CHUNK_HEADER, MAX_CHUNK_BYTES, MAX_CHUNK_EVENTS, MAX_CHUNK_PAYLOAD, HEAD_LIMIT, crc32, isSeal, decodeRecords, inflateChunk, freezeDeep } from './take-codec.mjs';
 
 /** Forward reader of a file in blocks of at least 1 MB, each byte hashed once in order. It starts from the bytes already read. */
 class Scanner {
@@ -55,15 +55,23 @@ export async function openBinaryTake({ absolute, stat, handle, observe, lead }) 
   const headBytes = await scan.take(headLength), headCrc = (await scan.take(4))?.readUInt32LE(0); demand(headBytes && crc32(headBytes) === headCrc, 'Take header checksum failure');
   const head = checkedHead(parseJSON(headBytes)), tracks = head.tracks.map(owned);
   const streams = tracks.map(track => ({ track, watch: undefined, p: progress(), checkpoints: [] })), chunks = [];
-  let total = 0, lastOffset = -1, lastClip = 0, index = null, torn = false, indexCount = 0;
+  let total = 0, lastOffset = -1, lastClip = 0, index = null, torn = false, indexCount = 0, frontier = 0;
   for (;;) {
     const tagBytes = await scan.take(4); if (!tagBytes) { torn = scan.at < stat.size; break; }
     const tag = tagBytes.toString('latin1');
     if (tag === INDEX_TAG) {
       const header = await scan.take(8); if (!header) { torn = true; break; }
       const length = header.readUInt32LE(0), crc = header.readUInt32LE(4); demand(length <= INPUT_LIMITS.descriptorBytes + chunks.length * 512 + 65536, 'Take index exceeds its bound');
-      const json = await scan.take(length), seal = json && await scan.take(SEAL_BYTES); if (!json || !seal || crc32(json) !== crc || !isSeal(seal) || seal.readUInt32LE(4) !== length) { torn = true; break; }
-      demand(scan.at === stat.size, 'Trailing recording bytes'); index = parseJSON(json); break;
+      // A footer that is all there and ends the file is the finished file's; any damage in it is damage, never a shorter take.
+      const frameEnd = scan.at + length + SEAL_BYTES; if (frameEnd > stat.size) { torn = true; break; }
+      const json = await scan.take(length), seal = await scan.take(SEAL_BYTES);
+      if (crc32(json) !== crc || !isSeal(seal) || seal.readUInt32LE(4) !== length) { demand(frameEnd !== stat.size, 'Sealed take is damaged'); torn = true; break; }
+      demand(frameEnd === stat.size, 'Trailing recording bytes'); index = parseJSON(json); break;
+    }
+    if (tag === TIME_TAG) {
+      const body = await scan.take(TIME_BYTES - 4); if (!body) { torn = true; break; }
+      const ms = body.readDoubleLE(0); if (crc32(body.subarray(0, 8)) !== body.readUInt32LE(8) || !Number.isFinite(ms) || ms < frontier) { torn = true; break; }
+      frontier = ms; continue;
     }
     if (tag !== CHUNK_TAG) { torn = true; break; }
     const header = await scan.take(CHUNK_HEADER - 4); if (!header) { torn = true; break; }
@@ -87,17 +95,19 @@ export async function openBinaryTake({ absolute, stat, handle, observe, lead }) 
   }
   await scan.finish(); demand(scan.filePos === stat.size, 'Recording changed during hash'); const hash = hasher.digest('hex');
   // Only a file that lacks the seal was cut short; damage in a sealed file is never read as a shorter take.
-  if (!index) { demand(!await footerPresent(handle, stat.size, scan.last, chunks.length), 'Sealed take is damaged'); demand(torn || scan.at === stat.size, 'Malformed take'); demand(chunks.length > 0 && total > 0, 'No usable recording prefix'); }
+  if (!index) { demand(!await footerPresent(handle, stat.size, scan.last, chunks.length), 'Sealed take is damaged'); demand(torn || scan.at === stat.size, 'Malformed take'); demand(chunks.length > 0 && total > 0 || frontier > 0, 'No usable recording prefix'); }
   else demand(!torn, 'Take is cut short');
   let final;
   if (index) {
     demand(index && Array.isArray(index.chunks) && index.chunks.length === chunks.length && index.events === total && index.final && typeof index.final === 'object', 'Take index does not match its chunks');
     index.chunks.forEach((entry, i) => demand(['at', 'compressed', 'raw', 'events', 'firstMs', 'lastMs', 'firstClip', 'lastClip'].every(k => entry[k] === chunks[i][k]), 'Take index does not match its chunks'));
     final = index.final;
-  } else final = { durationMs: lastOffset + 0.001, complete: false, stopReason: 'interrupted', integrity: { endMs: lastOffset + 0.001, reason: 'recovered-prefix' } };
+  } else { const end = Math.max(lastOffset + 0.001, frontier); final = { durationMs: end, complete: false, stopReason: 'interrupted', integrity: { endMs: end, reason: 'recovered-prefix' } }; }
   const header = { kind: 'xrbuild-input-session', version: 3, id: head.id, createdUtc: head.createdUtc, durationMs: final.durationMs, complete: final.complete, stopReason: final.stopReason, integrity: final.integrity, timeline: head.timeline };
   validateInputHeader(header); demand(lastOffset < header.durationMs, 'Events exceed the recording duration');
 
+  // For a track and a chunk, the next later chunk that holds the track's events, so a sparse track never scans the chunks ahead.
+  const after = tracks.length > 1 ? tracks.map((_, k) => { const next = new Int32Array(chunks.length).fill(-1); let running = -1; for (let c = chunks.length - 1; c >= 0; c--) { next[c] = running; if (chunks[c].trackFirst[k] !== null) running = c; } return next; }) : null;
   const assertOpen = async () => demand(same(stat, await handle.stat()), 'Recording changed while pinned');
   const assertPinned = async () => { await assertOpen(); demand(same(stat, await regular(absolute)), 'Recording changed while pinned'); };
   let closed = false, iterating = false, timing = Object.freeze({}), pinnedAt = 0;
@@ -130,7 +140,7 @@ export async function openBinaryTake({ absolute, stat, handle, observe, lead }) 
           for (let k = 0; k < tracks.length; k++) {
             if (!wanted[k]) continue;
             let head = null;
-            if (k === t) head = event.offsetMs; else if (next[k] && next[k][i] >= 0) head = events[next[k][i]].offsetMs; else for (let later = number + 1; later < chunks.length && head === null; later++) head = chunks[later].trackFirst[k];
+            if (k === t) head = event.offsetMs; else if (next[k] && next[k][i] >= 0) head = events[next[k][i]].offsetMs; else if (after[k][number] >= 0) head = chunks[after[k][number]].trackFirst[k];
             if (head !== null && head < toMs) heads[tracks[k].trackId] = head;
           }
           timing = Object.freeze(heads);

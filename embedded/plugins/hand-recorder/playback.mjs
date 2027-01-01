@@ -123,7 +123,7 @@ export class RecordingPlayback {
       };
       this.reader = await this.openRecording(raw, { observe }); this.readerClose = null; this.pinnedHash = this.reader.hash; this.check(generation);
       const h = this.reader.header;
-      if (h.id !== this.selected.id || !/^[a-f0-9]{64}$/.test(this.reader.hash) || Math.abs(h.durationMs - this.selected.duration * 1000) > .000001 || this.selected.out * 1000 > h.durationMs + .000001) throw Error('Recording metadata does not match the verified file');
+      if (h.id !== this.selected.id || (this.selected.sha256 && this.reader.hash !== this.selected.sha256) || !/^[a-f0-9]{64}$/.test(this.reader.hash) || Math.abs(h.durationMs - this.selected.duration * 1000) > .000001 || this.selected.out * 1000 > h.durationMs + .000001) throw Error('Recording metadata does not match the verified file');
       this.normalizer = playbackNormalizer(this.api, this.reader, target); this.frontierMode = target.inputFrontiers === 1; this.metrics.reader = this.reader.stats;
       // Every admitted normalized envelope is verified before input is gated. The open's pass did it when it honoured
       // `observe`; a reader that did not (it judged fewer events than it holds) gets the separate bounded pass instead.

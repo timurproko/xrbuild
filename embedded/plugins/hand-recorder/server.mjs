@@ -69,6 +69,7 @@ export async function createPanelExtension(context) {
     const reader = await openRecording(raw, { observe: track => { const each = observers.map(observe => observe(track)).filter(Boolean); return each.length ? event => each.forEach(watch => watch(event)) : undefined; } });
     try {
       if (identityKey(id, reader.identity) !== key) throw new LibraryError('Recording changed; reload', 409);
+      if (job.sha256 && reader.hash !== job.sha256) throw new LibraryError('Recording changed since it was saved', 409);
       let body = null, chars = 0, holds = false;
       if (builder) {
         // Reserved by file size for the kept set before anything is encoded.
@@ -81,9 +82,9 @@ export async function createPanelExtension(context) {
       return { value, body };
     } finally { await reader.close(); }
   }
-  function coldJob(id, raw, key) {
+  function coldJob(id, raw, key, sha256) {
     let job = stillJobs.get(key); if (job) return job;
-    job = { id, raw, key, started: false, wantTable: false };
+    job = { id, raw, key, sha256, started: false, wantTable: false };
     job.result = new Promise((resolve, reject) => { job.settle = { resolve, reject }; });
     job.result.catch(() => {});
     job.begin = () => {
@@ -100,9 +101,9 @@ export async function createPanelExtension(context) {
     if (kept) { tablesDone.delete(key); tablesDone.set(key, kept); return { id: entry.id, ...kept.body }; }
     if (!tablesPending.has(key)) {
       const work = tableQueue.then(async () => {
-        let job = coldJob(entry.id, raw, key);
+        let job = coldJob(entry.id, raw, key, entry.sha256);
         // A tile's read already under way cannot feed a table; its still is then found saved and only the table is built.
-        if (job.started) { await job.result.catch(() => {}); job = coldJob(entry.id, raw, key); }
+        if (job.started) { await job.result.catch(() => {}); job = coldJob(entry.id, raw, key, entry.sha256); }
         job.wantTable = true;
         return (await job.begin()).body;
       });
@@ -137,7 +138,7 @@ export async function createPanelExtension(context) {
     const found = await readStill(raw);
     if (found) { void tidy(id, raw, key); return stillAnswer(entry.id, found); }
     if (tablesPending.has(key)) { await tablesPending.get(key).catch(() => {}); const made = await readStill(raw); if (made) return stillAnswer(entry.id, made); }
-    const job = coldJob(entry.id, raw, key);
+    const job = coldJob(entry.id, raw, key, entry.sha256);
     if (!job.queued) { job.queued = true; stillQueue = stillQueue.then(() => job.begin()).then(() => {}, () => {}); }
     return stillAnswer(entry.id, (await job.result).value);
   }

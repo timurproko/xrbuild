@@ -12,7 +12,8 @@ import { regular } from '../input-json.mjs';
 import { RecordingLibrary, handsPlace } from '../library.mjs';
 import { createCaptureWriter as createJsonWriter } from './legacy-json-writer.mjs';
 import { SCHEMAS } from '../input-format.mjs';
-import { MAGIC, crc32, headFrame, frameChunk, encodeBody, encodeRecord, newMemory } from '../take-codec.mjs';
+import { MAGIC, crc32, headFrame, frameChunk, encodeBody, encodeRecord, newMemory, decodeRecords } from '../take-codec.mjs';
+import { boundedJSONSize } from '../input-bounds.mjs';
 import { track, event, scratch } from './storage-fixtures.mjs';
 
 const candidate = e => { const { clipSequence, ...rest } = e; return rest; };
@@ -179,7 +180,7 @@ test('a record that a checksum covers is still refused when it names the wrong k
 /** Where each chunk starts in a take file, and where its index starts. */
 function layout(bytes) {
   let at = 12 + bytes.readUInt32LE(8) + 4; const chunks = [];
-  while (bytes.toString('latin1', at, at + 4) === 'CHNK') { chunks.push(at); at += 20 + bytes.readUInt32LE(at + 4); }
+  for (;;) { const tag = bytes.toString('latin1', at, at + 4); if (tag === 'CHNK') { chunks.push(at); at += 20 + bytes.readUInt32LE(at + 4); } else if (tag === 'TIME') at += 16; else break; }
   return { chunks, index: at };
 }
 test('damage in a finished take is refused wherever it is, and the same damage in a take that was cut short keeps the chunks before it', async t => {
@@ -234,10 +235,12 @@ test('a take file replaced by another file is never sealed, trimmed or published
 });
 test('a writer whose file cannot be closed reports its cleanup as unverified, and never as done', async t => {
   const x = webxrTrack(), home = await scratch(t), real = fs.open; let handle = null, failing = true;
-  const opened = mock.method(fs, 'open', async (...args) => { const h = await real(...args); if (String(args[0]).endsWith('.xrtake')) { handle = h; const close = h.close.bind(h); h.close = async () => { if (failing) throw new Error('close refused'); return close(); }; } return h; });
+  const opened = mock.method(fs, 'open', async (...args) => { const h = await real(...args); if (String(args[0]).endsWith('.xrtake') && !handle) { handle = h; const close = h.close.bind(h); h.close = async () => { if (failing) throw new Error('close refused'); return close(); }; } return h; });
   try {
     const writer = await createCaptureWriter(home, { tracks: [x] }); writer.enqueue(candidate(webxrEvent(x, 0, 60)), 1);
     await assert.rejects(writer.finish(1000), /close refused/); assert.equal(writer.status.cleanupVerified, false);
+    // The file is sealed, but nothing verified its release: its owner note stays and recovery leaves it while this process lives.
+    assert.equal(await fs.lstat(writer.file + '.owner').then(() => true, () => false), true); await assert.rejects(recoverCapture(home, writer.id), /alive/);
   } finally { opened.mock.restore(); failing = false; await handle.close(); }
 });
 
@@ -253,7 +256,7 @@ test('the recovery command finds a take the panel saved in its own Hands folder,
 test('a take is recovered while its panel still runs only once its writer has finished with it, under the name it was given', async t => {
   const x = webxrTrack(), home = await scratch(t), createdUtc = '2026-12-11T12:00:00.000Z', writer = await createCaptureWriter(home, { tracks: [x], createdUtc }), lock = path.join(home, 'recordings', '.library.lock');
   writer.enqueue(candidate(webxrEvent(x, 0, 60)), 1); await writer.checkpoint(1000);
-  // While the writer holds the library to seal and publish, nobody else publishes its file.
+  // While the writer is publishing, the library is held, so nobody else publishes its file at the same time.
   const real = fs.link, linked = mock.method(fs, 'link', async (from, to) => { if (String(to).endsWith('.meta.json')) { await assert.rejects(recoverCapture(home, writer.id), /busy/); throw new Error('metadata refused'); } return real(from, to); });
   try { await assert.rejects(writer.finish(1000, 'user', 'Kept name'), /metadata refused/); } finally { linked.mock.restore(); }
   assert.equal(await fs.lstat(lock).then(() => true, () => false), false); assert.equal(writer.status.cleanupVerified, true);
@@ -306,4 +309,116 @@ test('a checkpoint is answered only while the take is still the file it was read
   let armed = false; const handle = { stat: () => real.stat(), read: async (...args) => { if (armed) { armed = false; await fs.utimes(file, new Date(), new Date(Date.now() + 60000)); } return real.read(...args); }, close: () => real.close() };
   const reader = await openBinaryTake({ absolute: file, stat, handle, observe: undefined, lead });
   try { armed = true; await assert.rejects(reader.checkpoint('mouse', 2000), /changed while pinned/); } finally { await reader.close(); }
+});
+
+const exists = file => fs.lstat(file).then(() => true, () => false);
+test('a process that ends inside Save leaves a take recovery publishes, with or without its seal synced, and holds no library lock', async t => {
+  for (const mode of ['sealed', 'sync']) {
+    const home = await scratch(t), exited = await run('./take-save-exit.fixture.mjs', [home, mode]); assert.equal(exited.code, 0, exited.err);
+    const id = await fs.readFile(path.join(home, 'take-id'), 'utf8'), files = new RecordingLibrary(home).paths(id), marker = files.take + '.owner';
+    assert.equal(await exists(marker), mode === 'sync', 'the owner note stays until the seal is synced and the file closed'); assert.equal(await exists(path.join(home, 'recordings', '.library.lock')), false);
+    assert.deepEqual(await new RecordingLibrary(home).list(), []);
+    const entry = await recoverCapture(home, id); assert.equal(entry.id, id); assert.equal(await exists(marker), false, mode);
+    const reader = await openRecording(files.take); assert.equal(reader.header.complete, true); assert.equal(reader.hash, entry.sha256); assert.equal(reader.stats.events, 60); await reader.close();
+    assert.equal((await recoverCapture(home, id)).revision, entry.revision);
+  }
+});
+
+test('an owner note that is not this take\'s, or whose owner is another computer\'s, stops recovery until that is settled', async t => {
+  const home = await scratch(t), exited = await run('./take-save-exit.fixture.mjs', [home, 'sync']); assert.equal(exited.code, 0, exited.err);
+  const id = await fs.readFile(path.join(home, 'take-id'), 'utf8'), files = new RecordingLibrary(home).paths(id), marker = files.take + '.owner', note = JSON.parse(await fs.readFile(marker, 'utf8'));
+  await fs.writeFile(marker, JSON.stringify({ ...note, owner: { ...note.owner, pid: note.owner.pid + 1 } })); await assert.rejects(recoverCapture(home, id), /owner note conflict/);
+  await fs.writeFile(marker, JSON.stringify({ ...note, owner: { ...note.owner, host: 'another-computer' } })); await assert.rejects(recoverCapture(home, id), /conflict/);
+  await fs.writeFile(marker, JSON.stringify(note)); assert.equal((await recoverCapture(home, id)).id, id);
+});
+
+test('a quiet stretch before a kill is kept: the take lasts as long as its clock was known to run, with the events it had', async t => {
+  const recorded = async (kill, quiet) => {
+    const home = await scratch(t), ran = await run('./take-cadence.fixture.mjs', quiet === undefined ? [home, String(kill)] : [home, String(kill), String(quiet)]); assert.equal(ran.code, 0, ran.err);
+    const id = await fs.readFile(path.join(home, 'take-id'), 'utf8'), file = new RecordingLibrary(home).paths(id).take, reader = await openRecording(file), events = await all(reader), header = reader.header; await reader.close();
+    return { home, id, events, header, file };
+  };
+  const quiet = await recorded(4975, 1500);
+  assert.equal(quiet.events.length, 109, 'every event there was'); assert.equal(quiet.events.at(-1).offsetMs, 1500);
+  assert.equal(quiet.header.durationMs, 4250, 'the take lasts to its last checkpoint, not to its last event'); assert.equal(quiet.header.stopReason, 'interrupted');
+  assert.equal((await recoverCapture(quiet.home, quiet.id)).duration, 4.25);
+  for (const kill of [2975, 4475]) { const run = await recorded(kill); assert.ok(run.header.durationMs >= kill - 1000, `killed at ${kill} ms, the take lasts ${run.header.durationMs} ms`); assert.ok(run.events.at(-1).offsetMs < run.header.durationMs); }
+  // A take with no chunk at all still lasts as far as its clock was known to run; a torn frontier frame is no frontier.
+  const bytes = await fs.readFile(quiet.file), { chunks } = layout(bytes), first = chunks[0], head = bytes.subarray(0, first), dir = path.dirname(quiet.file);
+  const frame = Buffer.alloc(16); frame.write('TIME', 0, 'latin1'); frame.writeDoubleLE(1750, 4); frame.writeUInt32LE(crc32(frame.subarray(4, 12)), 12);
+  const only = path.join(dir, 'frontier-only.xrtake'); await fs.writeFile(only, Buffer.concat([head, frame])); const r = await openRecording(only); assert.equal(r.header.durationMs, 1750); assert.equal(r.stats.events, 0); await r.close();
+  const torn = Buffer.from(frame); torn[14] ^= 0xff; const bad = path.join(dir, 'frontier-torn.xrtake'); await fs.writeFile(bad, Buffer.concat([head, torn])); await assert.rejects(openRecording(bad), /No usable recording prefix/);
+  const none = path.join(dir, 'nothing.xrtake'); await fs.writeFile(none, head); await assert.rejects(openRecording(none), /No usable recording prefix/);
+});
+
+test('damage to both of a seal\'s fields is damage, a footer that is only partly there is a cut, and a saved take that lost its footer is refused', async t => {
+  const x = webxrTrack(), { file, saved } = await record(t, [x], function* () { for (let frame = 0; frame < 240; frame++) yield webxrEvent(x, frame, 60); }, 4);
+  const bytes = await fs.readFile(file), { index } = layout(bytes), dir = path.dirname(file), refused = async (name, edit) => { const copy = Buffer.from(bytes); edit(copy); const damaged = path.join(dir, name + '.xrtake'); await fs.writeFile(damaged, copy); await assert.rejects(openRecording(damaged), /damaged/, name); };
+  await refused('both-seal-fields', copy => { copy[copy.length - 8] ^= 0xff; copy[copy.length - 1] ^= 0xff; });
+  await refused('seal-and-index-length', copy => { copy[copy.length - 5] ^= 0xff; copy[copy.length - 3] ^= 0xff; });
+  await refused('seal-and-checksum', copy => { copy[copy.length - 6] ^= 0xff; copy[index + 9] ^= 0xff; });
+  for (const keep of [index + 1, index + 11, bytes.length - 8, bytes.length - 1]) { const cut = path.join(dir, `cut-${keep}.xrtake`); await fs.writeFile(cut, bytes.subarray(0, keep)); const r = await openRecording(cut); assert.equal(r.stats.sealed, false); assert.equal(r.stats.events, 240); await r.close(); }
+  // What the library committed is the whole finished file: the same file with its footer cut off hashes differently.
+  const cut = path.join(dir, 'lost-footer.xrtake'); await fs.writeFile(cut, bytes.subarray(0, index)); const r = await openRecording(cut); assert.notEqual(r.hash, saved.sha256); await r.close();
+});
+
+test('a take the writer has finished with is replaced only while it is still the file it held, and nothing but its own staging is ever removed', async t => {
+  const x = webxrTrack(), open = fs.open;
+  const staged = async (during, expected) => {
+    const home = await scratch(t); let after = null;
+    const opened = mock.method(fs, 'open', async (...args) => {
+      const h = await open(...args), name = String(args[0]);
+      if (name.endsWith('.xrtake')) { const close = h.close.bind(h); h.close = async () => { const job = after; after = null; await close(); if (job) await job(); }; }
+      if (name.includes('.trim-') && during.staged) { h.sync = async () => { await fs.rename(name, name + '.gone'); await fs.writeFile(name, 'foreign staging'); throw new Error('sync refused'); }; }
+      return h;
+    });
+    try {
+      const writer = await createCaptureWriter(home, { tracks: [x] }); let ordinal = 0; for (let frame = 0; frame < 150; frame++) writer.enqueue(candidate(webxrEvent(x, frame, 60)), ++ordinal);
+      await writer.checkpoint(2400); const before = await fs.readFile(writer.file); writer.sealPartial('stopped-early', 1500);
+      if (during.close) after = async () => { await fs.rename(writer.file, writer.file + '.moved'); await fs.writeFile(writer.file, 'foreign file'); };
+      await assert.rejects(writer.finish(2400), expected);
+      return { writer, before };
+    } finally { opened.mock.restore(); }
+  };
+  const swapped = await staged({ close: true }, /no longer this take/);
+  assert.equal(await fs.readFile(swapped.writer.file, 'utf8'), 'foreign file'); assert.deepEqual((await fs.readFile(swapped.writer.file + '.moved')).subarray(0, swapped.before.length), swapped.before);
+  assert.deepEqual((await fs.readdir(path.dirname(swapped.writer.file))).filter(n => n.includes('.trim-')), [], 'the staged copy this writer made is removed');
+  const failed = await staged({ staged: true }, /sync refused/), left = (await fs.readdir(path.dirname(failed.writer.file))).filter(n => n.includes('.trim-') && !n.endsWith('.gone'));
+  assert.equal(left.length, 1); assert.equal(await fs.readFile(path.join(path.dirname(failed.writer.file), left[0]), 'utf8'), 'foreign staging', 'a file that took the staging name is left as found');
+  assert.deepEqual((await fs.readFile(failed.writer.file)).subarray(0, failed.before.length), failed.before, 'the synced bytes stay whole');
+});
+
+test('what is budgeted for a frame is the frame as it will be read back, in float32, and the take before a frame that does not fit is kept', async t => {
+  const wide = (x, frame) => { const e = webxrEvent(x, frame, 60); for (const hand of e.data.sample.hands) for (const joint of hand.joints) if (joint.position) joint.position = [0.1, 0.1, 0.1]; return e; };
+  const probe = webxrTrack(), e = wide(probe, 0), stored = decodeRecords(encodeRecord(0, { ...e, clipSequence: 1 }, encodeBody(probe, { ...e, clipSequence: 1 }), newMemory()), [probe], 1).events[0];
+  const written = boundedJSONSize({ ...e, clipSequence: 1 }, 1 << 24), read = boundedJSONSize(stored, 1 << 24); assert.ok(read > written + 1000, `${written} bytes as written, ${read} as read back`);
+  for (const [budget, admitted] of [[read, true], [read - 1, false]]) {
+    const x = { ...webxrTrack(), bounds: { eventBytes: budget, stateItems: 255, textBytes: 0 } }, home = await scratch(t), writer = await createCaptureWriter(home, { tracks: [x] });
+    assert.equal(writer.enqueue(candidate(wide(x, 0)), 1), admitted, `a budget of ${budget} bytes, written ${written} read ${read}: ${JSON.stringify(writer.status.terminal)}`); if (!admitted) assert.equal(writer.status.terminal.reason, 'invalid-input');
+  }
+  const x = { ...webxrTrack(), bounds: { eventBytes: read - 1, stateItems: 255, textBytes: 0 } }, home = await scratch(t), writer = await createCaptureWriter(home, { tracks: [x] }), slim = webxrEvent(x, 0, 60);
+  for (const hand of slim.data.sample.hands) for (const joint of hand.joints) if (joint.position) joint.position = [0.5, 0.25, 0.125];
+  assert.ok(writer.enqueue(candidate(slim), 1)); assert.equal(writer.enqueue(candidate(wide(x, 1)), 2), false); assert.equal(writer.status.terminal.reason, 'invalid-input');
+  const saved = await writer.finish(1000), reader = await openRecording(new RecordingLibrary(home).paths(saved.id, 'xrtake').raw); assert.equal(reader.stats.events, 1); assert.deepEqual((await all(reader))[0].data.sample.hands[0].joints[1].position, [0.5, 0.25, 0.125]); await reader.close();
+});
+
+test('the index is budgeted whole: checkpoints are admitted only while the chunks a take can hold still fit the reader\'s index bound', async t => {
+  const m = track('mouse'), home = await scratch(t), writer = await createCaptureWriter(home, { tracks: [m], maxDurationSeconds: 120, limits: { events: 30000, bytes: 16 * 1024 * 1024 } }); let admitted = 0, ordinal = 0;
+  for (let i = 0; i < 16400 && writer.status.admitting; i++) {
+    const e = event(m, i + 1, i + 1, i + 1, { type: 'checkpoint', state: m.initialState }); if (writer.enqueue(candidate(e), ++ordinal)) admitted++;
+    if (i % 100 === 99) await writer.advanceWatermark(e.offsetMs);
+  }
+  assert.equal(writer.status.terminal.reason, 'capture-overflow'); assert.ok(admitted > 15000 && admitted < 16384, `${admitted} checkpoints admitted`);
+  const saved = await writer.finish(20000), reader = await openRecording(new RecordingLibrary(home).paths(saved.id, 'xrtake').raw);
+  assert.equal(reader.stats.events, admitted); assert.equal(reader.header.complete, false); assert.equal(reader.header.stopReason, 'capture-overflow'); await reader.close();
+});
+
+test('a sparse track next to a dense one is found at every frontier without searching the chunks ahead', async t => {
+  const x = webxrTrack(), m = { ...track('mouse'), trackId: 'pointer' }, gaps = [3100, 41000, 41000.5], events = [];
+  for (let frame = 0; frame < 3000; frame++) events.push(webxrEvent(x, frame, 60));
+  gaps.forEach((offset, i) => events.push(event(m, offset, i + 1, i + 1))); events.sort((a, b) => a.offsetMs - b.offsetMs);
+  const { file } = await record(t, [x, m, { ...track('mouse'), trackId: 'unused' }], () => events, 50), reader = await openRecording(file); assert.ok(reader.stats.indexEntries > 50);
+  const next = offset => gaps.find(g => g >= offset); let seen = 0;
+  for await (const e of reader.events()) { const frontier = reader.frontiers(); seen++; const want = next(e.offsetMs); if (e.trackId === 'pointer') continue; assert.equal(frontier.pointer, want, `at ${e.offsetMs}`); assert.equal(frontier.unused, undefined); assert.equal(frontier['webxr-hands'], e.offsetMs); }
+  assert.equal(seen, events.length); await reader.close();
 });

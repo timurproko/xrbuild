@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createCaptureWriter } from '../capture-writer.mjs';
 import { openRecording } from '../input-reader.mjs';
+import { recoverCapture } from '../capture-recovery.mjs';
 import { RecordingLibrary } from '../library.mjs';
 import { writeAll } from '../input-json.mjs';
 import { rawJSON } from '../format.mjs';
@@ -74,5 +75,9 @@ test('finish joins an in-flight checkpoint before sealing and bounds pending con
 });
 
 test('storage errors retain journals and passive discovery does not recover',async t=>{
-  const home=await scratch(t),h=track(),w=await createCaptureWriter(home,{tracks:[h]});w.enqueue(candidate(event(h)),1);await w.checkpoint(100);await fs.writeFile(path.join(home,'recordings','.library.lock'),'foreign-owner');await assert.rejects(w.finish(1000));assert.deepEqual(await new RecordingLibrary(home).list(),[]);assert.ok((await fs.stat(w.file)).size>0,'the sealed file is kept for recovery');assert.equal(await fs.readFile(path.join(home,'recordings','.library.lock'),'utf8'),'foreign-owner');
+  const home=await scratch(t),h=track(),w=await createCaptureWriter(home,{tracks:[h]});w.enqueue(candidate(event(h)),1);await w.checkpoint(100);await fs.writeFile(path.join(home,'recordings','.library.lock'),'foreign-owner');await assert.rejects(w.finish(1000));assert.deepEqual(await new RecordingLibrary(home).list(),[]);assert.equal(await fs.readFile(path.join(home,'recordings','.library.lock'),'utf8'),'foreign-owner');
+  // The whole finished file is kept, sealed and closed and no longer noted as held, so that recovery publishes exactly it.
+  const kept=await openRecording(w.file);assert.equal(kept.stats.sealed,true);assert.equal(kept.header.complete,true);assert.equal(kept.stats.events,1);const hash=kept.hash;await kept.close();
+  assert.equal(await fs.lstat(w.file+'.owner').then(()=>true,()=>false),false);
+  await fs.rm(path.join(home,'recordings','.library.lock'));const entry=await recoverCapture(home,w.id);assert.equal(entry.sha256,hash);
 });

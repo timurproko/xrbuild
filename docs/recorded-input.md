@@ -14,8 +14,8 @@ one-second seek group, fewer events when a block holds more than 8,192 events or
 and a seal.
 Positions are float32, a minute of two Headset hands is about 2 MB and each finished chunk is synced as it is written, so a
 killed capture keeps every complete chunk, which at the coordinator's cadence is all but about the last second, and
-needs no `.partial` folder. A file with its seal is finished and is refused
-if anything in it is damaged; one without it is read up to its last intact chunk. The reader shows the same v3-shaped
+needs no `.partial` folder. A file with its footer (index and seal) is finished and is refused
+if anything in it is damaged; one without it is read up to its last intact chunk and lasts as far as the clock was known to run (a short frame at each checkpoint). A saved take is shown only while its file has the digest it was saved with. The reader shows the same v3-shaped
 header for it. Saved JSON v3 and v2 takes stay readable by the same reader, and native `.hands` recordings stay replayable
 through their own native path; none is converted.
 That reader maps records/checkpoints into this boundary; playback must not read or reinterpret files itself.
