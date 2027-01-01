@@ -102,7 +102,7 @@ Owned journals, and a binary take that is its own journal, SHALL retain checksum
 
 #### Scenario: Finished take whose metadata was not saved
 - **WHEN** a take has its seal but no metadata and its writer has let go of it (its owner note is gone, or its owner has ended)
-- **THEN** recovery publishes it under its own name even while the panel still runs, and refuses while the writer may still hold it, including when the writer ended inside Save
+- **THEN** recovery publishes it under its own name even while the panel still runs, and refuses while the writer may still hold it; a writer that ended inside Save no longer holds it, so its sealed take is recovered once its owner is confirmed dead and no conflicting lock is held
 
 #### Scenario: Repeated recovery after commit
 - **WHEN** recovery is repeated after metadata publication but before journal cleanup
