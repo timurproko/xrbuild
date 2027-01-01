@@ -6,7 +6,7 @@ import test from 'node:test';
 import { codedFor, describeProbe, describeSource, probeClip } from './clip-probe.mjs';
 
 const clip = { durationMs: 6000, dropped: 0 };
-const decoded = (over = {}) => ({ pictures: 180, firstMs: 0, lastMs: 5970, widestGapMs: 34, seekedMs: 3000, first: [200, 20, 20], ...over });
+const decoded = (over = {}) => { const first = over.first ?? [200, 20, 20]; return { pictures: 180, firstMs: 0, lastMs: 5970, widestGapMs: 34, seekedMs: 3000, first, last: first, ...over }; };
 const photo = { left: [205, 25, 20], right: [20, 25, 205] };
 
 test('a clip whose picture matches the photo\'s left half reads as the left eye, evenly paced and seekable', () => {
@@ -26,9 +26,17 @@ test('one picture and a photo of one colour are not called proven', () => {
 
 test('a picture that is not the photo\'s left half is not proven, a stalled cadence is named, and a lost seek fails', () => {
   const faults = [], missing = [];
-  assert.match(describeProbe('t', clip, decoded({ first: [18, 22, 200] }), photo, faults, missing).join(' '), /NOT PROVEN, the picture matches the right half/);
-  assert.deepEqual(faults, [], 'an untimed photo cannot show the right eye was recorded');
+  assert.match(describeProbe('t', clip, decoded({ first: [18, 22, 200], last: [200, 20, 20] }), photo, faults, missing).join(' '), /NOT PROVEN, the clip's picture changes/);
+  assert.deepEqual(faults, [], 'a changing picture cannot be tied to the untimed photo');
   assert.equal(missing.length, 1);
+  assert.match(describeProbe('t', clip, decoded({ first: [18, 22, 200] }), photo, faults, missing).join(' '), /steady picture matches the right half/);
+  assert.deepEqual(faults, ['t: the steady picture holds the right eye, not the left.'], 'a steady wrong eye is observed and fails');
+  faults.length = 0;
+  assert.match(describeProbe('t', clip, decoded({ first: [20, 200, 20] }), photo, faults, missing).join(' '), /matches neither half/);
+  assert.equal(missing.length, 2);
+  assert.match(describeProbe('t', clip, decoded({ last: null }), photo, faults, missing).join(' '), /NOT PROVEN, the clip's picture changes/);
+  assert.deepEqual(faults, []);
+  missing.length = 1;
   describeProbe('t', clip, decoded({ pictures: 1 }), null, faults, missing);
   assert.equal(missing.at(-1), 't: one decoded picture has no cadence to measure.');
   assert.match(describeProbe('t', clip, decoded({ widestGapMs: 900 }), null).join(' '), /uneven, the widest gap is 900 ms/);

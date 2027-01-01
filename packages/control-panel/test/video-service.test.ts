@@ -10,7 +10,7 @@ import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { VideoService, type HostClip, type HostVideoStop, type VideoHostPort } from '../src/features/screenshots/video-service.ts';
 import type { VideoFormat } from '../src/video-formats.ts';
-import type { ScreenshotRun } from '../src/features/screenshots/service.ts';
+import { ScreenshotService, type ScreenshotRun } from '../src/features/screenshots/service.ts';
 import type { ScreenshotPlatform } from '../src/screenshots.ts';
 
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-red-blue.mp4');
@@ -322,6 +322,7 @@ test('a PC that offers no format refuses Start without asking for another format
   const { service, state } = await setup(t);
   state.offered = [];
   await assert.rejects(service.start(), /records no video format/);
+  await assert.rejects(service.start(), error => !/Choose another/.test((error as Error).message));
   assert.deepEqual(state.formats, []);
 });
 
@@ -334,4 +335,12 @@ test('a host that reports Video off refuses Start with its reason while formats 
   assert.equal(service.status().available, false);
   assert.match(service.status().reason ?? '', /Intel Quick Sync/);
   assert.deepEqual(await service.list(), []);
+});
+
+// Intent (XR2-979 review): the running host's refusal outranks a settings probe that offers formats for another adapter; with no refusal the probe's offer stands.
+test('the video formats route prefers the running host\'s refusal to the probe\'s offer', async () => {
+  const probe = async () => ({ formats: ['h264' as VideoFormat] });
+  const formats = (status: { available: boolean; reason: string | null }) => ScreenshotService.prototype.videoFormats.call({ ports: { videoFormats: probe }, video: { status: () => status } } as never);
+  assert.deepEqual(await formats({ available: false, reason: 'Intel Quick Sync recording is not available in this release.' }), { formats: [], reason: 'Intel Quick Sync recording is not available in this release.' });
+  assert.deepEqual(await formats({ available: true, reason: null }), { formats: ['h264'] });
 });

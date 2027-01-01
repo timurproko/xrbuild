@@ -1942,6 +1942,9 @@ static void testVideoRecorder() {
   EXPECT(videorec::bitrateFor(1920, 1080, "h264") == 9331200 && videorec::bitrateFor(1920, 1080, "hevc") == 6220800 && videorec::bitrateFor(1920, 1080, "av1") == 4976640);
   EXPECT(videorec::bitrateFor(64, 64, "h264") == 2000000 && videorec::bitrateFor(7680, 2160, "h264") == 40000000);
   EXPECT(videorec::allFormats() == (std::vector<std::string>{"h264", "hevc", "av1"}));
+  // Quick Sync is refused by the vendor alone, before any frame or encoder is set up, whatever formats a probe offered.
+  EXPECT(videorec::refusalFor(0x8086).find("Intel Quick Sync") != std::string::npos);
+  EXPECT(videorec::refusalFor(0x10DE).empty() && videorec::refusalFor(0x1002).empty());
   const std::string missing = videorec::unavailable();
   EXPECT(missing.empty());
   if (!missing.empty()) { std::printf("FFmpeg is not beside the host: %s\n", missing.c_str()); return; }

@@ -322,8 +322,11 @@ std::string unavailable() {
 
 std::string unavailableOn(ID3D11Device* device) {
   if (std::string why = unavailable(); !why.empty()) return why;
-  if (device && vendorOf(device) == 0x8086) return "Intel Quick Sync recording is not available in this release.";
-  return std::string();
+  return device ? refusalFor(vendorOf(device)) : std::string();
+}
+
+std::string refusalFor(unsigned vendor) {
+  return vendor == 0x8086 ? "Intel Quick Sync recording is not available in this release." : std::string();
 }
 
 // An encoder that opens may still refuse the device's own frames; one real hardware frame is encoded before a format is offered.

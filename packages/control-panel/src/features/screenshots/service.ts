@@ -96,7 +96,12 @@ export class ScreenshotService implements ScreenshotRoutePort {
 
   openFolder(record: ScreenshotRecord | null): Promise<void> { return this.ports.openFolder(this.store.photoRoot, record ? this.store.imagePath(record) : undefined); }
 
-  videoFormats(): Promise<{ formats: VideoFormat[]; reason?: string }> { return this.ports.videoFormats?.() ?? Promise.resolve({ formats: [] }); }
+  // The running display host's own refusal (the rendering GPU) outranks whatever formats the settings probe offered for another adapter.
+  async videoFormats(): Promise<{ formats: VideoFormat[]; reason?: string }> {
+    const live = this.video.status();
+    if (!live.available && live.reason) return { formats: [], reason: live.reason };
+    return await this.ports.videoFormats?.() ?? { formats: [] };
+  }
 
   async openVideoFolder(record: VideoRecord | null): Promise<void> { const store = this.video.store; return this.ports.openFolder(store.videoRoot, record ? await store.readablePath(record) : undefined); }
 

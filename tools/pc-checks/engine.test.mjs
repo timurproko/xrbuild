@@ -7,6 +7,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { test } from 'node:test';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { optionsFor, runCheck } from './fixtures/check-options.mjs';
@@ -661,7 +662,24 @@ test('a Debug Tests log names its files from the person\'s folder, never by the 
 // XR2-979 pc-capture (comparison design, captain's run XR2-983): the Video part records through the Recordings library, in every format the
 // GPU offers, in 2D and then in 3D of one Station display, reads each clip back by byte range, and a 3D display's clip is its left eye alone; a display that cannot
 // switch says so for that view instead of failing the check.
-for (const mode of ['reads', 'unswitchable', 'broken', 'unlisted', 'lingering', 'settling', 'slow', 'unread', 'phaseless', 'refused', 'preunread']) test(`the recordings Video part ${mode === 'refused' ? 'says why this PC records no format, and leaves the run incomplete' : mode === 'preunread' ? 'leaves a library that could not be read before the recording incomplete, and records nothing' : mode === 'reads' ? 'records every offered format in 2D then 3D, reads each clip back at one eye size, and leaves a run that could not decode incomplete' : mode === 'unlisted' ? 'fails when a stopped clip is missing from a readable library' : mode === 'unread' ? 'leaves a library that went unread after a saving reply incomplete, not failed as a live recorder' : mode === 'phaseless' ? 'leaves a 200 reply with no recorder phase incomplete, never idle' : mode === 'broken' ? 'fails the saved report with its reason when a stored clip cannot be read back' : mode === 'lingering' ? 'names a recorder the library still reports recording at teardown as a fault' : mode === 'settling' ? 'does not fail a clip that is still saving at teardown once it settles' : mode === 'slow' ? 'ends its teardown read within the settlement budget and does not call an unread library a live recorder' : 'leaves a display that cannot switch views incomplete'}`, async t => {
+const VIDEO_TITLES = {
+  refused: 'says why this PC records no format, and leaves the run incomplete',
+  preunread: 'leaves a library that could not be read before the recording incomplete, and starts no recording',
+  reads: 'records every offered format in 2D then 3D, reads each clip back at one eye size, and leaves a run that could not decode incomplete',
+  unlisted: 'fails when a stopped clip is missing from a readable library',
+  unread: 'leaves a library that went unread after a saving reply incomplete, not failed as a live recorder',
+  phaseless: 'leaves a 200 reply with no recorder phase incomplete, never idle',
+  broken: 'fails the saved report with its reason when a stored clip cannot be read back',
+  lingering: 'names a recorder the library still reports recording at teardown as a fault',
+  settling: 'does not fail a clip that is still saving at teardown once it settles',
+  slow: 'ends its teardown read within the settlement budget and does not call an unread library a live recorder',
+  unswitchable: 'leaves a display that cannot switch views incomplete',
+  valid: 'reaches Done for a real clip of the left eye, its resize clip and its app-end clip, all decoded',
+  wrongeye: 'fails a real clip whose steady picture is the right eye, and nothing else',
+  busy: 'leaves a library that answers 429 for every clip read incomplete, never failed',
+  unreadbase: 'starts no resize or app-end recording when the library cannot be read before it',
+};
+for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${VIDEO_TITLES[mode]}`, async t => {
   const switchable = mode !== 'unswitchable';
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-video' });
   const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' });
@@ -669,7 +687,13 @@ for (const mode of ['reads', 'unswitchable', 'broken', 'unlisted', 'lingering', 
   const calls = [];
   let phase = 'idle', flat = false;
   const views = [], asked = [];
-  const clips = { flat: { id: '20261231-100000-station-ab12', width: 1920, height: 1080, platform: 'station', durationMs: 6100, state: 'complete' }, deep: { id: '20261231-100100-station-cd34', width: 1920, height: 1080, platform: 'station', durationMs: 6100, state: 'complete' } };
+  // The real modes serve a clip made by the shipped FFmpeg: one steady colour, red for the left eye and blue for the wrong one, against a photo of red and blue halves.
+  const real = ['valid', 'wrongeye', 'busy', 'unreadbase'].includes(mode), W = real ? 320 : 1920, H = real ? 120 : 1080, ms = real ? 6000 : 6100;
+  const bin = path.join(fileURLToPath(new URL('../../.cache/native-deps/ffmpeg/bin', import.meta.url)));
+  if (real && !fs.existsSync(path.join(bin, 'ffmpeg.exe'))) return t.skip('the shipped FFmpeg is not in the cache');
+  const mp4 = real ? (execFileSync(path.join(bin, 'ffmpeg.exe'), ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${mode === 'wrongeye' ? '0x0000ff' : '0xff0000'}:s=${W}x${H}:r=30:d=6`, '-c:v', 'mpeg4', '-g', '30', '-pix_fmt', 'yuv420p', '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov', 'pipe:1'], { maxBuffer: 1 << 26 })) : null;
+  const photo = real ? stereoPhoto() : null;
+  const clips = { flat: { id: '20261231-100000-station-ab12', width: W, height: H, platform: 'station', durationMs: ms, state: 'complete' }, deep: { id: '20261231-100100-station-cd34', width: W, height: H, platform: 'station', durationMs: ms, state: 'complete' } };
   const clip = () => flat ? clips.flat : clips.deep, taken = [];
   // Each start is a clip of its own, as the panel's are; one still recording is listed only once it has ended.
   let recording = false, pending = null, starts = 0, saving = 0, hung = 0, appEnded = false, shownAfterEnd = false, afterEnd = 0;
@@ -681,7 +705,7 @@ for (const mode of ['reads', 'unswitchable', 'broken', 'unlisted', 'lingering', 
       const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
       const url = new URL(req.url, 'http://127.0.0.1');
       calls.push(`${req.method} ${url.pathname}${url.search}`);
-      const status = { stereo: !flat, eyeW: 1920, eyeH: 1080, pageFpsCap: 60, frameGovernor: false, pageFps: recording ? 57 : 60, handsHz: 23, hands: 1, handState: 'running' };
+      const status = { stereo: !flat, eyeW: W, eyeH: H, pageFpsCap: 60, frameGovernor: false, pageFps: recording ? 57 : 60, handsHz: 23, hands: 1, handState: 'running' };
       if (url.pathname === '/api/ping') return send({ app: 'ds-control-panel', repo: null, workspace: 'stand-in' });
       if (url.pathname === '/api/projects') return send({ projects: [{ id: 'launcher', manifest: { name: 'Launcher' } }] });
       if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs: Date.now(), capture: { epoch: 'e' }, status });
@@ -689,9 +713,13 @@ for (const mode of ['reads', 'unswitchable', 'broken', 'unlisted', 'lingering', 
       if (url.pathname === '/api/projects/launcher/run' && req.method === 'POST') { phase = 'running'; return send({}); }
       if (url.pathname === '/api/run/stop') { phase = 'idle'; if (mode === 'settling') saving = 2; if (pending) { appEnded = true; taken.push(pending); pending = null; recording = false; } return send({}); }
       if (url.pathname === '/api/run') return send({ log: [] });
-      if (url.pathname === '/api/run/view' && req.method === 'POST') { if (!switchable) return send({ error: 'its display has no switchable session' }, 409); flat = JSON.parse(body).flat === true; views.push(flat ? '2D' : '3D'); return send({}); }
-      if (url.pathname === '/api/screenshots/video-formats') return send(mode === 'refused' ? { formats: [], reason: 'Intel Quick Sync recording is not available in this release.' } : { formats: ['h264', 'hevc'] });
+      if (url.pathname === '/api/run/view' && req.method === 'POST') { if (!switchable) return send({ error: 'its display has no switchable session' }, 409); flat = JSON.parse(body).flat === true; views.push(flat ? '2D' : '3D'); if (pending) { if (mode !== 'unlisted') taken.push(pending); pending = null; recording = false; } return send({}); }
+      if (url.pathname === '/api/screenshots/video-formats') return send(mode === 'refused' ? { formats: [], reason: 'Intel Quick Sync recording is not available in this release.' } : { formats: real ? ['mpeg4'] : ['h264', 'hevc'] });
+      if (url.pathname === '/api/host' && real) return send({ exe: path.join(bin, 'app-host.exe') });
+      if (url.pathname === '/api/screenshots/capture' && real) return send({ id: 'photo' });
+      if (url.pathname === '/api/screenshots/image' && real) { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(photo); }
       if (url.pathname === '/api/screenshots/list' && mode === 'preunread' && !starts) return send({ error: 'unreadable' }, 500);
+      if (url.pathname === '/api/screenshots/list' && mode === 'unreadbase' && starts >= 2 && !pending && !calls.at(-2).includes('video-stop')) return send({ error: 'unreadable' }, 500);
       if (url.pathname === '/api/screenshots/video-start') { asked.push(JSON.parse(body || '{}').format); recording = true; pending = { ...clip(), id: `${clip().id.slice(0, -4)}${String(++starts).padStart(4, '0')}` }; return send({ id: pending.id }); }
       if (url.pathname === '/api/screenshots/video-stop') { recording = false; const stopped = pending; if (mode !== 'unlisted') taken.push(pending); pending = null; return send(stopped); }
       if (url.pathname === '/api/screenshots/list' && mode === 'slow' && appEnded) { if (shownAfterEnd) { hung ||= Date.now(); return; } shownAfterEnd = true; }
@@ -699,6 +727,8 @@ for (const mode of ['reads', 'unswitchable', 'broken', 'unlisted', 'lingering', 
       if (url.pathname === '/api/screenshots/list' && mode === 'unread' && appEnded && ++afterEnd > 1) return afterEnd === 2 ? send({ screenshots: [], videos: taken, video: { phase: 'saving' }, capture: { available: true, platform: 'desktop', busy: false } }) : send({ error: 'unreadable' }, 500);
       if (url.pathname === '/api/screenshots/list') return send({ screenshots: [], videos: taken, video: { phase: pending || mode === 'lingering' ? 'recording' : saving-- > 0 ? 'saving' : 'idle' }, capture: { available: true, platform: 'desktop', busy: false } });
       if (url.pathname === '/api/screenshots/video' && mode === 'broken') return send({ error: 'gone' }, 404);
+      if (url.pathname === '/api/screenshots/video' && mode === 'busy') return send({ error: 'busy' }, 429);
+      if (url.pathname === '/api/screenshots/video' && real) { const ranged = /^bytes=0-1023$/.test(req.headers.range ?? ''); res.writeHead(ranged ? 206 : 200, { 'content-type': 'video/mp4' }); return res.end(ranged ? mp4.subarray(0, 1024) : mp4); }
       if (url.pathname === '/api/screenshots/video') { res.writeHead(206, { 'content-type': 'video/mp4' }); return res.end(ftyp); }
       send({ error: `no ${url.pathname}` }, 404);
     });
@@ -717,7 +747,11 @@ for (const mode of ['reads', 'unswitchable', 'broken', 'unlisted', 'lingering', 
     return;
   }
   if (mode === 'refused') { assert.deepEqual(faults, []); assert.deepEqual(missing, ['Video: this PC records no video format (Intel Quick Sync recording is not available in this release.).']); assert.ok(!calls.some(call => call.includes('video-start'))); return assert.match(text, /Video: not tested, this PC records no video format \(Intel Quick Sync/); }
-  if (mode === 'preunread') { assert.deepEqual(faults, []); assert.equal(missing.filter(line => /^Video (?:H\.264|HEVC) [23]D: .*could not be read before/.test(line)).length, 4, missing.join(' | ')); return assert.match(text, /Video H\.264 2D: not recorded, the library could not be read before it started/); }
+  if (mode === 'preunread') { assert.deepEqual(faults, []); assert.ok(!calls.some(call => call.includes('video-start') || call.includes('video-stop')), 'an unread baseline starts and stops no recording'); assert.equal(missing.filter(line => /^Video (?:H\.264|HEVC) [23]D: .*could not be read before/.test(line)).length, 4, missing.join(' | ')); return assert.match(text, /Video H\.264 2D: not recorded, the library could not be read before it started/); }
+  if (mode === 'valid') { assert.deepEqual(faults, []); assert.deepEqual(missing, [], 'a valid clip of the left eye, its resize clip and its app-end clip leave nothing incomplete'); assert.match(text, /mpeg4 3D eye pixels: the steady picture matches the left half/); assert.match(text, /Video resize: the clip is complete.*the recorder is idle/); assert.match(text, /Video app end: the clip was saved as complete/); assert.doesNotMatch(text, /ended only when stopped/); return; }
+  if (mode === 'wrongeye') { assert.deepEqual(faults, ['Video mpeg4 3D: the steady picture holds the right eye, not the left.']); assert.deepEqual(missing, []); return; }
+  if (mode === 'busy') { assert.deepEqual(faults, [], 'a busy library is no observed wrong clip'); assert.ok(missing.includes('Video mpeg4 2D: the stored clip could not be fetched.') && missing.includes('Video resize: the stored clip could not be fetched.') && missing.includes('Video app end: the stored clip could not be fetched.'), missing.join(' | ')); return; }
+  if (mode === 'unreadbase') { assert.deepEqual(faults, []); assert.equal(asked.length, 2, 'no recording starts on an unread baseline'); assert.ok(missing.includes('Video resize: the library could not be read before the recording.') && missing.includes('Video app end: the library could not be read before the recording.'), missing.join(' | ')); return; }
   if (mode === 'unlisted') return assert.deepEqual(faults.slice(0, 2), ['Video H.264 2D: not listed in Recordings after it stopped.', 'Video H.264 3D: not listed in Recordings after it stopped.']);
   if (mode === 'lingering') return assert.deepEqual(faults, ['Video teardown: the recorder is still recording.']);
   if (mode === 'unread') { assert.deepEqual(faults, [], 'an unread final poll after a saving reply is no live recorder'); assert.equal(missing.at(-1), 'Video teardown: the library could not be read.'); return assert.match(text, /Video teardown: not checked, the library could not be read\./); }
@@ -753,6 +787,15 @@ for (const mode of ['reads', 'unswitchable', 'broken', 'unlisted', 'lingering', 
   assert.match(text, /Video H\.264 3D decoded: not read \(the panel did not name the host program\)\./, 'a header-only file is never read as decoded');
   assert.match(text, /Video H\.264 3D source: the app kept its mode and size while it was recorded\./);
 });
+
+// A photo of a stereo display: the left half red, the right half blue.
+function stereoPhoto() {
+  const w = 64, h = 16, raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * (w * 3 + 1) + 1 + x * 3; raw[i] = x < w / 2 ? 255 : 0; raw[i + 2] = x < w / 2 ? 0 : 255; }
+  const chunk = (type, data) => { const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8); out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(zlib.crc32(body), out.length - 4); return out; };
+  const header = Buffer.alloc(13); header.writeUInt32BE(w, 0); header.writeUInt32BE(h, 4); header[8] = 8; header[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
 
 // The shake check (XR2-660 part pc-check-hand-shake). Its fixture is the PC's two Dec 25 check 10 hand timelines, trimmed to
 // the tracker wrist of the hand seen most and each draw's sample and display time (packages/sdk/test/data/trim-timelines.mjs).

@@ -13,7 +13,7 @@ export const toolsBeside = hostExe => {
 };
 
 const run = (program, args, encoding = 'utf8') => new Promise((resolve, reject) => {
-  execFile(program, args, { windowsHide: true, timeout: 180_000, maxBuffer: 1 << 24, encoding }, (error, out, err) => error ? reject(Object.assign(new Error(String(err).trim().split(/\r?\n/).at(-1) || error.message), { unavailable: error.code === 'ENOENT' || error.killed === true || !!error.signal })) : resolve(out));
+  execFile(program, args, { windowsHide: true, timeout: 180_000, maxBuffer: 1 << 24, encoding }, (error, out, err) => error ? reject(Object.assign(new Error(String(err).trim().split(/\r?\n/).at(-1) || error.message), { unavailable: error.code === 'ENOENT' || error.killed === true || !!error.signal || (typeof error.code === 'number' && (error.code < 0 || error.code > 255)) })) : resolve(out));
 });
 
 /**
@@ -21,8 +21,9 @@ const run = (program, args, encoding = 'utf8') => new Promise((resolve, reject) 
  * the colour of the first picture (`first`), or `{ error }`.
  */
 export async function probeClip(tools, bytes) {
-  const folder = await mkdtemp(path.join(tmpdir(), 'xrb-clip-probe-'));
+  let folder = null;
   try {
+    folder = await mkdtemp(path.join(tmpdir(), 'xrb-clip-probe-'));
     const input = path.join(folder, 'in.mp4');
     await writeFile(input, bytes);
     // Decoded pictures and the times they are shown at, not the packets a header lists: a clip that cannot be decoded reads as holding none.
@@ -36,8 +37,10 @@ export async function probeClip(tools, bytes) {
     // The first picture's colour is its average, read from one decode.
     const colour = await run(tools.ffmpeg, ['-v', 'error', '-i', input, '-frames:v', '1', '-vf', 'scale=1:1:flags=area', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], 'buffer');
     if (colour.length < 3) return { error: 'the first picture could not be read' };
-    return { codec, width: Number(width), height: Number(height), pictures: times.length, firstMs: times[0], lastMs: times.at(-1), widestGapMs: gaps.length ? Math.max(...gaps) : 0, seekedMs: landed === undefined ? -1 : Number(landed.split(',')[0]) * 1000, first: [...colour.subarray(0, 3)] };
-  } catch (error) { return { error: error.message, unavailable: error.unavailable === true }; } finally { await rm(folder, { recursive: true, force: true }); }
+    // The last picture's colour tells whether the clip holds one steady picture: only then can a photo taken before it say which eye it is.
+    const end = await run(tools.ffmpeg, ['-v', 'error', '-sseof', '-0.3', '-i', input, '-vf', 'scale=1:1:flags=area', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], 'buffer');
+    return { codec, width: Number(width), height: Number(height), last: end.length >= 3 ? [...end.subarray(end.length - 3)] : null, pictures: times.length, firstMs: times[0], lastMs: times.at(-1), widestGapMs: gaps.length ? Math.max(...gaps) : 0, seekedMs: landed === undefined ? -1 : Number(landed.split(',')[0]) * 1000, first: [...colour.subarray(0, 3)] };
+  } catch (error) { return { error: error.message, unavailable: error.unavailable === true || !error.message || /^E[A-Z]+:/.test(error.message) }; } finally { if (folder) await rm(folder, { recursive: true, force: true }).catch(() => {}); }
 }
 
 const near = (a, b, tolerance = 40) => a.every((value, i) => Math.abs(value - b[i]) <= tolerance);
@@ -45,7 +48,7 @@ const near = (a, b, tolerance = 40) => a.every((value, i) => Math.abs(value - b[
 /**
  * Words for what a decode shows against the clip's own length: cadence (the widest gap between decoded pictures), a seek into the
  * middle and, for a 3D run, the colour of the picture against the left and right halves of a photo taken just before. A stereo
- * run's clip holds the left eye alone (captain message 1894), so a picture that matches the right half, or matches neither, is named.
+ * run's clip holds one eye: a steady picture that matches only the photo's right half is a fault, and any other reading that cannot tell the eye is missing.
  */
 export function describeProbe(tag, clip, source, photoHalves, faults = [], missing = []) {
   const lines = [];
@@ -57,15 +60,15 @@ export function describeProbe(tag, clip, source, photoHalves, faults = [], missi
   if (!Number.isFinite(source.seekedMs) || source.seekedMs < 0 || Math.abs(source.seekedMs - middle) > 1000) faults.push(`${tag}: a seek to the middle ${!(source.seekedMs >= 0) ? 'showed no picture' : 'landed far from the middle'}.`);
   lines.push(`${tag} seek: ${source.seekedMs >= 0 ? (Math.abs(source.seekedMs - middle) <= 1000 ? `a seek to the middle showed the picture at ${(source.seekedMs / 1000).toFixed(1)} s` : `a seek to the middle landed at ${(source.seekedMs / 1000).toFixed(1)} s, far from ${(middle / 1000).toFixed(1)} s`) : 'a seek to the middle showed no picture'}.`);
   if (!photoHalves) return lines;
+  const unproven = why => { missing.push(`${tag}: ${why}.`); lines.push(`${tag} eye pixels: NOT PROVEN, ${why}.`); };
   const leftMatch = near(source.first, photoHalves.left), rightMatch = near(source.first, photoHalves.right);
-  if (near(photoHalves.left, photoHalves.right, 8)) { missing.push(`${tag}: the photo's two halves are one colour, so the picture cannot say which eye it holds.`); lines.push(`${tag} eye pixels: NOT PROVEN, the photo's two halves are one colour, so the picture cannot say which eye it holds.`); }
-  else if (leftMatch && rightMatch) { missing.push(`${tag}: the picture is within tolerance of both halves of the photo, so it cannot say which eye it holds.`); lines.push(`${tag} eye pixels: NOT PROVEN, the picture is within tolerance of both halves of the photo, so it cannot say which eye it holds.`); }
-  // The photo is not timed with the clip, so only a match to its left half is a reading; a right match or no match may be the app changing, and proves nothing either way.
-  else if (leftMatch) lines.push(`${tag} eye pixels: the picture matches the left half of a photo taken just before, so it holds the left eye.`);
-  else {
-    missing.push(`${tag}: the picture does not match the left half of the photo taken just before, so the app may have changed.`);
-    lines.push(`${tag} eye pixels: NOT PROVEN, the picture ${rightMatch ? 'matches the right half of' : 'matches neither half of'} a photo taken just before (the app may have changed).`);
-  }
+  // The photo is not timed with the clip: it names the eye only when the clip holds one steady picture and the halves are plainly different and only one of them matches.
+  if (near(photoHalves.left, photoHalves.right, 8)) unproven("the photo's two halves are one colour, so the picture cannot say which eye it holds");
+  else if (!source.last || !near(source.first, source.last)) unproven("the clip's picture changes, so a photo taken before it cannot say which eye it holds");
+  else if (leftMatch && rightMatch) unproven('the picture is within tolerance of both halves of the photo, so it cannot say which eye it holds');
+  else if (leftMatch) lines.push(`${tag} eye pixels: the steady picture matches the left half of a photo taken just before, so it holds the left eye.`);
+  else if (rightMatch) { faults.push(`${tag}: the steady picture holds the right eye, not the left.`); lines.push(`${tag} eye pixels: the steady picture matches the right half of a photo taken just before, so it holds the right eye, not the left.`); }
+  else unproven('the picture matches neither half of the photo taken just before, so the app may have changed');
   return lines;
 }
 

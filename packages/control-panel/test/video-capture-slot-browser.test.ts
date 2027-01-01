@@ -91,7 +91,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     // Intent: XR2-1260 (the counter of a new take): the page has been open for two minutes before the recording starts, and the recording still counts from 00:00.
     await evaluate(`(() => { const real = Date.now, at = real() + 120000; window.realNow = real; Date.now = () => at; })()`);
     await evaluate(`document.querySelector('${CAMERA}').click()`);
-    await evaluate(`(() => { const now = window.fetch; window.fakeVideo = null; window.servedId = null; window.fetch = (...args) => now(...args).then(async r => { if (!String(args[0]).includes('screenshots/list')) return r; window.servedId = window.fakeVideo?.id ?? null; return !window.fakeVideo ? r : new Response(JSON.stringify({ ...await r.json(), video: window.fakeVideo }), { status: 200, headers: { 'content-type': 'application/json' } }); }); })()`);
+    await evaluate(`(() => { const now = window.fetch; window.fakeVideo = null; window.servedId = null; window.fetch = (...args) => now(...args).then(async r => { if (!String(args[0]).includes('screenshots/list')) return r; window.servedId = window.fakeVideo?.id ?? null; if (window.zeroReal && !window.fakeVideo) { const body = await r.json(); return new Response(JSON.stringify({ ...body, video: body.video?.phase === 'recording' ? { ...body.video, elapsedMs: 0 } : body.video }), { status: 200, headers: { 'content-type': 'application/json' } }); } return !window.fakeVideo ? r : new Response(JSON.stringify({ ...await r.json(), video: window.fakeVideo }), { status: 200, headers: { 'content-type': 'application/json' } }); }); })()`);
     await until(`document.querySelector('${STATUS}')?.textContent === 'Starting'`, 'the header says Starting while the host has not opened the file');
     assert.deepEqual(await evaluate(`(() => { const b = document.querySelector('${CAMERA}'); return [b.getAttribute('aria-pressed'), b.getAttribute('aria-label'), b.classList.contains('recorder-record'), b.disabled]; })()`), ['false', 'Record video', false, true], 'a held Video Start shows Starting on the unpressed button');
     assert.equal(await glyph(), idle, 'the held Start keeps the same glyph');
@@ -101,6 +101,8 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     running(1500);
     await until(`document.querySelector('${CAMERA}').getAttribute('aria-label') === 'Take photo'`, 'the new run resets the mode to Photo while the Start is held');
     assert.deepEqual(await evaluate(`(() => { const b = document.querySelector('${CAMERA}'); return [b.getAttribute('aria-pressed'), b.classList.contains('recorder-record')]; })()`), ['false', false], 'the held Video Start is not Stop after the run changed');
+    // The real clip's first samples read an explicit zero, so the 00:00 below comes from the counter and not from how fast the server answered.
+    await evaluate(`window.zeroReal = true`);
     holdOpen = null; release();
     await until(`document.querySelector('${CAMERA}').getAttribute('aria-pressed') === 'true'`);
     assert.equal(await label(), 'Stop recording');
@@ -112,8 +114,8 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await sleep(1300);
     assert.equal(await seconds(), 0, 'with the clock held the counter stays at 00:00');
     await evaluate(`(() => { const held = Date.now(), started = window.realNow(); Date.now = () => held + (window.realNow() - started); })()`);
-    await until(`${drawnIn(STATUS)} === '00:01'`, 'released, the counter moves on from zero');
-    await evaluate(`Date.now = window.realNow`);
+    await until(`${drawnIn(STATUS)} === '00:01'`, 'released, the counter moves on from zero with the sample still at zero');
+    await evaluate(`Date.now = window.realNow; window.zeroReal = false`);
     assert.match(await evaluate(spokenIn(STATUS)) as string, /^Recording 00:\d\d$/, 'the spoken status names the recording');
     assert.deepEqual(await size(CAMERA), idleSize, 'the video glyph keeps its size when it turns red');
     const first = await seconds();

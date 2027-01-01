@@ -244,3 +244,26 @@ test('a supplier record rejects an unlisted literal spelling, a changed staged p
   const manyRecord: ReviewedSupplierFile = { ...record, sha256: manyHash, findings: summarizePathFindings(manyScan.paths), credentials: manyScan.credentials };
   assert.equal(await portableFileLeaks(many, relative, manyHash, roots, undefined, undefined, {}, { [relative]: manyRecord }), true, 'a record made from a truncated inventory cannot admit the file');
 });
+
+// Intent (XR2-979 review): the delivery gate itself, on a staged disposable tree, admits the reviewed avfilter bytes at their own path and nothing beside them.
+// The gate reads the reviewed table directly, so an extra match or a changed byte also changes the hash and is refused as unreviewed; the recorded-hash predicate is pinned above.
+test('the delivery gate admits the reviewed supplier file at its staged path, and not a copy elsewhere, with an extra match or under a protected root', async t => {
+  const cached = path.join(REPO, '.cache', 'native-deps', 'ffmpeg', 'bin', 'avfilter-12.dll');
+  const bytes = await fs.readFile(cached).catch(() => null);
+  if (!bytes || createHash('sha256').update(bytes).digest('hex') !== REVIEWED_SUPPLIER_FILES['runtime/avfilter-12.dll'].sha256) return t.skip('the reviewed FFmpeg bytes are not in the cache');
+  const root = await temporaryDirectory(t, { prefix: 'delivery-supplier' });
+  await fs.mkdir(path.join(root, 'runtime'));
+  const stage = async (name: string, content: Buffer) => { await fs.writeFile(path.join(root, 'runtime', name), content); return { [`runtime/${name}`]: createHash('sha256').update(content).digest('hex') }; };
+  const { deliveryFindings } = await import('../src/delivery-gates.ts');
+  const { createVendorReviewContext } = await import('../src/vendor-path-reviews.ts');
+  const declared = await stage('avfilter-12.dll', bytes);
+  assert.deepEqual(await deliveryFindings(root, declared), [], 'the reviewed bytes at the reviewed path pass');
+  const inventoried = (await scanDeliveryFile(cached, 'runtime/avfilter-12.dll', true, undefined, true, [])).paths[0].value;
+  const context = await createVendorReviewContext(root, declared, [], [inventoried]);
+  const protectedFindings = await deliveryFindings(root, declared, 'package', undefined, context);
+  assert.ok(protectedFindings.some(finding => /protected author path|no longer matches/.test(finding.reason)), `an already-inventoried path that is protected is refused: ${JSON.stringify(protectedFindings)}`);
+  await fs.rm(path.join(root, 'runtime', 'avfilter-12.dll'));
+  assert.ok((await deliveryFindings(root, await stage('other-12.dll', bytes))).some(finding => finding.path === 'runtime/other-12.dll'), 'the same bytes at another staged path are refused');
+  await fs.rm(path.join(root, 'runtime', 'other-12.dll'));
+  assert.ok((await deliveryFindings(root, await stage('avfilter-12.dll', Buffer.concat([bytes, Buffer.from('\0-----BEGIN EC PRIVATE KEY-----', 'latin1')])))).length > 0, 'an extra match is refused');
+});
