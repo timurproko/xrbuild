@@ -30,7 +30,7 @@
     "@xr-build/ui-kit": "workspace:*",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
-    "vite": "6.4.3"
+    "vite": "6.4.6"
   },
   "scripts": {
     "start": "node src/server.ts --open",
