@@ -24,7 +24,7 @@ The capture slot's context menu SHALL offer Video beside Photo and Hands. While 
 
 ### Requirement: Stereo video shows one eye
 
-A side-by-side stereo clip SHALL keep both eyes in one timeline. Its tile and viewer SHALL show the left eye by default, the viewer SHALL switch between Left, Right and Compare, and the Save menu SHALL save the original file or either eye as an MP4, in the clip's own format, whose picture is that eye alone.
+A side-by-side stereo clip SHALL keep both eyes in one timeline. Its tile and viewer SHALL show the left eye by default, the viewer SHALL switch between Left, Right and Compare, and the Save menu SHALL save the original file or either eye as an MP4, in the clip's own format, whose picture is that eye alone. The viewer SHALL play any clip from its start when it opens and repeat it until Repeat, shared with the other formats, is turned off.
 
 #### Scenario: Save one eye
 - **WHEN** a person chooses Save right eye on a stereo clip
