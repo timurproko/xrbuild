@@ -22,14 +22,13 @@ const running = (check: string, platform: string, fields: Partial<CheckRun>): Ch
   id: `run-${check}`, check, part: 'all', platform, app: 'bundled:ui-kit', build: 'test', start: started,
   status: 'Running', outcome: 'running', current: null, completed: [], instruction: '', attempt: 1, prompt: null, files: [], ...fields,
 });
-const PREPARATION = { steps: ['Prepare UI Kit and check USB', 'Build the headset package', 'Transfer and install', 'Verify the installed package'], current: 0 };
 // Each state a run shows, with the title its dialog then shows and whether Next step may be pressed.
 const STATES: { what: string; run: CheckRun; title: string; next: boolean }[] = [
-  { what: 'a Desktop test preparing', title: 'Prepare test', next: false,
-    run: running('sync', 'desktop', { preparation: { steps: ['Check what the test needs', 'Open the app'], current: 0 }, instruction: 'checking that this PC has what the test needs.' }) },
-  { what: 'a Headset test not ready', title: 'Prepare test', next: false,
-    run: running('headset-package', 'headset', { preparation: PREPARATION, instruction: 'Connect one Quest by USB and allow debugging.',
-      prompt: { id: 'preparation', question: 'Connect one Quest by USB and allow debugging.', choices: ['Retry preparation', 'Save failure'], recovery: true } }) },
+  { what: 'a Desktop test starting', title: part('sync', 0).name, next: false,
+    run: running('sync', 'desktop', { instruction: 'Starting the test.' }) },
+  { what: 'a Headset test not ready', title: part('headset-package', 0).name, next: false,
+    run: running('headset-package', 'headset', { instruction: 'Connect one Quest by USB and allow debugging.',
+      prompt: { id: 'preparation', question: 'Connect one Quest by USB and allow debugging.', choices: ['Try again', 'Save failure'], recovery: true } }) },
   { what: 'a Desktop test measuring', title: part('sync', 0).name, next: false,
     run: running('sync', 'desktop', { current: part('sync', 0).id, instruction: 'Hold your hand still in view.' }) },
   { what: 'a Headset test question', title: part('handlook', 0).name, next: false,

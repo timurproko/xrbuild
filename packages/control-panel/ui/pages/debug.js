@@ -3,7 +3,7 @@ import { mountToolNavigation } from '../features/shell/navigation.js';
 import { installTooltips, installOverlayScrollbars, installTabs, installIcons, installRanges, installNumberSteppers, mountPositionPicker, enhanceSelects, installDropdowns } from '../design-system/design-system.js';
 import { toast, closeToast } from '../design-system/enhancers/toast.js';
 import { mountRightPanelSplitter } from '../features/hands/right-panel-splitter.js';
-import { mountTests } from '../features/debug/test-workspace.tsx';
+import { mountTests, prefetchTests } from '../features/debug/test-workspace.tsx';
 import { mountDebugRun } from '../features/debug/debug-run.js';
 import { mountPresetMenu } from '../features/shell/preset-menu.js';
 import { mountShortcutRecorder } from '../shared/shortcut-ui.ts';
@@ -16,6 +16,8 @@ const disposers = [mountToolNavigation(document.getElementById('debug-menu-butto
 let disposed = false;
 addEventListener('pagehide', () => { disposed = true; disposers.reverse().forEach(dispose => dispose?.()); }, { once: true });
 const notify = (message, tone = 'warn') => toast({ id: 'debug-notice', title: 'Debug', message, tone, timeoutMs: tone === 'warn' ? 8000 : 4000 });
+// The tests' reads start now, beside the board's, rather than after the board has drawn.
+prefetchTests();
 try {
   const status = await fetch('/api/debug', { cache: 'no-store' }).then(r => r.json());
   if (!status.available) {

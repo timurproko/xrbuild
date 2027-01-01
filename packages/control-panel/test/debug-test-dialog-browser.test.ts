@@ -144,9 +144,10 @@ test('the running test dialog shows the step count under its full-width title, t
     onlyAnswers(one, ['Yes', 'No', 'Other'], 'an observation');
     const preparing = await open('test-preparation', 900);
     await shot('debug-test-dialog-4-preparation');
-    assert.deepEqual([preparing.title, preparing.status?.text, preparing.dots], ['Prepare test', 'Open from library', null]);
+    // The window has no preparation page: before its first step starts, it already names that step.
+    assert.deepEqual([preparing.title, preparing.status?.text, preparing.dots], ['Open from library', 'Step 1 of 1', null]);
     runningDot(preparing, 'Blocked', 900);
-    onlyAnswers(preparing, ['Retry preparation', 'Save failure'], 'preparation');
+    onlyAnswers(preparing, ['Try again', 'Save failure'], 'preparation');
   });
 });
 

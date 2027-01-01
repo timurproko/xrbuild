@@ -49,7 +49,6 @@ test('through the panel server, a key the provider rejects is refused, not saved
   onTeardown(t, () => { delete (globalThis as any)[testing]; });
   const workspace = await temporaryDirectory(t, { prefix: 'agents-server' }), port = await freePort();
   const server = createServer({ repo: core, workspace, port });
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   onTeardown(t, () => server.close());
   const origin = `http://127.0.0.1:${port}`;

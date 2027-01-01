@@ -6,6 +6,7 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { appSource } from './app-source.ts';
 import { pluginApiPath } from '../src/plugin-api-location.ts';
 import { Panel } from '../src/panel.ts';
+import { runDotPhase } from '../ui/features/shell/run-status.js';
 
 const ui = path.resolve(import.meta.dirname, '../ui');
 
@@ -42,7 +43,8 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /const flatMode = \(p\) => runPreference\('flat', p\)/);
   assert.match(page, /value: index < 0 \? undefined : saved\[index\] === '1'/, 'an unsaved preference reads its declared default');
   assert.match(design, /\.run-dot\.running \{ background: var\(--ds-success\); box-shadow: var\(--ds-shadow-halo-success\); \}/);
-  assert.match(await fs.readFile(path.join(ui, 'features/shell/run-status.js'), 'utf8'), /return tone === 'live' \? 'running' : tone === 'paused' \? 'paused' : tone === 'stopping' \? 'stopping' : 'launching';/, 'the list bulb follows the header status tone');
+  assert.deepEqual(['Running', 'Paused', 'Stopping', 'Launching'].map(runDotPhase),
+    ['running', 'paused', 'stopping', 'launching'], 'the list bulb follows the header status tone');
   assert.doesNotMatch(html, /id="project-heading"|>Activity<\/h2>/);
   assert.match(declarations, /const DEV = Object\.freeze\(\{ id: 'dev', label: 'Dev server'[\s\S]*?preset: false, summary: false, placement: 'platform-row'/, 'only Dev server stays on the Platform row, never in the dialog');
   assert.doesNotMatch(app, /runParameterHtml\(p, \{ dialog: true \}\)/, 'no Run adjust dialog: Settings holds these fields');

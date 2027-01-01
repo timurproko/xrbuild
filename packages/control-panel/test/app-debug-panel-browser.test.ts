@@ -38,7 +38,6 @@ async function fixture(t: TestContext, mode = 'enabled', realRepo = false, layou
   const server = createServer({ repo: realRepo ? REPO : repo, workspace, port: await freePort() });
   if (realRepo) server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   if (update) {
-    server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
     server.panel.remoteUpdates.status = update;
   }
   server.panel.awaitPublicationStatus = true;

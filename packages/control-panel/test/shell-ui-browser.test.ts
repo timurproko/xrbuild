@@ -24,7 +24,6 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
   const panel = createServer({ repo: root, workspace, port });
   onTeardown(t, () => panel.close());
   // Layout checks must not depend on real Git/network latency or passive admission work.
-  panel.panel.remoteUpdates.git = async () => ({code:1,output:''});
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   try {
     await withBrowser(async ({ send, evaluate, navigate }) => {

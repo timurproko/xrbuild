@@ -20,7 +20,7 @@ test('Update pressed while an app runs shows Update waiting, then runs when Stop
   await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Room preview</title><h1>Room preview</h1>');
   const before = f.workspace.head();
   const tip = await f.workspace.publish('shared.txt', 'Updated while the app runs\n');
-  const server = createServer({ repo: f.core.checkout, workspace, port: await freePort() });
+  const server = createServer({ askOrigin: true, repo: f.core.checkout, workspace, port: await freePort() });
   const panel = server.panel;
   onTeardown(t, () => server.close());
   panel.updateDeps = { git: f.runner, outputsReady: async () => true };
