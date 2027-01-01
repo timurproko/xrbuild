@@ -393,6 +393,15 @@ test('the embedded fixture step keeps its scratch on the runner temp drive and u
   assert.match(upload, /^        if: failure\(\)$/m);
 });
 
+// Intent: the Host build and tests job's Chrome steps keep their test scratch, Chrome profiles included, below
+// runner.temp, as docs/development.md says; Browser Play's launch step with the runner's Chrome set none and wrote to
+// the ProgramData fallback on the OS drive. The native lane copies these steps, which the test above holds equal.
+test('every Chrome step of the Host build and tests job keeps its scratch below runner.temp', () => {
+  const chrome = job('native').split('\n      - ').filter(step => step.includes('$env:XRB_TEST_BROWSER = $browser'));
+  assert.ok(chrome.some(step => step.includes('test/preview-launch-real.fixture.ts')), 'the job runs the Browser launch check with the runner\'s Chrome');
+  for (const step of chrome) assert.match(step, /^          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/[\w-]+$/m, step.split('\n', 1)[0]);
+});
+
 test('only a scheduled default-branch failure automatically enters nightly triage, through the shared reusable workflow', () => {
   assert.match(triage, /github\.event\.workflow_run\.event == 'schedule' && github\.event\.workflow_run\.head_branch == github\.event\.repository\.default_branch/);
   assert.match(triage, /workflows: \[CI\]/);
