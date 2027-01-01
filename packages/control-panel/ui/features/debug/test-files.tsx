@@ -45,7 +45,7 @@ function SavedFiles({ run, warn }: { run: CheckRun; warn(text: string): void }) 
       setFallback({ file, reason: (error as Error).message });
     } finally { copying.current = false; }
   };
-  return <><ul className="ds-setup-checks" aria-label="Saved files">{resultFiles(run.files).map(file =>
+  return <><ul className="ds-setup-checks ds-setup-even" aria-label="Saved files">{resultFiles(run.files).map(file =>
     <li className="ds-setup-step" key={file.id}><span className="ds-setup-label mono">{file.name}</span>
       <Flex align="center" gap={4} wrap={false}>
         <IconButton icon="copy" label={`Copy file ${file.name}`} tooltip="Copy file" onClick={event => void copy(event.currentTarget, file)} />

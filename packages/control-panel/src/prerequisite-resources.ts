@@ -391,7 +391,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // no markers (still none), visible text, imports or URLs.
   // Re-pinned (recording cards and toggled icon buttons): the media card takes the sidebar row's selected rule and a pressed
   // icon button gets the chosen fill. Setup draws neither; no markers (still none), visible text, imports or URLs change.
-  'design-system.css': ['4b522173e36b46555ea37bcc706a3e67c3a60e619658d573d314371936635c1a', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // The inlined setup stylesheet has no URLs, visible text or branding markers; its even rows apply only to Debug Tests.
+  'design-system.css': ['3cad75fb6f98a128d2df9de1ba8dbdfb1954eb775e30a365da49b57a3e4e4e3a', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -495,6 +496,11 @@ export async function buildPrerequisiteResources(signal?: AbortSignal) {
   // These are the existing panel cascade, in its existing order. Only non-rendering comments are removed.
   const sources = { 'design-system.css': 'design-system/design-system.css', 'style.css': 'pages/style.css', 'hands.css': 'features/hands/hands.css' };
   for (const [name, source] of Object.entries(sources)) files[name] = (await read(path.join(ui, source))).replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const setupImport = '@import url("./components/setup.css");';
+  if (!files['design-system.css'].includes(setupImport)) throw new Error('Core prerequisite stylesheet import changed');
+  // The packaged view serves a closed resource inventory, so the shared import must be inlined and audited with its parent.
+  const setupStyles = (await read(path.join(ui, 'design-system/components/setup.css'))).replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  files['design-system.css'] = files['design-system.css'].replace(setupImport, setupStyles);
   // Owner-approved package-host backdrop only. The shared card/cascade stays unchanged;
   // a separate inventoried stylesheet also preserves the native no-inline-style CSP.
   files['host.css'] = 'dialog::backdrop{background:var(--bg)}';

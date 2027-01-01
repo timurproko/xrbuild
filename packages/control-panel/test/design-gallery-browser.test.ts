@@ -743,7 +743,7 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     }
     await navigate(`${f.url}design?page=debug-test`,frameReady);
     const sample=(name:string)=>`document.querySelector('iframe[title="Debug test: ${name}"]')?.contentDocument`;
-    for (const [name,heading,badges] of [['Blocked preparation','Prepare test',[['Running',true],['Done',false],['Not ready',true]]],['Observation','Open from library',[['Running',false]]]] as const) {
+    for (const [name,heading,badges] of [['Blocked preparation','Prepare test',[['Running',true],['Done',false],['Done',false],['Not ready',true]]],['Observation','Open from library',[['Running',false]]]] as const) {
       const doc=sample(name); await until(evaluate,`!!${doc}?.querySelector('dialog[open]')`);
       assert.equal(await evaluate(`${doc}.querySelector('.ds-dialog-title').textContent`),heading);
       assert.deepEqual(await evaluate(`Array.from(${doc}.querySelectorAll('dialog .state'),b=>[b.textContent,b.classList.contains('busy')])`),badges);
