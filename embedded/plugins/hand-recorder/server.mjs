@@ -128,7 +128,8 @@ export async function createPanelExtension(context) {
     const root = library.current.root;
     for (const item of await fs.readdir(root, { withFileTypes: true }).catch(() => [])) {
       const id = item.isDirectory() && /^\.partial-(.+)$/.exec(item.name)?.[1];
-      if (id && capture.activeId !== id) { const { raw, meta } = library.current.paths(id); await removeVerifiedJournal(root, id, { raw, meta }).catch(() => {}); }
+      const { raw, meta } = id ? library.current.paths(id) : {};
+      if (id && capture.activeId !== id && !await fs.lstat(raw).catch(() => null) && !await fs.lstat(meta).catch(() => null)) { await removeVerifiedJournal(root, id, { raw, meta }).catch(() => {}); }
     }
   })();
   async function still(id) {
