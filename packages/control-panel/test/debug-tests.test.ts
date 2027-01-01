@@ -237,7 +237,7 @@ test('Debug Tests Output holds every shareable text file of the run for recorded
     assert.equal(JSON.parse(sections.get('report.json')!).run,run.id);
     // A raw timeline is named with its size, not pasted.
     assert.equal(output.includes('"meta"'),false);
-    if (hasTimeline) assert.match(sections.get('Not included; open the folder for them')!,new RegExp(`^${trace.replace(/\./g,'\\.')} \\(`));
+    if (hasTimeline) assert.match(sections.get("Not included; attach these files from the run's folder (folder icon below)")!,new RegExp(`^${trace.replace(/\./g,'\\.')} \\(`));
     assert.equal((await call('delete',run.id)).status,200);
     await assert.rejects(fs.stat(path.join(archive.folder(run),saved.files[0].name)),{code:'ENOENT'});
   }

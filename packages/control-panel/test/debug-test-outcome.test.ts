@@ -133,5 +133,5 @@ test('a long run log pastes whole in Output and a file that is not text is liste
   const { text } = await archive.output(saved.id);
   assert.ok(Buffer.byteLength(lines.join('\n')) > 800 * 1024, 'the log is close to the largest a run writes');
   for (const line of [lines[0], lines[5500], lines.at(-1)!]) assert.ok(text.includes(line), 'the whole log is pasted');
-  assert.match(text, /===== Not included; open the folder for them =====\nphoto-1\.png \(2\.9 KB\)/);
+  assert.match(text, /===== Not included; attach these files from the run's folder \(folder icon below\) =====\nphoto-1\.png \(2\.9 KB\)/);
 });

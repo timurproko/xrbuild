@@ -437,7 +437,7 @@ export class TestArchive {
         if (!entry.isFile() || listed.has(entry.name) || programFiles.includes(entry.name) || /^pc-check-.*\.zip$/.test(entry.name)) continue;
         left.push(`${entry.name} (${byteSize((await fs.lstat(path.join(folder, entry.name))).size)})`);
       }
-      if (left.length) parts.push(`===== Not included; open the folder for them =====\n${left.join('\n')}\n`);
+      if (left.length) parts.push(`===== Not included; attach these files from the run's folder (folder icon below) =====\n${left.join('\n')}\n`);
       return { text: parts.join('\n'), folder: path.basename(folder) };
     });
   }
