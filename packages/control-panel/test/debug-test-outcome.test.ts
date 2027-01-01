@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { createServer as createHttpServer } from 'node:http';
 import { test, type TestContext } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -29,7 +31,7 @@ async function debugTests(t: TestContext, check: Check) {
       saved = state.active ? undefined : state.history.find(row => row.id === id);
       if (Date.now() > deadline) assert.fail('the run was not finalized');
     }
-    return { saved, report: JSON.parse((await archive.file(id,'report',true,true)).text!) };
+    return { saved, report: JSON.parse((await archive.file(id,'report',true,true)).text!), archive };
   };
 }
 
@@ -93,4 +95,24 @@ test('a check that names readings that are not valid reads incomplete with them,
   outcome = {};
   const clean = await finish(body);
   assert.deepEqual([clean.saved.outcome, clean.report.reason], ['recorded', undefined]);
+});
+
+test('a failed headset package keeps redacted job lines in its run log and failure archive', async t => {
+  const finish = await debugTests(t, async (run, io) => {
+    io.part('library');
+    const log = io.createLog(path.join(run.out, 'pc-check-headset-package-2027-01-01-120000.txt'));
+    log.record('Package job line: [package stderr] failed at C:/Users/Example/private');
+    log.record('Package job line: last build line');
+    throw new Error('Package failed');
+  });
+  const { saved, archive } = await finish({ check:'headset-package', part:'library', platform:'headset', app:'bundled:ui-kit' });
+  const log = saved.files.find(file => file.name.endsWith('.txt'))!;
+  assert.ok(log, 'the run log is included as a result');
+  const shared = await archive.file(saved.id, log.id, false, true);
+  const text = await fs.readFile(shared.full, 'utf8');
+  assert.match(text, /Package job line: \[package stderr\] failed at \[path omitted\]/);
+  assert.match(text, /last build line/);
+  assert.doesNotMatch(text, /Example|private/);
+  const zip = await archive.file(saved.id, 'archive', false, true);
+  assert.ok((await fs.stat(zip.full)).size > 0, 'Save failure produces an archive containing shared results');
 });

@@ -9,6 +9,7 @@ export { silentRestartInvocation } from './panel-front-lifecycle.ts';
 import { pluginEnvironment } from './plugin-api-location.ts';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import type { Job } from './jobs.ts';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -418,6 +419,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       wait: async job => { const current = panel.jobs.get(job.id); return current ? panel.jobs.wait(current) : job; },
     } }),
     outputLines: since => panel.headsetOutputLines(since),
+    watchPackage: (projectId, line) => {
+      const listener = (job: Job, text: string) => { if (job.kind === 'package' && job.projectId === projectId) line(text); };
+      panel.jobs.on('line', listener);
+      return () => { panel.jobs.off('line', listener); };
+    },
     endCaptures: async () => {
       const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { phase?: string; take?: { id: string } | null } } | undefined;
       // The Recorder keeps its last take after saving it; only a take still arming or recording needs stopping.

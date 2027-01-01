@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto';
 import { ADB_MISSING, prep } from './parts.mjs';
 import { movable } from './next.mjs';
 import { countedPause } from './waits.mjs';
+import { diagnosticText } from './diagnostics.mjs';
 
 const exec = promisify(execFile);
 export const headsetPackageIdentity = Object.freeze({ id:'dev.embeddedcheck.app', title:'Embedded Check', version:'1.0.0' });
@@ -32,7 +33,29 @@ export async function headsetPackageAdb(workspace) {
   throw new Error(ADB_MISSING);
 }
 
-export async function headsetPackageCheck(run, step, api, sleep, { begin, wants, answer, reading, advance, signal }) {
+export async function packageJob(run, api, sleep, receipt, version, watchPackage) {
+  const record = text => run.log.record(diagnosticText(String(text)));
+  const lines = [], stop = watchPackage?.(decodeURIComponent(run.id), line => lines.push(diagnosticText(String(line))));
+  const output = job => { for (const line of stop ? lines : job?.lines ?? []) record(`Package job line: ${line}`); };
+  let job;
+  try {
+    let started;
+    try { started = await api(run.port, 'POST', `/api/projects/${run.id}/package`, { receipt, version }, 600000); }
+    catch (error) { record(`Package request failed: ${error.message}`); output(); throw error; }
+    const until = Date.now() + 1800000;
+    try {
+      do { job = await api(run.port, 'GET', `/api/jobs/${started.id}`); if (['done', 'failed', 'cancelled'].includes(job.state)) break; await sleep(1000); } while (Date.now() < until);
+    } catch (error) { record(`Package job request failed: ${error.message}`); output(job); throw error; }
+    if (job?.state !== 'done' || !job.result?.zip) {
+      record(`Package job: ${job?.state ?? 'no job'}${job?.error ? `: ${job.error}` : ''}`);
+      output(job);
+      throw new Error(`Headset package did not finish: ${job?.error ?? job?.state ?? 'no job'}.`);
+    }
+    return job;
+  } finally { stop?.(); }
+}
+
+export async function headsetPackageCheck(run, step, api, sleep, { begin, wants, answer, reading, advance, signal, watchPackage }) {
   const root = run.workspace, adb = run.packageAdb;
   const status=await api(run.port,'GET','/api/headset/device?connection=cable');
   if(!status.quest || status.quest.transport!=='usb' || status.problem)throw new Error(status.reason ?? 'Connect one Quest by USB and allow debugging.');
@@ -70,10 +93,7 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
     const receipt=(await api(run.port,'GET',`/api/projects/${run.id}/portable-run/build`)).receipt;
     const major=Math.floor(Date.now()/1000)%200000+1,version=`${major}.0.0`;
     step('building the embedded test package. This part cannot be cut short.', prep.build);
-    const started=await api(run.port,'POST',`/api/projects/${run.id}/package`,{receipt,version},600000);
-    let job;const until=Date.now()+1800000;
-    do { job=await api(run.port,'GET',`/api/jobs/${started.id}`); if(['done','failed','cancelled'].includes(job.state))break; await sleep(1000); } while(Date.now()<until);
-    if(job?.state!=='done'||!job.result?.zip)throw new Error(`Headset package did not finish: ${job?.error ?? job?.state ?? 'no job'}.`);
+    const job=await packageJob(run,api,sleep,receipt,version,watchPackage);
     const apk=await fs.realpath(job.result.zip),builds=await fs.realpath(path.join(root,'builds'));
     if(!within(builds,apk)||!apk.toLowerCase().endsWith('.apk'))throw new Error('The package result is outside the workspace builds folder.');
     step('transferring and installing the owned package on the headset', prep.install);

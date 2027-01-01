@@ -141,3 +141,19 @@ test('removing an app copy leaves an installed workspace ready',async(t)=>{
   assert.equal(await packageGraphReady(root),true,'no Rebuild needed notice, background install or restart follows the removal');
   assert.equal(panel.preparations.refusal(await panel.preparations.pending({action:'notice'}),{action:'notice'}),null);
 });
+
+test('installing the headset Packaging library does not stale the workspace graph', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'package-toolchain' });
+  await fs.writeFile(path.join(root, 'package.json'), '{}\n');
+  const panel = new Panel('core', root, hub, root, true);
+  await panel.ensureInstalled({ line() {}, async run() {} });
+  const library = path.join(root, 'config/plugins/platform-headset/toolchains/packaging-library-1');
+  await fs.mkdir(library, { recursive: true });
+  await fs.writeFile(path.join(library, 'package.json'), '{"name":"packaging-library"}');
+  assert.equal(await packageGraphReady(root), true);
+  assert.equal(await packageGraphReady(root, 'packagers'), true);
+  assert.equal(panel.preparations.refusal(await panel.preparations.pending({ action: 'package' }), { action: 'package' }), null);
+  await fs.mkdir(path.join(root, 'plugins/other'), { recursive: true });
+  await fs.writeFile(path.join(root, 'plugins/other/package.json'), '{}');
+  assert.equal(await packageGraphReady(root, 'packagers'), false);
+});

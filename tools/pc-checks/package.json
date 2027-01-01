@@ -1,7 +1,7 @@
 {
   "name": "@xr-build/pc-checks", "version": "0.0.0", "private": true, "type": "module",
   "description": "The checks on the PC with the 3D display, hand tracker and cameras, run from Debug Tests; see docs/pc-checks.md",
-  "exports": { "./engine": "./engine.mjs", "./reports": "./reports.mjs", "./installed-package": "./installed-package.mjs", "./next": "./next.mjs", "./mode-check": "./mode-check.mjs" },
+  "exports": { "./engine": "./engine.mjs", "./reports": "./reports.mjs", "./diagnostics": "./diagnostics.mjs", "./installed-package": "./installed-package.mjs", "./next": "./next.mjs", "./mode-check": "./mode-check.mjs" },
   "scripts": { "test": "node ../test-runner/run.mjs --" },
   "devDependencies": { "@xr-build/test-runner": "workspace:*" }
 }

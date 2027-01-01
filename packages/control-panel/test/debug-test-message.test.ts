@@ -45,3 +45,10 @@ test('every Debug test question reaches the dialog in short words of its own, ne
   }
   assert.equal(testDialogMessage('A question no copy names, with two parts. Is it shown?', false, true), 'A question no copy names, with two parts. Is it shown?');
 });
+
+test('unknown headset preparation failures name the step and first sentence without paths', () => {
+  assert.equal(testDialogMessage('Headset package did not finish: Project settings changed during Build. Review them and try again.', true, false, 1), 'Package build failed: Project settings changed during Build. See log');
+  assert.equal(testDialogMessage('Headset package did not finish: Tool failed at C:/Users/Example/secret. Retry.', true, false, 1), 'Package build failed: Tool failed at [path]. See log');
+  assert.equal(testDialogMessage('POST /api/projects/sample/package answered 502: Packaging operation ended without a result. Retry.', true, false, 1), 'Package build failed: Packaging operation ended without a result. See log');
+  assert.equal(testDialogMessage('', true, false, 1), 'Could not build the headset package');
+});
