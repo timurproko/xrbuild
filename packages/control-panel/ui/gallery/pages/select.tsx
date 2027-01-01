@@ -54,7 +54,7 @@ export default definePage({
     { label: 'Error', node: <SelectField label="With an error" error="Choose another one." {...pick('sample-error', 'one', ['one', 'two'])} /> },
     { label: 'Loading', node: <SelectField label="Loading" {...pick('sample-busy', 'one', ['one'], { busyLabel: 'Checking…' })} /> },
     { label: 'Refreshing a known list', node: <SelectField label="Refreshing" {...pick('sample-busy-known', 'two', ['one', 'two'], { busyDetail: 'Refreshing' })} /> },
-    { label: 'Refreshing a known multi-select', node: <SelectField label="Refreshing multiple" {...pick('sample-busy-known-multi', ['one', 'two'] as unknown as string, ['one', 'two', 'three'], { multiple: true, busyDetail: 'Refreshing' })} /> },
+    { label: 'Refreshing multi-select', node: <SelectField label="Refreshing multiple" {...pick('sample-busy-known-multi', ['one', 'two'] as unknown as string, ['one', 'two', 'three'], { multiple: true, busyDetail: 'Refreshing' })} /> },
     { label: 'Disabled', node: <Field label="Disabled"><Select {...pick('sample-alone', 'one', ['one', 'two'], { disabled: true })} /></Field> },
   ],
   usage: {
