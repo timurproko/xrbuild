@@ -37,7 +37,23 @@ function recorderReading(row: Record<string, unknown>) {
     reason:reason(row.reason) };
 }
 
-const INPUT_LABELS = ['Hands only','Realistic: aim','Simple ray: aim','Off: aim','Before pickup','After pickup'];
+const INPUT_LABELS = ['Hands only','Realistic: aim','Simple ray: aim','Off: aim','Realistic: dot look','Simple ray: dot look','Off: dot look','Before pickup','After pickup'];
+const SIDE_STATES = ['active','tracked-only','absent'], MODELS = ['off','simple','realistic'], LOADS = ['off','loaded','failed','pending','none'];
+/**
+ * What the page showed at any time while a question was open (pc-checks seenWhile), in the report's words; null for a
+ * reading taken otherwise, as every reading was before the window.
+ */
+function questionWindow(value: unknown) {
+  if (!value || typeof value !== 'object') return null;
+  const w = object(value), sides = w.sides ? object(w.sides) : null;
+  const side = (v: unknown) => v ? { left:pick(object(v).left, SIDE_STATES), right:pick(object(v).right, SIDE_STATES) } : null;
+  const words = (v: unknown, allowed: readonly string[]) => Array.isArray(v) ? v.filter(word => pick(word, allowed)).slice(0, allowed.length) as string[] : [];
+  const range = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every(mm => count(mm) !== null) ? v as [number, number] : null;
+  return { reads:count(w.reads), diagnostics:count(w.diagnostics),
+    counts:Array.isArray(w.counts) ? w.counts.slice(0, 20).map(c => ({ hands:count(object(c).hands), controllers:count(object(c).controllers), trackedControllers:count(object(c).tracked) })) : [],
+    sides:sides ? { hands:side(sides.hands), controllers:side(sides.controllers) } : null,
+    effectiveControllerModels:words(w.models, MODELS), modelLoads:words(w.loads, LOADS), hit:flag(w.hit), dotToAimMm:range(w.dotToAimMm), dotToTipMm:range(w.dotToTipMm) };
+}
 /** The readings a step the person moved on from does not hold, so a report never reads it as a measured pass. */
 function missingReadings(row: Record<string, unknown>, diag: unknown) {
   const missing: string[] = [];
@@ -69,7 +85,7 @@ export function shareReading(row: Record<string, unknown>) {
   };
   return { lane:pick(row.lane,['XR Build Dev','Meta Browser']), mode:pick(row.mode,['vr','mr']), document:identity(row.document),
     controllerModels:pick(row.controllerModels,['realistic','simple','off']), preset:identity(row.preset),
-    label:pick(row.label,['Hands only','Realistic: aim','Simple ray: aim','Off: aim','Before pickup','After pickup','Initial draw','Reload','Open','Relaunch','Rendering','Output','Live Output','Package verified','Activity resumed','Serving after ten minutes','Offline activity resumed','Installed host','Camera recording','Benchmark replay','Wake on Play','Quest connection','Photo','Hands recording','Hands lane','Hand timeline',...LIVE_LABELS]),
+    label:pick(row.label,[...INPUT_LABELS,'Initial draw','Reload','Open','Relaunch','Rendering','Output','Live Output','Package verified','Activity resumed','Serving after ten minutes','Offline activity resumed','Installed host','Camera recording','Benchmark replay','Wake on Play','Quest connection','Photo','Hands recording','Hands lane','Hand timeline',...LIVE_LABELS]),
     ...(row.label === 'Photo' || row.label === 'Hands recording' ? { recorder:recorderReading(row) } : {}),
     ...(row.label === 'Hands lane' ? { handsLane:{ step:pick(row.step, HANDS_STEPS), drawn:row.drawn === true, reason:reason(row.reason) } } : {}),
     // Older checks reported a Hand timeline as stored only once it had opened, so a reading without `opened` opened.
@@ -86,6 +102,7 @@ export function shareReading(row: Record<string, unknown>) {
     recordingFiles:count(row.files),recordingBytes:count(row.bytes),engine:pick(row.engine,['cuda','tensorrt']),benchmark:pick(row.command,['turn','fresh','sweep']),pageFps:number(row.pageRate),trackingHz:number(row.trackingRate),
     hands:count(row.hands),controllers:count(row.controllers),trackedControllers:count(row.tracked),
     diagnostic:diag ? {frame:Number(diag[1]),hands:byKind(0),controllers:byKind(2),effectiveControllerModels:diag[3],modelLoad:diag[4],hit:diag[5]==='1',dotToAimMm:diag[6]==='-1'?null:Number(diag[6]),dotToTipMm:diag[7]===undefined||diag[7]==='-1'?null:Number(diag[7])} : null,
+    window:questionWindow(row.window),
     renderBefore:render(row.before),renderAfter:Array.isArray(row.after) ? row.after.map(render) : null,
     gpuTraces:Array.isArray(row.gpu) ? row.gpu.map(gpuTrace) : null, installedBuild:typeof row.executableSha256==='string' && /^[a-f0-9]{64}$/.test(row.executableSha256) ? row.executableSha256 : null,
     movedOn:row.movedOn === true, missing:row.movedOn === true ? missingReadings(row,diag) : [],

@@ -13,7 +13,8 @@ import { optionsFor, runCheck } from './fixtures/check-options.mjs';
 import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewGaps, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, shownPath, presentResults, recordingCue, refreshRepeats, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './engine.mjs';
 import { replayFaults, sweepRows, tensorrtGaps, tensorrtState, tuneVerdicts } from './tune.mjs';
 import { renderFaults, renderGaps } from './render-results.mjs';
-import { eyeWidthFaults, eyeWidthGaps, inputsFaults, presentGaps, shakeSyncGap } from './summaries.mjs';
+import { eyeWidthFaults, eyeWidthGaps, inputsFaults, inputsGaps, presentGaps, shakeSyncGap } from './summaries.mjs';
+import { askWhileReading } from './observations.mjs';
 import { timelineReading } from './timeline.mjs';
 import { headsetWaitText, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
@@ -1719,8 +1720,48 @@ test('inputs results judge each choice against its ticks and say whether hand an
   assert.match(together, /hand and controller at the same time: seen/);
   assert.match(together, /a controller tracked but not active: seen/);
   assert.match(text([{ ...both, reading: read([{ hands: 1, controllers: 0, tracked: 0 }, { hands: 0, controllers: 1, tracked: 0 }]) }]), /at the same time: not seen \(this headset or browser may only switch/);
-  assert.match(text([{ ...both, reading: read([]) }]), /Both: the page reported no inputs/);
-  assert.match(text([{ ...both, reading: null }]), /Both: no reading/);
+  assert.match(text([{ ...both, reading: read([]) }]), /Both: unconfirmed, the page reported no inputs/);
+  assert.match(text([{ ...both, reading: null }]), /Both: unconfirmed, no reading/);
+});
+
+// XR2-1282: run f6a5bebd read each answer after it was saved, when the wearer had put the controller down again, and still
+// said the ticks matched. Each answer now keeps what the page showed from the moment its question showed until the answer.
+const HELD = (frame, aim) => ({ inputs: { hands: 0, controllers: 1, tracked: 0 }, diagnostic: `diagnostic:${frame}:xxax:realistic:loaded:1:${aim}:1` });
+const PUT_DOWN = frame => ({ inputs: { hands: 0, controllers: 0, tracked: 1 }, diagnostic: `diagnostic:${frame}:aatx:realistic:none:0:-1:-1` });
+/** One question's reading: the page reports `heads` in turn, and the wearer answers once the last of them was read. */
+async function answeredWhile(label, answer, heads) {
+  const asked = Promise.withResolvers();
+  let reads = 0;
+  const read = async () => { const head = heads[Math.min(reads++, heads.length - 1)]; if (reads === heads.length) asked.resolve(answer); return head; };
+  return { label, ...await askWhileReading(() => asked.promise, read, () => new Promise(resolve => setImmediate(resolve))) };
+}
+const controllersRun = rows => [{ ...INPUT_VARIANTS[1], reading: { lane: 'XR Build Dev', stillRunning: true, seen: rows } }];
+
+test('a controller active while its question shows and put down before the answer confirms the answer and the ticks', async () => {
+  // The first report came before the question showed, so it does not count; the controller was down again at the answer.
+  const aim = await answeredWhile('Realistic: aim', 'On target', [HELD(10, 2), HELD(11, 3), PUT_DOWN(12)]);
+  assert.deepEqual([aim.answer, aim.controllers, aim.tracked, aim.diagnostic], ['On target', 0, 1, 'diagnostic:12:aatx:realistic:none:0:-1:-1']);
+  assert.deepEqual({ ...aim.window, reads: undefined }, { reads: undefined, diagnostics: 2, counts: [{ hands: 0, controllers: 1, tracked: 0 }, { hands: 0, controllers: 0, tracked: 1 }],
+    sides: { hands: { left: 'active', right: 'active' }, controllers: { left: 'active', right: 'absent' } }, models: ['realistic'], loads: ['loaded', 'none'], hit: true, dotToAimMm: [3, 3], dotToTipMm: [1, 1] });
+  const look = await answeredWhile('Realistic: dot look', 'Sharp', [PUT_DOWN(12), HELD(13, 0), PUT_DOWN(14)]);
+  const variants = controllersRun([aim, look]), text = inputsResults(variants).join('\n');
+  assert.match(text, /Controllers only: 0:1:0 {2}0:0:1 {2}\(hands:controllers:tracked\) {2}matches the ticks/);
+  assert.match(text, /Realistic: aim: On target, seen\n {4}Realistic: dot look: Sharp, seen/);
+  assert.deepEqual([inputsFaults(variants), inputsGaps(variants)], [[], []]);
+});
+
+test('a ticked controller never active while its questions show is flagged, and an answer without a reading is unconfirmed', async () => {
+  const tracked = frame => ({ inputs: { hands: 0, controllers: 0, tracked: 1 }, diagnostic: `diagnostic:${frame}:aaxt:realistic:none:0:-1:-1` });
+  const rows = [await answeredWhile('Realistic: aim', 'On target', [tracked(871), tracked(872), tracked(873)]), await answeredWhile('Realistic: dot look', 'No dot', [tracked(873), tracked(874)])];
+  const variants = controllersRun(rows), text = inputsResults(variants).join('\n');
+  assert.match(text, /Controllers only: 0:0:1 {2}\(hands:controllers:tracked\) {2}WRONG: no controller was active although Controllers is on/);
+  assert.doesNotMatch(text, /matches the ticks/);
+  assert.match(text, /Realistic: aim: On target, but no controller was active and no dot was on a control \(WRONG\)/);
+  assert.deepEqual(inputsFaults(variants), ['Controllers only: no controller was active although Controllers is on.', 'Realistic: aim: On target, but no controller was active and no dot was on a control.']);
+  // A page that reported nothing while the question showed leaves the answer unconfirmed: never wrong, so the run is incomplete.
+  const silent = [{ ...INPUT_VARIANTS[2], reading: { lane: 'XR Build Dev', stillRunning: true, seen: [await answeredWhile('Before pickup', 'Hands raised', [{}, {}])] } }];
+  assert.match(inputsResults(silent).join('\n'), /Both: unconfirmed, the page reported no inputs\n {4}Before pickup: Hands raised, unconfirmed: the page did not report it/);
+  assert.deepEqual([inputsFaults(silent), inputsGaps(silent)], [[], ['Before pickup: Hands raised unconfirmed.']]);
 });
 
 // Asked for: "Add check handpresets ... running the app with the first two Hands presets by itself", so the captain compares presets
@@ -2199,11 +2240,13 @@ test('Next ends the wait before a frame: the step still asks its questions and i
   assert.equal(readings[0].diagnostic, null);
 });
 
-test('Next while measuring keeps the readings taken and still marks the step moved on', async t => {
+// Nothing measures after an answer any more (XR2-1282): Next pressed once the app draws still asks the question and keeps
+// the readings taken while it shows.
+test('Next once the app draws keeps the readings taken while the question shows and still marks the step moved on', async t => {
   const panel = await questPanel(t, { launch: 'immediate', states: [QUEST_DRAWN] });
   const press = new AbortController(), readings = [];
   await panel.run({
-    instruction: text => { if (/Measuring/.test(text)) press.abort(); },
+    instruction: text => { if (/^Input: Hands only$/.test(text)) press.abort(); },
     advance: () => ({ signal: press.signal, end() {} }),
     answer: async (question, choices) => choices[0], reading: row => readings.push(row),
   });
@@ -2282,13 +2325,13 @@ test('Next in the Headset test before the first draw ends the wait, still stops 
 // really runs, never growing, moving back or passing over one the run cannot skip. Each test below goes through its real
 // sequence with a stand-in panel and answers, and the counts are the questions and instructions of docs/pc-checks.md.
 const answerFirst = async (_question, choices) => choices[0];
-test('Headset Hands and Controllers reaches each step\'s substeps in order: its start, each question and each measuring', async t => {
+test('Headset Hands and Controllers reaches each step\'s substeps in order: its start and each question', async t => {
   const panel = await questPanel(t, { launch: 'immediate', check: 'inputs', part: 'all', states: [QUEST_DRAWN] });
   const watch = watchSubsteps('inputs', { platform: 'headset' }, { answer: answerFirst, reading: () => {} });
   await panel.run(watch.io);
-  // Hands only: start, one question, measuring. Controllers only: start, then per Controller Style two questions around a
-  // measuring. Both: start, then two questions, each with its measuring.
-  assert.deepEqual(watch.verify(), [{ part: 'hands', count: 3, reached: 3 }, { part: 'controllers', count: 10, reached: 10 }, { part: 'both', count: 5, reached: 5 }]);
+  // Hands only: start, one question. Controllers only: start, then per Controller Style two questions. Both: start, then two
+  // questions. Each is read while it shows, so no step measures after an answer.
+  assert.deepEqual(watch.verify(), [{ part: 'hands', count: 2, reached: 2 }, { part: 'controllers', count: 7, reached: 7 }, { part: 'both', count: 3, reached: 3 }]);
 });
 
 test('Headset VR and MR asks in MR, switches to VR and back, and reaches each substep in order', async t => {
@@ -2572,7 +2615,7 @@ test('Live Pointer reports a live change that reached the saved settings or outl
   assert.deepEqual(faults, ['Saved settings changed.', 'Temporary settings kept after Stop.']);
 });
 
-test('Next in Live Input skips the measuring but keeps the live changes and every question, and each row is marked moved on', async t => {
+test('Next in Live Input keeps the live changes and every question, and each row is marked moved on', async t => {
   const press = new AbortController();
   const { puts, events, readings } = await liveCheck(t, { part: 'input', press });
   assert.deepEqual(puts.map(body => body.headset), [{ hands: true }, { controllers: false }, { controllers: true }]);

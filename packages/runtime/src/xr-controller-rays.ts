@@ -102,6 +102,12 @@ export class ControllerRays extends THREE.Group {
       tipGapMm: drawn?.cursor.visible && drawn.beam.visible && drawn.tipGap !== null ? Math.round(drawn.tipGap * 1000) : null };
   }
 
+  /** The input whose ray meets a control, else the first with a ray: either hand may be the one pointing. */
+  pointing<T extends ControllerRayInput>(inputs: readonly T[]): T | undefined {
+    const rays = inputs.filter(i => !!i.ray);
+    return rays.find(i => !!this.drawn.get(i.id)?.hit) ?? rays[0];
+  }
+
   /** Removes every ray. */
   clearRays(): void {
     for (const [id, d] of [...this.drawn]) this.drop(id, d);

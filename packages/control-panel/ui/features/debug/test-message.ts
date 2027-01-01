@@ -69,7 +69,6 @@ const cueCopy: [RegExp, string][] = [
   [/recording the cameras/i, 'Hold one hand in view'],
   [/replaying the recording/i, 'Stop moving and leave the window open'],
   [/you can stop moving/i, 'You can stop moving'],
-  [/keep your hands and controllers as you answered/i, 'Keep your hands and controllers still'],
   [/switching.*Wear the headset/i, 'Wear the headset'],
   [/checking .*reload/i, 'Waiting for the app to reload'],
   [/checking that .* builds are current|checking that this PC has/i, 'Checking what the test needs'],
