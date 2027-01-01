@@ -92,6 +92,8 @@ export function eyeWidthResults({ full, panel, report, verdict }) {
 const panelIgnored = (panel, report) => !!report && !!panel && report.shown < report.page && Number(drawnSize(panel)?.split('x')[0]) >= report.page;
 /** The Eye width check's own failures, for the run's outcome. */
 export const eyeWidthFaults = ({ panel, report }) => panelIgnored(panel, report) ? ['Panel did not take effect.'] : [];
+/** Why a run that read Panel took no valid reading of it: without the page's eye width Panel draws the whole width like Full. */
+export const eyeWidthGaps = report => report ? [] : ['The page did not report its eye width.'];
 
 // The present check: the same hand timeline read with the host's present option off and on.
 
@@ -145,11 +147,11 @@ export function presentResults({ off, on }) {
       ['refreshes that repeated a picture', x => x.refreshes ? `${x.repeated} of ${x.refreshes}` : '-'],
     ].map(([label, read]) => `${label.padEnd(34)}${read(a).padStart(16)}${read(b).padStart(16)}`),
   ];
-  const gain = a.sampleToSync[0] !== null && b.sampleToSync[0] !== null ? a.sampleToSync[0] - b.sampleToSync[0] : null;
+  const gain = chainGain(a, b);
   const verdict = (() => {
     if (!on.optionSeen) return 'Not tested: the host did not present at the next refresh with the option on (see the present line of its host.log). Update XR Build, then run this again.';
     if (off.optionSeen) return 'Not tested: the host presented at the next refresh with the option off.';
-    if (gain === null || [a.presentCall, b.presentCall].includes(null)) return 'Not tested: a hand timeline gave no complete chain from sample to display. Keep a hand moving in front of the cameras for the whole recording.';
+    if (gain === null) return 'Not tested: a hand timeline gave no complete chain from sample to display. Keep a hand moving in front of the cameras for the whole recording.';
     const losses = [];
     if (a.pageFps !== null && b.pageFps !== null && a.pageFps - b.pageFps > RATE_LOSS_FPS) losses.push(`page fps fell ${fmt(a.pageFps - b.pageFps)}`);
     if (a.trackingFps !== null && b.trackingFps !== null && a.trackingFps - b.trackingFps > RATE_LOSS_FPS) losses.push(`tracking fps fell ${fmt(a.trackingFps - b.trackingFps)}`);
@@ -160,6 +162,23 @@ export function presentResults({ off, on }) {
   })();
   lines.push('', `Verdict: ${verdict}`);
   return lines;
+}
+
+/** How much the option on shortened sample to sync (fast draws), in ms; null when either variant gave no complete chain from sample to display. */
+const chainGain = (a, b) => a.sampleToSync[0] === null || b.sampleToSync[0] === null || [a.presentCall, b.presentCall].includes(null) ? null : a.sampleToSync[0] - b.sampleToSync[0];
+
+/**
+ * What makes the present check's run no reading of the option, each a short sentence for the run's outcome: Sync render with
+ * tracking on, where the option does nothing; a host that presented at the next refresh otherwise than its option asked; and,
+ * with both variants, no complete chain from sample to display. `variants` are `{ name, sync, optionSeen, analysis, phase }`;
+ * `analysis` is null without a hand timeline, which its own Hand timeline reading reports.
+ */
+export function presentGaps(variants) {
+  const gaps = variants.flatMap(v => [v.sync ? `Option ${v.name}: Sync render with tracking on.` : '',
+    v.optionSeen !== (v.name === 'on') ? `Option ${v.name}: ${v.optionSeen ? 'presented' : 'not presented'} at the next refresh.` : ''].filter(Boolean));
+  const [off, on] = variants;
+  if (off?.analysis && on?.analysis && chainGain(presentReadings(off), presentReadings(on)) === null) gaps.push('No complete chain from sample to display.');
+  return gaps;
 }
 
 // The shake check: five variants of the hand's path to the screen, each from its own hand timeline.
@@ -176,6 +195,19 @@ export const SHAKE_VARIANTS = [
   { file: 'smoothing-50', column: 'Smooth 50%', title: 'Smoothing, Prediction 50%, Sync render off', sync: false, layer: { prediction: 50 } },
   { file: 'smoothing-100', column: 'Smooth 100%', title: 'Smoothing, Prediction 100%, Sync render off', sync: false, layer: { prediction: 100 } },
 ];
+
+/**
+ * Why a shake variant's run is no reading of its Sync render with tracking, as a short sentence, or null when it is one. `s` is the
+ * host's status once the run set it up: Sync on at the plan's Render, Tracking and Rate step for the Sync on variant, else off.
+ */
+export function shakeSyncGap(variant, s) {
+  const state = s.frameGovernor === undefined ? 'not reported' : s.frameGovernor ? 'On' : 'Off', name = `${variant.column[0].toUpperCase()}${variant.column.slice(1)}`;
+  if (!variant.sync) return s.frameGovernor === false ? null : `${name}: Sync render with tracking ${state}.`;
+  if (!s.frameGovernor) return `${name}: Sync render with tracking ${state}.`;
+  const values = [s.frameGovernorMinFps, s.frameGovernorTargetHz, s.frameGovernorStepFps];
+  return values.join() === [SHAKE_SYNC.frameGovernorMinFps, SHAKE_SYNC.frameGovernorTargetHz, SHAKE_SYNC.frameGovernorStepFps].join() ? null
+    : `${name}: Render ${values[0] ?? '-'}, Tracking ${values[1] ?? '-'}, Rate step ${values[2] ?? '-'}.`;
+}
 
 /** The readings of one variant from its settled hand timeline and its status samples (null or empty where the run gave none). */
 export function shakeReadings({ analysis: a, phase }) {

@@ -66,7 +66,11 @@ export async function collectAppearance(run, part, presets, io) {
     // The tab's order: the app's choice, else the first listed preset, else the base default.
     const presetName = settings.preset ? presets.find(p => p.id === settings.preset)?.name ?? null : presets.find(p => p.id !== 'default')?.name ?? 'Default';
     const flagged = stop.moved();
-    reading({ ...settings, presetName, ...(flagged ? { movedOn: true } : {}) });
+    // MR that fell back to VR, because this browser has no mixed reality, is no reading of MR: the part is skipped and the run
+    // incomplete, as the Headset VR and MR test reads the same fallback.
+    const fellBack = mode === 'mr' && settings.mode === 'vr';
+    reading({ ...settings, presetName, ...(flagged ? { movedOn: true } : {}), ...(fellBack ? { skipped: true } : {}) });
+    if (fellBack) return { preset: presetName, mode: settings.mode, observed: false, skipped: 'MR fell back to VR.', movedOn: flagged };
     if (mode !== settings.mode) throw new Error(`The requested ${mode.toUpperCase()} appearance is unavailable in this session.`);
     // Every question waits for the app: asked before the launch, the reference left the wearer with the Quest's own hands and no app.
     // Nothing reads the run until the last answer, so the Quest menu shown over the app cannot fail the step.

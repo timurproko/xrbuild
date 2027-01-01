@@ -133,7 +133,7 @@ export async function captureInstalledPackage(selected, { seconds, waitSeconds, 
     cwd: pkg.cwd, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let launchError, observed, lastState, lastHands, fileError, failure;
-  let recording = false, trackingSamples = 0, handSamples = 0, statusSamples = 0;
+  let recording = false, trackingSamples = 0, handSamples = 0, statusSamples = 0, unreadableSamples = 0;
   const stdout = [];
   const done = new Promise(resolve => {
     child.once('error', error => { launchError = error; });
@@ -154,7 +154,11 @@ export async function captureInstalledPackage(selected, { seconds, waitSeconds, 
       return;
     }
     let status;
-    try { status = JSON.parse(line.slice(8)); } catch { log.record('The installed host reported an unreadable status line.'); return; }
+    try { status = JSON.parse(line.slice(8)); } catch {
+      log.record('The installed host reported an unreadable status line.');
+      if (recording) unreadableSamples++;
+      return;
+    }
     if (typeof status?.handState !== 'string') return;
     if (observed === undefined && !fileError) {
       try { observed = fileIdentity(pkg.file); } catch (error) { fileError = error; }
@@ -220,5 +224,7 @@ export async function captureInstalledPackage(selected, { seconds, waitSeconds, 
   }
   if (failure) throw failure;
   reading?.({ label:'Installed host', executableSha256:pkg.sha256, samples:statusSamples, trackingSamples, handSamples });
-  return [`The installed host reported hand frames. During the capture, ${trackingSamples} of ${statusSamples} status samples showed running tracking and ${handSamples} showed a hand.`];
+  // A status line the capture could not read is a sample its counts leave out, so they are no whole reading of the capture.
+  return { results: [`The installed host reported hand frames. During the capture, ${trackingSamples} of ${statusSamples} status samples showed running tracking and ${handSamples} showed a hand.`],
+    missing: unreadableSamples ? [`Unreadable status lines: ${unreadableSamples}.`] : [] };
 }
