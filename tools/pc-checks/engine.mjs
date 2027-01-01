@@ -11,7 +11,7 @@ import { movable } from './next.mjs';
 import { switchHeadsetModes as switchModes } from './mode-check.mjs';
 import { runHeadsetLane as runLane } from './mode-lane.mjs';
 import { MODE_LANES, NATIVE_STEP, matrixResults } from './mode-matrix.mjs';
-import { liveRenderMessage, liveSwitchUnavailableReason, renderChosen, renderDrawn, renderPatch, renderResults, renderSetting } from './render-results.mjs';
+import { liveSwitchUnavailableReason, renderChosen, renderDrawn, renderPatch, renderResults, renderSetting } from './render-results.mjs';
 import { dialogSettings } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
 import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
@@ -571,7 +571,7 @@ export class AppRun {
         // A change is judged against the readback before it; once moved on without one, the rest is missing, not measured.
         if (next.moved() || !before) { after.push(null); continue; }
         const patch = renderPatch(change);
-        step(...liveRenderMessage(patch));
+        step(renderSetting(patch));
         await this.setRendering(patch);
         let observed = null;
         // A return to 0 with no report for the preceding choice could still be the startup report.

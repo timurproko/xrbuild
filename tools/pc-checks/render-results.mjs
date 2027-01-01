@@ -6,7 +6,6 @@ export const liveRenderSettings = patch => Object.entries(patch).map(([key, valu
   : key === 'antialias' ? ['Anti-aliasing', ANTIALIAS_WORDS[value] ?? value] : ['Render scale', `${Math.round(value * 100)}%`]);
 export const liveRenderLabel = patch => liveRenderSettings(patch).map(([label, value]) => `${label} to ${value}`).join(' and ');
 export const renderSetting = patch => dialogSettings(...liveRenderSettings(patch)) || 'Render: Defaults';
-export const liveRenderMessage = patch => [`changing ${liveRenderLabel(patch)} while the app runs.`, undefined, renderSetting(patch)];
 // The page reports a choice only with a layer drawn for it; Foveation can still differ from the choice on that layer.
 export const renderChosen = (reading, patch) => !!reading && Object.entries(patch).every(([key, value]) => reading.chosen?.[key] === value);
 export const renderDrawn = (reading, patch) => ('foveation' in patch ? !reading.foveationSupported || reading.foveation === patch.foveation : true)

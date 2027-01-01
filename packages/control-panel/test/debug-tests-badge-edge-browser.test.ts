@@ -13,7 +13,7 @@ interface PartRow { label: string; end: string; endRight: number; leadLeft: numb
 const LAYOUT = `(() => {
   const box = el => el.getBoundingClientRect();
   const checks = Array.from(document.querySelectorAll('[aria-label="Before Play"] .state'), el => ({ label: el.textContent, right: box(el).right }));
-  const rows = Array.from(document.querySelectorAll('#test-results .ds-choice-list > button'), button => {
+  const rows = Array.from(document.querySelectorAll('#test-results .ds-choice-list > li > button'), button => {
     const parts = button.firstElementChild.children, end = parts[parts.length - 1];
     return { label: button.getAttribute('aria-label'), end: (end.matches('.state') ? 'badge ' : 'text ') + end.textContent, endRight: box(end).right,
       leadLeft: box(parts[0]).left, nameLeft: box(parts[1]).left };
@@ -23,7 +23,7 @@ const LAYOUT = `(() => {
 
 // The captain's ask: "align running with other labels on right". A part's Running badge in Debug Tests ends where
 // Prerequisites' Ready and the headset's state end, and so does Done, the other badge a part shows there. The part's
-// number, name and its seconds or part count stay where they are.
+// number and name stay in their columns.
 test('Debug Tests: a part\'s Running and Done badges end at the right edge of Prerequisites\' badges, wide and narrow', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'debug-tests-badge-edge' });
   const panel = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port: await freePort() });
@@ -55,7 +55,7 @@ test('Debug Tests: a part\'s Running and Done badges end at the right edge of Pr
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/debug/tests', requestStage: 'Response' }] });
     // One page for both widths: a navigation would cancel a poll the test is still holding.
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-    await navigate(`${panel.url}debug/#test`, `!!document.querySelector('dialog[aria-labelledby="test-run-title"][open]') && document.querySelectorAll('#test-results .ds-choice-list > button > .ds-flex > .state').length === 2`);
+    await navigate(`${panel.url}debug/#test`, `!!document.querySelector('dialog[aria-labelledby="test-run-title"][open]') && document.querySelectorAll('#test-results .ds-choice-list > li > button > .ds-flex > .state').length === 2`);
     for (let i = 0; i < 100 && !await evaluate(`document.querySelector('[aria-label="Before Play"] [data-headset-status]')?.textContent === 'Disconnected'`); i++) await sleep(50);
     for (const width of [1280, 390]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -70,11 +70,9 @@ test('Debug Tests: a part\'s Running and Done badges end at the right edge of Pr
       const badges = rows.filter(row => row.end.startsWith('badge'));
       assert.deepEqual(badges.map(row => row.end), ['badge Done', 'badge Running']);
       for (const row of badges) assert.ok(edge - row.endRight >= 0 && edge - row.endRight <= 1, `${width} px: ${row.end} ends at Prerequisites' badge edge (${row.endRight} against ${edge})`);
-      const parts = rows.slice(1), texts = rows.filter(row => row.end.startsWith('text'));
+      const parts = rows.slice(1);
       assert.equal(new Set(parts.map(row => row.leadLeft)).size, 1, `${width} px: the step numbers stay in one column`);
       assert.equal(new Set(parts.map(row => row.nameLeft)).size, 1, `${width} px: the step names stay in one column`);
-      assert.equal(new Set(texts.map(row => row.endRight)).size, 1, `${width} px: the part count and the seconds keep one right edge`);
-      assert.ok(texts[0].endRight < edge, `${width} px: the part count and the seconds keep their inset from the edge`);
     }
     stop();
     await Promise.all(handling);

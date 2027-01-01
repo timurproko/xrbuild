@@ -125,7 +125,12 @@ function debugTestLayout(status: string) {
   const prompt = pointer ? {id:'observe',question:displayInstruction!,choices:['Within a second','Took longer','Did not change','Could not tell'],settings:'Controller: Off'} : status === 'conflict' ? { id:'prepare',question:instruction,choices:['Retry preparation','Save failure'],recovery:true } : null;
   const preparation = { steps:['Check Headset Setup','Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'],current:status === 'done' ? 4 : 2 };
   const close = () => root.unmount();
-  root.render(<RunModal spec={spec} run={{ part:status === 'all' ? 'all' : part.id, current:render||pointer?part.id:null, preparation, instruction, displayInstruction, prompt, diagnostic:status === 'failed' ? instruction : undefined, canAdvance:render }} pending={false} stop={close} next={close} answer={close} />);
+  const answer = (value: string) => {
+    if (status !== 'conflict' || value !== 'Retry preparation') return close();
+    const question = 'First launch: is the app immersive with hands?';
+    root.render(<RunModal spec={spec} run={{part:part.id,current:part.id,instruction:question,prompt:{id:'observation',question,choices:['Yes','No','Could not tell']}}} pending={false} stop={close} next={close} answer={close} />);
+  };
+  root.render(<RunModal spec={spec} run={{ part:status === 'all' ? 'all' : part.id, current:render||pointer?part.id:null, preparation, instruction, displayInstruction, prompt, diagnostic:status === 'failed' ? instruction : undefined, canAdvance:render }} pending={false} stop={close} next={close} answer={answer} />);
 }
 
 try {
