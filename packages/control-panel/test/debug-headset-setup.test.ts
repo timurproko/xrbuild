@@ -3,9 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
-import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { createPackager } from '../../../embedded/plugins/platform-headset/packager/src/packager.mjs';
-import { PLATFORM_TOOLS } from '../../../embedded/plugins/platform-headset/packager/src/install.mjs';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { discoverPackagers, packagerFor } from '../src/packagers.ts';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -15,17 +14,16 @@ import type { CheckRun, TestState } from '../ui/shared/models/debug-tests.ts';
 test('Embedded Headset package waits for all Setup rows when adb already exists', async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'debug-headset-setup' });
   const config = path.join(workspace, 'config/plugins/platform-headset');
-  const tools = path.join(config, 'tools', `platform-tools-${PLATFORM_TOOLS.version}`);
+  const tools = path.join(config, 'tools', 'platform-tools-fixture');
   await fs.mkdir(tools, { recursive: true });
   await fs.writeFile(path.join(tools, process.platform === 'win32' ? 'adb.exe' : 'adb'), 'Not executed by this check');
-  await fs.writeFile(path.join(config, 'installed.json'), JSON.stringify({ platformTools: { version: PLATFORM_TOOLS.version, path: tools } }));
-  const packager = await createPackager({ core: REPO, workspace,
-    plugin: { id: 'platform-headset', sourceRoot: path.join(REPO, 'embedded/plugins/platform-headset') },
-    config: { file: path.join(config, 'config.json'), values: { toolchainConfigured: false, toolchainFile: 'toolchain.json' } },
-  });
+  await fs.writeFile(path.join(config, 'installed.json'), JSON.stringify({ platformTools: { version: 'fixture', path: tools } }));
+  const packagers = await discoverPackagers(REPO, workspace);
+  assert.ok(packagerFor(packagers, 'headset'), packagers.problems.join('
+'));
   const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port: await freePort() });
-  app.panel.packagers = { found: [{ dir: REPO, packager }], problems: [] };
-  t.after(() => app.close());
+  app.panel.packagers = packagers;
+  onTeardown(t, () => app.close());
   await new Promise<void>((resolve, reject) => app.server.once('error', reject).listen(app.port, '127.0.0.1', resolve));
   const originalFetch = globalThis.fetch;
   let copies = 0;

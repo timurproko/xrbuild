@@ -121,7 +121,7 @@ function createPanelState(initialNavigationRequest: { page: string | null }) {
     sectionNameEdit: null as { index: number; edit: any } | null,
     platformWidthWatch: null as any,
     runDockVisible: false,
-    progressJobId: null as string | null,
+    progressJobId: null as number | null,
     progressError: null as any,
     publishRetryOperation: 'publish',
     progressPublisher: null as { running: string; done: string; failed: string; message: string; success: string; retry?: () => Promise<void> } | null,

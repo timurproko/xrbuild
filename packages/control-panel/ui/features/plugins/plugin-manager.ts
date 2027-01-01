@@ -39,7 +39,7 @@ type PluginSample = { id: string; name: string; description?: string };
 type PluginInventory = { plugins: Plugin[]; services?: unknown };
 type ChoiceOptionsResponse = { options?: ChoiceOption[]; problem?: string };
 
-const publisherJobs = new Map<string, { publisher: string; action: PublisherAction }>();
+const publisherJobs = new Map<number, { publisher: string; action: PublisherAction }>();
 
 /**
  * Options of plugin-supplied `choice` fields, per plugin, field and the values of the fields it depends on. The
@@ -374,7 +374,7 @@ async function runPublisherAction(pluginId: string, kind: PublisherAction, publi
   if (!PUBLISHER_JOB_TEXT[kind] || !publisher || pluginPaused(state.managedPlugins.find(p => p.id === pluginId))) return;
   if (button) button.disabled = true;
   try {
-    const job = await api<{ id: string }>('POST', `/api/plugins/manage/${encodeURIComponent(pluginId)}/publishers/${encodeURIComponent(publisher)}/${kind}`, {});
+    const job = await api<{ id: number }>('POST', `/api/plugins/manage/${encodeURIComponent(pluginId)}/publishers/${encodeURIComponent(publisher)}/${kind}`, {});
     publisherJobs.set(job.id, { publisher, action: kind });
     // A setup step that is not an installation (for example "Enable website hosting") names itself.
     const label = kind === 'setup' ? button?.textContent.trim() : null;

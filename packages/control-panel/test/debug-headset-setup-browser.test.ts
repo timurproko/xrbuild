@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { installPlatformTools, installedPlatformTools, PLATFORM_TOOLS } from '../../../embedded/plugins/platform-headset/packager/src/install.mjs';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { discoverPackagers, packagerFor } from '../src/packagers.ts';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -13,12 +13,15 @@ import type { CheckRun, TestState } from '../ui/shared/models/debug-tests.ts';
 
 // Intent: the Embedded Headset package test uses the same Setup licence and Install press, resumes the same run, and names a later failure.
 test('Embedded Headset package installs on press and resumes through the test window', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'debug-headset-setup-browser' });
+  const workspace = await temporaryDirectory(t, { prefix: 'headset-setup-ui' });
   const config = path.join(workspace, 'config/plugins/platform-headset');
-  const platformTools = path.join(config, 'tools', `platform-tools-${PLATFORM_TOOLS.version}`);
+  const platformTools = path.join(config, 'tools', 'platform-tools-fixture');
   const record = path.join(config, 'installed.json');
-  const context = { core: REPO, workspace, plugin: { id: 'platform-headset', sourceRoot: path.join(REPO, 'embedded/plugins/platform-headset') },
-    config: { file: path.join(config, 'config.json'), values: {} } };
+  const packagers = await discoverPackagers(REPO, workspace);
+  const found = packagerFor(packagers, 'headset');
+  assert.ok(found?.packager.setupStatus, packagers.problems.join('
+'));
+  const realStatus = found.packager.setupStatus.bind(found.packager);
   const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port: await freePort(),
     debugTestRunner: async (_run, io) => {
       await io.prepareHeadsetPackage?.({ id: 'dev.embeddedcheck.app', title: 'Embedded Check', version: '1.0.0' });
@@ -26,22 +29,24 @@ test('Embedded Headset package installs on press and resumes through the test wi
       throw new Error("Headset package did not finish: Meta's Android Browser Helper is missing or fails its pin; use Headset Setup to install or repair it.");
     },
   });
-  app.panel.packagers = { found: [{ dir: REPO, packager: {
-    name: 'headset', label: 'Headset', target: 'webxr', identityFields: [], validate: () => [],
+  app.panel.headsetStatus = async () => ({ tools: true, quest: null, reason: 'No Quest is connected over USB.', problem: false });
+  found.packager = { ...found.packager,
     async setupStatus() {
-      const ready = !!await installedPlatformTools(context);
-      return { state: ready ? 'ready' : 'setup-required', steps: [{ id: 'platform-tools', label: 'Android platform-tools (adb)',
-        state: ready ? 'ready' : 'missing', installable: true, termsUrl: PLATFORM_TOOLS.license }] };
+      const row = (await realStatus()).steps?.find(step => step.id === 'platform-tools');
+      assert.ok(row);
+      return { state: row.state === 'ready' ? 'ready' : 'setup-required', steps: [{ ...row, installable: true }] };
     },
-    async setup({ log, signal }) {
-      // Substitute unpacked tool bytes, not readiness or the receipt the shared job verifies.
+    async setup({ signal }) {
+      // Record disposable tool bytes instead of downloading or executing adb. Status still checks the real receipt.
+      signal?.throwIfAborted();
       await fs.mkdir(platformTools, { recursive: true });
       await fs.writeFile(path.join(platformTools, process.platform === 'win32' ? 'adb.exe' : 'adb'), 'Not executed by this check');
-      await installPlatformTools(context, { log, signal, extract: () => assert.fail('No vendor archive is needed'), fetchImpl: () => assert.fail('No download is needed') });
+      await fs.writeFile(record, JSON.stringify({ platformTools: { version: 'fixture', path: platformTools } }));
     },
     async build() { throw new Error('No package or device is needed to exercise the Setup window'); },
-  } }], problems: [] };
-  t.after(() => app.close());
+  };
+  app.panel.packagers = packagers;
+  onTeardown(t, () => app.close());
   await new Promise<void>((resolve, reject) => app.server.once('error', reject).listen(app.port, '127.0.0.1', resolve));
   const post = (route: string, body: object) => fetch(`${app.url}api/debug/tests/${route}`, {
     method: 'POST', headers: { origin: new URL(app.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
