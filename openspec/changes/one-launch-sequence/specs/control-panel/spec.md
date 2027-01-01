@@ -18,7 +18,7 @@ A Play press on Browser, Desktop or Headset SHALL take the launch lock before ru
 
 ### Requirement: Stop ends a launch at any step
 
-Stop SHALL end a launch during admission, the job queue, the Dev server wait and the browser window or host wait, leave no browser, host, Dev server or app build running, and free the lock only once the work the launch started and the run's shutdown have ended. Stop SHALL cancel a Play that has not reached its door and SHALL NOT cancel a build the launch did not start. Cancel in Jobs on a launch job SHALL do the same. The run bar's Stop control SHALL keep the rules it has on main (disabled while the bar reads Launching except where the runner already started, as Headset and a Desktop host that is running before its caption changes do); Stop by request and Cancel in Jobs SHALL end a launch at any step whatever the bar shows. A stopped launch SHALL show no dialog and SHALL say "The launch was stopped" on every platform.
+Stop SHALL end a launch during admission, the job queue, the Dev server wait and the browser window or host wait, leave no browser, host, Dev server or app build running, and free the lock only once the work the launch started and the run's shutdown have ended.
 
 #### Scenario: Stop during admission
 - **WHEN** Stop is pressed while the press is still in admission
@@ -39,3 +39,19 @@ A failed launch SHALL write one panel log line naming the app, platform, failing
 #### Scenario: A launch whose browser window never appears
 - **WHEN** the browser window does not appear
 - **THEN** one line names Browser, the app, the step, each step's milliseconds and the reason
+
+### Requirement: Stop's reach and the run bar
+
+Stop SHALL cancel a Play that has not reached its door and SHALL NOT cancel a build the launch did not start. Cancel in Jobs on a launch job SHALL do the same.
+
+#### Scenario: A build the launch did not start
+- **WHEN** Stop is pressed while a build the launch only joined is running
+- **THEN** that build keeps running and the launch ends as stopped
+
+### Requirement: The run bar and a stopped launch
+
+The run bar's Stop control SHALL keep the rules it has on main (disabled while the bar reads Launching except where the runner already started, as Headset and a Desktop host that is running before its caption changes do); Stop by request and Cancel in Jobs SHALL end a launch at any step whatever the bar shows. A stopped launch SHALL show no dialog and SHALL say "The launch was stopped" on every platform.
+
+#### Scenario: A stopped launch
+- **WHEN** a launch is stopped on any platform
+- **THEN** no dialog appears and the reason reads "The launch was stopped"
