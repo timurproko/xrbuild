@@ -15,3 +15,7 @@
 
 - [x] 4.1 The running test dialog's title takes the header's full width, with the step count at the left under it and Running at the right; the dialog layout browser test reads both edges
 - [x] 4.2 The answers, Other, Next and Stop test sit in one row at the dialog's foot, Stop test last, in view in a short or narrow window; the dialog browser test reads the row and the Design gallery shows App launch
+
+## 5. Debug test step results
+
+- [x] 5.1 Each step in the Tests list shows the outcome of the newest result that reached it on the chosen platform and app, selected or not, from the saved results; a unit test reads the labels from real saved runs and a browser test reads them across selection, reload and a deletion

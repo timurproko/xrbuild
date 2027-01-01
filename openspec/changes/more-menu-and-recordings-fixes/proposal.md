@@ -7,7 +7,7 @@ that note is not wanted either, and the headset media sync reading behind it ser
 saved as Untitled take, while a photo from the same app is named after it; a take should be named after its app too.
 The running Debug test dialog kept Next and Stop test at the header's right, squeezing a step name such as Each
 connected monitor in turn onto three lines, with Running before the step count while the step rows keep their pills at
-the right.
+the right. In a test's Tests list a step showed Done only while it was selected, so what was done could not be seen.
 
 ## What Changes
 
@@ -22,12 +22,16 @@ the right.
   left and Running at the right, on the edge of the step rows' pills. Next, Stop test and every answer sit in one row
   at the dialog's foot, Stop test last, in view while the body scrolls in a short or narrow window.
 
+- Each step in a Debug test's Tests list shows the outcome of the newest result that reached it on the platform and app
+  chosen in Run, selected or not, read from the saved results; All steps shows its own runs' outcome.
+
 ## Capabilities
 
 ### Modified Capabilities
 
 - `control-panel`: hover text in the status bar's More menu.
-- `debug-module`: the running test dialog's header and its one row of controls.
+- `debug-module`: the running test dialog's header and its one row of controls, and each step's latest result in the
+  Tests list.
 - `hand-recorder`: no media sync note in Recordings, and Hands takes named after their app.
 - `pc-checks`: no media sync reading in Headset stereo photos.
 

@@ -10,6 +10,7 @@ import { runControlTarget, setRunControlTarget, type RunControlHost } from '../.
 import { useStoredValue } from '../../shared/storage.ts';
 import type { CheckItem, CheckRun, TestState } from '../../shared/models/debug-tests.ts';
 import { RunModal } from './run-modal.tsx';
+import { stepLabels } from './step-labels.ts';
 import { HeadsetNeed } from '../apps/headset-status.tsx';
 import { APP_ICON_FALLBACK, appIconSrc, type IconProject } from '../apps/app-icon.ts';
 import { PathDialog, testApi, TestHistory } from './test-files.tsx';
@@ -74,7 +75,8 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
   const platform = run?.platform ?? (spec.platforms.length === 1 ? spec.platforms[0] : spec.platforms.includes(platformChoice ?? '') ? platformChoice! : spec.platforms[0]);
   const folded = new Set<string>(readList(foldedGroups)), fold=(title:string)=>{const next=new Set(folded);if(!next.delete(title))next.add(title);setFoldedGroups(JSON.stringify([...next]));};
   const {needs,warnings}=preparation(spec,platform,selectedApp,state.exe), history=state.history.filter(r=>r.check === spec.id);
-  const recent = history.find(r=>r.part===part && r.platform===platform && r.app===app);
+  // Each step shows the newest result that reached it on the platform and app chosen in Run, selected or not.
+  const labels = stepLabels(spec, history.filter(r=>r.platform===platform && r.app===app), run?.status==='Running' && run.check===spec.id ? run : null);
   const running=run?.status==='Running', showing=mode==='test' || !!run, stateLabel=running?'Running':state.busy?'Busy':warnings.includes('Choose a workspace app.')?'Choose app':warnings.length || linkError?'Not ready':'Ready';
   // Reads can finish out of order: one shows unless a read started after it already shows. Showing only the latest read
   // started would keep the page at an old step for as long as panel events start reads faster than one finishes, as a
@@ -146,7 +148,7 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
         {needs.length>0 && <ul className="ds-setup-checks ds-setup-even" aria-label="Before Play">{needs.map(need=><li className="ds-setup-step" key={need.text}><span className="ds-setup-label">{need.text}</span>{need.live==='headset'?<HeadsetNeed/>:need.live==='met'?<Badge tone="ok">Ready</Badge>:need.live==='free'?(state.busy && !run?<Badge tone="warn">Busy</Badge>:<Badge tone="ok">Free</Badge>):null}</li>)}</ul>}
       </Card>
       <Card><Stack><Tabs label="Test results" selected={tab} onSelect={setTab} tabs={[{key:'steps',label:'Tests',count:spec.parts.length,panelId:'test-results'},{key:'history',label:'Results',count:history.length,panelId:'test-results'}]} actions={<Popover icon="more-vertical" label="Actions">{close=><><MenuItem onClick={()=>{close();consoleDrawer()?.show('log');}}>Open Logs</MenuItem><MenuItem disabled={!history.some(r=>r.files.length)} onClick={()=>{close();setPathMenu(true);}}>Copy local path</MenuItem></>}</Popover>} />
-      <div id="test-results" role="tabpanel">{tab==='history'?<TestHistory runs={history} spec={spec} appName={v=>projects.find(p=>p.id===v)?.manifest?.name ?? v} targets={targets} remove={run=>void action(()=>testApi('/delete',{run}))} warn={notify}/>:<ul className="ds-choice-list ds-setup-checks ds-setup-even ds-setup-choices" aria-label="Test steps">{[...(spec.parts.length>1?[{id:'all',name:'All steps',seconds:undefined}]:[]),...spec.parts].map(p=><li className="ds-setup-step" key={p.id}><button type="button" aria-label={p.name} aria-pressed={p.id===part || spec.parts.length===1} onClick={()=>setPart(p.id)}><Flex as="span" gap={8}>{p.id==='all'?<Icon name="layers"/>:<span className="muted mono">{String(spec.parts.indexOf(p)+1).padStart(2,'0')}</span>}<span>{p.name}</span><Spacer/>{(run?.completed ?? recent?.completed)?.includes(p.id) ? <Badge tone="neutral">Done</Badge> : running && run.current===p.id ? <Badge tone="run">Running</Badge>:null}</Flex></button></li>)}</ul>}</div></Stack></Card>
+      <div id="test-results" role="tabpanel">{tab==='history'?<TestHistory runs={history} spec={spec} appName={v=>projects.find(p=>p.id===v)?.manifest?.name ?? v} targets={targets} remove={run=>void action(()=>testApi('/delete',{run}))} warn={notify}/>:<ul className="ds-choice-list ds-setup-checks ds-setup-even ds-setup-choices" aria-label="Test steps">{[...(spec.parts.length>1?[{id:'all',name:'All steps',seconds:undefined}]:[]),...spec.parts].map(p=><li className="ds-setup-step" key={p.id}><button type="button" aria-label={p.name} aria-pressed={p.id===part || spec.parts.length===1} onClick={()=>setPart(p.id)}><Flex as="span" gap={8}>{p.id==='all'?<Icon name="layers"/>:<span className="muted mono">{String(spec.parts.indexOf(p)+1).padStart(2,'0')}</span>}<span>{p.name}</span><Spacer/>{labels.has(p.id) && <Badge tone={labels.get(p.id)!.tone}>{labels.get(p.id)!.word}</Badge>}</Flex></button></li>)}</ul>}</div></Stack></Card>
       {(linkError || state.error) && <EmptyState error role="alert">{linkError || state.error}</EmptyState>}</Stack>
     </>}
     {running && <RunModal run={run} spec={spec} pending={pending} stop={stop} next={()=>void action(()=>testApi('/next',{run:run.id}),true)} answer={answer=>void action(()=>testApi('/answer',{run:run.id,prompt:run.prompt?.id,answer}),true)} />}

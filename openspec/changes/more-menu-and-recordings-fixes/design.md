@@ -53,6 +53,14 @@ state, from the shared component. No change to what the controls do, to the dots
   title's text and the Running pill at the right. The header's padding equals the body's, so the pill ends on the edge
   of the step rows' pills.
 
+- A step's label is the outcome of the newest result that reached it, the running one first, then the saved results
+  newest first. An All steps run labels All steps with its outcome, each step it finished Done and the step it ended on
+  with its outcome; a step run alone labels that step. A test of one step lists no All steps, so its All steps runs
+  label that step. Results are filtered by the platform and app chosen in Run, since a result on another headset path
+  or app says nothing about this one; the XR Build version is not compared, so an older build's result keeps its label
+  until a newer run replaces it. The labels are read from the same saved history Results lists, so a reload, another
+  test or a deletion shows them as saved.
+
 ## Risks / Trade-offs
 
 - A person who relied on the hover text to learn that Rebuild rebuilds everything no longer sees it; the label and the

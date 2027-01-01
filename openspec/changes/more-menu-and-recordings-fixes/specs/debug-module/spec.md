@@ -117,3 +117,30 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 #### Scenario: A photo outlives the test's copy
 - **WHEN** a test that took a photo of its app ends and removes its copy of the app
 - **THEN** the photo stays in Recordings
+
+## ADDED Requirements
+
+### Requirement: Each Debug test step shows its latest result
+Each step in a Debug test's Tests list SHALL show, at its right, the outcome of the newest saved or running result that reached it on the platform and app chosen in Run, whether it is selected or not. The labels SHALL come from the saved results, so they stay after switching tests or reloading, and SHALL go with a deleted result.
+
+#### Scenario: Steps a run reached
+- **WHEN** a run of All steps finished two steps and failed on the third
+- **THEN** All steps shows Failed, the first two steps show Done and the third shows Failed, with no label on the steps it did not reach
+- **AND** the labels stay when another step is selected, another test is chosen and chosen again, or the page is reloaded
+
+#### Scenario: A step run again
+- **WHEN** a step was run on its own after an All steps run that reached it
+- **THEN** that step shows the newer run's outcome
+
+#### Scenario: A running test
+- **WHEN** a test is running
+- **THEN** All steps or the running step shows Running, and each step it finished shows Done
+
+#### Scenario: Another platform or app
+- **WHEN** the platform or app chosen in Run differs from the one a result was taken on
+- **THEN** that result labels no step, and the labels show that platform and app's own latest results, or none
+- **AND** a result taken with an older XR Build version still labels its steps until a newer run or a deletion replaces it
+
+#### Scenario: A deleted result
+- **WHEN** the result behind a step's label is deleted
+- **THEN** the step shows the next newest result that reached it, or no label
