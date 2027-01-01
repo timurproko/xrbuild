@@ -75,7 +75,7 @@ function ResultRow({ run, scope, app, platform, remove, warn }: { run: CheckRun;
   return <><Item tone={look.tone} title={scope} detail={`${app} · ${platform} · ${when}`} data-run={run.id}
     value={<><IconButton icon="copy" className="ds-item-reveal" label={`Copy ZIP of result ${name}`} tooltip={zip ? 'Copy file' : 'No ZIP for this run'} disabled={!zip} onClick={event => zip && void copy(event.currentTarget, zip)} />
       <IconButton icon="trash" tone="danger" className="ds-item-reveal" label={`Delete result ${name}`} tooltip="Delete" onClick={() => ask(true)} /><Badge tone={look.tone}>{look.word}</Badge></>}
-    body={<><details open={open} onToggle={event => toggle(event.currentTarget.open)}><summary>report{run.finalized ? <span className="job-time">{duration(run.finalized - run.start)}</span> : null}</summary>
+    body={<><details open={open} onToggle={event => toggle(event.currentTarget.open)}><summary>Report{run.finalized ? <span className="job-time">{duration(run.finalized - run.start)}</span> : null}</summary>
       {open && text !== null && <Stack>
         <CodeBlock variant="log" copy={{ label: 'Copy full report', onClick: event => void copyWithStatus(event.currentTarget, () => text) }}>{text}</CodeBlock>
         <SavedFiles run={run} copy={copy} warn={warn} />

@@ -19,7 +19,7 @@ const FIRST_BADGE = `(() => { const badge = document.querySelector('#test-result
   if (!badge) return null; const box = badge.getBoundingClientRect(), panel = document.querySelector('#test-results').getBoundingClientRect();
   return { word: badge.textContent, right: box.right - panel.right, top: box.top - panel.top, bottom: box.bottom - panel.top, panel: [panel.top, panel.right] }; })()`;
 
-test('Debug Tests keeps the first row\'s badge in one place between Tests and Results, wide and narrow', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('Debug Tests keeps the first row\'s badge in one place between Tests and Results, wide and narrow, and starts each label with a capital', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'debug-tests-badge-place' }), diagnosticsDir = path.join(workspace, 'diagnostics');
   // One saved All steps run of Headset Render variants that failed on step 03 after 01 and 02.
   const archive = new TestArchive(diagnosticsDir);
@@ -50,5 +50,11 @@ test('Debug Tests keeps the first row\'s badge in one place between Tests and Re
       assert.ok(Math.abs(tests.top - results.top) <= 0.5 && Math.abs(tests.bottom - results.bottom) <= 0.5,
         `${width} px: the badge spans ${tests.top}–${tests.bottom} in Tests and ${results.top}–${results.bottom} in Results`);
     }
+    // Both tabs start each label with a capital: Results' badge and Report, and every step's badge.
+    const labels = await evaluate(`[...document.querySelectorAll('#test-results .item :is(.state, summary)')].map(e => e.firstChild.textContent)`) as string[];
+    await evaluate(`${TAB('Tests')}.click()`);
+    for (const end = Date.now() + 10000; Date.now() < end && !await evaluate(`document.querySelectorAll('[aria-label="Test steps"] .state').length === 4`); await sleep(50));
+    labels.push(...await evaluate(`[...document.querySelectorAll('[aria-label="Test steps"] .state')].map(e => e.textContent)`) as string[]);
+    assert.deepEqual(labels.sort(), ['Done', 'Done', 'Failed', 'Failed', 'Failed', 'Report'], `labels read ${labels.join(', ')}`);
   });
 });
