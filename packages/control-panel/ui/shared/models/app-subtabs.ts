@@ -8,13 +8,15 @@ export interface AttentionField {
   /** Something about the field's value that needs a look, such as a chosen microphone that is not connected. */
   warning?: string;
   select?: { error?: string | null };
+  /** A dropdown's own colour (Theme's), drawn after it. */
+  color?: { error?: string | null };
 }
 
 export interface Subtab<F> { key: string; title: string; fields: F[] }
 export interface SubtabDot { dot: 'warning'; dotLabel: string }
 
 /** What a field's warning dot says: its error, or its warning; null when it needs nothing. */
-export const fieldAttention = (field: AttentionField): string | null => field.error || field.select?.error || field.warning || null;
+export const fieldAttention = (field: AttentionField): string | null => field.error || field.select?.error || field.color?.error || field.warning || null;
 
 /** A small tab's warning dot: what its first field that needs attention says, or nothing. */
 export function subtabDot(fields: readonly AttentionField[]): SubtabDot | null {

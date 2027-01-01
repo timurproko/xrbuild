@@ -121,6 +121,8 @@ export function installOverlayScrollbars(doc = document) {
     for (const element of candidates) if (element && !regions.has(element)) {regions.set(element,[]);resize.observe(element);}
   }
   const SIDE_PANELS = '.ds-workspace-sidebar, .debug-panel, .hands-panel';
+  // The workspace takes over the page's scrolling while the console drawer is open (console-layout.css).
+  const MAIN_SCROLL = 'body > .ds-workspace-layout, body > #hands-app > .ds-workspace-layout';
   function viewport(element, isPage, inset) {
     const popup = isPage ? null : element.closest(':popover-open, dialog:modal, .dropdown-list');
     // Top-layer content and portaled dropdowns are above page chrome; ordinary scrollers still stop at it.
@@ -129,17 +131,7 @@ export function installOverlayScrollbars(doc = document) {
     const box = isPage ? {left:0,top:0,right:win.innerWidth,bottom:win.innerHeight} : element.getBoundingClientRect();
     const result = {left:box.left,top:box.top,right:box.right,bottom:box.bottom};
     let endGap = 0;
-    if (isPage) {
-      // The page's bar starts where the content starts: below the sticky header and the page's top padding, level
-      // with the top of the side panels' cards.
-      const header = doc.querySelector('.ds-app-bar, .top');
-      if (header && win.getComputedStyle(header).position !== 'static') {
-        const start = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--ds-workspace-block-start')) || 0;
-        result.top = Math.max(result.top, header.getBoundingClientRect().bottom + start);
-        // ...and ends as far above the bottom chrome as it starts below the header.
-        endGap = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--ds-workspace-block-end')) || 0;
-      }
-    } else {
+    if (!isPage) {
       result.left += element.clientLeft;result.top += element.clientTop;
       result.right = result.left + element.clientWidth;result.bottom = result.top + element.clientHeight;
       // A console tab's bar keeps the tab's own top and bottom padding as its inset, like the page's bar.
@@ -180,6 +172,17 @@ export function installOverlayScrollbars(doc = document) {
         if (parent === popup) break;
       }
       if (area) {result.top = area.top;result.bottom = area.bottom;}
+    }
+    // The main scroll area's bar (the page's, or the workspace's while the console drawer is open) starts where the
+    // content starts: below the sticky header and the page's top padding, level with the top of the side panels' cards.
+    if (isPage || element.matches(MAIN_SCROLL)) {
+      const header = doc.querySelector('.ds-app-bar, .top');
+      if (header && win.getComputedStyle(header).position !== 'static') {
+        const start = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--ds-workspace-block-start')) || 0;
+        result.top = Math.max(result.top, header.getBoundingClientRect().bottom + start);
+        // ...and ends as far above the bottom chrome (the status bar or the drawer) as it starts below the header.
+        endGap = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--ds-workspace-block-end')) || 0;
+      }
     }
     result.left = Math.max(0,result.left);result.top = Math.max(0,result.top);
     const tops = chrome.filter(v=>v<0).map(v=>-v),bottoms = chrome.filter(v=>v>0);
