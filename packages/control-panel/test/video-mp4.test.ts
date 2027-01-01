@@ -1,5 +1,4 @@
-// Intent: XR2-968 pc-capture. A recorded clip is a fragmented MP4 whose finished fragments are counted without decoding it; a stereo
-// clip keeps both eyes in one timeline (the fixture, made by ffmpeg: 2 s at 10 fps, 160x120 per eye, a keyframe every 5 frames).
+// Intent: XR2-968 pc-capture. A recorded clip is a fragmented MP4 whose finished fragments are counted without decoding it; a stereo clip keeps both eyes in one timeline (the fixture, made by ffmpeg: 2 s at 10 fps, 160x120 per eye, a keyframe every 5 frames).
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';

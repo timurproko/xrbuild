@@ -27,12 +27,12 @@ test('a panel started with a recordings root lists its Hands takes and saves pho
   assert.equal(path.dirname(photo.target), path.join(recordingsRoot, 'recordings', 'photo', 'sample'), 'a new photo goes to the recordings root');
 });
 
-// Intent: the video browser tests' check that the Recorder reads only their empty recordings root can fail: a panel left on a profile that holds a take is refused.
-test('the own-recordings check refuses a panel whose Recorder reads a library with a take in it', async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'rec-root-workspace' }), profile = process.env.USERPROFILE, standIn = await temporaryDirectory(t, { prefix: 'rec-root-profile' });
-  process.env.USERPROFILE = standIn; t.after(() => { process.env.USERPROFILE = profile; });
-  await writeHandsTake(path.join(standIn, '.xrbuild', 'recordings', 'hands'), 'Profile take', new Date(Date.now() - 60000).toISOString(), true);
-  const panel = createServer({ repo: REPO, workspace, port: await freePort() });
+// Intent: the browser tests' check that the Recorder reads only the recordings root their panel was given can fail: a Recorder that activated on another disposable folder never lists the take seeded in the configured one.
+test('the own-recordings check refuses a panel whose Recorder reads a different recordings root and accepts one that reads its own', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'rec-root-workspace' }), recordingsRoot = await temporaryDirectory(t, { prefix: 'rec-root' });
+  const panel = createServer({ repo: REPO, workspace, port: await freePort(), recordingsRoot });
   onTeardown(t, () => panel.close());
-  await assert.rejects(assertOwnRecordingsOnly(panel), /reads only the empty disposable recordings root/);
+  await assertOwnRecordingsOnly(panel);
+  panel.panel.recordingsUserRoot = await temporaryDirectory(t, { prefix: 'rec-root-other' });
+  await assert.rejects(assertOwnRecordingsOnly(panel), /reads only the recordings root the panel was given/);
 });

@@ -66,11 +66,16 @@ export async function writeHandsTake(folder: string, name: string, createdUtc: s
   return { id, file };
 }
 
-/** Before any page opens: the Recorder lists no Hands take, so a panel reading a library other than its own empty recordings root shows itself by listing that library's takes. */
+/** Before any page opens: a known disposable Hands take in the panel's configured recordings root must be the Recorder's only entry, so a Recorder reading another library cannot pass; the take is then removed, leaving the root empty. */
 export async function assertOwnRecordingsOnly(panel: ReturnType<typeof createServer>) {
+  const root = panel.panel.recordingsUserRoot, entries = async () => (await panel.panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { entries: { id: string }[] } | undefined)?.entries.map(entry => entry.id);
+  assert.ok(root, 'the panel has a configured recordings root');
+  const seeded = await writeHandsTake(path.join(root, 'recordings', 'hands'), 'Own check take', new Date(Date.now() - 60000).toISOString(), true);
   await panel.panel.extensions.refresh();
-  const listed = await panel.panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { entries: { id: string }[] } | undefined;
-  assert.deepEqual(listed?.entries, [], 'the Recorder reads only the empty disposable recordings root');
+  assert.deepEqual(await entries(), [seeded.id], 'the Recorder reads only the recordings root the panel was given');
+  await Promise.all([seeded.file, seeded.file.replace(/\.json$/, '.meta.json')].map(file => fs.rm(file)));
+  await panel.panel.extensions.refresh();
+  assert.deepEqual(await entries(), [], 'the checked take is gone and the root is empty again');
 }
 
 /** `at` is when it was made, in epoch milliseconds. */

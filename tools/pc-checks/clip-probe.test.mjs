@@ -1,5 +1,4 @@
-// Intent: the Debug Tests Station comparison must tell a decoded stereo clip from a header-only file, the wrong eye and a stalled
-// cadence (captain's direction for the video comparison: one entry reads actual mode, cadence, seek and selected-eye pixels).
+// Intent: the Debug Tests Station comparison must tell a decoded stereo clip from a header-only file, the wrong eye and a stalled cadence (captain's direction for the video comparison: one entry reads actual mode, cadence, seek and selected-eye pixels).
 import assert from 'node:assert/strict';
 import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -52,8 +51,7 @@ test('a real clip reads back with its pictures, its seek and its first colour; b
   assert.match((await probeClip(tools, Buffer.from('not a clip'))).error, /./);
 });
 
-// Intent: verdict finding make-station-log-prove-the-cases: the log reads the stored clip's codec and picture count once, and each
-// saved eye's size and colour against the stored clip's matching half.
+// Intent: verdict finding make-station-log-prove-the-cases: the log reads the stored clip's codec and picture count once, and each saved eye's size and colour against the stored clip's matching half.
 test('a stored clip is read against its format, and each saved eye against half of it', () => {
   const source = { codec: 'h264', width: 320, height: 120, pictures: 60, first: [252, 0, 0], second: [0, 0, 252] };
   const eye = over => ({ codec: 'h264', width: 160, height: 120, pictures: 60, first: [250, 0, 0], ...over });
@@ -69,8 +67,7 @@ test('a stored clip is read against its format, and each saved eye against half 
   assert.match(bad, /right file: h264, half the width, 160x120; its colour is not the right half/);
 });
 
-// Intent: XR2-1065 finding make-station-log-prove-the-cases: where two candidates cannot be told apart the log says NOT PROVEN, never the
-// first one's name. Colours 30 apart sit inside the 40 tolerance of each other, so both eye assignments match the photo.
+// Intent: XR2-1065 finding make-station-log-prove-the-cases: where two candidates cannot be told apart the log says NOT PROVEN, never the first one's name. Colours 30 apart sit inside the 40 tolerance of each other, so both eye assignments match the photo.
 test('eyes that fit the photo either way round, and a stored clip whose halves are one colour, are not named as matched', () => {
   const close = { left: [100, 0, 0], right: [130, 0, 0] };
   const either = describeProbe('t', clip, decoded(), decoded({ first: [100, 0, 0] }), decoded({ first: [130, 0, 0] }), close).join(' ');

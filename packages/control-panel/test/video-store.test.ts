@@ -1,6 +1,4 @@
-// Intent: XR2-979 review findings contain-video-storage and recover-only-abandoned-clips. The video library never writes
-// through a link planted at `recordings` or the video folder, never leaves a stray temporary behind, and a clip whose writer
-// is gone is recovered by one panel only.
+// Intent: XR2-979 review findings contain-video-storage and recover-only-abandoned-clips. The video library never writes through a link planted at `recordings` or the video folder, never leaves a stray temporary behind, and a clip whose writer is gone is recovered by one panel only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -40,8 +38,7 @@ test('a clip is begun and finished through temporary names of its own, leaving n
 });
 
 // Intent: XR2-979 plan "the file decides" and review finding recover-only-abandoned-clips. A clip whose writer process (its id
-// AND its start time) still runs is never finished by anyone else; one whose writer is gone, or whose id another process was
-// given since, is finished from what its file holds.
+// AND its start time) still runs is never finished by anyone else; one whose writer is gone, or whose id another process was given since, is finished from what its file holds.
 test('a clip is left alone while its writer runs, and finished once the writer is gone or its id was reused', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), started = 1_800_000_000_000;
   let startOfWriter: number | null = started;
@@ -59,8 +56,7 @@ test('a clip is left alone while its writer runs, and finished once the writer i
   assert.equal((await store.list()).filter(item => item.state === 'partial').length, 2, 'a writer that is gone is finished too');
 });
 
-// Intent: XR2-979 review finding, save defect (b). Two panels ending one clip with different outcomes publish one record, the same
-// for both, and a delete racing the finish leaves nothing behind.
+// Intent: XR2-979 review finding, save defect (b). Two panels ending one clip with different outcomes publish one record, the same for both, and a delete racing the finish leaves nothing behind.
 test('two panels ending one clip with different outcomes leave one identical record, and a racing delete leaves nothing', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), first = new VideoStore(user), second = new VideoStore(user);
   const record = await first.begin({ ...entry, owner: 2 ** 22 });
@@ -80,8 +76,7 @@ test('two panels ending one clip with different outcomes leave one identical rec
   assert.deepEqual((await fs.readdir(path.join(first.videoRoot, 'cube'))).filter(name => name.startsWith(doomed.id)), []);
 });
 
-// Intent: XR2-979 plan "the file decides": width, length, layout and playable end come from the file; the host's answer adds
-// only the reason and the drop count.
+// Intent: XR2-979 plan "the file decides": width, length, layout and playable end come from the file; the host's answer adds only the reason and the drop count.
 test('a clip is kept from its file whatever the host answered, and the layout is read from its header', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const record = await store.begin({ ...entry, width: 0, height: 0 });
@@ -99,8 +94,7 @@ test('a clip whose file holds no whole fragment is removed', async t => {
   assert.deepEqual(await fs.readdir(path.join(store.videoRoot, 'cube')), []);
 });
 
-// Intent: XR2-979 review finding own-output-from-first-open. The panel creates the clip's empty file itself, so removing a
-// reservation removes that empty file and the owner token, and never a file that has bytes.
+// Intent: XR2-979 review finding own-output-from-first-open. The panel creates the clip's empty file itself, so removing a reservation removes that empty file and the owner token, and never a file that has bytes.
 test('removing a reservation removes the empty file it created and leaves one that holds bytes', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
   const empty = await store.begin(entry), held = await store.begin(entry);
@@ -112,8 +106,7 @@ test('removing a reservation removes the empty file it created and leaves one th
   assert.equal(await fs.readFile(store.filePath(held), 'utf8'), 'someone else');
 });
 
-// Intent: XR2-979 review finding own-output-from-first-open. The clip is the file the panel reserved, not whatever has its name:
-// a file moved away and replaced between reservation, the host's open and finish is neither listed, published nor deleted.
+// Intent: XR2-979 review finding own-output-from-first-open. The clip is the file the panel reserved, not whatever has its name: a file moved away and replaced between reservation, the host's open and finish is neither listed, published nor deleted.
 test('a clip whose file was moved and replaced is not published, listed or deleted by name', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
   const record = await store.begin({ ...entry, owner: 2 ** 22 });
@@ -129,8 +122,7 @@ test('a clip whose file was moved and replaced is not published, listed or delet
 });
 
 // Intent: XR2-979 review findings own-output-from-first-open and recover-only-abandoned-clips: one owner rule, the reservation
-// sidecar. Interleavings of create, crash, recover, finish and delete each end with the reservation and its outcome gone together or
-// the clip whole, never a lone outcome that revives a deleted clip.
+// sidecar. Interleavings of create, crash, recover, finish and delete each end with the reservation and its outcome gone together or the clip whole, never a lone outcome that revives a deleted clip.
 test('create, crash, recover, finish and delete interleave without a stale finisher reviving a clip', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), other = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
   // crash after create: a dead host left no media bytes, so recovery removes the reservation and its empty file.
@@ -158,8 +150,7 @@ test('create, crash, recover, finish and delete interleave without a stale finis
   void crashed;
 });
 
-// Intent: review finding contain-video-storage. A staged export lives in a private folder reserved before anything is written,
-// release and reading trust only that folder, and a cached app folder is checked again on every read.
+// Intent: review finding contain-video-storage. A staged export lives in a private folder reserved before anything is written, release and reading trust only that folder, and a cached app folder is checked again on every read.
 test('release removes only a folder this store staged', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const staged = await store.exportPath();
@@ -178,8 +169,7 @@ test('release removes only a folder this store staged', async t => {
   await store.releaseExport(second);
   assert.deepEqual(await fs.readdir(store.exportRoot), []);
 });
-// Intent: review finding contain-video-storage. A folder under the staging root that this store did not lease (a planted
-// one) and a staging root reached through a link are neither read nor removed.
+// Intent: review finding contain-video-storage. A folder under the staging root that this store did not lease (a planted one) and a staging root reached through a link are neither read nor removed.
 test('a staging folder with no lease of this store is neither read nor removed, and a linked staging root is refused', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const mine = await store.exportPath();
@@ -201,8 +191,7 @@ test('a staging folder with no lease of this store is neither read nor removed, 
   await assert.rejects(store.stagedFile(mine));
 });
 
-// Intent: review finding build-approved-station-comparison. The frames the host left out are kept on the clip's record, so the
-// Debug Tests comparison reads a real count.
+// Intent: review finding build-approved-station-comparison. The frames the host left out are kept on the clip's record, so the Debug Tests comparison reads a real count.
 test('a finished clip keeps the frames the host dropped', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const record = await store.begin(entry);
@@ -224,8 +213,7 @@ test('a clip found through the cache is refused once its folder became a link', 
   assert.equal(await store.find(record.id), null, 'a cached folder that is now a link is not read through');
 });
 
-// Intent: the first mate's ownership brief (XR2-1065's gaps): a file is the clip only by the identity it was reserved with, an outcome
-// counts only beside the reservation that issued its token, and a record from before either existed is kept and hidden.
+// Intent: the first mate's ownership brief (XR2-1065's gaps): a file is the clip only by the identity it was reserved with, an outcome counts only beside the reservation that issued its token, and a record from before either existed is kept and hidden.
 test('the reserved file is held by its identity until the clip ends, and the record names it', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user);
   const record = await store.begin({ ...entry, owner: 2 ** 22 });
@@ -345,8 +333,7 @@ test('an outcome left without its reservation by a finisher that died after link
   assert.equal((await fs.readdir(folder)).includes(`${record.id}.final.json`), false);
 });
 
-// Intent (own-output-from-first-open): the identity the panel sends at Start is the one the host reads from its own handle on that file.
-// Needs the built host tests (native lane output); where they are not built the test is skipped, which proves nothing.
+// Intent (own-output-from-first-open): the identity the panel sends at Start is the one the host reads from its own handle on that file. Needs the built host tests (native lane output); where they are not built the test is skipped, which proves nothing.
 test('the identity the panel reserves a clip by is the identity the host reads from the same file', async t => {
   const exe = process.env.XRB_HOST_TESTS_EXE ?? path.join(import.meta.dirname, '..', '..', '..', '.artifacts', 'native-ci', 'build', 'Release', 'host-tests.exe');
   if (!await fs.stat(exe).then(() => true, () => false)) return t.skip('host-tests.exe is not built here');

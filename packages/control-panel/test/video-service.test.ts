@@ -1,7 +1,5 @@
-// Intent: XR2-968 pc-capture. One video at a time per run: Desktop and Station record through the display host, Browser and
-// Headset stay off with a reason, a clip is kept when it ends early (host answer, run end, a full disk, a panel restart)
-// and says why, and a clip with no playable fragment never becomes a tile. The fake host writes the real ffmpeg fixture
-// where the real one writes its MP4.
+// Intent: XR2-968 pc-capture. One video at a time per run: Desktop and Station record through the display host, Browser and Headset stay off with a reason, a clip is kept when it ends early (host answer, run end, a full disk, a panel restart)
+// and says why, and a clip with no playable fragment never becomes a tile. The fake host writes the real ffmpeg fixture where the real one writes its MP4.
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -208,8 +206,7 @@ test('a disk poll that answers after the run was replaced stops nothing of the n
   assert.equal(state.stops, stopsBefore);
 });
 
-// Intent: XR2-979 review finding clip lifecycle. A clip ends only by the host's own outcome for it: a Stop the host is slow to
-// answer leaves the clip owned by its writer, untouched and unlisted, and it is kept once the writer finally closes.
+// Intent: XR2-979 review finding clip lifecycle. A clip ends only by the host's own outcome for it: a Stop the host is slow to answer leaves the clip owned by its writer, untouched and unlisted, and it is kept once the writer finally closes.
 test('a stop the host is slow to answer leaves the clip untouched until its writer closes, then keeps it', async t => {
   const { service, state, file } = await setup(t, 'station', { closeMs: 50 });
   await service.start();
@@ -240,8 +237,7 @@ test('a host that refuses the clip, or never opens it, leaves no tile and no rec
   }
 });
 
-// Intent: XR2-979 review finding pin-capture-to-owned-run. The host sends its start acknowledgement and the clip's end in one
-// turn, and a late close can follow a Start that gave up: the saved clip keeps both eyes and stays listed.
+// Intent: XR2-979 review finding pin-capture-to-owned-run. The host sends its start acknowledgement and the clip's end in one turn, and a late close can follow a Start that gave up: the saved clip keeps both eyes and stays listed.
 test('a clip closed in the same turn as its start keeps both eyes', async t => {
   const { service, state } = await setup(t);
   const host = (service as unknown as { ports: { host: VideoHostPort } }).ports.host;
@@ -253,8 +249,7 @@ test('a clip closed in the same turn as its start keeps both eyes', async t => {
   assert.deepEqual((await service.list()).map(r => [r.state, r.layout]), [['complete', 'sbs']]);
 });
 
-// Intent: XR2-979 review finding, save defect (a): a Start that timed out and then saw the host exit keeps the footage as a partial
-// that gives the timeout as its reason, and a close with nothing written leaves nothing.
+// Intent: XR2-979 review finding, save defect (a): a Start that timed out and then saw the host exit keeps the footage as a partial that gives the timeout as its reason, and a close with nothing written leaves nothing.
 test('a Start that timed out and then saw the host exit keeps a partial clip, or removes it when nothing was written', async t => {
   for (const [answer, expected] of [[{ ok: true, frames: 60, durationMs: 2000, width: 320, height: 120, stereo: true, reason: 'The app ended.' }, [['partial', 'sbs']]], [{ ok: false, reason: 'No frame arrived.' }, []]] as const) {
     const { service, state, file } = await setup(t, 'station', { openMs: 40, closeMs: 40 });
@@ -271,8 +266,7 @@ test('a Start that timed out and then saw the host exit keeps a partial clip, or
 });
 
 // Intent: XR2-979 review finding commit-quiet-fragments-and-stop-on-failure. The settlement here is the real one: the display host
-// is an actual process that dies after a Start timeout, and its 'close' event, not a message, ends the clip. The footage is one whole
-// fragment and a torn tail; the clip is listed as that fragment and the timeout stays its reason.
+// is an actual process that dies after a Start timeout, and its 'close' event, not a message, ends the clip. The footage is one whole fragment and a torn tail; the clip is listed as that fragment and the timeout stays its reason.
 test('a display host process that dies after a Start timeout leaves its one whole fragment as a partial clip with the timeout as its reason', async t => {
   const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'] });
   t.after(() => { child.kill(); });
@@ -295,8 +289,7 @@ test('a display host process that dies after a Start timeout leaves its one whol
   assert.match(clip.reason ?? '', /did not start the video in time/);
 });
 
-// Intent: XR2-979 review finding own-output-from-first-open. A host that refuses because the name is occupied never owned the file:
-// the panel leaves it untouched and lists nothing.
+// Intent: XR2-979 review finding own-output-from-first-open. A host that refuses because the name is occupied never owned the file: the panel leaves it untouched and lists nothing.
 test('a refusal for an occupied output leaves the other file as it was and lists no clip', async t => {
   const { service, state, userRoot } = await setup(t);
   state.openRefused = 'A video with that name already exists.';
@@ -325,8 +318,7 @@ test('free space that cannot be read refuses Start, and one that keeps failing e
   assert.match((await service.list())[0].reason ?? '', /free space could not be read/);
 });
 
-// Intent (XR2-1101): only formats this PC records are started. A saved choice that is valid but not offered is refused with a reason,
-// no clip is written, and choosing an offered format reaches Start.
+// Intent (XR2-1101): only formats this PC records are started. A saved choice that is valid but not offered is refused with a reason, no clip is written, and choosing an offered format reaches Start.
 test('a saved format this PC does not offer is refused, and an offered one starts', async t => {
   const { service, state, userRoot } = await setup(t);
   state.offered = ['h264'];

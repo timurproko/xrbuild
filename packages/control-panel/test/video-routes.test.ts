@@ -1,5 +1,4 @@
-// Intent: XR2-968 pc-capture. The viewer seeks by byte range and saves one eye of a stereo clip; the routes serve exactly
-// the stored bytes, refuse ranges outside the file, stage and stream the eye that was asked for and name no file outside the store.
+// Intent: XR2-968 pc-capture. The viewer seeks by byte range and saves one eye of a stereo clip; the routes serve exactly the stored bytes, refuse ranges outside the file, stage and stream the eye that was asked for and name no file outside the store.
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';

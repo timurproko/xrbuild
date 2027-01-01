@@ -1,6 +1,5 @@
 // Intent: XR2-979 review finding clip lifecycle. The panel holds one clip from its start request to the host's one terminal
-// answer for that id, or the host process ending; a refused or cancelled opening, a repeated Stop, a Stop on a dead pipe and a
-// slow shutdown never make it look closed while a writer may still run.
+// answer for that id, or the host process ending; a refused or cancelled opening, a repeated Stop, a Stop on a dead pipe and a slow shutdown never make it look closed while a writer may still run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -73,8 +72,7 @@ test('the host ending before a first frame rejects the opening and closes the cl
   assert.equal((await clip.closed).ok, false);
 });
 
-// Intent: XR2-979 FFmpeg plan: the start command carries the Recorder's video format ahead of the path, and a format the host
-// does not know is refused before anything is written to it.
+// Intent: XR2-979 FFmpeg plan: the start command carries the Recorder's video format ahead of the path, and a format the host does not know is refused before anything is written to it.
 test('the start command names the format before the path, and an unknown format is never sent', async () => {
   const { lines, idOf, start, child, stdin } = fixture();
   start();

@@ -1,7 +1,5 @@
-// Intent: XR2-968 pc-capture, rebuilt in XR2-979's FFmpeg plan. Saving one eye re-encodes it with the `ffmpeg` shipped beside
-// the display host, so the file holds no pixels of the other eye. The panel runs it as a one-shot program and trusts its exit
-// and the file it wrote; a script stands in for it here, and the exact arguments are asserted. Debug Tests reads real eye
-// colours from a real export.
+// Intent: XR2-968 pc-capture, rebuilt in XR2-979's FFmpeg plan. Saving one eye re-encodes it with the `ffmpeg` shipped beside the display host, so the file holds no pixels of the other eye. The panel runs it as a one-shot program and trusts its exit
+// and the file it wrote; a script stands in for it here, and the exact arguments are asserted. Debug Tests reads real eye colours from a real export.
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -74,8 +72,7 @@ test('an aborted export stops the program and one that never ends is stopped at 
   await fs.rm(dir, { recursive: true, force: true });
 });
 
-// Intent: XR2-979 review finding stream-eye-download. The caller removes the output after the rejection, so the rejection
-// comes only once the program has ended and let go of it; a request already cancelled never starts the program.
+// Intent: XR2-979 review finding stream-eye-download. The caller removes the output after the rejection, so the rejection comes only once the program has ended and let go of it; a request already cancelled never starts the program.
 test('a cancelled export rejects only after the host process has ended, and one cancelled before it began never starts it', async t => {
   const { request } = await standIn(t, `
     const { writeFileSync } = await import('node:fs');
@@ -96,8 +93,7 @@ test('a cancelled export rejects only after the host process has ended, and one 
   assert.equal(await fs.stat(pidFile).catch(() => null), null, 'the program was never started');
 });
 
-// Intent: XR2-979 review finding stream-eye-download. A program that could not be killed is not an exit: the export answers after
-// a grace so the download never hangs, but its output stays held (`closed`) until the program really exits.
+// Intent: XR2-979 review finding stream-eye-download. A program that could not be killed is not an exit: the export answers after a grace so the download never hangs, but its output stays held (`closed`) until the program really exits.
 test('a program that cannot be stopped is answered after a grace and its output is released only when it exits', async t => {
   const { request } = await standIn(t, ``);
   const child = Object.assign(new EventEmitter(), { pid: 4242, stderr: new PassThrough(), kill: () => { setTimeout(() => child.emit('error', new Error('kill EPERM')), 5); return false; } });
@@ -142,8 +138,7 @@ test('an export that passes its budget and finishes between two polls is refused
 });
 
 // Intent: XR2-979 review finding serve-and-export-one-playable-clip. A clip cut off inside a fragment saves each eye from the same
-// bytes the viewer plays: both exports decode in the shipped H.264 (Media Foundation's encoder, which every Windows PC has), are half
-// the width, are the colour of their own eye a second in, and leave the source as it was.
+// bytes the viewer plays: both exports decode in the shipped H.264 (Media Foundation's encoder, which every Windows PC has), are half the width, are the colour of their own eye a second in, and leave the source as it was.
 const REAL_FFMPEG = path.resolve(import.meta.dirname, '..', '..', '..', '.cache', 'native-deps', 'ffmpeg', 'bin', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
 test('each eye of a clip with a cut-off tail is exported from its playable bytes and is its own colour', { skip: !existsSync(REAL_FFMPEG) }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'eye-real' }), source = path.join(root, 'clip.mp4'), clean = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
@@ -164,8 +159,7 @@ test('each eye of a clip with a cut-off tail is exported from its playable bytes
   assert.equal(createHash('sha256').update(await fs.readFile(source)).digest('hex'), before, 'the source is unchanged');
 });
 
-// Intent (XR2-979 review, serve-and-export-one-playable-clip): the export reads exactly the playable prefix the viewer plays. A source that
-// cannot be read to its end, or that ends sooner, never leaves a shortened eye as a finished export, even when the program ends cleanly.
+// Intent (XR2-979 review, serve-and-export-one-playable-clip): the export reads exactly the playable prefix the viewer plays. A source that cannot be read to its end, or that ends sooner, never leaves a shortened eye as a finished export, even when the program ends cleanly.
 test('a clip that cannot be read to its playable end fails the export though the program exits cleanly', async t => {
   const { request } = await standIn(t, `
     const { writeFileSync } = await import('node:fs');

@@ -1,5 +1,4 @@
-// Intent: XR2-968 pc-capture and the final prototype: a video is a tile in the Recordings drawer with the Video and Stereo marks
-// and its length; its viewer shows one eye by default, switches eyes, offers
+// Intent: XR2-968 pc-capture and the final prototype: a video is a tile in the Recordings drawer with the Video and Stereo marks and its length; its viewer shows one eye by default, switches eyes, offers
 // each eye in the Save menu and plays the clip served by byte range; Delete in the tile menu removes it.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -43,8 +42,7 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
 
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
-    // The fixture's left eye is pure red and its right eye pure blue; the colour at the frame's outer edge says which eye shows.
-    // The colour on screen at a point of a box, given as JavaScript over its rectangle `f`.
+    // The fixture's left eye is pure red and its right eye pure blue; the colour at the frame's outer edge says which eye shows. The colour on screen at a point of a box, given as JavaScript over its rectangle `f`.
     const shot = async (box: string, x: string, y: string) => {
       const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       return await evaluate(`(async () => {
@@ -94,6 +92,17 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await until(`!!document.querySelector('dialog.shot-viewer[open] video')`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('${tabs}')].map(b=>[b.textContent,b.getAttribute('aria-selected')])`), [['Left', 'true'], ['Right', 'false'], ['Compare', 'false']]);
     await until(`document.querySelector('dialog.shot-viewer video').readyState >= 2`);
+    // Intent: XR2-1065 finding prove-shared-video-autoplay-and-moving-compare: the viewer plays from the start on its own and repeats (the shared Repeat is on by default); turning Repeat off makes the same clip stop at its end, and turning it on again restores the loop.
+    const video = `document.querySelector('dialog.shot-viewer video')`, repeat = `document.querySelector('dialog.shot-viewer .shot-repeat')`;
+    await until(`!${video}.paused && ${video}.currentTime > 0`);
+    assert.deepEqual(await evaluate(`[${repeat}.getAttribute('aria-pressed'), ${video}.loop, !!document.querySelector('dialog.shot-viewer button[aria-label="Pause"]')]`), ['true', true, true], 'the clip autoplays with Repeat on');
+    const wraps = () => evaluate(`new Promise(resolve => { let last = 0; const timer = setInterval(() => { const at = ${video}.currentTime; if (at < last) { clearInterval(timer); resolve(true); } last = at; }, 30); setTimeout(() => { clearInterval(timer); resolve(false); }, 5000); })`);
+    assert.equal(await wraps(), true, 'with Repeat on the clip starts over at its end');
+    await evaluate(`${repeat}.click()`);
+    assert.deepEqual(await evaluate(`[${repeat}.getAttribute('aria-pressed'), ${video}.loop]`), ['false', false], 'the Repeat button turns it off');
+    await until(`${video}.ended && ${video}.paused`);
+    await evaluate(`${repeat}.click()`);
+    assert.deepEqual(await evaluate(`[${repeat}.getAttribute('aria-pressed'), ${video}.loop]`), ['true', true], 'the Repeat button turns it on again');
     await shoot('viewer-left');
     const red = await edge('right');
     assert.ok(red[0] > 200 && red[2] < 40, `the left view shows only the left eye at its right edge: ${red}`);
@@ -111,14 +120,13 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe').length === 0`);
     assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer video').dataset.kept`), 'yes', 'entering and leaving Compare keeps the one player');
 
-    await evaluate(`[...document.querySelectorAll('dialog.shot-viewer button')].find(b => b.getAttribute('aria-label') === 'Play').click()`);
     await until(`document.querySelector('dialog.shot-viewer video').currentTime > 0.2`);
     assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer video').duration > 1`), true, 'the clip loads by range and reports its length');
 
     const more = await evaluate(`(()=>{const r=document.querySelector('dialog.shot-viewer [aria-label="More actions"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`) as { x: number; y: number };
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: more.x, y: more.y, button: 'left', clickCount: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: more.x, y: more.y, button: 'left', clickCount: 1 });
-    await until(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].map(i=>i.textContent).join() === 'Save…,Save left eye…,Save right eye…'`);
+    await until(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].map(i=>i.textContent).join() === 'Save…,Save left eye…,Save right eye…,Delete'`);
     await evaluate(`document.body.click()`);
     await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Close"]').click()`);
     await until(`!document.querySelector('dialog.shot-viewer')`);
@@ -129,9 +137,13 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await until(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].map(i=>i.textContent).join() === 'Show in folder,Delete'`);
     await evaluate(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].find(i => i.textContent === 'Delete').click()`);
     await until(`!!document.querySelector('dialog.ask[open]')`);
+    // Intent: XR2-1065 finding check-shared-video-menu-and-delete-settlement: the tile leaves at once, while the real Delete request is held unanswered, and the files go only when it settles.
+    await evaluate(`(() => { const fetchNow = window.fetch; window.deleteAnswer = new Promise(resolve => { window.fetch = (...args) => { if (!/delete/.test(String(args[0]))) return fetchNow(...args); return new Promise(release => { window.releaseDelete = () => resolve(fetchNow(...args).then(r => { release(r.clone()); return r.status; })); }); }; }); })()`);
     await evaluate(`[...document.querySelectorAll('dialog.ask[open] button')].find(b => b.textContent.trim() === 'Delete').click()`);
-    await until(`document.querySelectorAll('${tile}').length === 0`);
-    assert.deepEqual(await store.list(), [], 'the clip and its sidecar are gone');
+    await until(`document.querySelectorAll('${tile}').length === 0 && !!window.releaseDelete`);
+    assert.equal((await store.list()).length, 1, 'the clip is still stored while its Delete request is unanswered');
+    assert.equal(await evaluate(`(window.releaseDelete(), window.deleteAnswer)`), 200, 'the real Delete request is answered');
+    assert.deepEqual(await store.list(), [], 'the clip and its sidecar are gone once the Delete settles');
 
     // A clip whose file cannot be read stays listed, says "Cannot be shown" in the tile and the viewer, and keeps Save.
     const broken = await store.begin({ app: 'sample', appName: 'Sample', platform: 'desktop', layout: 'single', width: 320, height: 120 });
@@ -148,8 +160,7 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
   });
 });
 
-// Intent: XR2-979 verdict findings keep-one-video-timeline and make-video-save-stream-and-preserve-source: Compare draws both eyes
-// from the one playing video, so a clip whose colours change shows the same moment in both and keeps its time across the switch;
+// Intent: XR2-979 verdict findings keep-one-video-timeline and make-video-save-stream-and-preserve-source: Compare draws both eyes from the one playing video, so a clip whose colours change shows the same moment in both and keeps its time across the switch;
 // Save offers the original file, streams it into the chosen file, and a cancelled dialog fetches nothing.
 test('Compare shows one moment of the clip in both eyes and keeps its time; Save streams the original and each eye in order, a refused eye leaves no file and a cancel fetches nothing', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const { panel, store, record } = await panelWithClip(t, path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-changing.mp4'), 'video-compare');
@@ -175,6 +186,8 @@ test('Compare shows one moment of the clip in both eyes and keeps its time; Save
     const tab = (label: string) => evaluate(`[...document.querySelectorAll('dialog.shot-viewer .shot-eyes [role="tab"]')].find(b => b.textContent.trim() === '${label}').click()`);
     const press = (label: string) => evaluate(`[...document.querySelectorAll('dialog.shot-viewer button')].find(b => b.getAttribute('aria-label') === '${label}').click()`);
 
+    await press('Pause');
+    await until(`document.querySelector('dialog.shot-viewer video').paused`);
     await seek(1.5);
     await tab('Compare');
     await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe canvas').length === 2`);
@@ -189,14 +202,16 @@ test('Compare shows one moment of the clip in both eyes and keeps its time; Save
     await sleep(150);
     assert.deepEqual((await eyes()).map(hue), ['red', 'blue'], 'a Timeline seek moves both eyes together');
     await press('Play');
-    await until(`document.querySelector('dialog.shot-viewer video').currentTime > 1.2`);
-    for (let i = 0; i < 6; i++) {
+    // Playing across the clip's colour change, Compare follows it: both known pairs appear, and each sample is one moment in both eyes.
+    const seen = new Set<string>();
+    for (let i = 0; i < 150 && seen.size < 2; i++) {
       const pair = (await eyes()).map(hue).join();
       assert.ok(pair === 'red,blue' || pair === 'green,yellow', `both eyes show the same moment while playing: ${pair}`);
-      await sleep(60);
+      seen.add(pair); await sleep(30);
     }
-    // A slow machine can play the 2 s clip to its end before here, which already leaves the button on Play.
-    await evaluate(`document.querySelector('dialog.shot-viewer button[aria-label="Pause"]')?.click()`);
+    assert.deepEqual([...seen].sort(), ['green,yellow', 'red,blue'], 'Compare moves from one known pair to the other while the clip plays');
+    await press('Pause');
+    await until(`document.querySelector('dialog.shot-viewer video').paused`);
     await seek(1.5);
     await tab('Right');
     await until(`document.querySelectorAll('dialog.shot-viewer .cp-wipe').length === 0 && Math.abs(document.querySelector('dialog.shot-viewer video').currentTime - 1.5) < 0.05`);
@@ -274,8 +289,7 @@ test('Compare shows one moment of the clip in both eyes and keeps its time; Save
     await choose('Save right eye…');
     await until(`window.links.length === 2`);
     assert.deepEqual(await evaluate(`[window.links[1][1], window.links[1][0].includes('video-eye') && window.links[1][0].includes('eye=right'), window.fetched.filter(url => url.includes('/video?') || url.includes('/video-eye?')).length]`), ['Sample-right.mp4', true, 1], 'an eye is a plain link and is not made twice');
-    // Chrome's own download of an eye the panel refuses (the file is gone, so the real route answers 404): the real link is followed, and the
-    // download ends cancelled, never completed, with no file in the download folder.
+    // Chrome's own download of an eye the panel refuses (the file is gone, so the real route answers 404): the real link is followed, and the download ends cancelled, never completed, with no file in the download folder.
     await evaluate(`HTMLAnchorElement.prototype.click = window.nativeClick`);
     const folder = await temporaryDirectory(t, { prefix: 'video-downloads' }), states: string[] = [];
     const stop = on<{ state: string }>('Page.downloadProgress', progress => states.push(progress.state));

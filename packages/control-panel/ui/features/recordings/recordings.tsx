@@ -552,7 +552,7 @@ function Slot({ ctx, host, setStatus }: { ctx: Context; host: RunControlHost | n
   const buttonRef = useRef<HTMLButtonElement>(null);
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null), held = useRef(false);
   const capture = state.handsCapture, take = liveTake(capture), clip = state.video, clipRecording = clip?.phase === 'recording';
-  const recording = !!take || clipRecording || pending === 'start';
+  const startingVideo = pending === 'start' && mode === 'video', recording = !!take || clipRecording || (pending === 'start' && !startingVideo);
   const clipSaving = clip?.phase === 'stopping' || clip?.phase === 'saving';
   const saving = capture?.phase === 'saving' || pending === 'stop' || pending === 'photo' || clipSaving, counting = clipRecording || (capture?.phase === 'recording' && !take?.paused);
   // Hands is offered on its own: a run that also takes Mouse input still records Hands when only Hands is chosen.
@@ -563,10 +563,10 @@ function Slot({ ctx, host, setStatus }: { ctx: Context; host: RunControlHost | n
   useEffect(() => { if (!counting) return; const timer = setInterval(() => tick(n => n + 1), 500); return () => clearInterval(timer); }, [counting]);
   // Readings reach the page after varying delays, so a fresh one can land a little behind the running estimate: within a take the shown time never steps back.
   const shown = useRef({ id: '', ms: 0 }), shownId = take?.id ?? (clipRecording ? clip!.id ?? '' : '');
-  if (shown.current.id !== shownId) shown.current = { id: shownId, ms: 0 };
+  if (shown.current.id !== shownId) { shown.current = { id: shownId, ms: 0 }; reading.current = { at: Date.now(), ms: 0 }; }
   shown.current.ms = Math.max(shown.current.ms, Math.min(take?.maxMs ?? Infinity, reading.current.ms + (counting ? Date.now() - reading.current.at : 0)));
   const second = Math.floor(shown.current.ms / 1000);
-  useEffect(() => { setStatus?.(clip?.phase === 'starting' ? { text: 'Starting' } : clip?.phase === 'stopping' ? { text: 'Stopping' } : saving ? { saving: true } : recording ? { recordingMs: second * 1000 } : null); }, [recording, saving, second, clip?.phase]);
+  useEffect(() => { setStatus?.(clip?.phase === 'starting' || startingVideo ? { text: 'Starting' } : clip?.phase === 'stopping' ? { text: 'Stopping' } : saving ? { saving: true } : recording ? { recordingMs: second * 1000 } : null); }, [recording, saving, second, clip?.phase, startingVideo]);
   // A new run starts on Photo: the run control host names its run, so the mode drops when a different run is named, not when availability or frames flicker.
   const follow = useRef<() => void>(() => {});
   useEffect(() => {
@@ -603,15 +603,16 @@ function Slot({ ctx, host, setStatus }: { ctx: Context; host: RunControlHost | n
     } catch (error) { fail(error); } finally { setPending(null); }
   };
   const openMenu = (x: number, y: number) => { if (!recording) setMenu({ x, y }); };
+  const hand = !(clipRecording || (mode === 'video' && !take)) && (!!take || mode === 'hands');
   const label = recording ? 'Stop recording' : videoOff ? 'Video unavailable, choose a capture mode' : mode === 'hands' ? 'Record hands' : mode === 'video' ? 'Record video' : 'Take photo';
   return <>
-    <button type="button" className={`ds-run-button shot-camera${recording ? ' recorder-record' : ''}`} aria-label={label} aria-pressed={recording} aria-haspopup="menu" data-tooltip={label} disabled={disabled} ref={buttonRef} data-mode={mode} data-video-unavailable={videoOff || undefined}
+    <button type="button" className={`ds-run-button shot-camera${recording ? ' recorder-record' : ''}`} aria-label={label} aria-pressed={recording} aria-haspopup="menu" data-tooltip={label} disabled={disabled} ref={buttonRef} data-mode={mode} data-glyph={hand ? 'hand' : undefined} data-video-unavailable={videoOff || undefined}
       onClick={() => void press()}
       onContextMenu={event => { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); openMenu(event.clientX || r.left, event.clientY || r.bottom); }}
       onKeyDown={event => { if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom); } }}
       onPointerDown={(event: ReactPointer<HTMLButtonElement>) => { if (event.pointerType !== 'touch') return; held.current = false; hold.current = setTimeout(() => { held.current = true; openMenu(event.clientX, event.clientY); }, 500); }}
       onPointerUp={() => { if (hold.current) clearTimeout(hold.current); }} onPointerCancel={() => { if (hold.current) clearTimeout(hold.current); }}>
-      <Icon name={clipRecording || (mode === 'video' && !take) ? 'video-camera' : take || mode === 'hands' ? 'hand-filled' : 'camera'} />
+      <Icon name={clipRecording || (mode === 'video' && !take) ? 'video-camera' : hand ? 'hand-filled' : 'camera'} />
     </button>
     <ContextMenu label="Capture" className="rec-capture-menu" at={menu} onClose={() => setMenu(null)}>
       <MenuItem checked={mode === 'photo'} onClick={() => { setMenu(null); setMode('photo'); }}>Photo</MenuItem>

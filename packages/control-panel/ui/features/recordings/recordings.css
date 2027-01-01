@@ -88,7 +88,7 @@ dialog.shot-viewer[data-resizing] .cp-wipe .cp-wipe-handle { background: color-m
 /* The glyph draws at 90% of the run bar icon size: at full size it looked too big beside Stop and Pause. */
 button.ds-run-button.shot-camera svg { width: calc(var(--ds-header-control-icon-size) * 0.9); height: calc(var(--ds-header-control-icon-size) * 0.9); }
 /* The hand is narrow with open space between its fingers, so it draws at 87.5% to carry the camera's weight; its height then stays within a pixel and a half of the camera's. */
-button.ds-run-button.shot-camera:is([data-mode="hands"], .recorder-record) svg { width: calc(var(--ds-header-control-icon-size) * 0.875); height: calc(var(--ds-header-control-icon-size) * 0.875); }
+button.ds-run-button.shot-camera[data-glyph="hand"] svg { width: calc(var(--ds-header-control-icon-size) * 0.875); height: calc(var(--ds-header-control-icon-size) * 0.875); }
 .ds-run-control .recorder-record { color: var(--err); }
 .ds-run-control .recorder-record[aria-pressed="true"] { background: var(--err-soft); border-color: var(--err); }
 /* The run button's shared hover paints it white; a recording stays red under the pointer. */
@@ -101,7 +101,7 @@ button.ds-run-button.shot-camera:is([data-mode="hands"], .recorder-record) svg {
 
 .rec-capture-menu button[aria-checked="true"]::after { content: '✓'; color: var(--ds-interactive); margin-left: var(--ds-space-12); }
 .rec-menu-note { margin: 0; padding: var(--ds-space-6) var(--ds-space-12); max-width: 260px; color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); }
-/* The run control is as wide as its status ("Recording 0:03"): in a bar too narrow to centre it, it wraps under the name instead of covering it. */
+/* The run control is as wide as its status (the elapsed "00:03" beside the button): in a bar too narrow to centre it, it wraps under the name instead of covering it. */
 @media (max-width: 620px) { .ds-app-bar--wrap:has(.shot-camera) .ds-run-control { position: static; transform: none; } }
 
 /* The one-time note about the headset keeping a copy: title, text and Got it stacked above the grid. */

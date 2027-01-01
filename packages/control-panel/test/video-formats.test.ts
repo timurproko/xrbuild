@@ -1,5 +1,4 @@
-// Intent: XR2-979 FFmpeg plan, Recorder setting "Video format". Only formats this GPU's hardware encoders opened are offered, in the
-// order and with the details the plan gives; the host is probed once per GPU and driver, and a missing library is told, not hidden.
+// Intent: XR2-979 FFmpeg plan, Recorder setting "Video format". Only formats this GPU's hardware encoders opened are offered, in the order and with the details the plan gives; the host is probed once per GPU and driver, and a missing library is told, not hidden.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
