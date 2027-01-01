@@ -68,7 +68,7 @@ When the display's pointer spans the panel, a real mouse in stereo SHALL map the
 
 ### Requirement: Cursor setting and launch parameters
 
-The cursor SHALL be a per-app setting offering Auto, System, Ring (with a Dot switch for ring with hover dot) and Arrow, with Auto as the default, and a Scale from 1 to 5 for every scene cursor. A saved explicit choice SHALL be preserved. Launch parameters SHALL accept `auto` and `arrow`. A packaged build or export without a cursor parameter SHALL use the cursor packaged with it, else `auto`.
+The cursor SHALL be a per-app setting offering Auto, System, Ring (as Ring or Ring with dot, picked on the cursor preview, for a ring with a hover dot) and Arrow, with Auto as the default, and a Scale from 1 to 5 for every scene cursor. A saved explicit choice SHALL be preserved. Launch parameters SHALL accept `auto` and `arrow`. A packaged build or export without a cursor parameter SHALL use the cursor packaged with it, else `auto`.
 
 #### Scenario: Fresh workspace
 - **WHEN** no cursor preference has been saved
