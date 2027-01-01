@@ -253,7 +253,7 @@ async function wifiStep(ctx) {
     const result = await run.runOnHeadset('wifi', times.legS, run.headsetSource, async () => {
       wearer = await ask('Put the headset on. Is the app open and drawing?', ['Yes', 'No', 'Could not tell']);
     }, {
-      reload: false, tolerateEnd: true, waiting: true, next: readings.next ?? undefined, evidence: drawn => { evidence = drawn; },
+      reload: false, tolerateEnd: true, waiting: true, next: readings.next ?? undefined, drawn: 'Connection: Wi-Fi', evidence: drawn => { evidence = drawn; },
       beforeStart: async () => {
         readings.set('wifi asleep', 'wifi');
         await ask('Unplug the USB cable, take the headset off and set it down. Do not touch it again until asked. Continue when its screen is dark.', ['Screen is dark']);

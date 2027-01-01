@@ -36,8 +36,8 @@ const LISTS = {
     if (variant.controllers) return [start, say('Put both controllers down and raise your hands.'), MEASURING, say('Pick up one controller and touch a button with your other hand.'), MEASURING];
     return [start, say('Raise your hands, then press a controller trigger.'), MEASURING];
   },
-  handlook: part => [say('Look at your hands in the headset system menu.'), say(`Hands in ${part.toUpperCase()}: bend your fingers.`), say('Look at the wrist edge.'),
-    ...['left', 'right'].map(side => say(`Touch a button with your ${side} hand.`))],
+  handlook: part => [say('Open the Quest menu and look closely at its hands'), say(`In ${part.toUpperCase()}, how do the app's fingers look`), say('How does the app\'s wrist edge look'),
+    ...['left', 'right'].map(side => say(`Does a button respond when you touch it with your ${side} hand?`))],
   mode(part) {
     if (part === NATIVE_STEP.id) return [say(new RegExp(`^${escaped(NATIVE_STEP.name)} \\(.*\\): starting `)), skippable(/: holding VR for /)];
     const lane = MODE_LANES.find(candidate => candidate.id === part);
