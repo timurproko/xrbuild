@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
-import { RunLog } from './pc-checks.mjs';
+import { RunLog } from './engine.mjs';
 
 const host = fileURLToPath(new URL('./fixtures/installed-host.mjs', import.meta.url));
 const windows = { skip: process.platform !== 'win32' };

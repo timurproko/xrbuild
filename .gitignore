@@ -34,5 +34,5 @@ cuda_log.txt
 # test project outputs (hand recordings)
 tests/*/out/
 native/**/build.old/
-# PC check logs, hand timeline exports and camera recordings, written beside tools/pc-checks/pc-checks.cmd
+# Check logs, hand timeline exports and camera recordings a test run leaves beside tools/pc-checks (Debug Tests writes its own under the diagnostics folder)
 /tools/pc-checks/pc-check-*
