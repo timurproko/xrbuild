@@ -135,7 +135,7 @@ test('the Hands dialog uses the shared editor with the app preset or its running
   // While the app runs, the running copy is edited (so changes show at once); otherwise the app's preset.
   assert.match(app, /projectRunning\(selected\(\)\) \? request\('GET', null, '\/api\/hands'\)/);
   const hands = await fs.readFile(new URL('../ui/features/hands/display.tsx', import.meta.url), 'utf8');
-  assert.match(hands, /id="hands-display-show"/, 'the Hands Display tab mirrors the viewport Display switches');
+  assert.match(hands, /usePageSkeleton/, 'the Hands Display tab\'s Skeleton switch reads the viewport Display box\'s choice');
 });
 
 test('the Hands dialog adds the Layers tab, and clearing the log is instant', async () => {

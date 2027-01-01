@@ -1327,6 +1327,9 @@ test('Output switches the app a Play click started, without reloading the panel 
     await until(() => evaluate(`${button}?.disabled === true`), 'Output is disabled while the app starts');
     assert.deepEqual(await evaluate(reason), ['Output can be changed once the app is running on the headset.', null], 'a start is not a reason to stop the app');
     for (const stage of ['loaded', 'session', 'frame', 'mode-available']) assert.equal((await frame(fixture, page, stage, doc)).status, 204);
+    // The page renews its lease as the running one does: a lease left to lapse retires frame readiness 5 s after loading.
+    const lease = setInterval(() => void frame(fixture, page, 'lease', doc).catch(() => {}), 1_000);
+    t.after(() => clearInterval(lease));
     // The headset answers the panel's own reading of its current Output, as the running page does.
     let probe = '';
     await until(async () => (probe = (await modeRequest())?.modeProbe?.requestId ?? '') !== '', 'the panel reads the headset\'s Output');

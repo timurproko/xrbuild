@@ -2,7 +2,7 @@
 // Display tab. hands.ts builds the model from the page's state (the provider, the filter and mesh layers, tracking and
 // layer status) and publishes it; these components only draw it and report a toggle.
 import { flushSync } from 'react-dom';
-import { Checkbox, CollapseButton } from '../../design-system/components/index.ts';
+import { CollapseButton } from '../../design-system/components/index.ts';
 import { SidebarStatusDot } from '../../design-system/composites/sidebar-list.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
 import { createStore, useStore } from '../../state/store.ts';
@@ -17,11 +17,11 @@ export interface DisplayChoice {
   /** The state badge after the name (tracking for the skeleton, the layer state for the mesh). */
   badge: { text: string; tone: string } | null;
 }
-export interface DisplayGroup { heading: string; choices: DisplayChoice[] }
 export interface DisplayModel {
   /** The choices that are on. */
   value: string[];
-  groups: DisplayGroup[];
+  /** Skeleton first (the final skeleton, after every layer that is on), then the added hand mesh layer by its short name. No group headings. */
+  choices: DisplayChoice[];
   toggle(key: string, on: boolean): void;
   /** The widget is folded to its heading. The page remembers the choice per browser. */
   collapsed: boolean;
@@ -37,7 +37,7 @@ const isOn = (model: DisplayModel, choice: DisplayChoice) => choice.ready && mod
 
 function DisplayCount({ model }: { model: DisplayModel | null }) {
   if (!model) return null;
-  const choices = model.groups.flatMap(group => group.choices);
+  const choices = model.choices;
   return <>{`${choices.filter(choice => isOn(model, choice)).length} of ${choices.length}`}</>;
 }
 
@@ -75,42 +75,23 @@ function DisplayChoices({ model }: { model: DisplayModel | null }) {
   if (!model) return null;
   return (
     <>
-      {model.groups.map(group => [
-        <span key={`${group.heading}:heading`} className="hands-display-group">{group.heading}</span>,
-        ...group.choices.map(choice => (
-          <label key={choice.key} className="hands-display-check" data-tooltip={choice.ready ? choice.fullName : hint(choice)}>
-            <input type="checkbox" checked={isOn(model, choice)} disabled={!choice.ready} onChange={event => model.toggle(choice.key, event.target.checked)} />
-            <span className="hands-display-name">{choice.label}</span>
-            {model.collapsed && choice.key === 'mesh' && choice.badge?.tone === 'busy' ? <SidebarStatusDot inline plugin phase="warn" label={choice.badge.text} /> : null}
-            <span className="hands-display-slot">
-              <span className="hands-display-state" data-tone={choice.badge?.tone ?? ''} data-empty={choice.badge ? undefined : ''}>{choice.badge?.text ?? ''}</span>
-            </span>
-          </label>
-        )),
-      ])}
+      {model.choices.map(choice => (
+        <label key={choice.key} className="hands-display-check" data-tooltip={choice.ready ? choice.fullName : hint(choice)}>
+          <input type="checkbox" checked={isOn(model, choice)} disabled={!choice.ready} onChange={event => model.toggle(choice.key, event.target.checked)} />
+          <span className="hands-display-name">{choice.label}</span>
+          {model.collapsed && choice.key === 'mesh' && choice.badge?.tone === 'busy' ? <SidebarStatusDot inline plugin phase="warn" label={choice.badge.text} /> : null}
+          <span className="hands-display-slot">
+            <span className="hands-display-state" data-tone={choice.badge?.tone ?? ''} data-empty={choice.badge ? undefined : ''}>{choice.badge?.text ?? ''}</span>
+          </span>
+        </label>
+      ))}
     </>
   );
 }
 
-/** One Display checkbox as a list draws it, whichever surface (the page's tab or the Apps dialog) owns the state. */
-export interface DisplayToggle { key: string; label: string; checked: boolean; disabled: boolean; hint?: string }
-
-/** The Display group of checkboxes. `choiceAttribute` names the data attribute each box carries its key in, when a script or test finds it that way. */
-export function DisplayToggles({ choices, onToggle, choiceAttribute, ...group }: { choices: DisplayToggle[]; onToggle(key: string, on: boolean): void; choiceAttribute?: string } & { id?: string; [attribute: `data-${string}`]: string | undefined }) {
-  return (
-    <div className="hands-display-toggles" role="group" aria-label="Display" {...group}>
-      {choices.map(choice => (
-        <Checkbox key={choice.key} label={choice.label} {...(choiceAttribute ? { [choiceAttribute]: choice.key } : {})} hint={choice.hint} checked={choice.checked} disabled={choice.disabled}
-          onChange={event => onToggle(choice.key, event.target.checked)} />
-      ))}
-    </div>
-  );
-}
-
-/** The Display tab's own checkboxes: the same choices, named by provider and layer. */
-export function PageDisplayToggles() {
+/** The eye tab's Skeleton header switch reads and writes the same `skeleton` choice the Display box's Skeleton checkbox does. */
+export function usePageSkeleton(): { shown: boolean; set(on: boolean): void } | null {
   const { model } = useStore(displayStore);
   if (!model) return null;
-  const choices = model.groups.flatMap(group => group.choices).map(choice => ({ key: choice.key, label: choice.label, checked: isOn(model, choice), disabled: !choice.ready, hint: choice.ready ? undefined : hint(choice) }));
-  return <DisplayToggles id="hands-display-show" choices={choices} onToggle={(key, on) => model.toggle(key, on)} choiceAttribute="data-show-choice" />;
+  return { shown: model.value.includes('skeleton'), set: on => model.toggle('skeleton', on) };
 }

@@ -47,6 +47,8 @@ export interface LayerHost {
   /** The mesh colour swatch, or a skeleton layer's swatch. */
   swatch(button: HTMLElement): void;
   axes(checked: boolean): void;
+  /** The Input skeleton box of a skeleton layer's card. */
+  input(checked: boolean): void;
 }
 
 export interface LayerModel {
@@ -82,20 +84,22 @@ export interface LayerModel {
   /** A skeleton layer's swatch colour. */
   swatch: { color: string };
   axes: { checked: boolean; disabled: boolean; tooltip: string };
+  /** A skeleton layer's Input skeleton box: what the layer receives, drawn in the Hands preview only. */
+  input: { shown: boolean; checked: boolean; disabled: boolean; tooltip: string };
   host: LayerHost;
   on: LayerCallbacks;
 }
 
 const none = () => {};
 export const NO_LAYER_CALLBACKS: LayerCallbacks = { input: none, change: none, enter: none, toggle: none, remove: none, install: none, deliveryRetry: none, retry: none, discard: none, collapse: none, card: none };
-export const NO_LAYER_HOST: LayerHost = { brightness: none, swatch: none, axes: none };
+export const NO_LAYER_HOST: LayerHost = { brightness: none, swatch: none, axes: none, input: none };
 
 export const initialLayer = (kind: LayerModel['kind'], swatchId = 'hands-correction-color', jointAxes = false): LayerModel => ({
   kind, swatchId, jointAxes, shown: false, title: '', prerequisite: false, off: false, badge: { label: 'Ready', tone: 'ok', prerequisite: false, hidden: true },
   install: { hidden: true, disabled: false }, deliveryRetry: { hidden: true, disabled: true }, layerSwitch: { on: false, disabled: false, pending: false },
   collapsed: false, gripHidden: true, dragging: false, drop: '', settingsKey: '', settings: [], values: {}, readiness: '', runtime: '', readouts: [],
   recovery: { message: '', discard: false, busy: false }, appearance: { color: '#e8b796', brightness: '1' }, swatch: { color: '' },
-  axes: { checked: false, disabled: true, tooltip: '' }, host: NO_LAYER_HOST, on: NO_LAYER_CALLBACKS,
+  axes: { checked: false, disabled: true, tooltip: '' }, input: { shown: false, checked: false, disabled: true, tooltip: '' }, host: NO_LAYER_HOST, on: NO_LAYER_CALLBACKS,
 });
 
 export type LayerStore = ModelStore<LayerModel>;

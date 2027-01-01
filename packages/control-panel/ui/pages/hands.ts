@@ -320,21 +320,29 @@ let displayCollapsed = stored('xrb.hands.displayCollapsed') === '1';
 const setDisplayCollapsed = (collapsed: boolean) => { displayCollapsed = collapsed; store('xrb.hands.displayCollapsed', collapsed ? '1' : '0'); renderDisplayChoices(); };
 /** What the Display widget and the Display tab's checkboxes show (features/hands/display.tsx draws it). */
 const renderDisplayChoices = () => {
-  // Two groups: the skeleton (named by its provider) and the hand mesh layer (short name, then its state badge).
+  // Skeleton, then the added hand mesh layer (short name, then its state badge); no group headings.
   // A layer whose prerequisites are not installed cannot draw anything: its choice is shown disabled and unchecked.
   const value = displayValue();
   // Managed runs use the host report; the standalone page still owns its own acquisition status.
   const tracking = snapshot?.runtime ? (snapshot.handState === 'running' ? { text: 'Running', tone: 'ok' } : null) : displayTracking;
-  // With a filter (corrective) layer on, the provider's own skeleton is the uncorrected one ("raw") and the filter adds
-  // its corrected skeleton under the filter's name. With two layers on, the first one's own skeleton ("layer") comes between.
+  // The one Skeleton row draws the final skeleton, after every layer that is on; the layers' own input skeletons are the cards' Input skeleton boxes.
   const choice = (key: any, label: any, ready: any, badge: any, fullName = label) => ({ key, label, ready, fullName, badge });
-  const skeletons = displayCorrection ? [choice('raw', skeletonName(), true, tracking), ...(displayFirst ? [choice('layer', displayFirst.label, true, null)] : []), choice('skeleton', displayCorrection.label, true, null)] : [choice('skeleton', skeletonName(), true, tracking)];
-  const groups = [{ heading: 'Skeleton', choices: skeletons },
-    ...(displayLayer ? [{ heading: 'Hand mesh', choices: [choice('mesh', handMeshDisplayName(displayLayer.label), displayLayer.ready, displayActivity, handMeshDisplayName(displayLayer.label))] }] : [])];
-  publishDisplay({ value, groups, toggle: toggleDisplay, collapsed: displayCollapsed, setCollapsed: setDisplayCollapsed });
+  const chain = [displayFirst?.label, displayCorrection?.label].filter(Boolean).join(' and ');
+  const choices = [choice('skeleton', 'Skeleton', true, tracking, chain ? `${skeletonName()} after ${chain}` : skeletonName()),
+    ...(displayLayer ? [choice('mesh', handMeshDisplayName(displayLayer.label), displayLayer.ready, displayActivity, handMeshDisplayName(displayLayer.label))] : [])];
+  publishDisplay({ value, choices, toggle: toggleDisplay, collapsed: displayCollapsed, setCollapsed: setDisplayCollapsed });
   // The skeleton's options apply only while it is displayed.
   adjustments?.setSkeletonOptionsEnabled(value.includes('skeleton'));
-  renderJointAxes();
+  renderJointAxes(); renderInputSkeletons();
+};
+// Each skeleton layer card's Input skeleton box: the first layer that is on shows what the tracker gives it ('raw'), the next one what the first layer gives it ('layer').
+const inputKey = (slot: string) => slot === layerOrder.first || !layerOrder.first ? 'raw' : 'layer';
+const renderInputSkeletons = () => {
+  const value = displayValue(), { first, last } = layerOrder;
+  for (const [slot, editor] of [['smoothing', correction], ['constraints', constraints]] as const) {
+    const on = slot === first || slot === last, key = inputKey(slot);
+    editor?.setInput({ shown: true, checked: on && value.includes(key), disabled: !on, tooltip: on ? `What ${key === 'raw' ? skeletonName() : displayFirst?.label} gives this layer, in this preview only` : 'Shown while this layer is on' });
+  }
 };
 // Joint axes sits in the Constraints card's Show row, not in Display, but is kept with the Display choices in this browser.
 // It can be turned on only while Constraints is the last layer that is on: only then are its joint frames the final joints'.
@@ -363,7 +371,7 @@ const correctionBusy = () => [correction, constraints].some(editor => editor?.di
   // while both are on. Joint axes follows whether Constraints is that last layer.
   onLayer: (layer: any, layers: any) => {
     const last = layers?.last ?? null, other = last === 'constraints' ? 'smoothing' : 'constraints', first = last && layers[other] ? other : null;
-    layerOrder = { last, first }; applyLayerColors();
+    layerOrder = { last, first }; applyLayerColors(); renderInputSkeletons();
     const firstLayer = first ? layers[first] : null, axes = last === 'constraints';
     if (JSON.stringify([layer, firstLayer]) === JSON.stringify([displayCorrection, displayFirst]) && axes === displayAxes) return;
     displayCorrection = layer; displayFirst = firstLayer; displayAxes = axes; applyDisplay(); renderDisplayChoices();
@@ -383,7 +391,9 @@ const correctionBusy = () => [correction, constraints].some(editor => editor?.di
     try { return await operation(); } finally { endWrite(); }
   }),
 }, jointAxes: true }));
-constraints.setHost({ axes: (checked: boolean) => toggleDisplay('axes', checked) });
+constraints.setHost({ axes: (checked: boolean) => toggleDisplay('axes', checked), input: (checked: boolean) => toggleDisplay(inputKey('constraints'), checked) });
+correction.setHost({ input: (checked: boolean) => toggleDisplay(inputKey('smoothing'), checked) });
+renderInputSkeletons();
 jointAxesEditor = constraints;
 renderJointAxes();
 // Only the newest reload applies: one overtaken while its reads were out (a passive selection, a follow of Custom) must not render over it.
