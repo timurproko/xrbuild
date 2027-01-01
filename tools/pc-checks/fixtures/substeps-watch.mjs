@@ -20,7 +20,9 @@ export function watchSubsteps(check, options, io) {
   };
   const verify = () => {
     const steps = [], parts = partsFor(check).map(part => part.id);
-    let step = null;
+    let step = null, base = 0;
+    // Quest connection's one row counts every step's substeps, so a step's positions start after the steps before it.
+    const whole = check === 'connection';
     const end = () => {
       if (!step) return;
       const required = step.list.findLastIndex(entry => !entry.skip);
@@ -32,12 +34,15 @@ export function watchSubsteps(check, options, io) {
     for (const event of events) {
       if (event.kind === 'state') { pending = event.state; continue; }
       if (event.kind === 'part' && parts.includes(event.id) && event.id !== step?.part) {
+        const previous = step;
         end();
+        if (whole && previous) base += previous.list.length;
         step = { part: event.id, list: substepsFor(check, event.id, options), current: -1, relaunched: false };
         shown.set(event.id, []);
-        if (pending) assert.equal(pending.count, step.list.length, `${check} ${event.id}: the list's length`);
+        if (pending && !whole) assert.equal(pending.count, step.list.length, `${check} ${event.id}: the list's length`);
       } else if (event.kind === 'relaunch' && step) step.relaunched = true;
-      else if (step && pending && pending.current !== step.current) {
+      else if (step && pending && pending.current - base !== step.current) {
+        pending = { ...pending, current: pending.current - base, count: whole ? step.list.length : pending.count };
         const { list } = step;
         // A list that starts with entries asked only sometimes keeps those it reached first, and is fixed from then on.
         if (pending.count < list.length && step.current < 0) step.list = list.slice(list.length - pending.count);

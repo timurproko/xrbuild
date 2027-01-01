@@ -115,7 +115,7 @@ function debugTestSubsteps() {
   const spec = { title: 'Quest connection by cable and Wi-Fi', parts: [{ id: 'cable', name: 'Cable: idle, sleep, wake, Play and unplug' }, { id: 'wifi', name: 'Wi-Fi: Play on a sleeping Quest' }, { id: 'recovery', name: 'Recovery: Cable after Wi-Fi, cable left in' }] };
   const close = () => root.render(<Button onClick={debugTestSubsteps}>Reopen sample</Button>);
   const instruction = 'Unplug the USB cable, take the headset off and set it down. Do not touch it again until asked. Continue when its screen is dark.';
-  const run = { part: 'all', current: 'wifi', canAdvance: true, instruction, prompt: { id: 'observation', question: instruction, recovery: false, choices: ['Screen is dark'] }, substeps: { count: 4, current: 1 } };
+  const run = { part: 'all', current: 'wifi', canAdvance: true, instruction, prompt: { id: 'observation', question: instruction, recovery: false, choices: ['Yes', 'No'], other: true }, substeps: { count: 4, current: 1 } };
   root.render(<RunModal spec={spec} run={run} pending={false} answer={close} />);
 }
 
@@ -143,7 +143,7 @@ function debugTest(initiallyBlocked: boolean) {
   const close = () => root.render(<Button onClick={() => open(initiallyBlocked)}>Reopen sample</Button>);
   const open = (blocked: boolean) => {
     const instruction = blocked ? 'Connect one Quest by USB and allow debugging.' : 'First launch: is the app immersive with hands?';
-    const prompt = { id: blocked ? 'preparation' : 'observation', question: instruction, recovery: blocked, choices: blocked ? ['Retry preparation','Save failure'] : ['Yes','No','Could not tell'] };
+    const prompt = { id: blocked ? 'preparation' : 'observation', question: instruction, recovery: blocked, choices: blocked ? ['Retry preparation','Save failure'] : ['Yes','No'], other: !blocked };
     // The observation is this step's one substep, so it shows no dots.
     const run = { part: part.id, current: blocked ? null : part.id, instruction, prompt, ...(blocked ? {} : { substeps: { count: 1, current: 0 } }),
       preparation: { steps: ['Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'], current: 0 } };
@@ -161,13 +161,13 @@ function debugTestLayout(status: string) {
   const unexpected = 'POST /api/projects/sample/package answered 502: Packaging operation ended without a result.';
   const instruction = status === 'conflict' ? buildFailure : status === 'failed' ? unexpected : status === 'done' ? 'Measurements recorded.' : render ? 'changing Render scale to 150% while the app runs.' : pointer ? 'Controller Off: the controller models should go, leaving their rays. When did it change?' : 'Building the embedded test package.';
   const displayInstruction = render ? 'Render scale: 150%' : pointer ? 'When do the models disappear?' : undefined;
-  const prompt = pointer ? {id:'observe',question:displayInstruction!,choices:['Within a second','Took longer','Did not change','Could not tell'],settings:'Controller: Off'} : status === 'conflict' ? { id:'prepare',question:instruction,choices:['Retry preparation','Save failure'],recovery:true } : null;
+  const prompt = pointer ? {id:'observe',question:displayInstruction!,choices:['Yes','No'],settings:'Controller: Off'} : status === 'conflict' ? { id:'prepare',question:instruction,choices:['Retry preparation','Save failure'],recovery:true } : null;
   const preparation = { steps:['Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'],current:status === 'done' ? 3 : 1 };
   const close = () => root.unmount();
   const answer = (value: string) => {
     if (status !== 'conflict' || value !== 'Retry preparation') return close();
     const question = 'First launch: is the app immersive with hands?';
-    root.render(<RunModal spec={spec} run={{part:part.id,current:part.id,instruction:question,prompt:{id:'observation',question,choices:['Yes','No','Could not tell']}}} pending={false} answer={close} />);
+    root.render(<RunModal spec={spec} run={{part:part.id,current:part.id,instruction:question,prompt:{id:'observation',question,choices:['Yes','No'],other:true}}} pending={false} answer={close} />);
   };
   root.render(<RunModal spec={spec} run={{ check:render||pointer ? undefined : 'headset-package', part:status === 'all' ? 'all' : part.id, current:render||pointer?part.id:null, preparation, instruction, displayInstruction, prompt, diagnostic:status === 'failed' ? instruction : undefined, canAdvance:render }} pending={false} answer={answer} />);
 }

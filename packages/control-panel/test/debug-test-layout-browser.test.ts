@@ -145,7 +145,7 @@ test('Debug Tests dialog displays short package and unexpected errors', {skip:!p
 test('Debug Tests puts the step label under the title and the running dot on the window\'s corner', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t=>{
   const server=await panel(t);
   await withBrowser(async({navigate,evaluate,send})=>{
-    const cases=[['all','All steps','Running'],['conflict','Open the installed headset app and check that it still draws with Wi-Fi off','Blocked'],['pointer','Step 1 of 1','Running']] as const;
+    const cases=[['all','All steps','Launching'],['conflict','Open the installed headset app and check that it still draws with Wi-Fi off','Blocked'],['pointer','Step 1 of 1','Waiting for you']] as const;
     for (const width of [900,360]) for (const [state,text,name] of cases) {
       await send('Emulation.setDeviceMetricsOverride',{width,height:900,mobile:false,deviceScaleFactor:1});
       await navigate(`${server.url}gallery/fixtures/dialogs.html?state=test-layout-${state}`,`document.documentElement.dataset.fixtureReady==='true' && !!document.querySelector('dialog[open] .ds-dialog-header .run-dot')`);

@@ -5,6 +5,12 @@ import { runStatusTone as lifecycleTone, setRunStatus } from '../../design-syste
 export const ENTER_IN_HEADSET = 'Enter in headset';
 export const runStatusTone = label => label === 'Launching' ? 'busy' : label === ENTER_IN_HEADSET ? 'warn' : lifecycleTone(label);
 
+/** The dot an app's run shows for a status word, the same for the Apps list and Debug Tests: running, paused, stopping or launching. */
+export function runDotPhase(label) {
+  const tone = runStatusTone(label);
+  return tone === 'live' ? 'running' : tone === 'paused' ? 'paused' : tone === 'stopping' ? 'stopping' : 'launching';
+}
+
 /** A status that draws less than it says (a recording's bare counter) carries its words in `data-run-status-label`, shown on hover. */
 export function syncRunStatusTooltip(element) {
   const label = element.dataset.runStatusLabel?.trim(), text = label || element.textContent.trim(), detail = element.dataset.runStatusDetail?.trim();

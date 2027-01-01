@@ -18,7 +18,7 @@ const specs = {
   shake: [['no-layer','No correction layer, Sync off'], ['sync-on','No correction layer, Sync on'], ...[0,50,100].map(n => [`smoothing-${n}`,`Smoothing, Prediction ${n}%`])],
   handpresets: [['first','First Hands preset'], ['second','Second Hands preset']],
   'installed-package': [['installed','Capture installed package']], launch: [['open','Open app'], ['reopen','Relaunch app'], ['stop-launching','Stop while the app is launching'], ['second-press','A second press while the app is launching'], ['monitors','Each connected monitor in turn']],
-  connection: [['cable','Cable: idle, sleep, wake, Play and unplug'], ['recovery','Recovery: Cable after Wi-Fi, cable left in'], ['wifi','Wi-Fi: Play on a sleeping Quest']],
+  connection: [['cable','Cable'], ['recovery','Cable after Wi-Fi'], ['wifi','Wi-Fi']],
   recordings: [['capture','Photo and Hands'], ['video','Video']], 'webxr-hands': [['browser','Browser'], ['cable','Cable: MR, VR'], ['wifi','Wi-Fi: MR, VR']],
   eyes: [['cable','Cable: VR, MR, VR'], ['wifi','Wi-Fi: VR, MR, VR']],
   'voice-microphone': [['headset','Microphone, speech and Push to talk']],

@@ -766,7 +766,7 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     await navigate(`${f.url}design?page=debug-test`,frameReady);
     const sample=(name:string)=>`document.querySelector('iframe[title="Debug test: ${name}"]')?.contentDocument`;
     // The run's own state is the status dot on the window's corner; badges are left to the preparation list.
-    for (const [name,heading,dot,badges] of [['Blocked preparation','Prepare test','Blocked',[['Done',false],['Not ready',true]]],['Observation','Open from library','Running',[]]] as const) {
+    for (const [name,heading,dot,badges] of [['Blocked preparation','Prepare test','Blocked',[['Done',false],['Not ready',true]]],['Observation','Open from library','Waiting for you',[]]] as const) {
       const doc=sample(name); await until(evaluate,`!!${doc}?.querySelector('dialog[open]')`);
       assert.equal(await evaluate(`${doc}.querySelector('.ds-dialog-title').textContent`),heading);
       assert.equal(await evaluate(`${doc}.querySelector('dialog .ds-dialog-header .run-dot')?.getAttribute('aria-label')`),dot);

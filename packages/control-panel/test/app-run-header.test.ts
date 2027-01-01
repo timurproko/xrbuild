@@ -86,7 +86,7 @@ test('the header reads a starting run that already draws as Running, like Apps',
 test('the list bulb follows the header status in place and blinks only while starting or stopping',async()=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
   const [app,style]=await Promise.all(['pages/app.js','design-system/design-system.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
-  assert.match(app,/runStatusTone\(appRunStatusLabel\(r, state\.status\)\)/);
+  assert.match(app,/runDotPhase\(appRunStatusLabel\(r, state\.status\)\)/);
   assert.match(app,/setRunStatus\(runState, appRunStatusLabel\(r, s\)\)/);
   assert.match(app,/renderStatsDock\(running \? \(r\.headset && !r\.headset\.frameReady \? null : s\) : null\);\r?\n\s*syncRunDot\(\);/);
   assert.match(style,/\.run-dot \{ display: block; width: 9px; height: 9px; border-radius: var\(--ds-radius-round\); \}\r?\n\.run-dot:is\(\.launching, \.stopping\) \{ animation: blink/);
