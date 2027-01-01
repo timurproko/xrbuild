@@ -5,6 +5,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { launchPreviewBrowser, previewScreenBox, previewWindowPlace, type PreviewWindowPlace } from '../src/preview-browser.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { chromiumInstall } from './fixtures/chromium-install.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 
 // Everything a screen or window says here is scripted: no browser, no window and no display change.
@@ -18,7 +19,7 @@ test('a browser window on a chosen screen is started for that screen and accepte
   const run = async (looks: any[][], place: PreviewWindowPlace | (() => Promise<PreviewWindowPlace>), fullscreen = false, located = true) => {
     const seen = { reason: '', message: '', devices: [] as string[], started: 0, spawned: [] as string[][], asked: [] as number[] }, browser = child(); let look = 0;
     const execute = ((_file: string, args: string[], options: any, done: any) => { seen.devices.push(options.env.XRB_PREVIEW_SCREEN); assert.ok(!args.join(' ').includes(key('b')), 'the identity is never in a command line');
-      done(null, located ? twoScreens('C:\\Browser\\browser.exe') : ''); }) as any;
+      done(null, located ? twoScreens(chromiumInstall()) : ''); }) as any;
     const outcome = await launchPreviewBrowser('http://127.0.0.1:1/preview-hold.html', 5000, { kind: 'bound', targetKey: key('b') }, fullscreen, {
       started: () => { seen.started++; }, monitors: async () => looks[Math.min(look++, looks.length - 1)], label: 'Right screen', execute,
       start: ((_exe: string, args: string[]) => { seen.spawned.push(args); return browser; }) as any,
@@ -91,7 +92,7 @@ test('the app\'s address is handed to the window only after its screen is proven
   const held = async () => { const hold = new URL(opened.at(-1)!); return f.client.request('GET', `/api/preview/hold${hold.search}`); };
   let during: any = null;
   f.panel.launchBrowser = (url: string, port: number, placement: any, fullscreen: boolean, launch: any) => { opened.push(url); browser = child();
-    return launchPreviewBrowser(url, port, placement, fullscreen, { ...launch, start: () => browser as any, execute: ((_f: string, _a: string[], _o: unknown, done: any) => done(null, twoScreens('b.exe'))) as any,
+    return launchPreviewBrowser(url, port, placement, fullscreen, { ...launch, start: () => browser as any, execute: ((_f: string, _a: string[], _o: unknown, done: any) => done(null, twoScreens(chromiumInstall()))) as any,
       window: async () => { during = { hold: await held(), phase: runner.state().phase }; return f.world.place(); } }); };
   const good = await f.client.act('page', 'preview', { mode: 'built' }); assert.equal(good.status, 200, JSON.stringify(good.json));
   const hold = new URL(opened[0]); assert.equal(hold.pathname, '/pages/preview-hold.html'); assert.deepEqual([...hold.searchParams.keys()], ['token', 'session'], 'the waiting page knows nothing about the app or the screen');
@@ -118,7 +119,7 @@ test('Stop while the screen is still being checked ends that window, and its lat
   runner.kill = async (pid: number) => { killed.push(pid); browser.exitCode = 1; browser.emit('exit', 1); browser.emit('close', 1); };
   let answer!: (place: PreviewWindowPlace) => void, asked!: () => void; const waiting = new Promise<void>(resolve => { asked = resolve; });
   f.panel.launchBrowser = (url: string, port: number, placement: any, fullscreen: boolean, launch: any) => launchPreviewBrowser(url, port, placement, fullscreen, { ...launch, start: () => browser as any,
-    execute: ((_f: string, _a: string[], _o: unknown, done: any) => done(null, twoScreens('b.exe'))) as any, window: () => new Promise(resolve => { answer = resolve; asked(); }) });
+    execute: ((_f: string, _a: string[], _o: unknown, done: any) => done(null, twoScreens(chromiumInstall()))) as any, window: () => new Promise(resolve => { answer = resolve; asked(); }) });
   const pressed = f.client.act('page', 'preview', { mode: 'built' }); await waiting;
   assert.equal((await f.client.request('POST', '/api/run/stop', {})).status, 200); assert.deepEqual(killed, [4321]); assert.equal(runner.state().phase, 'idle');
   answer({ device: '\\\\.\\DISPLAY2' }); assert.notEqual((await pressed).status, 200); assert.equal(runner.state().phase, 'idle'); assert.equal(f.panel.previewProjection, null); assert.deepEqual(killed, [4321]);
