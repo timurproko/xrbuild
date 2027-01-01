@@ -170,20 +170,20 @@ export class DebugTests {
       writes = writes.then(async () => { await archive.checkpoint(version, evidence, timeline); await archive.save(version); }).catch(error => { journalError = error; this.cancel?.abort(); });
       this.ports.log(`${run.check}: ${run.instruction}`); this.ports.changed(run.id);
     };
-    const question = async (text: string, options: string[], recovery = false, display?: { question: string; settings?: string }, accepted?: (answer: string) => void) => {
-      signal.throwIfAborted();
+    const question = async (text: string, options: string[], recovery = false, display?: { question: string; settings?: string }, accepted?: (answer: string) => void, questionSignal = signal) => {
+      questionSignal.throwIfAborted();
       run.prompt = { id: randomUUID(), question: display?.question ?? text, choices: options, recovery, settings:display?.settings }; run.instruction = text; run.displayInstruction = display?.question; update(recovery ? 'recovery' : 'observation');
       let stop: () => void = () => {};
       try { return await new Promise<string>((resolve, reject) => {
-        this.respond = answer => { accepted?.(answer); resolve(answer); }; stop = () => reject(new Error('Stopped')); signal.addEventListener('abort', stop, { once:true });
-      }); } finally { signal.removeEventListener('abort', stop); this.respond = null; run.prompt = null; }
+        this.respond = answer => { accepted?.(answer); resolve(answer); }; stop = () => reject(questionSignal.reason); questionSignal.addEventListener('abort', stop, { once:true });
+      }); } finally { questionSignal.removeEventListener('abort', stop); this.respond = null; run.prompt = null; }
     };
     const io: CheckIO = {
       ownedOnly:true, signal, sessionHeader:this.leaseHeader!,
       prepareHeadsetPackage: identity => this.prepareHeadsetPackage(run, identity, signal, update),
-      recover: async reason => {
+      recover: async (reason, recoverSignal) => {
         run.diagnostic = reason; run.instruction = reason; update('stalled');
-        if (run.attempt > 1 || await question(reason,['Relaunch step','Save failure'],true) !== 'Relaunch step') return false;
+        if (run.attempt > 1 || await question(reason,['Relaunch step','Save failure'],true, undefined, undefined, recoverSignal) !== 'Relaunch step') return false;
         run.attempt++; run.instruction = 'Preparing a fresh launch for this step.'; update('relaunch'); return true;
       },
       advance: () => {
@@ -202,12 +202,12 @@ export class DebugTests {
         }
         run.instruction = text; run.displayInstruction = displayInstruction; update(stage ?? stageOf(text));
       },
-      answer: (text, options, _signal, display) => question(text, options, false, display, answer => {
+      answer: (text, options, questionSignal, display) => question(text, options, false, display, answer => {
         if (answer === 'Could not tell') incomplete = true;
         observations.push({ part:run.current, attempt:run.attempt, question:diagnosticText(text), answer:diagnosticText(answer) });
         run.prompt = null; run.instruction = 'Answer saved. Preparing the next step.'; run.displayInstruction = undefined;
         update('answer');
-      }),
+      }, questionSignal),
       reading: (value,part) => {
         const evidence = shareReading(value);
         if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) incomplete = true;

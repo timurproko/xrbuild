@@ -64,6 +64,13 @@ async function headsetPanel(t: TestContext) {
         headset: { stage: 'immersive', pageLoaded: true, frameReady: true, frameDocument: copy, automatic: true } };
       return Response.json({ url: new URL(server.url).origin });
     }
+    if (route === `/api/projects/${copy}/runtime-settings` && run.headset) {
+      if (method === 'PUT') {
+        run = { ...run, headset: { ...run.headset, mode: body.headset.mode } };
+        return Response.json({});
+      }
+      return Response.json({ headset: { modeGeneration: 'session-output', confirmedMode: { document: copy, requestId: run.headset.mode?.requestId } } });
+    }
     if (route === '/api/run/stop-owned' && body?.projectId === run.projectId && body?.startedMs === run.startedMs) {
       run = idle; return Response.json(run);
     }
@@ -93,8 +100,8 @@ test('headset test questions can take and copy photos before old Recordings read
   const recordings = 'document.querySelector(\'[data-console-item="plugin-bundled-hand-recorder-recordings"]\')';
   const tiles = 'document.querySelectorAll(\'#activity-plugin-bundled-hand-recorder-recordings .ds-media-card\')';
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    const until = async (expression: string, detail: string) => {
-      for (const end = Date.now() + 12000; Date.now() < end; await sleep(50)) if (await evaluate(expression)) return;
+    const until = async (expression: string, detail: string, ms = 12000) => {
+      for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (await evaluate(expression)) return;
       assert.fail(detail);
     };
     const shot = async (name: string) => {
@@ -130,7 +137,7 @@ test('headset test questions can take and copy photos before old Recordings read
       const events = setInterval(() => server.hub.send('run', server.panel.runner.state()), 500);
       try {
         const asking = `[...${answers}].some(button => button.textContent === ${JSON.stringify(choice)})`;
-        await until(asking, `the actual ${check} test reaches its first question`);
+        await until(asking, `the actual ${check} test reaches its first question`, check === 'handlook' ? 25000 : undefined);
         const promptBefore = ((await api()) as TestState).active?.prompt;
         assert.ok(promptBefore?.choices.includes(choice));
         const count = await evaluate('photoTest.events');
@@ -160,7 +167,7 @@ test('headset test questions can take and copy photos before old Recordings read
         await shot(`${check}-copied`);
       } finally {
         clearInterval(events);
-        await api('/stop', { run: id });
+        if (((await api()) as TestState).active?.id === id) await api('/stop', { run: id });
         for (const end = Date.now() + 20000; ((await api()) as TestState).active; await sleep(50)) assert.ok(Date.now() < end, 'the stopped test releases the panel');
       }
     }

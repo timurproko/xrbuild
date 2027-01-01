@@ -64,7 +64,7 @@ export function photoLines(asked, photo) {
 
 /** The lane lines of one log. `rows` holds each lane begun, skipped or measured. */
 export function eyeResults(rows) {
-  const lines = ['Headset stereo photos (each lane starts in saved VR, takes a Recordings photo, switches to MR and takes one, switches back to VR and takes one, and leaves the app\'s settings as it found them;',
+  const lines = ['Headset stereo photos (each lane starts and ends in MR and takes a Recordings photo in VR, MR and VR again;',
     'in VR the app draws a magenta box only the left eye can see and a cyan box only the right eye can see, so a photo that really holds both eyes shows each box in its own half;',
     'in MR the photo is the Quest\'s own single picture, which holds the room as the wearer sees it):'];
   let taken = 0, stereo = 0, room = 0, mono = 0;
@@ -74,6 +74,7 @@ export function eyeResults(rows) {
     if (!row.drawn) { lines.push(`  ${row.name}: no immersive frame was drawn`); continue; }
     lines.push(`  ${row.name}: ${row.through}${row.fellBack ? ', MR was not available and fell back to VR' : ''}${row.unavailable ? `; live switching was not available (${row.unavailable})` : ''}`);
     for (const phase of row.phases ?? []) {
+      if (['MR (at start)', 'MR (back)'].includes(phase.name)) continue;
       const photo = photoLines(phase.mode, phase.reading), mr = phase.mode === 'mr';
       lines.push(`    ${phase.name}: ${photo.passed ? (mr ? 'one picture with the room' : 'two distinct eyes, each marker in its own eye') : phase.reading?.layout === 'single' ? 'mono system photo, not passed' : 'not passed'}`, ...photo.lines);
       if (phase.reading) taken++;
@@ -89,10 +90,10 @@ export function eyeResults(rows) {
 
 /** The failures of every photo taken, each under its link and step, for the run's outcome. */
 export const eyeFaults = rows => rows.flatMap(row => (row.phases ?? []).flatMap(phase =>
-  photoLines(phase.mode, phase.reading).faults.map(text => `${row.name.split(' · ')[0]} ${phase.name}: ${text}`)));
+  (phase.reading ? photoLines(phase.mode, phase.reading).faults : []).map(text => `${row.name.split(' · ')[0]} ${phase.name}: ${text}`)));
 /** Every photo that is no valid reading and every lane skipped, each under its link, for the run's outcome. */
 export const eyeGaps = rows => rows.flatMap(row => row.skipped ? [`${row.name.split(' · ')[0]}: skipped.`] : (row.phases ?? []).flatMap(phase =>
-  photoLines(phase.mode, phase.reading).missing.map(text => `${row.name.split(' · ')[0]} ${phase.name}: ${text}`)));
+  (phase.reading || !['MR (at start)', 'MR (back)'].includes(phase.name) ? photoLines(phase.mode, phase.reading).missing : []).map(text => `${row.name.split(' · ')[0]} ${phase.name}: ${text}`)));
 
 export async function eyesCheck(run, options, { step, api, begin, withRelaunch, seconds }) {
   const rows = [];
@@ -103,11 +104,13 @@ export async function eyesCheck(run, options, { step, api, begin, withRelaunch, 
     for (const [connection, link] of LINKS) {
       if (!begin(options, connection)) continue;
       const lane = MODE_LANES.find(candidate => candidate.id === `${connection}-xr-dev`);
-      step(`${link}: starting ${run.label} on the Quest. Put on the headset; the app switches VR to MR and back by itself while it takes three photos.`);
-      const row = await withRelaunch(run, () => run.runHeadsetLane(lane, seconds, step, { during: () => photoReading(run, api) }));
+      step(`${link}: starting ${run.label} on the Quest. The app starts in MR and switches while it takes three photos.`);
+      const row = await withRelaunch(run, () => run.runHeadsetLane(lane, seconds, step, { targets: ['vr', 'mr', 'vr', 'mr'], during: (_mode, phase) => ['VR', 'MR', 'VR (again)'].includes(phase) ? photoReading(run, api) : undefined }));
       rows.push(row);
       if (row.movedOn) break;
     }
   } finally { fs.writeFileSync(run.headsetSource, original); }
-  return { phases: [], results: eyeResults(rows), faults: eyeFaults(rows), missing: eyeGaps(rows) };
+  run.wear?.end();
+  const missing = [...eyeGaps(rows), ...rows.filter(row => !row.skipped && !row.phases?.length).map(row => `${row.name}: no capture session.`)];
+  return { phases: [], results: eyeResults(rows), faults: eyeFaults(rows), missing };
 }

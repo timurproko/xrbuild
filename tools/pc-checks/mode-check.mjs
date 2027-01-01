@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { dialogSettings } from './dialog-copy.mjs';
 
-export async function switchHeadsetModes(run, document, mode, seconds, step, lane, next, { api, sleep, context, hold }) {
+export async function switchHeadsetModes(run, document, mode, seconds, step, lane, next, { api, sleep, context, hold, targets = [mode === 'vr' ? 'mr' : 'vr', mode], timed = true, report = true }) {
   const switches = [];
   const settingsUrl = `/api/projects/${run.id}/runtime-settings`;
   const current = async () => {
@@ -21,7 +21,7 @@ export async function switchHeadsetModes(run, document, mode, seconds, step, lan
     }
     throw new Error(`Could not confirm ${description} in the running headset.${explain ? ` ${await explain().catch(() => '')}` : ''}`);
   };
-  for (const target of [mode === 'vr' ? 'mr' : 'vr', mode]) {
+  for (const [at, target] of targets.entries()) {
     if (next?.moved()) break;
     step(`switching live to ${target.toUpperCase()}; look at whether the room or the app background is visible.`, undefined, dialogSettings(['Mode', target.toUpperCase()]));
     let asked = 0, probeId = null;
@@ -47,10 +47,10 @@ export async function switchHeadsetModes(run, document, mode, seconds, step, lan
     const confirmed = await waitFor(headset => headset.mode?.requestId === requestId && headset.mode.mode === target,
       `the switch to ${target.toUpperCase()}`, 50);
     if (!confirmed || next?.moved()) break;
-    const elapsedMs = Date.now() - started;
-    switches.push({ mode: target, elapsedMs });
-    context().reading?.({ label: 'Live Output', lane, mode: target, document, elapsedMs });
-    if (hold) await hold(target);
+    const change = { mode: target, ...(timed ? { elapsedMs: Date.now() - started } : {}) };
+    switches.push(change);
+    if (report) context().reading?.({ label: 'Live Output', lane, document, ...change });
+    if (hold) await hold(target, at);
     else if (next) await next.pause(seconds * 1000);
     else await sleep(seconds * 1000);
   }

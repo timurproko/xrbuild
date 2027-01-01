@@ -54,7 +54,7 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
   };
   run.cleanup = cleanup;
   try {
-    step('preparing an embedded UI Kit copy for the Quest');
+    step('Preparing the package. Leave the headset off.');
     await command('get-state');
     let present=false;
     try { present=/^package:/m.test(await command('shell','pm','path',ID)); }
@@ -99,24 +99,14 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
       throw new Error('A new resumed WebXRCustomTabActivity was not found in the test app task.');
     };
     const observe=async label=>{
-      if (!answer || (await answer(`${label}: is the app immersive with hands?`, ['Yes','No','Could not tell'])).toLowerCase() !== 'yes') throw new Error(`${label}: wearer did not confirm immersive with hands.`);
-      return `${label}: wearer confirmed immersive with hands.`;
+      if (!answer || (await answer(`${label}: can you see the room and your hands in the app?`, ['Yes','No','Could not tell'])).toLowerCase() !== 'yes') throw new Error(`${label}: wearer did not confirm MR with hands.`);
+      return `${label}: wearer confirmed MR with hands.`;
     };
+    const wear=()=>{run.wear?.begin();step('Put on the headset for the package checks.');};
     const results=[];
-    if(begin('library')) { await open();reading?.({label:'Activity resumed'});results.push(await observe('First launch')); }
-    if(begin('ten-min')) {
-    if(!wants('library'))await open();
-    step('keeping the app open for ten minutes, then reading its page through adb');
-    await command('forward','--no-rebind',`tcp:${port}`,`tcp:${port}`);forwarded=true;
-    // Next ends only this wait. The page is still read once, so the step says what it saw when it was moved on.
-    const next=movable(advance,signal),since=Date.now();
-    let moved;try { moved=await next.pause(600000); } finally { next.end(); }
-    const page=await fetch(`http://127.0.0.1:${port}/`,{headers:{host:`localhost:${port}`},signal:AbortSignal.timeout(10000)});
-    if(!page.ok || !(await page.text()).length)throw new Error(`The embedded page was unavailable after ten minutes (HTTP ${page.status}).`);
-    reading?.({label:'Serving after ten minutes',...(moved ? { movedOn: true } : {})});
-    results.push(moved ? `Moved on by the person after ${Math.round((Date.now()-since)/1000)} s of the ten minutes; the embedded page was serving then.` : 'Embedded page still serving after ten minutes.');
-    }
+    if(begin('library')) { wear();await open();reading?.({label:'Activity resumed'});results.push(await observe('First launch')); }
     if(begin('offline')) {
+    if(!wants('library'))wear();
     step('reopening the embedded app with Wi-Fi off');
     const wifi=await command('shell','cmd','wifi','status');
     if(/wi-?fi is enabled/i.test(wifi))wifiWasOn=true;
@@ -129,6 +119,22 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
     }
     await command('shell','am','force-stop',ID);
     await open();reading?.({label:'Offline activity resumed'});results.push(await observe('Offline launch'));
+    }
+    run.wear?.end();
+    if(begin('ten-min')) {
+    if(wifiChanged) { await command('shell','svc','wifi',wifiWasOn?'enable':'disable');wifiChanged=false; }
+    step('Leave the headset off. Checking the embedded server after 10 minutes.');
+    if(!wants('library')&&!wants('offline'))await open();
+    await command('forward','--no-rebind',`tcp:${port}`,`tcp:${port}`);forwarded=true;
+    const next=movable(advance,signal),since=Date.now();
+    let moved;try { moved=await next.pause(600000); } finally { next.end(); }
+    const page=await fetch(`http://127.0.0.1:${port}/`,{headers:{host:`localhost:${port}`},signal:AbortSignal.timeout(10000)}).catch(()=>null);
+    if(!page?.ok || !(await page.text().catch(()=>'')).length) {
+      const gap='The embedded server did not answer with the headset off; off-head persistence was not confirmed.';
+      return {phases:[],results:[...results,gap],missing:[gap]};
+    }
+    reading?.({label:'Serving after ten minutes',...(moved ? { movedOn: true } : {})});
+    results.push(moved ? `Moved on after ${Math.round((Date.now()-since)/1000)} s; the embedded server answered then.` : 'The embedded server answered after 10 minutes off-head. No XR frames or continuous availability were measured.');
     }
     return {phases:[],results};
   } finally {

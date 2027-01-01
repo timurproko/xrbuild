@@ -13,7 +13,7 @@ export function headsetWaitText(state, run, queued = false) {
   }
   if (head.stage === 'enter' && !head.automatic) return `${warning}Press Enter in Meta Browser`;
   if (!head.pageLoaded) return `${warning}Opening the app on the headset`;
-  // The session's first counted frame needs a tracked viewer pose, which a headset off the head does not give.
+  // An ordinary session may need a tracked viewer pose before it can count its first frame.
   if (head.stage === 'session') return `${warning}Put on the headset so it can track you`;
   return `${warning}Put on the headset`;
 }
@@ -87,7 +87,12 @@ export async function freshImmersion(run, job, api, sleep, previous, wait = {}) 
       const queued = launch?.id !== undefined && state.phase === 'idle' && answered;
       const text = headsetWaitText(state, run, queued);
       timer.see(state, run, queued, now);
-      if (text !== shown) run.waiting(shown = text, headsetWaitProgress(state, run, queued));
+      if (text !== shown) {
+        shown = text;
+        const progress = headsetWaitProgress(state, run, queued);
+        if (run.showHeadsetWait) run.showHeadsetWait(text, progress, wait.offHead);
+        else run.waiting(text, progress);
+      }
       if (state.projectId === run.project.id && state.phase !== 'idle') {
         admitted = true;
         const head = state.headset;
@@ -141,6 +146,7 @@ export async function observeHeadset(run, values, api, sleep, step, observe, adv
   const next = movable(advance), moved = next.moved;
   try {
     const { head: drawn } = await launchHeadset(run, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, previous, { moved, drawn: shown });
+    if (drawn) run.wear?.begin();
     const read = async () => {
       if (!drawn) return {};
       const { state } = await api(run.port, 'GET', '/api/run');
@@ -151,7 +157,7 @@ export async function observeHeadset(run, values, api, sleep, step, observe, adv
       return state.headset;
     };
     const settings = { lane: drawn ? (drawn.automatic ? 'XR Build Dev' : 'Meta Browser') : null, mode: drawn?.mrFallback ? 'vr' : (view.values.general?.mode ?? 'mr'), document: drawn?.frameDocument ?? null, controllerModels: view.values.general?.controllerModels ?? 'realistic', preset: view.values.hands?.presetId ?? null };
-    const evidence = await observe(read, settings, { moved, noFrame: !drawn });
+    const evidence = await observe(read, settings, { moved, pause: next.pause, noFrame: !drawn });
     if (drawn && !moved()) await read();
     return evidence;
   } finally {

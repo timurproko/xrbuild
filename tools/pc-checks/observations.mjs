@@ -1,5 +1,6 @@
 import { observeHeadset } from './immersive.mjs';
 import { dialogSettings } from './dialog-copy.mjs';
+import { switchHeadsetModes } from './mode-check.mjs';
 
 export async function askObservation({ answer, signal, log, ownedOnly }, question, choices, display) {
   if (!answer) throw new Error(`Wearer observation required: ${question}`);
@@ -77,22 +78,38 @@ async function drawsMesh(run, api, presetId) {
   } catch { return null; }
 }
 
-export async function collectAppearance(run, part, presets, io) {
-  const { step, api, sleep, ask, reading, relaunch, advance } = io;
+export async function collectAppearance(run, part, presets, io, lookSeconds) {
+  const { step, api, sleep, ask, reading, relaunch, advance, signal } = io;
   const mode = part.id;
   // Naming no preset keeps the copy's saved Headset Hands choice, so the run uses what the app's Headset Hands tab shows.
-  return relaunch(() => observeHeadset(run, { general: { mode, inputs: ['hand'] } }, api, sleep, step, async (read, settings, stop) => {
+  return relaunch(() => observeHeadset(run, { general: { mode: 'mr', inputs: ['hand'] } }, api, sleep, step, async (read, settings, stop) => {
     // The tab's order: the app's choice, else the first listed preset, else the base default.
     const listed = presets.find(p => p.id !== 'default');
     const presetName = settings.preset ? presets.find(p => p.id === settings.preset)?.name ?? null : listed?.name ?? 'Default';
     const flagged = stop.moved();
-    // MR that fell back to VR, because this browser has no mixed reality, is no reading of MR: the part is skipped and the run
-    // incomplete, as the Headset VR and MR test reads the same fallback.
-    const fellBack = mode === 'mr' && settings.mode === 'vr';
-    reading({ ...settings, presetName, ...(flagged ? { movedOn: true } : {}), ...(fellBack ? { skipped: true } : {}) });
-    if (fellBack) return { preset: presetName, mode: settings.mode, observed: false, skipped: 'MR fell back to VR.', movedOn: flagged };
-    if (mode !== settings.mode) throw new Error(`The requested ${mode.toUpperCase()} appearance is unavailable in this session.`);
+    if (!settings.document || settings.mode !== 'mr') {
+      reading({ ...settings, presetName, skipped: true, ...(flagged ? { movedOn: true } : {}) });
+      return { preset: presetName, mode: settings.mode, observed: false, skipped: 'No MR session was confirmed.', movedOn: flagged };
+    }
     const mesh = await drawsMesh(run, api, settings.preset ?? listed?.id ?? 'default');
+    let surveyedMode = 'mr';
+    if (mode === 'vr' && !stop.moved()) {
+      const swaps = await switchHeadsetModes(run, settings.document, 'mr', 0, step, settings.lane, stop, {
+        api, sleep, context: () => ({}), timed: false,
+        hold: async target => {
+          if (target !== 'vr') return;
+          step(mesh === false ? 'Bend your fingers and touch a button with each hand in VR.' : 'Look at both hands and touch a button with each hand in VR.');
+          await sleep(lookSeconds * 1000);
+        },
+      });
+      if (swaps.length !== 2) {
+        reading({ ...settings, presetName, movedOn: true });
+        return { preset: presetName, mode, observed: false, movedOn: true };
+      }
+      signal?.throwIfAborted();
+      surveyedMode = 'vr';
+    }
+    reading({ ...settings, mode: surveyedMode, presetName, ...(flagged ? { movedOn: true } : {}) });
     const shown = dialogSettings(['Mode',mode.toUpperCase()]);
     // Every question waits for the app: asked before the launch, the Meta hands left the wearer with no app to compare.
     // Nothing reads the run until the last answer, so the Quest menu shown over the app cannot fail the step.
@@ -107,8 +124,8 @@ export async function collectAppearance(run, part, presets, io) {
       }
     }
     for (const side of ['left','right']) await ask(APPEARANCE.touch(side), ['Yes','No','Could not tell']);
-    if (stop.moved() && !flagged) reading({ ...settings, presetName, movedOn: true });
-    return { preset: presetName, mode: settings.mode, observed: true, hands: mesh === false ? 'skeleton' : 'mesh',
+    if (stop.moved() && !flagged) reading({ ...settings, mode: surveyedMode, presetName, movedOn: true });
+    return { preset: presetName, mode: surveyedMode, observed: true, hands: mesh === false ? 'skeleton' : 'mesh',
       ...(mesh === false ? { notApplicable: ['Meta hands', 'Wrist edge'] } : { metaHands }), movedOn: stop.moved() };
   }, advance, `Mode: ${mode.toUpperCase()}`));
 }
