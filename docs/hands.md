@@ -221,7 +221,7 @@ timeline; a drag or their arrow keys move them in 100 ms steps, at least 100 ms 
 range without rewriting its file. A take shorter than 10 seconds shows its time in tenths of a second.
 
 The viewer draws the hand on a canvas every display frame, blending the two recorded frames around the time, in a frame
-fixed for the whole take. The Recorder reads a take once to serve every frame as one table, keeps it while the file is
+fixed for the whole take. The Recorder reads a take once, in the same pass that checks it, to serve every frame as one table (and, for a take with no still yet, its still), keeps it while the file is
 unchanged (so In, Out and a new name do not read it again) and saves a small still beside the take for its tile; the viewer shows that still until the frames arrive, on the same canvas.
 
 Opening the drawer or the viewer never starts hardware. A closed or restarting panel session pauses polling quietly.

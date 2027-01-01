@@ -34,28 +34,59 @@ export function presentHands(event) {
 }
 
 /**
- * Reads the hand events of an open take once. Joints are float32, whose error (0.00003 mm) is far below tracker noise, and
- * times stay float64 so the clock is exact. A hand's number comes from its track, side and provider id, so a change in the
- * order a provider lists its hands never turns one hand into another.
+ * Builds the table from the hand events an open's single pass shows it (`openRecording(file, { observe: builder.observe })`),
+ * so no second read of the take is made. Joints are float32, whose error (0.00003 mm) is far below tracker noise, and times
+ * stay float64 so the clock is exact. A hand's number comes from its track, side and provider id, so a change in the order a
+ * provider lists its hands never turns one hand into another. The pass shows one track after another, so each track's
+ * frames are kept apart and merged in clip order at the end.
  */
-export async function readFrameTable(reader) {
-  const trackIds = reader.tracks.filter(track => track.kind === 'hands' || track.kind === 'webxr-hands').map(track => track.trackId);
-  const numbers = new Map(), sampler = new PointSampler(), times = [], offsets = [0], ids = [];
-  let joints = new Float32Array(FLOATS * 64), entries = 0;
-  if (trackIds.length) {
-    for await (const event of reader.events({ trackIds })) {
-      const hands = presentHands(event); if (!hands) continue;
+export function frameTableBuilder() {
+  const numbers = new Map(), sampler = new PointSampler(), tracks = [];
+  const observe = track => {
+    if (track.kind !== 'hands' && track.kind !== 'webxr-hands') return undefined;
+    const own = { times: [], clips: [], offsets: [0], ids: [], entries: 0, joints: new Float32Array(FLOATS * 64) }; tracks.push(own);
+    return event => {
+      const hands = presentHands(event); if (!hands) return;
       for (const hand of hands) {
         let number = numbers.get(hand.key); if (number === undefined) numbers.set(hand.key, number = numbers.size);
-        if ((entries + 1) * FLOATS > joints.length) { const bigger = new Float32Array(joints.length * 2); bigger.set(joints); joints = bigger; }
-        const at = entries * FLOATS; joints.fill(NaN, at, at + FLOATS);
-        hand.joints.forEach((point, index) => { if (point && index < JOINTS) { joints.set(point, at + index * 3); sampler.push(point[0], point[1]); } });
-        ids.push(number); entries++;
+        if ((own.entries + 1) * FLOATS > own.joints.length) { const bigger = new Float32Array(own.joints.length * 2); bigger.set(own.joints); own.joints = bigger; }
+        const at = own.entries * FLOATS; own.joints.fill(NaN, at, at + FLOATS);
+        hand.joints.forEach((point, index) => { if (point && index < JOINTS) { own.joints.set(point, at + index * 3); sampler.push(point[0], point[1]); } });
+        own.ids.push(number); own.entries++;
       }
-      times.push(event.offsetMs); offsets.push(entries);
+      own.times.push(event.offsetMs); own.clips.push(event.clipSequence); own.offsets.push(own.entries);
+    };
+  };
+  /**
+   * With one hand track each event is a frame. With several, each event is still a frame but shows the latest hands of every
+   * track, so a track's hands stay on screen between its own events and events at one time compose into one scene.
+   */
+  const result = durationMs => {
+    const framing = sampler.framing();
+    if (tracks.length === 1) {
+      const [only] = tracks;
+      return { durationMs, bones: HAND_BONES, count: only.times.length, entries: only.entries, view: framing, times: Float64Array.from(only.times), offsets: Uint32Array.from(only.offsets), ids: Uint32Array.from(only.ids), joints: only.joints.subarray(0, only.entries * FLOATS) };
     }
-  }
-  return { durationMs: reader.header.durationMs, bones: HAND_BONES, count: times.length, entries, view: sampler.framing(), times: Float64Array.from(times), offsets: Uint32Array.from(offsets), ids: Uint32Array.from(ids), joints: joints.slice(0, entries * FLOATS) };
+    const heads = tracks.map(() => 0), latest = tracks.map(() => [0, 0]), times = [], offsets = [0], ids = []; let joints = new Float32Array(FLOATS * 64), entries = 0;
+    for (;;) {
+      let pick = -1;
+      for (let i = 0; i < tracks.length; i++) {
+        if (heads[i] >= tracks[i].times.length) continue;
+        if (pick < 0 || tracks[i].times[heads[i]] < tracks[pick].times[heads[pick]] || tracks[i].times[heads[i]] === tracks[pick].times[heads[pick]] && tracks[i].clips[heads[i]] < tracks[pick].clips[heads[pick]]) pick = i;
+      }
+      if (pick < 0) break;
+      latest[pick] = [tracks[pick].offsets[heads[pick]], tracks[pick].offsets[heads[pick] + 1]];
+      for (let i = 0; i < tracks.length; i++) {
+        for (let entry = latest[i][0]; entry < latest[i][1]; entry++) {
+          if ((entries + 1) * FLOATS > joints.length) { const bigger = new Float32Array(joints.length * 2); bigger.set(joints); joints = bigger; }
+          joints.set(tracks[i].joints.subarray(entry * FLOATS, (entry + 1) * FLOATS), entries * FLOATS); ids.push(tracks[i].ids[entry]); entries++;
+        }
+      }
+      times.push(tracks[pick].times[heads[pick]]); offsets.push(entries); heads[pick]++;
+    }
+    return { durationMs, bones: HAND_BONES, count: times.length, entries, view: framing, times: Float64Array.from(times), offsets: Uint32Array.from(offsets), ids: Uint32Array.from(ids), joints: joints.subarray(0, entries * FLOATS) };
+  };
+  return { observe, result: durationMs => tracks.length ? result(durationMs) : { durationMs, bones: HAND_BONES, count: 0, entries: 0, view: null, times: new Float64Array(0), offsets: Uint32Array.of(0), ids: new Uint32Array(0), joints: new Float32Array(0) } };
 }
 
 const base64 = array => Buffer.from(array.buffer, array.byteOffset, array.byteLength).toString('base64');

@@ -237,6 +237,21 @@ test('a take whose frames arrive malformed says it cannot be played instead of s
   });
 });
 
+// Intent: a take whose frames hold no hand is still played, and its stage is named for what it shows (captain's ask: plays every recorded frame).
+test('a take whose frames hold no hand plays and names its stage No hand visible', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120000 }, async t => {
+  const { panel } = await fixture(t, { user: ['Pinch'] });
+  await withBrowser(async session => {
+    const { send, evaluate } = session;
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `const nativeFetch = window.fetch;
+      const b64 = array => btoa(String.fromCharCode(...new Uint8Array(array.buffer)));
+      window.fetch = async (...args) => { const route = new URL(args[0], location.href).pathname; if (route.endsWith('hand-recorder/skeleton')) return new Response(JSON.stringify({ durationMs: 1000, bones: [[0, 1]], count: 3, entries: 0, view: null, times: b64(new Float64Array([0, 500, 1000])), offsets: b64(new Uint32Array(4)), ids: '', joints: '' }), { status: 200, headers: { 'content-type': 'application/json' } }); return nativeFetch(...args); };` });
+    const ui = await drawer(session, panel.url, 1);
+    await ui.press(tile('Pinch'));
+    await ui.until(`${PLAY} === 'Pause'`, 'the take plays');
+    assert.equal(await evaluate(`${VIEWER}.querySelector('.shot-stage > canvas.rec-skeleton')?.getAttribute('aria-label')`), 'No hand visible');
+  });
+});
+
 test('a tile\'s hint is when the recording was made in local time, and an older photo or take saved without its time is dated by its file', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const { panel, takes, shots } = await fixture(t, { user: ['Old take'], photos: ['Old photo'] });
   // Older saves without their time: the take's metadata loses createdUtc and the photo's record loses takenAt, and each

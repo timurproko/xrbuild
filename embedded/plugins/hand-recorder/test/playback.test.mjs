@@ -83,10 +83,10 @@ test('the first Play of a take judges its events in the open\'s own pass, and a 
   const writer = await createCaptureWriter(home, { tracks: [h] });
   for (let i = 0; i < 20; i++) writer.enqueue(candidate(event(h, i * 5, i + 1, i + 1)), i + 1);
   await writer.finish(100);
-  let state, player, adopts = 0, passes = 0, observed = 0;
+  let state, player, adopts = 0, passes = 0, observed = 0, passesAtAdopt = [];
   const library = new RecordingLibrary(home, { active: () => player?.activeId ?? null }), entry = (await library.list())[0];
   const capability = {
-    async adopt(request) { state = { ...request, leaseId: `lease-${++adopts}`, timelineEpoch: 1, revision: 1, phase: 'reconstructing', paused: true, consumedSequence: 0, commandId: 0 }; return state; },
+    async adopt(request) { passesAtAdopt.push(passes); state = { ...request, leaseId: `lease-${++adopts}`, timelineEpoch: 1, revision: 1, phase: 'reconstructing', paused: true, consumedSequence: 0, commandId: 0 }; return state; },
     state() { return state; },
     async send(request) { state = { ...state, revision: state.revision + 1, consumedSequence: request.deliverySequence }; return state; },
     async control(request) { state = { ...state, revision: state.revision + 1, commandId: request.commandId, phase: request.action === 'release' ? 'realtime' : 'paused' }; return state; },
@@ -100,6 +100,7 @@ test('the first Play of a take judges its events in the open\'s own pass, and a 
   await player.dispatch('select', entry);
   await player.dispatch('play', entry);
   assert.equal(observed, 20, 'every event was judged while the take was opened');
+  assert.equal(passesAtAdopt[0], 1, 'only the start-position read ran before adoption, no separate verification scan of the whole take');
   const firstPlayPasses = passes;
   await player.dispatch('stop');
   const again = observed;

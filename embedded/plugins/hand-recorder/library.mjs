@@ -142,8 +142,8 @@ export class RecordingLibrary {
         // take whole to retry, and the still's publication takes this same lock, so none can appear after. A journal that is
         // live, under recovery, recovered or unverified is left as it is: it may be the only evidence of a take.
         await fs.rm(files.raw.replace(/\.json$/, '.still.json'), { force: true });
-        const { removeVerifiedJournal, fileHash } = await import('./take-still.mjs');
-        await removeVerifiedJournal(this.root, current.id, () => fileHash(files.raw));
+        const { removeVerifiedJournal } = await import('./take-still.mjs');
+        await removeVerifiedJournal(this.root, current.id, { raw: files.raw });
         await fs.rename(files.raw, raw);
         try { await fs.rename(files.meta, meta); } catch (error) { await fs.rename(raw, files.raw); throw error; }
         await fs.unlink(raw); await fs.unlink(meta);

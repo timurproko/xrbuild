@@ -11,8 +11,8 @@ import { createCaptureWriter } from '../capture-writer.mjs';
 import { handsPlace } from '../library.mjs';
 import { openRecording } from '../input-reader.mjs';
 import { PointSampler } from '../framing.mjs';
-import { readFrameTable } from '../frame-table.mjs';
-import { removeVerifiedJournal, stillPath, writeStill } from '../take-still.mjs';
+import { FLOATS, frameTableBuilder } from '../frame-table.mjs';
+import { identityOf, removeVerifiedJournal, stillPath, writeStill } from '../take-still.mjs';
 import { createPanelExtension } from '../server.mjs';
 import { rawJSON } from '../format.mjs';
 import { track, event, header, sample, scratch, ID } from './storage-fixtures.mjs';
@@ -36,7 +36,7 @@ async function save(userHome, count, { keepJournal = false, hands = usual } = {}
   }
   await writer.checkpoint(count * 10);
   const remove = fs.rm;
-  if (keepJournal) fs.rm = async () => {};
+  if (keepJournal) fs.rm = async (target, ...rest) => { if (String(target).endsWith('.partial-' + writer.id)) throw new Error('the journal folder is held'); return remove(target, ...rest); };
   try { return { writer, entry: await writer.finish(count * 10) }; } finally { fs.rm = remove; }
 }
 async function service(t, userHome) {
@@ -63,9 +63,14 @@ async function reading(file, work) {
 const floats = base64 => new Float32Array(new Uint8Array(Buffer.from(base64, 'base64')).buffer);
 const doubles = base64 => new Float64Array(new Uint8Array(Buffer.from(base64, 'base64')).buffer);
 const uints = base64 => new Uint32Array(new Uint8Array(Buffer.from(base64, 'base64')).buffer);
+/** The frame table of a take as the route builds it: from the events of the open's own pass. */
+async function tableOf(file) {
+  const builder = frameTableBuilder(), reader = await openRecording(file, { observe: builder.observe });
+  try { return builder.result(reader.header.durationMs); } finally { await reader.close(); }
+}
 const rawOf = (userHome, id) => path.join(userHome, 'recordings', 'hands', `${id}.json`);
 
-test('a take opens in one pass of its file, and a header or track descriptor stored after the events costs a second read of those events, never a third', async t => {
+test('a take opens in one pass of its file, and a header or track descriptor stored after the events costs exactly one more read of those events', async t => {
   const userHome = await scratch(t), { entry } = await save(userHome, 1500), file = rawOf(userHome, entry.id), size = (await fs.stat(file)).size;
   const doc = JSON.parse(await fs.readFile(file, 'utf8')), { tracks, ...fields } = doc, { events, ...descriptor } = tracks[0];
   const late = path.join(userHome, 'late.json'), after = path.join(userHome, 'descriptor-last.json');
@@ -73,10 +78,12 @@ test('a take opens in one pass of its file, and a header or track descriptor sto
   await fs.writeFile(after, rawJSON({ ...fields, tracks: [{ events, ...descriptor }] }));
   assert.ok(size > 1000000, 'the take spans many blocks');
   const sequences = async reader => { const seen = []; for await (const e of reader.events()) seen.push(e.clipSequence); return seen; };
-  for (const [name, source, most] of [['usual', file, size + 65536], ['header last', late, 3 * size], ['descriptor last', after, 3 * size]]) {
+  for (const [name, source, passes] of [['usual', file, 1], ['header last', late, 2], ['descriptor last', after, 2]]) {
+    const own = (await fs.stat(source)).size;
     let reader; const { bytes } = await reading(source, async () => { reader = await openRecording(source); });
     t.after(() => reader.close());
-    assert.ok(bytes <= most, `${name}: opening read ${bytes} bytes of a ${size}-byte file`);
+    assert.ok(bytes <= passes * own, `${name}: opening read ${bytes} bytes of a ${own}-byte file, more than ${passes} read(s)`);
+    assert.ok(bytes > (passes - 0.5) * own, `${name}: ${bytes} bytes read is fewer than the ${passes} read(s) the layout needs`);
     assert.equal(reader.hash, await hashOf(source), `${name}: the hash is the digest of the file bytes`);
     assert.equal(reader.stats.events, 1500);
     assert.deepEqual((await sequences(reader)).slice(0, 3), [1, 2, 3]);
@@ -128,8 +135,7 @@ test('the frame table keeps every hand of every frame under the provider\'s own 
   const userHome = await scratch(t);
   const crowd = i => i === 5 ? [hand(3, -1, 2), hand(2, 1, 1), hand(1, -1, 0)] : usual(i);
   const { entry } = await save(userHome, 120, { hands: crowd });
-  const reader = await openRecording(rawOf(userHome, entry.id)); t.after(() => reader.close());
-  const table = await readFrameTable(reader);
+  const table = await tableOf(rawOf(userHome, entry.id));
   assert.equal(table.count, 120, 'no frame is dropped');
   assert.equal(table.times[119], 1190);
   // 120 frames: 60 even ones hold the left hand, 60 odd ones hold both (frame 5 holds three).
@@ -151,8 +157,7 @@ test('the frame table leaves an invalid joint as NaN and frames a take by its va
   const userHome = await scratch(t);
   const sparse = i => i === 1234 ? [hand(1, -1, 0.5)] : [];
   const { entry } = await save(userHome, 3000, { hands: sparse });
-  const reader = await openRecording(rawOf(userHome, entry.id)); t.after(() => reader.close());
-  const table = await readFrameTable(reader);
+  const table = await tableOf(rawOf(userHome, entry.id));
   assert.equal(table.count, 3000); assert.equal(table.entries, 1);
   const { x0, y0, size } = table.view;
   assert.ok(x0 <= 0.5 && x0 + size >= 0.7 && y0 <= 0 && y0 + size >= 0.4 && size < 0.6, `the one hand is inside a tight frame ${JSON.stringify(table.view)}`);
@@ -217,7 +222,7 @@ test('a take\'s saved still is written while it is saved, from the read that ver
 test('a still is never published for a take that is gone or has changed since it was read', async t => {
   const dir = await scratch(t), raw = path.join(dir, `${ID}.json`);
   await fs.writeFile(raw, '{}');
-  const identity = { size: 2, mtimeMs: (await fs.stat(raw)).mtimeMs, ctimeMs: (await fs.stat(raw)).ctimeMs };
+  const identity = identityOf(await fs.lstat(raw));
   await fs.rm(raw);
   const value = await writeStill(raw, { view: null, hands: null }, identity);
   assert.equal(value.hands, null, 'the caller still gets its answer');
@@ -243,9 +248,9 @@ test('the journal folder goes when a take is published and verified, and for an 
 test('a journal that is live, unreleased, recovered, owned, under recovery or whose hash is not the take\'s is left for recovery, by a tile and by Delete', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), h = track(), writer = await createCaptureWriter(handsPlace(userHome), { tracks: [h] }), root = path.join(userHome, 'recordings', 'hands');
   writer.enqueue(candidate(event(h)), 1); await writer.checkpoint(100);
-  assert.equal(await removeVerifiedJournal(root, writer.id, 'a'.repeat(64)), false, 'a live capture keeps its journal');
+  assert.equal(await removeVerifiedJournal(root, writer.id, { raw: path.join(root, `${writer.id}.json`), hash: 'a'.repeat(64) }), false, 'a live capture keeps its journal');
   await writer.abandon();
-  assert.equal(await removeVerifiedJournal(root, writer.id, 'a'.repeat(64)), false, 'a take that never published keeps its journal');
+  assert.equal(await removeVerifiedJournal(root, writer.id, { raw: path.join(root, `${writer.id}.json`), hash: 'a'.repeat(64) }), false, 'a take that never published keeps its journal');
   await fs.stat(writer.dir);
   const extension = await service(t, userHome);
   const marks = {
@@ -274,5 +279,118 @@ test('Delete removes the take, its still and its redundant journal, and a still 
   await fs.rm(sidecar, { recursive: true });
   assert.deepEqual(await extension.request('delete', 'POST', { id: entry.id, revision: entry.revision }), { deleted: entry.id });
   assert.deepEqual((await fs.readdir(root)).filter(name => name.includes(entry.id)), []);
+  await assert.rejects(fs.stat(writer.dir), { code: 'ENOENT' });
+});
+
+// Intent: XR2-1121 part player-reader: the viewer shows each recorded hand, whatever track it came from, and never a joint the page said was invalid.
+test('the frame table keeps a hand track\'s pose through the other track\'s events and composes events at one time', () => {
+  const builder = frameTableBuilder(), a = builder.observe(track('hands', 'a')), b = builder.observe(track('hands', 'b'));
+  const publication = (trackId, offsetMs, clipSequence, hands) => ({ trackId, offsetMs, clipSequence, data: { type: 'publication', sample: frameAt(clipSequence, offsetMs, hands) } });
+  // The open's pass shows track a whole, then track b whole, whatever their times.
+  for (const e of [publication('a', 0, 1, [hand(1, -1, 0)]), publication('a', 10, 3, [hand(1, -1, 0.1)]), publication('a', 20, 5, [hand(1, -1, 0.2)])]) a(e);
+  for (const e of [publication('b', 10, 2, [hand(1, 1, 5)]), publication('b', 30, 6, [])]) b(e);
+  const table = builder.result(30), x = (frame, at) => table.joints[(table.offsets[frame] + at) * FLOATS];
+  assert.deepEqual(Array.from(table.times), [0, 10, 10, 20, 30], 'every event of either track is a frame, in clip order');
+  assert.deepEqual(Array.from(table.offsets), [0, 1, 3, 5, 7, 8]);
+  assert.deepEqual(Array.from(table.ids), [0, 0, 1, 0, 1, 0, 1, 0]);
+  assert.equal(x(1, 0), Math.fround(0), 'frame 1, track b\'s event: track a still shows its 0 ms pose'); assert.equal(x(1, 1), Math.fround(5));
+  assert.equal(x(2, 0), Math.fround(0.1), 'frame 2, track a\'s event at the same time, composes with track b\'s'); assert.equal(x(2, 1), Math.fround(5));
+  assert.equal(x(3, 0), Math.fround(0.2)); assert.equal(x(3, 1), Math.fround(5), 'track b\'s hand stays while track a moves');
+  assert.equal(table.offsets[5] - table.offsets[4], 1, 'an event that lists no hand clears that track\'s hand only'); assert.equal(x(4, 0), Math.fround(0.2));
+});
+
+test('an invalid joint of a WebXR hand is NaN in the table and never widens the framing', () => {
+  const builder = frameTableBuilder(), watch = builder.observe(track('webxr-hands'));
+  const joints = Array.from({ length: 21 }, (_, i) => i < 10 ? { valid: true, position: [i / 100, 1.3, -0.3], radius: 0.008 } : { valid: false, position: [900, 900, 900] });
+  watch({ trackId: 'webxr-hands', offsetMs: 0, clipSequence: 1, data: { type: 'webxr-hands', sample: { hands: [{ handedness: 'left', joints }] } } });
+  const table = builder.result(10);
+  assert.equal(table.entries, 1);
+  assert.equal(table.joints[9 * 3], Math.fround(0.09)); assert.ok(Number.isNaN(table.joints[10 * 3]) && Number.isNaN(table.joints[20 * 3 + 2]), 'an invalid joint is NaN');
+  assert.ok(table.view.x0 + table.view.size < 5, `the page's invalid position does not widen the frame: ${JSON.stringify(table.view)}`);
+});
+
+test('an observer that throws fails the open with its own error, and one that does not sees every event in order', async t => {
+  const userHome = await scratch(t), { entry } = await save(userHome, 10), file = rawOf(userHome, entry.id), seen = [];
+  await assert.rejects(openRecording(file, { observe: () => record => { if (record.clipSequence === 3) throw new Error('the observer refuses'); } }), /the observer refuses/);
+  const reader = await openRecording(file, { observe: () => record => seen.push(record.clipSequence) }); t.after(() => reader.close());
+  assert.deepEqual(seen, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+});
+
+test('a mixed take never yields the payload read after an edit, even when the edit lands during that read', async t => {
+  const userHome = await scratch(t), a = track('hands', 'a'), b = track('hands', 'b'), writer = await createCaptureWriter(handsPlace(userHome), { tracks: [a, b] });
+  for (let i = 0; i < 40; i++) { const h = i % 2 ? b : a; writer.enqueue(candidate(event(h, i * 10, Math.floor(i / 2) + 1, i + 1, { type: 'publication', sample: frameAt(Math.floor(i / 2) + 1, i * 10, [hand(1, -1, 0)]) })), i + 1); }
+  await writer.checkpoint(400); const file = rawOf(userHome, (await writer.finish(400)).id);
+  const original = fs.open; let armed = false;
+  fs.open = async (name, ...rest) => {
+    const handle = await original(name, ...rest);
+    if (path.resolve(String(name)) === path.resolve(file)) {
+      const read = handle.read.bind(handle);
+      handle.read = async (...args) => { const result = await read(...args); if (armed) { armed = false; await fs.utimes(file, new Date(), new Date(Date.now() + 9000)); } return result; };
+    }
+    return handle;
+  };
+  let reader; try { reader = await openRecording(file); } finally { fs.open = original; }
+  t.after(() => reader.close());
+  assert.equal(reader.tracks.length, 2); assert.equal(reader.stats.events, 40, 'both tracks hold their events');
+  const iterator = reader.events()[Symbol.asyncIterator](); assert.equal((await iterator.next()).done, false);
+  armed = true;
+  await assert.rejects(iterator.next(), /changed while pinned/, 'the event read while the file was edited is not yielded');
+});
+
+test('a tile for a frame with 255 hands stays within the small still both times it is asked for and reads only that', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), crowd = () => Array.from({ length: 255 }, (_, i) => hand(i + 1, i % 2 ? 1 : -1, i / 1000));
+  const { entry } = await save(userHome, 4, { hands: crowd }), raw = rawOf(userHome, entry.id), extension = await service(t, userHome);
+  const size = (await fs.stat(stillPath(raw))).size;
+  assert.ok(size <= 64 * 1024, `the still written at save is ${size} bytes`);
+  for (const visit of [1, 2]) {
+    let answer; const { opens } = await reading(raw, async () => { answer = await extension.request('still', 'POST', { id: entry.id }); });
+    assert.equal(opens, 0, `visit ${visit} reads only the still`);
+    assert.ok(answer.frames[0].hands.length > 0 && answer.frames[0].hands.length <= 255, `visit ${visit} shows a pose`);
+  }
+});
+
+test('a take with no still is read once for both its frames and its still, and a tile asked meanwhile joins that read', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), { entry } = await save(userHome, 300), raw = rawOf(userHome, entry.id), extension = await service(t, userHome);
+  await fs.rm(stillPath(raw));
+  const size = (await fs.stat(raw)).size; let table, tile;
+  const { opens, bytes } = await reading(raw, async () => {
+    const asked = extension.request('skeleton', 'POST', { id: entry.id }); tile = extension.request('still', 'POST', { id: entry.id });
+    table = await asked; tile = await tile;
+  });
+  assert.equal(table.count, 300); assert.equal(tile.poster, 0);
+  assert.equal(opens, 1, 'one open serves the table and the still');
+  assert.ok(bytes <= size + 65536, `${bytes} bytes read of a ${size}-byte file: one pass`);
+  await fs.access(stillPath(raw));
+});
+
+test('a still is not published for a file that was replaced by another with the same size and time, and one read at save is stamped with the file as published', async t => {
+  const dir = await scratch(t), raw = path.join(dir, `${ID}.json`);
+  await fs.writeFile(raw, '{"a":1}');
+  const verified = identityOf(await fs.lstat(raw)), other = path.join(dir, 'other.json');
+  await fs.writeFile(other, '{"a":2}'); await fs.utimes(other, (await fs.stat(raw)).atime, (await fs.stat(raw)).mtime);
+  await fs.rm(raw); await fs.rename(other, raw);
+  await writeStill(raw, { view: null, hands: null }, verified);
+  assert.deepEqual(await fs.readdir(dir), [`${ID}.json`], 'a different file number is a different take');
+  const now = identityOf(await fs.lstat(raw));
+  await writeStill(raw, { view: null, hands: null }, { ...now, ctimeMs: now.ctimeMs - 5 }, work => work(), { relinked: true });
+  assert.deepEqual(JSON.parse(await fs.readFile(stillPath(raw), 'utf8')).identity, now, 'a relinked file\'s still carries the identity found at publication');
+});
+
+test('a journal is left when the take was replaced after it was hashed or a recovery lock was taken between the checks, and no lock of ours is left behind', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), { entry, writer } = await save(userHome, 20, { keepJournal: true }), raw = rawOf(userHome, entry.id), root = path.dirname(raw);
+  const manifest = JSON.parse(await fs.readFile(path.join(writer.dir, 'manifest.json'), 'utf8')), identity = identityOf(await fs.lstat(raw));
+  await fs.writeFile(raw, (await fs.readFile(raw, 'utf8')).replace('0.3', '0.4'));
+  assert.equal(await removeVerifiedJournal(root, entry.id, { raw, hash: manifest.final.hash, identity }), false, 'the hash named belongs to bytes that are gone');
+  await fs.stat(writer.dir); await assert.rejects(fs.stat(path.join(writer.dir, '.recovery.lock')), { code: 'ENOENT' });
+  const lockFile = path.join(writer.dir, '.recovery.lock'); await fs.writeFile(lockFile, '');
+  assert.equal(await removeVerifiedJournal(root, entry.id, { raw }), false, 'recovery holds the folder');
+  await fs.stat(lockFile);
+});
+
+test('a tile and Delete asked together leave the take deleted and Delete answered', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), { entry, writer } = await save(userHome, 30, { keepJournal: true }), extension = await service(t, userHome);
+  await fs.rm(stillPath(rawOf(userHome, entry.id)));
+  const [, deleted] = await Promise.allSettled([extension.request('still', 'POST', { id: entry.id }), extension.request('delete', 'POST', { id: entry.id, revision: entry.revision })]);
+  assert.deepEqual(deleted.value, { deleted: entry.id }, String(deleted.reason));
   await assert.rejects(fs.stat(writer.dir), { code: 'ENOENT' });
 });

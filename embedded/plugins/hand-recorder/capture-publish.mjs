@@ -8,7 +8,7 @@ import { regular, same, writeAll } from './input-json.mjs';
 import { identityOf, stillCollector, writeStill } from './take-still.mjs';
 import { atomicJSON, journalPath, journalRecord, syncDirectory, JOURNAL_MAX } from './capture-journal.mjs';
 export const persistManifest = (dir,m) => atomicJSON(path.join(dir,'manifest.json'),m);
-export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity}={}) {
+export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,published={}}={}) {
   const final=m.final; demand(final,'Take is not sealed'); validateInputHeader(final.header); m.tracks.forEach(validateTrack);
   const library=new RecordingLibrary(home), files=library.paths(m.id), staging=path.join(dir,'assembled.json');
   // Reconcile our exact hardlink alias if interrupted between link and unlink.
@@ -33,8 +33,8 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity}={
     const reader=await openRecording(staging); final.hash=reader.hash; await reader.close(); final.stage='assembled'; await persistManifest(dir,m);
   }
   // The verifying read also collects the tile's still, so saving a take costs no further pass over its file.
-  const collected=stillCollector(); let still=null;
-  const verify=async file=>{ const r=await openRecording(file,{observe:collected.observe}); try { demand(r.header.id===m.id&&r.hash===final.hash&&rawJSON(r.header)===rawJSON(final.header),'Published recording hash conflict'); still=collected.result(r.header.durationMs); } finally { await r.close(); } };
+  const collected=stillCollector(); let still=null,verified=null;
+  const verify=async file=>{ const r=await openRecording(file,{observe:collected.observe}); try { demand(r.header.id===m.id&&r.hash===final.hash&&rawJSON(r.header)===rawJSON(final.header),'Published recording hash conflict'); still=collected.result(r.header.durationMs); verified=r.identity; } finally { await r.close(); } };
   if(!rawStat) await verify(staging); else { demand(final.hash,'Unowned raw file conflict'); await verify(files.raw); }
   const verifiedRaw = rawStat ? await regular(files.raw) : null;
   const verifiedStaging = !rawStat ? await regular(staging) : null;
@@ -50,9 +50,13 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity}={
     if(!existing){ demand(verifiedStaging && same(verifiedStaging,await regular(staging)),'Staging changed during publication'); await fs.link(staging,files.raw); await fs.unlink(staging); await syncDirectory(library.root); }
     await regular(files.raw); final.stage='raw-published'; await persistManifest(dir,m);
     if(!meta) await library.writeMeta(m.id,{version:1,id:m.id,name:final.name,duration:final.header.durationMs/1000,in:0,out:final.header.durationMs/1000,createdUtc:m.createdUtc,kinds:[...new Set(m.tracks.map(t=>t.kind))],...(m.platform?{platform:m.platform}:{})},false);
-    const result=await library.entry(m.id); final.stage='metadata-published'; await persistManifest(dir,m); return result;
+    const result=await library.entry(m.id); final.stage='metadata-published'; await persistManifest(dir,m);
+    // The still is published under this lock from the identity the verifying read saw, so it can never describe a file that was
+    // replaced, or outlive a Delete. A file linked in from staging keeps its bytes and only its change time moves. A still that
+    // cannot be saved never fails the save; the tile makes it the first time it is shown.
+    if(still) await writeStill(files.raw,still,verified,work=>work(),{relinked:!existing});
+    published.raw=files.raw; published.identity=identityOf(await fs.lstat(files.raw));
+    return result;
   },true);
-  // A still that cannot be saved never fails the save; the tile makes it the first time it is shown.
-  if(still) await fs.lstat(files.raw).then(stat=>writeStill(files.raw,still,identityOf(stat))).catch(()=>{});
   return entry;
 }

@@ -7,8 +7,8 @@ import { RecordingLibraries } from './library-set.mjs';
 import { clipLimit } from './format.mjs';
 import { RecordingPlayback } from './playback.mjs';
 import { createRecorderCapture } from './recorder-capture.mjs';
-import { encodeFrameTable, readFrameTable } from './frame-table.mjs';
-import { fileHash, identityOf, readStill, removeVerifiedJournal, stillAnswer, stillCollector, writeStill } from './take-still.mjs';
+import { encodeFrameTable, frameTableBuilder } from './frame-table.mjs';
+import { readStill, removeVerifiedJournal, stillAnswer, stillCollector, writeStill } from './take-still.mjs';
 
 export async function createPanelExtension(context) {
   const api = await import(pathToFileURL(context.pluginApi).href);
@@ -34,65 +34,70 @@ export async function createPanelExtension(context) {
   }
   if (capability?.version === 1) playback = new RecordingPlayback({ api, library, capability, signal: context.signal, currentTarget, openRecording });
   // A saved take's bytes never change; In, Out and its name live in its metadata. Its frame table is therefore kept by the
-  // take file's identity (size and both change times, never the metadata revision), so an edit does not read the file again.
-  // Requests that arrive while a table is being built share that one build, which is not part of the kept set. The kept
-  // set is bounded: room is reserved from the take's event count before the table is built, and what does not fit is
-  // served but not kept.
+  // take file's identity (device, file number, size and both change times, never the metadata revision), so an edit does not
+  // read the file again. Requests that arrive while a table is being built share that one build, which is not part of the
+  // kept set. Builds run one at a time, so memory in flight is one take's, estimated from its file size (a hand costs the
+  // file at least 1 KiB of JSON and the table 0.3 KiB, so a third of the size in characters is beyond any take) and reserved
+  // before it is built; a table that does not fit is served but not kept.
   const FRAME_CHARS = 64 * 1024 * 1024, tablesPending = new Map(), tablesDone = new Map();
-  let tableChars = 0, tableReserved = 0;
+  let tableChars = 0, tableQueue = Promise.resolve();
   const identityKey = (id, s) => `${id}:${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
   const makeRoom = need => {
-    for (const [key, kept] of tablesDone) { if (tableChars + tableReserved + need <= FRAME_CHARS) break; tableChars -= kept.chars; tablesDone.delete(key); }
-    return tableChars + tableReserved + need <= FRAME_CHARS;
+    for (const [key, kept] of tablesDone) { if (tableChars + need <= FRAME_CHARS) break; tableChars -= kept.chars; tablesDone.delete(key); }
+    return tableChars + need <= FRAME_CHARS;
   };
+  const stillJobs = new Map(), tidied = new Set(); let stillQueue = Promise.resolve();
+  // The still of a take that has none is collected in the same pass as its table, and saved once that pass ends.
+  async function finishStill(id, raw, reader, collected) {
+    const value = await writeStill(raw, collected.result(reader.header.durationMs), reader.identity, work => library.locked(work, false, id));
+    // A tile is never refused for a journal that will not go; it is tried again the next time the tile is shown.
+    if (capture.activeId !== id) await removeVerifiedJournal(path.dirname(raw), id, { raw, hash: reader.hash, identity: reader.identity }).catch(() => {});
+    return value;
+  }
   async function skeleton(id) {
     const entry = await library.entry(id), raw = library.paths(id).raw, key = identityKey(entry.id, await fs.lstat(raw));
     const kept = tablesDone.get(key);
     if (kept) { tablesDone.delete(key); tablesDone.set(key, kept); return { id: entry.id, ...kept.body }; }
     if (!tablesPending.has(key)) {
-      const work = (async () => {
-        const reader = await openRecording(raw);
+      const work = tableQueue.then(async () => {
+        await stillJobs.get(key)?.catch(() => {});
+        const builder = frameTableBuilder(), collected = await readStill(raw) ? null : stillCollector();
+        const observers = collected ? [builder.observe, collected.observe] : [builder.observe];
+        const reader = await openRecording(raw, { observe: track => { const each = observers.map(observe => observe(track)).filter(Boolean); return each.length ? event => each.forEach(watch => watch(event)) : undefined; } });
         try {
           if (identityKey(entry.id, reader.identity) !== key) throw new LibraryError('Recording changed; reload', 409);
-          const estimate = Math.ceil(reader.stats.events * 2 * 63 * 4 * 4 / 3), holds = makeRoom(estimate);
-          if (holds) tableReserved += estimate;
-          try {
-            const body = encodeFrameTable(await readFrameTable(reader)), chars = body.times.length + body.offsets.length + body.ids.length + body.joints.length;
-            if (holds) { tableReserved -= estimate; }
-            if (makeRoom(chars)) { tablesDone.set(key, { chars, body }); tableChars += chars; }
-            return body;
-          } catch (error) { if (holds) tableReserved -= estimate; throw error; }
+          const holds = makeRoom(Math.ceil(reader.identity.size / 3));
+          const body = encodeFrameTable(builder.result(reader.header.durationMs)), chars = body.times.length + body.offsets.length + body.ids.length + body.joints.length;
+          if (collected) { const job = finishStill(id, raw, reader, collected).then(value => { tidied.add(key); return value; }); stillJobs.set(key, job); await job.catch(() => {}); stillJobs.delete(key); }
+          if (holds && makeRoom(chars)) { tablesDone.set(key, { chars, body }); tableChars += chars; }
+          return body;
         } finally { await reader.close(); }
-      })();
+      });
+      tableQueue = work.catch(() => {});
       tablesPending.set(key, work);
       work.then(() => {}, () => {}).then(() => tablesPending.delete(key));
     }
     return { id: entry.id, ...await tablesPending.get(key) };
   }
   // A tile reads only the small saved still, at once. A take with none (one saved before stills existed, or whose file has
-  // changed) is read once to make it, one take at a time, and that one read also removes its redundant journal folder.
-  // A journal left beside a take that already has its still is looked at separately, and only once for a given file.
-  const stillJobs = new Map(), tidied = new Set(); let stillQueue = Promise.resolve();
+  // changed) is read once to make it, one take at a time, and that one read also removes its redundant journal folder; a
+  // take whose table is being built makes its still in that same read. A journal left beside a take that already has its
+  // still is looked at separately, and only once for a given file.
   async function tidy(id, raw, key) {
     if (tidied.has(key) || capture.activeId === id) return;
     if (tidied.size > 2000) tidied.clear();
     tidied.add(key);
-    await removeVerifiedJournal(path.dirname(raw), id, () => fileHash(raw)).catch(() => {});
+    await removeVerifiedJournal(path.dirname(raw), id, { raw }).catch(() => {});
   }
   async function still(id) {
     const entry = await library.entry(id), raw = library.paths(id).raw, key = identityKey(entry.id, await fs.lstat(raw));
     const found = await readStill(raw);
     if (found) { void tidy(id, raw, key); return stillAnswer(entry.id, found); }
+    if (tablesPending.has(key)) { await tablesPending.get(key).catch(() => {}); const made = await readStill(raw); if (made) return stillAnswer(entry.id, made); }
     if (!stillJobs.has(key)) {
       const job = stillQueue.then(async () => {
         const collected = stillCollector(), reader = await openRecording(raw, { observe: collected.observe });
-        try {
-          const value = await writeStill(raw, collected.result(reader.header.durationMs), identityOf(reader.identity), work => library.locked(work, false, id));
-          // A tile is never refused for a journal that will not go; it is tried again the next time the tile is shown.
-          if (capture.activeId !== id) await removeVerifiedJournal(path.dirname(raw), id, reader.hash).catch(() => {});
-          tidied.add(key);
-          return value;
-        } finally { await reader.close(); }
+        try { const value = await finishStill(id, raw, reader, collected); tidied.add(key); return value; } finally { await reader.close(); }
       });
       stillQueue = job.catch(() => {}); stillJobs.set(key, job); stillQueue.then(() => stillJobs.delete(key));
     }

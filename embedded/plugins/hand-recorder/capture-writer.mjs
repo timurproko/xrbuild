@@ -72,10 +72,10 @@ export async function createCaptureWriter(home,options) {
         manifest.checkpoint={durationMs:end,clipSequence:sequence,sizes:[...sizes]};
         const header={kind:'xrbuild-input-session',version:3,id,createdUtc,durationMs:end,complete:!terminal,stopReason:terminal?.reason??stopReason,integrity:{endMs:end,reason:terminal?.reason??null},timeline:{clock:'active-monotonic',pausedTime:'excluded',latenessMs}};validateInputHeader(header);
         manifest.final={header,name:name.trim(),hash:null,stage:'sealed'};await persistManifest(dir,manifest);
-        const entry=await assembleAndPublish(home,dir,manifest);await release();
+        const published={},entry=await assembleAndPublish(home,dir,manifest,{published});await release();
         // The journal is redundant once the take is published and verified. A failure here never fails the save: the leftover
         // folder is removed, and the tile still made, the next time the take's tile is opened.
-        await removeVerifiedJournal(root,id,manifest.final.hash).catch(()=>{});return entry;
+        await removeVerifiedJournal(root,id,{raw:published.raw,hash:manifest.final.hash,identity:published.identity}).catch(()=>{});return entry;
       })().catch(async e=>{fail('finalization-failed');await release().catch(()=>{});throw e;});return finishPromise;
     },
     async abandon(){demand(!finishPromise,'Finalization already owns the take');admitting=false;if(checkpointPromise)await checkpointPromise.catch(()=>{});await chain.catch(()=>{});await release();},

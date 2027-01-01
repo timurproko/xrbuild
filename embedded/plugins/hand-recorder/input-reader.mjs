@@ -8,7 +8,7 @@ import { JSONCursor, regular, same } from './input-json.mjs';
 /**
  * `observe(track)`, when given, is called once per track and may return a function that then receives each of that
  * track's checked events (the same records `events()` yields) during this one pass, so a consumer can judge every event
- * without reading the file again. An error it throws is the consumer's to keep; the reader does not see it.
+ * without reading the file again. It must not throw: an error it throws is an error of the open, as a refused event is.
  */
 export async function openRecording(file, { observe } = {}) {
   const absolute = path.resolve(file), stat = await regular(absolute), handle = await fs.open(absolute, 'r');
@@ -142,7 +142,9 @@ export async function openRecording(file, { observe } = {}) {
           demand(front.offsetMs >= lastOffset && front.clipSequence > lastClip, 'Invalid global clip order'); lastOffset = front.offsetMs; lastClip = front.clipSequence;
           if (front.offsetMs >= toMs) break;
           if (front.offsetMs >= fromMs) {
-            await assertPinnedSoon(); let event = front.value ?? (await new JSONCursor(handle, front.start, front.end).value(s.stream.track.bounds.eventBytes)).value;
+            let event = front.value ?? (await new JSONCursor(handle, front.start, front.end).value(s.stream.track.bounds.eventBytes)).value;
+            // After the last read of this event's bytes and before they are yielded, so an edit in between is never passed on.
+            await assertPinnedSoon();
             if (legacy) event = { trackId: s.stream.track.trackId, trackSequence: front.clipSequence, clipSequence: front.clipSequence, offsetMs: front.offsetMs, sourceSequence: event.sequence, clocks: { captureMs: event.captureTimeMs, publishMs: event.publishTimeMs, arrivalMs: null }, uncertaintyMs: null, origin: 'physical', data: { type: 'publication', sample: event } };
             // The current event and every other track's next head are timing only.
             // Consumers snapshot this before asking for the next merged record.

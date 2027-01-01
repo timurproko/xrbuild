@@ -354,8 +354,9 @@ function HandsViewer({ ctx, item, place, onStep, onClose, onReveal, onDelete }: 
     const style = getComputedStyle(element), colors = { line: style.getPropertyValue('--ds-interactive').trim() || '#3b82f6', joint: style.getPropertyValue('--ds-text-primary').trim() || '#e5e7eb' };
     const draw = (ms: number) => {
       hint = poseAt(table, ms, pose, hint);
-      if (!framing || !width) return;
-      const { joints, checksum } = drawPose(context, table, pose, framing, width, height, colors), label = joints ? 'Hand skeleton' : 'No hand visible';
+      // A take whose frames hold no hand has no framing and nothing to draw: its stage is named for what it shows.
+      if (!width) return;
+      const { joints, checksum } = framing ? drawPose(context, table, pose, framing, width, height, colors) : { joints: 0, checksum: 0 }, label = joints ? 'Hand skeleton' : 'No hand visible';
       element.dataset.pose = checksum.toFixed(2);
       if (element.ariaLabel !== label) element.ariaLabel = label;
     };
