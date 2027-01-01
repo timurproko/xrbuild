@@ -5,6 +5,7 @@ import {test} from 'node:test';
 import {Panel,lockImporters,packageGraphReady} from '../src/panel.ts';
 import {temporaryDirectory} from '@xr-build/test-runner/temp';
 import {discoverProjectCatalog} from '../src/extension-catalog.ts';
+import {REPO} from '../src/env.ts';
 
 const hub={send(){}} as ConstructorParameters<typeof Panel>[2];
 // What pnpm 9.15.9 writes for the workspace template with one app, projects/unsorted/plain. With a dependency it writes
@@ -87,7 +88,7 @@ test('with a lockfile, only the folders it installs need dependency links',async
 // A workspace whose apps declare no dependencies stayed stale after every install: pnpm writes no virtual-store lock there.
 test('a workspace whose apps declare no dependencies is ready after the panel installs it',async(t)=>{
   const root=await temporaryDirectory(t,{prefix:'panel-package-empty'}), core=await temporaryDirectory(t,{prefix:'panel-package-core'});
-  for(const name of ['package.json','pnpm-workspace.yaml']) await fs.copyFile(new URL(`../../../templates/workspace/${name}`,import.meta.url),path.join(root,name));
+  for(const name of ['package.json','pnpm-workspace.yaml']) await fs.copyFile(path.join(REPO,'templates','workspace',name),path.join(root,name));
   await fs.mkdir(path.join(root,'projects','unsorted','plain'),{recursive:true});
   await fs.writeFile(path.join(root,'projects','unsorted','plain','package.json'),'{"name":"plain","private":true}\n');
   const panel=new Panel(core,root,hub,root,true);
