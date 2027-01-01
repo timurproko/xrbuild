@@ -181,17 +181,31 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
       // instead of being read again. Two windows have no [data-page-pending] element: while the parser waits on a script
       // in the head there is no body at all, and a page whose script renders its content (Hands mounts React into an
       // empty #hands-app) is a static shell, marked only by the body's data-page-shell-pending, until its modules run.
-      const settled = loading ? 'true' : "!!document.body && !document.body.hasAttribute('data-page-shell-pending') && !document.querySelector('[data-page-pending]')";
+      // Each read names what the page still waits for, or nothing once it is ready, so a page that is not ready in time
+      // says why in the failure itself, also where no failure trace is kept, such as a local run.
+      const settled = loading ? [] : [
+        "!document.body && 'a body, in a document still ' + document.readyState",
+        "document.body?.hasAttribute('data-page-shell-pending') && 'body[data-page-shell-pending]'",
+        "[...document.querySelectorAll('[data-page-pending]')].map(e => e.localName + (e.id ? '#' + e.id : '') + '[data-page-pending]').join(', ')",
+      ];
+      const waiting = `(() => {
+        if (window.__fixturePreviousDocument) return 'the new document, as the previous one is still shown';
+        const __fixtureWaiting = [document.body?.classList.contains('workspace-pending') && 'body.workspace-pending', ${settled.join(', ')}].filter(Boolean);
+        if (__fixtureWaiting.length) return __fixtureWaiting.join('; ');
+        return (${ready}) ? '' : ${JSON.stringify(`the ready condition: ${ready}`)};
+      })()`;
+      let unmet = '';
       for (let i = 0; i < 100; i++) {
-        // Only truthiness is read. A ready expression may end on an element, and an element React renders carries
-        // its fiber, whose cycles make Chrome refuse to return it by value ("Object reference chain is too long").
-        if (await evaluate(`Boolean(!window.__fixturePreviousDocument && !document.body?.classList.contains('workspace-pending') && (${settled}) && (${ready}))`)) {
+        // The ready expression is read only for its truthiness. It may end on an element, and an element React renders
+        // carries its fiber, whose cycles make Chrome refuse to return it by value ("Object reference chain is too long").
+        unmet = await evaluate(waiting);
+        if (!unmet) {
           if (navigation) navigation.phase = 'ready';
           return;
         }
         await sleep(100);
       }
-      assert.fail(`Page not ready: ${url}`);
+      assert.fail(`Page not ready: ${url}\nStill waiting for ${unmet}`);
     };
     // A connection delivers its messages in order, so a reply waits behind every event sent before it. A panel page's
     // Network events come to about 1 MB, and on a loaded runner a readiness reply waited behind them past its 10 s
