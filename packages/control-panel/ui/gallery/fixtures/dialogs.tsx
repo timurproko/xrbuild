@@ -102,9 +102,13 @@ type Run = Parameters<typeof RunModal>[0]['run'];
 const idle = { canAdvance: true, prompt: null } as const;
 const question = (text: string, choices = ['Yes', 'No'], other = true, settings?: string) => ({ id: 'observation', question: text, recovery: false, choices, other, settings });
 
+let shown: { root: ReturnType<typeof createRoot>; host: HTMLElement } | undefined;
 function mount(spec: Spec, run: Run, result?: RunResult['outcome'], answer?: (value: string) => void) {
-  const root = createRoot(document.body.appendChild(document.createElement('div')));
-  const close = () => root.render(<Button onClick={() => { root.unmount(); mount(spec, run, result, answer); }}>Reopen sample</Button>);
+  // One sample window at a time: an answer that moves to another sample replaces it.
+  if (shown) { shown.root.unmount(); shown.host.remove(); }
+  const host = document.body.appendChild(document.createElement('div')), root = createRoot(host);
+  shown = { root, host };
+  const close = () => root.render(<Button onClick={() => mount(spec, run, result, answer)}>Reopen sample</Button>);
   root.render(<RunModal spec={spec} run={run} pending={false} answer={value => answer ? answer(value) : close()} result={result ? { outcome: result, close } : undefined} />);
 }
 
