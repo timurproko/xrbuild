@@ -186,8 +186,11 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await until(`document.querySelector('${CAMERA}').disabled`, 'the header saw the run not ready');
     runner.set({ phase: 'running' });
     await ready('Record video');
+    // Video reads its own list after Start: a Hands state read that never answers must not keep the pressed button from being Stop.
+    await evaluate(`(() => { const now = window.fetch; window.fetch = (...args) => /hand-recorder.*state/.test(String(args[0])) ? new Promise(() => {}) : now(...args); })()`);
     await evaluate(`document.querySelector('${CAMERA}').click()`);
     await until(`document.querySelector('${CAMERA}').getAttribute('aria-pressed') === 'true'`);
+    assert.equal(await evaluate(`document.querySelector('${CAMERA}').disabled`), false, 'Stop is usable while a Hands state read is still held');
     running(3000);
     await sleep(600);
     assert.equal(await evaluate(`document.querySelector('${CAMERA}').getAttribute('aria-pressed')`), 'true', 'the old clip keeps recording until it is stopped');
