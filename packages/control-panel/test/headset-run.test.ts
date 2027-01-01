@@ -1275,6 +1275,17 @@ test('Output switches the app a Play click started, without reloading the panel 
     await evaluate(`${button}.click()`);
     await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(option => option.textContent.trim().startsWith('VR')).click()`);
     await until(async () => (await modeRequest())?.mode?.mode === 'vr', 'the choice of VR reaches the running app');
+    // Asked for: "While the Quest is asleep, disable Output ... and enable it by itself on waking; a choice sent just before it slept still applies on waking."
+    adb.power = 'asleep';
+    await until(async () => (await evaluate(reason) as string[])[0] === 'Headset is asleep.', 'Output says the headset is asleep', 400);
+    assert.equal(await evaluate(`${button}?.disabled`), true);
+    assert.deepEqual(await evaluate(reason), ['Headset is asleep.', null]);
+    adb.power = 'awake';
+    // The choice made just before sleeping is still the run's target: the page applies it once it is awake.
+    const sent = (await modeRequest()).mode;
+    assert.equal(sent.mode, 'vr');
+    assert.equal((await frame(fixture, page, `mode:vr:${sent.requestId}`, doc)).status, 204);
+    await until(() => evaluate(`${button}?.disabled === false && ${field}.value === 'vr'`), 'Output enables itself on waking with the choice applied', 400);
     assert.equal((await frame(fixture, page, 'exited', doc)).status, 204);
     await until(() => evaluate(`${button}?.disabled === true`), 'Output is disabled once the app leaves immersive mode');
     assert.match(String((await evaluate(reason) as string[])[0]), /not in immersive mode/);
