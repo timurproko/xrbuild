@@ -68,7 +68,7 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     // Auto on a desktop display shows the cursor it resolves to, the system pointer, with no caption.
     await previewIs('system');
 
-    // Ring: the dropdown and the preview fill the first column; Dot, off, opens the second, where UI KIT's Color is. Stored as ring.
+    // Ring: the dropdown and the preview fill the first column; Dot, off, opens the second. Stored as ring.
     await choose('ring'); await savedAs('launcher', 'ring');
     await until(`!!${dot}`, 'Dot shows for Ring');
     const ring = await previewIs('ring');
@@ -79,16 +79,16 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     await evaluate(`(() => { const t = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]'); if (t.value !== 'accent') { t.value = 'accent'; t.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
     await until(`!!document.querySelector('[name="componentSettings.bundled:ui-kit.accentColor"]')`, 'Color shows for the accent theme');
     const cell = (selector: string) => `(() => { let c = document.querySelector('${selector}'); while (c.parentElement && !c.parentElement.classList.contains('settings-grid')) c = c.parentElement; return c.getBoundingClientRect(); })()`;
-    const row = await evaluate(`(() => { const p = document.querySelector('#component-settings .cursor-preview-mark').getBoundingClientRect(), b = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn').getBoundingClientRect(), tb = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').closest('.dropdown').querySelector('.dropdown-btn').getBoundingClientRect(), c = ${cell('#component-settings [name="cursor"]')}, d = ${cell('#settings-cursor-dot')}, t = ${cell('[name="componentSettings.bundled:ui-kit.theme"]')}, k = ${cell('[name="componentSettings.bundled:ui-kit.accentColor"]')};
-      return { previewRight: p.right, columnRight: t.right, themeRight: tb.right, gap: p.left - b.right, dropLeft: b.left, themeLeft: tb.left, cursorLeft: c.left, columnLeft: t.left, dotLeft: d.left, colorLeft: k.left, dotFieldLeft: document.querySelector('#settings-cursor-dot-label').getBoundingClientRect().left,
+    const row = await evaluate(`(() => { const p = document.querySelector('#component-settings .cursor-preview-mark').getBoundingClientRect(), b = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn').getBoundingClientRect(), tb = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').closest('.dropdown').querySelector('.dropdown-btn').getBoundingClientRect(), tg = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').closest('.settings-grid'), c = ${cell('#component-settings [name="cursor"]')}, d = ${cell('#settings-cursor-dot')}, t = ${cell('[name="componentSettings.bundled:ui-kit.theme"]')}, k = t.right + parseFloat(getComputedStyle(tg).columnGap);
+      return { previewRight: p.right, columnRight: t.right, themeRight: t.right, gap: p.left - b.right, dropLeft: b.left, themeLeft: tb.left, cursorLeft: c.left, columnLeft: t.left, dotLeft: d.left, secondColumnLeft: k, dotFieldLeft: document.querySelector('#settings-cursor-dot-label').getBoundingClientRect().left,
         dotTop: document.querySelector('#settings-cursor-dot-label').getBoundingClientRect().top, cursorBottom: c.bottom, scaleLeft: ${cell('#settings-cursor-scale')}.left, scaleTop: ${cell('#settings-cursor-scale')}.top, cursorTop: c.top,
         rowGap: parseFloat(getComputedStyle(document.querySelector('#component-settings .cursor-settings-group .settings-grid')).rowGap) }; })()`) as any;
-    // The preview's slot ends exactly where Theme's dropdown ends; the Cursor dropdown starts with it and stops the regular
+    // The preview's slot ends exactly where the App card's first column (Theme's) ends; the Cursor dropdown starts with Theme's and stops the regular
     // 12px gap before the slot.
     assert.ok(Math.abs(row.previewRight - row.themeRight) <= 0.5 && Math.abs(row.themeRight - row.columnRight) <= 0.5, `the preview's slot ends on the other dropdowns' right edge (${JSON.stringify(row)})`);
     assert.ok(Math.abs(row.dropLeft - row.themeLeft) <= 0.5 && Math.abs(row.cursorLeft - row.columnLeft) <= 0.5 && Math.abs(row.gap - 12) <= 0.5, `the Cursor dropdown fills the column up to a normal gap (${JSON.stringify(row)})`);
-    // Row 1 holds Cursor and Scale (Scale where Color starts); Ring's Dot is on the next row, under Cursor, a normal row gap below.
-    assert.ok(Math.abs(row.scaleLeft - row.colorLeft) <= 0.5 && Math.abs(row.scaleTop - row.cursorTop) <= 0.5, `Scale is on the Cursor row where Color starts (${JSON.stringify(row)})`);
+    // Row 1 holds Cursor and Scale (Scale where the second column starts); Ring's Dot is on the next row, under Cursor, a normal row gap below.
+    assert.ok(Math.abs(row.scaleLeft - row.secondColumnLeft) <= 0.5 && Math.abs(row.scaleTop - row.cursorTop) <= 0.5, `Scale is on the Cursor row where the second column starts (${JSON.stringify(row)})`);
     assert.ok(Math.abs(row.dotLeft - row.columnLeft) <= 0.5 && Math.abs(row.dotFieldLeft - row.columnLeft) <= 0.5, `Dot starts under Cursor (${JSON.stringify(row)})`);
     assert.ok(Math.abs(row.dotTop - (row.cursorBottom + row.rowGap)) <= 0.5, `Dot is on the next row, a normal row gap below (${JSON.stringify(row)})`);
 
@@ -159,15 +159,15 @@ test("Settings' MOUSE Scale: aligned in the second column, the preview follows i
     const slide = (value: number) => evaluate(`(() => { const r = document.querySelector('[data-cursor-scale-range]'); r.value = '${value}'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     const geometry = () => evaluate(`(() => { const rect = el => el.getBoundingClientRect(), cell = el => { while (el.parentElement && !el.parentElement.classList.contains('settings-grid')) el = el.parentElement; return rect(el); };
       const number = document.querySelector('#settings-cursor-scale'), slider = document.querySelector('[data-cursor-scale-range]'), img = document.querySelector('#component-settings .cursor-preview img'), slot = document.querySelector('#component-settings .cursor-preview-mark');
-      const theme = document.querySelector('[name="componentSettings.bundled:ui-kit.accentColor"]'), dot = document.querySelector('#settings-cursor-dot'), box = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn');
+      const theme = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]'), grid = theme.closest('.settings-grid'), dot = document.querySelector('#settings-cursor-dot'), box = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn');
       const firstCol = cell(document.querySelector('#component-settings [name="cursor"]'));
       return { firstLeft: firstCol.left, firstRight: firstCol.right, firstBottom: firstCol.bottom, rows: [...document.querySelectorAll('#component-settings .cursor-settings-group .settings-grid > *')].map(e => Math.round(rect(e).top)), label: document.querySelector('#settings-cursor-scale-label').textContent, labelLeft: rect(document.querySelector('#settings-cursor-scale-label')).left, numberLeft: rect(number.closest('.ds-number-control') ?? number).left,
-        sliderRight: rect(slider).right, secondLeft: cell(number).left, secondRight: cell(number).right, themeLeft: cell(theme).left, themeRight: cell(theme).right, dotLeft: dot ? rect(dot.closest('.ds-field-label') ?? dot).left : null,
+        sliderRight: rect(slider).right, secondLeft: cell(number).left, secondRight: cell(number).right, themeLeft: cell(theme).right + parseFloat(getComputedStyle(grid).columnGap), themeRight: rect(grid).right - parseFloat(getComputedStyle(grid).paddingRight), dotLeft: dot ? rect(dot.closest('.ds-field-label') ?? dot).left : null,
         numberCentre: rect(number).top + rect(number).height / 2, boxCentre: rect(box).top + rect(box).height / 2, imgHeight: rect(img).height, imgLeft: rect(img).left, boxRight: rect(box).right, imgRight: rect(img).right, slotLeft: rect(slot).left, slotRight: rect(slot).right, slotTop: rect(slot).top, slotBottom: rect(slot).bottom, imgTop: rect(img).top, imgBottom: rect(img).bottom, dropWidth: rect(box).width,
         number: number.value, slider: slider.value, min: number.min, max: number.max, step: number.step, disabled: [number.disabled, slider.disabled, document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn').disabled, dot?.disabled ?? null] }; })()`) as Promise<any>;
 
     await open('launcher');
-    // UI KIT's Color (the accent theme's) shows where the second column starts and ends.
+    // The App card's grid, where UI Kit's Theme fills the first column, shows where the second column starts and ends.
     await evaluate(`(() => { const t = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]'); if (t.value !== 'accent') { t.value = 'accent'; t.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
     await until(`!!document.querySelector('[name="componentSettings.bundled:ui-kit.accentColor"]')`, 'Color shows for the accent theme');
     const g1 = await geometry();

@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import { Card, CardHeading, FoldingTabControls, Grid, Help, Icon, SecondaryTabs, Section, Switch, packFields } from '../../../design-system/components/index.ts';
+import { Card, CardHeading, ColorSwatch, FoldingTabControls, Grid, Help, Icon, SecondaryTabs, Section, Switch, packFields } from '../../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { useFoldingTabs } from '../folding-tabs.ts';
 import { useStoredValue } from '../../../shared/storage.ts';
@@ -31,10 +31,18 @@ function libraryGroups(fields: LibraryField[]) {
 /** A library's ID in an element ID and a tab's key: anything but letters, digits, `_` and `-` becomes `-`. */
 const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
 
+/** A library field as a property: a dropdown's own colour (Theme's, for Accent) is a swatch right after it, with no label. */
+function libraryProperty(field: Exclude<LibraryField, { kind: 'heading' }>): Property {
+  if (field.kind !== 'select' || !field.color) return field;
+  const { color } = field;
+  return { ...field, select: { ...field.select, error: field.select.error ?? color.error,
+    after: <ColorSwatch name={color.name} value={color.value} label={`Choose ${color.label.toLowerCase()}`} invalid={!!color.error} disabled={color.disabled} /> } };
+}
+
 /** A library's fields as drawn: the ungrouped ones, then each sub-heading over its settings with a line above all but the first. */
 function LibraryGroups({ libraryId, fields }: { libraryId: string; fields: LibraryField[] }) {
   return <>{libraryGroups(fields).map((group, index) => {
-    const grid = <Grid className="settings-grid">{group.fields.map(field => <PropertyField key={field.kind === 'select' ? field.select.name : field.name} property={field} />)}</Grid>;
+    const grid = <Grid className="settings-grid">{group.fields.map(field => <PropertyField key={field.kind === 'select' ? field.select.name : field.name} property={libraryProperty(field)} />)}</Grid>;
     if (!group.heading) return <div key={`ungrouped-${index}`} className="settings-library-group">{grid}</div>;
     const id = `${libraryKey(libraryId)}-${group.heading.name}`;
     return (
@@ -71,8 +79,9 @@ const ownGrid = (controls: AppControl[]) => <Grid className="settings-grid">{pac
 })))}</Grid>;
 
 /**
- * The App card, always present, under Runtime: the app's own settings, then each section its app.json
- * declares (such as Sound), the settings of each library it exposes (UI Kit's Theme) and its AI tab. Expanded, every section shows under its heading; folded, one shows and their tabs sit
+ * The App card, always present, under Runtime: the app's own settings with its own library's (App), then each section its
+ * app.json declares (such as Sound), the settings of each other app's library it uses under that app's name (UI Kit's Theme)
+ * and its AI tab. Expanded, every section shows under its heading; folded, one shows and their tabs sit
  * on the header row, like Runtime's. Sections its app.json marks `subtab`, and a library's headings marked `subtab`, are
  * small tabs at the top of their section, under a library's settings that come before them, with a dot on the small tab
  * and on its section's tab for a setting that needs a look. Each setting keeps its own storage and live behaviour; none is
@@ -91,26 +100,37 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   const aiActions = configureHref && ai.liveAnswer && ai.hasProviders && !ai.services.servicesAbsent ? <>{aiSwitch}
     <a className="ds-icon-button" id="app-ai-settings" aria-label="AI settings" data-ai-settings="" href={configureHref} target={AI_SETTINGS_TARGET}><Icon name="settings" /></a>
   </> : aiSwitch;
+  // The app's own library (UI Kit's, in UI Kit) is its App settings: after its own settings, in the one App tab.
+  const ownLibrary = libraries.find(library => library.own);
+  const libraryDrawing = (library: typeof libraries[number], title: string) => {
+    const key = libraryKey(library.id), { pinned, subtabs } = librarySubtabs(library.fields);
+    return { dot: ownerDot(subtabs), content: <>
+      <LibraryGroups libraryId={library.id} fields={pinned} />
+      {subtabs.length ? <Subtabs label={`${title} settings`} section={key} storageKey={`panel.appSubtab.${library.id}`}
+        tabs={subtabs.map(subtab => ({ key: subtab.key, title: subtab.title, dot: subtabDot(subtab.fields), content: <LibraryGroups libraryId={library.id} fields={subtab.fields} /> }))} /> : null}
+    </> };
+  };
   const sections: AppSection[] = [];
   for (const [index, section] of own.entries()) {
     const title = index === 0 ? APP_TITLE : section.title;
     const subtabs = section.subtabs?.map(subtab => ({ key: subtab.key, title: subtab.title, fields: subtab.controls }));
-    sections.push({ key: section.key, title, dot: subtabs ? ownerDot(subtabs) : null, draw: (frame, first) => (
+    const merged = index === 0 && ownLibrary ? libraryDrawing(ownLibrary, title) : null;
+    sections.push({ key: section.key, title, dot: (subtabs ? ownerDot(subtabs) : null) ?? merged?.dot, draw: (frame, first) => (
       <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
         {!first ? <h3 className="ds-section-label">{title}</h3> : null}
         {subtabs ? <Subtabs label={`${title} settings`} section={section.key} storageKey="panel.appSubtab.own"
           tabs={subtabs.map(subtab => ({ key: subtab.key, title: subtab.title, dot: subtabDot(subtab.fields), content: ownGrid(subtab.fields) }))} /> : ownGrid(section.controls)}
+        {merged ? <div className="ds-stack settings-subgroup" data-settings-library={ownLibrary!.id}>{merged.content}</div> : null}
       </section>
     ) });
   }
   for (const library of libraries) {
-    const key = libraryKey(library.id), { pinned, subtabs } = librarySubtabs(library.fields);
-    sections.push({ key, title: library.title, dot: ownerDot(subtabs), draw: (frame, first) => (
+    if (library.own && own.length) continue;
+    const key = libraryKey(library.id), title = library.own ? APP_TITLE : library.title, { dot, content } = libraryDrawing(library, title);
+    sections.push({ key, title, dot, draw: (frame, first) => (
       <section key={library.id} {...frame} data-settings-library={library.id}>
-        {!first ? <h3 className="ds-section-label">{library.title}</h3> : null}
-        <LibraryGroups libraryId={library.id} fields={pinned} />
-        {subtabs.length ? <Subtabs label={`${library.title} settings`} section={key} storageKey={`panel.appSubtab.${library.id}`}
-          tabs={subtabs.map(subtab => ({ key: subtab.key, title: subtab.title, dot: subtabDot(subtab.fields), content: <LibraryGroups libraryId={library.id} fields={subtab.fields} /> }))} /> : null}
+        {!first ? <h3 className="ds-section-label">{title}</h3> : null}
+        {content}
       </section>
     ) });
   }

@@ -94,7 +94,7 @@ export type LibraryField =
   | { kind: 'color'; label: string; name: string; value: string; error: string | null; disabled?: boolean }
   | { kind: 'boolean'; label: string; name: string; checked: boolean; disabled?: boolean; title?: string; error: string | null }
   /** `warning`: what needs a look about the value, such as a chosen microphone that is not connected. */
-  | { kind: 'select'; select: SelectModel & { label: string }; warning?: string }
+  | { kind: 'select'; select: SelectModel & { label: string }; warning?: string; color?: Extract<LibraryField, { kind: 'color' }> }
   /** A sub-heading between a library's settings; it has no input. With `subtab` it starts one of the library's small tabs. */
   | { kind: 'heading'; label: string; name: string; subtab?: boolean };
 
@@ -106,7 +106,8 @@ export interface AppModel {
    * are marked `subtab`, the first holds them as small tabs (`subtabs`, General first) and has no controls of its own.
    */
   own: Array<AppOwnSection & { subtabs?: AppOwnSection[] }>;
-  libraries: Array<{ id: string; title: string; fields: LibraryField[] }>;
+  /** `own`: the selected app's own library, drawn as the app's settings under App. */
+  libraries: Array<{ id: string; title: string; own?: boolean; fields: LibraryField[] }>;
   /** Present where the platform declares controller sides; the map itself is an imperative island. */
   controllers: { running: boolean; hands: Array<'left' | 'right'> } | null;
 }

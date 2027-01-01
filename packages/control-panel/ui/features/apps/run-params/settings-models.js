@@ -162,11 +162,13 @@ export function appModel(p, rp, hands) {
     const values = Object.fromEntries(Object.keys(group.parameters).map(name => [name, value(name)]));
     // A parameter with `when` shows only while its sibling parameters have those values (Accent colour for Accent).
     const shown = Object.entries(group.parameters).filter(([, parameter]) => Object.entries(parameter.when ?? {}).every(([sibling, wanted]) => values[sibling] === wanted));
-    // A library named like the section (App) says it is the library, so the two groups read apart.
-    const title = group.label.trim().toLowerCase() === 'app' ? `${group.label} (library)` : group.label;
+    // The app's own library is the app's settings (the App tab). Another app's library is named by that app; one named like
+    // the App tab says it is a library, so the two read apart.
+    const own = group.id === p.key;
+    const title = !own && group.label.trim().toLowerCase() === 'app' ? `${group.label} (library)` : group.label;
     // A next-start setting is read once at the app's start: it stays drawn with its value and cannot change while the app runs.
     const running = projectRunning(p), lockedTitle = 'Stop the app to change this; it applies at the next start';
-    return { id: group.id, title, fields: shown.map(([name, parameter]) => {
+    const fields = shown.map(([name, parameter]) => {
       const full = `componentSettings.${group.id}.${name}`;
       if (parameter.type === 'heading') return { kind: 'heading', label: parameter.label, name: full, ...(parameter.subtab ? { subtab: true } : {}) };
       const disabled = parameter.lock === 'next-start' && running, hold = disabled ? lockedTitle : undefined;
@@ -179,7 +181,14 @@ export function appModel(p, rp, hands) {
       const options = parameter.options.map(option => option.value), optionLabels = Object.fromEntries(parameter.options.map(option => [option.value, option.label]));
       const several = parameter.type === 'several';
       return { kind: 'select', select: { label: parameter.label, ...selectModel(full, several ? (values[name] ? values[name].split('|') : []) : values[name], { options, optionLabels, raw: true, multiple: several, disabled, title: hold }) } };
-    }) };
+    });
+    // A colour declared right after the dropdown it applies for (Accent's, after Theme) is that dropdown's: no label of its
+    // own, its swatch follows the dropdown.
+    const follows = index => {
+      const on = Object.keys(shown[index][1].when ?? {}), before = fields[index - 1];
+      return shown[index][1].type === 'color' && index > 0 && on.length === 1 && on[0] === shown[index - 1][0] && before.kind === 'select' && !before.select.multiple;
+    };
+    return { id: group.id, title, own, fields: fields.flatMap((field, index) => follows(index) ? [] : index + 1 < fields.length && follows(index + 1) ? [{ ...field, color: fields[index + 1] }] : [field]) };
   });
   return { own: appOwnSections(rp), libraries, controllers: hands.length ? { running: projectRunning(p), hands } : null };
 }
