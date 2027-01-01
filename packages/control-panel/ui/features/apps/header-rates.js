@@ -35,4 +35,4 @@ export function headerRateTone(value, text, good, warn) {
 // Mount the lightweight Hands shell before its optional viewer/device modules finish loading.
 if (globalThis.document) for (const dock of document.querySelectorAll('[data-header-rates="hands"]'))
   mountHeaderRates(dock, { valueIds: { page: 'hands-render-fps', hands: 'hands-tracking-fps' },
-    tooltips: { page: 'View render rate\nNo frames yet', hands: 'Hand tracking\nNo live session' } });
+    tooltips: { page: 'Rendering\nNo frames yet', hands: 'Hand tracking\nNo live session' } });
