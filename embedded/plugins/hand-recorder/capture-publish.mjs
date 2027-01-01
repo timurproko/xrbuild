@@ -5,7 +5,7 @@ import { rawJSON } from './format.mjs';
 import { demand, validateInputHeader, validateTrack } from './input-format.mjs';
 import { openRecording } from './input-reader.mjs';
 import { regular, same, writeAll } from './input-json.mjs';
-import { boundIdentity, stillCollector, writeStill } from './take-still.mjs';
+import { boundIdentity, fileHash, identityOf, stillCollector, writeStill } from './take-still.mjs';
 import { atomicJSON, journalPath, journalRecord, syncDirectory, JOURNAL_MAX } from './capture-journal.mjs';
 export const persistManifest = (dir,m) => atomicJSON(path.join(dir,'manifest.json'),m);
 export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,published={}}={}) {
@@ -53,11 +53,17 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,pu
     await regular(files.raw); final.stage='raw-published'; await persistManifest(dir,m);
     if(!meta) await library.writeMeta(m.id,{version:1,id:m.id,name:final.name,duration:final.header.durationMs/1000,in:0,out:final.header.durationMs/1000,createdUtc:m.createdUtc,kinds:[...new Set(m.tracks.map(t=>t.kind))],...(m.platform?{platform:m.platform}:{})},false);
     const result=await library.entry(m.id); final.stage='metadata-published'; await persistManifest(dir,m);
-    // The still is published under this lock from the identity the verifying read saw, so it can never describe a file that was
-    // replaced, or outlive a Delete. A file linked in from staging keeps its bytes and only its change time moves. A still that
-    // cannot be saved never fails the save; the tile makes it the first time it is shown.
-    if(still) await writeStill(files.raw,still,verified,work=>work(),{relinked:!existing}).catch(()=>{});
-    published.raw=files.raw; published.identity=boundIdentity(verified,await fs.lstat(files.raw),!existing);
+    // A file linked in from staging changes its change time, so the identity the verifying read saw cannot vouch for it any more.
+    // Its bytes are read and hashed once more here, under the lock, between two looks at the file; only a file that hashes to the
+    // verified digest and did not move meanwhile gets a still, and only then may the journal be removed on its say-so. A file
+    // that was already in place is the verified one by its identity alone. The still is published from that identity under this
+    // lock, so it can never describe a replaced file or outlive a Delete, and one that cannot be saved never fails the save: the
+    // tile makes it the first time it is shown.
+    let bound=null;
+    if(existing) bound=boundIdentity(verified,await fs.lstat(files.raw));
+    else { const before=await fs.lstat(files.raw), hash=await fileHash(files.raw), after=await fs.lstat(files.raw); if(hash===final.hash&&same(before,after)) bound=identityOf(after); }
+    if(bound&&still) await writeStill(files.raw,still,bound).catch(()=>{});
+    published.raw=files.raw; published.identity=bound;
     return result;
   },true);
   return entry;

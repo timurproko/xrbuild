@@ -14,7 +14,7 @@ function build(frames: [number, number, number][][]): FrameTable {
     offsets.push(entry);
   }
   const widest = Math.max(...frames.map(hands => hands.length));
-  return { durationMs: (frames.length - 1) * 10, bones: [[0, 1]], count: frames.length, entries, widest, view: { x0: 0, y0: 0, size: 1 }, times: Float64Array.from(frames, (_, i) => i * 10), offsets: Uint32Array.from(offsets), refs: null, ids: Uint32Array.from(ids), joints };
+  return { durationMs: (frames.length - 1) * 10, bones: [[0, 1]], count: frames.length, entries, widest, view: { x0: 0, y0: 0, size: 1 }, times: Float64Array.from(frames, (_, i) => i * 10), offsets: Uint32Array.from(offsets), parts: null, ids: Uint32Array.from(ids), joints };
 }
 const at = (table: FrameTable, ms: number) => { const pose = newPose(table); poseAt(table, ms, pose); return pose; };
 /** The x of a hand's wrist and joint 1 in a pose, by its number. */
@@ -67,7 +67,7 @@ test('more than two hands, or a gap with none, is posed without losing any', () 
 
 test('the table decodes from the route\'s base64 and refuses a short or inconsistent one', () => {
   const t = build([[[1, 0, 0]], [[1, 1, 1], [2, 5, 5]]]);
-  const answer = { durationMs: 10, bones: [], count: 2, entries: 3, view: t.view, times: b64(t.times), offsets: b64(t.offsets), refs: null, ids: b64(t.ids), joints: b64(t.joints) };
+  const answer = { durationMs: 10, bones: [], count: 2, entries: 3, view: t.view, times: b64(t.times), offsets: b64(t.offsets), ids: b64(t.ids), joints: b64(t.joints) };
   const back = decodeTable(answer);
   assert.deepEqual([Array.from(back.times), Array.from(back.offsets), Array.from(back.ids), back.widest], [[0, 10], [0, 1, 3], [1, 1, 2], 2]);
   assert.equal(back.joints[JOINT_FLOATS], 1);
@@ -94,17 +94,17 @@ test('drawing reports how many joints it painted, none for an empty pose', () =>
   assert.equal(drawPose(ctx, table, at(table, 10), table.view!, 100, 100, colors).joints, 0);
 });
 
-test('frames that share entries through refs draw the same pose as frames that each hold their own, and a ref outside the entries is refused', () => {
-  // Frame 0 shows hand 1 (entry 0); frame 1 shows hand 1 again (entry 0) and hand 2 (entry 1), which frame 0 never held.
-  const dense = build([[[1, 0, 0]], [[1, 0, 0], [2, 5, 5]]]);
-  const shared: FrameTable = { ...dense, entries: 2, offsets: Uint32Array.of(0, 1, 3), refs: Uint32Array.of(0, 0, 1), ids: Uint32Array.of(1, 2), joints: Float32Array.from([...dense.joints.subarray(0, JOINT_FLOATS), ...dense.joints.subarray(JOINT_FLOATS * 2, JOINT_FLOATS * 3)]) };
-  for (const ms of [0, 3, 5, 7, 10]) {
-    const a = newPose(dense), b = newPose(shared); poseAt(dense, ms, a); poseAt(shared, ms, b);
-    assert.equal(b.hands, a.hands, `${ms} ms: same hands`);
-    assert.deepEqual(Array.from(b.joints.subarray(0, b.hands * JOINT_FLOATS)), Array.from(a.joints.subarray(0, a.hands * JOINT_FLOATS)), `${ms} ms: same joints`);
-  }
-  const answer = { durationMs: 10, bones: [], count: 2, entries: 2, view: shared.view, times: b64(shared.times), offsets: b64(shared.offsets), refs: b64(shared.refs!), ids: b64(shared.ids), joints: b64(shared.joints) };
-  assert.equal(decodeTable(answer).refs?.length, 3);
-  assert.throws(() => decodeTable({ ...answer, refs: b64(Uint32Array.of(0, 0, 2)) }), /incomplete/);
-  assert.throws(() => decodeTable({ ...answer, refs: b64(Uint32Array.of(0, 0)) }), /incomplete/);
+test('each hand track is blended between its own events and drawn with the others, so another track\'s update never holds a hand still', () => {
+  // Track A: hand 1's wrist moves from x 0 at 0 ms to x 1 at 1000 ms. Track B: hand 2 is at x 5, with events at 0 and 999 ms.
+  const a = build([[[1, 0, 0]]]), b = build([[[2, 5, 5]], [[2, 5, 5]]]);
+  const one = { ...a, count: 2, times: Float64Array.of(0, 1000), offsets: Uint32Array.of(0, 1, 2), ids: Uint32Array.of(1, 1), entries: 2, joints: Float32Array.from([...a.joints, ...a.joints.map((v, i) => i % JOINT_FLOATS === 0 ? 1 : v)]) };
+  const two = { ...b, times: Float64Array.of(0, 999) };
+  const both: FrameTable = { ...one, count: 4, entries: 4, widest: 2, times: new Float64Array(0), offsets: Uint32Array.of(0), ids: new Uint32Array(0), joints: new Float32Array(0), parts: [one, two] };
+  const pose = newPose(both); poseAt(both, 500, pose);
+  assert.equal(pose.hands, 2);
+  assert.deepEqual([pose.ids[0], pose.joints[0], pose.ids[1], pose.joints[JOINT_FLOATS]], [1, 0.5, 2, 5], 'hand 1 is half way at 500 ms although track B has no event until 999 ms');
+  const track = (ms: number) => ({ durationMs: 1000, bones: [], count: 1, entries: 1, view: { x0: 0, y0: 0, size: 1 }, times: b64(Float64Array.of(ms)), offsets: b64(Uint32Array.of(0, 1)), ids: b64(Uint32Array.of(7)), joints: b64(new Float32Array(JOINT_FLOATS)) });
+  const decoded = decodeTable({ durationMs: 1000, bones: [], count: 2, entries: 2, view: { x0: 0, y0: 0, size: 1 }, tracks: [track(0), track(5)] });
+  assert.equal(decoded.parts?.length, 2); assert.equal(decoded.widest, 2);
+  assert.throws(() => decodeTable({ durationMs: 1000, bones: [], count: 3, entries: 2, view: null, tracks: [track(0), track(5)] }), /incomplete/);
 });

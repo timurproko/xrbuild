@@ -67,8 +67,8 @@ export function stillCollector() {
   };
 }
 
-/** The identity of `now` when it is the file a reader `verified` (a hard link only moves the change time), otherwise null. */
-export function boundIdentity(verified, now, relinked = false) { return sameIdentity(verified, now, relinked ? KEYS.slice(0, 4) : KEYS) ? identityOf(now) : null; }
+/** The identity of `now` when it is the file a reader `verified`, otherwise null. */
+export function boundIdentity(verified, now) { return sameIdentity(verified, now) ? identityOf(now) : null; }
 /** The take changed, or is gone, between being read and its still being saved: the pose read is not the take's. */
 export class TakeChangedError extends Error {}
 
@@ -81,23 +81,29 @@ function fitted(value) {
 
 /**
  * Saves the still `{ view, hands }` for the take a reader `verified` (device, file number, size, modification and change
- * time; `relinked` leaves the change time out, for a file hard-linked into place after it was read, which changes only
- * that). The file is written whole and renamed in, so a half-written still is never seen. `publish` runs this where the
+ * and change time). The file is written whole and renamed in, so a half-written still is never seen. `publish` runs this where the
  * caller can keep a Delete from interleaving; inside it the take's file must still be the verified one, and the still is
  * stamped with the identity found there. A take that changed or is gone throws `TakeChangedError`, so its old pose is never
  * shown as the take's. A still that merely cannot be written is still returned, so a tile is never refused for it.
  */
-export async function writeStill(raw, { view, hands }, verified, publish = work => work(), { relinked = false } = {}) {
+export async function writeStill(raw, { view, hands }, verified, publish = work => work()) {
   const file = stillPath(raw), temp = `${file}.partial-${randomUUID()}`; let value = fitted({ version: 1, identity: null, view, hands });
   try {
     await publish(async () => {
-      const now = await fs.lstat(raw).catch(() => null), bound = now && boundIdentity(verified, now, relinked);
+      const now = await fs.lstat(raw).catch(() => null), bound = now && boundIdentity(verified, now);
       if (!bound) throw new TakeChangedError('The take changed while its still was made');
       value = { ...value, identity: bound };
       await fs.writeFile(temp, JSON.stringify(value) + '\n', { flag: 'wx' });
       await fs.rename(temp, file);
     });
-  } catch (error) { await fs.rm(temp, { force: true }); if (error instanceof TakeChangedError) throw error; }
+  } catch (error) {
+    await fs.rm(temp, { force: true });
+    if (error instanceof TakeChangedError) throw error;
+    // Whatever kept the write from running (a Delete that won the library lock, a sidecar that cannot be written), a pose is
+    // answered only while the take on disk is still the one it was read from.
+    const now = await fs.lstat(raw).catch(() => null);
+    if (!now || !boundIdentity(verified, now)) throw new TakeChangedError('The take changed while its still was made');
+  }
   return value;
 }
 
@@ -120,6 +126,7 @@ export function removeVerifiedJournal(root, id, args) {
 }
 async function removeOnce(root, id, { raw, hash = null, identity = null }) {
   const dir = journalDirectory(root, id), lockFile = path.join(dir, '.recovery.lock');
+  await sweepRetired(root, id);
   if (!await fs.lstat(dir).catch(missing)) return false;
   const eligible = async () => {
     const { value, hash: snapshot } = await boundedJSON(path.join(dir, 'manifest.json')), manifest = validateManifest(value, id);
@@ -147,6 +154,11 @@ async function removeOnce(root, id, { raw, hash = null, identity = null }) {
   try { await fs.rename(dir, retired); } catch (error) { await fs.rm(lockFile, { force: true }); throw error; }
   await fs.rm(retired, { recursive: true, force: true }).catch(() => {});
   return true;
+}
+/** Deletes this take's own retired journal copies left by a removal that failed or was cut short, and nothing else in the folder. */
+async function sweepRetired(root, id) {
+  const own = new RegExp(`^\\.retired-${id}-[0-9a-f-]{36}$`);
+  for (const name of await fs.readdir(root).catch(() => [])) if (own.test(name)) await fs.rm(path.join(root, name), { recursive: true, force: true }).catch(() => {});
 }
 /** The content hash of a take's file, as the reader computes it. */
 export async function fileHash(raw) { const handle = await fs.open(raw); try { return await hashHandle(handle, (await handle.stat()).size); } finally { await handle.close(); } }

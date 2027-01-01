@@ -7,16 +7,16 @@
   one open makes both.
 - The frame table is compressed-sparse-row: each frame lists only the hands present, each as 63 float32 joints plus its hand
   number (track, side, provider id), so a take with many hands or long gaps costs what it holds. Framing comes from valid joints
-  only, thinned to a bounded sample. With several hand tracks a hand recorded once is stored once and each frame lists, by
-  reference, the entries it shows, so a rarely updating track costs four bytes per hand per frame, never its joints again; the
-  table's byte size is worked out before its arrays are allocated.
+  only, thinned to a bounded sample. With several hand tracks each track keeps its own table and the viewer blends every
+  track between its own two neighbouring events at the display time, so one track's updates never copy or hold back another's
+  hands; the table's byte size is worked out before its arrays are allocated.
 - A table is cached by file identity (size, modification and change time), built once for concurrent requests, reserved in a
   bounded budget before it is built and not kept when it alone exceeds the budget.
 - A still is a small JSON beside the take keyed by the same identity. Opening a tile reads only it; a missing, damaged or stale one
   is rebuilt once by an observing read.
 - A journal folder is removed only when it proves it holds nothing the published take lacks (released, not recovered, unlocked,
   hash equal). The remover holds an exclusive claim file inside the folder until it renames the folder away from its recoverable
-  name in one step, and deletes only the renamed folder; removals of one folder run one after another, so Delete never meets a
+  name in one step, and deletes only the renamed folder (a copy whose removal failed is removed by the next clean-up of the same take); removals of one folder run one after another, so Delete never meets a
   tile's clean-up half way. Anything else stays for explicit recovery.
 - The viewer draws a canvas each display frame from the table, updating React a few times a second, and shows the saved still on
   the same canvas until the table arrives.

@@ -69,7 +69,7 @@ export async function createPanelExtension(context) {
         // Reserved by file size before anything is encoded; the table's real size is checked before its arrays are allocated.
         holds = makeRoom(Math.ceil(reader.identity.size / 3));
         if (builder.plan().bytes * 4 / 3 > FRAME_CHARS * 4) throw new LibraryError('This recording holds too many hands to show', 413);
-        body = encodeFrameTable(builder.result(reader.header.durationMs)); chars = ['times', 'offsets', 'refs', 'ids', 'joints'].reduce((sum, name) => sum + (body[name]?.length ?? 0), 0);
+        body = encodeFrameTable(builder.result(reader.header.durationMs)); chars = (body.tracks ?? [body]).reduce((sum, part) => sum + part.times.length + part.offsets.length + part.ids.length + part.joints.length, 0);
       }
       const value = collected ? await finishStill(id, raw, reader, collected) : saved;
       if (collected) tidied.add(key);
