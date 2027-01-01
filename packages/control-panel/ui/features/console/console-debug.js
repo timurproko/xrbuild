@@ -195,6 +195,8 @@ export function createConsoleDebug({ origin, elements }) {
     setRun(next) { run = next; if (next?.phase === 'idle' || runChoice && runChoice.startedMs !== next?.startedMs) runChoice = null; if (next?.phase === 'idle') projects.clear(); render(); },
     /** The Run settings of an app (or of every app) changed; a page that holds them itself reads them itself. */
     settingsChanged(projectId) { if (hooks.settings) return; if (!projectId) void own.reloadAll(); else void own.refresh(projectId).catch(() => {}); },
+    /** A plugin change may add or remove the Debug module: it reloads if loaded. A page that holds the Run settings reloads it itself, when its reads may run (an Update holds them). */
+    pluginsChanged() { if (hooks.settings || !view.loaded) return; void load().catch(() => {}); },
     configure(next) { hooks = { ...hooks, ...next }; render(); },
     get available() { return !!view.status?.available; },
     get loaded() { return view.loaded; },

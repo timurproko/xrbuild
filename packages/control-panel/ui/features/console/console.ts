@@ -666,9 +666,8 @@ export function mountConsole(target: Document = document, { barView = null, orig
       run = r; debug.setRun(r); renderLogs(); syncItems();
     });
     on('debug-test-hold', ({ held }) => { testHeld = !!held; syncItems(); });
-    // A plugin change may add or remove the Debug module; reload it if this page already uses it.
     on('run-settings-changed', ({ projectId }: { projectId?: string }) => debug.settingsChanged(projectId));
-    on('plugins-changed', () => { if (debug.loaded) void debug.load().catch(() => {}); });
+    on('plugins-changed', () => debug.pluginsChanged());
     detach = () => ctl.abort();
   }
   function connect() {

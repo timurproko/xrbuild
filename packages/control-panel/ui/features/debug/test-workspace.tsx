@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { Badge, Card, CardHeading, Field, Flex, Grid, Icon, IconButton, Notice, Segmented, SegmentedButton, Select, SelectField, Sidebar, Spacer, Stack, Tabs } from '../../design-system/components/index.ts';
 import { EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { SearchBar } from '../../design-system/composites/search-field.tsx';
@@ -155,5 +155,6 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
 }
 export async function mountTests(host: HTMLElement, overlay: HTMLElement, controls: HTMLElement, notify: Props['notify']) {
   const [initial,projects]=await Promise.all([testApi<TestState>(),fetch('/api/projects').then(async response=>{if(!response.ok)throw new Error('Cannot read workspace apps.');return (await response.json()).projects as Project[];})]);
-  const root=createRoot(host);root.render(<Workspace host={host} initial={initial} projects={projects.filter(p=>p.manifest?.kind==='app')} overlay={overlay} controls={controls} notify={notify}/>);return ()=>root.unmount();
+  // Drawn before this resolves: the Debug page reveals its content (page-loading.js) right after, and must not show it half drawn.
+  const root=createRoot(host);flushSync(()=>root.render(<Workspace host={host} initial={initial} projects={projects.filter(p=>p.manifest?.kind==='app')} overlay={overlay} controls={controls} notify={notify}/>));return ()=>root.unmount();
 }

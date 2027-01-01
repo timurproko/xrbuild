@@ -115,14 +115,22 @@ export function selectModel(name, value, opts = {}) {
   const locked = opts.disabled || opts.readonly;
   return { name, value: opts.multiple ? value : value ?? '', options: opts.options, labels: { ...opts.labels, ...opts.optionLabels }, raw: !!opts.raw, multiple: !!opts.multiple,
     defaultLabel: opts.defaultLabel ?? '', placeholder: opts.placeholder, disabledOptions: opts.disabledOptions, marks: opts.marks, details: opts.optionDetails,
-    disabled: !!opts.disabled, title: opts.title, busyLabel: opts.busyLabel ?? null, attributes: opts.attributes, error: locked ? null : state.fieldErrors[name] ?? null, busy: busyFields.has(name) };
+    disabled: !!opts.disabled, title: opts.title, busyLabel: opts.busyLabel ?? null, busyDetail: opts.busyDetail ?? null, attributes: opts.attributes, error: locked ? null : state.fieldErrors[name] ?? null, busy: busyFields.has(name) };
 }
 
-export const runDropdownModel = (f) => ({ label: f.label, ...selectModel(f.dom.name, f.value, { options: f.options.map((option) => option.value),
-  optionLabels: { ...Object.fromEntries(f.options.map((option) => [option.value, option.label])), ...(f.valueLabel !== undefined ? { [f.value]: f.valueLabel } : {}) }, raw: true, multiple: f.control === 'multi-select',
-  // A screen that cannot be told from another one is shown, but cannot be chosen.
-  disabledOptions: f.options.map((option) => option.value).filter((value) => value.startsWith('desktop:unidentified-')),
-  disabled: f.disabled, title: f.tooltip ?? undefined, busyLabel: f.refreshing ? 'Refreshing' : null, attributes: { 'data-run-param': f.id } }) });
+/** The screens and plugins are still the ones the page before an Update knew (state.knownLists): this page has not read both. */
+const fromKnownLists = () => state.knownLists && (!state.monitorsLoaded || !state.pluginsLoaded);
+
+export const runDropdownModel = (f) => {
+  // A list drawn from what the page before an Update knew keeps its value while it refreshes, disabled, with Refreshing beside it.
+  const known = f.refreshing && fromKnownLists();
+  return { label: f.label, ...selectModel(f.dom.name, f.value, { options: f.options.map((option) => option.value),
+    optionLabels: { ...Object.fromEntries(f.options.map((option) => [option.value, option.label])), ...(f.valueLabel !== undefined ? { [f.value]: f.valueLabel } : {}) }, raw: true, multiple: f.control === 'multi-select',
+    // A screen that cannot be told from another one is shown, but cannot be chosen.
+    disabledOptions: f.options.map((option) => option.value).filter((value) => value.startsWith('desktop:unidentified-')),
+    disabled: f.disabled || known, title: f.tooltip ?? undefined, busyLabel: f.refreshing && !known ? 'Refreshing' : null, busyDetail: known ? 'Refreshing' : null,
+    attributes: { 'data-run-param': f.id } }) };
+};
 
 /** A labelled switch on the line under the dropdowns; a forced one shows checked and disabled with its reason. */
 export function runSwitchModel(f, core) {
