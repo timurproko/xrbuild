@@ -63,9 +63,6 @@
 /* The widget never outgrows the viewer: past its height the choices scroll inside it. */
 .hands-display-widget { max-height: calc(100% - 2 * var(--ds-space-stack)); box-sizing: border-box; min-height: 0; }
 .hands-display-choices { display: flex; flex-direction: column; align-items: stretch; gap: var(--ds-space-2); min-height: 0; overflow-y: auto; overflow-x: hidden; margin-inline: calc(-1 * var(--ds-space-12)); padding-inline: var(--ds-space-12); }
-/* Small group headings, like the card's own title. */
-.hands-display-group { margin: var(--ds-space-6) 0 var(--ds-space-2); font-size: var(--ds-font-size-2xs); font-weight: var(--ds-font-weight-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--ds-text-secondary); }
-.hands-display-group:first-child { margin-top: 0; }
 /* Plain checkboxes, left-aligned under the title. */
 .hands-display-toggles { display: flex; flex-wrap: wrap; gap: var(--ds-space-8) var(--ds-space-16); padding-block: var(--ds-space-4); }
 /* The same text and spacing as the sidebar's checkboxes (.toggle). */
@@ -83,8 +80,8 @@
 .hands-display-count { font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-semibold); color: var(--ds-text-primary); }
 .hands-display-count { display: none; }
 .hands-display-widget[data-collapsed] .hands-display-toggle .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
-/* Collapsed: only the checkboxes and their names; no group headings, state badges or row bands. */
-.hands-display-widget[data-collapsed] :is(.hands-display-group, .hands-display-slot) { display: none; }
+/* Collapsed: only the checkboxes and their names; no state badges or row bands. */
+.hands-display-widget[data-collapsed] .hands-display-slot { display: none; }
 .hands-display-widget[data-collapsed] .hands-display-choices > .hands-display-check { margin-inline: 0; padding: 0; background: none; }
 .hands-view-tools > .dropdown { width: auto; }
 .hands-viewport .ds-media-empty { pointer-events: none; }
@@ -235,10 +232,9 @@
 .hands-display-state[data-tone="neutral"] { background: var(--ds-surface-subtle); color: var(--ds-text-secondary); }
 .hands-display-state[data-empty] { visibility: hidden; }
 
-/* Skeleton options: a section of the Display tab under its own heading, laid out like the tab's other fields. */
+/* Skeleton options: the body of the Skeleton section (its heading carries the switch), laid out like the tab's other fields. */
 .hands-skeleton-group { display: contents; }
-.hands-skeleton-heading { margin: var(--ds-space-stack) 0 0; color: var(--ds-text-secondary); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); letter-spacing: .08em; text-transform: uppercase; }
-.hands-skeleton-group.is-disabled > :not(.hands-skeleton-heading) { opacity: var(--ds-opacity-disabled); }
+.hands-skeleton-group.is-disabled > * { opacity: var(--ds-opacity-disabled); }
 /* While the view shows in its own window on another display, the viewer says where it went (styled like "No jobs yet."). */
 .hands-viewport[data-view-away]::before { content: "View disabled."; position: absolute; inset: 0; display: grid; place-items: center; padding: var(--ds-space-12) var(--ds-space-16); text-align: center; color: color-mix(in srgb, var(--ds-text-secondary) 62%, transparent); font-size: var(--ds-font-size-md); line-height: var(--ds-line-height-snug); }
 

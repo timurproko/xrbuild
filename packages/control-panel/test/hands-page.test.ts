@@ -219,9 +219,9 @@ test('collapsed Hands Display gives a yellow layer badge a named dot immediately
         flushSync(() => root.render(createElement(DisplayWidget)));
         installTooltips(document);
         window.meshDisplay = (text, tone, collapsed = false) => publishDisplay({ collapsed, value: ['skeleton'], toggle() {},
-          setCollapsed: state => meshDisplay(text, tone, state), groups: [
-          { heading: 'Skeleton', choices: [{ key: 'skeleton', label: 'Skeleton', fullName: 'Skeleton', ready: true, badge: null }] },
-          { heading: 'Hand mesh', choices: [{ key: 'mesh', label: 'MANO', fullName: 'MANO', ready: text !== 'Prerequisite', badge: text ? { text, tone } : null }] },
+          setCollapsed: state => meshDisplay(text, tone, state), choices: [
+          { key: 'skeleton', label: 'Skeleton', fullName: 'Skeleton', ready: true, badge: null },
+          { key: 'mesh', label: 'MANO', fullName: 'MANO', ready: text !== 'Prerequisite', badge: text ? { text, tone } : null },
         ] });
         meshDisplay('Prerequisite', 'busy');
       })()`);
