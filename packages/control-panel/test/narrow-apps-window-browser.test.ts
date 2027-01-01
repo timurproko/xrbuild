@@ -58,11 +58,14 @@ test('a 420 px Apps header keeps its whole run status, the recording counter inc
       ['Saving', '{"saving":true}', 'Saving'],
     ];
     for (const [name, how, shown] of statuses) {
+      // A live run event can restore the running caption at the next frame, before the test reads its temporary sample.
+      const paint = how === 'caption'
+        ? `run.setStatus(null); setHeaderRunStatus(chip, ${JSON.stringify(shown)});`
+        : `run.setStatus(${how});`;
       const m = await evaluate(`(async()=>{
+        const {setHeaderRunStatus}=await import('/features/shell/run-status.js');
         const chip=document.querySelector('#run-dock .ds-run-status'),run=${runs}.at(-1);
-        if (${JSON.stringify(how)}==='caption') { run.setStatus(null); const {setHeaderRunStatus}=await import('/features/shell/run-status.js'); setHeaderRunStatus(chip,${JSON.stringify(shown)}); }
-        else run.setStatus(${how});
-        await new Promise(requestAnimationFrame);
+        ${paint}
         const box=e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}};
         const header=document.querySelector('header.top');
         return {shown:(chip.querySelector('.ds-run-status-value')??chip).textContent,view:document.documentElement.clientWidth,page:document.documentElement.scrollWidth,
