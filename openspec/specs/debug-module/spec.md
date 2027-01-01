@@ -1083,7 +1083,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 - **WHEN** a running test has opened its app and asks a question
 - **THEN** the header camera takes a photo of that app as in a normal run, and Recordings opened from the status bar shows it without a reload
 - **AND** Copy image in its viewer puts the photo on the clipboard while the test keeps the same question
-- **AND** before the test has opened its app, such as during Hand appearance's question about the Quest's own hands, the camera stays disabled
+- **AND** while the test prepares its app and no app is running yet, the camera stays disabled
 
 #### Scenario: A drawer beside a running test
 - **WHEN** a person opens Recordings, Jobs or Logs from the status bar while a test runs
