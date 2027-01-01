@@ -5,9 +5,10 @@ import './memory-storage.ts';
 import { installDropdowns, installIcons, installTabs, installTooltips } from '/design-system/design-system.js';
 import { showSettingsCard } from '/features/settings/settings-card.tsx';
 import { builtInSchema } from '/sdk/controller-schemas.js';
-import { controllersSample } from './controllers-sample.ts';
+import { controllersSample, type ControllersSample } from './controllers-sample.ts';
+import type { SettingsModel } from '../../state/types.ts';
 
-const STATES: Record<string, { hand: 'left' | 'right'; running?: boolean; bindings?: object; problem?: string }> = {
+const STATES: Record<string, ControllersSample & { hand: 'left' | 'right' }> = {
   left: { hand: 'left' },
   right: { hand: 'right' },
   running: { hand: 'left', running: true },
@@ -20,28 +21,26 @@ const STATES: Record<string, { hand: 'left' | 'right'; running?: boolean; bindin
   },
 };
 
-// The sample headset app's Display fields as the live panel builds them: Input. Its pointers are the Pointer section's.
-const dropdown = { raw: true, defaultLabel: '', disabledOptions: [], busyLabel: null, error: null, busy: false };
-const general = (running: boolean) => ({
-  dropdowns: [
-    { ...dropdown, label: 'Input', name: 'headsetInputs', value: ['hand', 'controller'], options: ['hand', 'controller'], labels: { hand: 'Hands', controller: 'Controllers' }, multiple: true, disabled: running, attributes: { 'data-run-param': 'inputs' } },
-  ],
-  switches: [],
-});
-
 try {
   const state = STATES[new URLSearchParams(location.search).get('state') ?? 'left'];
   if (!state) throw new Error('Unknown preview state.');
   localStorage.setItem('panel.controllersHand', state.hand);
   const host = Object.assign(document.createElement('div'), { className: 'settings-host' });
   document.querySelector('#controller-case')!.append(host);
-  const draw = () => showSettingsCard(host, model as never);
-  const sample = await controllersSample({ running: state.running, bindings: state.bindings as never, problem: state.problem, redraw: () => draw() });
-  const model = {
+  const draw = () => showSettingsCard(host, model);
+  const sample = await controllersSample({ ...state, redraw: draw });
+  const model: SettingsModel = {
     ownerId: 'sample/headset', scope: 'sample/headset:webxr:headset', features: ['controller-left', 'controller-right'], recovery: null, presetsMenu: false,
-    general: general(!!state.running), mouse: null, hands: null, debug: null, ai: null, render: null,
+    main: null, mouse: null, hands: null, pointer: null, debug: null, ai: null, render: null,
+    general: {
+      dropdowns: [
+        { label: 'Output', name: 'headsetMode', value: 'mr', options: ['vr', 'mr'], labels: { vr: 'VR', mr: 'MR' }, raw: true, attributes: { 'data-run-param': 'mode' } },
+        { label: 'Input', name: 'headsetInputs', value: ['hand', 'controller'], options: ['hand', 'controller'], labels: { hand: 'Hands', controller: 'Controllers' }, raw: true, multiple: true, attributes: { 'data-run-param': 'inputs' } },
+      ],
+      switches: [],
+    },
     app: { own: [], libraries: [], controllers: sample.controllers },
-    actions: { animateHeights: (render: () => void) => render(), presetsSlot: () => null, syncRunPresets: () => {}, mountControllers: sample.mountControllers, afterRender: () => {}, openAgentsPlugin: () => {}, restartPanel: () => {} },
+    actions: { animateHeights: render => render(), presetsSlot: () => document.createElement('span'), syncRunPresets: () => {}, mountControllers: sample.mountControllers, afterRender: () => {}, openAgentsPlugin: () => {}, restartPanel: () => {}, openDomainFolder: () => {} },
   };
   installIcons(document); installDropdowns(document); installTooltips(document); installTabs(document);
   draw();

@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { test } from 'node:test';
 import { compareVersions, nextPublicationVersion } from '../ui/shared/models/package-version.ts';
-import { appSource } from './app-source.ts';
-import { designSystemSource } from './design-system-source.ts';
-const ui = path.resolve(import.meta.dirname, '..', 'ui');
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { withBrowser } from './browser-fixture.ts';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
 
 test('the next publication version follows the highest retained version, including after a rollback', () => {
   assert.equal(nextPublicationVersion(undefined, []), '0.1.0', 'no semantic history suggests 0.1.0');
@@ -19,78 +17,52 @@ test('the next publication version follows the highest retained version, includi
   assert.equal(compareVersions('1.0.0', '1.0.0'), 0);
 });
 
-test('release-capable publishers get Update, a confirmed secondary Unpublish, Next version actions and release history', async () => {
-  const app = await appSource();
-  const css = await fs.readFile(path.join(ui, 'pages/style.css'), 'utf8');
-  const index = await fs.readFile(path.join(ui, 'pages/index.html'), 'utf8');
-  const shared = designSystemSource();
-  const sharedCss = await fs.readFile(path.join(ui, 'design-system/design-system.css'), 'utf8');
-  assert.match(app, /const releases = releasesOf\(p\);[\s\S]*const versioned = !!releases && !!selectedPublisher && info\.available;/, 'version controls exist only for a release-capable, available publisher');
-  assert.doesNotMatch(app, /publication-version-action/, 'the version row holds fields only');
-  assert.match(app, /nextPublicationVersion\(pub\.versions\?\.\[selectedPublisher\], retainedVersions\)/, 'drafts are scoped to the selected publisher and compared against retained history');
-  assert.doesNotMatch(app, /act-version-bump/, 'no separate Bump button');
-  assert.match(await fs.readFile(path.join(ui, 'features/shell/version-menu.js'), 'utf8'), /if \(commit === 'change'\) input\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\)/, 'bumping saves the draft without publishing');
-  assert.doesNotMatch(app, /openVersionMenu[^\n]*startPublicationJob/, 'bumping never starts a publication');
-  assert.match(app, /if \(changedName === 'publication\.version'\) \{[\s\S]*versions: \{ \.\.\.previous\.versions, \[publisher\]: version \}/, 'the draft is remembered per publisher in the manifest');
-  assert.match(app, /const problem = versionFieldProblem\(version, \{ kind: 'publication', published: publishedVersions\(p\) \}\);\r?\n\s*if \(problem\) return showFieldErrors\(\{ 'publication\.version': problem \}\);/, 'a malformed or already published draft is refused inline');
-  assert.match(app, /\.\.\.\(previous\?\.versions \? \{ versions: \{ \.\.\.previous\.versions \} \} : \{\}\)/, 'publisher and slug edits keep the drafts');
-  assert.match(app, /published && live \? releaseLabel\(live\)[\s\S]*'Legacy \(unversioned\)'[\s\S]*'Not verified yet'[\s\S]*'Not live'/, 'Live version is shown separately from Next version and never invented for legacy deployments');
-  assert.match(app, /const releaseLabel = \(release\) => release\?\.version \?\? 'Legacy \(unversioned\)'/);
-  assert.doesNotMatch(app, /Unpublish does not erase these public archives/, 'no retention help text under the fields');
-  assert.match(app, /const inspected = selection && selection !== \(catalog\?\.liveReleaseId \?\? null\) \? retained\.find\(\(release\) => release\.releaseId === selection\) \?\? null : null;/, 'a chosen non-live release is inspected, not deployed');
-  assert.match(app, /remove\.disabled = live \|\| requested \|\| !!activePublicationJob\(p\.id\);/, 'Delete in a version\'s menu is disabled for the live and the requested version, and while a publication job runs');
-  const menus = await fs.readFile(path.join(ui, 'features/apps/page-menus.tsx'), 'utf8');
-  assert.match(index, /<div id="release-menu" class="menu ds-menu" role="menu" aria-label="Version actions" hidden><\/div>/);
-  assert.match(menus, /<MenuLink data-act="open-release" href="#" target="_blank" rel="noopener" onClick=\{[^}]*\}>Open…<\/MenuLink>\s*<MenuItem tone="danger" data-act="delete-release" onClick=\{[^}]*\}>Delete<\/MenuItem>/, 'a version\'s own shared menu holds Open… and Delete (danger)');
-  assert.doesNotMatch(app, /act-preview-release|publication-preview/, 'Preview left the action row: the identity-row link opens the inspected archive');
-  assert.match(app, /async function deleteRelease\(p, releaseId\) \{[\s\S]*const q = await freshProject\(p\);[\s\S]*if \(!target \|\| releaseId === catalog\?\.liveReleaseId \|\| releaseId === catalog\?\.requestedReleaseId\) \{ renderDetail\(true\); return; \}[\s\S]*title: `Delete \$\{label\}\$\{target\.version \? ' version' : ''\}\?`[\s\S]*ok: 'Delete', danger: true[\s\S]*if \(!yes\) return;[\s\S]*await startPublicationJob\(q, 'delete-release', \{ releaseId, expectedRevision: catalog\?\.revision \?\? null, confirm: true \}\);/, 'Delete from the menu re-reads the list, confirms, and removes that version only');
-  assert.match(app, /liveButton\.addEventListener\('contextmenu'[\s\S]*event\.key === 'ContextMenu' \|\| \(event\.shiftKey && event\.key === 'F10'\)/, 'the version\'s menu opens by right-click and from the keyboard');
-  assert.match(app, /if \(job\.operation === 'delete-release'\) \{[\s\S]*state\.releaseSelection\.delete\(key\);[\s\S]*return;\r?\n  \}/, 'a finished deletion ends the inspection and re-reads history without faking live state');
-  assert.doesNotMatch(css, /#act-delete-release|#open-inspected/, 'no styles for the removed Delete and Open buttons');
-  assert.doesNotMatch(css, /publication-preview/, 'no Preview styles remain');
-  assert.match(app, /sort\(\(a, b\) => b\.createdMs - a\.createdMs/, 'newest first');
-  assert.match(app, /release\.releaseId === catalog\?\.liveReleaseId \? 'ok' : release\.releaseId === catalog\?\.requestedReleaseId \? 'warn' : null/, 'the verified live release is marked green and a merely requested one amber');
-  assert.match(app, /optionDetails: Object\.fromEntries\(retained\.map\(\(release\) => \[release\.releaseId, ago\(release\.createdMs\)\]\)\)/, 'creation time is secondary detail text');
-  assert.doesNotMatch(app, /release-history|release-activate|release-row/, 'no separate history block');
-  assert.match(app, /const ACTION_LABELS = \{ publish: 'Publish', update: 'Publish', activate: 'Activate', 'delete-release': 'Delete', unpublish: 'Unpublish' \}/, 'new versions are Published, an existing one is Activated or Deleted');
-  assert.match(shared, /function optionContent\(option,reserve=false\)[\s\S]*'ds-status-dot placeholder'/, 'unmarked options in a marked list keep the dot space so labels align');
-  assert.match(shared, /main\.append\(\.\.\.optionContent\(o,state\.a\.hasMarks\)\)/, 'the list reserves dot space whenever the dropdown carries marks');
-  assert.match(sharedCss, /\.ds-status-dot\.placeholder \{ background: transparent; box-shadow: none; \}/);
-  assert.match(app, /if \(changedName === 'publication\.live'\) return;/, 'a Live version choice is never a manifest save');
-  assert.match(app, /const route = operation === 'update' \? 'publish' : operation;/, 'Update reuses the verified build-and-publish path');
-  assert.match(app, /function releaseRequest\(p, typed = [^\n]*\)[\s\S]*version: String\(typed\)\.trim\(\) \|\| releases\.nextVersion, expectedRevision: releases\.catalog\?\.revision \?\? null/, 'Publish and Update send the version and the revision they were validated against');
-  assert.match(app, /const versionError = details\?\.errors\?\.find\(\(item\) => item\.field === 'publication\.version'\);[\s\S]*showFieldErrors\(\{ 'publication\.version': versionError\.message \}\)/, 'version conflicts are actionable inline errors');
-  assert.match(app, /details\?\.stale === 'release-catalog' \|\| details\?\.alreadyLive[\s\S]*await loadProjects\(\);[\s\S]*title: details\.alreadyLive \? 'Already live' : 'Release list updated'/, 'a stale decision refreshes history instead of a generic settings dialog');
-  assert.doesNotMatch(app, /Settings changed on disk[\s\S]{0,200}release/, 'release conflicts never use the settings conflict dialog');
-  assert.match(app, /if \(!p \|\| !publisher \|\| !OPERATION_LABELS\[job\.operation\]\) return;/, 'completion handles publish, update, activate and unpublish');
-  assert.match(app, /state\.releaseOverrides\.set\(key, releaseOverride\)/, 'a verified job result marks the live release immediately');
-  assert.match(app, /liveReleaseId: published && typeof result\?\.releaseId === 'string' \? result\.releaseId : null/, 'only a verified result with a release ID moves the Live marker');
-  assert.match(app, /function effectiveReleases\(p, publisher, releases\)[\s\S]*if \(Date\.now\(\) >= override\.expiresMs \|\| \(catalog && catalog\.liveReleaseId === override\.liveReleaseId\)\)/, 'the optimistic Live marker is bounded and yields to the publisher catalog');
-  assert.match(app, /if \(state\.releaseOverrides\.get\(key\) === releaseOverride\) state\.releaseOverrides\.delete\(key\);/, 'release overrides expire with the completion window');
-  assert.match(app, /remoteOperation\.includes\('activat'\) \? 'activate'/, 'a remote activation in progress keeps its own operation name');
-  assert.match(app, /Retained releases stay available to activate again; they are not erased\./, 'the Unpublish confirmation explains retention for release-capable publishers');
-  assert.match(app, /JSON\.stringify\(current\.versions \?\? \{\}\) === JSON\.stringify\(desired\.versions \?\? \{\}\)/, 'a rebased publication save keeps the draft version');
-  assert.match(index, /id="version-menu" class="menu ds-menu" role="menu" aria-label="Version actions"/, 'one shared Patch/Minor/Major menu');
-  assert.match(app, /function publishedDestinations\(p\)[\s\S]*new Set\(\[selected, \.\.\.\(info\?\.publishers \?\? \[\]\)\.map\(\(item\) => item\.name\)\]\)[\s\S]*effectivePublicationStatus\(p, name, raw\)/, 'the hero considers every destination, selected publisher first, with optimistic completion');
-  assert.doesNotMatch(index, /id="publication-links-menu"/, 'no header destination menu');
-  assert.match(app, /open\.href = release\.url \|\| '#';\r?\n  open\.hidden = !release\.url;/, 'Open… is a new-tab link to that version');
-  assert.doesNotMatch(app, /id="open-live"/, 'no separate open icon in the header: the address is the one way to open the app');
-  assert.match(shared, / open:'<svg viewBox="0 0 16 16"/, 'the shared icon set has an open-link icon');
-  assert.match(css, /\.publication-live-section \.item \.value \{ display: flex; align-items: center; justify-content: flex-end; gap: var\(--ds-space-8\); min-height: 28px; \}/, "the address sits on the row's right after its dot, as tall as a Builds row's button");
-  assert.match(css, /\.publication-live-link:hover, \.publication-live-link:focus-visible \{ color: var\(--ds-interactive\); outline: none; \}/, 'hover and keyboard focus highlight the live address alike');
-  assert.doesNotMatch(css, /publication-hero-menu|#publication-links-menu/, 'no header destination menu styles remain');
-  assert.match(app, /const publisherMarks = Object\.fromEntries\(publisherNames\.map\(\(name\) => \{[\s\S]*effectivePublicationStatus\(p, name, p\.publicationDestinations\?\.\[name\]\?\.status \?\? null\)[\s\S]*destination\?\.state === 'published' \? 'ok' : destination\?\.state === 'failed' \? 'warn' : null/, 'each destination marks its option from its own effective status');
-  assert.match(app, /optionLabels: publisherLabels, marks: publisherMarks/, 'the Publisher dropdown carries the marks');
-  assert.match(app, /\$\{opts\.marks \? `data-marks="\$\{esc\(JSON\.stringify\(opts\.marks\)\)\}"` : ''\}/, 'marks travel through the shared field helper');
-  assert.match(shared, /const marks=owner\.dataset\.marks\?JSON\.parse\(owner\.dataset\.marks\):null,[^;]*details=owner\.dataset\.details\?JSON\.parse\(owner\.dataset\.details\):null[,;]/, 'the shared dropdown reads data-marks and data-details');
-  assert.match(shared, /function optionContent\(option,reserve=false\)[\s\S]*dot\.className=option\.mark\?`ds-status-dot \$\{option\.mark\}`:'ds-status-dot placeholder';dot\.setAttribute\('aria-hidden','true'\)/, 'marked options render the shared decorative status dot');
-  assert.match(shared, /button\.replaceChildren\(\.\.\.optionContent\(\{label,mark,detail[,}]/, 'the closed button shows the selected option\'s dot and detail');
-  assert.match(sharedCss, /\.ds-status-dot \{[^}]*background: var\(--ds-success\); box-shadow: var\(--ds-shadow-halo-success\); \}/, 'the dot is green for a published destination');
-  assert.match(sharedCss, /\.ds-status-dot\.warn \{[^}]*background: var\(--ds-warning\)/, 'deployed but unreachable destinations use the warning tone');
-  assert.doesNotMatch(css, /#act-unpublish/, 'no styles for a removed button');
-  assert.match(css, /\.publication-version \{ display: grid; grid-template-columns: minmax\(145px, \.85fr\) minmax\(145px, \.85fr\);/, 'Next version and Live version share one row');
-  assert.doesNotMatch(css, /@media \(max-width: 720px\)/, 'below the two-column minimum the page scrolls instead of restacking fields');
-  assert.doesNotMatch(css, /release-row|release-history/, 'the old history block styles are gone');
-  assert.match(sharedCss, /\.ds-option-detail \{ color: var\(--ds-text-secondary\); font-size: var\(--ds-font-size-sm\); font-weight: var\(--ds-font-weight-regular\);/, 'release creation time is smaller, lighter detail text');
-  assert.match(shared, /if\(option\.detail\)\{const detail=document\.createElement\('span'\);detail\.className='ds-option-detail'/, 'the shared dropdown renders option details');
+// The release workflow binds a requested version to the selected publisher's catalog revision. The browser journeys own
+// the actions, confirmation, history order and menus (publication-releases-browser, publication-release-order-browser).
+test('a Publish request uses the entered version and current catalog, or suggests the next version', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const { server } = await componentSettingsFixture(t);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(server.url, `!!document.xrbConsole`);
+    const result = await evaluate(`(async () => {
+      const { releaseRequest } = await import('/features/apps/detail/publication.js');
+      const project = { id: 'launcher', manifest: { publication: { publisher: 'local' } }, publication: {
+        releases: { supported: true, nextVersion: '0.5.2', catalog: { revision: 'local:release-12', liveReleaseId: 'launcher-0.5.1', releases: [{ releaseId: 'launcher-0.5.1', version: '0.5.1' }] } },
+      } };
+      return [releaseRequest(project, ' 0.6.0 '), releaseRequest(project, ''), releaseRequest({ ...project, publication: { releases: { supported: false } } }, '0.6.0') ?? null];
+    })()`);
+    assert.deepEqual(result, [{ version: '0.6.0', expectedRevision: 'local:release-12' }, { version: '0.5.2', expectedRevision: 'local:release-12' }, null]);
+  });
+});
+
+// A verified publication stays visible during catalog lag. Its marker is scoped to the publisher, and the catalog wins
+// when it catches up or the completion window ends. No network request or real publication is needed to exercise the read.
+test('release history yields a verified completion to the publisher catalog after convergence or expiry', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const { server } = await componentSettingsFixture(t);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(server.url, `!!document.xrbConsole`);
+    const result = await evaluate(`(async () => {
+      const { effectiveReleases } = await import('/features/apps/detail/publication.js');
+      const { state } = await import('/features/apps/core.js');
+      const project = { id: 'launcher' }, key = ${JSON.stringify('launcher\nlocal')};
+      const old = { releaseId: 'launcher-0.5.1', version: '0.5.1' }, published = { releaseId: 'launcher-0.5.2', version: '0.5.2' };
+      const catalog = { supported: true, catalog: { revision: 'local:release-12', liveReleaseId: old.releaseId, releases: [old] } };
+      const fresh = { supported: true, catalog: { revision: 'local:release-13', liveReleaseId: published.releaseId, releases: [published, old] } };
+      const completion = { liveReleaseId: published.releaseId, release: published, expiresMs: Number.POSITIVE_INFINITY };
+      state.releaseOverrides.set(key, completion);
+      const read = (publisher = 'local', source = catalog) => {
+        const history = effectiveReleases(project, publisher, source);
+        return [history.liveReleaseId, history.releases.map(r => r.version)];
+      };
+      const lagging = read(), otherPublisher = read('webxr'), converged = read('local', fresh);
+      const afterConvergence = read();
+      state.releaseOverrides.set(key, { ...completion, expiresMs: 0 });
+      const expired = read();
+      return { lagging, otherPublisher, converged, afterConvergence, expired };
+    })()`);
+    const old = ['launcher-0.5.1', ['0.5.1']];
+    assert.deepEqual(result, {
+      lagging: ['launcher-0.5.2', ['0.5.1', '0.5.2']], otherPublisher: old,
+      converged: ['launcher-0.5.2', ['0.5.2', '0.5.1']], afterConvergence: old, expired: old,
+    });
+  });
 });

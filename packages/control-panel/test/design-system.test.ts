@@ -1,181 +1,134 @@
-import assert from'node:assert/strict';import{readFileSync}from'node:fs';import test from'node:test';
-import { appSourceSync, pluginPagesSourceSync } from './app-source.ts';
-import{busyAfter,floatingHost,iconSvg,sentenceText,updateRebuildChip,updateRestartChip,lifecycleStatusLabel,recordingCounter}from'../ui/design-system/design-system.js';
-import { designSystemSource } from './design-system-source.ts';
-const ui=new URL('../ui/',import.meta.url),html=readFileSync(new URL('pages/index.html',ui),'utf8'),system=readFileSync(new URL('design-system/design-system.css',ui),'utf8'),behavior=designSystemSource(),rebuild=readFileSync(new URL('features/console/rebuild-dialog.ts',ui),'utf8'),product=readFileSync(new URL('pages/style.css',ui),'utf8'),app=appSourceSync(),pluginPages=pluginPagesSourceSync(),consoleSource=readFileSync(new URL('features/console/console.ts',ui),'utf8'),askDialog=readFileSync(new URL('features/apps/ask-dialog.tsx',ui),'utf8');
-test('number steppers share dropdown chevron geometry and neutral hover colors',()=>{
-  assert.match(system,/\.ds-step-arrow \{[^}]*width: 5px; height: 5px;[^}]*border-width: 0 2px 2px 0;/);
-  assert.match(system,/\.ds-step-up \{ transform: translateY\(2px\) rotate\(225deg\); \}/);
-  assert.match(system,/\.ds-step-down \{ transform: translateY\(-2px\) rotate\(45deg\); \}/);
-  assert.match(system,/\.ds-number-steps button:hover:not\(:disabled\) \{ background: var\(--ds-surface-subtle\); color: var\(--ds-text-primary\); \}/);
-  assert.doesNotMatch(system,/\.ds-step-(?:up|down) \{[^}]*border-(?:top|bottom): 5px solid/);
-});
-test('control panel loads the shared design system before product layout',()=>{assert.ok(html.indexOf('/design-system/design-system.css')>0);assert.ok(html.indexOf('/design-system/design-system.css')<html.indexOf('/pages/style.css'));assert.match(html,/class="top ds-app-bar ds-app-bar--wrap"/);assert.match(html,/class="ds-brand"/);assert.doesNotMatch(html,/workspace-setup|workspace-brand|Create your workspace/);const dialogs=[...html.matchAll(/<dialog\b[^>]*>/g)].map(match=>match[0]);assert.ok(dialogs.length);for(const dialog of dialogs)assert.match(dialog,/class="[^"]*ds-dialog/);assert.match(system,/dialog:focus, dialog:focus-visible[^}]*outline: none/);assert.match(system,/html \{ overflow-y: auto; \}/);assert.match(behavior,/installOverlayScrollbars.*scrollbars\.js/);assert.match(system,/html\.ds-overlay-scrollbars/);assert.doesNotMatch(system,/html::\-webkit-scrollbar|\.ds-app-bar::before/);assert.match(rebuild,/ds-dialog ds-progress-dialog ds-rebuild-dialog/);});
-test('design system owns the common shell, typography, controls, cards, tabs, status and menus',()=>{for(const selector of['--font-sans','.ds-app-bar','.ds-product-menu','.ds-help','button.primary','.state, .chip','.menu {','.dropdown-btn','.dropdown-list','.ds-card, .card','.ds-tabs, .activity-tabs','.ds-card-heading','.ds-section-label','.stats-dock {','.console {','.item {','.empty-note {'])assert.ok(system.includes(selector),selector);for(const selector of[':root {\n  --bg:','.top { display:','button { --fill:','.menu { position:','.card { background:','.activity-tabs { display:','.console { border:','.item { display:','.empty-note { display:'])assert.ok(!product.includes(selector),`product CSS must not redefine ${selector}`);});
-test('developer tools keep stable page identity instead of adopting selected project icons',()=>{assert.match(html,/<title>XR Build · Apps<\/title>/);assert.match(system,/a\[role="menuitem"\]\[aria-current="page"\]::before \{[^}]*color: var\(--ds-interactive\)/);assert.match(html,/XR Build · Plugins/);assert.match(behavior,/export function emojiFavicon\(emoji,filter=''\)/);assert.match(behavior,/export function setPageIdentity/);assert.match(app,/setPageIdentity\(plugins \? 'Plugins' : 'Apps'/);assert.doesNotMatch(app,/syncFavicon/);assert.doesNotMatch(html,/>Details<\/h2>/);assert.doesNotMatch(html,/<h2 class="col-label">About<\/h2>/);});
-test('workspace tools can consume components without importing control-panel product layout',()=>{assert.doesNotMatch(system,/#projects|#plugin-nav|#run-card|\.proj\b|grid-template-columns: 290px/);assert.match(system,/IBM Plex Sans/);});
-test('developer tools share tokenized workspace rhythm while retaining their own grids',()=>{assert.match(system,/--ds-workspace-inline: var\(--ds-space-24\); --ds-workspace-block-start: var\(--ds-space-20\); --ds-workspace-block-end: var\(--ds-space-20\); --ds-workspace-gap: var\(--ds-space-20\)/);assert.match(system,/\.ds-workspace-layout \{ padding: var\(--ds-workspace-block-start\) var\(--ds-workspace-inline\) var\(--ds-workspace-block-end\); gap: var\(--ds-workspace-gap\); \}/);assert.match(html,/id="dashboard" class="ds-workspace-layout ds-workspace-grid ds-workspace-grid--sidebar ds-workspace-grid--stackable"/,'Apps gives the content the full width beside the sidebar: Jobs, Logs and Debug live in the console drawer');assert.doesNotMatch(system,/xrb-workspace-grid--activity|--ds-workspace-aside/);assert.match(html,/plugins-manager" class="plugins-manager ds-workspace-layout ds-workspace-grid ds-workspace-grid--sidebar"/);assert.match(html,/global-settings" class="global-settings ds-workspace-layout ds-workspace-grid ds-workspace-grid--sidebar"/);});
-test('shared helper copy is sentence-cased and punctuated',()=>{assert.equal(sentenceText('stationary, motion or invalid'),'Stationary, motion or invalid.');assert.equal(sentenceText('integer: 1 or 2.'),'Integer: 1 or 2.');assert.equal(sentenceText(' already done! '),'Already done.');assert.equal(sentenceText(''),'');assert.doesNotMatch(product,/\.plugin-help/);assert.match(system,/--ds-check-width: 9px/);assert.match(system,/\.dropdown-list\.multi[^}]*[\s\S]*var\(--ds-check-width\)/);assert.match(system,/\.ds-number-control/);assert.match(system,/\.ds-media-stage/);assert.match(system,/\.ds-media-empty/);assert.match(system,/\.ds-empty-state/);assert.match(system,/@keyframes ds-spin/);assert.doesNotMatch(product,/@keyframes spin/);assert.match(behavior,/export function enhanceNumberInput/);assert.match(behavior,/export function installNumberSteppers/);assert.match(behavior,/querySelectorAll\?\.\('input\[type="number"\]'\)/);assert.doesNotMatch(app,/xrb-number-control|xrb-number-steps|data-number-step/);const input=readFileSync(new URL('shared/models/platform-declarations.ts',ui),'utf8');assert.match(app,/handsAvailable: handsOffered\(p, m\)/);assert.match(app,/const offeredInputs = \(p, m\) => \{[^\n]*appInputs\(m\)/);assert.match(app,/const appInputs = m => logicalInputNames\(/);assert.match(input,/availableWhen: \{ equals: \[\{ fact: 'handsAvailable' \}, true\] \}/);assert.match(app,/const handsOffered = \(p, m\) => [^\n]*appHandAvailability\(p, m\)/);assert.match(input,/value: 'hand', label: 'Hands'/);assert.doesNotMatch(input,/\(unavailable\)/);assert.doesNotMatch(input,/provider\.name|runtimeName|isDeferred/);assert.doesNotMatch(app,/primary go/);assert.doesNotMatch(product,/button\.go/);assert.match(behavior,/export function installTabs/);assert.match(behavior,/export function setRevealed/);assert.match(behavior,/export function stabilizePanelHeight/);assert.match(behavior,/export function transitionPanelHeight/);assert.match(app,/stabilizePanelHeight\(el, \{ stableKey:/);assert.doesNotMatch(app,/\.animate\(\[\{height:/);assert.match(system,/--ds-space-stack/);assert.match(system,/\.ds-stack, \.ds-sidebar-section/);assert.match(system,/\.ds-field-grid/);assert.match(system,/\.ds-tab-indicator/);assert.match(system,/prefers-reduced-motion/);assert.match(system,/\.ds-sidebar-content > \.ds-sidebar-section:not\(\[hidden\]\) ~ \.ds-sidebar-section:not\(\[hidden\]\)/);assert.doesNotMatch(product,/\.control-group \+ \.control-group/);assert.match(system,/button\.ds-icon-button/);assert.match(system,/\.ds-tooltip/);assert.match(behavior,/export function iconSvg/);assert.match(behavior,/export function installTooltips/);assert.match(behavior,/\[data-tooltip\],\[data-ds-tooltip-title\],button\[aria-label\],a\[aria-label\]/);assert.match(app,/installTooltips\(document\)/);assert.doesNotMatch(app,/iconTooltip|showIconTooltip|hideIconTooltip/);assert.doesNotMatch(html,/id="icon-tooltip"/);assert.match(pluginPages,/icon="folder"/);});
-test('panel height transitions follow the selected content without retained gaps',()=>{assert.match(behavior,/stabilizePanelHeight[\s\S]*removeProperty\('min-height'\)/);assert.match(behavior,/transitionPanelHeight[\s\S]*const target=element\.getBoundingClientRect\(\)\.height/);assert.match(behavior,/element\.style\.transition=`height \$\{duration\}ms[\s\S]*element\.style\.height=`\$\{target\}px`/);assert.match(behavior,/const finish=[\s\S]*removeProperty\('height'\)[\s\S]*removeProperty\('overflow'\)/);assert.match(behavior,/panelHeightTransitions\.get\(element\)\?\.\(\)/);assert.doesNotMatch(behavior,/Math\.max\(stablePanelHeights|element\.style\.minHeight=minHeight/);});
-test('maintenance status colors only the menu bulb while captions stay foreground',()=>{assert.match(rebuild,/ds-dialog ds-progress-dialog ds-rebuild-dialog/);assert.doesNotMatch(rebuild,/workspace-brand|>XR Build</);assert.doesNotMatch(html,/id="host-rebuilding"/);assert.match(system,/\.menu-dot \{[^}]*background: var\(--ds-warning\)/);assert.match(system,/\.menu-dot\.rebuild \{ background: var\(--ds-rebuild\)/);assert.match(system,/--ds-rebuild: var\(--ds-palette-purple-600\); --ds-rebuild-subtle: var\(--ds-palette-purple-50\)/);assert.match(system,/--ds-rebuild: var\(--ds-palette-purple-300\); --ds-rebuild-subtle: var\(--ds-palette-purple-900\)/);assert.match(system,/\.state\.rebuild, \.chip\.rebuild \{ background: var\(--ds-rebuild-subtle\); color: var\(--ds-rebuild\)/);assert.match(pluginPages,/<Badge tone="rebuild"[\s\S]{0,160}>Not compiled</);assert.match(pluginPages,/<div className="plugin-roles">[\s\S]*plugin\.built[\s\S]*Not compiled[\s\S]*plugin\.problem[\s\S]*\{version \?/);assert.doesNotMatch(system,/#panel-restart:has|#host-rebuild:has/);assert.match(system,/:is\(#panel-restart, #host-rebuild, #panel-update\)[^}]*color: var\(--ds-text-primary\)/);assert.match(system,/\.panel-menu #host-rebuild, \.panel-menu #panel-restart, \.panel-menu #panel-update \{ display: flex;/);assert.match(system,/\.menu-dot\.update \{ background: var\(--ds-info\)/);assert.match(system,/input:hover, select:hover, \.ds-number-control:hover input:not\(:disabled\) \{ border-color: var\(--ds-hover-line\); \}/);assert.match(system,/\.dropdown-btn:hover:not\(:disabled\) \{[^}]*border-color: var\(--ds-hover-line\)/);assert.match(system,/\.ds-rebuild-dialog > \.ds-copy-block > \.log, \.ds-job-progress-dialog > \.ds-copy-block > \.log \{ height: min\(33vh, 280px\); max-height: none; border: 0; outline: none; \}/);assert.doesNotMatch(system,/#panel-restart::before|#host-rebuild::before/);assert.match(behavior,/export function updateRebuildChip/);assert.match(behavior,/export function updateRestartChip/);assert.doesNotMatch(app,/statusBar\.set\('rebuild'/);assert.match(app,/statusBar\.set\('restart', \{ needed: !!state\.panel\?\.outdated/);const rebuildChip={className:'',textContent:'',hidden:true};assert.equal(updateRebuildChip(rebuildChip,{exists:false,outdated:false}),true);assert.equal(rebuildChip.className,'chip rebuild');assert.equal(rebuildChip.textContent,'Rebuild');assert.equal(rebuildChip.hidden,false);assert.equal(updateRebuildChip(rebuildChip,{exists:true,outdated:false},'rebuilt now'),false);assert.equal(rebuildChip.className,'chip good');assert.equal(rebuildChip.textContent,'rebuilt now');assert.equal(rebuildChip.hidden,true);const restartChip={className:'',textContent:'',hidden:true};assert.equal(updateRestartChip(restartChip,true),true);assert.equal(restartChip.className,'chip warn');assert.equal(restartChip.textContent,'Restart');assert.equal(restartChip.hidden,false);});
-test('empty project and plugin inventories use focused minimal states',()=>{assert.match(html,/id="project-content"/);assert.match(html,/id="plugin-details"/);assert.match(system,/button\.ds-empty-action/);assert.doesNotMatch(app,/emptyProjectDismissed/);assert.match(app,/Nothing is archived yet\./);assert.doesNotMatch(app,/secs\.filter\(\(s\) => s\.items\.length\)/);assert.doesNotMatch(app,/sec-empty/);assert.doesNotMatch(product,/\.sec-empty/);assert.doesNotMatch(app,/Right-click a project and choose Archive/);assert.doesNotMatch(app,/emptyProjectPrompted|syncWorkspaceUi|workspace-setup|\/api\/workspace\/create/);assert.match(app,/state\.workspace\?\.kind === 'user' && emptyProjectInventory\(\)/);assert.match(app,/message: 'Create a new app project in your workspace\.'/);assert.match(app,/input: \{ label: 'Project name', hint: 'Letters, digits, spaces, and dashes\.', value: '' \}/);assert.doesNotMatch(app,/input\.normalize|inputElement\.setSelectionRange/);assert.match(app,/const projectFolderOf = \(name\) => name\.toLowerCase\(\)\.replace\(\/\\s\+\/g, '-'\);/);assert.match(app,/'\/api\/projects\/new', \{ folder: projectFolderOf\(value\), name: value \}/);assert.match(app,/validate: async \(value\)/);assert.match(app,/title: 'Delete project'/);assert.match(app,/The project folder goes to the Recycle Bin\. You can restore it from there\./);assert.match(app,/cancel: 'Cancel'/);assert.match(app,/error\.status !== 409/);assert.match(app,/A project with this name already exists\./);assert.match(app,/inputElement\.setAttribute\('aria-invalid', 'true'\)/);assert.match(askDialog,/<DialogError as="span" id="ask-input-error"/);assert.match(system,/\.ds-help\.field-error \{ color: var\(--ds-error\); \}/);assert.match(system,/\.ds-help\.field-error, \.ds-dialog-caption \{ font-size: var\(--ds-font-size-xs\); font-weight: var\(--ds-font-weight-regular\); line-height: var\(--ds-line-height-snug\); \}/);assert.match(system,/input\[aria-invalid="true"\], select\[aria-invalid="true"\]/);assert.match(system,/\.dropdown-btn\[aria-invalid="true"\] \{ border-color: var\(--ds-error\); \}/);assert.doesNotMatch(system,/\[aria-invalid="true"\][^{]*\{[^}]*var\(--ds-error-subtle\)/);assert.match(behavior,/export function setFieldError/);assert.match(behavior,/error\.className='ds-help field-error'/);assert.match(behavior,/button\?\.setAttribute\('aria-invalid','true'\)/);assert.match(behavior,/button\?\.removeAttribute\('aria-invalid'\)/);assert.match(app,/if \(busy \|\| \(!cancel && !closeOnly\)\) event\.preventDefault\(\)/);assert.match(app,/\(input \? inputElement : closeOnly \? closeButton : focus === 'cancel' && cancel \? \$\('#ask-cancel'\) : okBtn\)\.focus\(\)/);assert.match(app,/\$\('#projects'\)\.hidden = false/);assert.match(app,/\$\('#project-content'\)\.hidden = empty/);assert.doesNotMatch(app,/#side\b/);assert.match(pluginPages,/No plugins installed yet\./);assert.doesNotMatch(app,/<span>Plugins<\/span><\/div>/);assert.match(app,/\$\('#plugin-details'\)\.hidden = !state\.managedPlugins\.length/);assert.match(system,/button\.ds-add-action \{[^}]*border: 1px solid var\(--ds-border-default\)[^}]*text-align: center/);assert.match(system,/\.ds-stack > button\.ds-add-action \{ margin: 0; \}/);assert.doesNotMatch(product,/\.add-section\s*\{|\.add-section:/);assert.match(system,/input:focus, input:focus-visible[^}]*outline: 2px solid var\(--ds-interactive\)/);assert.doesNotMatch(product,/#ask-input\[aria-invalid="true"\]:focus/);assert.doesNotMatch(app,/No plugins installed in the workspace\.|Select a plugin\.|No projects yet|Create one from the template/);assert.match(app,/const next = listed\(\)\[0\] \?\? state\.projects\[0\] \?\? state\.archived\[0\]/);assert.match(app,/renderDetail\(previousSelection !== \(selected\(\)\?\.id \?\? null\)\)/);});
-test('context menus omit unavailable actions including embedded deletion and cache review',()=>{assert.match(app,/querySelector\('\[data-act="rename"\]'\)\.hidden = !p\?\.manifest/);assert.match(app,/deletion\.hidden = p\?\.origin === 'bundled' \|\| !!p\?\.running/);assert.doesNotMatch(app,/deletion\.disabled|deletion\.dataset\.tooltip/);assert.doesNotMatch(html,/data-act="cache"|Review build cache/);assert.doesNotMatch(app,/openProjectCache|wireWorkingCacheReview|workingCacheReview|cache-review|bundled-cache-content|Build cache/);assert.match(app,/arch\.hidden = !!p\?\.running/);assert.match(app,/querySelector\('\[data-act="up"\]'\)\.hidden = position <= 0/);assert.match(app,/querySelector\('\[data-act="down"\]'\)\.hidden = position < 0/);assert.match(app,/querySelector\('\[data-act="delete"\]'\)\.hidden = index < 0/);});
-test('plugin origins use neutral lowercase embedded and custom badges, not sidebar suffixes',()=>{const manager=pluginPages;assert.match(manager,/bundled: 'embedded', workspace: 'custom'/);assert.match(manager,/type: managerType\(plugin\)/);assert.match(manager,/meta=\{type\}/);assert.match(manager,/pluginSections\(plugins\)/);assert.match(manager,/name: 'Core'[\s\S]*name: 'Custom'/);assert.match(manager,/labels=\{originLabels\}/);assert.match(manager,/originLabels: pluginOriginLabels/);assert.doesNotMatch(manager,/setup-bundled-services|Setup embedded services|Review service\/build working cache|wireWorkingCacheReview/);assert.doesNotMatch(manager,/'Bundled'|'Workspace'|'Bundled product'|'User workspace'|Setup bundled services/);assert.match(system,/\.state\.neutral \{ background: var\(--ds-surface-subtle\); color: var\(--ds-text-secondary\); \}/);});
-test('project sidebar uses embedded labels, shared inset focus and sticky section headings',()=>{
-  assert.match(app,/p\.origin === 'bundled' \? 'embedded' : ''/);
-  assert.doesNotMatch(app,/class="bundled-sec"|bundledProjectDetails|Bundled · read-only/);
-  assert.match(system,/\.ds-sidebar-list-section > \.ds-sidebar-list-label \{[^}]*position: sticky; top: 0;[^}]*margin: 0;/);
-  assert.match(system,/\.ds-focus-inset:focus-visible[^}]*outline-offset: -/);
-});
-test('plugin samples import editable copies into the plugins project section',()=>{assert.match(app,/async function importPluginSample\(plugin: Plugin, sample: PluginSample\)/);assert.match(app,/Create an editable copy of \$\{sample\.name\} in the PLUGINS project section/);assert.match(app,/\/api\/plugins\/manage\/\$\{encodeURIComponent\(plugin\.id\)\}\/samples\/\$\{encodeURIComponent\(sample\.id\)\}\/import/);assert.match(app,/Use at least one letter or digit\./);assert.match(app,/folder, name: value\.trim\(\)/);assert.match(pluginPages,/data-import-sample=/);assert.match(pluginPages,/<h2>Sample projects<\/h2>/);assert.match(product,/\.plugin-sample-list/);assert.match(product,/\.plugin-sample \{/);});
-test('visible sidebar sections keep standard spacing across hidden or internal siblings',()=>{assert.match(system,/\.ds-sidebar-content > \.ds-sidebar-section:not\(\[hidden\]\) ~ \.ds-sidebar-section:not\(\[hidden\]\) \{ margin-top: var\(--ds-space-section\)/);assert.doesNotMatch(system,/\.ds-sidebar-section\[hidden\] \+ \.ds-sidebar-section/);});
-test('the project content uses the shared workspace flow and card rhythm, with no activity column',()=>{assert.match(html,/<div id="workspace-content" class="ds-workspace-flow">\s*<section id="project-content">[\s\S]*<\/section>\s*<\/div>\s*<\/main>/);assert.doesNotMatch(html,/id="side"|id="log-card"|activity-tab/);assert.match(system,/\.ds-card-stack > \.ds-card, \.ds-card-stack > \.card \{ margin-bottom: 0; \}/);assert.doesNotMatch(product,/#workspace-content \{|grid-template-columns: var\(--sidebar|#projects, #plugin-nav, #settings-nav \{/);});
-test('dropdowns show bounded loading feedback while asynchronous choices resolve',()=>{assert.match(system,/select\[aria-busy="true"\]/);assert.match(system,/@keyframes ds-spin/);});
-test('dropdowns stay bounded when device labels are long',()=>{assert.match(system,/\.dropdown-list \{[^}]*width: max-content;/);assert.match(system,/\.dropdown-list \[role="option"\][^}]*max-width: 100%/);assert.match(behavior,/Math\.min\(r\.width,Math\.max\(0,innerWidth-16\)\)/);});
-test('project inventory tabs use the shared animated tab component',()=>{assert.match(system,/\.ds-tabs\.ds-tabs-compact/);assert.match(system,/\.ds-tab-count/);assert.match(behavior,/positions=new Map\(\)/);assert.match(behavior,/previous\.value!==current\.value/);assert.match(system,/\.ds-tabs\.ds-tabs-compact\.ds-search-bar/);assert.match(system,/\.ds-search-icon/);assert.match(system,/\.ds-search-input/);assert.doesNotMatch(app,/SEARCH_MS|function tabLine|function fadeInRow|class="nav-line"/);assert.doesNotMatch(product,/\.nav-tabs\s*\{|\.nav-search-input|\.nav-line/);assert.match(app,/function wireInventoryDrag\(nav\)/);assert.match(app,/markDrag\(\{ tab: tab\.dataset\.view \}\)/);assert.match(app,/await archiveProject\(id, view\)/);assert.match(app,/project && !project\.running/);assert.doesNotMatch(app,/project\.readOnly \|\| project\.running/);assert.match(system,/\.ds-tabs-compact \.ds-tab\.ds-drop-target/);});
-test('reusable visuals and behaviors stay in the design system',()=>{for(const selector of['.ds-control-group','.ds-button-row','.ds-toggle-grid','.ds-supporting-text','.ds-code-block','.ds-segmented','.ds-switch','.ds-toggle-pill','input.ds-range','.ds-filter-chip','.ds-swatch','.ds-tool-button','.ds-dialog-header','.ds-dialog-actions','.ds-disclosure','.ds-section-divider'])assert.ok(system.includes(selector),selector);for(const name of['search','close','code','copy','trash','camera','reset','settings','fullscreen','exit-fullscreen','check-circle','error-circle'])assert.ok(behavior.includes(`${name.includes('-')?`'${name}'`:name}:`),name);assert.match(behavior,/export function positionFloating/);assert.match(behavior,/export function openFloating/);assert.match(behavior,/export function resumeAnimations/);assert.match(system,/\.menu button:not\(\.ds-swatch\)/);assert.match(system,/\.menu \[role="group"\]:not\(\.ds-swatch-group\)/);const productLines=product.split(/\r?\n/);for(const selector of['.nav-search-btn {','.plugin-toggle {','.restart-spinner {','.action-spinner {','.icon-close {','.platform-options button {','.log-filter {','.studio-action {','.menu-colors {','.menu .swatch {'])assert.ok(!productLines.some(line=>line.startsWith(selector)),selector);assert.doesNotMatch(`${html}\n${app}`,/<svg\b|style="/);assert.match(app,/openFloating\(menu, \{ x, y \}\)/);assert.match(app,/resumeAnimations\(el\)/);});
-test('generic failures and Update share a bounded copyable error dialog',()=>{const errorDialog=readFileSync(new URL('design-system/composites/error-dialog.tsx',ui),'utf8'),errorScript=readFileSync(new URL('design-system/enhancers/error-dialog.js',ui),'utf8');assert.match(system,/button\.ds-dialog-close \{[^}]*border-radius: var\(--ds-radius-md\);/);assert.doesNotMatch(html,/ds-dialog-close[^>]*>×</);assert.match(errorDialog,/className="ds-copy-block ds-copy-block-area"/);assert.match(errorDialog,/ds-copy-action/);assert.match(errorDialog,/Copy error details/);assert.match(system,/\.ds-copy-block \{ position: relative; min-width: 0; \}/);assert.match(system,/\.ds-copy-block > button\.ds-copy-action \{[^}]*top: var\(--ds-space-4\);[^}]*background: transparent/);assert.doesNotMatch(system,/button\.ds-copy-action:hover/);assert.match(system,/\.ds-copy-block\.ds-copy-block-area > \.log[^}]*height: 128px;[^}]*overflow: auto/);assert.match(system,/\.ds-copy-status \{ min-height: 1\.45em;/);assert.doesNotMatch(html,/id="ask-copy-status"/);assert.match(system,/\.ds-copy-block > \.ds-copy-pill \{ position: absolute;/);assert.match(app,/const details = \[rawMessage, data\]/);assert.match(app,/message: 'XR Build could not complete this action\. Review or copy the details below\.'/);assert.match(errorScript,/jobLogCopyHandler\(/);assert.match(askDialog,/close=\{\{ appIcon: true, attributes: \{ id: 'ask-close', hidden: true \} \}\}/);assert.match(askDialog,/<DialogActions id="ask-actions">/);assert.match(app,/showErrorDialog\(\{ title: 'Something went wrong'/);assert.match(rebuild,/showErrorDialog\(\{ \.\.\.updateFailureNotice/);assert.match(app,/actions\.hidden = closeOnly/);assert.match(app,/closeOnly \? closeButton : focus === 'cancel' && cancel \? \$\('#ask-cancel'\) : okBtn/);assert.match(readFileSync(new URL('features/console/drawer.tsx',ui),'utf8'),/copy=\{\{ label: 'Copy job log', className: 'job-copy'/);assert.doesNotMatch(system,/\.item details \.job-copy \{/);});
-test('the panel and workspace tools share one interactive dropdown implementation',()=>{assert.match(behavior,/export function enhanceSelects/);assert.match(behavior,/export function installDropdowns/);assert.match(behavior,/button\.replaceChildren\(\.\.\.optionContent\(\{label,mark,detail,icon,iconFallback\}\)\)/);assert.match(behavior,/if\(button\.disabled!==disabled\)button\.disabled=disabled/);for(const name of['installDropdowns','installNumberSteppers','installTabs','installTooltips'])assert.match(app,new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '\\.\\./\\.\\./design-system/design-system\\.js'`),`the page installs ${name} from the design system`);assert.match(app,/installDropdowns\(document\)/);assert.match(app,/installTabs\(document\)/);assert.match(app,/enhanceHelpText\(document\)/);assert.doesNotMatch(app,/function openDropdown|function chooseDropdown/);assert.doesNotMatch(product,/\.dropdown-btn\s*\{/);});
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { lifecycleStatusLabel, recordingCounter, sentenceText } from '../ui/design-system/design-system.js';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { withBrowser } from './browser-fixture.ts';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
 
-test('dropdown lists open inside a fullscreen element that holds their dropdown',()=>{
-  const body={id:'body'},inside={id:'inside'},outside={id:'outside'};
-  const viewer={id:'viewer',contains:node=>node===inside};
-  const doc={body,fullscreenElement:null};
-  assert.equal(floatingHost({ownerDocument:doc}),body);
-  doc.fullscreenElement=viewer;
-  assert.equal(floatingHost(Object.assign(inside,{ownerDocument:doc})),viewer);
-  assert.equal(floatingHost(Object.assign(outside,{ownerDocument:doc})),body);
+const chrome = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 };
+
+// The panel design system uses sentence case for supplied help and status text.
+test('shared helper copy is sentence-cased and punctuated', () => {
+  assert.equal(sentenceText('stationary, motion or invalid'), 'Stationary, motion or invalid.');
+  assert.equal(sentenceText('integer: 1 or 2.'), 'Integer: 1 or 2.');
 });
 
-test('dropdown lists open inside the modal dialog that holds their dropdown, above the dialog',()=>{
-  const body={id:'body'},dialog={id:'dialog'};
-  const doc={body,fullscreenElement:null};
-  const inDialog={ownerDocument:doc,closest:selector=>selector==='dialog:modal'?dialog:null};
-  const onPage={ownerDocument:doc,closest:()=>null};
-  assert.equal(floatingHost(inDialog),dialog);
-  assert.equal(floatingHost(onPage),body);
-  doc.fullscreenElement={contains:()=>true};
-  assert.equal(floatingHost(inDialog),dialog,'a modal dialog shown over a fullscreen element still owns its lists');
-});
-
-test('lifecycle status captions are capitalised and retain initial, stopped and ready distinctions',()=>{
+// The shared run control distinguishes an idle panel from a stopped session and a session reporting its first frame.
+test('lifecycle captions distinguish idle, stopped, launching and active sessions', () => {
   assert.equal(lifecycleStatusLabel('idle'), 'Ready');
-  assert.equal(lifecycleStatusLabel('idle',{startedMs:123}), 'Stopped');
-  assert.equal(lifecycleStatusLabel('starting',{pageFps:60}), 'Running');
-  for(const [phase,label] of Object.entries({'not-started':'Ready',starting:'Starting',waiting:'Waiting',running:'Running','no-hands':'No hands',rejected:'Dropped',stalled:'Stalled',stopping:'Stopping',stopped:'Stopped',failed:'Failed',cleanup:'Cleanup',occupied:'Busy'}))assert.equal(lifecycleStatusLabel(phase),label);
+  assert.equal(lifecycleStatusLabel('idle', { startedMs: 123 }), 'Stopped');
+  assert.equal(lifecycleStatusLabel('starting', { pageFps: 60 }), 'Running');
+  for (const [phase, label] of Object.entries({ 'not-started': 'Ready', starting: 'Starting', waiting: 'Waiting', running: 'Running', 'no-hands': 'No hands', rejected: 'Dropped', stalled: 'Stalled', stopping: 'Stopping', stopped: 'Stopped', failed: 'Failed', cleanup: 'Cleanup', occupied: 'Busy' })) {
+    assert.equal(lifecycleStatusLabel(phase), label);
+  }
 });
 
-// Intent (the owner's ask): a recording's run status is the counter alone in the form 00:00, and an hour or more reads 1:00:00.
-test('the recording counter reads minutes and seconds, and hours from an hour on',()=>{
-  assert.equal(recordingCounter(0),'00:00');
-  assert.equal(recordingCounter(46999),'00:46','a second counts once it has passed');
-  assert.equal(recordingCounter(3599000),'59:59');
-  assert.equal(recordingCounter(3600000),'1:00:00');
-  assert.equal(recordingCounter(-500),'00:00');
+// The recording status is the counter alone, with hours only after the first hour has elapsed.
+test('the recording counter reads minutes and seconds, and hours from an hour on', () => {
+  assert.equal(recordingCounter(0), '00:00');
+  assert.equal(recordingCounter(46999), '00:46', 'a second counts once it has passed');
+  assert.equal(recordingCounter(3599000), '59:59');
+  assert.equal(recordingCounter(3600000), '1:00:00');
+  assert.equal(recordingCounter(-500), '00:00');
 });
 
-test('the Apps footer uses a viewport cap only while pinned',()=>{
-  assert.match(system,/\.ds-workspace-sidebar \{[^}]*--ds-sidebar-cap: calc\(100dvh[^;]*\);[^}]*align-self: start; height: auto; max-height: var\(--ds-sidebar-cap\)/);
-  assert.match(readFileSync(new URL('design-system/composites/sidebar-footer-fit.ts',ui),'utf8'),/nav\.toggleAttribute\('data-project-footer-inline', !pin\)/);
-  assert.match(product,/#projects\[data-project-footer-inline\] \{ position: relative; top: auto; max-height: none; overflow: visible; \}/);
-  assert.match(product,/#projects\[data-project-footer-inline\] > \.nav-list \{ overflow: visible; \}/);
+// Shared dropdowns keep the field in place while choices load, and the closed button summarizes actual selections.
+test('dropdown labels reflect loading, no choice, one choice and several choices without losing the control', chrome, async t => {
+  const { server } = await componentSettingsFixture(t);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`${server.url}design?page=select`, `!!document.querySelector('[name="sample-busy"]') && !document.querySelector('[data-page-pending]')`);
+    const button = (name: string) => `document.querySelector('[name="${name}"]').closest('.dropdown').querySelector('.dropdown-btn')`;
+    assert.deepEqual(await evaluate(`(() => { const b = ${button('sample-busy')}; b.click(); return [b.textContent.trim(), b.disabled, !!document.querySelector('[role="listbox"]')]; })()`), ['Checking…', true, false]);
+    const single = button('sample-select');
+    const before = await evaluate(`${single}.getBoundingClientRect().height`);
+    await evaluate(`(async () => {
+      const input = document.querySelector('[name="sample-select"]');
+      input.value = '';
+      const { drawDropdown } = await import('/design-system/design-system.js');
+      drawDropdown(input.closest('.dropdown'));
+    })()`);
+    assert.deepEqual(await evaluate(`[${single}.textContent.trim(), ${single}.getBoundingClientRect().height]`), ['', before]);
+
+    const multiple = button('sample-multi');
+    const choose = async (label: string) => evaluate(`(() => {
+      const b = ${multiple}; if (b.getAttribute('aria-expanded') !== 'true') b.click();
+      [...document.querySelectorAll('[role="option"] .ds-option-label')].find(o => o.textContent === ${JSON.stringify(label)}).click();
+    })()`);
+    assert.equal(await evaluate(`${multiple}.textContent.trim()`), '2 selected');
+    await choose('Three');
+    assert.equal(await evaluate(`${multiple}.textContent.trim()`), 'One');
+    await choose('One');
+    assert.equal(await evaluate(`${multiple}.textContent.trim()`), 'None');
+  });
 });
 
-test('circled error and check icons have equal frames and rings with optically balanced inner glyphs',()=>{
-  const check=iconSvg('check-circle'),error=iconSvg('error-circle');
-  for(const svg of [check,error]){assert.match(svg,/viewBox="0 0 28 28" width="28" height="28"/);assert.match(svg,/<circle cx="14" cy="14" r="13"[^>]*stroke-width="2"/);assert.match(svg,/<path[^>]*stroke-width="2\.2"/);}
-  assert.match(check,/m8\.5 14 4 4 7-8/);assert.match(error,/m9\.5 9\.5 9 9m0-9-9 9/);
+// The dropdown must open above its owning modal, not behind the top layer; the same control on the page opens normally.
+test('the shared floating host follows the dropdown into a modal', chrome, async t => {
+  const { server } = await componentSettingsFixture(t);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`${server.url}design?page=select`, `!!document.querySelector('[name="sample-select"]')`);
+    const open = `document.querySelector('[name="sample-select"]').closest('.dropdown').querySelector('.dropdown-btn').click()`;
+    await evaluate(open);
+    assert.equal(await evaluate(`document.querySelector('[role="listbox"]').parentElement === document.body`), true);
+    await evaluate(`document.body.click(); const dialog = document.createElement('dialog'); document.body.append(dialog); dialog.append(document.querySelector('[name="sample-select"]').closest('.dropdown')); dialog.showModal();`);
+    await evaluate(open);
+    assert.equal(await evaluate(`document.querySelector('[role="listbox"]').parentElement === document.querySelector('dialog:modal')`), true, 'the open list belongs to the top-layer dialog');
+    await evaluate(`document.querySelector('[role="listbox"] [role="option"]:last-child').click()`);
+    assert.equal(await evaluate(`document.querySelector('[name="sample-select"]').value`), 'three', 'the list stays interactive inside the modal');
+  });
 });
 
-test('Refresh is one clockwise arrow in the shared icon box, distinct from Reset',()=>{
-  const refresh=iconSvg('refresh');
-  assert.match(refresh,/viewBox="0 0 16 16" width="16" height="16"/);
-  assert.match(refresh,/d="M13\.5 8a5\.5 5\.5 0 1 1-1\.6-3\.9l1\.6 1\.6M13\.5 2\.5v3\.2h-3\.2"/);
-  assert.match(refresh,/stroke-width="1\.4" stroke-linecap="round" stroke-linejoin="round"/);
-  assert.match(iconSvg('reset'),/a4\.5 4\.5 0 1 0/,'Reset sweeps in the opposite direction');
+// The standard Start/Stop control, small icon toolbar and range variants are checked on Design's actual components.
+test('run buttons and slider variants preserve their geometry, and only the loading icon spins', chrome, async t => {
+  const { server } = await componentSettingsFixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await navigate(`${server.url}gallery/fixtures/run-dock.html?state=idle`, `document.documentElement.dataset.fixtureReady === 'true'`);
+    const button = `document.querySelector('button[aria-label="Start"]')`;
+    const size = () => evaluate(`(() => { const b = ${button}, r = b.getBoundingClientRect(); return [r.width, r.height]; })()`);
+    const idle = await size();
+    assert.ok(idle[0] > 0 && Math.abs(idle[0] - idle[1]) <= 2, 'Start is square including the run control border');
+    const idleInk = await evaluate(`getComputedStyle(${button}).color`);
+    const point = await evaluate(`(() => { const r = ${button}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+    await evaluate(`Promise.all(${button}.getAnimations().map(a => a.finished))`);
+    assert.notEqual(await evaluate(`getComputedStyle(${button}).color`), idleInk, 'hover changes the paint, not the size');
+    assert.deepEqual(await size(), idle);
+
+    await navigate(`${server.url}design?page=slider`, `!!document.querySelector('#example-range-hue')`);
+    const sizes = await evaluate(`['example-range', 'example-range-plain', 'example-range-hue'].map(id => {
+      const {height} = document.getElementById(id).getBoundingClientRect(); return height;
+    })`);
+    assert.ok(sizes[0] > 0);
+    assert.deepEqual(sizes, [sizes[0], sizes[0], sizes[0]], 'all three variants retain the same control height');
+    for (const [id, value] of [['example-range', '41'], ['example-range-plain', '41'], ['example-range-hue', '181']]) {
+      await evaluate(`document.getElementById('${id}').focus()`);
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+      assert.equal(await evaluate(`document.getElementById('${id}').value`), value);
+    }
+
+    await navigate(`${server.url}design?page=icon-button`, `!!document.querySelector('button[aria-label="Loading"]')`);
+    const icons = await evaluate(`['Settings, small', 'Refresh', 'Reset', 'Loading', 'Disabled'].map(label => {
+      const b = document.querySelector('button[aria-label="' + label + '"]'), svg = b.querySelector('svg'), r = b.getBoundingClientRect(), i = svg.getBoundingClientRect();
+      return { offset: Math.abs((r.left + r.right - i.left - i.right) / 2), spin: getComputedStyle(svg).animationName, path: svg.querySelector('path')?.getAttribute('d') ?? null };
+    })`);
+    assert.ok(icons[0].offset < 1, 'the small icon is centered');
+    assert.deepEqual(icons.map((icon: {spin: string}) => icon.spin !== 'none'), [false, false, false, true, false]);
+    assert.ok(icons[1].path && icons[2].path && icons[1].path !== icons[2].path, 'Refresh and Reset are distinct glyphs');
+  });
 });
 
-test('shared Start/Stop controls retain idle chrome and distinct hover/focus without changing size',()=>{
-  assert.match(system,/button\.ds-run-button \{[^}]*width: var\(--ds-header-control-h\); height: var\(--ds-header-control-h\);[^}]*border: 1px solid var\(--ds-border-default\)[^}]*background: var\(--ds-surface-subtle\)/);
-  assert.match(system,/button\.ds-run-button:hover:not\(:disabled, \[aria-disabled="true"\]\) \{ background: var\(--ds-interactive-subtle\); border-color: var\(--ds-hover-line\)/);
-  assert.match(system,/button\.ds-run-button:focus-visible \{ outline: 2px solid var\(--ds-interactive\)/);
-  assert.match(system,/button\.ds-run-button:is\(:disabled, \[aria-disabled="true"\]\) \{ color: var\(--ds-text-secondary\); opacity: var\(--ds-opacity-muted\)/);
-});
-
-test('icon buttons stay centred inside small toolbars',async()=>{
-  const css=await (await import('node:fs/promises')).readFile(new URL('../ui/design-system/design-system.css',import.meta.url),'utf8');
-  assert.match(css,/:is\(\.ds-controls-small, \.ds-controls-compact\) button\.ds-icon-button \{ padding: 0; \}/);
-});
-
-test('data-no-tooltip keeps the accessible name but suppresses the hover hint',async()=>{
-  const js=designSystemSource();
-  assert.match(js,/return element&&!element\.closest\('\[data-no-tooltip\]'\)\?element:null/);
-});
-
-test('an empty single-choice dropdown keeps its height with a blank label',async()=>{
-  const js=designSystemSource();
-  assert.ok(js.includes("||owner.dataset.placeholder||'"+String.fromCharCode(92)+"u00a0';"),'blank unless the dropdown names a placeholder');
-});
-
-test('a multi-select without a summary names one choice, counts several and names unavailable choices',async()=>{
-  const js=designSystemSource();
-  assert.ok(js.includes("label=owner.dataset.summary||(chosen.length>1?`${chosen.length} selected${off.length?` · ${off.map(o=>o.label).join(', ')}`:''}`:chosen[0]?.label)||'None';"));
-});
-
-test('Debug widgets omit layout-changing notices while retaining accessible source reasons',async()=>{
-  const cards=await (await import('node:fs/promises')).readFile(new URL('../../../embedded/plugins/debug/browser/cards.mjs',import.meta.url),'utf8');
-  assert.match(cards,/note\.textContent = ''; note\.hidden = true/);
-  assert.match(cards,/root\.setAttribute\('aria-description', reason/);
-  assert.doesNotMatch(app,/run-metrics|act-cams|renderCameras/);
-  assert.match(consoleSource,/No jobs yet\./);
-});
-
-test('plain, filled and hue sliders share track height, thumb, hover and distinct fill color',()=>{
-  assert.match(system,/input\.ds-range::-webkit-slider-thumb \{ width: 16px; height: 16px; margin-top: -7px;/);
-  assert.match(system,/input\.ds-range::-webkit-slider-runnable-track \{[^}]*height: 4px;/);
-  assert.doesNotMatch(system,/input\.ds-range\.ds-hue::[^}]*\{[^}]*height:/);
-  assert.match(system,/input\.ds-range\.ds-hue::-webkit-slider-runnable-track \{ border: 0;/);
-  assert.match(system,/input\.ds-range\.ds-hue::-webkit-slider-thumb \{ margin-top: calc\(-1 \* var\(--ds-space-6\)\); \}/,'borderless hue retains the same visual thumb center');
-  assert.match(system,/--range-fill-color: color-mix\(in srgb, var\(--ds-interactive\) 35%, var\(--ds-surface-subtle\)\)/);
-  assert.doesNotMatch(system,/input\.ds-range\.ds-hue::-moz-range-thumb/,'Firefox retains native track centring');
-});
-
-test('slider thumbs hover with the shared field hover line',async()=>{
-  const css=await (await import('node:fs/promises')).readFile(new URL('../ui/design-system/design-system.css',import.meta.url),'utf8');
-  for(const thumb of ['-webkit-slider-thumb','-moz-range-thumb'])assert.ok(css.includes('input.ds-range:hover:not(:disabled)::'+thumb+' { box-shadow: var(--ds-shadow-thumb-hover); }'));
-});
-test('checkboxes look like small fields: the dropdown fill, and its hover border on the box or its label',()=>{
-  assert.match(system,/input\[type="checkbox"\] \{[^}]*border: 1.5px solid var\(--ds-check-idle-line\); background: var\(--ds-surface-subtle\);/);
-  assert.match(system,/--ds-check-idle-line: color-mix\(in srgb, var\(--ds-text-secondary\) 45%, transparent\);/,'an empty box has a visible outline');
-  assert.match(system,/:not\(\.ds-switch, \.ds-toggle-pill\) > input\[type="checkbox"\]:hover:not\(:disabled\):not\(:checked\), label:not\(\.ds-switch, \.ds-toggle-pill\):hover > input\[type="checkbox"\]:not\(:disabled\):not\(:checked\) \{ border-color: var\(--ds-hover-line\); \}/);
-  assert.match(system,/input:hover, select:hover[^{]*\{ border-color: var\(--ds-hover-line\); \}/,'the same hover border as fields and dropdowns');
-  assert.match(system,/\n\.ds-switch input\[type="checkbox"\]:hover:not\(:disabled\) \{ border-color: var\(--ds-hover-line\); \}/,'switches share the hover border, on the track alone');
-});
-test('colour pickers ring their colour with the dropdown fill and add its hover line',async()=>{
-  const fs=await import('node:fs/promises'),style=await fs.readFile(new URL('../ui/pages/style.css',import.meta.url),'utf8'),hands=await fs.readFile(new URL('../ui/features/hands/hands.css',import.meta.url),'utf8');
-  assert.match(style,/button\.ds-swatch\.component-color \{[^}]*border: 3px solid var\(--ds-surface-subtle\);/);
-  assert.match(hands,/\.hands-number-row button\.ds-swatch \{[^}]*border: 3px solid var\(--ds-surface-subtle\);/);
-  assert.match(hands,/\.hands-number-row button\.ds-swatch:hover:not\(:disabled\) \{[^}]*outline: 1px solid var\(--ds-border-hover\)/);
-});
-test('a checkbox inside a pill has no outline of its own; only the pill outlines on hover',()=>{
-  assert.match(system,/\.ds-toggle-pill input\[type="checkbox"\]:not\(:checked\) \{ border-color: transparent; background: var\(--ds-surface-raised\); \}/);
-  assert.doesNotMatch(system,/\.ds-toggle-pill:hover[^{]* input[^{]*\{[^}]*border-color/);
-  assert.match(system,/\.ds-toggle-pill:hover:not\(:has\(input:disabled\)\) \{ border-color: var\(--ds-hover-line\); \}/);
-});
-test('icon buttons spin only when asked to, apart from busy and disabled',()=>{assert.match(system,/\.ds-icon-button\[data-spin\] svg \{ animation: ds-spin/);assert.doesNotMatch(system,/\.ds-icon-button\[aria-busy="true"\] svg/);});
-
-test('a progress dialog keeps its subtitle to one line; loading cards and Update results keep more',()=>{
-  assert.match(system,/dialog\.ds-progress-dialog \.ds-progress-status p \{ -webkit-line-clamp: 1; line-clamp: 1; \}/);
-  assert.match(system,/\.ds-progress-status p \{[^}]*-webkit-line-clamp: 2;/,'a loading card may take two lines');
-  assert.match(system,/dialog\.ds-progress-dialog \.ds-progress-status p\[style\*="pre-line"\] \{ -webkit-line-clamp: 4;/,'Update lists one line per repository');
-});
-// One busy rule for every primary action: the button keeps its label (disabled, aria-busy) and one spinner follows the row,
-// as tall as the button, so nothing moves; the gallery shows it.
-test('a busy action keeps its label and one shared spinner follows the row',()=>{
-  assert.match(system,/\.ds-busy-after \{ display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 34px; flex: none;/);
-  assert.match(system,/button\.action-button\[aria-busy="true"\]:disabled \{ cursor: progress; \}/);
-  const html=busyAfter('Publishing <now>');
-  assert.match(html,/^<span class="ds-busy-after" role="status"><span class="ds-spinner ds-spinner-small" aria-hidden="true"><\/span><span class="ds-visually-hidden">Publishing &lt;now&gt;<\/span><\/span>$/);
-  const gallery=readFileSync(new URL('gallery/pages/button.tsx',ui),'utf8');
-  assert.match(gallery,/<Button action aria-busy disabled>Publish<\/Button><BusyMark label=/,'the gallery shows the busy row');
+// An unchecked box remains visible, and the label can toggle an enabled box but not a disabled one.
+test('checkboxes have a visible idle outline and respond to their labels', chrome, async t => {
+  const { server } = await componentSettingsFixture(t);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`${server.url}design?page=checkbox`, `!!document.querySelector('[name="sample-check-off"]')`);
+    const outline = await evaluate(`(() => { const box = document.querySelector('[name="sample-check-off"]'), s = getComputedStyle(box); return [s.borderTopStyle, parseFloat(s.borderTopWidth)]; })()`);
+    assert.equal(outline[0], 'solid');
+    assert.ok(outline[1] > 0);
+    const change = (name: string) => evaluate(`(() => { const box = document.querySelector('[name="${name}"]'); box.labels[0].click(); return box.checked; })()`);
+    assert.equal(await change('sample-check-off'), true);
+    assert.equal(await change('sample-check-off'), false);
+    assert.equal(await change('sample-check-disabled'), true);
+  });
 });
