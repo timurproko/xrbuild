@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { applyHeldUpdate, heldReviewToken } from '../src/update-held.ts';
-import { fastForward, WORKSPACE_MARKER } from '../src/update.ts';
+import { fastForward, WORKSPACE_MARKER, type GitRunner } from '../src/update.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
 
 async function heldFixture(t: Parameters<typeof fixture>[0], committed = false) {
@@ -64,4 +64,26 @@ test('the requested Update refuses while any unfinished Git operation file is pr
     assert.equal(f.workspace.head(), before, name);
   }
   assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'Local shared work\n');
+});
+
+// When Git's batched answer does not name one path per name, each name is looked up on its own; a started operation
+// is still refused for every name, not only the ones a short answer happens to cover.
+test('the requested Update still finds each operation file when Git answers the batched lookup short', async t => {
+  const { f, dir, before, token } = await heldFixture(t);
+  let shortAnswers = 0;
+  const shortBatch: GitRunner = async (args, cwd, options) => {
+    const result = await f.runner(args, cwd, options);
+    if (args[0] !== 'rev-parse' || args.filter(arg => arg === '--git-path').length < 2) return result;
+    shortAnswers++;
+    return { ...result, output: `${result.output.split('\n')[0]}\n` };
+  };
+  const names = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_START', 'xrb-update-checkout'];
+  for (const name of names) {
+    const file = path.resolve(dir, git(dir, 'rev-parse', '--git-path', name));
+    await fs.writeFile(file, '');
+    await assert.rejects(applyHeldUpdate(dir, f.ctx, shortBatch, token), /Another Git operation is in progress/, name);
+    await fs.rm(file);
+  }
+  assert.equal(shortAnswers, names.length);
+  assert.equal(f.workspace.head(), before);
 });
