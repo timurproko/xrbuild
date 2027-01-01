@@ -62,9 +62,9 @@ test('run controls pair Start/Stop with a fixed-width status whose tone follows 
   const css=await fs.readFile(path.resolve(import.meta.dirname,'../ui/design-system/design-system.css'),'utf8');
   assert.match(css,/\.ds-run-status \{[^}]*padding-inline: var\(--ds-space-10\)/);
   assert.match(css,/\.ds-run-status::before \{[^}]*visibility: hidden/,'the font-sized reserve is invisible');
-  const style=await fs.readFile(path.resolve(import.meta.dirname,'../ui/pages/style.css'),'utf8');
-  assert.match(style,/\.run-dot:is\(\.launching, \.stopping, \.paused, \.plugin-issue\.warn\) \{ background: var\(--ds-warning\);/);
-  assert.match(style,/\.run-dot\.running \{ background: var\(--ds-success\);/);
+  // The list bulb is the design system's status dot, which the Debug test window shows too.
+  assert.match(css,/\.run-dot:is\(\.launching, \.stopping, \.paused, \.plugin-issue\.warn\) \{ background: var\(--ds-warning\);/);
+  assert.match(css,/\.run-dot\.running \{ background: var\(--ds-success\);/);
   assert.match(css,/\.ds-run-status\[hidden\] \{ display: grid !important; visibility: hidden; \}/,'the control keeps its size before the first state');
 });
 
@@ -85,7 +85,7 @@ test('the header reads a starting run that already draws as Running, like Apps',
 
 test('the list bulb follows the header status in place and blinks only while starting or stopping',async()=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
-  const [app,style]=await Promise.all(['pages/app.js','pages/style.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
+  const [app,style]=await Promise.all(['pages/app.js','design-system/design-system.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
   assert.match(app,/runStatusTone\(appRunStatusLabel\(r, state\.status\)\)/);
   assert.match(app,/setRunStatus\(runState, appRunStatusLabel\(r, s\)\)/);
   assert.match(app,/renderStatsDock\(running \? \(r\.headset && !r\.headset\.frameReady \? null : s\) : null\);\r?\n\s*syncRunDot\(\);/);

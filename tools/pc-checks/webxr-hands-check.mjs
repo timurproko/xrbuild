@@ -4,6 +4,7 @@
 // MR lanes (mode-lane.mjs), so the app starts, switches and is restored as there. No addresses, ports or serials reach the log.
 import { randomUUID } from 'node:crypto';
 import { MODE_LANES } from './mode-matrix.mjs';
+import { countedPause } from './waits.mjs';
 
 const RECORDER = '/api/panel-extensions/bundled%3Ahand-recorder/';
 const LINKS = [['cable', 'Cable'], ['wifi', 'Wi-Fi']];
@@ -33,7 +34,7 @@ export async function handsTake(run, { step, api, sleep, move, reading = () => {
   }
   step(`${label}: recording Hands for ${seconds} seconds. ${move}`);
   await api(run.port, 'POST', RECORDER + 'capture-start', { commandId: randomUUID(), headerId: target.headerId, targetEpoch: target.targetEpoch, only: 'hands' });
-  await sleep(seconds * 1000);
+  await countedPause(seconds, 'Saving the take.', sleep);
   const active = recordingTake((await state()).capture);
   if (!active) return [missed(`${label}: the recording ended before it was stopped.`, { reason: 'The recording ended before it was stopped.' })];
   await api(run.port, 'POST', RECORDER + 'capture-stop', { takeId: active.id });
@@ -48,7 +49,7 @@ export async function handsTake(run, { step, api, sleep, move, reading = () => {
     return [...lines, missed(`${label}: a second recording was not offered (${why}).`, { ending: 'run ended', refused: true, reason: why })];
   }
   await api(run.port, 'POST', RECORDER + 'capture-start', { commandId: randomUUID(), headerId: again.headerId, targetEpoch: again.targetEpoch, only: 'hands' });
-  await sleep(3000);
+  await countedPause(3, 'Ending the run.', sleep);
   const second = recordingTake((await state()).capture);
   await run.stopRun(); run.started = false;
   const ended = second ? await listed(state, sleep, second.id, true) : null;

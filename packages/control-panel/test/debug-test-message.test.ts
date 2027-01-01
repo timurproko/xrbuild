@@ -41,7 +41,7 @@ test('every Debug test question reaches the dialog in short words of its own, ne
   for (const { where, question, display } of asked) {
     const shown = display ?? testDialogMessage(question, false, true);
     assert.ok(shown.length <= 64, `${where}: "${question}" shows as "${shown}", ${shown.length} characters`);
-    assert.ok(shown !== 'Test in progress' && shown !== 'Choose what you see', `${where}: "${question}" shows as "${shown}"`);
+    assert.ok(shown !== 'Running' && shown !== 'Choose what you see', `${where}: "${question}" shows as "${shown}"`);
   }
   assert.equal(testDialogMessage('A question no copy names, with two parts. Is it shown?', false, true), 'A question no copy names, with two parts. Is it shown?');
 });

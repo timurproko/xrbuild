@@ -1,4 +1,5 @@
 import { movable } from './next.mjs';
+import { countDown, countedPause } from './waits.mjs';
 import { survivalLine, wakeAttempt, wakeResults } from './wake-evidence.mjs';
 
 // An unattended run cannot confirm sleep: these are wait budgets, not evidence that the headset slept.
@@ -10,7 +11,7 @@ export async function wakeCheck(run, seconds, { step, sleep, api, answer, readin
     if (answer) await answer('Is the headset off your head with its screen dark?', ['Ready to press Play']);
     else {
       run.note(`Unattended run: waiting ${WAKE_WAIT_S.asleep} s for the headset to fall asleep.`);
-      await sleep(WAKE_WAIT_S.asleep * 1000);
+      await countedPause(WAKE_WAIT_S.asleep, 'Pressing Play.', sleep);
     }
   };
   const sameRun = state => state.projectId === run.project.id && state.startedMs === run.startedMs;
@@ -19,11 +20,13 @@ export async function wakeCheck(run, seconds, { step, sleep, api, answer, readin
     const waitS = WAKE_WAIT_S.again, minutes = Math.round(waitS / 60), begun = Date.now();
     step(`The panel confirmed a draw. Take the headset off again and leave it about ${minutes} minutes, until its screen is dark, with the app still open.`);
     let endedAtS = null;
+    const count = countDown(waitS, 'Checking the app.', { upTo: true });
     while (endedAtS === null && Date.now() - begun < waitS * 1000 && !next.moved()) {
       if (await next.pause(Math.min(5000, waitS * 1000 - (Date.now() - begun)))) break;
       const now = await run.state();
       if (now.phase !== 'running' || !sameRun(now)) endedAtS = Math.round((Date.now() - begun) / 1000);
     }
+    count.end();
     const { state, log } = await api(run.port, 'GET', '/api/run');
     const phase = sameRun(state) ? state.phase : 'replaced';
     const running = endedAtS === null && phase === 'running';

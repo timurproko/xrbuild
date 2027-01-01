@@ -225,6 +225,9 @@ jobs:
       # When footprints are recorded the runner is wrapped to record the modules each browser test's page was served: its
       # own process never loads them.
       - name: Run the group's control-panel test files
+        # Below the job's limit: a group cancelled at the job limit kept no log, while a step past its own limit fails
+        # and the steps after it still upload the group's failed tests and keep the log.
+        timeout-minutes: 26
         uses: timurproko/MyWorkflows/actions/ci-record@main
         env:
           XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/control-panel-browser-failures

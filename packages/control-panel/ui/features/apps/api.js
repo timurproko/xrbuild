@@ -12,7 +12,7 @@ import { mountRunDock } from './run-dock.tsx';
 import { rebuildHost, restartPanel, updateBoth } from './header.js';
 import { $, projectUrl, state } from './core.js';
 import { APP_ICON_FALLBACK, appIconSrc } from './app-icon.ts';
-import { allProjects, loadProjects, reloadProjectsInBackground } from './loading.js';
+import { allProjects, loadProjects, lookUpMonitorSlot, reloadProjectsInBackground } from './loading.js';
 import { loadManagedPlugins } from '../plugins/plugin-manager.ts';
 import { adoptServedProject, platformFlow, projectRunning, representProject, selected } from './detail.js';
 import { redrawSettingsCard, renderSettingsRollback, restoreAppSettingsFields } from './run-params.js';
@@ -384,9 +384,11 @@ discardRetiredRunChoices(globalThis.localStorage);
 
 const settingsChanged = (id) => {
   if (selected()?.id === id) runSettings.prefetch(id);
-  const key = JSON.stringify([runSettings.view(id, allProjects().find(p => p.id === id)?.runSettingsPlatform), buildSettings.view(id), runSettings.problem(id)?.message ?? null, buildSettings.problem(id)?.message ?? null, runSettings.resetKept(id)]);
+  const run = runSettings.view(id, allProjects().find(p => p.id === id)?.runSettingsPlatform), build = buildSettings.view(id);
+  const key = JSON.stringify([run, build, runSettings.problem(id)?.message ?? null, buildSettings.problem(id)?.message ?? null, runSettings.resetKept(id)]);
   if (shownRunSettings.get(id) === key) return;
   shownRunSettings.set(id, key);
+  for (const view of [run, build]) lookUpMonitorSlot(view?.values?.general?.monitor);
   representProject(id);
   if (selected()?.id === id) {
     if (pointerSavePending(id)) redrawSettingsCard();

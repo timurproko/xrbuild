@@ -29,7 +29,7 @@ export class RecordingLibraries {
     for (const library of [this.current, this.legacy]) for (const entry of await library.list()) merged.push(this.#tag(entry, library));
     return merged.sort((a, b) => String(b.createdUtc ?? '').localeCompare(String(a.createdUtc ?? '')) || a.id.localeCompare(b.id));
   }
-  async locked(work, create = false, id = null) { return (id ? await this.resolve(id) : this.current).locked(work, create); }
+  async locked(work, create = false, id = null) { return (id ? await this.resolve(id) : this.current).locked(work, create, id); }
   async edit(action, input) {
     const library = await this.resolve(input?.id);
     const result = await library.edit(action, input);

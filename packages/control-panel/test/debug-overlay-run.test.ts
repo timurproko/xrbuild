@@ -42,7 +42,7 @@ test('Run carries its Debug layouts through launch preparation into host config 
     await client.overlay('example', on);
     const result = await client.act('example', 'run', { mode: 'dev' });
     assert.equal(result.status, 200, JSON.stringify(result.json));
-    assert.deepEqual(request.debugLayoutIds, on ? ['cameras'] : []); assert.deepEqual((await client.view('example')).values, { debug: { layoutIds: ['cameras'] } }, 'Off keeps the selection');
+    assert.deepEqual(request.debugLayoutIds, on ? ['cameras'] : []); assert.deepEqual((await client.view('example')).values, { debug: { layoutIds: ['cameras'], overlay: on } }, 'Off keeps the selection');
     if (!on) {
       assert.equal(config.debug.available, false, 'managed Off retains only inactive shortcut registration');
       assert.equal(config.debug.shortcut, 'Ctrl+KeyD');
@@ -55,7 +55,7 @@ test('Run carries its Debug layouts through launch preparation into host config 
   // Several layouts: one read, library order, every card on its own. Deleted and disabled ones never get a stand-in.
   const cards = (count: number, name: string) => Array.from({ length: count }, (_, index) => ({ id: `${name}${index}`, topic: 'core.frame' })), layout = (id: string, count: number) => ({ id, name: id, cards: cards(count, 'w') });
   await storeDebugLayouts(workspace, [layout('left', 32), layout('right', 32), layout('more', 33), layout('bare', 0)]); await client.overlay('example', true);
-  const run = () => client.act('example', 'run', { mode: 'dev' }), saved = async () => (await client.view('example')).values.debug.layoutIds, start = async (ids: string[]) => { request = config = undefined; await client.choose('example', { debug: { layoutIds: ids } }); return run(); };
+  const run = () => client.act('example', 'run', { mode: 'dev' }), saved = async () => (await client.view('example')).values.debug.layoutIds, start = async (ids: string[]) => { request = config = undefined; await client.choose('example', { debug: { ...(await client.view('example')).values.debug, layoutIds: ids } }); return run(); };
   assert.equal((await start(['right', 'left'])).status, 200); assert.deepEqual(request.debugLayoutIds, ['left', 'right']);
   assert.deepEqual(config.debug.preset.cards.map((card: any) => card.id), ['left', 'right'].flatMap(id => cards(32, 'w').map(card => `${id}.${card.id}`)), '64 cards, each its own widget');
   for (const [ids, count] of [[['left', 'more'], 65], [['left', 'more', 'right'], 97]] as const) {

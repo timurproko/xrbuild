@@ -41,7 +41,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /const devMode = \(p\) => runPreference\('dev', p\)/);
   assert.match(app, /const flatMode = \(p\) => runPreference\('flat', p\)/);
   assert.match(page, /value: index < 0 \? undefined : saved\[index\] === '1'/, 'an unsaved preference reads its declared default');
-  assert.match(style, /\.run-dot\.running \{ background: var\(--ds-success\); box-shadow: var\(--ds-shadow-halo-success\); \}/);
+  assert.match(design, /\.run-dot\.running \{ background: var\(--ds-success\); box-shadow: var\(--ds-shadow-halo-success\); \}/);
   assert.match(app, /return tone === 'live' \? 'running' : tone === 'paused' \? 'paused' : tone === 'stopping' \? 'stopping' : 'launching';/, 'the list bulb follows the header status tone');
   assert.doesNotMatch(html, /id="project-heading"|>Activity<\/h2>/);
   assert.match(declarations, /const DEV = Object\.freeze\(\{ id: 'dev', label: 'Dev server'[\s\S]*?preset: false, summary: false, placement: 'platform-row'/, 'only Dev server stays on the Platform row, never in the dialog');

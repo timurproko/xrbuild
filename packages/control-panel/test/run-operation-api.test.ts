@@ -11,6 +11,12 @@ import { barrier, flag, runOperationFixture as fixture } from './run-operation.f
 import { reportsReady } from './host-stand-in.ts';
 import { storeDebugLayouts } from './run-settings.client.ts';
 
+/** The Debug overlay switched on as earlier versions saved it, on this computer (run-local.json) beside the Run values. */
+async function legacyOverlay(f: Awaited<ReturnType<typeof fixture>>) {
+  const { scope } = await (f.panel.runSettings as any).app('desk');
+  await saveRunLocalSettings(f.workspace, scope, true, (await f.client.view('desk')).localRevision);
+}
+
 test('an inactive Run platform can be read for paint without changing the slot or issuing a receipt', async t => {
   const f = await fixture(t), id = 'desk', prefix = `/api/projects/${id}`;
   const browserValues = { general: { inputs: ['mouse'], perspective: false } };
@@ -201,18 +207,17 @@ test('emptying the Debug layouts turns the saved overlay Off before it answers; 
   // The current Apply empties the set: its answer already says Off, and the next Run carries no overlay.
   shown = await f.client.view('desk'); assert.equal(shown.debugOverlayEnabled, true);
   const applied = await f.client.request('PUT', '/api/projects/desk/portable-run', { action: 'apply', platform: 'desktop', revision: shown.workingRevision, presetId: empty, libraryRevision: shown.libraryRevision });
-  assert.equal(applied.status, 200, JSON.stringify(applied.json)); assert.deepEqual(applied.json.values.debug.layoutIds, []); assert.equal(applied.json.debugOverlayEnabled, false);
-  assert.notEqual(applied.json.localRevision, shown.localRevision, 'Off is a saved change of its own');
+  assert.equal(applied.status, 200, JSON.stringify(applied.json)); assert.deepEqual(applied.json.values.debug, { layoutIds: [] }); assert.equal(applied.json.debugOverlayEnabled, false);
   // Turning it On while nothing is chosen is refused; choosing a layout again leaves it Off until it is switched on.
-  const refused = await f.client.request('PUT', '/api/projects/desk/portable-run/overlay', { enabled: true, revision: applied.json.localRevision });
+  const refused = await f.client.request('PUT', '/api/projects/desk/portable-run/overlay', { enabled: true, revision: applied.json.workingRevision });
   assert.equal(refused.status, 409); assert.match(refused.json.error, /Choose a Debug preset/);
   await f.client.choose('desk', { debug: { layoutIds: ['cameras'] } }); assert.equal((await f.client.view('desk')).debugOverlayEnabled, false);
   assert.equal((await f.client.act('desk', 'run', { mode: 'built' })).status, 200); assert.deepEqual(f.started[0].request.debugLayoutIds, [], 'no overlay until it is switched on');
   f.idle(); await f.client.overlay('desk', true); assert.equal((await f.client.act('desk', 'run', { mode: 'built' })).status, 200); assert.deepEqual(f.started[1].request.debugLayoutIds, ['cameras']);
-  // Removing one of two keeps it On; removing the last turns it Off again.
-  f.idle(); await f.client.choose('desk', { debug: { layoutIds: ['cameras', 'lab'] } }); await f.client.choose('desk', { debug: { layoutIds: ['lab'] } });
+  // Removing one of two keeps it On; removing the last turns it Off again, in the same write.
+  f.idle(); await f.client.choose('desk', { debug: { layoutIds: ['cameras', 'lab'], overlay: true } }); await f.client.choose('desk', { debug: { layoutIds: ['lab'], overlay: true } });
   assert.equal((await f.client.view('desk')).debugOverlayEnabled, true);
-  await f.client.choose('desk', { debug: { layoutIds: [] } }); assert.equal((await f.client.view('desk')).debugOverlayEnabled, false);
+  const emptied = await f.client.choose('desk', { debug: { layoutIds: [], overlay: true } }); assert.deepEqual(emptied.values.debug, { layoutIds: [], overlay: false }); assert.equal(emptied.debugOverlayEnabled, false);
 });
 test('a Debug library change tells open pages to read Run settings again, so the next Run has a current receipt', async t => {
   const f = await fixture(t, { debug: true }), sent: unknown[] = [], hub = f.panel.hub, send = hub.send.bind(hub);
@@ -229,10 +234,10 @@ test('a Debug library change tells open pages to read Run settings again, so the
   sent.length = 0;
   assert.equal((await f.client.request('POST', '/api/debug/presets/create', { revision: library.revision, action: 'add', name: 'Late' })).status, 409); assert.deepEqual(sent, []);
 });
-test('choosing layouts after none saves the overlay Off first, so a refused choice leaves it Off; a stale one changes nothing', async t => {
+test('choosing layouts after none saves an overlay switched on in earlier versions Off first, so a refused choice leaves it Off; a stale one changes nothing', async t => {
   const f = await fixture(t, { debug: true }); await storeDebugLayouts(f.workspace, [{ id: 'lab', name: 'Lab', cards: ['core.session'] }]);
   const outdated = (await f.client.view('desk')).workingRevision;
-  await f.client.choose('desk', { debug: { layoutIds: ['lab'] } }); await f.client.overlay('desk', true);
+  await f.client.choose('desk', { debug: { layoutIds: ['lab'] } }); await legacyOverlay(f);
   // The chosen layout is deleted in Debug: nothing is shown, while the saved switch still says On.
   const library = (await f.client.request('GET', '/api/debug/presets')).json;
   assert.equal((await f.client.request('PUT', '/api/debug/presets', { revision: library.revision, document: { ...library.document, presets: library.document.presets.filter((p: any) => p.id !== 'lab') } })).status, 200);
@@ -254,9 +259,22 @@ test('choosing layouts after none saves the overlay Off first, so a refused choi
   // Choosing again keeps it Off until it is switched on.
   await f.client.choose('desk', { debug: { layoutIds: ['cameras'] } }); assert.equal((await f.client.view('desk')).debugOverlayEnabled, false);
 });
-test('emptying the layouts still saves the overlay Off when the switch was written meanwhile', async t => {
+test('a stored overlay On is written Off with the choice of layouts after none was shown; a refused choice changes nothing', async t => {
   const f = await fixture(t, { debug: true }); await storeDebugLayouts(f.workspace, [{ id: 'lab', name: 'Lab', cards: ['core.session'] }]);
   await f.client.choose('desk', { debug: { layoutIds: ['lab'] } }); await f.client.overlay('desk', true);
+  const library = (await f.client.request('GET', '/api/debug/presets')).json;
+  assert.equal((await f.client.request('PUT', '/api/debug/presets', { revision: library.revision, document: { ...library.document, presets: library.document.presets.filter((p: any) => p.id !== 'lab') } })).status, 200);
+  const shown = await f.client.view('desk'); assert.deepEqual(shown.values.debug, { layoutIds: ['lab'], overlay: true });
+  const put = (body: object) => f.client.request('PUT', '/api/projects/desk/portable-run', { action: 'write', platform: 'desktop', revision: shown.workingRevision, ...body });
+  assert.equal((await put({ values: { debug: { layoutIds: ['cameras', 'lab'], overlay: true }, general: { fullscreen: 'yes' } } })).status, 400);
+  assert.deepEqual((await f.client.view('desk')).values, shown.values, 'a refused write changes nothing');
+  const chosen = await put({ values: { debug: { layoutIds: ['cameras', 'lab'], overlay: true } } });
+  assert.equal(chosen.status, 200, JSON.stringify(chosen.json)); assert.deepEqual(chosen.json.values.debug, { layoutIds: ['cameras', 'lab'], overlay: false }); assert.equal(chosen.json.debugOverlayEnabled, false);
+  assert.equal((await f.client.act('desk', 'run', { mode: 'built' })).status, 200); assert.deepEqual(f.started[0].request.debugLayoutIds, [], 'no overlay until it is switched on');
+});
+test('emptying the layouts still saves an overlay switched on in earlier versions Off when the switch was written meanwhile', async t => {
+  const f = await fixture(t, { debug: true }); await storeDebugLayouts(f.workspace, [{ id: 'lab', name: 'Lab', cards: ['core.session'] }]);
+  await f.client.choose('desk', { debug: { layoutIds: ['lab'] } }); await legacyOverlay(f);
   const api = f.panel.runSettings, view = api.view.bind(api), { scope } = await api.app('desk'), shown = await f.client.view('desk');
   let calls = 0;
   // The edit reads the view before and after its write; right after the second read, another write changes the switch's revision.

@@ -9,23 +9,23 @@ import type { CheckItem, TestState } from '../ui/shared/models/debug-tests.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-interface PartRow { label: string; end: string; endRight: number; leadLeft: number; nameLeft: number }
+interface PartRow { label: string; end: string; endRight: number; rowRight: number; leadLeft: number; nameLeft: number }
 const LAYOUT = `(() => {
   const box = el => el.getBoundingClientRect();
   const checks = Array.from(document.querySelectorAll('[aria-label="Before Play"] .state'), el => ({ label: el.textContent, right: box(el).right }));
   const rows = Array.from(document.querySelectorAll('#test-results .ds-choice-list > li > button'), button => {
     const parts = button.firstElementChild.children, end = parts[parts.length - 1];
-    return { label: button.getAttribute('aria-label'), end: (end.matches('.state') ? 'badge ' : 'text ') + end.textContent, endRight: box(end).right,
+    return { label: button.getAttribute('aria-label'), end: (end.matches('.state') ? 'badge ' : 'text ') + end.textContent, endRight: box(end).right, rowRight: box(button).right,
       leadLeft: box(parts[0]).left, nameLeft: box(parts[1]).left };
   });
   return { checks, rows };
 })()`;
 
-// The captain's ask: "align running with other labels on right". A part's Running badge in Debug Tests ends where
-// Prerequisites' Ready and the headset's state end, and so does Done, the other badge a part shows there, and All steps'
-// own Running while its run goes on ("All steps shows its own run's outcome"). The part's number and name stay in their
-// columns.
-test('Debug Tests: a part\'s Running and Done badges end at the right edge of Prerequisites\' badges, wide and narrow', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+// The captain's asks: "align running with other labels on right", then "lets labels on right have space ... consistent
+// with results placement". A part's Running badge in Debug Tests ends at one right edge with Done, the other badge a part
+// shows there, and All steps' own Running while its run goes on, a row's right space inside the row as in Results. The
+// part's number and name stay in their columns.
+test('Debug Tests: a part\'s Running and Done badges share one right edge, a row\'s space inside it, wide and narrow', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'debug-tests-badge-edge' });
   const panel = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port: await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve)); t.after(() => panel.close());
@@ -43,7 +43,7 @@ test('Debug Tests: a part\'s Running and Done badges end at the right edge of Pr
       const state = JSON.parse(base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body) as TestState;
       spec = state.catalog.find(check => check.id === 'headset-package')!;
       state.active = { check: spec.id, part: 'all', platform: 'headset', app: 'bundled:ui-kit', id: 'running-sample', build: 'unavailable', start: Date.now() - 60000,
-        status: 'Running', outcome: 'running', current: spec.parts[1].id, completed: [spec.parts[0].id], prompt: null,
+        status: 'Running', outcome: 'running', current: spec.parts[1].id, completed: [spec.parts[0].id], steps: { [spec.parts[0].id]: 'recorded' }, prompt: null,
         instruction: 'Keep the headset on while the app keeps serving.', attempt: 1, files: [] };
       await send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify(state)).toString('base64') });
     };
@@ -67,10 +67,11 @@ test('Debug Tests: a part\'s Running and Done badges end at the right edge of Pr
       const edge = checks[0].right;
       assert.equal(checks[1].right, edge, `${width} px: Prerequisites' badges share their right edge`);
       assert.deepEqual(rows.map(row => [row.label, row.end.split(' ')[0]]), [['All steps', 'badge'], [spec!.parts[0].name, 'badge'], [spec!.parts[1].name, 'badge'], [spec!.parts[2].name, 'text']], `${width} px: All steps running, the first part done, the second running`);
-      // A part is a button whose 1 px frame lights on hover; the badge ends inside it, within that pixel of the edge.
+      // A part is a button whose 1 px frame lights on hover; the badge ends a row's right space (12 px) inside it.
       const badges = rows.filter(row => row.end.startsWith('badge'));
       assert.deepEqual(badges.map(row => row.end), ['badge Running', 'badge Done', 'badge Running']);
-      for (const row of badges) assert.ok(edge - row.endRight >= 0 && edge - row.endRight <= 1, `${width} px: ${row.end} ends at Prerequisites' badge edge (${row.endRight} against ${edge})`);
+      for (const row of badges) assert.ok(Math.abs(row.rowRight - 12 - row.endRight) <= 0.5, `${width} px: ${row.end} ends 12 px inside its row (${row.endRight} against ${row.rowRight})`);
+      assert.equal(new Set(badges.map(row => row.endRight)).size, 1, `${width} px: the badges share their right edge`);
       const parts = rows.slice(1);
       assert.equal(new Set(parts.map(row => row.leadLeft)).size, 1, `${width} px: the step numbers stay in one column`);
       assert.equal(new Set(parts.map(row => row.nameLeft)).size, 1, `${width} px: the step names stay in one column`);

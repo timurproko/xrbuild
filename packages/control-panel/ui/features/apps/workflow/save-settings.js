@@ -16,14 +16,6 @@ import { renderDetail, invalidDraft, setInvalidDraft, setWorkflowGeneralError, r
 import { rebasePublicationSettings } from './platform-package.js';
 import { POINTER_FIELDS, POINTER_DOT_SCALE, controllerStored, dotModePatch } from '../../../shared/models/headset-pointer.ts';
 import { withPointerSave } from '../run-params/run-edit.js';
-import { revisionedPatches } from '../../../services/revisioned-patches.ts';
-
-const bundledDebugWrites = revisionedPatches({
-  read: id => api('GET', `${projectUrl(id)}/run-settings`),
-  write: (id, current, patch) => api('PUT', `${projectUrl(id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, ...patch } }),
-  isConflict: error => error instanceof ApiError && error.status === 409,
-  failed: id => toast({ id: `debug-save-${id}`, title: 'Not saved', message: 'Could not save. Try again.', tone: 'err' }),
-});
 
 function queueAppManifest(p, before, after, { redraw = true, rollbackOnError = true } = {}) {
   const saving = settingsWriter.enqueue(p.id, before, after, { rollbackOnError });
@@ -95,14 +87,10 @@ export async function saveSettings(p, form, changedName, field = null) {
     await saveAppHandPreset(p.id, get('handPreset'), 'handPreset'); return;
   }
   if (changedName === 'closeButton') {
-    // Debug > Close button: unset until first switched; then true or an explicit false, so turning it off also overrides an
-    // app whose own code defaults it on. A bundled app keeps it as a personal choice.
-    const on = form.get('closeButton') === 'on';
-    if (p.readOnly) {
-      await bundledDebugWrites.enqueue(p.id, { closeButton: on });
-      await loadProjects(); return;
-    }
-    return queueAppManifest(p, previousManifest, { ...m, closeButton: on });
+    // Debug > Close button, a Desktop Run value: unset, the app's own choice applies; switched, true or an explicit false, so
+    // turning it off also overrides an app whose own code defaults it on.
+    if (projectRunning(p)) return;
+    await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'debug', { closeButton: form.get('closeButton') === 'on' })), { name: changedName }); return;
   }
   if (changedName === 'cursor' || changedName === 'cursorDot' || changedName === 'cursorScale') {
     // A deferred refresh can leave sibling fields stale. Patch only the edited choice, idle or live.

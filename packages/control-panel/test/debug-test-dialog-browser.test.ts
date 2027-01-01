@@ -2,7 +2,9 @@
 // test's steps; a row of dots above the instruction for the substeps of the current step (done, current, to come), with
 // none for a step of one substep or during preparation; and the captain's "lets not have stop next button here", "so we
 // will have more space for title": the dialog holds only the answers, Other and Record, Stop and Next step are in the
-// page header, and the title takes the header's full width, checked with the longest step name of every test.
+// page header, and the title takes the header's full width, checked with the longest step name of every test. The
+// running state is a dot on the window's top-right corner, like a running app's ("show dot on top right corner same
+// style and placement aswe have in running apps list").
 // Runs in a real browser against the Design gallery's Debug test fixtures, which draw the real dialog with sample runs.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -27,6 +29,7 @@ type Box = { top: number; bottom: number; left: number; right: number; height: n
 type Reading = {
   title: string; titleLines: number; header: Box; headerContent: { left: number; right: number }; heading: Box;
   status: { box: Box; text: string } | null; headerButtons: string[]; controls: string[]; answers: Box | null;
+  dot: { box: Box; frame: Box; inset: { top: number; right: number }; name: string; role: string | null; color: string; warning: string; success: string; meets: string[] } | null;
   headerOverflow: number;
   dots: { box: Box; states: string[]; looks: { width: number; height: number; color: string; ring: number; ringGap: number; ringColor: string }[]; spoken: string; beforeInstruction: boolean } | null; instruction: Box;
 };
@@ -38,14 +41,19 @@ const READ = `(async () => {
   const dialog = document.querySelector('dialog[aria-labelledby="test-run-title"][open]');
   const box = element => { const r = element.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height }; };
   const header = dialog.querySelector('.ds-dialog-header'), heading = dialog.querySelector('#test-run-title'), title = dialog.querySelector('.ds-dialog-title');
-  const badge = [...header.querySelectorAll('.state')].find(element => element.textContent === 'Running');
-  const status = badge ? badge.parentElement : null, style = getComputedStyle(header), edge = header.getBoundingClientRect();
+  const status = heading.nextElementSibling, style = getComputedStyle(header), edge = header.getBoundingClientRect();
+  const dot = header.querySelector(':scope > .pill > .run-dot'), frame = dialog.getBoundingClientRect(), ink = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+  const paint = value => { const probe = document.createElement('i'); probe.style.color = value; document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; };
   const row = dialog.querySelector('.ds-step-dots'), instruction = dialog.querySelector('.ds-dialog-instruction');
   const first = [...dialog.querySelectorAll('button')].find(button => button.textContent.trim() && !header.contains(button));
   return {
     title: title.textContent, titleLines: Math.round(title.getBoundingClientRect().height / parseFloat(getComputedStyle(title).lineHeight)),
     header: box(header), headerContent: { left: edge.left + header.clientLeft + parseFloat(style.paddingLeft), right: edge.left + header.clientLeft + header.clientWidth - parseFloat(style.paddingRight) },
     heading: box(heading), status: status && header.contains(status) ? { box: box(status), text: status.textContent } : null,
+    dot: dot ? { box: box(dot), frame: box(dialog), inset: { top: dot.getBoundingClientRect().top - frame.top - dialog.clientTop, right: frame.left + dialog.clientLeft + dialog.clientWidth - dot.getBoundingClientRect().right },
+      name: dot.getAttribute('aria-label'), role: dot.getAttribute('role'), color: getComputedStyle(dot).backgroundColor, warning: paint(ink('--ds-warning')), success: paint(ink('--ds-success')),
+      meets: [['the drag handle', header.querySelector('.ds-drag-handle')], ['the title', heading]].filter(([, other]) => !apart(dot.getBoundingClientRect(), other.getBoundingClientRect())).map(([what]) => what) } : null,
     headerButtons: [...header.querySelectorAll('button')].map(button => button.textContent.trim()).filter(Boolean),
     controls: [...dialog.querySelectorAll('button')].map(button => button.textContent.trim()).filter(Boolean), answers: first ? box(first) : null,
     headerOverflow: header.scrollWidth - header.clientWidth,
@@ -69,6 +77,17 @@ test('the running test dialog shows the step count under its full-width title, t
       const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
     };
+    // The running state is the Apps list's dot on the window's top-right corner, 8 px down and 10 px in, green while the
+    // run goes on and in the warning colour while it is blocked, with a name of its own, clear of the handle and title.
+    const runningDot = (reading: Reading, name: 'Running' | 'Blocked', width: number) => {
+      const dot = reading.dot;
+      assert.ok(dot, `${width} px: the window has its running dot`);
+      assert.deepEqual([dot.name, dot.role], [name, 'img'], `${width} px: the dot is named ${name}`);
+      assert.equal(dot.color, name === 'Running' ? dot.success : dot.warning, `${width} px: the dot's colour`);
+      assert.deepEqual([Math.round(dot.box.right - dot.box.left), Math.round(dot.box.bottom - dot.box.top)], [9, 9]);
+      assert.ok(Math.abs(dot.inset.top - 8) <= 0.5 && Math.abs(dot.inset.right - 10) <= 0.5, `${width} px: the dot sits on the top-right corner: ${JSON.stringify(dot.inset)}`);
+      assert.deepEqual(dot.meets, [], `${width} px: the dot meets nothing`);
+    };
     const onlyAnswers = (reading: Reading, expected: readonly string[], what: string) => {
       assert.deepEqual(reading.headerButtons, [], `${what}: the header holds no buttons`);
       assert.deepEqual(reading.controls, expected, `${what}: the dialog holds only the answers, with no Stop test or Next`);
@@ -80,7 +99,8 @@ test('the running test dialog shows the step count under its full-width title, t
     await shot('debug-test-dialog-1-substeps');
     assert.equal(wifi.title, 'Wi-Fi: Play on a sleeping Quest');
     assert.ok(wifi.status, 'the step count is in the header');
-    assert.equal(wifi.status.text, 'Step 2 of 3Running');
+    assert.equal(wifi.status.text, 'Step 2 of 3');
+    runningDot(wifi, 'Running', 900);
     assert.ok(wifi.status.box.top >= wifi.heading.bottom - 0.5 && wifi.status.box.bottom <= wifi.header.bottom + 0.5, 'directly below the title, inside the header');
     assert.ok(wifi.dots, 'the step\'s substeps show as dots');
     assert.deepEqual(wifi.dots.states, ['done', 'current', 'to come', 'to come']);
@@ -111,6 +131,7 @@ test('the running test dialog shows the step count under its full-width title, t
       assert.ok(Math.abs(step.heading.left - step.headerContent.left) <= 0.5 && Math.abs(step.heading.right - step.headerContent.right) <= 0.5, `${width} px: the title takes the header's full width`);
       if (lines) assert.equal(step.titleLines, lines, `${width} px: the title's lines`);
       assert.ok(step.headerOverflow <= 0, `${width} px: nothing runs past the header`);
+      runningDot(step, 'Running', width);
       onlyAnswers(step, [], `${state} at ${width} px, a wait the person can end with Next step`);
       assert.equal(step.dots, null, 'a step with no listed substeps shows no dots');
     }
@@ -119,11 +140,45 @@ test('the running test dialog shows the step count under its full-width title, t
     // recovery answers.
     const one = await open('test-observation', 900);
     assert.equal(one.dots, null, 'one substep shows no dots');
-    assert.equal(one.status?.text, 'Step 1 of 1Running');
+    assert.equal(one.status?.text, 'Step 1 of 1');
     onlyAnswers(one, ['Yes', 'No', 'Could not tell', 'Other'], 'an observation');
     const preparing = await open('test-preparation', 900);
     await shot('debug-test-dialog-4-preparation');
-    assert.deepEqual([preparing.title, preparing.status?.text, preparing.dots], ['Prepare test', 'Open from libraryRunning', null]);
+    assert.deepEqual([preparing.title, preparing.status?.text, preparing.dots], ['Prepare test', 'Open from library', null]);
+    runningDot(preparing, 'Blocked', 900);
     onlyAnswers(preparing, ['Retry preparation', 'Save failure'], 'preparation');
+  });
+});
+
+// Intent: the captain's "hwo much i need to wait": a timed wait counts down each second in the test window, from the
+// deadline the run gives, as m:ss beside its line ("at most" for a wait that can end sooner). The count keeps its width,
+// screen readers do not hear every second, and at zero the line says what the step does next, never 0:00.
+test('a timed wait counts down each second beside its line and at zero says what comes next', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const base = await panelUrl(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 760, deviceScaleFactor: 1, mobile: false });
+    const COUNT = `(() => { const dialog = document.querySelector('dialog[aria-labelledby="test-run-title"][open]'), count = dialog.querySelector('.ds-countdown');
+      const line = dialog.querySelector('.ds-dialog-instruction');
+      return { line: line.textContent, count: count ? { text: count.firstElementChild.textContent, label: count.lastElementChild.textContent, role: count.getAttribute('role'),
+        live: count.closest('[aria-live], [role=status], [role=alert]') ? 'spoken' : 'quiet', width: count.getBoundingClientRect().width, top: count.getBoundingClientRect().top, lineTop: line.getBoundingClientRect().top } : null };
+    })()`;
+    type Count = { line: string; count: { text: string; label: string; role: string; live: string; width: number; top: number; lineTop: number } | null };
+    await navigate(`${base}/gallery/fixtures/dialogs.html?state=test-wait`, "document.documentElement.dataset.fixtureReady === 'true'");
+    const long = await evaluate(COUNT) as Count;
+    assert.equal(long.line, 'Cable: asleep');
+    assert.ok(long.count && /^0:4[12]$/.test(long.count.text), `a 42 s wait shows its time left: ${long.count?.text}`);
+    assert.deepEqual([long.count.label, long.count.role, long.count.live], ['at most', 'timer', 'quiet'], 'a wait that can end sooner says at most, in a timer no one hears each second');
+    assert.ok(Math.abs(long.count.top - long.count.lineTop) <= 1, 'the count sits beside its line');
+    // A 3 s wait that runs its full time: read it ten times a second until it ends.
+    await navigate(`${base}/gallery/fixtures/dialogs.html?state=test-wait-3`, "document.documentElement.dataset.fixtureReady === 'true'");
+    const seen: Count[] = [];
+    for (const end = Date.now() + 4500; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 100))) seen.push(await evaluate(COUNT) as Count);
+    const counting = seen.filter(reading => reading.count), shown = [...new Set(counting.map(reading => reading.count!.text))];
+    assert.deepEqual(shown, ['0:03', '0:02', '0:01'].slice(3 - shown.length), `each second shows in turn: ${shown}`);
+    assert.ok(shown.length >= 2, 'the count moves on each second');
+    assert.ok(counting.every(reading => reading.count!.label === 'left' && reading.line === 'Cable: settling'), 'a wait that runs its full time says left, beside its line');
+    assert.equal(new Set(counting.map(reading => reading.count!.width)).size, 1, 'the count keeps its width');
+    assert.deepEqual(seen.at(-1), { line: 'Reading the Quest idle.', count: null }, 'at zero the line says what the step does next, with no 0:00');
+    assert.ok(!seen.some(reading => reading.count?.text === '0:00'));
   });
 });

@@ -197,7 +197,7 @@ test('64 cards are staged and read back; 65 and 66 refuse Build and Export befor
   const kept = await Promise.all([full.file, source.zip].map(file => fs.readFile(file))), libraries = await bytes(), library = await Promise.all(libraries.map(file => fs.readFile(file))), jobs = f.panel.jobs.list().length;
   assert.ok(libraries.length);
   for (const [layoutIds, count] of [[['half', 'much'], 65], [['much', 'many'], 66]] as const) {
-    await f.client.choose('desk', { debug: { layoutIds } });
+    await f.client.choose('desk', { debug: { layoutIds, overlay: true } });
     for (const action of ['package', 'export-source', 'run']) {
       const refused = await f.client.act('desk', action, action === 'run' ? { mode: 'built' } : {});
       assert.deepEqual([refused.status, refused.json.details], [409, { reason: 'debug-card-limit', count, limit: 64 }], action);

@@ -505,7 +505,7 @@ Debug Tests SHALL offer a Quest connection check whose Cable, Wi-Fi and Recovery
 
 #### Scenario: A timed wait names what it observes
 - **WHEN** a Cable, Wi-Fi or Recovery step waits for a set time or for a reading after an answer
-- **THEN** the test dialog shows the observation in progress and its length in a few words, such as `Cable: asleep, 20 s` or `Cable: unplugged, up to 20 s`, instead of `Getting the next step ready`, and the waits keep their lengths and verdicts
+- **THEN** the test dialog shows the observation in progress in a few words, such as `Cable: asleep` or `Cable: unplugged`, instead of `Getting the next step ready`, with its time counting down beside it as `0:20 left` or `0:20 at most`, and the waits keep their lengths and verdicts
 
 ### Requirement: The live Pointer and Input test changes settings while the headset app runs
 
@@ -828,3 +828,36 @@ whichever controller's ray meets a control, so a dot answer is never wrong for t
 #### Scenario: A report from before
 - **WHEN** a report saved before these windows is read
 - **THEN** each answer is judged from its one reading, and its readings show no window
+
+### Requirement: Debug Test waits count down from the engine's deadline
+Every timed wait of a Debug Test SHALL give the panel its deadline, whether it can end sooner, and what the step does once the time is up, through the one shared wait helper. The test window SHALL count the time left down each second as m:ss from that deadline, keeping its width and not spoken each second. A wait with no known limit SHALL show no count.
+
+#### Scenario: A wait that runs its full time
+- **WHEN** a step holds for 20 s
+- **THEN** the window shows `0:20 left` and counts down each second, and at zero shows what the step does next instead of `0:00`
+
+#### Scenario: A wait that ends sooner
+- **WHEN** a step waits up to 20 s for a reading and the reading comes after 5 s
+- **THEN** the window shows `0:20 at most` counting down, and the count goes as the reading comes
+
+#### Scenario: A window opened late
+- **WHEN** the test window is closed and opened again, or the page draws late, during a wait
+- **THEN** the count shows the time left to the engine's deadline
+
+### Requirement: A Debug Test's step count never passes its total
+Each line a Debug Test logs as `Step N of M` SHALL have N at most M in every test and its steps. A relaunch that repeats steps SHALL raise the total rather than pass it.
+
+#### Scenario: A full Headset stereo photos run
+- **WHEN** Headset stereo photos runs all its steps
+- **THEN** every step line counts against one total and the last reads `Step 13 of 13: results`
+
+### Requirement: Debug Test findings name their step
+A Debug Test SHALL give each broken result and each reading that is not valid the step it belongs to, or none when it belongs to no step, so the run saves each step's own outcome.
+
+#### Scenario: Steps that failed in the middle
+- **WHEN** App launch finds faults in steps 3 and 4 and none in step 5
+- **THEN** the run fails and its saved steps read 3 and 4 failed and 5 done
+
+#### Scenario: A reading no step takes
+- **WHEN** a Headset VR and MR run ends with no frame times
+- **THEN** the run is incomplete with a reason that starts `Frame times missing` and each step that did its part is done

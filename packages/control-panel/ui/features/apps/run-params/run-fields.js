@@ -42,6 +42,9 @@ export function runFacts(p, m = p.manifest) {
 /** The choices a Run declaration binds outside the manifest: the app's saved ones, and this browser's Dev server. */
 export const runPreferences = (p, declaration) => Object.fromEntries(runPreferenceNames(declaration).map((name) => [name, name === 'dev' ? devPreference(p) : p.runChoices?.[name]]));
 
+/** Whether the screen list can call the app's saved screen gone: it is read, and not being read again for that screen's slot. */
+const screensKnown = (p) => state.monitorsLoaded && !state.monitorSlotsAsked?.has(p?.runSettingsView?.values.general?.monitor);
+
 /** The app's saved screen as the Display field names it: a connected one by its option, else the label it was chosen with. */
 export function pickedMonitor(p) {
   const view = p.runSettingsView, slot = view?.values.general?.monitor;
@@ -65,7 +68,7 @@ export function projectRunView(p, m = p?.manifest) {
   const preferences = runPreferences(p, entry.declaration);
   // An unbuilt app starts from source. Keep that override separate from the saved Dev switch.
   const preferenceOverrides = 'dev' in preferences && !p.entryExists ? { dev: true } : undefined;
-  const screens = { monitors: state.monitorsLoaded ? state.monitors : undefined, monitor: pickedMonitor(p), providers: state.pluginsLoaded ? state.plugins?.providers ?? [] : undefined };
+  const screens = { monitors: screensKnown(p) ? state.monitors : undefined, monitor: pickedMonitor(p), providers: state.pluginsLoaded ? state.plugins?.providers ?? [] : undefined };
   return runView(registry, { manifest: m, preferences, preferenceOverrides, runDefaults: p.runDefaults ?? null, facts, screens });
 }
 
@@ -160,7 +163,7 @@ export const runRowToggle = (f) => ({ id: f.dom.id, label: f.label, checked: !!f
 export function runParameterFields(p, view = projectRunView(p), { dialog = false } = {}) {
   if (!view) return [];
   const disabled = (state.plugins?.disabled ?? []).filter((plugin) => plugin.role === 'display').map((plugin) => plugin.name);
-  const sources = runOptionSources(view, { monitor: pickedMonitor(p), monitors: state.monitors, providers: state.plugins?.providers ?? [], disabled, loaded: state.pluginsLoaded && state.monitorsLoaded });
+  const sources = runOptionSources(view, { monitor: pickedMonitor(p), monitors: state.monitors, providers: state.plugins?.providers ?? [], disabled, loaded: state.pluginsLoaded && screensKnown(p) });
   const fields = runFieldViews(view, { sources, live: runningValues(), dialog, factsPending: !state.pluginsLoaded });
   if (!dialog && view.entry.runPlatform === 'core:desktop' && view.facts.running) {
     const governor = fields.find(f => f.id === 'frameGovernor');

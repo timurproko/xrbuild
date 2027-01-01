@@ -326,6 +326,31 @@ test('a process that ends inside Save leaves a take recovery publishes, with or 
   }
 });
 
+test('a process that ends in Save while it holds the library lock leaves the lock to recovery of that take, which publishes the take once and frees the library', async t => {
+  for (const mode of ['staged', 'linked']) {
+    const home = await scratch(t), exited = await run('./take-save-exit.fixture.mjs', [home, mode]); assert.equal(exited.code, 0, exited.err);
+    const id = await fs.readFile(path.join(home, 'take-id'), 'utf8'), library = new RecordingLibrary(home), lock = path.join(library.root, '.library.lock');
+    assert.equal(JSON.parse(await fs.readFile(lock, 'utf8')).id, id, mode); await assert.rejects(library.locked(async () => {}, false, id), /busy/);
+    const entry = await recoverCapture(home, id); assert.equal(entry.id, id); assert.equal(await exists(lock), false, mode);
+    assert.deepEqual((await fs.readdir(library.root)).filter(name => name.includes('.partial-')), [], 'no staged metadata copy is left');
+    const reader = await openRecording(library.paths(id).take); assert.equal(reader.hash, entry.sha256); await reader.close();
+    assert.equal((await recoverCapture(home, id)).revision, entry.revision); assert.equal((await library.list()).length, 1);
+    assert.equal((await library.edit('rename', { id, revision: entry.revision, name: 'Renamed' })).name, 'Renamed', 'the library takes edits again');
+  }
+});
+
+test('recovery leaves a library lock that is live, was left by another take\'s operation or has an owner it cannot check, with the take unpublished', async t => {
+  const home = await scratch(t), exited = await run('./take-save-exit.fixture.mjs', [home, 'linked']); assert.equal(exited.code, 0, exited.err);
+  const id = await fs.readFile(path.join(home, 'take-id'), 'utf8'), library = new RecordingLibrary(home), lock = path.join(library.root, '.library.lock'), ended = await fs.readFile(lock, 'utf8'), note = JSON.parse(ended);
+  const locks = [['', /cannot be checked/], ['another writer', /cannot be checked/], [JSON.stringify({ ...note, owner: { ...note.owner, host: 'another-computer' } }), /cannot be checked/],
+    [JSON.stringify({ ...note, id: '44444444-4444-4444-8444-444444444444' }), /operation on recording 44444444-4444-4444-8444-444444444444/], [JSON.stringify({ ...note, owner: { ...note.owner, pid: process.pid } }), /busy/]];
+  for (const [bytes, refusal] of locks) {
+    await fs.writeFile(lock, bytes); await assert.rejects(recoverCapture(home, id), refusal);
+    assert.equal(await fs.readFile(lock, 'utf8'), bytes); assert.equal((await fs.lstat(library.paths(id).meta)).nlink, 2, 'the staged copy stays linked');
+  }
+  await fs.writeFile(lock, ended); assert.equal((await recoverCapture(home, id)).id, id);
+});
+
 test('an owner note that is not this take\'s, or whose owner is another computer\'s, stops recovery until that is settled', async t => {
   const home = await scratch(t), exited = await run('./take-save-exit.fixture.mjs', [home, 'sync']); assert.equal(exited.code, 0, exited.err);
   const id = await fs.readFile(path.join(home, 'take-id'), 'utf8'), files = new RecordingLibrary(home).paths(id), marker = files.take + '.owner', note = JSON.parse(await fs.readFile(marker, 'utf8'));

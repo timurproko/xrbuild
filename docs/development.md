@@ -53,7 +53,8 @@ browser tests still mount the real panel page. No module bridge, source-path imp
 ### Run settings: one saved choice, one admitted snapshot
 
 The panel owns an app's Run settings. `src/run-local-settings.ts` keeps the active Run platform (the slot) and the Debug
-overlay switch, `src/portable-run-store.ts` the values per platform and the named presets. Each has its own revision, and a
+overlay switch as earlier versions saved it (the app's own choice while its values hold none), `src/portable-run-store.ts`
+the values per platform and the named presets. Each has its own revision, and a
 write with an old one gets 409. Routes are in `src/run-settings-api.ts`:
 
 | Route | Purpose |
@@ -61,7 +62,7 @@ write with an old one gets 409. Routes are in `src/run-settings-api.ts`:
 | `GET /api/projects/:id/portable-run` | The view: platform, values, matching preset, presets, revisions and a `receipt` |
 | `PUT /api/projects/:id/portable-run` | `write`, `clear`, `apply` (a preset) or `monitor` (a picked screen) |
 | `PUT /api/projects/:id/active-run-slot` | The Run platform |
-| `PUT /api/projects/:id/portable-run/overlay` | The Debug overlay switch |
+| `PUT /api/projects/:id/portable-run/overlay` | The Debug overlay switch, a Desktop value written over the working revision |
 | `PUT /api/portable-presets` | Add, overwrite, rename, delete, order, or restore a shipped preset of a platform |
 
 `POST .../run` and `.../preview` take that receipt, not values. `src/run-operation-snapshot.ts` compares it with what is
@@ -350,6 +351,20 @@ Sections follow General in their listed order, then each library's parameters an
 a plain label of up to 32 characters other than General and unique regardless of case, naming one or more declared
 settings; a setting belongs to one section at most. The panel alone reads `appSettingSections`; do not pass it to the
 runtime.
+
+To group settings into small tabs inside the **App** tab instead, as **Display → Controller** shows its **Left** and
+**Right**, add `"subtab": true` to those sections:
+
+```json
+"appSettingSections": [{ "label": "Audio", "settings": ["music", "volume", "masterVolume"], "subtab": true }]
+```
+
+With at least one such section, the **App** tab shows small tabs at its top: **General** first, with the settings no
+section names (left out when there are none), then each `subtab` section in its listed order. Sections without it stay
+tabs of their own after **App**. A section takes only `label`, `settings` and `subtab`, and `subtab` must be `true`
+when present. A small tab shows a warning dot while one of its settings has an error, and so does the **App** tab.
+The small tab last picked is remembered in this browser. Every small tab's settings save, change live and return at
+**Stop** as the shown ones do. An app without `subtab` looks as before.
 The panel stores idle choices separately in `appSettingValues`;
 if you remove or retype a setting, update any incompatible saved choice in the same manifest edit.
 

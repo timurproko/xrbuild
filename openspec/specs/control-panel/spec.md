@@ -1501,7 +1501,7 @@ The console Debug tab SHALL show the running app's live widgets for the resolved
 
 ### Requirement: Debug overlay app setting
 
-On supported platforms, Debug Settings SHALL show Overlay enablement from revisioned app-local state, outside Run presets and browser preferences. Authorized edits during a run SHALL affect only that session. An empty saved layout set SHALL disable Overlay and clear saved enablement so selecting a layout later does not turn it on. Console widgets SHALL remain independent of visibility.
+On supported platforms, Debug Settings SHALL show Overlay enablement as a Desktop Run value, saved in the working copy and Run presets and outside browser preferences; without a stored value the app-local choice of earlier versions applies. Authorized edits during a run SHALL affect only that session. An empty saved layout set SHALL disable Overlay and save it Off so selecting a layout later does not turn it on. Console widgets SHALL remain independent of visibility.
 
 #### Scenario: Overlay off
 - **GIVEN** the accepted saved setting is On with a nonempty layout selection
@@ -1515,12 +1515,21 @@ On supported platforms, Debug Settings SHALL show Overlay enablement from revisi
 #### Scenario: Empty to nonempty across reload
 - **GIVEN** Overlay is saved On with one selected layout
 - **WHEN** the last layout is removed from the working selection or deleted in standalone Debug, then the panel reloads and the person selects a new layout
-- **THEN** the accepted app-local enablement is Off and the next admitted operation keeps it Off until an explicit toggle On
+- **THEN** the accepted enablement is Off and the next admitted operation keeps it Off until an explicit toggle On
 - **AND** there is no rewrite of a previously admitted run or delivery snapshot
 
 #### Scenario: Overlay off while idle
 - **WHEN** the person explicitly saves Off while the app is idle with a nonempty layout selection
 - **THEN** another client and subsequent supported Run and Build use Off without erasing the selected layouts
+
+#### Scenario: A preset turns the overlay on without a layout
+- **WHEN** the person chooses a Run preset that stores Overlay On but none of its Debug layouts exists
+- **THEN** no overlay shows, and the switch reads Off and cannot be turned on until a layout is chosen
+
+#### Scenario: An overlay switched on before it was a Run value
+- **GIVEN** the overlay was switched On for the app on this computer before it was a Run value
+- **WHEN** the app's values hold no Overlay
+- **THEN** the overlay stays On with its layouts, and Reset to defaults returns to that choice
 
 ### Requirement: Headset apps show the Hands preset tab
 
@@ -3482,7 +3491,7 @@ dialog's confirm button SHALL show progress.
 
 ### Requirement: Apps can show a close X
 
-The panel SHALL offer Debug > Close button per app, off by default and saved so packages carry it. When enabled on a fullscreen native-host run, a trusted mouse SHALL reveal the top-right X; hands SHALL pass through it. The X SHALL appear at screen depth in both eyes, and its glyph, hit area and insets SHALL scale with physical output height. The launcher return control SHALL remain separate.
+The panel SHALL offer Debug > Close button per app as a Desktop Run value, off by default and carried by runs and packages; without a stored value the app's own choice applies. When enabled on a fullscreen native-host run, a trusted mouse SHALL reveal the top-right X; hands SHALL pass through it. The X SHALL appear at screen depth in both eyes, and its glyph, hit area and insets SHALL scale with physical output height. The launcher return control SHALL remain separate.
 
 #### Scenario: A station build closes for the agent to restart it
 - **WHEN** a fullscreen station package has Close button on and the user clicks the X with the mouse
@@ -3513,6 +3522,15 @@ The panel SHALL offer Debug > Close button per app, off by default and saved so 
 - **GIVEN** a fullscreen Desktop package with Embed off, built after Close button changed since the last publication
 - **WHEN** the package opens the published app
 - **THEN** the close X follows the package's choice, carried in the address it opens
+
+#### Scenario: The app's own choice without a stored value
+- **GIVEN** the app's `app.json`, or a bundled app's personal choice, turns Close button on and its Desktop values hold no choice
+- **WHEN** the app runs fullscreen or is packaged
+- **THEN** the X is offered, and switching Close button stores the choice in the values
+
+#### Scenario: Locked while the app runs
+- **WHEN** the app runs
+- **THEN** Close button cannot be changed until the app stops
 
 ### Requirement: Restart is one continuous transition
 
@@ -3975,7 +3993,7 @@ The new model SHALL keep one ordered workspace preset list per Run platform (Bro
 
 ### Requirement: Run preset payloads carry portable intent only
 
-Both new stores SHALL contain only applicable General, Mouse and Render intent, Headset controller bindings, one Hands library preset reference, a set of Debug library layout references, and portable plugin contributions subject to separate admission. Platform SHALL scope the record outside its payload. The codec SHALL preserve explicit values separately from defaults and local effective values.
+Both new stores SHALL contain only applicable General, Mouse, Pointer, Render and Domain intent, Headset controller bindings, one Hands library preset reference, a set of Debug library layout references with Desktop's Overlay and Close button choices, and portable plugin contributions subject to separate admission. Platform SHALL scope the record outside its payload. The codec SHALL preserve explicit values separately from defaults and local effective values.
 
 #### Scenario: Store selections without copying their libraries or resolving the machine
 - **WHEN** portable intent contains a display or monitor choice, a Hands preset selection or Debug layouts
@@ -3983,7 +4001,7 @@ Both new stores SHALL contain only applicable General, Mouse and Render intent, 
 - **AND** checking the stored shape neither dereferences the libraries nor substitutes available hardware
 
 #### Scenario: Round trip explicit intent
-- **WHEN** the values include an explicit false, an empty input or Debug selection, or an explicit Render value equal to an app default
+- **WHEN** the values include an explicit false, an empty input or Debug selection, an explicit Overlay or Close button Off, or an explicit Render value equal to an app default
 - **THEN** those values survive the round trip, and the explicit Render value remains distinct from App default or Inherit
 
 #### Scenario: Headset input toggles retain saved choices
@@ -4144,7 +4162,7 @@ Publish SHALL refuse a destination that is not set up before it admits Run setti
 
 ### Requirement: Debug overlay Off precedes a new layout selection
 
-When an edit chooses Debug layouts after none were shown while the saved overlay is On, the panel SHALL save Off before the selection. When an edit empties the selection, a stale local revision on the Off write SHALL be retried, so no accepted state has a reselection with the overlay On.
+When an edit chooses Debug layouts after none were shown, or leaves none, a stored overlay On SHALL be written Off in the same write, and the app-local overlay of earlier versions SHALL be saved Off before the selection. When an edit empties the selection, a stale local revision on that Off write SHALL be retried, so no accepted state has a reselection with the overlay On.
 
 #### Scenario: Selection write refused after Off
 - **GIVEN** the saved overlay is On with no shown layout
@@ -4154,6 +4172,11 @@ When an edit chooses Debug layouts after none were shown while the saved overlay
 #### Scenario: Concurrent local write while emptying
 - **WHEN** the last layout is removed while another write changes the app-local revision
 - **THEN** the overlay is still saved Off before the edit is answered
+
+#### Scenario: A stored overlay with a new selection
+- **GIVEN** the stored overlay is On and no layout is shown
+- **WHEN** an edit chooses a layout
+- **THEN** the layout is stored with the overlay Off, and a refused edit changes nothing
 
 ### Requirement: Running app locks Run presets
 
@@ -4168,8 +4191,12 @@ While an app runs, its Run presets button SHALL be disabled with a reason. The p
 - **THEN** native Run admission refuses the request before starting capture
 
 #### Scenario: Save preset while a non-value write is queued
-- **WHEN** a person saves a preset while only an overlay or library write is queued
+- **WHEN** a person saves a preset while only a library write is queued
 - **THEN** the saved preset is applied afterwards and shown as the selection
+
+#### Scenario: Save preset while the Overlay switch is queued
+- **WHEN** a person saves a preset while an Overlay switch is queued
+- **THEN** the switch is saved and the Apply is skipped, like any queued edit of the values
 
 #### Scenario: Another client edits between Save and Apply
 - **WHEN** another client writes the app's values after Save landed and before its Apply
@@ -6807,3 +6834,34 @@ The panel SHALL start a Browser launch only in a program it recognizes as a brow
 
 - **WHEN** a program that is not a browser asks the panel for a Browser launch
 - **THEN** nothing starts and the refusal says that program asked for the Browser preview, but it is not a browser, so nothing was started
+
+### Requirement: Run presets cover every setting of the Run settings tabs
+
+Every control in the tabs of an app's Run settings block (Display, Render, Debug and Other; on Headset also Pointer, Hands and Controller) SHALL be saved in the current platform's Run values, so a change shows Custom, Save preset keeps it, choosing a preset applies it and Reset to defaults clears it. Dev server, the Run platform and the App card SHALL stay outside Run presets.
+
+#### Scenario: Desktop's Debug switches follow a preset
+- **GIVEN** a Desktop Run preset saved with Overlay On and Close button Off
+- **WHEN** the person switches Close button On
+- **THEN** the menu shows Custom, and choosing the preset again turns Close button Off with Overlay On for the next Run and Build
+
+#### Scenario: Desktop's Output follows a preset
+- **WHEN** the person chooses a Desktop Run preset saved with another Output and screen
+- **THEN** Output shows that display and screen, and a screen that is not connected shows as not available and Run refuses until another is chosen
+- **AND** a connected screen first chosen after the page listed the screens, on this page or another, shows by its name while the page reads the list again, never as not available
+
+#### Scenario: A preset saved before
+- **GIVEN** a Run preset saved before Overlay and Close button were Run values
+- **WHEN** the person chooses it
+- **THEN** the app's own Overlay and Close button apply, and the preset still matches the values it was saved from
+
+#### Scenario: A new setting in a tab
+- **WHEN** a control is added to a tab of the block without a Run value on a platform that draws it
+- **THEN** the coverage test fails and names the control
+
+### Requirement: Secondary tabs can show a status dot
+
+A secondary tab MAY carry the same status dot as the card tabs, drawn after its label, with a label that assistive technology reads as the tab's description. The design gallery SHALL show a secondary tab with a warning dot.
+
+#### Scenario: A small tab needs a look
+- **WHEN** an owner gives a secondary tab a warning dot with a label
+- **THEN** the tab shows the warning dot after its label and its description reads that label, whether or not it is selected

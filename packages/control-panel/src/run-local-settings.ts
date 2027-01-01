@@ -1,5 +1,5 @@
-// What the server decides per app beside its portable Run values: the active Run platform and the Debug overlay switch.
-// Local to this workspace, revisioned, and never part of a preset, a manifest or a package.
+// What the server decides per app beside its portable Run values: the active Run platform, and the Debug overlay switch as
+// earlier versions saved it. Local to this workspace, revisioned, and never part of a preset, a manifest or a package.
 import { createHash } from 'node:crypto';
 import { runPlatformSeed } from '../ui/shared/models/portable-run-adapter.ts';
 import { HttpError } from './http.ts';
@@ -57,7 +57,10 @@ export async function saveActiveRunSlot(workspace: string, app: PortableRunAppSc
 }
 
 export interface RunLocalSettings { debugOverlayEnabled: boolean; revision: string }
-/** The Debug overlay switch, off until it is saved on. It selects no layout and is not inferred from one. */
+/**
+ * The Debug overlay switch earlier versions saved here, off until it was saved on. The overlay is a Desktop Run value now
+ * (`debug.overlay`); this stays the app's own choice while the values hold none, and is only ever turned Off.
+ */
 export async function readRunLocalSettings(workspace: string, app: PortableRunAppScope): Promise<RunLocalSettings> {
   const { value, revision } = await portableRunCompanion(workspace, app, LOCAL).read();
   return { debugOverlayEnabled: value?.debugOverlayEnabled ?? false, revision };

@@ -28,7 +28,6 @@ function fixture(platform: string, { presets = [{ id: 'a', name: 'A', values: { 
   const request = async (method: string, route: string, body?: any) => {
     if (method === 'GET') { const shown = view(); hooks.afterRead?.(); return shown; }
     trace.push(clone(body));
-    if (route.endsWith('/portable-run/overlay')) return view();
     if (route === '/api/portable-presets') {
       assert.equal(body.platform, platform);
       if (body.revision !== `lib${library}`) throw stale();
@@ -41,7 +40,8 @@ function fixture(platform: string, { presets = [{ id: 'a', name: 'A', values: { 
       library++; hooks.afterLibrary?.(); return clone({ createdId, revision: `lib${library}` });
     }
     if (body.revision !== `w${work}` || body.action === 'apply' && body.libraryRevision !== `lib${library}`) throw stale();
-    if (body.action === 'apply') { values = clone(find(body.presetId).values); previous = body.presetId; }
+    if (route.endsWith('/portable-run/overlay')) values = { ...values, debug: { ...values.debug, overlay: body.enabled } };
+    else if (body.action === 'apply') { values = clone(find(body.presetId).values); previous = body.presetId; }
     else if (body.action === 'clear') { values = {}; previous = undefined; } else values = body.values;
     work++; return view();
   };
@@ -155,14 +155,15 @@ test('the icon needs current-platform data and is locked while the app runs', as
   assert.equal(f.slot.options.disabledReason(), null);
   f.lock(); assert.equal(f.slot.options.disabledReason(), 'Stop the app to change its Run presets');
 });
-test('after Save, only a queued change of the values skips the Apply; an overlay switch does not', async () => {
+test('after Save, a queued change of the values skips the Apply, the Debug overlay switch included', async () => {
   let f = fixture('desktop'); await f.show();
   // Each write is queued while the Save's library write is under way, so it is still pending when the Save decides on its Apply.
   let switched: Promise<unknown> = Promise.resolve();
   f.hooks.afterLibrary = () => { f.hooks.afterLibrary = undefined; switched = f.settings.overlay('app', true); };
-  const shown = await f.mutate('save', { name: 'Mine' }); await switched;
-  assert.equal(shown.selected, 'new1', 'the preset just saved is the one in use');
-  assert.deepEqual(f.trace.map((body: any) => body.action ?? (body.edit ? `library:${body.edit.action}` : 'overlay')), ['library:add', 'overlay', 'apply']);
+  await f.mutate('save', { name: 'Mine' }); await switched;
+  assert.deepEqual(f.trace.map((body: any) => body.action ?? (body.edit ? `library:${body.edit.action}` : 'overlay')), ['library:add', 'overlay'], 'the switch wins and nothing undoes it');
+  assert.equal(f.trace[1].revision, 'w1', 'fenced by the working revision like any write of the values');
+  assert.deepEqual(f.saved(), { general: { fullscreen: true }, debug: { overlay: true } });
   f = fixture('desktop'); await f.show();
   const edited = { general: { fullscreen: true, perspective: true } };
   let edit: Promise<unknown> = Promise.resolve();
