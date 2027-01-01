@@ -7,6 +7,13 @@ export const LIVE_LABELS: readonly string[];
 export const LIVE_SAVED_FIELDS: readonly string[];
 export function catalog(): CheckItem[];
 export function fileStamp(date: Date): string;
+/** The App launch test's reads of the PC (launch-readings.mjs): each is the PC's JSON answer, or null when it could not be read. */
+export interface LaunchReadings {
+  readElevation(): Promise<{ admin: boolean; elevationType: string } | null>;
+  readMonitorList(): Promise<{ index: number; device: string; name: string; primary: boolean; width: number; height: number }[] | null>;
+  readLeftovers(): Promise<{ pid: number; name: string }[] | null>;
+  readWindows(pids: number[]): Promise<{ pid: number; device: string }[] | null>;
+}
 export interface CheckIO {
   sessionHeader: string; signal: AbortSignal; ownedOnly: boolean;
   recover(reason: string): Promise<boolean>;
@@ -20,5 +27,10 @@ export interface CheckIO {
   substeps?(state: { count: number; current: number } | null): void;
   createLog(file: string): { say(text?: string): void; record(text?: string): void; progress(text: string, keep: boolean): void; endProgress(): void; clearProgress(): void };
   measurements(outcome: { phases?: { name: string; samples: Record<string, unknown>[] }[] }): void;
+  /**
+   * Recorded answers in place of the App launch test's reads of the PC. Each read starts PowerShell, which a busy runner
+   * can hold for seconds; a browser test about what the page shows while the test asks gives these instead.
+   */
+  launchReadings?: Partial<LaunchReadings>;
 }
 export function executeCheck(options: { id: string; check: string; part: string; app: string | null; platform: string; port: number; out: string; exe: string | null; render: null; step: null; tracking: null }, io: CheckIO): Promise<string[]>;

@@ -83,7 +83,7 @@ test('Debug Tests keeps accepted questions and answers in JSON through Next and 
       const { text } = await archive.file(id,'report',true,true);
       const report = JSON.parse(text!);
       assert.deepEqual(report.observations,[{part:part==='all'?null:part,attempt:1,question,answer:savedAnswer},{part:part==='all'?null:part,attempt:1,question:'Is the newly opened app visible and drawing?',answer:'Visible'}],`${check} after ${end}`);
-      await assert.rejects(fs.stat(path.join(archive.folder(id),'observations.txt')),{code:'ENOENT'});
+      await assert.rejects(fs.stat(path.join(archive.folder({id,check}),'observations.txt')),{code:'ENOENT'});
       if (custom) {
         const zip = await archive.file(id,'archive',false,true), entries = new Map<string,string>();
         await inspectZip(zip.full,async (name,stream) => {

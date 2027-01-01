@@ -9,9 +9,11 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
+import { executeCheck, type LaunchReadings } from '@xr-build/pc-checks/engine';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
+import { monitorNames } from '../src/monitors.ts';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
@@ -20,6 +22,17 @@ import { backdropPixels } from './helpers/backdrop-pixels.ts';
 // A real PNG stands in for the preview page the browser would have drawn: UI Kit's 512 x 512 icon.
 const PAGE = path.join(REPO, 'embedded/projects/core/ui-kit/icon.png');
 const QUESTION = 'Is the newly opened app visible and drawing?';
+// The App launch test reads the PC before it asks: elevation, the screens, leftover app processes and the app's window,
+// and the panel lists the screens too. Each read starts PowerShell, and on a busy hosted runner they held the question
+// for 7 s, past the page's readiness limit. One PC's answers stand in for them (launch-readings.test.mjs has their
+// shapes); this test is about the photo, not the readings.
+const SCREEN = { index: 0, device: '\\\\.\\DISPLAY1', name: 'Generic PnP Monitor', primary: true, width: 1920, height: 1080 };
+const READINGS: LaunchReadings = {
+  readElevation: async () => ({ admin: false, elevationType: 'limited' }),
+  readMonitorList: async () => [SCREEN],
+  readLeftovers: async () => [],
+  readWindows: async pids => pids.map(pid => ({ pid, device: SCREEN.device })),
+};
 
 test('while a Debug test asks its question, the header camera takes a photo, the status bar and Recordings stay undimmed and usable, Copy image copies it, Escape never reaches the test, and the photo outlives the test copy', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'debug-test-photo' }), workspace = path.join(root, 'workspace');
@@ -28,7 +41,9 @@ test('while a Debug test asks its question, the header camera takes a photo, the
   await fs.writeFile(path.join(source, 'xrb-project.json'), JSON.stringify({ name: 'Preview source', kind: 'app', target: 'host', entry: 'dist', display: 'desktop', inputs: ['mouse'] }));
   await fs.writeFile(path.join(source, 'dist', 'index.html'), '<!doctype html><title>Preview source</title>');
   // New photos and the Recorder's Hands takes go to a disposable recordings root, so Recordings lists only this test's photo.
-  const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(root, 'diagnostics'), port: await freePort(), recordingsRoot: path.join(root, 'profile') });
+  const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(root, 'diagnostics'), port: await freePort(), recordingsRoot: path.join(root, 'profile'),
+    debugTestRunner: (options, io) => executeCheck(options, { ...io, launchReadings: READINGS }) });
+  app.panel.monitors = async () => monitorNames([{ ...SCREEN, devicePath: '\\\\?\\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}' }]);
   app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   app.panel.headsetStatus = async () => ({ tools: true, quest: null, reason: 'No Quest is connected over USB.', problem: false });
   await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
+import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, shownPath, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 import { headsetWaitText, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
@@ -581,15 +581,19 @@ test('the present check starts the app with the option off, then on, and prints 
 });
 
 // Intent (XR2-968): a Debug Tests check takes a photo and, where the running app offers it, a Hands recording, and says what was stored and whether each opens again.
-// The Recorder stand-in answers as the Recorder does: it keeps the take once saved, and only its phase says it records.
-for (const offered of [true, false]) test(`the recordings check stores a photo and ${offered ? 'a Hands recording' : 'says the app offers no Hands recording'}, and reads each back`, async t => {
+// Intent: each result also reaches report.json as a reading saying whether it was stored and opened again, so a take that
+// does not open reads as incomplete there; the log rounds the take's length and calls the read-back samples preview samples.
+// The Recorder stand-in answers as the Recorder does: it keeps the take once saved, and only its phase says it records. The
+// take's length is a Hands take's real one, 5.0633 s, and a take the Recorder cannot open answers as its closed Recorder does.
+for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings check stores a photo and ${hands === 'not offered' ? 'says the app offers no Hands recording' : `a Hands recording that ${hands === 'opened' ? 'opens' : 'does not open'} again`}, and reports each`, async t => {
+  const offered = hands !== 'not offered';
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-recordings' });
   const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' });
   fs.mkdirSync(path.join(local, 'XRBuild', 'logs'), { recursive: true });
   const calls = [];
   let phase = 'idle', recording = null;
   const photo = { id: 'photo-1', width: 1920, height: 1080, layout: 'single', platform: 'desktop' };
-  const take = { id: 'take-1', duration: 5, platform: 'desktop' };
+  const take = { id: 'take-1', duration: 5.0633, platform: 'desktop' };
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', chunk => { body += chunk; });
@@ -611,7 +615,7 @@ for (const offered of [true, false]) test(`the recordings check stores a photo a
       if (url.pathname.endsWith('hand-recorder/state')) return send({ entries: recording ? [take] : [], capture: { busy: !!recording?.active, phase: recording ? (recording.active ? 'recording' : 'saved') : 'idle', take: recording ? { id: take.id } : null, targets: [{ headerId: 'h', targetEpoch: 1, eligible: offered, reason: 'This app does not read hands' }] } });
       if (url.pathname.endsWith('/capture-start')) { recording = { active: true }; return send({}); }
       if (url.pathname.endsWith('/capture-stop')) { recording = { active: false }; return send({}); }
-      if (url.pathname.endsWith('/skeleton')) return send({ id: take.id, durationMs: 5000, bones: [], frames: Array(48).fill({ t: 0, hands: [] }), poster: 0 });
+      if (url.pathname.endsWith('/skeleton')) return hands === 'opened' ? send({ id: take.id, durationMs: 5063, bones: [], frames: Array(48).fill({ t: 0, hands: [] }), poster: 0 }) : send({ error: 'Recorder is closed' }, 409);
       send({ error: `no ${url.pathname}` }, 404);
     });
   });
@@ -622,16 +626,35 @@ for (const offered of [true, false]) test(`the recordings check stores a photo a
   process.env.XRB_PC_CHECKS_UNATTENDED = '1';
   t.after(() => { for (const [name, value] of [['LOCALAPPDATA', saved.local], ['XRB_PC_CHECKS_UNATTENDED', saved.unattended]]) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
   // The options Debug Tests passes: the console does not offer this test.
-  const files = await executeCheck({ check: 'recordings', id: 'capture', part: 'capture', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false });
+  const readings = [];
+  const files = await executeCheck({ check: 'recordings', id: 'capture', part: 'capture', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false, reading: value => readings.push(value) });
   const text = fs.readFileSync(files[0], 'utf8');
   assert.match(text, /Photo: 1920x1080 single desktop; opened again, 2048 bytes\./);
-  if (offered) {
-    assert.match(text, /Hands: stored 5 s on desktop; opened again with 48 frames over 5\.0 s\./);
+  assert.deepEqual(readings[0], { label: 'Photo', stored: true, opened: true, bytes: 2048, width: 1920, height: 1080, layout: 'single', platform: 'desktop' });
+  if (hands === 'opened') {
+    assert.match(text, /Hands: stored 5\.1 s on desktop; opened again with 48 preview samples over 5\.1 s\./);
     assert.ok(calls.includes('POST /api/panel-extensions/bundled%3Ahand-recorder/capture-stop'));
+    assert.deepEqual(readings[1], { label: 'Hands recording', stored: true, opened: true, seconds: 5.0633, platform: 'desktop', previewSamples: 48 });
+  } else if (hands === 'unopened') {
+    assert.match(text, /Hands: stored 5\.1 s, but it could not be opened again \(.*Recorder is closed\)\./);
+    assert.deepEqual(readings[1], { label: 'Hands recording', stored: true, opened: false, seconds: 5.0633, platform: 'desktop', reason: 'POST /api/panel-extensions/bundled%3Ahand-recorder/skeleton answered 409: Recorder is closed' });
   } else {
     assert.match(text, /Hands: not offered by this app \(This app does not read hands\)\./);
     assert.ok(!calls.some(call => call.endsWith('/capture-start')));
+    assert.deepEqual(readings[1], { label: 'Hands recording', stored: false, opened: false, skipped: true, reason: 'This app does not read hands' });
   }
+  assert.equal(readings.length, 2);
+});
+
+// The ask: every file of a run lives in its one folder under the person's .xrbuild/diagnostics, and the paths the log prints
+// say so. A Debug Tests log is shared as it is, so it names that folder from %USERPROFILE%, never by the user name, and a
+// file outside the person's folder by its name alone; the console script's own log keeps full paths.
+test('a Debug Tests log names its files from the person\'s folder, never by the user name', () => {
+  const home = path.join(path.parse(process.cwd()).root, 'Users', 'Field Tester'), name = 'pc-check-recordings-2026-12-31-191916.txt';
+  const file = path.join(home, '.xrbuild', 'diagnostics', 'recordings', 'adbbee4a-e32c-4cdb-88ca-49cb6802cfbb', name);
+  assert.equal(shownPath(file, true, home), path.join('%USERPROFILE%', '.xrbuild', 'diagnostics', 'recordings', 'adbbee4a-e32c-4cdb-88ca-49cb6802cfbb', name));
+  assert.equal(shownPath(path.join(path.parse(home).root, 'Temp', name), true, home), name);
+  assert.equal(shownPath(file, false, home), file);
 });
 
 // The shake check (XR2-660 part pc-check-hand-shake). Its fixture is the PC's two Dec 25 check 10 hand timelines, trimmed to

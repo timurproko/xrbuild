@@ -62,7 +62,8 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // embedded-inputs.ts (screenshots) skips a workspace `screenshots` folder when hashing inputs, as it does `recordings`, so captures never change a fingerprint. No component keeps sources there, so built output cannot differ and the recipe stays 1.
 // plugin-manager.ts (conditional runtime settings) checks a visibility rule; effective build settings are unchanged.
 // The additive runtime declarations affect delivery payloads, not the embedded component, app, or working-copy builds.
-const RECORDED = { recipe: 1, files: '310eaef8af1ea41af4ec10fe0ccefba5c256640631b07947f6fbae53d98d21eb' };
+// Discovery can reuse a validated fingerprint, without changing the source digest, build steps or generated output.
+const RECORDED = { recipe: 1, files: '8c3dd30e4c2ac36a38acd9dccd7f6c52d0827617336e35baeabd1bb73895bd1c' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

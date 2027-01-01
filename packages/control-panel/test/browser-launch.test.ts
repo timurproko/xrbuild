@@ -193,3 +193,23 @@ test('a fixture page draws every font face the panel pages link, with no outside
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+// Source: a Debug page that had drawn and settled failed 'Page not ready' on a hosted runner while it waited for the
+// test's question, and the failure named only the address. It now names what the page still waited for: here the page's
+// own content, then the test's ready condition.
+test('a page that is not ready in time names what it still waits for', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end(request.url === '/pending' ? '<!doctype html><title>Pending</title><main id="workspace" data-page-pending></main>' : '<!doctype html><title>Drawn</title><main id="workspace"></main>');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    await withBrowser(async ({ navigate }) => {
+      await assert.rejects(navigate(`${origin}/pending`, 'true'), { message: `Page not ready: ${origin}/pending\nStill waiting for main#workspace[data-page-pending]` });
+      await assert.rejects(navigate(`${origin}/drawn`, `document.title === 'Asked'`), { message: `Page not ready: ${origin}/drawn\nStill waiting for the ready condition: document.title === 'Asked'` });
+    });
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});

@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { catalog, executeCheck, preparationFor, type CheckIO } from '@xr-build/pc-checks/engine';
 import { HttpError, readJson, sendJson } from './http.ts';
-import { shareReading, stageOf } from './debug-test-readings.ts';
+import { missingResult, shareReading, stageOf } from './debug-test-readings.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { copyWindowsFile, requireFileCopyHost } from './debug-test-clipboard.ts';
 import { diagnosticLog, diagnosticText } from './debug-test-diagnostics.ts';
@@ -30,7 +30,7 @@ export class DebugTests {
   ownsRequest(req: IncomingMessage) { return !!this.leaseHeader && this.leaseHeader === req.headers['x-xrb-check-session']; }
   async reserveCopy(directory: string) {
     if (!this.active) throw new Error('The diagnostic run ended before the copy was reserved.');
-    await this.ports.archive.reserveCopy(this.active.id,directory);
+    await this.ports.archive.reserveCopy(this.active,directory);
   }
   private respond: ((answer: string) => void) | null = null;
   private next: AbortController | null = null;
@@ -150,6 +150,7 @@ export class DebugTests {
         if (evidence.label === 'Rendering' && (!evidence.renderBefore || evidence.renderAfter?.some(v=>!v || v.foveation === null))) incomplete = true;
         if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) incomplete = true;
         if (evidence.connection?.stopped) incomplete = true;
+        if (missingResult(evidence)) incomplete = true;
         if (evidence.movedOn || evidence.skipped) incomplete = true;
         if (evidence.installedBuild) run.build = evidence.installedBuild;
         observations.push({part:part ?? run.current,attempt:run.attempt,...evidence}); update('measurement');
@@ -169,7 +170,7 @@ export class DebugTests {
     try {
       for (;;) {
         try {
-          await this.runCheck({ ...run, exe, app: run.app || null, port:this.ports.port, out:archive.folder(run.id), render:null, tracking:null, step:null }, io);
+          await this.runCheck({ ...run, exe, app: run.app || null, port:this.ports.port, out:archive.folder(run), render:null, tracking:null, step:null }, io);
           signal.throwIfAborted();
           if (!bench && run.current) complete(run.current);
           const parts = choices.find(c=>c.id === run.check)!.parts.filter(p=>run.part === 'all' || p.id === run.part);

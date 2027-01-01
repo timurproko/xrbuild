@@ -7,13 +7,13 @@
 // - it can be renamed: Windows refuses to rename a folder while a file in it is open or a process works in it, and the
 //   rename also claims it, so two runs starting together never remove the same folder.
 // Workflow task scratch (DELIVERY_SCRATCH) and an explicit XRB_TEST_ROOT are never swept: their owners age them.
-import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { removeTestTree } from './tree.mjs';
 import { RECENT_RUN_MS, RUN_NAME } from './wipe.mjs';
 import { readRunMarker } from './scratch.mjs';
+import { liveProcesses, processSnapshot } from './processes.mjs';
 
 /** No test keeps a folder of its own this long without writing to it: the longest test deadline is 15 minutes. */
 export const OLD_FOLDER_MS = 24 * 60 * 60 * 1000;
@@ -24,33 +24,6 @@ export const CLAIMED = '.xrb-removing-';
 /** A folder `temporaryDirectory` creates: its prefix rule and the six characters mkdtemp adds. */
 export const TEST_FOLDER = /^[a-z0-9][a-z0-9-]{0,23}-[A-Za-z0-9]{6}$/i;
 const CLAIM = new RegExp(`^${CLAIMED.replace('.', '\\.')}(\\d+)-(.+)$`);
-
-// Every running process id, and the processes whose command line names the parent in either slash form. The query's
-// own command line does not name it: the parent comes in through the environment.
-const SNAPSHOT = "$ErrorActionPreference = 'Stop'; $forms = @($env:XRB_SWEEP_PARENT, $env:XRB_SWEEP_PARENT.Replace('\\', '/')); " +
-  "$all = @(Get-CimInstance Win32_Process -Property ProcessId, Name, CommandLine); " +
-  "$naming = @($all | Where-Object { $line = [string]$_.CommandLine; $_.ProcessId -ne $PID -and $line -and @($forms | Where-Object { $line.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count } | " +
-  "ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; name = [string]$_.Name; commandLine = [string]$_.CommandLine } }); " +
-  "ConvertTo-Json -Compress -Depth 3 -InputObject ([pscustomobject]@{ running = @($all | ForEach-Object { [int]$_.ProcessId }); naming = $naming })";
-
-/** The running processes and those naming `parent`, read once. Windows only; elsewhere nothing is known to run. */
-async function processSnapshot(parent, { signal } = {}) {
-  if (process.platform !== 'win32') return { running: new Set(), naming: [] };
-  const output = await new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', SNAPSHOT],
-    { windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, XRB_SWEEP_PARENT: parent }, ...(signal ? { signal } : {}) },
-    (error, stdout, stderr) => error ? reject(error.name === 'AbortError' ? error : new Error(`Could not list processes: ${stderr.trim() || error.message}`)) : resolve(stdout)));
-  const found = JSON.parse(output.trim());
-  return { running: new Set(found.running), naming: found.naming };
-}
-
-/**
- * Whether a recorded process still runs. A process id Windows will not open for this user is looked up in the
- * snapshot: an exited process whose handle another program still holds refuses to open, but no longer runs.
- */
-function runs(pid, running) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch (error) { return error.code !== 'ESRCH' && running.has(pid); }
-}
 
 /** The first running process whose command line names `<parent>\<name>` (followed by a separator or its end). */
 function namedBy(name, parent, naming) {
@@ -100,9 +73,8 @@ async function listLeftovers(resolved, user) {
 }
 
 /** Why `item` stays, or null when nothing uses it. The quiet time is measured now, against `now`. */
-async function inUse(item, parent, { running, naming }, now, signal) {
-  const live = item.pids.find(pid => runs(pid, running));
-  if (live !== undefined) return `in use by process ${live}`;
+async function inUse(item, parent, { naming, mayRun }, now, signal) {
+  for (const pid of item.pids) if (await mayRun(pid)) return `in use by process ${pid}`;
   const holder = namedBy(item.name, parent, naming);
   if (holder) return `named by ${holder.name} ${holder.pid}`;
   if (item.quietMs <= 0) return null;
@@ -122,7 +94,8 @@ export async function sweepOldScratch(parent, { user = os.userInfo().username, n
     const { listed, kept } = await listLeftovers(report.parent, user);
     report.kept.push(...kept);
     if (!listed.length) return report;
-    const processes = await processSnapshot(report.parent, { signal });
+    const listing = await processSnapshot(report.parent, { signal });
+    const processes = { naming: listing.naming, mayRun: liveProcesses({ snapshot: async () => listing }) };
     for (const item of listed) {
       if (signal?.aborted) { report.stopped = true; break; }
       const reason = await inUse(item, report.parent, processes, now, signal);

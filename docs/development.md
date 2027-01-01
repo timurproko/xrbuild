@@ -277,6 +277,9 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   connection to the page: a panel page sends about 1 MB of Network events, and on the test's own connection a
   readiness check's reply waited behind them past its 10 s limit.
   The fixture does not retry the test or extend its deadlines.
+  A page that is not ready in time fails with `Page not ready` and its address, then names what it still waited for:
+  the previous document, the body's `workspace-pending` class or `data-page-shell-pending`, each `[data-page-pending]`
+  element, or, once those are done, the test's own ready condition.
   A test that needs Chrome's out-of-sight page load (`withBrowser(..., { tab: true })`) reaches the page through its tab,
   because Chrome does not prerender a page DevTools attaches to directly, and its commands follow the page the tab shows.
   When the prerendered page replaces the shown one, Chrome detaches the leaving page first: it refuses a command that
@@ -896,7 +899,14 @@ copy follow that app's package; a static app without a package follows the share
 files enter as `COMPONENT_RECIPE` in `embedded-inputs.ts`: `test/embedded-recipe.test.ts` fails when one changes, until
 the number is raised (output could differ) or the recorded hash is updated with a note. With `whole`, the user panel's
 default, one fingerprint covers everything, as before. Receipts made with one fingerprint are rebuilt once after
-switching to `units`, and the job log says so. Focused checks: `node --test packages/control-panel/test/rebuild-scope.test.ts
+switching to `units`, and the job log says so.
+
+Plugin discovery still checks the current build receipt, lock and installed generation. For an unchanged generation, the
+panel may reuse the component fingerprint after a fresh content walk matches all the source inputs. It rechecks the
+source identities and receipt before using that result. A mismatch or an unstable check falls back to full workspace
+planning and validation. Nothing is cached on disk.
+
+Focused checks: `node --test packages/control-panel/test/rebuild-scope.test.ts
 packages/control-panel/test/embedded-recipe.test.ts packages/control-panel/test/component-scope.test.ts
 packages/control-panel/test/app-scope.test.ts packages/control-panel/test/rebuild-equivalence.test.ts`.
 
