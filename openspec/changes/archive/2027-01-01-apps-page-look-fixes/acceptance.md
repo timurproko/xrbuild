@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-01-apps-page-look-fixes/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-01-apps-page-look-fixes/acceptance.md",
   "finalizedDate": "2027-01-01",
-  "specBaseSha": "3dfd6146ff95ba545c366b7fdcb7514daec45a06",
+  "specBaseSha": "afe9bbad6c36be813d1847c99bc567650254bc8b",
   "acceptanceScenarios": [
     "With Jobs, Logs or Recordings open, the main scrollbar starts and ends as far from the header and the drawer as it does from the header and status bar when closed",
     "UI Kit's App card shows the tabs App and AI, and another app that uses UI Kit shows UI Kit and AI",
@@ -27,7 +27,7 @@ The maintainer integration decision accepts these scenarios:
     "The render rate's tooltip reads Rendering in the Apps header, and its first line reads Rendering on Hands"
   ],
   "archiveDigest": "04334839e275eca2dd8cb524273f5e6adcfc0e84dd35c3a87568c31f9547091f",
-  "specDigest": "85d57025bc81b67c215ecace8531cb0f6045fbb4f39c378f8faaa5c7928fffb4",
+  "specDigest": "fe7e67de2d2120999aad41880e7ca9f181f7f62675de38a0ee29fedfa58100d9",
   "tasksDigest": "2ebbefee880b2565c7b057bbbab785e9601157137aeba8ee7efc9893217f8804",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
