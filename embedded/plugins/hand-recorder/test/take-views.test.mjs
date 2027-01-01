@@ -43,7 +43,7 @@ async function save(userHome, count, { keepJournal = false, hands = usual, every
 async function service(t, userHome, extra = {}) {
   const { temporaryDirectory } = await import(pathToFileURL(createRequire(apiFile).resolve('@xr-build/plugin-api/testing-temp')).href);
   const workspace = await temporaryDirectory(t, { prefix: 'views-workspace' });
-  const extension = await createPanelExtension({ version: 1, signal: new AbortController().signal, capabilities: {}, pluginApi: apiFile, workspace, userHome, ...extra, plugin: { id: 'hand-recorder', meta, sourceRoot: fileURLToPath(new URL('..', import.meta.url)) } });
+  const extension = await createPanelExtension({ version: 1, signal: new AbortController().signal, capabilities: {}, pluginApi: apiFile, workspace, userHome, ...extra, plugin: { id: 'hand-recorder', meta, sourceRoot: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..') } });
   t.after(() => extension.close());
   return extension;
 }
