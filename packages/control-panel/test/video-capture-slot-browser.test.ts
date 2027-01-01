@@ -77,7 +77,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     for (let i = 0; i < 100 && (await service.store.list()).length < 1; i++) await sleep(40);
     assert.equal((await service.store.list()).length, 1, 'a left click takes one photo');
     const openMenu = async (items: string) => { for (let i = 0; i < 300; i++) { if (await evaluate(`${menuItems}.map(i => i.textContent).join() === '${items}'`)) return; if (!(await evaluate(`!!document.querySelector('[role=menu]:not([hidden])')`))) await rightClick(); await sleep(40); } assert.fail(`the menu lists ${items}, not ${await evaluate(`JSON.stringify([...document.querySelectorAll('[role=menu]')].map(m => [m.hidden, m.textContent]))`)}`); };
-    const narrowMenu = async (name: string, items: string) => { const view = (width: number) => send('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false }); const reopen = async () => { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(300); await openMenu(items); await sleep(300); }; await view(420); await reopen(); await shoot(`${name}-420`); await view(1280); await reopen(); };
+    const narrowMenu = async (name: string, items: string) => { if (!process.env.XRB_EVIDENCE_DIR) return; const view = (width: number) => send('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false }); const reopen = async () => { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(300); await openMenu(items); await sleep(300); }; await view(420); await reopen(); await shoot(`${name}-420`); await view(1280); await reopen(); };
     await openMenu('Photo,Video,Hands');
     await sleep(300);
     assert.equal((await service.store.list()).length, 1, 'a right click takes no photo');
@@ -226,5 +226,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     for (let i = 0; i < 300 && !(await evaluate(`(document.querySelector('[role=menu]:not([hidden]) [role=note]')?.textContent ?? '').startsWith('Headset')`)); i++) { if (!(await evaluate(`!!document.querySelector('[role=menu]:not([hidden])')`))) await rightClick(); await sleep(40); }
     assert.match(await evaluate(`document.querySelector('[role=menu]:not([hidden]) [role=note]')?.textContent ?? ''`) as string, /Headset video is off until/);
     assert.equal(await evaluate(`${menuItems}.find(i => i.textContent === 'Video').getAttribute('aria-disabled') === 'true' || ${menuItems}.find(i => i.textContent === 'Video').disabled`), true, 'Video stays off on Headset');
+    await shoot('slot-menu-headset');
+    await narrowMenu('slot-menu-headset', 'Photo,Video,Hands');
   });
 });
