@@ -35,7 +35,7 @@ import type { RunMode, HostStatusLine, ForeignHost, RunState, PreviewRequest, Ru
 import { hostLaunchArgs, SCREENSHOT_TIMEOUT_MS, PLACEMENT_TIMEOUT_MS, PLACEMENT_MARK, PlacementWait, EXIT_ALREADY_RUNNING, parseHostLine, LaunchWait, FIRST_STATUS_TIMEOUT_MS, PAGE_LOAD_GRACE_MS, hostFailureNote, hostLaunchFailure, pageLoadError, type HostFailureNotes } from './host-status.ts';
 import type { AppliedPauseExchange, AppliedPauseRun } from './host-channel.ts';
 import { sendSetView, sendSetCameras, sendSetProjection, sendSetPause, SET_APPLIED_PAUSE, APPLIED_PAUSE_STATUS, appliedPauseAuthority, exchangeAppliedPause, confirmGovernorCommand } from './host-channel.ts';
-import type { HostClip } from './features/screenshots/video-service.ts';
+import type { HostClip } from './host-video.ts';
 import { HostVideoClips } from './host-video.ts';
 import type { VideoFormat } from './video-formats.ts';
 import { devProcessEnvironment, rawObservationLaunch, freePort, closeUntilGone, httpReady, sleep, taskkill, findHosts } from './host-process.ts';

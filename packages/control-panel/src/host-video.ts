@@ -3,9 +3,20 @@
 // it may still run.
 import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import type { HostClip, HostVideoStop } from './features/screenshots/video-service.ts';
 import { isVideoFormat, type VideoFormat } from './video-formats.ts';
 
+export interface HostVideoStop { ok: boolean; frames?: number; dropped?: number; durationMs?: number; width?: number; height?: number; reason?: string;
+  /** The host refused to start and never owned the file, so whatever is at that path is not this clip's. */
+  refused?: boolean }
+/** One clip in the display host, from its start request to its one terminal outcome. */
+export interface HostClip {
+  /** Resolves once the host's encoder accepted a first real frame; rejects with why when the clip ended without one. */
+  opened: Promise<{ width: number; height: number }>;
+  /** Resolves once, never rejects, when the clip's writer is gone: the host answered the clip's end, or the host process ended. */
+  closed: Promise<HostVideoStop>;
+  /** Asks the host to close the clip, whatever state it is in; its outcome is `closed`. Repeating changes nothing. */
+  stop(): void;
+}
 type Opened = { width: number; height: number };
 interface Clip { id: string; opened: boolean; open(started: Opened): void; end(answer: Record<string, unknown>): void }
 
