@@ -172,7 +172,7 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
     const wear=async()=>{
       run.wear?.begin();step('Put on the headset for the package checks.');
       if(!answer)throw new Error('Wearer observation required: Headset on.');
-      await answer('Put on the headset, then continue.',['Headset on']);
+      if(!isYes(await answer('Is the headset on?',YES_NO)))throw new Error('The headset was not put on.');
       await awake();
     };
     const results=[];
