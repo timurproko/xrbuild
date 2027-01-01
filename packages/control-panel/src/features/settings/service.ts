@@ -25,7 +25,7 @@ export interface SettingsServicePorts {
   workspace: string;
   projects: string;
   runningManifest(project: Project): Manifest;
-  run(): { busy: boolean; projectId: string | null; startedMs: number | null; phase?: string; frameDocument?: string; nativeOutput?: boolean };
+  run(): { busy: boolean; projectId: string | null; startedMs: number | null; phase?: string; frameDocument?: string; nativeOutput?: boolean; environmentOutput?: string };
   previewScope(): { token: string; session: string; route: string } | null;
   nativeRunId(): string | null;
   isHeadsetRun(projectId: string): boolean;
@@ -69,12 +69,7 @@ export class SettingsService {
   runtimeSettings(projectId: string): RuntimeSettings | null { return this.runtime.read(projectId); }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings { return this.runtime.write(projectId, values); }
   /** Names the Output the headset draws now and its immersive session; null while no frame is ready. An Environment pick is valid only for the one it was made in. */
-  environmentOutput(projectId: string): string | null {
-    const document = this.ports.run().frameDocument;
-    if (!document) return null;
-    const held = this.runtimeSettings(projectId)?.headset;
-    return `${held?.confirmedMode?.document === document ? held.confirmedMode.requestId : ''}:${held?.environmentSession ?? 0}`;
-  }
+  environmentOutput(_projectId: string): string | null { return this.ports.run().environmentOutput ?? null; }
   /** One deadline from the pick (`sent`), in the Output and session it was made in: the panel admits, the page serves and the headset draws and confirms it only until then. */
   environmentLive(projectId: string, request: { output?: string; sent?: number }): boolean {
     return request.output === this.environmentOutput(projectId) && this.environmentRemaining(request) > 0;

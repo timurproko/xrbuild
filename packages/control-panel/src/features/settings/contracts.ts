@@ -13,8 +13,8 @@ export interface RuntimeSettings {
   headset?: { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; controllerRay?: boolean; handRay?: boolean; pointer?: Partial<PointerLook>; mode?: HeadsetModeRequest; modeProbe?: HeadsetModeProbe; modeGeneration?: string; confirmedMode?: HeadsetModeProbe & { mode: 'mr' | 'vr' };
     /** this Run's temporary Environment color, shown after a frame drew it; `confirmedEnvironment` is the last one that did */
     environment?: HeadsetEnvironmentRequest; confirmedEnvironment?: HeadsetEnvironmentRequest;
-    /** counts this page's immersive sessions: a request belongs to the one it was made in; `environmentOutput` is only read (GET), naming the Output and session a request must carry */
-    environmentSession?: number; environmentOutput?: string };
+    /** only read (GET): the Output receipt and immersive session a request must carry, as the run state shows them */
+    environmentOutput?: string };
 }
 
 export interface HeadsetModeProbe {

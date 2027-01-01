@@ -124,9 +124,11 @@ class ManualImmersivePreview {
         }, Math.max(0, this.until - Date.now()));
         this.changed();
         while (this.reports.length && this.usable()) {
-          const report = await this.send(this.reports[0]!);
+          const sending = this.reports[0]!, report = await this.send(sending);
           if (report.status !== 204) { void this.end(true, false, CLOSE_GRACE_MS); return; }
-          this.reports.shift();
+          // The one that was sent: a newer histogram may have replaced it in the queue meanwhile, and the next report must stay.
+          const at = this.reports.indexOf(sending);
+          if (at >= 0) this.reports.splice(at, 1);
         }
       } else if (response.status !== 409 && !(this.claimed && response.status >= 500)) {
         // A refusal (the run ended or the page was replaced) ends the page. A gateway that cannot reach the panel answers 5xx, as a dropped link does.

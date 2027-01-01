@@ -408,7 +408,7 @@ export class Runtime {
     if (!this.icon) this.stopLiveCursor = watchAppCursor({ href: typeof location === 'undefined' ? '' : location.href,
       apply: ({ cursor, cursorScale }) => { if (!this.disposed) { this.setCursorStyle(cursor); this.setCursorScale(cursorScale); } } });
     // Controller models, Hand ray and the pointer's look follow the panel's Pointer settings while the app runs from it.
-    if (!this.icon) this.stopLivePointer = watchHeadsetPointer({ href: typeof location === 'undefined' ? '' : location.href, apply: choice => this.applyHeadsetPointer(choice),
+    if (!this.icon) this.stopLivePointer = watchHeadsetPointer({ href: typeof location === 'undefined' ? '' : location.href, apply: choice => this.applyHeadsetPointer(choice), environment: reply => this.xrEnvironment.reply(reply),
       status: () => ({ frameAgeMs: this.lastTrackedXrFrame === null ? null : performance.now() - this.lastTrackedXrFrame, hidden: ((this.renderer?.xr?.getSession?.() as unknown as XrSessionLike | null) ?? this.xrPendingSession)?.visibilityState === 'hidden' }) });
     // The Headset VR and MR test adds this marker to its disposable copy to measure a native VR session beside the switchable one.
     this.xrFrameTimes = typeof document !== 'undefined' && document.querySelector?.('meta[name=app-xr-frame-times]') ? new XrFrameTimes() : null;
@@ -747,6 +747,7 @@ export class Runtime {
     } finally { this.xrBinding = null; }
     if (!current() || this.xrEndRequests.has(session)) { await this.endXrSession(session).catch(() => {}); this.renderer.xr.enabled = false; return; }
     this.immersiveRun?.report('session');
+    this.xrEnvironment.sessionStarted();
     if (this.xrOutput.switchable) this.immersiveRun?.report('mode-available');
     this.applyFoveation();
     // After the renderer's own end handler, so the page is no longer presenting when the view is reported.
@@ -969,7 +970,6 @@ export class Runtime {
   applyHeadsetPointer(choice: HeadsetPointerChoice): void {
     if (this.disposed) return;
     this.xrOutput.apply(choice);
-    this.xrEnvironment.request(choice.environment, choice.environmentSession ?? 0, choice.polledAt ?? performance.now());
     this.eyeStill.ask(choice.capture);
     const hands = this.xrInputs.live && choice.hands !== undefined ? choice.hands : this.xrInputs.hands;
     const controllers = this.xrInputs.live && choice.controllers !== undefined ? choice.controllers : this.xrInputs.controllers;

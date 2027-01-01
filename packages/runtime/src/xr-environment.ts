@@ -11,40 +11,55 @@ export function resolveEnvironment(value: unknown): EnvironmentChoice | undefine
   return isEnvironmentColor(color) ? { color: color.toLowerCase() } : undefined;
 }
 
+/** A poll reply as the page read it: what the host serves now, what it has confirmed, and the immersive session it serves. */
+export type EnvironmentReply = { environment?: { requestId: string; color: string; remainingMs: number }; confirmed?: { requestId: string; color: string }; session: number; polledAt: number };
+
 /**
  * The Color this page shows. A live request replaces it only on a frame that can show it (`beforeFrame`), and `afterFrame`
- * reports that request once, after the frame drew it. Until then the last confirmed color stays.
+ * reports that request once, after the frame drew it. The host decides whether that report counted: a drawn pick stays only
+ * until a reply polled after its deadline still does not confirm it, and then the last confirmed color comes back.
+ * A reply counts only if it names the host's count for this page's current session: the host counts each session start and
+ * exit once (so start k is 2k-1 and exit k is 2k), the page counts the same two events, and anything read before the last
+ * of them reached the host is from another session.
  */
 export class XrEnvironment {
   private color: string | undefined;
+  /** the color the host last confirmed (first the saved one): what shows again when a pick is not confirmed */
+  private known: string | undefined;
   private wanted: { requestId: string; color: string; until: number } | undefined;
-  private reported: string | undefined;
+  private awaiting: { requestId: string; until: number } | undefined;
   private readonly retired = new Set<string>();
-  /** the newest immersive-session count a reply carried, and the lowest a reply may carry to count after the last session ended */
-  private seen = 0;
-  private need = 0;
+  private started = 0;
+  private inSession = false;
 
-  enter(choice: EnvironmentChoice | undefined): void { this.color = choice?.color; }
+  enter(choice: EnvironmentChoice | undefined): void { this.color = this.known = choice?.color; }
   get shown(): string | undefined { return this.color; }
 
-  /**
-   * What the host serves now. `session` counts the immersive sessions the host has seen; a reply read before the last session
-   * ended (held across exit and re-entry) is ignored whole, for its pick and for its absence alike. `polledAt` is when that
-   * read began, so the pick's remaining time can only run out earlier here than on the host. Nothing served means the host
-   * holds no live request: an unconfirmed one here is gone, the shown color stays.
-   */
-  request(asked: { requestId: string; color: string; remainingMs: number } | undefined, session: number, polledAt: number): void {
-    if (session < this.need) return;
-    this.seen = Math.max(this.seen, session);
-    if (!asked) { this.wanted = undefined; return; }
-    if (asked.requestId === this.reported || this.retired.has(asked.requestId)) return;
-    if (this.wanted?.requestId !== asked.requestId) this.wanted = { requestId: asked.requestId, color: asked.color, until: polledAt + asked.remainingMs };
+  /** The session the host is counting has begun here (after this page reported it). */
+  sessionStarted(): void { this.started++; this.inSession = true; }
+
+  /** An immersive session ended: its unconfirmed request never draws, and a pick drawn but not confirmed yet gives way to the last confirmed color. */
+  endSession(): void {
+    this.inSession = false;
+    this.drop();
+    if (this.awaiting) { this.retired.add(this.awaiting.requestId); this.awaiting = undefined; }
+    this.color = this.known;
   }
 
-  /** An immersive session ended: its unconfirmed request never draws. The host counts this exit and the next entry, so only a reply from after both counts. */
-  endSession(): void {
-    this.drop();
-    this.need = this.seen + 2;
+  /** What one poll read. A reply of another session changes nothing: neither its pick nor its omission. */
+  reply(reply: EnvironmentReply): void {
+    if (!this.inSession || reply.session !== 2 * this.started - 1) return;
+    if (reply.confirmed) this.known = reply.confirmed.color;
+    if (this.awaiting) {
+      if (reply.confirmed?.requestId === this.awaiting.requestId) this.awaiting = undefined;
+      else if (reply.polledAt > this.awaiting.until) { this.retired.add(this.awaiting.requestId); this.awaiting = undefined; }
+    }
+    if (!this.awaiting && !this.wanted) this.color = this.known;
+    const asked = reply.environment;
+    if (!asked) { this.wanted = undefined; return; }
+    if (this.retired.has(asked.requestId) || this.awaiting?.requestId === asked.requestId) return;
+    // Counted from the start of the read, so the time the reply took only shortens what is left.
+    if (this.wanted?.requestId !== asked.requestId) this.wanted = { requestId: asked.requestId, color: asked.color, until: reply.polledAt + asked.remainingMs };
   }
 
   private drop(): void {
@@ -59,7 +74,8 @@ export class XrEnvironment {
 
   afterFrame(report: (stage: string) => void, owned: boolean): void {
     if (!owned || !this.wanted) return;
-    this.reported = this.wanted.requestId;
+    this.awaiting = { requestId: this.wanted.requestId, until: this.wanted.until };
+    this.retired.add(this.wanted.requestId);
     report(`environment:${this.wanted.requestId}:ok`);
     this.wanted = undefined;
   }
