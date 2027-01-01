@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { LIVE_LABELS, LIVE_SAVED_FIELDS } from '@xr-build/pc-checks/engine';
+import { diagnosticText } from './debug-test-diagnostics.ts';
 
 const pick = (value: unknown, words: readonly string[]) => typeof value === 'string' && words.includes(value) ? value : null;
 const number = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
@@ -21,6 +22,19 @@ function liveChange(value: unknown) {
 function savedReadback(value: unknown) {
   const { changed, temporaryCleared } = object(value);
   return { changed:Array.isArray(changed) ? changed.filter((field: unknown) => typeof field === 'string' && LIVE_SAVED_FIELDS.includes(field)) as string[] : null, temporaryCleared:flag(temporaryCleared) };
+}
+
+/** A reason the Recorder or a lane gave, as a bounded sentence without paths, addresses or names. */
+const reason = (value: unknown) => typeof value === 'string' && value.trim() ? diagnosticText(value.trim()).slice(0, 200) : null;
+const HANDS_STEPS = ['Browser', 'Cable', 'Wi-Fi', 'Cable VR', 'Cable MR', 'Wi-Fi VR', 'Wi-Fi MR'];
+/** A Recorder photo or Hands take: stored, opened again, its size or length, and why it is missing. */
+function recorderReading(row: Record<string, unknown>) {
+  const eyes = row.eyes === undefined ? undefined : object(row.eyes);
+  return { step:pick(row.step, HANDS_STEPS), stored:row.stored === true, opened:row.opened === true, refused:row.refused === true, ending:pick(row.ending, ['stopped','run ended']),
+    bytes:count(row.bytes), width:count(row.width), height:count(row.height), layout:pick(row.layout, ['single','sbs']), platform:pick(row.platform, ['browser','desktop','station','headset']),
+    seconds:number(row.seconds) === null ? null : Math.round(Number(row.seconds) * 100) / 100, previewSamples:count(row.previewSamples), validJoints:count(row.validJoints),
+    ...(eyes ? { eyes:{ width:count(eyes.width), height:count(eyes.height), differing:number(eyes.differing), transparentLeft:number(eyes.transparentLeft), transparentRight:number(eyes.transparentRight) } } : {}),
+    reason:reason(row.reason) };
 }
 
 const INPUT_LABELS = ['Hands only','Realistic: aim','Simple ray: aim','Off: aim','Before pickup','After pickup'];
@@ -54,7 +68,10 @@ export function shareReading(row: Record<string, unknown>) {
   };
   return { lane:pick(row.lane,['XR Build Dev','Meta Browser']), mode:pick(row.mode,['vr','mr']), document:identity(row.document),
     controllerModels:pick(row.controllerModels,['realistic','simple','off']), preset:identity(row.preset),
-    label:pick(row.label,['Hands only','Realistic: aim','Simple ray: aim','Off: aim','Before pickup','After pickup','Initial draw','Reload','Open','Relaunch','Rendering','Output','Live Output','Package verified','Activity resumed','Serving after ten minutes','Offline activity resumed','Installed host','Camera recording','Benchmark replay','Wake on Play','Quest connection',...LIVE_LABELS]),
+    label:pick(row.label,['Hands only','Realistic: aim','Simple ray: aim','Off: aim','Before pickup','After pickup','Initial draw','Reload','Open','Relaunch','Rendering','Output','Live Output','Package verified','Activity resumed','Serving after ten minutes','Offline activity resumed','Installed host','Camera recording','Benchmark replay','Wake on Play','Quest connection','Photo','Hands recording','Hands lane','Hand timeline',...LIVE_LABELS]),
+    ...(row.label === 'Photo' || row.label === 'Hands recording' ? { recorder:recorderReading(row) } : {}),
+    ...(row.label === 'Hands lane' ? { handsLane:{ step:pick(row.step, HANDS_STEPS), drawn:row.drawn === true, reason:reason(row.reason) } } : {}),
+    ...(row.label === 'Hand timeline' ? { timeline:{ stored:row.stored === true, reason:reason(row.reason) } } : {}),
     ...(row.label === 'Wake on Play' ? { wake: { asleep:row.asleep === true,woke:row.woke === true,handedBack:row.handedBack === true,page:pick(row.page,['XR Build Dev','Meta Browser']),entry:pick(row.entry,['manual','automatic']),drew:row.drew === true,lease:typeof row.lease === 'boolean' ? row.lease : null,wearer:typeof row.wearer === 'boolean' ? row.wearer : null } } : {}),
     ...(row.label === 'Quest connection' ? { connection: { step:pick(row.step,['cable','wifi','recovery']),reads:count(row.reads),disconnected:count(row.disconnected),drops:count(row.drops),failed:count(row.failed),
       asleepWorn:count(row.asleepWorn),asleepDark:count(row.asleepDark),darkReads:count(row.darkReads),playPlugged:flag(row.playPlugged),playUnplugged:flag(row.playUnplugged),replugged:flag(row.replugged),
@@ -70,6 +87,13 @@ export function shareReading(row: Record<string, unknown>) {
     renderBefore:render(row.before),renderAfter:Array.isArray(row.after) ? row.after.map(render) : null, installedBuild:typeof row.executableSha256==='string' && /^[a-f0-9]{64}$/.test(row.executableSha256) ? row.executableSha256 : null,
     movedOn:row.movedOn === true, missing:row.movedOn === true ? missingReadings(row,diag) : [],
     samples:count(row.samples), trackingSamples:count(row.trackingSamples), handSamples:count(row.handSamples) };
+}
+
+/** A result a check stored only in its log before: a photo or take not stored or not opened again, a lane that drew nothing, a missing timeline export. */
+export function missingResult(evidence: ReturnType<typeof shareReading>) {
+  // A source that refused Hands said why: that is its result, not a missing one.
+  return !!evidence.recorder && !evidence.recorder.refused && (!evidence.recorder.stored || !evidence.recorder.opened)
+    || evidence.handsLane?.drawn === false || evidence.timeline?.stored === false;
 }
 
 /** Event categories are finite: exception text and generated paths stay in the private journal. */

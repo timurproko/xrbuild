@@ -130,6 +130,28 @@ test('Next in a Quest connection step cuts its waits short, still asks its quest
   assert.deepEqual(readings.at(-1), { label: 'Quest connection', step: 'recovery', movedOn: true });
 });
 
+// Intent: during each timed Cable wait the screen names the observation in progress in a few words, so the answer just
+// given does not stay on screen through it; the waits keep their lengths. The dialog shows a running step's display
+// text, so the display text is what the test reads.
+test('each answer in the Cable step is followed on screen by the Cable observation in progress and its length', { timeout: 30000 }, async () => {
+  const { run, readers, io } = standIn(), shown = [];
+  const times = { pollMs: 20, readMs: 1000, idleS: 0.2, legS: 1, settleS: 1, restartS: 2, playAnswerS: 5, wifiAloneS: 2, lagS: 0.05 };
+  await connectionCheck(run, { ...io, begin: part => part === 'cable', instruction: (text, display) => shown.push(display),
+    ask: async (question, choices) => { shown.push(`? ${question}`); return choices[0]; } }, { readers, times });
+  assert.deepEqual(shown, [
+    '? Plug the Quest into this PC by USB, put it on and stay in the home view. Continue when ready.',
+    'Cable: settling, 0.05 s', 'Cable: idle, 0.2 s',
+    '? Leave the cable in. Take the headset off and set it down. Continue when its screen has gone dark.',
+    'Cable: asleep, 1 s',
+    '? Put the headset back on. Continue when you see the home view.',
+    'Cable: settling, 0.05 s', 'Cable: awake, 1 s', 'Cable: Play with the cable in',
+    '? Unplug the USB cable from the Quest. Continue once it is out.',
+    'Cable: unplugged, up to 1 s', 'Cable: Play unplugged',
+    '? Plug the USB cable back into the Quest. Continue once it is in.',
+    'Cable: replugged, up to 1 s',
+  ]);
+});
+
 test('Debug Tests offers the Quest connection check with its three steps, and the console script does not', () => {
   const check = catalog().find(item => item.id === 'connection');
   assert.deepEqual([check.number, check.platforms, check.parts.map(part => part.id)], [22, ['headset'], ['cable', 'wifi', 'recovery']]);

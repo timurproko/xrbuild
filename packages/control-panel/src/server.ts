@@ -52,6 +52,7 @@ import { HandsTools } from './hands-tools.ts';
 import { DebugTests } from './debug-tests.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { dataDir } from './env.ts';
+import { userProfileRoot } from './screenshots.ts';
 import { DebugSession } from './debug-session.ts';
 import { CalibrationTools } from './calibration-tools.ts';
 import { canonicalPath } from './workspace.ts';
@@ -85,8 +86,11 @@ export interface ServerOptions {
   workspace?: string;
   /** the project repository root (explicit value, else the integration workspace) */
   projects?: string;
+  /** Debug Tests results (default: the person's `.xrbuild/diagnostics`). */
   diagnosticsDir?: string;
   debugTestRunner?: ConstructorParameters<typeof DebugTests>[1];
+  /** Where earlier versions kept Debug Tests results; set only by a real launch, so its results move once. */
+  legacyDiagnosticsDir?: string;
   port?: number;
   frontPid?: number;
   workspaceKind?: WorkspaceKind;
@@ -379,7 +383,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const calibrationRoutePort = createCalibrationPort(calibrationTools);
   const extensionRoutePort = createPanelExtensionsPort(panel);
   const browserPolicyRoutePort = createBrowserPolicyPort(panel, port);
-  const debugTests = new DebugTests({ core, port, archive: new TestArchive(opts.diagnosticsDir ?? path.join(dataDir(), 'diagnostics'), {projects, recycle: async (id,dir) => {
+  const debugTests = new DebugTests({ core, port, archive: new TestArchive(opts.diagnosticsDir ?? path.join(userProfileRoot(), 'diagnostics'), {projects, recycle: async (id,dir) => {
       const p=await findProject(id).catch(e=>{if(e instanceof HttpError && e.status===404)return null;throw e;});
       if (p) {
         if (p.origin==='bundled' || path.relative(dir,p.dir)!=='') throw new HttpError(409,'The disposable project has changed.');
@@ -389,7 +393,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         assertWritablePath(core,projects,dir); await fs.rm(dir,{recursive:true,force:true});
       }
       events.emit('projects-changed',{});
-    }}),
+    }}, opts.legacyDiagnosticsDir),
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
     hold: () => panel.acquireTestCapture(),
     outputLines: since => panel.headsetOutputLines(since),
@@ -945,7 +949,7 @@ export { hiddenNodeInvocation } from './panel-front-lifecycle.ts';
  * Single-instance start (design D2): when a panel already answers on the port, only open the
  * browser on it; when another program holds the port, give up with a message.
  */
-type LaunchOptions = { port: number; open: boolean; repo?: string; workspace?: string; projects?: string; workspaceKind?: WorkspaceKind; developerMode?: boolean; autoRoute?: AutoRouteOptions; shortcutRecovery?: ShortcutRecoveryOptions; browser?: (url: string) => void };
+type LaunchOptions = { port: number; open: boolean; repo?: string; workspace?: string; projects?: string; workspaceKind?: WorkspaceKind; developerMode?: boolean; autoRoute?: AutoRouteOptions; shortcutRecovery?: ShortcutRecoveryOptions; browser?: (url: string) => void; legacyDiagnosticsDir?: string };
 type LaunchRefusal = { result: 'already-running' | 'workspace-mismatch' | 'port-taken'; server: null };
 
 async function existingLaunch(opts: LaunchOptions, selectedProjects: string): Promise<LaunchRefusal | null> {
@@ -986,7 +990,7 @@ export async function launch(opts: LaunchOptions): Promise<{ result: 'started'; 
   const selectedProjects = opts.projects ?? projectsDir(process.env, opts.workspace ?? WORKSPACE);
   const existing = await existingLaunch(opts, selectedProjects);
   if (existing) return existing;
-  const s = createServer({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects: selectedProjects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute });
+  const s = createServer({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects: selectedProjects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute, legacyDiagnosticsDir: opts.legacyDiagnosticsDir });
   // All plugin children inherit the running core, never a stale shell selection.
   Object.assign(process.env, pluginEnvironment(s.panel.repo));
   await s.panel.rememberUpdateStartup();
@@ -1009,7 +1013,7 @@ async function launchFront(opts: LaunchOptions) {
   const projects = opts.projects ?? projectsDir(process.env, opts.workspace ?? WORKSPACE);
   const existing = await existingLaunch(opts, projects);
   if (existing) return existing;
-  const supervisor = frontSupervisor({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute });
+  const supervisor = frontSupervisor({ port: opts.port, repo: opts.repo, workspace: opts.workspace, projects, workspaceKind: opts.workspaceKind, developerMode: opts.developerMode, autoRoute: opts.autoRoute, legacyDiagnosticsDir: opts.legacyDiagnosticsDir });
   await supervisor.start();
   const url = `http://127.0.0.1:${opts.port}/`;
   log(`[panel] listening on ${url} (core ${opts.repo ?? REPO}, workspace ${opts.workspace ?? WORKSPACE}, projects ${projects})`);
@@ -1052,6 +1056,7 @@ async function main(): Promise<void> {
     developerMode: developerModeForLaunch(shortcutLaunch, workspaceKind),
     autoRoute: autoRoute ? { explicitProjects, argv: process.argv.slice(1), cwd: process.cwd(), execPath: process.execPath } : undefined,
     shortcutRecovery: shortcutLaunch ? { marker: shortcutLaunch } : undefined,
+    legacyDiagnosticsDir: path.join(dataDir(), 'diagnostics'),
   });
   if (r.result === 'port-taken' || r.result === 'workspace-mismatch') process.exitCode = 1;
   if (r.result === 'started') {
