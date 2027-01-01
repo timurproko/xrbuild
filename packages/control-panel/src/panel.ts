@@ -169,6 +169,7 @@ async function packageGraphFiles(root: string): Promise<string[]> {
     for (const entry of await fs.readdir(path.join(root, rel), { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; })) {
       if (PACKAGE_GRAPH_IGNORED.has(entry.name) || isCoreCopyBackup(entry.name) || entry.isSymbolicLink()) continue;
       const next = path.join(rel, entry.name);
+      if (next === path.join('config', 'plugins', 'platform-headset', 'toolchains')) continue;
       if (entry.isDirectory()) children.push(next);
       else if (entry.name === 'package.json' || (!rel && entry.name === 'pnpm-workspace.yaml')) files.push(next);
     }

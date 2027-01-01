@@ -60,7 +60,9 @@ const setupItem = ({ id, label, state, detail, installable, termsUrl, update }: 
 type Ports = { prerequisites?: PrerequisitePorts; /** Where a test's builds are read; without it, a test lists none. */ builds?: BuildPorts; core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>;
   /** Holds the host for a test; `browser` is where its Browser launches open. */ hold(browser?: string | null): () => void;
   /** The program holding the connection from a client port, or null when it cannot be read. */ requester?(clientPort: number): Promise<string | null>;
-  /** The panel's Output lines since a time, for the report of a headset run. */ outputLines?(since: number): { at: number; line: string }[]; /** Ends a capture still recording when the run ends. */ endCaptures?(): Promise<void> };
+  /** The panel's Output lines since a time, for the report of a headset run. */ outputLines?(since: number): { at: number; line: string }[];
+  watchPackage?(projectId: string, line: (text: string) => void): () => void;
+  /** Ends a capture still recording when the run ends. */ endCaptures?(): Promise<void> };
 export class DebugTests {
   private readonly ports: Ports;
   private active: CheckRun | null = null;
@@ -316,6 +318,7 @@ export class DebugTests {
           observations.push({ part:startedParts[index] ?? run.current, samples: phase.samples.map(sample => Object.fromEntries(Object.entries(sample).filter(([key,value]) => ['t','pageFps','frameMs','handsHz','hands','eyeW','eyeH'].includes(key) && typeof value === 'number' && Number.isFinite(value)))) });
         }
       },
+      watchPackage: this.ports.watchPackage,
       createLog: file => {
         fs.writeFileSync(file, '', { flag:'wx', mode:0o600 });
         const record = (line = '') => fs.appendFileSync(file, diagnosticLog(line)+'\n');
