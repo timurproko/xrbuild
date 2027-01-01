@@ -1,5 +1,6 @@
 import type { CommandsModel, VoiceSettings } from '../types.ts';
 import type { WorkerReply, WorkerRequest } from './worker.ts';
+import { voiceAssetHosts } from '../asset-hosts.ts';
 
 export interface ModelStatus { state: 'idle' | 'loading' | 'ready' | 'failed'; device?: string; loadMs?: number; message?: string; loaded?: number; total?: number }
 
@@ -26,6 +27,7 @@ const DEVICES = { gpu: ['webgpu'], cpu: ['wasm'], either: ['webgpu', 'wasm'] } a
  * sentence when the app chose to load on first use. `Either` tries the graphics card and falls back to the processor.
  */
 export function createWorkerModel(options: WorkerModelOptions): CommandsModel & ModelStatusSource & { load(): Promise<ModelStatus> } {
+  const local = voiceAssetHosts();
   let worker: Worker | null = null, serial = 0, loading: Promise<ModelStatus> | null = null;
   let status: ModelStatus = { state: 'idle' };
   const waiting = new Map<number, { resolve(reply: WorkerReply): void; progress?(reply: WorkerReply): void }>();
@@ -63,7 +65,7 @@ export function createWorkerModel(options: WorkerModelOptions): CommandsModel & 
     // A page with no Web Worker or a worker that cannot start is a failed model, shown as one, not an unhandled rejection.
     try {
       for (const device of DEVICES[options.device]) {
-        const reply = await request({ type: 'load', id: ++serial, options: { device, modelHost: options.modelHost, runtimeHost: options.runtimeHost, dtype: options.dtype } },
+        const reply = await request({ type: 'load', id: ++serial, options: { device, modelHost: options.modelHost ?? local?.commands, runtimeHost: options.runtimeHost ?? local?.runtime, dtype: options.dtype } },
           progress => { if (progress.type === 'progress' && progress.total) set({ state: 'loading', loaded: progress.loaded, total: progress.total }); });
         if (reply.type === 'ready') { set({ state: 'ready', device: reply.device, loadMs: reply.loadMs }); return status; }
         if (reply.type === 'error') failure = reply.message;

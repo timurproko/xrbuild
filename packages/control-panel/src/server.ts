@@ -41,6 +41,7 @@ import { createProjectsPort } from './features/projects/port.ts';
 import { describeProject } from './features/projects/describe.ts';
 import { createPanelRoutes, type PanelFeaturePorts } from './features/index.ts';
 import { servePreviewFile } from './features/run/preview-file.ts';
+import { missingVoiceFiles, voiceFiles, voiceServedPath, voiceStoreRoot } from './voice-model-store.ts';
 import { launchRunAction } from './features/run/launch.ts';
 import { projectSettingsRoute, runSettingsProjectRoute } from './features/settings/routes.ts';
 import { developmentSnapshotRefusal } from './features/update/routes.ts';
@@ -596,6 +597,18 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('connection', 'close');
       return sendJson(res, 503, { error: 'The panel is restarting' });
     }
+    if (parts[0] === 'api' && parts[1] === 'voice-files' && parts.length > 3 && ['GET', 'HEAD'].includes(method)) {
+      let scope: URLSearchParams;
+      try { scope = new URLSearchParams(Buffer.from(parts[2], 'base64url').toString('utf8')); }
+      catch { throw new HttpError(404, 'Voice model scope is not active'); }
+      if (!panel.componentSettingsScope(scope)) throw new HttpError(404, 'Voice model scope is not active');
+      const requested = parts.slice(3).join('/');
+      const entry = (await voiceFiles(core)).find(file => voiceServedPath(file) === requested);
+      if (!entry || (await missingVoiceFiles(core, panel.workspace, [entry])).length) throw new HttpError(404, 'Voice model file is missing or damaged');
+      if (!panel.componentSettingsScope(scope)) throw new HttpError(404, 'Voice model scope is not active');
+      serveStatic(res, voiceStoreRoot(panel.workspace), entry.path);
+      return;
+    }
     const updateSnapshotRefusal = developmentSnapshotRefusal(method, url.pathname, opts.devSnapshot ?? !!process.env.XRB_DEV_SNAPSHOT);
     if (updateSnapshotRefusal) return sendJson(res, updateSnapshotRefusal.status, updateSnapshotRefusal.body);
     // A person's action is never refused or delayed by background rebuilds: they stop first, and the request counts as
@@ -807,7 +820,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   server = http.createServer((req, res) => {
     const mutation = !['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? 'GET') && !/^\/api\/(?:restart|quit)\/?(?:\?|$)/.test(req.url ?? '');
     if (mutation) activeMutations.add(req);
-    const localRead = /^\/api\/hands\/correction\/module\//.test(req.url ?? '') || /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/(?:component-settings|app-cursor|headset-pointer|app-rendering|app-settings)(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
+    const localRead = /^\/api\/voice-files\//.test(req.url ?? '') || /^\/api\/hands\/correction\/module\//.test(req.url ?? '') || /^\/api\/debug\/overlay(?:\?|$)/.test(req.url ?? '') || req.url === '/api/projects' || /^\/api\/(?:component-settings|app-cursor|headset-pointer|app-rendering|app-settings)(?:\?|$)/.test(req.url ?? '') || /^\/api\/projects\/(?:[^/?]+\/){1,2}icon(?:\?|$)/.test(req.url ?? '')
       || /^\/preview\//.test(req.url ?? '');
     const previewProjectionRead = /^\/api\/preview\/(?:projection|hands)(?:\?|$)/.test(req.url ?? '');
     let loopbackOrigin = '';

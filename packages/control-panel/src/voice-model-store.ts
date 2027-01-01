@@ -45,6 +45,11 @@ export async function voiceFiles(core: string): Promise<VoiceFile[]> {
 
 export const voiceStoreRoot = (workspace: string) => path.join(workspace, 'models', 'voice-assistant');
 
+/** Transformers requests the Hugging Face model id and revision before its file name. */
+export const voiceServedPath = (file: VoiceFile) => file.path.startsWith('commands/')
+  ? `commands-model/onnx-community/functiongemma-270m-it-ONNX/resolve/main/${file.path.slice('commands/'.length)}`
+  : file.path;
+
 async function validFile(file: string, entry: VoiceFile): Promise<boolean> {
   try {
     const stat = await fs.lstat(file);
