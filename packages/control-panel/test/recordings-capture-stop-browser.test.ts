@@ -301,6 +301,35 @@ test('the run status counts a Hands take in red and shows Saving in red for a ta
   });
 });
 
+// Intent: the reported bug (XR2-1259) that a Hands take's header counter started at the time since the capture button appeared,
+// up to the clip limit, and stayed there, though the take had just begun. A take started well after the button appeared, with
+// the shortest clip limit so the wait is short, first shows 00:00.
+test('a Hands take started a while after the capture button appeared starts its counter at 00:00', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const f = await fixture(t);
+  await f.limit(5);
+  await withBrowser(async session => {
+    const { evaluate, send, navigate } = session as Session & { navigate(url: string, ready: string): Promise<void> }, ui = runBar(session);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/', f.origin).href, `!!([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample')))`);
+    await evaluate(`([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample'))).click()`);
+    await ui.until(`!!document.querySelector('#run-dock button.ds-run-button[aria-label="Start"]:not(:disabled)')`, 'Start is offered');
+    await ui.click('#run-dock button.ds-run-button[aria-label="Start"]');
+    await ui.until(`${CHIP}.textContent.trim() === 'Running'`, 'the app runs');
+    const page = f.page();
+    await ui.mode('hands');
+    const ready = `(() => { const b = ${BAR}; return b.label === 'Record hands' && !b.disabled && b.status === 'Running'; })()`;
+    await ui.until(ready, 'Record hands is offered', 15000);
+    // Longer than the 5 s limit, so a counter that adds this wait to the new take's time reads the limit at once.
+    await sleep(7000);
+    await ui.until(ready, 'Record hands is still offered');
+    await ui.click('#run-dock .ds-run-control .shot-camera');
+    await ui.until(`(() => { const b = ${BAR}; return b.label === 'Stop recording' && !b.disabled; })()`, 'the button records and offers to stop', 5000);
+    await ui.until(`/^\\d\\d:\\d\\d$/.test(${DRAWN})`, 'the counter shows');
+    assert.equal(await evaluate(DRAWN), '00:00', 'the counter starts at 00:00, whatever the time since the button appeared');
+    page.close();
+  });
+});
+
 // Intent: the reported case where a Debug test ended its Hands take and closed its app, and the capture button kept the red
 // recording look with no app running. Whether the test's own check stops the take before its cleanup closes the app, or the
 // take still records when the app closes, the button ends as it was before any take, and so after the page reloads.
