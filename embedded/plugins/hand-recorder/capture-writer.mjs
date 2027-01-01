@@ -74,9 +74,10 @@ export async function createCaptureWriter(home,options) {
   }).catch(e=>{fail('storage-write-failed');throw e;}); chain.catch(()=>{}); await chain; if(exhausted)throw new Error('The take\'s timeline budget is exhausted'); };
   // Closing is verified: the activity slot is released only once the file is really closed (closing a closed handle is a no-op).
   const release=async()=>{if(closed&&cleanupVerified)return;closed=true;admitting=false;await handle.close();demand(!stagingFault,'A staged copy of the take was not verifiably closed');cleanupVerified=true;};
-  // The file this writer holds open is still the one at its path, never a file someone put there.
-  const sameFile=(a,b)=>b.isFile()&&a.dev===b.dev&&a.ino===b.ino;
-  const owns=async()=>demand(sameFile(await handle.stat(),await fs.lstat(file)),'The recording file is no longer this take\'s');
+  // The file this writer holds open is still the one at its path, never a file someone put there. Identities are read as bigints:
+  // a Windows file ID has 64 bits, and two IDs that differ only beyond a number's 53 bits read as the same number.
+  const big={bigint:true},sameFile=(a,b)=>b.isFile()&&a.dev===b.dev&&a.ino===b.ino;
+  const owns=async()=>demand(sameFile(await handle.stat(big),await fs.lstat(file,big)),'The recording file is no longer this take\'s');
   // Drops every event at or after `end`, which is only needed when a take stopped earlier than what was already written. The
   // events before `end` that share a chunk with later ones are recompressed into a staged copy of the file that replaces it in
   // one step, so the bytes already synced stay whole until the replacement is complete.
@@ -91,9 +92,9 @@ export async function createCaptureWriter(home,options) {
     events.forEach((e,i)=>{trackFirst[decoded.trackAt[i]]??=e.offsetMs;});
     await owns(); const staged=`${file}.trim-${randomUUID()}`,out=await fs.open(staged,'wx'); let complete=false,mine=null;
     // Only the staged file this writer made is ever replaced in, or removed; a file that took its place, or one whose identity was never read, is left alone.
-    const ours=async()=>{const now=mine&&await fs.lstat(staged).catch(()=>null);return now&&sameFile(mine,now);};
+    const ours=async()=>{const now=mine&&await fs.lstat(staged,big).catch(()=>null);return now&&sameFile(mine,now);};
     try {
-      mine=await out.stat();
+      mine=await out.stat(big);
       for(let at=0;at<entry.at;){const n=Math.min(1<<20,entry.at-at),block=Buffer.allocUnsafe(n),got=await handle.read(block,0,n,at);demand(got.bytesRead===n,'Truncated recording');await writeAll(out,block);at+=n;}
       await writeAll(out,frame); await out.sync(); complete=true;
     } finally {
@@ -102,11 +103,11 @@ export async function createCaptureWriter(home,options) {
       if(closing)throw closing;
     }
     await owns(); demand(await ours(),'The staged recording is no longer this take\'s');
-    const held=await handle.stat(); await handle.close();
+    const held=await handle.stat(big); await handle.close();
     // The file is replaced only while it is still the one this writer held; otherwise it is left as found, with the staged copy removed.
-    try { demand(sameFile(held,await fs.lstat(file)),'The recording file is no longer this take\'s'); demand(await ours(),'The staged recording is no longer this take\'s'); await fs.rename(staged,file); }
-    catch(error) { if(await fs.lstat(file).then(now=>sameFile(held,now),()=>false))handle=await fs.open(file,'r+'); if(await ours())await fs.rm(staged,{force:true}); throw error; }
-    handle=await fs.open(file,'r+'); demand(sameFile(mine,await handle.stat()),'The recording file is no longer this take\'s'); chunks.length=first; position=entry.at+frame.length;
+    try { demand(sameFile(held,await fs.lstat(file,big)),'The recording file is no longer this take\'s'); demand(await ours(),'The staged recording is no longer this take\'s'); await fs.rename(staged,file); }
+    catch(error) { if(await fs.lstat(file,big).then(now=>sameFile(held,now),()=>false))handle=await fs.open(file,'r+'); if(await ours())await fs.rm(staged,{force:true}); throw error; }
+    handle=await fs.open(file,'r+'); demand(sameFile(mine,await handle.stat(big)),'The recording file is no longer this take\'s'); chunks.length=first; position=entry.at+frame.length;
     chunks.push({at:entry.at,compressed,raw:part.length,events:kept,firstMs:events[0].offsetMs,lastMs:events.at(-1).offsetMs,firstClip:events[0].clipSequence,lastClip:events.at(-1).clipSequence,trackFirst});
   };
   const api={ id,generation:id,file,

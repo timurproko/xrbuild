@@ -17,6 +17,9 @@ const missing = error => { if (error.code === 'ENOENT') return null; throw error
 /** What tells one version of a file from another: where it is stored, its size and both of its change times. */
 export const identityOf = stat => ({ dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs });
 const KEYS = ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs'], sameIdentity = (a, b, keys = KEYS) => !!a && keys.every(key => a[key] === b[key]);
+// What decides that a claim or a folder is ours is read as bigints: a Windows file ID has 64 bits, and two IDs that differ only beyond
+// a number's 53 bits read as the same number. A proof saved as numbers by an earlier version is still compared as it was saved.
+const BIG = { bigint: true }, savedAs = (kept, id) => typeof kept === 'string' ? kept === String(id) : kept === Number(id);
 const finiteView = view => view === null || !!view && [view.x0, view.y0].every(Number.isFinite) && Number.isFinite(view.size) && view.size > 0;
 
 /** The saved still when it is well formed and was made from the take file as it is now, otherwise null. */
@@ -143,15 +146,15 @@ async function removeOnce(root, id, { raw, hash = null, identity = null, meta = 
   try { await ordinaryDirectory(dir); first = await eligible(); } catch { return false; }
   if (!first) return false;
   let held;
-  try { lock = await fs.open(lockFile, 'wx'); held = await lock.stat(); } catch { await lock?.close(); return false; }
+  try { lock = await fs.open(lockFile, 'wx'); held = await lock.stat(BIG); } catch { await lock?.close(); return false; }
   // Only the claim file this clean-up created is ever removed: a claim at the same name in a folder that replaced this one belongs to someone else.
   const release = async () => {
-    const now = await fs.lstat(lockFile).catch(() => null);
+    const now = await fs.lstat(lockFile, BIG).catch(() => null);
     if (now && now.dev === held.dev && now.ino === held.ino) await fs.rm(lockFile, { force: true });
   };
   // The folder that holds the claim is the one everything below is verified about; a folder put at the name later is another one.
   let claimed = null;
-  try { claimed = await fs.lstat(dir); } catch { await lock.close(); await release(); return false; }
+  try { claimed = await fs.lstat(dir, BIG); } catch { await lock.close(); await release(); return false; }
   let redundant = false, digest = null, verifiedRaw = null, orphan = false;
   try {
     const again = await eligible().catch(() => null);
@@ -170,9 +173,9 @@ async function removeOnce(root, id, { raw, hash = null, identity = null, meta = 
   // The proof that this copy was retired as redundant is written first and kept beside it, never inside it, where a partial removal could take it.
   try {
     await ordinaryDirectory(retiredRoot(root), true);
-    await fs.writeFile(proofOf(retired), JSON.stringify({ version: 1, id, hash: digest, dev: claimed.dev, ino: claimed.ino }), { flag: 'wx' });
+    await fs.writeFile(proofOf(retired), JSON.stringify({ version: 1, id, hash: digest, dev: String(claimed.dev), ino: String(claimed.ino) }), { flag: 'wx' });
     // Checked last, after the slow steps: the folder is still the claimed one and the raw file is still the one that was hashed.
-    const rawNow = orphan ? null : await fs.lstat(raw), now = await fs.lstat(dir);
+    const rawNow = orphan ? null : await fs.lstat(raw), now = await fs.lstat(dir, BIG);
     demand(claimed.isDirectory() && !claimed.isSymbolicLink() && now.isDirectory() && !now.isSymbolicLink() && now.dev === claimed.dev && now.ino === claimed.ino, 'Journal folder changed after it was verified');
     if (orphan) demand(!await fs.lstat(raw).catch(missing) && !await fs.lstat(meta).catch(missing), 'Recording appeared after it was verified');
     else demand(sameIdentity(verifiedRaw, rawNow), 'Recording changed after it was verified');
@@ -194,9 +197,9 @@ async function removeOwned(copy, id) {
   if (!proof?.isFile() || proof.size > 1024) return;
   let value; try { value = (await boundedJSON(proofFile, 1024)).value; } catch { return; }
   // The directory is looked at only after the proof is read, and removed with nothing awaited in between.
-  const stat = await fs.lstat(copy).catch(missing);
+  const stat = await fs.lstat(copy, BIG).catch(missing);
   if (!stat) { await fs.rm(proofFile, { force: true }); return; }
-  const owned = value?.version === 1 && value.id === id && typeof value.hash === 'string' && stat.isDirectory() && !stat.isSymbolicLink() && value.dev === stat.dev && value.ino === stat.ino;
+  const owned = value?.version === 1 && value.id === id && typeof value.hash === 'string' && stat.isDirectory() && !stat.isSymbolicLink() && savedAs(value.dev, stat.dev) && savedAs(value.ino, stat.ino);
   if (owned) { await fs.rm(copy, { recursive: true, force: true }); await fs.rm(proofFile, { force: true }); }
 }
 /** Finishes the removal of this take's own retired journal copies, which live only in the folder this code retires them into. */
