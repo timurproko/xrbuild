@@ -6677,7 +6677,7 @@ The host SHALL show its window when it is told to, also when the panel started i
 
 ### Requirement: Apps stacks in a narrow window
 
-Apps and Debug Tests SHALL stack their list above their content wherever the window is too narrow to show both side by side, 758px under 1200px, instead of scrolling sideways. Stacked, every card SHALL use 12px inline padding, so the cards line up.
+Apps, Debug Tests, Settings and Plugins SHALL stack their sidebar above their content below 758 px instead of scrolling sideways, and use 12 px inline padding on stacked cards. While side by side, Apps SHALL fit the displayed sidebar to the space left by the details minimum, gap and padding on load and on window resize, without changing the saved width.
 
 #### Scenario: Desktop Render in a 390px window
 - **WHEN** a person opens Desktop Render in a 390px-wide window
@@ -6690,6 +6690,20 @@ Apps and Debug Tests SHALL stack their list above their content wherever the win
 #### Scenario: Wide enough for both
 - **WHEN** the Apps window is 758px wide or wider
 - **THEN** the app list stays beside the app's cards
+
+#### Scenario: Settings and Plugins below the workspace breakpoint
+- **WHEN** a person opens Settings or Plugins at 757 px or narrower
+- **THEN** the sidebar is above the details, both lie inside the viewport, and the page does not scroll sideways
+
+#### Scenario: Settings and Plugins at the workspace breakpoint
+- **WHEN** a person opens Settings or Plugins at 758 px
+- **THEN** the sidebar and details are side by side and the page does not scroll sideways
+
+#### Scenario: Narrow and widen after dragging the Apps sidebar
+- **GIVEN** a person drags the Apps sidebar to 400 px in a window wide enough to show it
+- **WHEN** the person narrows the window to 800 px without reloading
+- **THEN** the sidebar gets narrower, the details stay beside it, and the page does not scroll sideways
+- **AND** when the window returns to its former width the sidebar returns to 400 px without another drag
 
 ### Requirement: Browser launch removes its preview profiles
 
