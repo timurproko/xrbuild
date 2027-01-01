@@ -26,7 +26,6 @@ test('an opening the host refuses rejects with its reason, closes the clip and f
   assert.equal((await clip.closed).ok, false);
   assert.doesNotThrow(() => start());
 });
-
 test('a clip stopped as soon as its first frame went in opens and closes from one stopped answer', async () => {
   const { runner, idOf, start } = fixture();
   const clip = start();
@@ -34,7 +33,6 @@ test('a clip stopped as soon as its first frame went in opens and closes from on
   assert.deepEqual(await clip.opened, { width: 1280, height: 360, stereo: false });
   assert.deepEqual(await clip.closed, { ok: true, frames: 31, dropped: 2, durationMs: 1033, width: 1280, height: 360, stereo: false });
 });
-
 test('a repeated Stop and an answer for another clip change nothing; only the clip\'s own terminal answer closes it', async () => {
   const { runner, idOf, lines, settled, start } = fixture();
   const clip = start();
@@ -50,7 +48,6 @@ test('a repeated Stop and an answer for another clip change nothing; only the cl
   clip.stop();
   assert.equal(lines.filter(line => line.startsWith('x')).length, 2, 'a closed clip is never written to again');
 });
-
 test('a Stop on a dead pipe leaves the clip open until the host process ends', async () => {
   const { runner, child, stdin, lines, idOf, settled, start } = fixture();
   const clip = start();
@@ -63,7 +60,6 @@ test('a Stop on a dead pipe leaves the clip open until the host process ends', a
   child.emit('close', 1);
   assert.deepEqual(await clip.closed, { ok: false, frames: 0, dropped: 0, durationMs: 0, width: 0, height: 0, stereo: false, reason: 'The app ended before the recording was stopped.' });
 });
-
 test('the host ending before a first frame rejects the opening and closes the clip', async () => {
   const { child, start } = fixture();
   const clip = start();

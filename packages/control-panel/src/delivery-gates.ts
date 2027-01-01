@@ -20,14 +20,11 @@ export class DeliveryGateError extends Error {
     this.name = 'DeliveryGateError'; this.findings = findings;
   }
 }
-// The pinned public CEF 151 archive ships upstream build paths and platform filesystem constants. The pinned FFmpeg shared build's DLLs trip the scan only on binary noise and URL formats.
+// The pinned public CEF 151 archive ships upstream build paths and platform filesystem constants.
 // Compatibility remains unchanged; plugin reviews do NOT inherit this whole-file path exception.
 export const REVIEWED_RUNTIME_PATH_HASHES: Readonly<Record<string, string>> = Object.freeze({
   'runtime/libcef.dll': '5f2ffb8f622bfb50caeb565d0e3ce205a4a64af95a8e3e4d34bf71f94d2650bf',
   'runtime/dxil.dll': '0850398076e9e30cd9ac28fc7d56a7d350ea755b0f3b6b2fc8f35a930888c845',
-  'runtime/avcodec-63.dll': 'c4286196853fbd55705f903f891b14a2cbb5257a934a998701940fe86b49a8dc',
-  'runtime/avformat-63.dll': '693514b79f83f68209ead97d971e90af1198467be3943bef0b6c5944a9ff3da3',
-  'runtime/avfilter-12.dll': '77e6d845e00173adeb38d2cca3dd3ef6478edbf92310c8f7ec68c7f64ef39b6d',
 });
 
 /**

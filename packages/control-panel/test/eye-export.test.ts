@@ -26,13 +26,11 @@ test('the program is asked for one half of one input and one output, and its cle
   await exportEye({ ...request, eye: 'right' });
   assert.equal(await fs.readFile(request.output, 'utf8'), `crop=iw/2:ih:iw/2:0,format=nv12:${request.input}`);
 });
-
 test('a clip with a cut-off tail is read from the pipe carrying its playable bytes, not from the file', () => {
   const base = { eye: 'left' as const, input: 'clip.mp4', output: 'eye.mp4', format: 'h264' as const, encoder: 'h264_nvenc', width: 320, height: 120 };
   assert.equal(eyeArguments({ ...base, bytes: 2000 })[eyeArguments({ ...base, bytes: 2000 }).indexOf('-i') + 1], 'pipe:0');
   assert.equal(eyeArguments(base)[eyeArguments(base).indexOf('-i') + 1], 'clip.mp4');
 });
-
 test('each eye is its own half, an HEVC eye keeps the hvc1 tag, and the rate follows the eye\'s size', () => {
   const base = { input: 'in.mp4', output: 'out.mp4', width: 3840, height: 1080 };
   const left = eyeArguments({ ...base, eye: 'left', format: 'hevc', encoder: 'hevc_nvenc' });
@@ -43,7 +41,6 @@ test('each eye is its own half, an HEVC eye keeps the hvc1 tag, and the rate fol
   assert.equal(left.at(-1), 'out.mp4');
   assert.equal(eyeArguments({ ...base, eye: 'right', format: 'h264', encoder: 'h264_nvenc' }).includes('-tag:v'), false);
 });
-
 test('the reason the program gives is the reason the person reads, and an exit with no file is a failure', async t => {
   const refused = await standIn(t, `console.error('Warning: first line'); console.error('No H.264 encoder is available on this PC.'); process.exit(1);`);
   await assert.rejects(exportEye({ ...refused.request, eye: 'left' }), (error: unknown) => error instanceof EyeExportError && error.message === 'No H.264 encoder is available on this PC.');
@@ -52,7 +49,6 @@ test('the reason the program gives is the reason the person reads, and an exit w
   const noProgram = await standIn(t, ``);
   await assert.rejects(exportEye({ ...noProgram.request, exe: path.join(noProgram.dir, 'missing.exe'), eye: 'left' }), /could not start/);
 });
-
 test('an aborted export stops the program and one that never ends is stopped at the time limit', async t => {
   const { dir, request } = await standIn(t, `
     const { writeFileSync } = await import('node:fs');
@@ -112,7 +108,6 @@ test('a program that cannot be stopped is answered after a grace and its output 
   child.emit('close', 0);
   await error.closed;
 });
-
 test('an output that passes its byte budget stops the host, and one inside it is left to finish', async t => {
   const growing = await standIn(t, `
     const { writeFileSync, appendFileSync } = await import('node:fs');

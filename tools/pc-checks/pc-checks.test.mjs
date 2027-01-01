@@ -680,7 +680,7 @@ test('a Debug Tests log names its files from the person\'s folder, never by the 
 // XR2-979 pc-capture (comparison design, captain's run XR2-983): the Video part records through the Recordings library, in every format the
 // GPU offers, in 2D and then in 3D of one Station display, reads each clip back by byte range and exports each eye of the stereo one; a display that cannot
 // switch says so for that view instead of failing the check.
-for (const mode of ['reads', 'unswitchable', 'broken']) test(`the recordings Video part ${mode === 'reads' ? 'records every offered format in 2D then 3D, reads each clip back and exports each eye of the 3D ones' : mode === 'broken' ? 'fails the saved report with its reason when a stored clip cannot be read back' : 'says a display that cannot switch views was not tested'}`, async t => {
+for (const mode of ['reads', 'unswitchable', 'broken', 'lingering']) test(`the recordings Video part ${mode === 'reads' ? 'records every offered format in 2D then 3D, reads each clip back and exports each eye of the 3D ones' : mode === 'broken' ? 'fails the saved report with its reason when a stored clip cannot be read back' : mode === 'lingering' ? 'names a recorder the library still reports recording at teardown as a fault' : 'says a display that cannot switch views was not tested'}`, async t => {
   const switchable = mode !== 'unswitchable';
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-video' });
   const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' });
@@ -712,7 +712,7 @@ for (const mode of ['reads', 'unswitchable', 'broken']) test(`the recordings Vid
       if (url.pathname === '/api/screenshots/video-formats') return send({ formats: ['h264', 'hevc'] });
       if (url.pathname === '/api/screenshots/video-start') { asked.push(JSON.parse(body || '{}').format); recording = true; pending = { ...clip(), id: `${clip().id.slice(0, -4)}${String(++starts).padStart(4, '0')}` }; return send({ id: pending.id }); }
       if (url.pathname === '/api/screenshots/video-stop') { recording = false; const stopped = pending; taken.push(pending); pending = null; return send(stopped); }
-      if (url.pathname === '/api/screenshots/list') return send({ screenshots: [], videos: taken, video: { phase: pending ? 'recording' : 'idle' }, capture: { available: true, platform: 'desktop', busy: false } });
+      if (url.pathname === '/api/screenshots/list') return send({ screenshots: [], videos: taken, video: { phase: pending || mode === 'lingering' ? 'recording' : 'idle' }, capture: { available: true, platform: 'desktop', busy: false } });
       if (url.pathname === '/api/screenshots/video' && mode === 'broken') return send({ error: 'gone' }, 404);
       if (url.pathname === '/api/screenshots/video') { res.writeHead(206, { 'content-type': 'video/mp4' }); return res.end(ftyp); }
       if (url.pathname === '/api/screenshots/video-eye') { res.writeHead(200, { 'content-type': 'video/mp4' }); return res.end(Buffer.concat([ftyp, Buffer.alloc(4072, url.searchParams.get('eye') === 'left' ? 1 : 2)])); }
@@ -732,6 +732,7 @@ for (const mode of ['reads', 'unswitchable', 'broken']) test(`the recordings Vid
     assert.deepEqual(faults.slice(0, 2), ['Video H.264 2D: the stored clip could not be fetched.', 'Video H.264 3D: the stored clip could not be fetched.']);
     return;
   }
+  if (mode === 'lingering') return assert.deepEqual(faults, ['Video teardown: the recorder is still recording.']);
   assert.deepEqual(faults, [], 'a clip whose decoding was not observed is not a failure');
   assert.ok(!calls.some(call => call.includes('hand-recorder')), 'the Video part leaves photos and Hands alone');
   if (!switchable) {

@@ -75,3 +75,13 @@ test('a check that names its own result broken fails with what it found, and one
   const clean = await finish(body);
   assert.deepEqual([clean.saved.outcome, clean.report.reason], ['recorded', undefined]);
 });
+
+// XR2-979 review: a Video part that still finds a recorder running at teardown is saved failed with that reason; an unobserved one is recorded.
+test('the selected Video part saves a failed outcome with its teardown reason, and an unobserved part stays recorded', async t => {
+  let faults = ['Video teardown: the recorder is still recording.'];
+  const finish = await debugTests(t, async (run, io) => { io.part(run.part); io.measurements({ phases:[], faults }); return []; });
+  const body = {check:'recordings',part:'video',platform:'desktop',app:'bundled:launcher'}, broken = await finish(body);
+  assert.deepEqual([broken.saved.outcome, broken.report.reason], ['failed', faults[0]]);
+  faults = [];
+  assert.equal((await finish(body)).saved.outcome, 'recorded');
+});
