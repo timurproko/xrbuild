@@ -25,6 +25,8 @@ test('the package mode dropdown spins in its chevron\'s place while its choice s
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
+      // The spinner stands still when motion is turned off, as Windows runners report it, so it is read with motion on.
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
       // Hold the manifest write so the save is observably in progress.
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         const originalFetch = window.fetch;
