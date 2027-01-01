@@ -17,28 +17,6 @@ import { assertOwnRecordingsOnly } from './recordings-fixture.ts';
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-tagged.mp4');
 const DRAWER = '#activity-plugin-bundled-hand-recorder-recordings';
 
-/** Keeps the body of every /api/panel-extensions answer the page itself reads, so a miss shows what the page was given without a request of the test's own. */
-async function recordExtensionReads(send: (method: string, params?: object) => Promise<unknown>) {
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
-    const reads = window.__extensionReads = [], began = performance.now(), page = window.fetch.bind(window);
-    window.fetch = async (...args) => {
-      const response = await page(...args);
-      if (String(args[0] instanceof Request ? args[0].url : args[0]).includes('/api/panel-extensions')) response.clone().text().then(body => reads.push({ ms: Math.round(performance.now() - began), status: response.status, body }));
-      return response;
-    };
-  })()` });
-}
-
-/** Waits for the Recordings item; a miss prints the page's own extension reads (their problems field tells a startup read taken during a job from a failed one) and the active jobs. */
-async function untilRecordingsItem(until: (expr: string) => Promise<void>, evaluate: (expr: string) => Promise<unknown>, panel: ReturnType<typeof createServer>) {
-  try { await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`); }
-  catch (error) {
-    console.error('Panel extension reads of the page:', JSON.stringify(await evaluate('window.__extensionReads')), 'active jobs:', JSON.stringify(panel.panel.jobs.active().map(j => [j.kind, j.status])));
-    console.error('Recordings item missing:', JSON.stringify(await evaluate(`({ items: [...document.querySelectorAll('[data-console-item]')].map(i => i.dataset.consoleItem), modules: performance.getEntriesByType('resource').filter(r => /\\.(js|css)/.test(r.name)).map(r => [r.name.split('/').pop(), Math.round(r.responseEnd)]).slice(-12), now: Math.round(performance.now()) })`)));
-    throw error;
-  }
-}
-
 /** A panel with one app and one stereo Station clip copied from `source`, finished as the store finishes any clip. */
 async function panelWithClip(t: Parameters<typeof temporaryDirectory>[0], source: string, prefix: string) {
   const root = await temporaryDirectory(t, { prefix }), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
@@ -64,7 +42,6 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
   const { panel, store } = await panelWithClip(t, FIXTURE, 'video-ui');
 
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await recordExtensionReads(send);
     const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
     // The fixture's left eye is pure red and its right eye pure blue; the colour at the frame's outer edge says which eye shows.
     // The colour on screen at a point of a box, given as JavaScript over its rectangle `f`.
@@ -93,7 +70,7 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
-    await untilRecordingsItem(until, evaluate, panel);
+    await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
     await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
     await until(`document.querySelectorAll('${DRAWER} .ds-media-card').length === 1`);
 
@@ -179,12 +156,11 @@ test('Compare shows one moment of the clip in both eyes and keeps its time; Save
   const original = await fs.readFile(path.join(import.meta.dirname, 'fixtures', 'video', 'sbs-changing.mp4'));
 
   await withBrowser(async ({ navigate, evaluate, send, on }) => {
-    await recordExtensionReads(send);
     const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
-    await untilRecordingsItem(until, evaluate, panel);
+    await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
     await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
     await until(`document.querySelectorAll('${DRAWER} .ds-media-card').length === 1`);
     await evaluate(`document.querySelector('${DRAWER} .ds-media-card').click()`);
