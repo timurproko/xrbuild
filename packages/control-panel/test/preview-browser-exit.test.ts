@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { launchPreviewBrowser, scrubbedBrowserLine } from '../src/preview-browser.ts';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { launchPreviewBrowser, removeOldPreviewProfiles, scrubbedBrowserLine } from '../src/preview-browser.ts';
 
 // The reported bug (browser launch refused with "the browser exited before its window appeared"): the scripted browser is Chrome
 // as measured on a PC where the panel runs as administrator - it ends with code 13 and one stderr line, before any window.
@@ -64,7 +69,7 @@ test('a browser that exits later ends whatever runs with its profile, under any 
   const lab = scripted(30);
   await launchPreviewBrowser('http://127.0.0.1:1/', 5000, { kind: 'primary' }, false, { started() {}, monitors, execute: lab.execute, start: lab.start, window: async () => ({ device: '\\\\.\\DISPLAY1' }) });
   await new Promise(resolve => setTimeout(resolve, 80));
-  const cleanup = lab.scripts.find(script => script.includes('CommandLine')) ?? '';
+  const cleanup = lab.scripts.find(script => script.includes('Stop-Process')) ?? '';
   assert.ok(cleanup, 'the profile cleanup ran');
   assert.doesNotMatch(cleanup, /chrome\.exe/, 'not limited to one program name');
 });
@@ -104,4 +109,86 @@ test('a browser program that cannot be started is a refusal, not an unhandled er
 
 test('the log line carries no drive path, user name or URL', () => {
   assert.equal(scrubbedBrowserLine('open C:\\Users\\jo\\x.txt at https://a.b/c?d=1 by jo', 'jo'), 'open <path> at <url> by <user>');
+});
+
+// Source: XR2-1048, from XR2-1207: Browser launch removed its preview profile one second after the browser's exit,
+// whether or not what ran with it had ended, and dropped a failure unseen, so profiles stayed in a person's temp folder.
+const windows = { skip: process.platform !== 'win32' && 'Windows keeps a folder while a process works in it' };
+const primaryWindow = async () => ({ device: '\\\\.\\DISPLAY1' });
+/** Waits until `check` holds; after `limitMs` it fails, naming what it waited for and `state()`. */
+async function waitFor(what: string, check: () => boolean, state: () => unknown = () => '', limitMs = 10_000) {
+  for (const until = Date.now() + limitMs; !check();) {
+    if (Date.now() > until) assert.fail(`${what} within ${limitMs} ms; ${JSON.stringify(state())}`);
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+}
+/** The scripted browser, starting the way Chrome does: it makes its profile folder and writes into it. */
+function makingProfile(start: any, made?: (profile: string) => void) {
+  return ((exe: string, args: string[], options: unknown) => {
+    const profile = args.find(arg => arg.startsWith('--user-data-dir='))!.slice('--user-data-dir='.length);
+    mkdirSync(path.join(profile, 'Default'), { recursive: true });
+    writeFileSync(path.join(profile, 'Default', 'History'), 'x'.repeat(2048));
+    made?.(profile);
+    return start(exe, args, options);
+  }) as any;
+}
+/**
+ * A process that keeps running, with `args` on its command line and `cwd` as its working folder. It is returned once its
+ * code runs: Windows opens a new process's working folder after its start is reported.
+ */
+async function running(args: string[] = [], cwd?: string) {
+  const child = spawn(process.execPath, ['-e', 'console.log("up"); setInterval(() => {}, 1000)', '--', ...args], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, ...(cwd ? { cwd } : {}) });
+  await new Promise((resolve, reject) => { child.stdout!.once('data', resolve); child.once('error', reject); });
+  return child;
+}
+const stop = (child?: ChildProcess) => !child || child.exitCode !== null || child.signalCode !== null ? undefined : new Promise(resolve => { child.once('exit', resolve); child.kill(); });
+
+test('a preview profile is removed only once what ran with it has exited', { timeout: 20_000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'preview-profiles' }), lab = scripted(30);
+  let release: (() => void) | undefined;
+  const execute = ((file: string, args: string[], options: unknown, done: (error: null, out: string) => void) => {
+    if (args.join(' ').includes('Wait-Process')) release = () => done(null, ''); else lab.execute(file, args, options, done);
+  }) as any;
+  await launchPreviewBrowser('http://127.0.0.1:1/', 5000, { kind: 'primary' }, false, { started() {}, monitors, execute, start: makingProfile(lab.start), log: lab.log, window: primaryWindow, profileRoot: root });
+  await waitFor('the wait for what ran with the profile', () => release !== undefined);
+  // Longer than the one second the profile used to get: what still runs with it has not ended yet.
+  await new Promise(resolve => setTimeout(resolve, 1_500));
+  assert.match(readdirSync(root).join(), /^xr-build-preview-[0-9a-f-]{36}$/, 'the profile stays while the wait goes on');
+  release!();
+  await waitFor('the profile removed', () => readdirSync(root).length === 0, () => ({ left: readdirSync(root), lines: lab.lines }));
+  assert.deepEqual(lab.lines.filter(line => /profile/.test(line)), []);
+});
+
+test('a preview profile that cannot be removed is reported once and removed at a later launch once nothing holds it', { ...windows, timeout: 30_000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'preview-profiles' }), lab = scripted(null);
+  let holding: Promise<ChildProcess> | undefined;
+  onTeardown(t, async () => stop(await holding));
+  const start = makingProfile(lab.start, profile => { holding = running([], path.join(profile, 'Default')); });
+  const browser: any = await launchPreviewBrowser('http://127.0.0.1:1/', 5000, { kind: 'primary' }, false, { started() {}, monitors, execute: lab.execute, start, log: lab.log, window: primaryWindow, profileRoot: root });
+  const holder = await holding;
+  browser.exitCode = 0; browser.emit('exit', 0, null);
+  await waitFor('the not-removed line', () => lab.lines.some(line => /not removed/.test(line)), () => ({ left: readdirSync(root), lines: lab.lines }));
+  const [left] = readdirSync(root);
+  assert.deepEqual(lab.lines.filter(line => /profile/.test(line)), [`Browser profile ${left} not removed (EBUSY); the next Browser launch removes it`]);
+  await stop(holder);
+
+  // The next preview's browser keeps running with its own profile, and no running process names another one.
+  const next = scripted(null);
+  const execute = ((file: string, args: string[], options: unknown, done: (error: null, out: string) => void) => {
+    if (args.join(' ').includes('xr-build-preview-')) done(null, '[]'); else next.execute(file, args, options, done);
+  }) as any;
+  await launchPreviewBrowser('http://127.0.0.1:1/', 5000, { kind: 'primary' }, false, { started() {}, monitors, execute, start: makingProfile(next.start), log: next.log, window: primaryWindow, profileRoot: root });
+  await waitFor('the old profile removed', () => !existsSync(path.join(root, left)), () => ({ left: readdirSync(root), lines: next.lines, scripts: next.scripts.length }));
+  assert.equal(readdirSync(root).length, 1, 'the running preview keeps its own profile');
+  assert.deepEqual(next.lines.filter(line => /profile/.test(line)), []);
+});
+
+test('old preview profiles that no running process names are removed, and one a running browser names stays', { ...windows, timeout: 60_000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'preview-profiles' });
+  const old = path.join(root, `xr-build-preview-${randomUUID()}`), named = path.join(root, `xr-build-preview-${randomUUID()}`), unlike = path.join(root, 'xr-build-preview-notes');
+  for (const dir of [old, named, unlike]) { mkdirSync(path.join(dir, 'Default'), { recursive: true }); writeFileSync(path.join(dir, 'Default', 'History'), 'x'); }
+  const browser = await running([`--user-data-dir=${named}`]);
+  onTeardown(t, () => stop(browser));
+  assert.deepEqual(await removeOldPreviewProfiles(root), { removed: [path.basename(old)], failed: [] });
+  assert.deepEqual(readdirSync(root).sort(), [path.basename(named), path.basename(unlike)].sort());
 });
