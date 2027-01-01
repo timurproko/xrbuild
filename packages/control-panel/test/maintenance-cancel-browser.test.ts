@@ -81,7 +81,7 @@ test('maintenance Cancel in Chrome', { skip: !process.env.XRB_TEST_BROWSER }, as
         const ended = await browser.evaluate('window.result');
         assert.equal(ended.cancelled, true); assert.equal(ended.state, 'cancelled'); assert.match(ended.error, /cancelled/);
         assert.equal(await browser.evaluate(`document.querySelector('dialog').open`), false);
-        assert.match(await browser.evaluate(`document.querySelector('.ds-toast').textContent`), /cancelled/);
+        assert.match(await browser.evaluate(`document.querySelector('.ds-toast').textContent`), /Cancelled/);
         assert.equal(laterStep, false); assert.equal(restarts, 0);
         completed = true;
       });
