@@ -3,6 +3,7 @@
 Verdict: accepted only when an authorized human directly merges the containing exact pull-request head after required current-head validation, explicitly asks the active agent to execute that protected exact-head merge while it is currently eligible, or, only when delivery policy permits it and repository auto-merge is enabled, personally enables native auto-merge for the unchanged head and GitHub integrates it after validation succeeds. The native auto-merge route does not apply to pull requests changing `.delivery/repo.json` or the repository skill catalog.
 
 The maintainer integration decision accepts these scenarios:
+- After an Update, the new page shows the apps and settings the page before knew while the new panel's reads run.
 - After an Update, Output and Input on the new page show the values the page before knew, disabled and saying Refreshing, until the new panel answers.
 - Between an Update and its restart, a plugin change notice reads no plugins, run settings, Debug presets or navigation from the old panel.
 - When an Update's restart waits for a running app or fails, change notices read the apps, plugins and run settings from the panel again.
@@ -18,6 +19,7 @@ The maintainer integration decision accepts these scenarios:
   "finalizedDate": "2027-01-01",
   "specBaseSha": "2cc2ee28f1176c549b677b7ed58988f1a26bc038",
   "acceptanceScenarios": [
+    "After an Update, the new page shows the apps and settings the page before knew while the new panel's reads run.",
     "After an Update, Output and Input on the new page show the values the page before knew, disabled and saying Refreshing, until the new panel answers.",
     "Between an Update and its restart, a plugin change notice reads no plugins, run settings, Debug presets or navigation from the old panel.",
     "When an Update's restart waits for a running app or fails, change notices read the apps, plugins and run settings from the panel again."
