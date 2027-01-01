@@ -48,6 +48,7 @@ export { assertRuntimePayloadFile } from './plugin-payload.ts';
 export { createVendorReviewContext } from './vendor-path-reviews.ts';
 export { hostRuntimeDirectory } from './host-artifacts.ts';
 export { discoverPackagers, pluginDirOf } from './packagers.ts';
+export { removeHeldFolder, fileHolders, inUseBy, type LeftFolder } from './held-folder.ts';
 export { MAX_JOB_LINES, JOB_LINE_QUIET_MS, keptJobLine, appendJobLine, trimJobLines, pipelineStage, stageProgress, lineProgress, progressText, displayJobLine, activityText, displayJobLines, failureSummary, queuedJobText } from '../ui/shared/models/job-lines.ts';
 // Plugin service factories receive this context; `developmentIdentityStore` is present only in a development launch.
 export type { PluginServiceContext } from './plugin-service.ts';

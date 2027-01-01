@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { CdpPipe } from './cdp-pipe.ts';
 import { PANEL_DIR } from './env.ts';
+import { removeHeldFolder } from './held-folder.ts';
 import type { Monitor } from './monitors.ts';
 import { HttpError } from './http.ts';
 import { identifiedMonitors, monitorUnavailable, type MonitorPlacement } from './run-local-bindings.ts';
@@ -286,10 +287,10 @@ function openPreviewWindow(url: string, requester: PreviewRequester, device: str
 async function removePreviewProfile(profile: string, execute: typeof execFile, log?: (line: string) => void): Promise<void> {
   await new Promise<void>(resolve => execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', END_PROFILE_BROWSERS],
     { windowsHide: true, timeout: END_PROFILE_DEADLINE_MS, env: { ...process.env, XRB_PREVIEW_PROFILE: profile } }, () => resolve()));
-  // Each retry costs more than the last (about 2.4 s to give up with two); what held the profile has exited by now.
-  try { await fs.rm(profile, { recursive: true, force: true, maxRetries: 2, retryDelay: 200 }); }
-  catch (error) { log?.(`Browser profile ${path.basename(profile)} not removed (${(error as NodeJS.ErrnoException).code ?? 'unknown'}); the next Browser launch removes it`); }
-  finally { ownProfiles.delete(profile); }
+  try {
+    const left = await removeHeldFolder(profile);
+    if (left) log?.(`Browser profile ${path.basename(profile)} not removed (${left.reason}); the next Browser launch removes it`);
+  } finally { ownProfiles.delete(profile); }
 }
 
 /** The preview profile names (lowercase) that running processes name on their command line, or null when that could not be read. */
@@ -317,12 +318,13 @@ export async function removeOldPreviewProfiles(root: string, { execute = execFil
   if (!left.length) return { removed, failed };
   const inUse = await previewProfilesInUse(execute);
   if (!inUse) { log?.('Old browser profiles not removed: the running programs could not be read'); return { removed, failed }; }
-  let code = '';
+  let reason = '';
   for (const name of left.filter(name => !inUse.has(name.toLowerCase()))) {
-    try { await fs.rm(path.join(root, name), { recursive: true, force: true, maxRetries: 1, retryDelay: 200 }); removed.push(name); }
-    catch (error) { failed.push(name); code ||= (error as NodeJS.ErrnoException).code ?? 'unknown'; }
+    const kept = await removeHeldFolder(path.join(root, name));
+    if (!kept) removed.push(name);
+    else { failed.push(name); reason ||= kept.reason; }
   }
-  if (failed.length) log?.(`${failed.length} old browser profile(s) not removed (${code}); the next Browser launch tries again`);
+  if (failed.length) log?.(`${failed.length} old browser profile(s) not removed (${reason}); the next Browser launch tries again`);
   return { removed, failed };
 }
 
