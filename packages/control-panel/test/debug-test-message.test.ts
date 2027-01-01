@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
+import { APPEARANCE, LIVE_STEPS, VOICE_STEPS } from '@xr-build/pc-checks/engine';
 import { REPO } from '../src/env.ts';
 import { testDialogMessage } from '../ui/features/debug/test-message.ts';
 
@@ -22,8 +22,6 @@ const unquote = (literal: string) => literal.slice(1, -1).replace(/\$\{[^}]*\}/g
 const NAMED = new Set(['question', 'APPEARANCE.skeleton', 'APPEARANCE.metaHands', 'APPEARANCE.wrist', 'APPEARANCE.fingers', 'APPEARANCE.touch']);
 
 test('every Debug test question reaches the dialog in short words of its own, never a generic line', async () => {
-  const load = async (file: string) => await import(pathToFileURL(path.join(CHECKS, file)).href);
-  const { LIVE_STEPS } = await load('live.mjs'), { VOICE_STEPS } = await load('voice-check.mjs'), { APPEARANCE } = await load('observations.mjs');
   const asked: { where: string; question: string; display?: string }[] = [];
   for (const file of fs.readdirSync(CHECKS).filter(name => name.endsWith('.mjs') && !name.endsWith('.test.mjs'))) {
     for (const line of fs.readFileSync(path.join(CHECKS, file), 'utf8').split('\n')) {

@@ -707,9 +707,8 @@ input.ds-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-
 .ds-spinner { display: inline-block; width: 28px; height: 28px; flex: none; border-radius: var(--ds-radius-round); border: 3px solid var(--ds-border-default); border-top-color: currentColor; animation: ds-spin var(--ds-duration-spin) linear infinite; }
 .ds-spinner.ds-spinner-small { width: 13px; height: 13px; border-width: 2px; border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
 .ds-spinner.ds-spinner-accent { color: var(--ds-interactive); }
-/* Step dots (StepDots): one round dot per part of a step, all the same size: the current part in the interactive colour,
-   the parts done in the quieter hover line and the parts to come in the hover border's stronger grey, so they stay visible.
-   A long row wraps. */
+/* Step dots (StepDots): one round dot per part of a step, all one size: the current part in the interactive colour, parts
+   done in the quieter hover line, parts to come in the hover border's stronger grey so they stay visible. A row wraps. */
 .ds-step-dots { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-6); }
 .ds-step-dot { flex: none; width: var(--ds-space-8); height: var(--ds-space-8); border-radius: var(--ds-radius-pill); background: var(--ds-border-hover); transition: background-color var(--ds-duration-base); }
 .ds-step-dot[data-state="done"] { background: var(--ds-hover-line); }

@@ -41,7 +41,8 @@ import { CAMERA_IMAGES, INPUT_VARIANTS, SETTLE_S, SHAKE_SYNC, SHAKE_VARIANTS, SM
 export { INPUT_VARIANTS, RENDER_VARIANTS, SHAKE_VARIANTS, eyeWidthResults, inputsResults, pacingSummary, presentReadings, presentResults, sampleTable, settledTimeline, shakeReadings, shakeResults } from './summaries.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
 export { preparationFor } from './parts.mjs';
-export { LIVE_LABELS, LIVE_SAVED_FIELDS } from './live.mjs';
+export { LIVE_LABELS, LIVE_SAVED_FIELDS, LIVE_STEPS } from './live.mjs';
+export { APPEARANCE } from './observations.mjs'; export { VOICE_STEPS } from './voice-check.mjs';
 export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings, poseAges, poseJitter, queuedAhead, refreshRepeats, SPEED_BINS, timelineReport, wristResiduals, wristSteps } from './timeline.mjs';
 export const SCRIPT_FOLDER = path.dirname(fileURLToPath(import.meta.url));
 const DEV_PANEL_PORTS = [5181, 5192];

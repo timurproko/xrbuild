@@ -18,6 +18,7 @@ const cueCopy: [RegExp, string][] = [
   [/variant.*headset|starting .* on the Quest/i, 'Put on the headset'],
   [/disposable Dev server app/i, 'Preparing the app'],
   [/Plug the Quest into this PC by USB, put it on/i, 'Connect USB and open the headset home view'],
+  [/keep the cable in.*headset off for 10 seconds/i, 'Keep USB in, take off the headset for 10 s, put it back on'],
   [/leave the cable in.*take the headset off/i, 'Leave USB in and take off the headset until its screen is dark'],
   [/leave the cable in for this whole step/i, 'Put on the headset and leave USB connected'],
   [/put the headset back on.*home view/i, 'Put on the headset and wait for Home'],
