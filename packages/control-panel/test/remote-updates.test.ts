@@ -201,7 +201,8 @@ for(const mode of ['live','exited','error'] as const) test(`cancelled Git drains
   if(mode==='error'){
     child.emit('error',new Error('termination not yet confirmed'));
     if(process.platform==='win32')await taskkillEnds();
-    await new Promise(resolve=>setImmediate(resolve));
+    // A drain takes one turn of its own before it settles, so one that settles too early has done so within two turns.
+    for(let turn=0;turn<2;turn++)await new Promise(resolve=>setImmediate(resolve));
     assert.equal(settled,false,'an error is not proof that a started process has exited');
     child.emit('exit',1);
   }else if(!alreadyExited){
