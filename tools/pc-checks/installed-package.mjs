@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { countDown } from './waits.mjs';
 
 const START = /^\s*\d+\.\d+ \[host\] app-host start, exe dir (.+)$/;
 const STORAGE = /^\s*\d+\.\d+ \[host\] data (.+), logs (.+)$/;
@@ -184,11 +185,15 @@ export async function captureInstalledPackage(selected, { seconds, waitSeconds, 
     : kind === 'time' ? timeout : code === 3 ? 'Another host may already be running. Close it before checking the installed package.'
       : `The installed executable exited early (${signal ?? `code ${code}`}).`);
   try {
+    const starting = countDown(waitSeconds, 'No hand frames yet. Stopping.', { upTo: true });
     const startup = await until(waitSeconds * 1000, done, stopped, ready);
+    starting.end();
     if (startup.kind !== 'ready') throw new Error(reason(startup, `No hand frames arrived within ${waitSeconds} seconds${lastHands ? `: ${lastHands}` : '.'}`));
     step(`recording for ${seconds} seconds. ${move}`);
     recording = true;
+    const counting = countDown(seconds, 'Closing the app.');
     const capture = await until(seconds * 1000, done, stopped);
+    counting.end();
     if (capture.kind !== 'time') throw new Error(reason(capture));
   } catch (error) { failure = error; }
   finally {

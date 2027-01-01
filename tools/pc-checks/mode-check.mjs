@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { dialogSettings } from './dialog-copy.mjs';
+import { countedPause } from './waits.mjs';
 
 export async function switchHeadsetModes(run, document, mode, seconds, step, lane, next, { api, sleep, context, hold, targets = [mode === 'vr' ? 'mr' : 'vr', mode], timed = true, report = true }) {
   const switches = [];
@@ -51,8 +52,7 @@ export async function switchHeadsetModes(run, document, mode, seconds, step, lan
     switches.push(change);
     if (report) context().reading?.({ label: 'Live Output', lane, document, ...change });
     if (hold) await hold(target, at);
-    else if (next) await next.pause(seconds * 1000);
-    else await sleep(seconds * 1000);
+    else await countedPause(seconds, at < targets.length - 1 ? 'Switching the mode.' : 'Moving on.', ms => next ? next.pause(ms) : sleep(ms));
   }
   if (next?.moved()) context().reading?.({ label: 'Live Output', lane, document, movedOn: true });
   return switches;

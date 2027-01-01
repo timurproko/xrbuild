@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import { MODE_LANES } from './mode-matrix.mjs';
 import { readEyeHalves, readEyeMarkers } from './eye-halves.mjs';
+import { underSteps } from './parts.mjs';
 
 const LINKS = [['cable', 'Cable'], ['wifi', 'Wi-Fi']];
 const pct = value => `${(value * 100).toFixed(1)}%`;
@@ -111,6 +112,8 @@ export async function eyesCheck(run, options, { step, api, begin, withRelaunch, 
     }
   } finally { fs.writeFileSync(run.headsetSource, original); }
   run.wear?.end();
-  const missing = [...eyeGaps(rows), ...rows.filter(row => !row.skipped && !row.phases?.length).map(row => `${row.name}: no capture session.`)];
-  return { phases: [], results: eyeResults(rows), faults: eyeFaults(rows), missing };
+  // Each finding under its link's step, so each step shows its own result.
+  const link = row => row.id.split('-')[0];
+  const missing = [...underSteps(rows, link, eyeGaps), ...rows.filter(row => !row.skipped && !row.phases?.length).map(row => ({ part: link(row), text: `${row.name}: no capture session.` }))];
+  return { phases: [], results: eyeResults(rows), faults: underSteps(rows, link, eyeFaults), missing };
 }

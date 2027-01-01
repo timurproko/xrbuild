@@ -219,7 +219,7 @@ export class TestArchive {
     const report: PublishedRun = { source, run: run.id, check: run.check, scope: run.part, app: appReference(run.app), build: run.build, platform: run.platform, start: run.start, finalized: now, outcome: run.outcome, artifacts: ['report'] };
     const reference = `xrbuild-log://v1/${source}/${run.id}/report`;
     const files: RunFile[] = [{ id: 'report', name: 'report.json', reference }, ...await this.listFiles(folder)];
-    const payload = { ...report, reference, ...(run.diagnostic ? { diagnostic: diagnosticText(run.diagnostic) } : {}), completed: run.completed, attempts: run.attempt, ...notes, observations, events };
+    const payload = { ...report, reference, ...(run.diagnostic ? { diagnostic: diagnosticText(run.diagnostic) } : {}), completed: run.completed, ...(run.steps ? { steps: run.steps } : {}), attempts: run.attempt, ...notes, observations, events };
     const bytes = Buffer.from(JSON.stringify(payload, null, 2));
     if (bytes.length > 2*1024*1024) throw new Error('Report exceeds publication limit.');
     await atomic(path.join(folder, 'report.json'), payload);
@@ -361,11 +361,13 @@ export class TestArchive {
   private async fromReport(row: PublishedRun, files: RunFile[]): Promise<CheckRun> {
     const location = files.find(file => file.name === 'report.json')?.location;
     const full = location ? path.join(this.legacy!, location, row.run, 'report.json') : path.join(this.folder({ id: row.run, check: row.check }), 'report.json');
-    const report = await readJson<{ completed?: unknown; attempts?: unknown; reason?: unknown }>(full, {}).catch(() => ({} as { completed?: unknown; attempts?: unknown; reason?: unknown }));
-    const outcome = (['recorded','failed','incomplete','stopped','interrupted'] as const).find(value => value === row.outcome) ?? 'interrupted';
+    type Report = { completed?: unknown; steps?: unknown; attempts?: unknown; reason?: unknown };
+    const report = await readJson<Report>(full, {}).catch(() => ({} as Report)), outcomes = ['recorded','failed','incomplete','stopped','interrupted'] as const;
+    const outcome = outcomes.find(value => value === row.outcome) ?? 'interrupted';
+    const steps = report.steps && typeof report.steps === 'object' ? Object.entries(report.steps).filter((entry): entry is [string, typeof outcomes[number]] => outcomes.includes(entry[1])) : undefined;
     return { id: row.run, check: row.check, part: row.scope, app: '', platform: row.platform, build: row.build, start: row.start, status: 'Done', outcome, current: null,
       completed: Array.isArray(report.completed) ? report.completed.filter((id): id is string => typeof id === 'string') : [], attempt: Number.isSafeInteger(report.attempts) ? report.attempts as number : 1,
-      instruction: typeof report.reason === 'string' ? report.reason : '', prompt: null, files: [] };
+      ...(steps ? { steps: Object.fromEntries(steps) } : {}), instruction: typeof report.reason === 'string' ? report.reason : '', prompt: null, files: [] };
   }
   /** Removes the earlier layout's folders once nothing is left in them. */
   private async tidyLegacy() {

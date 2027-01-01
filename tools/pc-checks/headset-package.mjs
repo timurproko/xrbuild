@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 
 import { ADB_MISSING, prep } from './parts.mjs';
 import { movable } from './next.mjs';
+import { countedPause } from './waits.mjs';
 
 const exec = promisify(execFile);
 export const headsetPackageIdentity = Object.freeze({ id:'dev.embeddedcheck.app', title:'Embedded Check', version:'1.0.0' });
@@ -126,11 +127,11 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
     if(!wants('library')&&!wants('offline'))await open();
     await command('forward','--no-rebind',`tcp:${port}`,`tcp:${port}`);forwarded=true;
     const next=movable(advance,signal),since=Date.now();
-    let moved;try { moved=await next.pause(600000); } finally { next.end(); }
+    let moved;try { moved=await countedPause(600,'Checking the embedded server.',ms=>next.pause(ms)); } finally { next.end(); }
     const page=await fetch(`http://127.0.0.1:${port}/`,{headers:{host:`localhost:${port}`},signal:AbortSignal.timeout(10000)}).catch(()=>null);
     if(!page?.ok || !(await page.text().catch(()=>'')).length) {
       const gap='The embedded server did not answer with the headset off; off-head persistence was not confirmed.';
-      return {phases:[],results:[...results,gap],missing:[gap]};
+      return {phases:[],results:[...results,gap],missing:[{part:'ten-min',text:gap}]};
     }
     reading?.({label:'Serving after ten minutes',...(moved ? { movedOn: true } : {})});
     results.push(moved ? `Moved on after ${Math.round((Date.now()-since)/1000)} s; the embedded server answered then.` : 'The embedded server answered after 10 minutes off-head. No XR frames or continuous availability were measured.');
