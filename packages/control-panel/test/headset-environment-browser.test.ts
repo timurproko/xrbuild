@@ -8,6 +8,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { headsetInputsOf, readProject } from '../src/projects.ts';
 import { projectRunOperation } from '../src/run-operation-snapshot.ts';
 import { runSettingsClient } from './run-settings.client.ts';
+import { DEFAULT_POINTER_LOOK } from '@app/runtime';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 const headsetPackager = { name: 'headset', label: 'Headset', target: 'webxr', needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw Error('No builds in UI fixture'); } };
@@ -140,5 +141,64 @@ test('Display shows the Environment Color under VR Output, saves each edit and k
     await capture('build-mr');
     await resize(390);
     await capture('build-mr');
+  });
+});
+
+// While a Headset VR app runs, the Display swatch keeps the confirmed Color and is disabled saying Refreshing until the headset's frame
+// confirms a pick; a pick nothing confirms ends in a warning with the swatch usable again, also for a pick a reloaded panel adopts.
+test('Display swatch while the app runs: confirmed Color stays, Refreshing holds it, an unconfirmed pick warns, a reloaded panel adopts a pending pick', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const f = await componentSettingsFixture(t), panel = f.server.panel as any;
+  panel.packagers = { found: [{ dir: f.core, packager: headsetPackager as any, run: HEADSET_DECLARATION }], problems: [] };
+  panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  const run = runSettingsClient(f.server.url);
+  await run.platform('launcher', 'headset');
+  const { values } = await run.view('launcher');
+  await run.choose('launcher', { ...values, general: { ...values.general, mode: 'vr', environment: { color: '#336699' } } });
+  panel.runner.set({ projectId: 'launcher', platform: 'headset', phase: 'running', startedMs: Date.now(), headset: { stage: 'frame', pageLoaded: true, frameReady: true, frameDocument: '11111111-1111-4111-8111-111111111111', environmentSession: 1 } });
+  panel.headsetStartup = { receive: () => 204 };
+  const held = async () => (await f.request('GET', '/api/projects/launcher/runtime-settings')).json.headset ?? {};
+  panel.previewProjection = { route: '/preview/launcher/', token: 'token', session: 'session', projectId: 'launcher', headset: { inputs: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic', pointer: { ...DEFAULT_POINTER_LOOK } } } };
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const swatch = `document.querySelector('#component-settings [data-component-color="environmentColor"]')`, settings = `document.querySelector('.runtime-settings').textContent`;
+    const until = async (condition: string, ms = 8000) => { for (let i = 0; i < ms / 50; i++) { if (await evaluate(condition)) return; await sleep(50); } assert.fail(`${condition}\n${await evaluate(`document.querySelector('.runtime-settings')?.innerText`)}`); };
+    const open = async (refreshing: boolean) => {
+      await navigate(f.server.url, `!!document.querySelector('button.proj[data-id="launcher"]')`);
+      await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
+      await until(`!!${swatch} && ${settings}.includes('Refreshing') === ${refreshing} && ${swatch}.disabled === ${refreshing}`);
+    };
+    const enter = async (type: string) => send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    const pick = async (hex: string) => {
+      await until(`(document.querySelector('.ds-color-popover .ds-color-hex') || ${swatch}.click()) && !!document.querySelector('.ds-color-popover .ds-color-hex')`);
+      await evaluate(`(() => { const hex = document.querySelector('.ds-color-popover .ds-color-hex'); hex.focus(); hex.select(); })()`);
+      await send('Input.insertText', { text: hex });
+      await enter('keyDown'); await enter('keyUp');
+    };
+    const pending = async () => { for (let i = 0; i < 100; i++) { const id = (await held()).environment?.requestId; if (id) return id as string; await sleep(50); } return assert.fail('no pick was held'); };
+    await open(false);
+
+    // A first pick: Refreshing and disabled until the frame's report, then the new Color.
+    await pick('#aa5522');
+    await until(`${settings}.includes('Refreshing') && ${swatch}.disabled`);
+    assert.equal(panel.headsetFrame('', { stage: `environment:${await pending()}:ok` }), 204);
+    await until(`!${settings}.includes('Refreshing') && !${swatch}.disabled && ${swatch}.dataset.colorValue === '#aa5522'`);
+
+    // A pick nothing confirms: the confirmed Color stays, then the warning shows and the swatch works again.
+    await pick('#225588');
+    await until(`${settings}.includes('Refreshing') && ${swatch}.disabled`);
+    assert.equal(await evaluate(`${swatch}.dataset.colorValue`), '#aa5522');
+    if (process.env.XRB_ENVIRONMENT_EVIDENCE_DIRECTORY) {
+      const card = await evaluate(`(r => ({ x: r.left, y: r.top, width: r.width, height: Math.min(r.height, 900) }))(document.querySelector('#component-settings').getBoundingClientRect())`);
+      await writeFile(path.join(process.env.XRB_ENVIRONMENT_EVIDENCE_DIRECTORY, 'display-color-refreshing.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png', clip: { ...card, scale: 1 } })).data, 'base64'));
+    }
+    await until(`${settings}.includes('Could not confirm Environment') && !${swatch}.disabled`, 14000);
+    assert.equal(await evaluate(`${swatch}.dataset.colorValue`), '#aa5522', 'the warning leaves the confirmed Color shown');
+
+    // A reloaded panel adopts a pick that is still waiting, then warns for it when it runs out.
+    await pick('#884422');
+    for (let i = 0; i < 100 && (await held()).environment?.color !== '#884422'; i++) await sleep(50);
+    assert.equal((await held()).environment?.color, '#884422', 'the host holds the pick before the panel reloads');
+    await open(true);
+    await until(`${settings}.includes('Could not confirm Environment') && !${swatch}.disabled`, 14000);
+    assert.equal(await evaluate(`${swatch}.dataset.colorValue`), '#aa5522');
   });
 });
