@@ -103,7 +103,7 @@ test('events are never yielded from a file edited in place after the first one, 
   const keeps = reader.events()[Symbol.asyncIterator]();
   assert.equal((await keeps.next()).done, false);
   await edit();
-  await assert.rejects(async () => { for (;;) if ((await keeps.next()).done) break; }, /changed while pinned/);
+  await assert.rejects(keeps.next(), /changed while pinned/, 'not one more event is yielded from the edited file');
   const stops = await openRecording(file), early = stops.events()[Symbol.asyncIterator]();
   t.after(() => stops.close().catch(() => {}));
   assert.equal((await early.next()).done, false);
