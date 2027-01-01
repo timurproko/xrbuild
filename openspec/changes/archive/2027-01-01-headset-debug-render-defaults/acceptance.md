@@ -24,8 +24,8 @@ The maintainer integration decision accepts these scenarios:
     "All steps shares one five-minute wear limit. Headset VR and MR keeps one two-minute worn comparison and never reports idle statistics as frame timings.",
     "Embedded Headset package groups its MR observations and checks the server after a separate ten-minute off-head wait."
   ],
-  "archiveDigest": "9b6bf31e5cf9ad016b6201d50bc5f23e4892f13d224b5b5e8be6d59ef496fc1d",
-  "specDigest": "e97dd5464e1d8119871034f70fdc3339298dfee9685c49f58b9810b3561e2d4c",
+  "archiveDigest": "46d3e1e486d6604e00278f019b7126e7b9df167886dc022ab71395b8a9b88393",
+  "specDigest": "9c0c5869caa1e7c6afff7b3c2a222febca347e47bab8d100f4a4a67305c1d2dc",
   "tasksDigest": "21989ca02965118d9677a32b45483fbad75ff0a523e8d3f61a2b7b2f314dbad1",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
