@@ -32,12 +32,18 @@ export async function sampleSkeleton(reader, { keep = KEEP } = {}) {
     if (frames.length >= keep * 2) { frames = frames.filter((_, index) => index % 2 === 0); stride *= 2; }
   }
   if (frames.length > keep) { const step = (frames.length - 1) / (keep - 1); frames = Array.from({ length: keep }, (_, index) => frames[Math.round(index * step)]); }
+  return { durationMs: reader.header.durationMs, bones: HAND_BONES, frames, poster: posterIndex(frames) };
+}
+
+/** The index of the best-seen frame nearest the middle of the take (`endMs`, by default the last frame), or null with no visible hand. */
+export function posterIndex(frames, endMs = frames.at(-1)?.t ?? 0) {
   let poster = null;
-  const middle = (frames.at(-1)?.t ?? 0) / 2;
+  const middle = endMs / 2;
   for (let index = 0; index < frames.length; index++) {
     const score = quality(frames[index]);
     if (score <= 0) continue;
     if (poster === null || score > quality(frames[poster]) + 1e-9 || Math.abs(score - quality(frames[poster])) <= 1e-9 && Math.abs(frames[index].t - middle) < Math.abs(frames[poster].t - middle)) poster = index;
   }
-  return { durationMs: reader.header.durationMs, bones: HAND_BONES, frames, poster };
+  return poster;
 }
+export const frameQuality = quality;
