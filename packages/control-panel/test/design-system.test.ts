@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lifecycleStatusLabel, recordingCounter, sentenceText } from '../ui/design-system/design-system.js';
+import { dotStylePicture } from '../ui/design-system/components/dot-style-picture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { withBrowser } from './browser-fixture.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
@@ -11,6 +12,15 @@ const chrome = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_M
 test('shared helper copy is sentence-cased and punctuated', () => {
   assert.equal(sentenceText('stationary, motion or invalid'), 'Stationary, motion or invalid.');
   assert.equal(sentenceText('integer: 1 or 2.'), 'Integer: 1 or 2.');
+});
+
+// Intent: the Dot style's preview is a filled circle as wide as the Ring preview's outer edge.
+test('the Dot style picture fills a circle as wide as the Ring picture', () => {
+  const circles = (style: 'dot' | 'ring') => [...decodeURIComponent(dotStylePicture(style, '#fff')).matchAll(/<circle ([^>]*)\/>/g)]
+    .map(([, attributes]) => Object.fromEntries([...attributes.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, name, value]) => [name, value])));
+  const [dot] = circles('dot'), [ring] = circles('ring');
+  assert.equal(dot.fill, '#fff', 'the dot is filled');
+  assert.equal(Number(dot.r), Number(ring.r) + Number(ring['stroke-width']) / 2, 'its edge is the ring\'s outer edge');
 });
 
 // The shared run control distinguishes an idle panel from a stopped session and a session reporting its first frame.

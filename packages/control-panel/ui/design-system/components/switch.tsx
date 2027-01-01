@@ -7,7 +7,7 @@ export interface SwitchSides { off?: string; on?: string; reversed?: boolean }
 export interface SwitchProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'size' | 'role'> {
   /** Words either side of the track instead of On and Off. */
   sides?: SwitchSides | null;
-  /** The track alone, with no state word: for a row whose own label already says what it switches. */
+  /** The track alone, with no state word: for a table cell or a dense strip of controls that already says what it switches. */
   bare?: boolean;
   /** Text after a bare track (a word a script keeps in step with the state). */
   children?: ReactNode;

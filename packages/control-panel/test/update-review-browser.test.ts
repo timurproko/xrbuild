@@ -72,8 +72,10 @@ test('Update with no list checks in the small dialog, lists only what is new and
     const titled = (text: string) => `${dialog}?.open && ${dialog}.querySelector('[data-ds-rebuild-title]').textContent.trim() === ${JSON.stringify(text)}`;
     const shown = `(() => { const d = ${dialog}, visible = element => !!element && !element.hidden && element.checkVisibility();
       return { open: d.open, title: d.querySelector('[data-ds-rebuild-title]').textContent.trim(), message: d.querySelector('[data-ds-rebuild-message]').textContent,
-        headings: [...d.querySelectorAll('.ds-update-changes h2')].map(h => h.textContent),
-        rows: [...d.querySelectorAll('.ds-update-changes .item')].map(row => [row.querySelector('.title').textContent, row.querySelector('.value').textContent]),
+        // A heading as seen (its name and the count badge), the badge's number, and as heard.
+        headings: [...d.querySelectorAll('.ds-update-changes h2')].map(h => [(c => (c.querySelector('.ds-visually-hidden')?.remove(), c.textContent))(h.cloneNode(true)),
+          h.querySelector(':scope > .ds-tab-count')?.textContent, h.textContent]),
+        rows: [...d.querySelectorAll('.ds-update-changes .item')].map(row => [row.querySelector('.title').textContent, !!row.querySelector('.value')]),
         buttons: [...d.querySelectorAll('.ds-dialog-actions button')].filter(visible).map(button => button.textContent),
         primary: [...d.querySelectorAll('.ds-dialog-actions button.primary')].filter(visible).map(button => button.textContent),
         listVisible: visible(d.querySelector('.ds-update-changes')), corner: visible(d.querySelector('[data-ds-rebuild-x]')),
@@ -105,8 +107,8 @@ test('Update with no list checks in the small dialog, lists only what is new and
     await until(`${titled('1 new change')} && ${settled}`, 'the list replaces the check');
     const review = await evaluate(shown);
     assert.deepEqual(review, {
-      open: true, title: '1 new change', message: 'Checked origin just now.', headings: ['Core · 1 new'],
-      rows: [['feat(core): list the incoming changes', '#41']], buttons: ['Update'], primary: ['Update'], listVisible: true, corner: true, width: 660,
+      open: true, title: '1 new change', message: 'Checked origin just now.', headings: [['Core 1', '1', 'Core 1 new change']],
+      rows: [['#41 feat(core): list the incoming changes', false]], buttons: ['Update'], primary: ['Update'], listVisible: true, corner: true, width: 660,
     }, 'only what is new, under a line with no counts, and one primary Update');
     const full = await evaluate(`Math.round(${dialog}.getBoundingClientRect().height)`);
     const [[from, to]] = (await evaluate('window.dialogEasings')).map((frames: number[][]) => frames.map(size => size.map(Math.round)));
@@ -141,7 +143,7 @@ test('Update with no list checks in the small dialog, lists only what is new and
     await until(`${update}.checkVisibility()`, 'the badge offers both checkouts');
     await evaluate(`${update}.click()`);
     await until(titled('2 new changes'), 'the review lists both checkouts');
-    assert.deepEqual(await evaluate(`(${shown}).headings`), ['Core · 1 new', 'Workspace · 1 new']);
+    assert.deepEqual(await evaluate(`(${shown}).headings`), [['Core 1', '1', 'Core 1 new change'], ['Workspace 1', '1', 'Workspace 1 new change']]);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await until(`!${dialog}.open`, 'Escape closes the review');

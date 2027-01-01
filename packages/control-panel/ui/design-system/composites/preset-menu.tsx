@@ -80,8 +80,6 @@ export function PresetMenu({ classPrefix, name, menu, context }: PresetMenuProps
   </>;
 }
 
-const Check = ({ shown, classPrefix }: { shown: boolean; classPrefix: string }) => <span className={`ds-preset-check ${classPrefix}-preset-check`} aria-hidden="true" dangerouslySetInnerHTML={{ __html: shown ? iconSvg('check') : '' }} />;
-
 const EditRow = ({ classPrefix, height, children }: { classPrefix: string; height: number; children: ReactNode }) => <div className={`ds-preset-edit ${classPrefix}-preset-edit`} style={{ height }}>{children}</div>;
 
 export interface PresetListProps {
@@ -96,20 +94,19 @@ export interface PresetListProps {
   editing?: { id: string; replacesRow: boolean; height: number; node: ReactNode } | null;
 }
 
-/** The rows of an open preset menu. A row is a draggable checkbox item: a grip, the name and a check for the one in use. */
+/** The rows of an open preset menu. A row is a draggable checkbox item: a grip and the name; the one in use is checked as a dropdown's choice is. */
 export function PresetList({ presets, selected, custom, classPrefix, withActions, editing }: PresetListProps) {
   const rows = presets.map(preset => editing?.replacesRow && editing.id === preset.id ? <EditRow key={`edit-${preset.id}`} classPrefix={classPrefix} height={editing.height}>{editing.node}</EditRow> : (
     <button key={preset.id} type="button" role="menuitemcheckbox" aria-checked={preset.id === selected} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" draggable data-preset-id={preset.id} data-preset-name={preset.name}>
       <span className="ds-preset-grip" aria-hidden="true" dangerouslySetInnerHTML={{ __html: iconSvg('grip') }} />
       <span className="ds-preset-label">{preset.name}</span>
-      <Check classPrefix={classPrefix} shown={preset.id === selected} />
     </button>
   ));
   const insertAt = editing && !editing.replacesRow ? rows.length : -1;
   return <>
     {custom ? <>
       <button type="button" className={join('ds-preset-custom', `${classPrefix}-preset-custom`)} role="menuitemcheckbox" aria-checked="true" data-preset-custom="" data-preset-name="Custom">
-        <span className="ds-preset-label">Custom</span><Check classPrefix={classPrefix} shown />
+        <span className="ds-preset-label">Custom</span>
       </button>
       <hr role="separator" />
     </> : null}

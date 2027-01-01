@@ -4,8 +4,10 @@ import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { runSettingsClient, runSettingsRead } from './run-settings.client.ts';
 
-// Ring and Ring with Dot use one dropdown option but distinct saved cursor values; returning to Ring restores Dot.
-test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, then Dot for Ring", { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+// Ring and Ring with dot use one Cursor option but distinct saved cursor values; returning to Ring restores the choice.
+// Intent (captain): Ring's preview is the button of its style menu, Ring or Ring with dot, as the Pointer tab's dot style
+// item is, in place of a separate Dot switch.
+test("Settings' MOUSE section: per app, only with Mouse; Cursor and its preview, which chooses Ring or Ring with dot", { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ evaluate, navigate, send }) => {
     // The person's 125% zoom on a 1920 x 1080 screen.
@@ -24,9 +26,13 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     const client = runSettingsClient(f.server.url);
     const stored = async (id: string) => (await client.view(id)).values.mouse?.cursor;
     const savedAs = async (id: string, value: string | undefined) => { for (let i = 0; i < 100 && await stored(id) !== value; i++) await sleep(50); assert.equal(await stored(id), value, `${id} stores ${value}`); };
-    const dot = `document.querySelector('#component-settings [name="cursorDot"]')`;
+    const dot = `document.querySelector('#component-settings [name="cursorDot"]')`, ringButton = `document.querySelector('#component-settings .cursor-preview .dropdown-btn')`;
+    const key = async (name: string, code: number, text?: string) => {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code: name, windowsVirtualKeyCode: code, ...(text ? { text } : {}) });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code: name, windowsVirtualKeyCode: code });
+    };
     // The preview: which cursor it draws, whether the drawing is whole (no opaque pixel on the image's edge), and where it
-    // sits against the dropdown box (its centre on the box's centre) and against Dot (after it).
+    // sits against the dropdown box (its centre on the box's centre).
     // Every panel redraw makes the Settings controls again, and one can land while the drawing decodes. An element it
     // detached has no computed style (its background reads '', a tile) and no box, so the drawing decodes from its own
     // copy of the image and the page is read only after that await, in one synchronous step.
@@ -41,7 +47,7 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
       let edge = 0, ink = 0; for (let py = 0; py < c.height; py++) for (let px = 0; px < c.width; px++) { const a = alpha(px, py); if (a > 8) { ink++; if (px === 0 || py === 0 || px === c.width - 1 || py === c.height - 1) edge++; } }
       const r = img.getBoundingClientRect(), s = getComputedStyle(shown), tile = s.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(s.borderTopWidth) > 0;
       return { style: shown.dataset.cursorPreview, image: img.getAttribute('src'), ink, edge, tile, centre: (r.top + r.height / 2) - (box.top + box.height / 2), dropWidth: box.width, slot: shown.querySelector('.cursor-preview-mark').getBoundingClientRect().left, previewRight: r.right, fieldRight: shown.closest('.cursor-preview-field').getBoundingClientRect().right,
-        caption: shown.closest('.cursor-preview-field').textContent.trim() + (shown.closest('.cursor-preview-field').querySelector('[class*="badge"], [class*="caption"]') ? 'badge' : ''), help: !!document.querySelector('#component-settings .cursor-settings-group .ds-help') }; })()`) as any;
+        caption: (c => { c.querySelector('.dropdown')?.remove(); return c.textContent.trim(); })(shown.closest('.cursor-preview-field').cloneNode(true)) + (shown.closest('.cursor-preview-field').querySelector('[class*="badge"], [class*="caption"]') ? 'badge' : ''), help: !!document.querySelector('#component-settings .cursor-settings-group .ds-help') }; })()`) as any;
     let layout: any;
     const previewIs = async (style: string) => {
       await until(`document.querySelector('#component-settings .cursor-preview')?.dataset.cursorPreview === '${style}' && !!document.querySelector('#component-settings .cursor-preview img')`, `the preview shows ${style}`);
@@ -51,7 +57,7 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
       assert.equal(shown.tile, false, `${style}: no tile behind the cursor`);
       assert.ok(shown.ink > 30 && shown.edge === 0, `${style}: the cursor is drawn whole (${shown.ink} drawn pixels, ${shown.edge} on the edge)`);
       assert.ok(Math.abs(shown.centre) <= 0.5, `${style}: centred on the dropdown's row (${shown.centre})`);
-      // The row never moves: one dropdown width and one preview place for every option, Dot or not.
+      // The row never moves: one dropdown width and one preview place for every option, a style button or not.
       layout ??= shown;
       for (const key of ['dropWidth', 'slot', 'fieldRight']) assert.ok(Math.abs(shown[key] - layout[key]) <= 0.5, `${style}: ${key} stays (${shown[key]} vs ${layout[key]})`);
       return shown;
@@ -64,48 +70,55 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     assert.equal(choices.disabled, '', 'no option is disabled');
     assert.deepEqual(choices.labels, { auto: 'Auto', system: 'System', ring: 'Ring', arrow: 'Arrow' });
     assert.equal(await evaluate(`document.querySelector('#component-settings [name="cursor"]').value`), 'auto', 'unset shows the runtime default, Auto');
-    assert.equal(await evaluate(`!!${dot}`), false, 'no Dot for Auto');
+    assert.equal(await evaluate(`!!${dot}`), false, 'no Ring style for Auto');
     // Auto on a desktop display shows the cursor it resolves to, the system pointer, with no caption.
     await previewIs('system');
 
-    // Ring: the dropdown and the preview fill the first column; Dot, off, opens the second. Stored as ring.
+    // Ring: the dropdown and the preview fill the first column, and the preview is the round button of Ring's style menu,
+    // named for screen readers: no Dot switch and no second row. Stored as ring.
     await choose('ring'); await savedAs('launcher', 'ring');
-    await until(`!!${dot}`, 'Dot shows for Ring');
+    await until(`!!${dot}`, 'Ring offers its style');
     const ring = await previewIs('ring');
     assert.equal(await evaluate(`document.querySelector('#component-settings [name="cursor"]').closest('.ds-field-label').firstChild.textContent.trim()`), 'Cursor');
-    assert.equal(await evaluate(`document.querySelector('#settings-cursor-dot-label').textContent`), 'Dot');
-    assert.equal(await evaluate(`${dot}.checked`), false);
-    assert.equal(await evaluate(`!!${dot}.closest('.ds-switch.settings-debug-switch')`), true, 'the Debug Overlay switch control');
+    assert.deepEqual(await evaluate(`(() => { const b = ${ringButton}, d = b.closest('.dropdown'); return { value: ${dot}.value, name: b.getAttribute('aria-label'), popup: b.getAttribute('aria-haspopup'),
+      swatch: d.matches('.ds-select-swatch') && d.parentElement.classList.contains('cursor-preview'), options: d.dataset.options, labels: JSON.parse(d.dataset.labels), hidden: !!b.closest('[aria-hidden="true"]'),
+      switches: document.querySelectorAll('#component-settings .cursor-settings-group [role="switch"]').length }; })()`),
+      { value: 'off', name: 'Ring style, Ring', popup: 'listbox', swatch: true, options: 'off|on', labels: { off: 'Ring', on: 'Ring with dot' }, hidden: false, switches: 0 });
     await evaluate(`(() => { const t = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]'); if (t.value !== 'accent') { t.value = 'accent'; t.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
     await until(`!!document.querySelector('[name="componentSettings.bundled:ui-kit.accentColor"]')`, 'Color shows for the accent theme');
     const cell = (selector: string) => `(() => { let c = document.querySelector('${selector}'); while (c.parentElement && !c.parentElement.classList.contains('settings-grid')) c = c.parentElement; return c.getBoundingClientRect(); })()`;
-    const row = await evaluate(`(() => { const p = document.querySelector('#component-settings .cursor-preview-mark').getBoundingClientRect(), b = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn').getBoundingClientRect(), tb = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').closest('.dropdown').querySelector('.dropdown-btn').getBoundingClientRect(), tg = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').closest('.settings-grid'), c = ${cell('#component-settings [name="cursor"]')}, d = ${cell('#settings-cursor-dot')}, t = ${cell('[name="componentSettings.bundled:ui-kit.theme"]')}, k = t.right + parseFloat(getComputedStyle(tg).columnGap);
-      return { previewRight: p.right, columnRight: t.right, themeRight: t.right, gap: p.left - b.right, dropLeft: b.left, themeLeft: tb.left, cursorLeft: c.left, columnLeft: t.left, dotLeft: d.left, secondColumnLeft: k, dotFieldLeft: document.querySelector('#settings-cursor-dot-label').getBoundingClientRect().left,
-        dotTop: document.querySelector('#settings-cursor-dot-label').getBoundingClientRect().top, cursorBottom: c.bottom, scaleLeft: ${cell('#settings-cursor-scale')}.left, scaleTop: ${cell('#settings-cursor-scale')}.top, cursorTop: c.top,
-        rowGap: parseFloat(getComputedStyle(document.querySelector('#component-settings .cursor-settings-group .settings-grid')).rowGap) }; })()`) as any;
+    const row = await evaluate(`(() => { const p = document.querySelector('#component-settings .cursor-preview-mark').getBoundingClientRect(), b = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn').getBoundingClientRect(), tb = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').closest('.dropdown').querySelector('.dropdown-btn').getBoundingClientRect(), tg = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').closest('.settings-grid'), c = ${cell('#component-settings [name="cursor"]')}, t = ${cell('[name="componentSettings.bundled:ui-kit.theme"]')}, k = t.right + parseFloat(getComputedStyle(tg).columnGap), r = ${ringButton}.getBoundingClientRect();
+      return { previewRight: p.right, columnRight: t.right, themeRight: t.right, gap: p.left - b.right, dropLeft: b.left, themeLeft: tb.left, cursorLeft: c.left, columnLeft: t.left, secondColumnLeft: k,
+        scaleLeft: ${cell('#settings-cursor-scale')}.left, scaleTop: ${cell('#settings-cursor-scale')}.top, cursorTop: c.top, slot: [p.left, p.top, p.right, p.bottom], button: [r.left, r.top, r.right, r.bottom],
+        rows: [...document.querySelectorAll('#component-settings .cursor-settings-group .settings-grid > *')].map(e => Math.round(e.getBoundingClientRect().top)) }; })()`) as any;
     // The preview's slot ends exactly where the App card's first column (Theme's) ends; the Cursor dropdown starts with Theme's and stops the regular
     // 12px gap before the slot.
     assert.ok(Math.abs(row.previewRight - row.themeRight) <= 0.5 && Math.abs(row.themeRight - row.columnRight) <= 0.5, `the preview's slot ends on the other dropdowns' right edge (${JSON.stringify(row)})`);
     assert.ok(Math.abs(row.dropLeft - row.themeLeft) <= 0.5 && Math.abs(row.cursorLeft - row.columnLeft) <= 0.5 && Math.abs(row.gap - 12) <= 0.5, `the Cursor dropdown fills the column up to a normal gap (${JSON.stringify(row)})`);
-    // Row 1 holds Cursor and Scale (Scale where the second column starts); Ring's Dot is on the next row, under Cursor, a normal row gap below.
+    // One row holds Cursor and Scale (Scale where the second column starts); the style button covers the preview's slot.
     assert.ok(Math.abs(row.scaleLeft - row.secondColumnLeft) <= 0.5 && Math.abs(row.scaleTop - row.cursorTop) <= 0.5, `Scale is on the Cursor row where the second column starts (${JSON.stringify(row)})`);
-    assert.ok(Math.abs(row.dotLeft - row.columnLeft) <= 0.5 && Math.abs(row.dotFieldLeft - row.columnLeft) <= 0.5, `Dot starts under Cursor (${JSON.stringify(row)})`);
-    assert.ok(Math.abs(row.dotTop - (row.cursorBottom + row.rowGap)) <= 0.5, `Dot is on the next row, a normal row gap below (${JSON.stringify(row)})`);
+    assert.equal(new Set(row.rows).size, 1, `one row with Ring (${JSON.stringify(row)})`);
+    assert.ok(row.button.every((edge: number, i: number) => Math.abs(edge - row.slot[i]) <= 0.5), `the style button covers the preview's slot (${JSON.stringify(row)})`);
 
-    // Dot on: ring-dot, and the preview shows the dot. Ring -> System -> Arrow -> Ring keeps the Dot choice.
-    await evaluate(`${dot}.click()`); await savedAs('launcher', 'ring-dot');
+    // By keyboard, as the Pointer tab's item: Enter opens Ring and Ring with dot, each with its picture and Ring checked;
+    // Down and Enter choose Ring with dot: ring-dot, and the preview shows the dot. Ring -> System -> Arrow -> Ring keeps it.
+    await evaluate(`${ringButton}.focus()`); await key('Enter', 13, '\r');
+    await until(`!!document.querySelector('.dropdown-list:not([hidden]) [role="option"]')`, 'Enter opens the style menu');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list:not([hidden]) [role="option"]')].map(o => [o.textContent.trim(), o.getAttribute('aria-selected'), !!o.querySelector('img.ds-option-icon')])`),
+      [['Ring', 'true', true], ['Ring with dot', 'false', true]]);
+    await key('ArrowDown', 40); await key('Enter', 13, '\r'); await savedAs('launcher', 'ring-dot');
     const ringDot = await previewIs('ring-dot');
     assert.notEqual(ringDot.image, ring.image, 'the dot shows in the preview');
     assert.equal(await evaluate(`document.querySelector('#component-settings [name="cursor"]').value`), 'ring', 'ring-dot shows as Ring');
     await choose('system'); await savedAs('launcher', 'system');
-    await until(`!${dot}`, 'Dot hides for System');
+    await until(`!${dot}`, 'no Ring style for System');
     const system = await previewIs('system');
     await choose('arrow'); await savedAs('launcher', 'arrow');
-    await until(`!${dot}`, 'Dot hides for Arrow');
+    await until(`!${dot}`, 'no Ring style for Arrow');
     const arrow = await previewIs('arrow');
     assert.notEqual(arrow.image, system.image, 'Arrow and System look different');
     await choose('ring'); await savedAs('launcher', 'ring-dot');
-    await until(`${dot}?.checked === true`, 'Dot is remembered');
+    await until(`${dot}?.value === 'on' && ${ringButton}?.getAttribute('aria-label') === 'Ring style, Ring with dot'`, 'Ring with dot is remembered');
 
     // Per app: another app keeps its own value.
     await open('plain');
@@ -113,7 +126,7 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     await choose('ring'); await savedAs('plain', 'ring');
     assert.equal(await stored('launcher'), 'ring-dot', 'the other app keeps its cursor');
     await open('launcher');
-    assert.equal(await evaluate(`${dot}?.checked`), true);
+    assert.equal(await evaluate(`${dot}?.value`), 'on');
 
     // Auto on a 3D panel display resolves to the scene arrow.
     await open('plain');
@@ -136,8 +149,8 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
   });
 });
 
-// Scale: the panel's number field with a slider, after Dot in the second column (from its left edge without Ring); the
-// preview grows inside its slot and nothing moves. Cursor, Dot and Scale stay live while the app runs: saved at once
+// Scale: the panel's number field with a slider, in the second column from its left edge; the preview grows inside its
+// slot and nothing moves. Cursor, Ring's style and Scale stay live while the app runs: saved at once
 // (the running app reads them from the panel); every other locked field stays locked.
 test("Settings' MOUSE Scale: aligned in the second column, the preview follows it, and the Mouse controls stay live during a run", { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t);
@@ -159,12 +172,12 @@ test("Settings' MOUSE Scale: aligned in the second column, the preview follows i
     const slide = (value: number) => evaluate(`(() => { const r = document.querySelector('[data-cursor-scale-range]'); r.value = '${value}'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     const geometry = () => evaluate(`(() => { const rect = el => el.getBoundingClientRect(), cell = el => { while (el.parentElement && !el.parentElement.classList.contains('settings-grid')) el = el.parentElement; return rect(el); };
       const number = document.querySelector('#settings-cursor-scale'), slider = document.querySelector('[data-cursor-scale-range]'), img = document.querySelector('#component-settings .cursor-preview img'), slot = document.querySelector('#component-settings .cursor-preview-mark');
-      const theme = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]'), grid = theme.closest('.settings-grid'), dot = document.querySelector('#settings-cursor-dot'), box = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn');
+      const theme = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]'), grid = theme.closest('.settings-grid'), ring = document.querySelector('#component-settings .cursor-preview .dropdown-btn'), box = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn');
       const firstCol = cell(document.querySelector('#component-settings [name="cursor"]'));
       return { firstLeft: firstCol.left, firstRight: firstCol.right, firstBottom: firstCol.bottom, rows: [...document.querySelectorAll('#component-settings .cursor-settings-group .settings-grid > *')].map(e => Math.round(rect(e).top)), label: document.querySelector('#settings-cursor-scale-label').textContent, labelLeft: rect(document.querySelector('#settings-cursor-scale-label')).left, numberLeft: rect(number.closest('.ds-number-control') ?? number).left,
-        sliderRight: rect(slider).right, secondLeft: cell(number).left, secondRight: cell(number).right, themeLeft: cell(theme).right + parseFloat(getComputedStyle(grid).columnGap), themeRight: rect(grid).right - parseFloat(getComputedStyle(grid).paddingRight), dotLeft: dot ? rect(dot.closest('.ds-field-label') ?? dot).left : null,
+        sliderRight: rect(slider).right, secondLeft: cell(number).left, secondRight: cell(number).right, themeLeft: cell(theme).right + parseFloat(getComputedStyle(grid).columnGap), themeRight: rect(grid).right - parseFloat(getComputedStyle(grid).paddingRight),
         numberCentre: rect(number).top + rect(number).height / 2, boxCentre: rect(box).top + rect(box).height / 2, imgHeight: rect(img).height, imgLeft: rect(img).left, boxRight: rect(box).right, imgRight: rect(img).right, slotLeft: rect(slot).left, slotRight: rect(slot).right, slotTop: rect(slot).top, slotBottom: rect(slot).bottom, imgTop: rect(img).top, imgBottom: rect(img).bottom, dropWidth: rect(box).width,
-        number: number.value, slider: slider.value, min: number.min, max: number.max, step: number.step, disabled: [number.disabled, slider.disabled, document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn').disabled, dot?.disabled ?? null] }; })()`) as Promise<any>;
+        number: number.value, slider: slider.value, min: number.min, max: number.max, step: number.step, disabled: [number.disabled, slider.disabled, document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn').disabled, ring?.disabled ?? null] }; })()`) as Promise<any>;
 
     await open('launcher');
     // The App card's grid, where UI Kit's Theme fills the first column, shows where the second column starts and ends.
@@ -178,11 +191,11 @@ test("Settings' MOUSE Scale: aligned in the second column, the preview follows i
     assert.ok(Math.abs(g1.numberCentre - g1.boxCentre) <= 1, `Scale is on the Cursor row (${g1.numberCentre} vs ${g1.boxCentre})`);
 
     assert.equal(new Set(g1.rows).size, 1, 'one row without Ring: no empty second row');
-    // Ring: Dot on the next row under Cursor; Scale stays where it was.
+    // Ring: its style is chosen from the preview, so the section keeps one row; Scale stays where it was.
     await choose('ring'); await saved('cursor', 'ring');
-    await until(`!!document.querySelector('#settings-cursor-dot')`);
+    await until(`!!document.querySelector('#component-settings .cursor-preview .dropdown-btn')`);
     const g2 = await geometry();
-    assert.ok(Math.abs(g2.dotLeft - g2.firstLeft) <= 0.5 && g2.rows.length === 3 && new Set(g2.rows).size === 2, `Dot starts the next row under Cursor (${JSON.stringify(g2)})`);
+    assert.ok(g2.rows.length === 2 && new Set(g2.rows).size === 1, `one row with Ring too (${JSON.stringify(g2)})`);
     for (const key of ['secondLeft', 'labelLeft', 'sliderRight', 'numberCentre']) assert.ok(Math.abs(g2[key] - g1[key]) <= 0.5, `Scale stays put with Ring (${key})`);
     assert.ok(Math.abs(g2.sliderRight - g2.themeRight) <= 1, 'Scale still ends on the column edge');
 
@@ -215,7 +228,7 @@ test("Settings' MOUSE Scale: aligned in the second column, the preview follows i
     await choose('system'); await saved('cursor', 'system');
     await until(`document.querySelector('#component-settings .cursor-preview')?.dataset.cursorPreview === 'system' && !!document.querySelector('#component-settings .cursor-preview img')`);
 
-    // A run: Cursor, Dot and Scale stay enabled and save through the live cursor route; General's saved Display stays locked.
+    // A run: Cursor, Ring's style and Scale stay enabled and save through the live cursor route; General's saved Display stays locked.
     const run = { ...f.server.panel.runner.state(), projectId: 'launcher', phase: 'running', startedMs: Date.now() };
     (f.server.panel.runner as any).s = run; f.server.hub.send('run', run);
     await until(`document.querySelector('#component-settings [name="display"]')?.closest('.dropdown')?.querySelector('.dropdown-btn')?.disabled === true`, 'General\'s Display locks during the run');
@@ -228,9 +241,9 @@ test("Settings' MOUSE Scale: aligned in the second column, the preview follows i
       assert.equal(current(), value);
     };
     await choose('ring'); await liveValue('cursor', 'ring');
-    await until(`!!document.querySelector('#settings-cursor-dot')`);
-    assert.equal(await evaluate(`document.querySelector('#settings-cursor-dot').disabled`), false, 'Dot stays enabled while the app runs');
-    await evaluate(`document.querySelector('#settings-cursor-dot').click()`); await liveValue('cursor', 'ring-dot');
+    await until(`!!document.querySelector('#component-settings .cursor-preview .dropdown-btn')`);
+    assert.equal(await evaluate(`document.querySelector('#component-settings .cursor-preview .dropdown-btn').disabled`), false, 'Ring\'s style stays enabled while the app runs');
+    await evaluate(`(() => { const i = document.querySelector('#component-settings [name="cursorDot"]'); i.value = 'on'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`); await liveValue('cursor', 'ring-dot');
     await slide(1.5); await liveValue('cursorScale', 1.5);
     assert.deepEqual(await evaluate('window.__cursorPuts'), [
       { run: run.startedMs, cursor: { cursor: 'ring' } }, { run: run.startedMs, cursor: { cursor: 'ring-dot' } },

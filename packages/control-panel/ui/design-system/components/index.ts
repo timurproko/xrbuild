@@ -3,7 +3,7 @@
 // primitive draws the finished markup itself. Nothing here may import a store, a feature or a controller
 // (test/design-system-boundary.test.ts).
 export { Alert, type AlertProps } from './alert.tsx';
-export { Badge } from './badge.tsx';
+export { Badge, Count } from './badge.tsx';
 export { Button, ButtonLink, type ButtonProps, type ButtonVariant } from './button.tsx';
 export { Checkbox, Radio } from './check.tsx';
 export { CodeBlock, type CodeBlockProps } from './code-block.tsx';

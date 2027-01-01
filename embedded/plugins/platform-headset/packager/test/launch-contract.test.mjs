@@ -114,6 +114,9 @@ test('embedded launcher declares its localhost origin and signing association', 
     await useEmbeddedLauncher(result.project, 'com.example.review', port, fingerprint);
     const manifest = await result.text('app/src/main/AndroidManifest.xml');
     assert.match(manifest, /android:name="\.EmbeddedLauncher"/);
+    assert.match(manifest, /<uses-permission android:name="android\.permission\.INTERNET"\/>/);
+    assert.match(manifest, /<uses-permission android:name="com\.oculus\.permission\.HAND_TRACKING"\/>/);
+    assert.match(manifest, /<uses-feature android:name="oculus\.software\.handtracking" android:required="false"\/>/);
     assert.match(manifest, /android:foregroundServiceType="specialUse"/);
     assert.match(manifest, /android:stopWithTask="true"/);
     assert.match(manifest, new RegExp(`http://localhost:${port}/\\?app-xr=enter`));

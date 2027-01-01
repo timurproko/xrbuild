@@ -58,6 +58,12 @@ test('Headset Pointer chooses the controller and each input\'s ray and dot, keep
           toggle ? [toggle.getAttribute('aria-label'), s.left > h.right && s.top < h.bottom && s.bottom > h.top, Math.round(r.right - s.right)] : null];
       })`);
       assert.deepEqual(await groups(), [['Controller', [], ['Controller', true, 0]], ['Ray pointer', ['Mode'], null], ['Dot', ['Mode', 'Scale'], null]]);
+      // Asked for: On or Off after the Controller switch, as on the panel's other switches; the track keeps its place when
+      // the word changes, and the switch still ends at the section's edge.
+      const controllerSwitch = `(() => { const input = ${field('[name="pointerController"]')}, wrapper = input.closest('.ds-switch'), t = input.getBoundingClientRect();
+        return { word: wrapper.innerText.trim(), track: [t.left, t.right], edge: Math.round(input.closest('section').getBoundingClientRect().right - wrapper.getBoundingClientRect().right) }; })()`;
+      const switchedOn = await evaluate(controllerSwitch) as { word: string; track: number[]; edge: number };
+      assert.deepEqual([switchedOn.word, switchedOn.edge], ['On', 0]);
       // Each Mode fills its row and shows its chevron. Both end at one edge, and a colour circle follows each, in one column;
       // Dot's style item, the colour circle's size, comes last, and Ray pointer keeps its place empty.
       const rows = await evaluate(`(() => {
@@ -160,6 +166,7 @@ test('Headset Pointer chooses the controller and each input\'s ray and dot, keep
       // Controller models, with controllerRay false only for the model without its ray.
       await toggleController();
       await saved('general', g => g.controllerModels === 'simple');
+      assert.deepEqual(await evaluate(controllerSwitch), { ...switchedOn, word: 'Off' }, 'Off takes On\'s place and the track stays put');
       await shows({ handRay: false, handDot: true, controllerRay: true, controllerDot: true });
       await choose('pointerMode', []);
       await saved('general', g => g.controllerModels === 'off' && g.handRay !== true);

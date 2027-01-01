@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import { iconSvg } from '../design-system.js';
 import { applyTabOrder, navigateTab } from '../enhancers/tab-reorder.js';
+import { Count } from './badge.tsx';
 import { CollapseButton } from './card.tsx';
 import { join, type XrbIconName } from './types.ts';
 
@@ -73,7 +74,7 @@ function Content({ tab }: { tab: TabModel }) {
   return <>
     {tab.icon ? <span className="ds-tab-icon" dangerouslySetInnerHTML={{ __html: iconSvg(tab.icon) }} /> : null}
     {label}
-    {tab.count !== undefined ? <>{' '}<span className="ds-tab-count">{tab.count}</span></> : null}
+    {tab.count !== undefined ? <>{' '}<Count>{tab.count}</Count></> : null}
   </>;
 }
 

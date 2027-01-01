@@ -112,6 +112,10 @@ test('headset pipeline embeds the source-export bytes before signing, through it
     await useEmbeddedLauncher(o.projectDir, o.packageId, 31723, '42:'.repeat(31) + '42');
     const launcher = await fs.readFile(path.join(o.projectDir, 'app/src/main/java/com/example/app/EmbeddedLauncher.java'), 'utf8');
     assert.match(launcher, /class EmbeddedLauncher/);
+    assert.match(launcher, /Log\.e\(/);
+    const manifest = await fs.readFile(path.join(o.projectDir, 'app/src/main/AndroidManifest.xml'), 'utf8');
+    for (const name of ['android.permission.INTERNET', 'android.permission.FOREGROUND_SERVICE', 'com.oculus.permission.HAND_TRACKING']) assert.ok(manifest.includes(`<uses-permission android:name="${name}"/>`), name);
+    assert.match(manifest, /<uses-feature android:name="oculus\.software\.handtracking" android:required="false"\/>/);
     const file = path.join(o.projectDir, 'embedded.apk'); await fs.writeFile(file, await apkFixture(o.assets)); return file;
   } });
   const { launchUrl: _url, ...embeddedOptions } = options;

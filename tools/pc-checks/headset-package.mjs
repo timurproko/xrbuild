@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {execFile} from 'node:child_process';
+import http from 'node:http';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
 
@@ -9,11 +10,34 @@ import { movable } from './next.mjs';
 import { countedPause } from './waits.mjs';
 import { diagnosticText } from './diagnostics.mjs';
 
-const exec = promisify(execFile);
+const execAdb = promisify(execFile);
 export const headsetPackageIdentity = Object.freeze({ id:'dev.embeddedcheck.app', title:'Embedded Check', version:'1.0.0' });
 const ID = headsetPackageIdentity.id;
 const port = 20000 + Number(BigInt('0x' + createHash('sha256').update(ID).digest('hex')) % 20000n);
 const within = (root, file) => { const rel = path.relative(root,file); return rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };
+
+/** Reads the embedded server over the adb forward. fetch ignores a Host header; the server answers 403 to any Host but localhost:<port>. */
+export function embeddedPage(port, timeoutMs = 10000) {
+  return new Promise(resolve => {
+    const request = http.get({ host: '127.0.0.1', port, path: '/', headers: { host: `localhost:${port}` }, timeout: timeoutMs }, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('end', () => resolve(response.statusCode >= 200 && response.statusCode < 300 ? Buffer.concat(chunks).length : 0));
+      response.on('error', () => resolve(0));
+    });
+    request.on('timeout', () => request.destroy());
+    request.on('error', () => resolve(0));
+  });
+}
+
+/** Why the server did not answer: the device asleep, or the server stopped. */
+export function offHeadVerdict(wakefulness, processRunning) {
+  const asleep = /^(asleep|dozing)$/i.test(wakefulness ?? '');
+  const app = processRunning === null ? 'the app process could not be read' : processRunning ? 'the app process was still running' : 'the app process was gone';
+  return asleep
+    ? `Device asleep: the Quest was ${wakefulness} after the ten minutes; ${app}.`
+    : `Server stopped: the Quest was awake${wakefulness ? ` (${wakefulness})` : ''}; ${app}.`;
+}
 
 export async function headsetPackageAdb(workspace) {
   const config = path.join(workspace, 'config', 'plugins', 'platform-headset');
@@ -56,7 +80,7 @@ export async function packageJob(run, api, sleep, receipt, version, watchPackage
 }
 
 export async function headsetPackageCheck(run, step, api, sleep, { begin, wants, answer, reading, advance, signal, watchPackage }) {
-  const root = run.workspace, adb = run.packageAdb;
+  const root = run.workspace, adb = run.packageAdb, exec = run.exec ?? execAdb;
   const status=await api(run.port,'GET','/api/headset/device?connection=cable');
   if(!status.quest || status.quest.transport!=='usb' || status.problem)throw new Error(status.reason ?? 'Connect one Quest by USB and allow debugging.');
   const listing=(await exec(adb,['devices','-l'],{timeout:10000,windowsHide:true})).stdout;
@@ -110,7 +134,29 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
         return record && ids.has(taskId) ? record : null;
       }).filter(Boolean);
     };
+    const wakefulness=async()=>{ try { return /mWakefulness=(\w+)/.exec(await command('shell','dumpsys','power'))?.[1] ?? null; } catch { return null; } };
+    const evidence=async reason=>{
+      const record=line=>run.log.record(diagnosticText(String(line)));
+      try {
+        record(`Open diagnostics (${reason}); wakefulness ${await wakefulness() ?? 'unreadable'}.`);
+        const dump=await command('shell','dumpsys','activity','activities');
+        const pattern=new RegExp(`${ID.replaceAll('.','\\.')}|com\\.oculus\\.browser`);
+        for(const line of dump.split(/\r?\n/).filter(line=>pattern.test(line)&&/Task\{|ActivityRecord|topResumedActivity|mResumedActivity|mFocusedApp|realActivity/.test(line)).slice(0,60))record(`Activity line: ${line.trim()}`);
+        const log=await command('logcat','-d','-v','threadtime','-t','3000');
+        const wanted=new RegExp(`TWA|TrustedWeb|Digital ?Asset|verif|AndroidRuntime|FATAL|EmbeddedLauncher|EmbeddedServer|${ID.replaceAll('.','\\.')}`,'i');
+        for(const line of log.split(/\r?\n/).filter(line=>wanted.test(line)).slice(-80))record(`Logcat line: ${line.trim()}`);
+      } catch (error) { record(`Open diagnostics could not be read: ${error.message}`); }
+    };
+    const awake=async()=>{
+      const until=Date.now()+15000;
+      let state=await wakefulness();
+      if(state && state!=='Awake'){ await command('shell','input','keyevent','KEYCODE_WAKEUP').catch(()=>{}); do { await sleep(1000); state=await wakefulness(); } while(state && state!=='Awake' && Date.now()<until); }
+      if(state && state!=='Awake')throw new Error(`The Quest stayed ${state} after the headset was put on.`);
+    };
     const open=async()=>{
+      try { await launch(); } catch (error) { await evidence(error.message); throw error; }
+    };
+    const launch=async()=>{
       const before=new Set(activities(await command('shell','dumpsys','activity','activities'),false));
       const output=await command('shell','monkey','-p',ID,'-c','android.intent.category.LAUNCHER','1');
       if(!/Events injected:\s*1/.test(output))throw new Error('The Quest launcher did not open the test app.');
@@ -122,11 +168,16 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
       if (!answer || (await answer(`${label}: can you see the room and your hands in the app?`, ['Yes','No','Could not tell'])).toLowerCase() !== 'yes') throw new Error(`${label}: wearer did not confirm MR with hands.`);
       return `${label}: wearer confirmed MR with hands.`;
     };
-    const wear=()=>{run.wear?.begin();step('Put on the headset for the package checks.');};
+    const wear=async()=>{
+      run.wear?.begin();step('Put on the headset for the package checks.');
+      if(!answer)throw new Error('Wearer observation required: Headset on.');
+      await answer('Put on the headset, then continue.',['Headset on']);
+      await awake();
+    };
     const results=[];
-    if(begin('library')) { wear();await open();reading?.({label:'Activity resumed'});results.push(await observe('First launch')); }
+    if(begin('library')) { await wear();await open();reading?.({label:'Activity resumed'});results.push(await observe('First launch')); }
     if(begin('offline')) {
-    if(!wants('library'))wear();
+    if(!wants('library'))await wear();
     step('reopening the embedded app with Wi-Fi off');
     const wifi=await command('shell','cmd','wifi','status');
     if(/wi-?fi is enabled/i.test(wifi))wifiWasOn=true;
@@ -144,13 +195,16 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
     if(begin('ten-min')) {
     if(wifiChanged) { await command('shell','svc','wifi',wifiWasOn?'enable':'disable');wifiChanged=false; }
     step('Leave the headset off. Checking the embedded server after 10 minutes.');
-    if(!wants('library')&&!wants('offline'))await open();
+    if(!wants('library')&&!wants('offline')){await wear();await open();run.wear?.end();step('Leave the headset off. Checking the embedded server after 10 minutes.');}
+    const sleepBefore=await wakefulness();
     await command('forward','--no-rebind',`tcp:${port}`,`tcp:${port}`);forwarded=true;
     const next=movable(advance,signal),since=Date.now();
     let moved;try { moved=await countedPause(600,'Checking the embedded server.',ms=>next.pause(ms)); } finally { next.end(); }
-    const page=await fetch(`http://127.0.0.1:${port}/`,{headers:{host:`localhost:${port}`},signal:AbortSignal.timeout(10000)}).catch(()=>null);
-    if(!page?.ok || !(await page.text().catch(()=>'')).length) {
-      const gap='The embedded server did not answer with the headset off; off-head persistence was not confirmed.';
+    const length=await embeddedPage(port),sleepAfter=await wakefulness();
+    run.log.record(`Ten minutes off-head: the Quest was ${sleepBefore ?? 'unreadable'} before and ${sleepAfter ?? 'unreadable'} after.`);
+    if(!length) {
+      const running=await command('shell','pidof',ID).then(out=>out.length>0,error=>error.code===1?false:null);
+      const gap=`The embedded server did not answer with the headset off; off-head persistence was not confirmed. ${offHeadVerdict(sleepAfter,running)}`;
       return {phases:[],results:[...results,gap],missing:[{part:'ten-min',text:gap}]};
     }
     reading?.({label:'Serving after ten minutes',...(moved ? { movedOn: true } : {})});

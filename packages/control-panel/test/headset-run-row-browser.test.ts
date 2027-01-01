@@ -41,17 +41,26 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
   };
   await withBrowser(async ({ evaluate, navigate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+    // The spinner turns unless the computer asks for reduced motion, as hosted test machines do.
+    const motion = (value: string) => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+    await motion('no-preference');
     // The page reads the Quest every three seconds and the panel keeps a reading for one.
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 240; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(`${message}\n${JSON.stringify(await evaluate(STATUS))}`); };
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('body[data-panel-loaded] [data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     await until(`document.querySelector('.platform-options [data-choice="webxr:headset"]')?.getAttribute('aria-pressed') === 'true'`, 'Run is on Headset');
 
+    // Asked for: while the status is read, a spinner stands in the Quest connection's chevron and no Refreshing pill shows
+    // beside Platform; screen readers still hear Refreshing. It answers the connection dropdown's width.
+    const connection = `document.querySelector('#act-wifi').closest('.dropdown')`;
     const refreshing = async () => {
-      await until(`!!document.querySelector('[data-headset-status]')`);
-      assert.deepEqual(await evaluate(STATUS), { text: 'Refreshing', tone: 'neutral', hint: null });
+      await until(`${connection}?.getAttribute('aria-busy') === 'true'`, 'the connection dropdown reads the status');
+      assert.deepEqual(await evaluate(`[${STATUS}, document.querySelector('.platform-line [role="status"]').textContent,
+        getComputedStyle(${connection}.querySelector('.dropdown-btn'), '::before').animationName, getComputedStyle(${connection}.querySelector('.dropdown-btn'), '::after').visibility]`),
+        [null, 'Refreshing', 'ds-spin', 'hidden']);
       assert.equal(await evaluate(`document.querySelector('#run-dock button').disabled`), true);
       assert.equal(await evaluate(`!!document.querySelector('[data-headset-runtime], [data-headset-runtime-offer]')`), false);
+      return evaluate(`getComputedStyle(${connection}.querySelector('.dropdown-btn')).width`);
     };
     try { await refreshing(); } finally { first.resolve(); }
     await until(`${STATUS}?.hint === 'Refresh USB connection'`, 'the status names the missing Quest');
@@ -105,7 +114,12 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     await evaluate(`${trigger}.click()`);
     assert.deepEqual(await evaluate(options), [['Cable', 'true'], ['WiFi', 'false']]);
     await evaluate(`document.querySelector('.dropdown-list [role="option"]:last-child').click()`);
-    try { await refreshing(); } finally { wifi.resolve(); }
+    try {
+      assert.equal(await refreshing(), cableAppearance[3], 'the busy dropdown keeps its width');
+      await motion('reduce');
+      assert.equal(await evaluate(`getComputedStyle(${connection}.querySelector('.dropdown-btn'), '::before').animationName`), 'none', 'reduced motion stills the spinner');
+      await motion('no-preference');
+    } finally { wifi.resolve(); }
     await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi'`, 'the status answers for Wi-Fi');
     assert.deepEqual(await evaluate(`[${label}, localStorage.getItem('xrb.headset.connection'), ${STATUS}.text]`), ['WiFi', 'wifi', 'Disconnected']);
     await evaluate(`${trigger}.blur()`);

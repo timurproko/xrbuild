@@ -104,7 +104,7 @@ function MoreMenu({ stores, handlers }: { stores: Stores; handlers: StatusBarHan
         {inSavedOrder(tabs, order ?? []).map(tab => (
           <button key={tab.id} type="button" role="menuitemcheckbox" className="ds-status-show" aria-checked={tab.shown} data-status-show={tab.id}
             onClick={() => handlers.showTab(tab.id, !tab.shown)}>
-            <span className="ds-status-show-box" aria-hidden="true"></span><span>{tab.label}</span>
+            <span>{tab.label}</span>
           </button>
         ))}
       </div>

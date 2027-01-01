@@ -874,7 +874,7 @@ background at most once a minute); background rebuilds bring them up to date. Fo
 
 ### Local Headset Run
 
-With Headset selected, use **Cable** or **WiFi** and enable **Dev server** for source edits. The initial check or a transport change shows **Refreshing** and disables Play until the panel reads the selected connection's status. Set up XR Build's Android platform-tools and authorize USB debugging first. **Built** reuses current app output and prepares it when stale; neither path publishes or builds an APK for your app.
+With Headset selected, use **Cable** or **WiFi** and enable **Dev server** for source edits. The initial check or a transport change shows a spinner in the **Cable** or **WiFi** dropdown and disables Play until the panel reads the selected connection's status. Set up XR Build's Android platform-tools and authorize USB debugging first. **Built** reuses current app output and prepares it when stale; neither path publishes or builds an APK for your app.
 
 With **Cable** chosen, the panel confirms a brief missed reading before showing **Disconnected**. An attached headset that reports sleep shows **Asleep** in yellow; this does not change what Play does.
 
@@ -1079,9 +1079,10 @@ Logs: when the panel runs the host it passes `APP_HOST_DATA_DIR` (`%LOCALAPPDATA
 log is `logs\panel\control-panel.log` there. A new Windows package freezes the optional Domain of its admitted Desktop Run values (the Other tab, saved in Desktop Run presets, shared by
 Station builds) and its package ID. An unassigned package uses `%LOCALAPPDATA%\Apps\<package ID>`; a package assigned a domain uses
 `%LOCALAPPDATA%\..\LocalLow\<domain>\<package ID>`. Windows resolves both known folders directly; the `..` notation is
-only a convenient way to show their relationship on a standard profile. The folder button inside Domain opens that folder,
-resolved the same way; until the package's first start makes it, it opens the nearest folder above it and says so, and it
-creates nothing. A bare standalone host uses
+only a convenient way to show their relationship on a standard profile. The folder button inside Domain opens the Domain's own
+folder (`LocalLow\<domain>`) when a Domain is set and the package's folder when none is, resolved the same way. It creates
+nothing: while that folder is missing the button is disabled with **Folder not created yet**, and it enables once the folder
+appears. A bare standalone host uses
 `%LOCALAPPDATA%\Apps\Host`. Panel overrides keep their existing behavior. Windows Desktop and station package titles
 and IDs must not contain Cyrillic letters or exceed 64 UTF-8 bytes; Build reports the title when it rejects one.
 
