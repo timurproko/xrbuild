@@ -49,6 +49,14 @@ test('Debug Test distinguishes an actual dot offset in millimetres from a missin
   rays.clearRays(); assert.deepEqual(rays.diagnostic(input,1),{hit:false,offsetMm:null,tipGapMm:null});
 });
 
+test('Debug Test reads the controller whose dot is on a control, whichever hand holds it', () => {
+  const {ix,rays}=setup(), idle={id:ID,ray:ray(0.5)}, pointing={id:ID-1,ray:ray(0)};
+  for (const c of [idle,pointing]) ix.rayMove(c.id,c.ray);
+  ix.update([],1); rays.update([idle,pointing],ix,1);
+  assert.equal(rays.pointing([idle,pointing]),pointing);
+  assert.equal(rays.pointing([{id:ID-2,ray:null},idle]),idle,'with no dot on a control, the first controller with a ray');
+});
+
 test('controller rays: hidden without a pose, removed when the controller is gone', () => {
   const { ix, rays } = setup();
   rays.update([{ id: ID, ray: ray(0) }, { id: ID - 1, ray: ray(0.5) }], ix, 1);

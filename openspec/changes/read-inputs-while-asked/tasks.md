@@ -5,6 +5,7 @@
 ## 2. Answers and ticks judged by those readings
 
 - [x] 2.1 Hands and Controllers flags an answer its readings contradict and a ticked input never seen, and calls an answer without a reading unconfirmed; engine tests cover a controller active during the question and one never active
+- [x] 2.2 The page's controller diagnostic reads the controller whose ray meets a control, not only the first; a runtime test covers pointing with the second
 
 ## 3. The report
 

@@ -51,20 +51,20 @@ export async function collectInputs(run, variant, io) {
     const name = style && { realistic: 'Realistic', simple: 'Simple ray', off: 'Off' }[style];
     await relaunch(() => observeHeadset(run, { general }, api, sleep, step, async (read, settings, stop) => {
       // Each answer keeps what the page showed while its question was open; only an offered answer is kept with it.
-      const asked = async (label, question, choices, display) => {
+      const asked = async (question, choices, label, display) => {
         const { answer, ...seen } = await askWhileReading(() => ask(question, choices, display), read, sleep);
         // A step the person moved on from is never a measured pass: the report names the readings it lacks.
         const row = { ...settings, label, ...(choices.includes(answer) ? { answer } : {}), ...seen, ...(stop.moved() ? { movedOn: true } : {}) };
         rows.push(row); reading(row);
       };
       if (style) {
-        await asked(`${name}: aim`, `${name}: point at a button. Styles switch automatically. Where is the dot?`, ['On target','Offset','No dot','Could not tell'], {question:'Point at a button: where is the dot?'});
-        await asked(`${name}: dot look`, `${name}: how does the dot look?`, ['Sharp','Blurred','No dot','Could not tell'], {question:'How does the dot look?'});
+        await asked(`${name}: point at a button. Styles switch automatically. Where is the dot?`, ['On target','Offset','No dot','Could not tell'], `${name}: aim`, {question:'Point at a button: where is the dot?'});
+        await asked(`${name}: how does the dot look?`, ['Sharp','Blurred','No dot','Could not tell'], `${name}: dot look`, {question:'How does the dot look?'});
       } else if (variant.controllers) {
-        await asked('Before pickup', 'Put both controllers down and raise your hands.', ['Hands raised','Could not tell']);
-        await asked('After pickup', 'Pick up one controller and touch a button with your other hand.', ['Picked up','Could not tell']);
+        await asked('Put both controllers down and raise your hands.', ['Hands raised','Could not tell'], 'Before pickup');
+        await asked('Pick up one controller and touch a button with your other hand.', ['Picked up','Could not tell'], 'After pickup');
       } else {
-        await asked('Hands only', 'Raise your hands, then press a controller trigger. What worked?', ['Hands only','Controller also worked','Neither','Could not tell']);
+        await asked('Raise your hands, then press a controller trigger. What worked?', ['Hands only','Controller also worked','Neither','Could not tell'], 'Hands only');
       }
     }, advance, style ? `Controller Style: ${name}` : `Input: ${variant.name}`));
   }

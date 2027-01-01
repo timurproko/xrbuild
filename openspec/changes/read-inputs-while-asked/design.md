@@ -37,14 +37,14 @@ are. Live Pointer and Input gets the same reading order; its answers are not jud
 - A ticked input is judged across the step's windows: no hand drawn with Hands on, or no active controller with Controllers
   on, is WRONG. The unticked checks are unchanged.
 - A reading without `window`, from an older run or the unattended console check, is judged from its one reading.
+- The page's diagnostic reads the input whose ray meets a control, else the first with a ray, controllers before hands,
+  so the wearer may point with either hand. Its format is unchanged, so older readers and reports still parse it.
 - The dot's look question gets its own window, labelled `<style>: dot look`, so its answer is compared with its own time.
 - The report projects `window` in its own words (`trackedControllers`, `effectiveControllerModels`, `modelLoads`) and
   keeps it null for a reading without one. An answer stays only in the report's question and answer.
 
 ## Risks / Trade-offs
 
-- The diagnostic reads the first controller with a ray. A wearer holding both who points with the other gets no dot on a
-  control and a WRONG for a dot answer; the test asks to point at a button, which is usually done with one.
 - An answer given within about a second of its question may have no fresh diagnostic and reads unconfirmed.
 - More reads of the panel's run state while a question is open: four a second, against ten a second for up to 3.5 s after
   each answer before.

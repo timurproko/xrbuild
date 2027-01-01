@@ -25,7 +25,7 @@ test('every Debug test question reaches the dialog in short words of its own, ne
   const asked: { where: string; question: string; display?: string }[] = [];
   for (const file of fs.readdirSync(CHECKS).filter(name => name.endsWith('.mjs') && !name.endsWith('.test.mjs'))) {
     for (const line of fs.readFileSync(path.join(CHECKS, file), 'utf8').split('\n')) {
-      for (const call of line.matchAll(/\b(?:ask|answer)\(\s*([^,)\s]*)(.*)/g)) {
+      for (const call of line.matchAll(/\b(?:ask|asked|answer)\(\s*([^,)\s]*)(.*)/g)) {
         const literal = new RegExp(`^(${LITERAL})(.*)`).exec(call[1] + call[2]);
         if (!literal) { assert.ok(NAMED.has(call[1].replace(/\(.*/, '')) || /^(?:text|question)$/.test(call[1]), `${file}: ask(${call[1]}) names a question this test does not read`); continue; }
         const display = new RegExp(`\\{\\s*question:\\s*(${LITERAL})`).exec(literal[2]);

@@ -1337,9 +1337,9 @@ export class Runtime {
         const source = sources.find(entry => classifySource(entry.source) === kind && entry.source.handedness === side);
         return source ? source.active ? 'a' : 't' : 'x';
       })).join('');
-      const controller = this.controllerFrameList.find(c => !!c.ray);
+      const controller = this.controllersObject.pointing(this.controllerFrameList);
       // With the controllers put down, the dot of a hand's ray: the live test asks about each.
-      const observed = controller ?? handRayList.find(h => !!h.ray);
+      const observed = controller ?? this.controllersObject.pointing(handRayList);
       const dot = observed && this.controllersObject.diagnostic(observed, this.metre);
       const model = controller ? this.controllerModelsObject?.loadState(controller.id) : null;
       this.immersiveRun.report(`diagnostic:${this.xrFrames}:${sides}:${this.xrInputs.controllerModels}:${model ?? 'none'}:${dot?.hit ? 1 : 0}:${dot?.offsetMm ?? -1}:${dot?.tipGapMm ?? -1}`);

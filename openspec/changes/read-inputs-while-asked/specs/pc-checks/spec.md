@@ -15,7 +15,8 @@ load states, whether a dot was on a control and the dot's distances. It SHALL ho
 
 An answer saying a hand, a controller or a dot on a control was seen that its question's readings never showed SHALL be
 WRONG and fail the run, as SHALL a ticked input never seen across its step. An answer whose readings miss what it says
-SHALL be unconfirmed, never wrong, and leave the run incomplete.
+SHALL be unconfirmed, never wrong, and leave the run incomplete. The page's controller diagnostic SHALL read the dot of
+whichever controller's ray meets a control, so a dot answer is never wrong for the hand the wearer points with.
 
 #### Scenario: Controller put down before the answer
 - **WHEN** the right controller is active and its dot on a control while the wearer is asked about the ray and dot, and
@@ -25,6 +26,10 @@ SHALL be unconfirmed, never wrong, and leave the run incomplete.
 #### Scenario: Controller never active
 - **WHEN** Controllers only runs and no controller is active while any of its questions shows
 - **THEN** its ticks and each answer saying a controller or dot was seen read as WRONG and the run fails
+
+#### Scenario: Pointing with the other controller
+- **WHEN** the wearer holds both controllers and points at a button with the one the page lists second
+- **THEN** the controller diagnostic reads that controller's dot on the control, and On target reads as seen
 
 #### Scenario: No reading
 - **WHEN** the page reports no input counts while a question is open
