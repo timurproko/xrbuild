@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { meshDiagnostics, meshVisualDiagnostic } from './hand-mesh-diagnostics.ts';
 const noMeshTrace = () => {};
 import type { MeshSurface, MeshDrawSurface } from './hand-mesh-protocol.ts';
-import type { PanelFrame } from './stereo.ts';
+import { outsideCrop, type PanelFrame } from './stereo.ts';
 import type { HandVisualStyle } from './hand-visual.ts';
 
 /**
@@ -15,7 +15,7 @@ export const HANDS_RENDER_ORDER = 1_000_000;
 /** Lazy drawing child: the no-plugin visual retains its exact original children/materials. */
 export class HandMeshVisual extends THREE.Group {
   // Opaque skin drawn in the transparent pass so it sorts with the other hand parts after the whole scene (see HANDS_RENDER_ORDER).
-  private material = new THREE.MeshStandardMaterial({ transparent: true, opacity: 1, depthWrite: true, roughness: .5, side: THREE.FrontSide });
+  private material = outsideCrop(new THREE.MeshStandardMaterial({ transparent: true, opacity: 1, depthWrite: true, roughness: .5, side: THREE.FrontSide }));
   private records = new Map<number, { surface: MeshSurface; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> }>();
   /** A viewer's own mesh color and brightness (1 = the color as chosen); without it the mesh uses the bone color. Skin is always opaque. */
   private viewStyle: { color: THREE.Color } | null = null;

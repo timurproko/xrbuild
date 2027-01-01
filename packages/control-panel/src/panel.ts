@@ -129,7 +129,7 @@ import { RunSettings } from './run-settings-api.ts';
 import { AppAi } from './app-ai.ts';
 import type { PluginServicesAvailability } from './plugin-services-availability.ts';
 import { HEADSET_ANDROID_TOOLS, HEADSET_WIFI_OTHER } from '../ui/shared/models/headset-notices.ts';
-import { launchPreviewBrowser } from './preview-browser.ts';
+import { launchPreviewBrowser, type PreviewRequester } from './preview-browser.ts';
 import type { MonitorPlacement } from './run-local-bindings.ts';
 import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
 import { type AdmittedRunSettings, type RunDisplay, type RunOperation } from './run-operation-snapshot.ts';
@@ -393,18 +393,20 @@ export class Panel {
   }
   private readonly diagnosticScope = new AsyncLocalStorage<object>();
   private diagnosticOwner: object | null = null;
+  /** The browser the running Debug test was started from, where its Browser launches open; null when it could not be read. */
+  private diagnosticBrowser: string | null = null;
   /**
    * A Debug test holds the host from its preparation to its end as a running app does: every page's status bar keeps
    * Restart and Rebuild unavailable and Update waits in the queue until the hold is released.
    */
-  acquireTestCapture(): () => void {
+  acquireTestCapture(browser: string | null = null): () => void {
     const release = this.acquireCapture('Debug Test');
     const owner = this.captureOwner;
-    this.diagnosticOwner = owner;
+    this.diagnosticOwner = owner; this.diagnosticBrowser = browser;
     this.events.emit('debug-test-hold', { held: true });
     return () => {
       if (this.diagnosticOwner !== owner) return;
-      this.diagnosticOwner = null; release();
+      this.diagnosticOwner = null; this.diagnosticBrowser = null; release();
       this.events.emit('debug-test-hold', { held: false });
       this.startQueuedUpdate();
     };
@@ -419,6 +421,13 @@ export class Panel {
   private testLaunchOwner(): object | undefined {
     const owner = this.diagnosticScope.getStore();
     return owner && owner === this.diagnosticOwner ? owner : undefined;
+  }
+  /**
+   * Which browser a Browser Play opens in: the one holding the request's connection. A Debug test's check asks from the
+   * panel's own process, so its launches open in the browser the test was started from.
+   */
+  private previewRequester(req: IncomingMessage): PreviewRequester {
+    return this.testLaunchOwner() ? { program: this.diagnosticBrowser } : req.socket.remotePort ?? 0;
   }
   private refuseCaptureConflict(): void {
     const owner = this.captureOwner;
@@ -2804,7 +2813,7 @@ export class Panel {
               timing.step('synchronize plugin services', () => this.synchronizePluginServices(true, readiness, timing)),
             ]);
           }
-          const admitted = { settings: await headsetStep(timing, 'Run receipt admitted', () => this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt }).catch(error => { throw this.loggedLaunchRefusal(p, headsetRun, error); })), clientPort: req.socket.remotePort ?? 0,
+          const admitted = { settings: await headsetStep(timing, 'Run receipt admitted', () => this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt }).catch(error => { throw this.loggedLaunchRefusal(p, headsetRun, error); })), clientPort: this.previewRequester(req),
             ...(headsetRun ? { connection: connection as HeadsetConnection, timing, preflightChecked: true } : {}) };
           const launch = (ctx?: JobContext) => {
             const lockedAt = performance.now();

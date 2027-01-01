@@ -2250,6 +2250,11 @@ The lower Settings header SHALL have exactly one Run preset menu, using a slider
 - **THEN** a previously chosen matching record wins, otherwise the first match in stable menu order wins
 - **AND** forced values, unavailable runtime values and session overrides do not affect the match
 
+#### Scenario: Save to mirrors the preset menu
+- **WHEN** the person opens Save to from the Run presets menu
+- **THEN** the dialog lists New preset… and every named preset the menu shows, including shipped presets, in the same relative order
+- **AND** Custom is not a named target
+
 #### Scenario: Apply, save and reset
 - **WHEN** a person chooses a preset, explicitly saves a new or existing preset, or resets to defaults
 - **THEN** Apply copies the checked named record from the accepted library revision only into the accepted working-copy revision, Save updates only the explicitly chosen library record for that platform, and reset restores applicable portable defaults without changing the library
@@ -6176,10 +6181,10 @@ The panel SHALL write each app's host log to `<workspace>\logs\apps\<app id>\` a
 
 ### Requirement: Headset Render tab shows a live preview
 
-A Headset app's Render tab SHALL show Anti-aliasing, Render scale and Foveation in a first column and a live preview in a second column, or in one column with the preview under Foveation when the card is narrower than 560 px. The preview SHALL follow each choice before it is saved and SHALL show Foveation 0 while pressed.
+A Headset app's Render tab SHALL show Anti-aliasing, Render scale and Foveation in a first column and a live 16:9 preview in a second column, or in one column with the preview under Foveation when the card is narrower than 560 px. The preview SHALL follow each choice before it is saved and SHALL show Foveation 0 while pressed.
 
 #### Scenario: A choice before it is saved
-- **WHEN** the user drags the Foveation slider, types a value, uses the arrows or picks a Render scale
+- **WHEN** the user drags the Foveation slider, types a value, uses the arrows or picks Anti-aliasing or Render scale
 - **THEN** the preview redraws at once with that value, before anything is saved
 
 #### Scenario: Press to compare
@@ -6188,31 +6193,43 @@ A Headset app's Render tab SHALL show Anti-aliasing, Render scale and Foveation 
 
 #### Scenario: The headset browser cannot change foveation
 - **WHEN** the Foveation field is disabled because the headset browser cannot change foveation
-- **THEN** the preview stays drawn with the Render scale outline, draws no coarser edges, ignores presses and shows its own tooltip
+- **THEN** the preview shows the pixel inset, draws no coarser edges, ignores presses and shows its own tooltip
 
 #### Scenario: Other apps
 - **WHEN** the app is not a Headset app
 - **THEN** its Render tab has no preview
 
-### Requirement: The preview draws Foveation's edges and Render scale's frame
+#### Scenario: Foveation hint
+- **WHEN** the user reads the Foveation hint
+- **THEN** it explains that reducing detail at the far edges saves GPU time, gives the 0 and 1 extremes, identifies fine detail and text near edges as the most visible places, and says changes apply to the running app at once
 
-The preview SHALL draw one eye of a plain room filling its box. Foveation SHALL coarsen tiles toward the edges and leave the centre at full detail, and Render scale SHALL NOT change the picture's detail but SHALL move a dashed outline that marks its frame.
+### Requirement: The preview draws Foveation's edges and Render scale pixels
+
+The preview SHALL draw one eye of a flat plain room, with no UI Kit panel or input devices. Render scale SHALL NOT move or resize the view; it SHALL change the pixel inset and the detail of Foveation tiles. The centre SHALL stay at full detail.
 
 #### Scenario: Foveation coarsens the edges
 - **WHEN** the user moves Foveation from 0 to 1
 - **THEN** a tile at the edge of the preview is drawn coarser and the centre does not change
 
 #### Scenario: Share of full detail
-- **WHEN** a 432 by 208 view is drawn at Foveation 0, 0.3, 0.5 and 1
-- **THEN** 100, 86, 64 and 19% of it is at full detail
+- **WHEN** a 432 by 243 view is drawn at 100% Render scale and Foveation 0, 0.3, 0.5 and 1
+- **THEN** 100, 84, 62 and 19% of its tiles are at full detail
 
 #### Scenario: Render scale moves the outline
 - **WHEN** the user picks Render scale 50%
-- **THEN** the dashed outline moves in to a quarter of the width on each side and the centre of the picture does not change
+- **THEN** the scene remains fixed and the inset shows six pixels across the violet ball's edge, labelled 0.25× pixels
 
 #### Scenario: Render scale above 100%
 - **WHEN** the user picks Render scale 200%
-- **THEN** the eye shrinks to half its size inside a box-filling dashed frame with a faint accent band between them
+- **THEN** the scene remains fixed, the inset shows 24 pixels across the edge labelled 4× pixels, and Foveation tiles are half as wide as at 100%
+
+#### Scenario: Anti-aliasing in the inset
+- **WHEN** Anti-aliasing is Auto or On
+- **THEN** the inset uses four samples per pixel; Off uses one
+
+#### Scenario: Coarse tile boundaries
+- **WHEN** Foveation draws a coarse tile
+- **THEN** it clears the tile first and aligns its edges to whole device pixels
 
 ### Requirement: Update adopts local commits that a merged pull request carries
 
@@ -6752,3 +6769,17 @@ After an Update's restart reloads the Apps page, the new page SHALL show at once
 #### Scenario: An Update that ends without a restart
 - **WHEN** an Update fails, is cancelled or needs no restart
 - **THEN** the page reads the apps again for any change notice it held
+
+### Requirement: A Browser launch starts only a browser
+
+The panel SHALL start a Browser launch only in a program it recognizes as a browser from its engine files beside the program or in its version folder. A launch asked for by any other program SHALL start nothing and SHALL be refused with that program's file name.
+
+#### Scenario: Play from the panel page
+
+- **WHEN** the person presses Play on Browser in the panel open in a Chromium or Gecko browser
+- **THEN** the app opens in that browser as before
+
+#### Scenario: A program that is not a browser asks
+
+- **WHEN** a program that is not a browser asks the panel for a Browser launch
+- **THEN** nothing starts and the refusal says that program asked for the Browser preview, but it is not a browser, so nothing was started

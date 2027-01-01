@@ -8,7 +8,7 @@ const PAGE_NOT_READY = 'The headset browser started loading the app, but the app
 const documentId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
 type HeadsetStage = 'opening' | 'enter' | 'session' | 'immersive';
 /** `mrFallback`: the saved Mode is MR, the browser has no mixed reality, and the page runs in VR. Per run, never saved. */
-export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean; frameDocument?: string; mrFallback?: boolean; inputs?: HeadsetInputsSeen; diagnostic?: string; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeAvailable?: boolean; modeUnavailableReason?: 'opt-out' | 'no-ar' | 'recovery'; vrRecovery?: boolean; frames?: HeadsetFrameTimes }
+export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean; frameDocument?: string; mrFallback?: boolean; inputs?: HeadsetInputsSeen; diagnostic?: string; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeAvailable?: boolean; modeUnavailableReason?: 'opt-out' | 'no-ar' | 'recovery'; vrRecovery?: boolean; enterBlocked?: boolean; frames?: HeadsetFrameTimes }
 /** The page's XR frame times since its session began, only from a page that carries the test's marker: non-empty 0.5 ms bins [bin, count] (the last bin is 100 ms and over), and the session's refresh rate when it reports one. */
 export interface HeadsetFrameTimes { seq: number; frameRate: number | null; bins: [number, number][] }
 /** What the page's session reports of its input sources: hands drawn, active controllers, controllers only tracked. Per run, never saved. */
@@ -32,6 +32,7 @@ export class ManualHeadsetStartup {
   private modeAvailable: boolean | undefined;
   private modeUnavailableReason: 'opt-out' | 'no-ar' | 'recovery' | undefined;
   private vrRecovery = false;
+  private enterBlocked = false;
   private deadline?: ReturnType<typeof setTimeout>;
   private leaseTimer?: ReturnType<typeof setTimeout>;
   private drain?: () => void;
@@ -55,12 +56,12 @@ export class ManualHeadsetStartup {
     clearTimeout(this.leaseTimer);
     if (this.stopped) return;
     const frameDocument = this.phase === 'immersive' ? this.owner?.receipt : undefined;
-    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: !!frameDocument, ...(frameDocument ? { frameDocument } : {}), ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.diagnostic ? { diagnostic: this.diagnostic } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}), ...(this.frames ? { frames: this.frames } : {}) });
+    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: !!frameDocument, ...(frameDocument ? { frameDocument } : {}), ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.diagnostic ? { diagnostic: this.diagnostic } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}), ...(this.enterBlocked ? { enterBlocked: true } : {}), ...(this.frames ? { frames: this.frames } : {}) });
     if (!this.owner || (this.phase !== 'session' && this.phase !== 'immersive')) return;
     // Lease expiry retires frame readiness, not the loaded page. Resume the frame deadline on the next lease.
     this.leaseTimer = setTimeout(() => {
       if (this.phase === 'session') { clearTimeout(this.deadline); this.deadline = undefined; }
-      this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: false, ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.diagnostic ? { diagnostic: this.diagnostic } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}), ...(this.frames ? { frames: this.frames } : {}) });
+      this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: false, ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.diagnostic ? { diagnostic: this.diagnostic } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}), ...(this.enterBlocked ? { enterBlocked: true } : {}), ...(this.frames ? { frames: this.frames } : {}) });
     }, Math.max(0, this.owner.until - Date.now()));
     this.leaseTimer.unref();
   }
@@ -124,6 +125,7 @@ export class ManualHeadsetStartup {
         this.modeAvailable = undefined;
         this.modeUnavailableReason = undefined;
         this.vrRecovery = false;
+        this.enterBlocked = false;
         clearTimeout(this.deadline); this.deadline = undefined;
         this.phase = 'enter';
         this.diagnostic = undefined; this.inputs = null; this.frames = undefined;
@@ -171,6 +173,7 @@ export class ManualHeadsetStartup {
     switch (input.stage) {
       case 'session':
         this.vrRecovery = false;
+        this.enterBlocked = false;
         if (this.phase === 'session') return 204;
         if (this.phase !== 'enter') return 404;
         this.phase = 'session';
@@ -200,6 +203,11 @@ export class ManualHeadsetStartup {
       case 'mode-available': case 'mode-opt-out': case 'mode-no-ar':
         this.modeAvailable = input.stage === 'mode-available';
         this.modeUnavailableReason = input.stage === 'mode-opt-out' ? 'opt-out' : input.stage === 'mode-no-ar' ? 'no-ar' : undefined;
+        break;
+      // Only after the page's session ended: a refusal while a session runs is stale.
+      case 'reenter-blocked':
+        if (this.phase !== 'enter') return 204;
+        this.enterBlocked = true;
         break;
       case 'mr-fallback': case 'mr-active':
         this.mrFallback = input.stage === 'mr-fallback';

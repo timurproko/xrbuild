@@ -58,7 +58,7 @@ const LISTS = {
   launch: (part, { platform }) => platform === 'browser' ? [say(BROWSER_OPEN)] : [],
   'headset-package': part => ({ library: [say('First launch: is the app immersive')], offline: [say('Offline launch: is the app immersive')] })[part] ?? [],
   connection: part => ({
-    cable: [say('Plug the Quest into this PC by USB'), say('Leave the cable in. Take the headset off'), say('Put the headset back on.'), say('Unplug the USB cable from the Quest.'), say('Plug the USB cable back into the Quest.')],
+    cable: [say('Plug the Quest into this PC by USB'), say('Leave the cable in. Take the headset off'), say('Put the headset back on.'), skippable('Keep the cable in. Take the headset off for 10 seconds'), say('Unplug the USB cable from the Quest.'), say('Plug the USB cable back into the Quest.')],
     // The power-button press is asked only when Play waits long for the Quest over Wi-Fi.
     wifi: [say('This PC remembers no Quest over Wi-Fi yet.', { lead: true }), say('Unplug the USB cable, take the headset off'),
       skippable('Play is still waiting for the Quest over Wi-Fi.'), say('Put the headset on. Is the app open and drawing?')],

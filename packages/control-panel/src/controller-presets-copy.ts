@@ -6,7 +6,7 @@ import path from 'node:path';
 import { CONTROLLER_MAPPINGS_FILE, readControllerMappings } from './controller-mappings-state.ts';
 import { builtInRunPresets } from './portable-run-builtins.ts';
 import { readPortableFile, replacePortableFile, type PortableFile } from './portable-run-files.ts';
-import { mutatePortableRunLibrary, readPortableRunLibrary } from './portable-run-store.ts';
+import { mutatePortableRunLibrary, portableRunPresets, readPortableRunLibrary } from './portable-run-store.ts';
 import { samePortableValues } from '../ui/shared/models/portable-run-adapter.ts';
 import { uniquePresetName } from '../ui/shared/models/run-preset-model.ts';
 
@@ -29,8 +29,8 @@ export async function copyControllerSchemasToRunPresets(core: string, workspace:
   // the record was written equals its schema and is skipped the next time.
   for (const schema of (await readControllerMappings(core, workspace)).schemas.filter(s => s.owner === undefined)) {
     const library = await readPortableRunLibrary(core, workspace), list = library.lists.headset, values = { controllers: schema.bindings };
-    const listed = [...builtInRunPresets('headset'), ...list];
-    if (listed.some(preset => samePortableValues(preset.values, values))) continue;
+    const listed = portableRunPresets(library, 'headset');
+    if ([...listed, ...builtInRunPresets('headset')].some(preset => samePortableValues(preset.values, values))) continue;
     if (list.length >= MAX_PRESETS) break;
     const name = uniquePresetName(schema.name, listed, NAME_MAX);
     await mutatePortableRunLibrary(core, workspace, 'headset', library.revision, { action: 'add', name, values });

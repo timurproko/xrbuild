@@ -1060,6 +1060,24 @@ test('the MR to VR fallback notice follows the run: set by its page, cleared by 
   old.revoke();
 });
 
+// Asked for (XR2-1271): where the headset browser will not put a lapsed page back into immersive mode without a person, the run says so.
+test('a refused re-entry is shown while the page is out of immersive mode and cleared by its next session', () => {
+  const seen: Array<boolean | undefined> = [], doc = randomUUID();
+  const run = new ManualHeadsetStartup('http://127.0.0.1:15620/', s => seen.push(s.enterBlocked), () => {});
+  const send = (stage: string) => run.receive(run.address.origin, { token: run.token, stage, document: doc });
+  assert.equal(send('loaded'), 204);
+  assert.equal(send('session'), 204);
+  assert.equal(send('frame'), 204);
+  assert.equal(send('reenter-blocked'), 204, 'a report from inside a session is stale, not refused');
+  assert.equal(seen.at(-1), undefined);
+  assert.equal(send('exited'), 204);
+  assert.equal(send('reenter-blocked'), 204);
+  assert.equal(seen.at(-1), true);
+  assert.equal(send('session'), 204);
+  assert.equal(seen.at(-1), undefined, 'the person pressed Enter and the session began');
+  run.revoke();
+});
+
 // XR2-763 part c-hands-and-controllers: the inputs check reads what the session saw from the page's own report of this run.
 test('the input summary follows the run: only inside a session, from its page, cleared when the session ends', () => {
   const seen: Array<unknown> = [], doc = randomUUID();
@@ -1289,6 +1307,10 @@ test('Output switches the app a Play click started, without reloading the panel 
     assert.equal((await frame(fixture, page, 'exited', doc)).status, 204);
     await until(() => evaluate(`${button}?.disabled === true`), 'Output is disabled once the app leaves immersive mode');
     assert.match(String((await evaluate(reason) as string[])[0]), /not in immersive mode/);
+    // Asked for: when the browser will not put the page back without a person, the panel says what to do instead of a plain Running.
+    assert.equal((await frame(fixture, page, 'reenter-blocked', doc)).status, 204);
+    await until(async () => (await evaluate(reason) as string[])[0] === 'Press Enter in the headset.', 'Output says Enter must be pressed', 400);
+    await until(() => evaluate(`[...document.querySelectorAll('.ds-run-status')].some(status => status.textContent.trim() === 'Enter in headset')`), 'the run status asks for Enter');
     const stopping = stop(fixture);
     await frame(fixture, page, 'left', doc);
     await stopping;
