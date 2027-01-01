@@ -76,10 +76,11 @@ test('the first opening of a microphone list asks the browser for names and fill
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
     // The browser hides names until the page may use the microphone; each question waits for window.answer(allowed, permission).
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.micAsks=0;window.micStops=0;window.micState='prompt';let allowed=false;
+      window.mics=[['default','Default - Desk USB'],['a','Microphone (Elgato Wave:3 MK.2) (0fd9:00ca)'],['b','Desk USB']];
       const status=Object.defineProperty(new EventTarget(),'state',{get:()=>window.micState}),query=navigator.permissions.query.bind(navigator.permissions);
       Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async d=>d.name==='microphone'?status:query(d)}});
       Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:Object.assign(new EventTarget(),{
-        enumerateDevices:async()=>[['default','Default - Desk USB'],['a','Microphone (Elgato Wave:3 MK.2) (0fd9:00ca)'],['b','Desk USB']].map(([deviceId,label])=>({kind:'audioinput',deviceId,label:allowed?label:''})),
+        enumerateDevices:async()=>mics.map(([deviceId,label])=>({kind:'audioinput',deviceId,label:allowed?label:''})),
         getUserMedia:()=>{micAsks++;return new Promise((resolve,reject)=>{window.answer=(yes,state)=>{window.micState=state;if(yes){allowed=true;resolve({getTracks:()=>[{stop(){micStops++}}]});}else reject(new DOMException('Permission denied','NotAllowedError'));};});}})});` });
     const mic = `[name="componentSettings.${KINDS}.microphone"]`, button = `document.querySelector('${mic}').closest('.dropdown').querySelector('.dropdown-btn')`;
     const shown = `[...document.querySelectorAll('.dropdown-list [role=option]')].map(o => o.textContent.trim())`;
@@ -121,6 +122,11 @@ test('the first opening of a microphone list asks the browser for names and fill
     // A later opening shows the whole list at once, with no question.
     await open();
     assert.deepEqual([await evaluate(shown), await evaluate('micAsks')], [['System default', 'Elgato Wave:3 MK.2', 'Desk USB'], 2]);
+    // Unplugging the chosen microphone and plugging in another updates the open list; the choice stays, marked not connected.
+    await evaluate(`mics = [...mics.filter(([id]) => id !== 'a'), ['c', 'Microphone (Studio Mic)']]; navigator.mediaDevices.dispatchEvent(new Event('devicechange'))`);
+    await until(`(${shown}).includes('Studio Mic')`);
+    assert.deepEqual([await evaluate(shown), await evaluate(`${button}.getAttribute('aria-expanded')`), await evaluate(`document.querySelector('${mic}').value`)],
+      [['System default', 'Desk USB', 'Studio Mic', 'Elgato Wave:3 MK.2 (not connected)'], 'true', full]);
     await close();
 
     // Refused: the line says how to allow it, and later openings do not ask again.
