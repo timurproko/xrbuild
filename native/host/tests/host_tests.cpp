@@ -1930,9 +1930,14 @@ static std::string fileIdOf(const std::wstring& file) {
 static void testVideoRecorder() {
   // Intent: sizes, scaling and bitrates the plan fixes: 0.15, 0.10 and 0.08 bit per pixel at 30 fps held between 2 and 40 Mb/s.
   EXPECT(videorec::codedSize(1923, 1081, false, "h264") == (videorec::Size{1922, 1080}));
-  EXPECT(videorec::codedSize(3843, 1081, true, "hevc") == (videorec::Size{3840, 1080}));
-  EXPECT(videorec::codedSize(7680, 2160, true, "h264") == (videorec::Size{4096, 1152}));  // one scaling, eyes side by side
-  EXPECT(videorec::codedSize(7680, 2160, true, "av1") == (videorec::Size{7680, 2160}));
+  // A stereo page records its left eye alone, so its coded size is one eye's: half the page's width, rounded down to even.
+  EXPECT(videorec::codedSize(3843, 1081, true, "hevc") == (videorec::Size{1920, 1080}));
+  EXPECT(videorec::codedSize(7680, 2160, true, "h264") == (videorec::Size{3840, 2160}));
+  EXPECT(videorec::codedSize(7680, 2160, true, "av1") == (videorec::Size{3840, 2160}));
+  // Past H.264's 4096 x 2304 limit one scaling applies: 8192 x 4320 shrinks by 1/2 to 4096 x 2160, whether the page is mono or a stereo page twice as wide.
+  EXPECT(videorec::codedSize(8192, 4320, false, "h264") == (videorec::Size{4096, 2160}));
+  EXPECT(videorec::codedSize(16384, 4320, true, "h264") == (videorec::Size{4096, 2160}));
+  EXPECT(videorec::codedSize(24, 24, true, "h264").width == 0);
   EXPECT(videorec::codedSize(8, 8, false, "h264").width == 0);
   EXPECT(videorec::bitrateFor(1920, 1080, "h264") == 9331200 && videorec::bitrateFor(1920, 1080, "hevc") == 6220800 && videorec::bitrateFor(1920, 1080, "av1") == 4976640);
   EXPECT(videorec::bitrateFor(64, 64, "h264") == 2000000 && videorec::bitrateFor(7680, 2160, "h264") == 40000000);
@@ -1972,18 +1977,20 @@ static void testVideoRecorder() {
         // The last picture is held to the stop: the clip runs from its first picture to the stop, whatever was dropped.
         EXPECT(std::fabs(result.durationMs - 6000.0) < 2 * 1000.0 / 30);
         const std::string codec = format == "h264" ? "h264" : format;
-        const std::string text = probeText(path, L"stream=codec_name,width,height,codec_tag_string");
+        std::string text = probeText(path, L"stream=codec_name,width,height,codec_tag_string");
+        text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());  // ffprobe ends its lines with CR LF on Windows
         EXPECT(text.find("codec_name=" + codec) != std::string::npos && text.find("width=" + std::to_string(outW) + "\n") != std::string::npos && text.find("height=360") != std::string::npos);
         if (format == "hevc") EXPECT(text.find("codec_tag_string=hvc1") != std::string::npos);  // plays in more players than hev1
         std::array<int, 3> px{};
+        { std::ifstream in(path, std::ios::binary); const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); EXPECT(bytes.find("xrb_eyes") == std::string::npos); }  // nothing in the file says stereo
         // The page's left eye survives the encode and the top is the top; the mono page's right half is blue, so a stereo clip
         // holding no blue anywhere shows the right eye was never encoded.
-        EXPECT(pixelAt(path, 0, outW, h, outW / 2, h / 4, &px) && closeTo(px, 255, 0, 0));
-        EXPECT(pixelAt(path, 0, outW, h, outW / 2, 3 * h / 4, &px) && closeTo(px, 0, 255, 0));
+        EXPECT(pixelAt(path, 0, outW, h, w / 4, h / 4, &px) && closeTo(px, 255, 0, 0));
+        EXPECT(pixelAt(path, 0, outW, h, w / 4, 3 * h / 4, &px) && closeTo(px, 0, 255, 0));
         if (!stereo) EXPECT(pixelAt(path, 0, outW, h, 3 * w / 4, h / 4, &px) && closeTo(px, 0, 0, 255));
         else EXPECT(pixelAt(path, 0, outW, h, outW - 8, h / 4, &px) && !closeTo(px, 0, 0, 255));
         // A viewer's seek: 3 s in shows the same page.
-        EXPECT(pixelAt(path, 3.0, outW, h, outW / 2, h / 4, &px) && closeTo(px, 255, 0, 0));
+        EXPECT(pixelAt(path, 3.0, outW, h, w / 4, h / 4, &px) && closeTo(px, 255, 0, 0));
       }
     }
     // Intent: verdict findings own-output-from-first-open, commit-quiet-fragments and fence-each-frame. These run on the first

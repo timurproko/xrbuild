@@ -2,6 +2,7 @@
 // Intent: XR2-979 captain message 1894: one Save..., no Compare, eye switch or stereo icon for a video.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import zlib from 'node:zlib';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -18,8 +19,10 @@ async function panelWithClip(t: Parameters<typeof temporaryDirectory>[0], source
   const keeperSetting = process.env.XRB_BACKGROUND_REBUILD;
   process.env.XRB_BACKGROUND_REBUILD = 'off';
   onTeardown(t, () => { if (keeperSetting === undefined) delete process.env.XRB_BACKGROUND_REBUILD; else process.env.XRB_BACKGROUND_REBUILD = keeperSetting; });
-  const panel = await panelOverSampleApp(t, prefix);
-  onTeardown(t, async () => { await panel.close(); assert.deepEqual(panel.panel.jobs.active().map(j => j.kind), [], 'a job is still running after the panel closed'); });
+  // Teardown runs last-registered first: this one is registered before the fixture's closer, so it reads the jobs after the panel closed.
+  let opened: Awaited<ReturnType<typeof panelOverSampleApp>> | undefined;
+  onTeardown(t, () => assert.deepEqual(opened?.panel.jobs.active().map(j => j.kind), [], 'a job is still running after the panel closed'));
+  const panel = opened = await panelOverSampleApp(t, prefix);
   const store = panel.panel.screenshotService.video.store;
   const record = await store.begin({ app: 'sample', appName: 'Sample', platform: 'station', width: 320, height: 120, takenAt: Date.now() - 60000 });
   await fs.copyFile(source, store.filePath(record));
@@ -46,8 +49,6 @@ test('a video tile and viewer follow the prototype: no Stereo mark or eye choice
     assert.deepEqual(await evaluate(`(() => { const m = document.querySelector('${tile} [data-corner="bottom-right"]'), p = document.querySelector('${tile} .ds-media-card-picture').getBoundingClientRect(), r = m.getBoundingClientRect(); return [m.textContent, r.left > p.left + p.width / 2, r.top > p.top + p.height / 2]; })()`), ['0:02', true, true]);
     assert.equal(await evaluate(`document.querySelector('${tile}').getAttribute('aria-label')`), 'Sample, Station, Video');
     await evaluate(`document.addEventListener('playing', e => { if (e.target.closest('dialog.shot-viewer')) window.firstPlayAt ??= e.target.currentTime; }, true)`);
-    // The eye a person chose for photos is theirs: a clip has no eye choice and leaves it as it was.
-    await evaluate(`localStorage.setItem('panel.screenshotEye', 'right')`);
     await evaluate(`document.querySelector('${tile}').click()`);
     await until(`!!document.querySelector('dialog.shot-viewer[open] video')`);
     assert.equal(await evaluate(`!!document.querySelector('dialog.shot-viewer .shot-eyes [role="tab"]')`), false, 'the clip has no Left, Right or Compare choice');
@@ -71,7 +72,6 @@ test('a video tile and viewer follow the prototype: no Stereo mark or eye choice
     await evaluate(`${repeat}.click()`);
     assert.deepEqual(await evaluate(`[${repeat}.getAttribute('aria-pressed'), ${video}.loop]`), ['true', true], 'the Repeat button turns it on again');
     await shoot('viewer');
-    assert.equal(await evaluate(`localStorage.getItem('panel.screenshotEye')`), 'right', 'a clip leaves the photo eye choice alone');
     await until(`document.querySelector('dialog.shot-viewer video').currentTime > 0.2`);
     assert.equal(await evaluate(`document.querySelector('dialog.shot-viewer video').duration > 1`), true, 'the clip loads by range and reports its length');
     const more = await evaluate(`(()=>{const r=document.querySelector('dialog.shot-viewer [aria-label="More actions"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`) as { x: number; y: number };
@@ -168,9 +168,57 @@ test('Save streams the original clip byte for byte, a cancel fetches nothing, an
     // Without the dialog every row is the browser's own download of the address: no clip is fetched into memory, and a refused original is shown, not downloaded.
     await evaluate(`window.showSaveFilePicker = undefined; window.links = []; window.nativeClick = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { window.links.push([this.getAttribute('href'), this.download]); }; window.fetched = []; { const before = window.fetch; window.refuseOriginal = true; window.fetch = (...args) => window.refuseOriginal && String(args[0]).includes('/video?') ? Promise.resolve(new Response(JSON.stringify({ error: 'That video is no longer there' }), { status: 404 })) : before(...args); }`);
     await choose('Save…');
+    await until(`(document.querySelector('.ds-toasts')?.textContent ?? '').includes('no longer there')`);
+    assert.deepEqual(await evaluate(`window.links.length`), 0, 'a refused original shows its reason and starts no download');
     await evaluate(`window.refuseOriginal = false; window.fetched = []`);
     await choose('Save…');
     await until(`window.links.length === 1`);
     assert.deepEqual(await evaluate(`[window.links[0][1], window.links[0][0].startsWith('blob:'), window.fetched.filter(url => url.includes('/video?')).length]`), ['Sample.mp4', false, 1], 'the original is one probe and a plain link');
+    // The visible Timeline takes the keyboard: one arrow key moves the paused clip by its step.
+    await evaluate(`{ const video = document.querySelector('dialog.shot-viewer video'); video.pause(); video.currentTime = 0.02; window.seekFrom = video.currentTime; document.querySelector('dialog.shot-viewer input[type="range"]').focus(); }`);
+    await until(`document.querySelector('dialog.shot-viewer video').paused`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await until(`document.querySelector('dialog.shot-viewer video').currentTime > window.seekFrom + 0.05`);
+  });
+});
+
+/** A real PNG whose left half is red and right half blue, as a stereo Photo lays out its eyes. */
+function stereoPng(width: number, height: number): Buffer {
+  const chunk = (type: string, data: Buffer) => { const body = Buffer.concat([Buffer.from(type), data]), head = Buffer.alloc(4), tail = Buffer.alloc(4); head.writeUInt32BE(data.length); tail.writeUInt32BE(zlib.crc32(body)); return Buffer.concat([head, body, tail]); };
+  const header = Buffer.alloc(13); header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 2;
+  const row = Buffer.alloc(1 + width * 3);
+  for (let x = 0; x < width; x++) { row[1 + x * 3] = x < width / 2 ? 255 : 0; row[3 + x * 3] = x < width / 2 ? 0 : 255; }
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))), chunk('IEND', Buffer.alloc(0))]);
+}
+
+test('a clip opens without an eye choice and leaves the eye a person chose for Photo as it was', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { panel } = await panelWithClip(t, FIXTURE, 'video-photo-eye');
+  const photos = panel.panel.screenshots, shot = await photos.begin('sample', 'station', 'png', new Date(Date.now() - 120000));
+  await fs.writeFile(shot.target, stereoPng(80, 40));
+  await photos.commit({ ...shot, app: 'sample', appName: 'Sample', platform: 'station', layout: 'sbs', takenAt: Date.now() - 120000 });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
+    await evaluate(`document.querySelector('#projects button').click()`);
+    await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
+    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
+    await until(`document.querySelectorAll('${DRAWER} .ds-media-card').length === 2`);
+    const open = async (kind: 'Photo' | 'Video') => {
+      await evaluate(`document.querySelector('${DRAWER} .ds-media-card[aria-label$="${kind}"]').click()`);
+      await until(`!!document.querySelector('dialog.shot-viewer[open]')`);
+    };
+    const close = async () => { await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Close"]').click()`); await until(`!document.querySelector('dialog.shot-viewer')`); };
+    const tabs = `[...document.querySelectorAll('dialog.shot-viewer .shot-eyes [role="tab"]')].map(b => [b.textContent, b.getAttribute('aria-selected')])`;
+    await open('Photo');
+    await evaluate(`document.querySelectorAll('dialog.shot-viewer .shot-eyes [role="tab"]')[1].click()`);
+    await until(`document.querySelector('dialog.shot-viewer .shot-frame').dataset.eye === 'right'`);
+    await close();
+    await open('Video');
+    assert.deepEqual(await evaluate(tabs), [], 'the clip has no Left, Right or Compare choice');
+    await close();
+    await open('Photo');
+    assert.deepEqual(await evaluate(tabs), [['Left', 'false'], ['Right', 'true'], ['Compare', 'false']], 'Photo reopens on the eye that was chosen for it');
   });
 });

@@ -4,7 +4,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { onTeardown } from '@xr-build/test-runner/temp';
 import { test } from 'node:test';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
@@ -25,7 +24,6 @@ const spokenIn = (chip: string) => `document.querySelector('${chip} .ds-visually
 test('the capture button takes a photo, offers Video, records with the same glyph pressed red, saves once when its run ends and starts each new run on Photo', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120000 }, async t => {
   const panel = await panelOverSampleApp(t, 'capture-slot');
   panel.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
-  onTeardown(t, () => panel.close());
   const runner = panel.panel.runner as unknown as { set(patch: Record<string, unknown>): void };
   const running = (startedMs: number, platform = 'station') => runner.set({ projectId: 'bundled:cube', projectName: 'Cube', platform, phase: 'running', startedMs, channelUrl: `ws://fixture/${startedMs}` });
   const host = {} as object;
@@ -109,7 +107,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal(await glyph(), idle, 'the same glyph stays in the button, pressed red, not a square');
     assert.equal(await evaluate(`document.querySelector('${CAMERA}').classList.contains('recorder-record')`), true);
     assert.equal(video.status().phase, 'recording');
-    await until(`/^00:\\d\\d$/.test(${drawnIn(STATUS)})`, 'the status counts the recording from 00:00, not from the two minutes the page was open');
+    await until(`${drawnIn(STATUS)} === '00:00'`, 'the status counts the recording from 00:00, not from the two minutes the page was open');
     await evaluate(`Date.now = window.realNow`);
     assert.match(await evaluate(spokenIn(STATUS)) as string, /^Recording 00:\d\d$/, 'the spoken status names the recording');
     assert.deepEqual(await size(CAMERA), idleSize, 'the video glyph keeps its size when it turns red');

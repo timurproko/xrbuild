@@ -57,9 +57,9 @@ export function reviewedSupplierFile(relative: string, hash: string | undefined,
   return record && record.sha256 === hash ? record : undefined;
 }
 /** A detailed scan of the reviewed bytes must reproduce the record exactly. */
-export function supplierScanMatches(record: ReviewedSupplierFile, leaks: { paths: readonly UpstreamPathFinding[]; credentials: readonly CredentialMatch[]; marker: boolean; protectedAuthor: boolean }): boolean {
+export function supplierScanMatches(record: ReviewedSupplierFile, leaks: { paths: readonly UpstreamPathFinding[]; credentials: readonly CredentialMatch[]; credentialsOverflow?: boolean; marker: boolean; protectedAuthor: boolean }): boolean {
   const found = summarizePathFindings(leaks.paths);
-  return found.count === record.findings.count && found.sha256 === record.findings.sha256 && JSON.stringify(leaks.credentials) === JSON.stringify(record.credentials) && !leaks.marker && !leaks.protectedAuthor;
+  return found.count === record.findings.count && found.sha256 === record.findings.sha256 && JSON.stringify(leaks.credentials) === JSON.stringify(record.credentials) && !leaks.credentialsOverflow && !leaks.marker && !leaks.protectedAuthor;
 }
 
 /**

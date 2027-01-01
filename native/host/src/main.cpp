@@ -151,6 +151,7 @@ int main() {
       std::string why = answer["reason"];
       Microsoft::WRL::ComPtr<ID3D11Device> device;
       if (why.empty() && (!chosen || FAILED(D3D11CreateDevice(chosen.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr)))) why = "The GPU could not be opened for video.";
+      if (why.empty()) why = videorec::unavailableOn(device.Get());
       if (why.empty()) for (const videorec::Offered& offered : videorec::probeFormats(device.Get())) { answer["formats"].push_back(offered.format); }
       answer["reason"] = why;
     }
@@ -1449,7 +1450,7 @@ int main() {
             st.frameGovernorTargetHz = governor.tuning().targetHz;
             st.frameGovernorStepFps = governor.tuning().stepFps;
             st.debugShortcut = debugShortcut.text;
-            st.videoOff = videorec::unavailable();
+            st.videoOff = videorec::unavailableOn(presenter.device());
             st.videoCapture = st.videoOff.empty();
           }
           if (statusDue) {

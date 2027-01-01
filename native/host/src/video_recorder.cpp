@@ -167,7 +167,7 @@ bool openEncoder(Pipeline* p, const std::string& name, Size size, int bitrate, s
 // Opens the first encoder of the adapter that takes the format; `reason` names each one that refused.
 bool openFormat(Pipeline* p, ID3D11Device* device, const std::string& format, Size size, int bitrate, std::string* reason, std::string* encoder = nullptr) {
   // The rendering device decides, not the probe's answer: Intel is refused before any frame is set up.
-  if (vendorOf(device) == 0x8086) { *reason = "Intel Quick Sync recording is not available in this release."; return false; }
+  if (const std::string off = unavailableOn(device); !off.empty()) { *reason = off; return false; }
   if (!makeFrames(p, device, size, reason)) return false;
   const std::vector<std::string> names = encodersFor(vendorOf(device), format);
   if (names.empty()) { *reason = "No hardware encoder on this GPU makes " + format + "."; return false; }
@@ -318,6 +318,12 @@ std::string unavailable() {
     return std::string();
   }();
   return why;
+}
+
+std::string unavailableOn(ID3D11Device* device) {
+  if (std::string why = unavailable(); !why.empty()) return why;
+  if (device && vendorOf(device) == 0x8086) return "Intel Quick Sync recording is not available in this release.";
+  return std::string();
 }
 
 // An encoder that opens may still refuse the device's own frames; one real hardware frame is encoded before a format is offered.
@@ -573,7 +579,7 @@ struct Recorder::Gpu {
     return true;
   }
 
-  // One blit of the whole page into the frame's texture; a page larger than the encoder takes is scaled by the same blit.
+  // One blit of the recorded picture (the page, or its left eye) into the frame's texture; a page larger than the encoder takes is scaled by the same blit.
   bool blit(const Tap& tap, Size source, const AVFrame* frame, ComPtr<ID3D11Query>* fence, std::string* why) {
     // Only the source-sized top-left area is the page's picture; the copy stays on the GPU.
     const D3D11_BOX area{0, 0, 0, static_cast<UINT>(source.width), static_cast<UINT>(source.height), 1};

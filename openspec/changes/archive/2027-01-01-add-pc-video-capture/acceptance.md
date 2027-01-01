@@ -4,7 +4,7 @@ Verdict: accepted only when an authorized human directly merges the containing e
 
 The maintainer integration decision accepts these scenarios:
 - The capture button records a video of an eligible Desktop or Station app run and saves one playable clip.
-- A stereo clip opens in the viewer with Left, Right and Compare, and either eye exports as a standard file.
+- A stereo run records the left eye alone, and its clip opens in the viewer with one Save… command and no eye choice.
 - An interrupted recording keeps a playable part instead of being lost.
 
 ```openspec-delivery
@@ -19,7 +19,7 @@ The maintainer integration decision accepts these scenarios:
   "specBaseSha": "5a64e57ebf0cddb1d27ac5a37c4360a60b3f53cf",
   "acceptanceScenarios": [
     "The capture button records a video of an eligible Desktop or Station app run and saves one playable clip.",
-    "A stereo clip opens in the viewer with Left, Right and Compare, and either eye exports as a standard file.",
+    "A stereo run records the left eye alone, and its clip opens in the viewer with one Save… command and no eye choice.",
     "An interrupted recording keeps a playable part instead of being lost."
   ],
   "archiveDigest": "f565e8d2b7a67c0520b073215b3003b413ef38bbb402f1d9551d285621096f31",

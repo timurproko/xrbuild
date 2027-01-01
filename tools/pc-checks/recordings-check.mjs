@@ -80,8 +80,10 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const off = await pageRate(4);
     const photoHalves = shown.stereo ? await photoMeans() : null;
     step(`recording the running app as a video for 6 seconds in ${name}.`);
+    const known = new Set(((await listed(10_000))?.videos ?? []).map(entry => entry.id));
     const started = await api(run.port, 'POST', '/api/screenshots/video-start', { format }).catch(error => ({ error: error.message }));
     if (started.error) { results.push(`${tag}: not recorded (${started.error}).`); missing.push(`${tag}: the recording did not start.`); return; }
+    if (known.has(started.id)) { faults.push(`${tag}: the panel gave back a clip id already in the library.`); return; }
     if (!fresh(tag, started.id)) return;
     const on = await pageRate(6);
     const after = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
@@ -129,10 +131,10 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const tools = host.exe ? toolsBeside(host.exe) : null;
     const source = tools ? await probeClip(tools, stored) : null;
     if (!tools) { results.push(`${tag} decoded: not read (the panel did not name the host program).`); missing.push(`${tag}: the panel did not name the host program to decode with.`); }
-    else if (source.error) { results.push(`${tag} decoded: FFmpeg could not read it (${source.error}).`); faults.push(`${tag}: FFmpeg could not decode it.`); }
+    else if (source.error) { results.push(`${tag} decoded: FFmpeg could not read it (${source.error}).`); (source.unavailable ? missing : faults).push(`${tag}: ${source.unavailable ? 'the FFmpeg tools beside the host could not be run' : 'FFmpeg could not decode it'}.`); }
     else {
       results.push(...describeSource(tag, { format, dropped: clip.dropped, width: shown.eyeW, height: shown.eyeH }, source, faults));
-      results.push(...describeProbe(tag, clip, source, photoHalves, faults));
+      results.push(...describeProbe(tag, clip, source, photoHalves, faults, missing));
       if (shown.stereo && !photoHalves) missing.push(`${tag}: no photo could be taken to tell which eye the picture holds.`);
     }
     const again = await fetch(`${base}/video?id=${encodeURIComponent(clip.id)}`);
@@ -149,7 +151,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const response = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/video?id=${encodeURIComponent(clip.id)}`);
     if (!response.ok) { faults.push(`${tag}: the stored clip could not be fetched.`); return `${tag} decoded: not read (the clip could not be fetched, status ${response.status}).`; }
     const probe = await probeClip(toolsBeside(host.exe), Buffer.from(await response.arrayBuffer()));
-    if (probe.error) faults.push(`${tag}: FFmpeg could not decode it.`);
+    if (probe.error) (probe.unavailable ? missing : faults).push(`${tag}: ${probe.unavailable ? 'the FFmpeg tools beside the host could not be run' : 'FFmpeg could not decode it'}.`);
     return probe.error ? `${tag} decoded: FFmpeg could not read it (${probe.error}).` : `${tag} decoded: ${probe.pictures} pictures over ${((probe.lastMs - probe.firstMs) / 1000).toFixed(1)} s, ${probe.width}x${probe.height}.`;
   }
 

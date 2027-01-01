@@ -207,3 +207,27 @@ test('verification skips only files verified with the same path, bytes, roots, r
   await fs.writeFile(path.join(runtime, 'app-host.exe'), Buffer.from(`host ${rootA}/main.cc`, 'utf16le'));
   await assert.rejects(verifyPortableNativeRuntime(runtime, [rootA, rootB], undefined, { check: key([rootA, rootB]), files: clean }), /app-host.exe: absolute author\/build path/, 'a changed executable is scanned');
 });
+
+// Intent (XR2-1252 review): a supplier record admits only the exact literals it lists; a differently spelled or extra literal, a changed staged path and a protected root reject, and a file with more literals than the inventory keeps fails closed.
+test('a supplier record rejects an unlisted literal spelling, a changed staged path, and a literal list past the inventory bound', async t => {
+  const root = await scratch(t), relative = 'runtime/avformat-63.dll', roots = ['C:/Users/supplier-builder'];
+  const listed = Buffer.from('C:/ProgramData/ssh/ssh_config\0-----BEGIN RSA PRIVATE KEY-----\0', 'latin1');
+  const file = path.join(root, 'avformat-63.dll');
+  await fs.writeFile(file, listed);
+  const hash = await digest(file), scan = await scanDeliveryFile(file, relative, true, undefined, true, []);
+  const record: ReviewedSupplierFile = { sha256: hash, archive: 'supplier zip', member: 'bin/avformat-63.dll', findings: summarizePathFindings(scan.paths), credentials: scan.credentials, reason: 'test record' };
+  const leaks = (name: string, at = relative) => portableFileLeaks(path.join(root, name), at, hash, roots, undefined, undefined, {}, { [relative]: record });
+  assert.equal(await leaks('avformat-63.dll'), false, 'the listed bytes at the recorded path pass');
+  assert.equal(await leaks('avformat-63.dll', 'runtime/other-63.dll'), true, 'the same bytes at another staged path do not inherit the record');
+  // The same header spelled in UTF-16 stands at another place with another digest: it is not the literal the record lists.
+  const other = path.join(root, 'utf16.dll');
+  await fs.writeFile(other, Buffer.from('-----BEGIN RSA PRIVATE KEY-----', 'utf16le'));
+  const otherHash = await digest(other);
+  assert.equal(await portableFileLeaks(other, relative, otherHash, roots, undefined, undefined, {}, { [relative]: { ...record, sha256: otherHash } }), true, 'a literal the record does not list blocks even when the hash is recorded');
+  const many = path.join(root, 'many.dll');
+  await fs.writeFile(many, Buffer.from(Array.from({ length: 80 }, () => '-----BEGIN RSA PRIVATE KEY-----').join('\0'), 'latin1'));
+  const manyHash = await digest(many), manyScan = await scanDeliveryFile(many, relative, true, undefined, true, []);
+  assert.equal(manyScan.credentials.length, 64, 'the inventory keeps at most 64 matches');
+  const manyRecord: ReviewedSupplierFile = { ...record, sha256: manyHash, findings: summarizePathFindings(manyScan.paths), credentials: manyScan.credentials };
+  assert.equal(await portableFileLeaks(many, relative, manyHash, roots, undefined, undefined, {}, { [relative]: manyRecord }), true, 'a record made from a truncated inventory cannot admit the file');
+});

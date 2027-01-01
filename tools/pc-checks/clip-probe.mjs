@@ -13,7 +13,7 @@ export const toolsBeside = hostExe => {
 };
 
 const run = (program, args, encoding = 'utf8') => new Promise((resolve, reject) => {
-  execFile(program, args, { windowsHide: true, timeout: 180_000, maxBuffer: 1 << 24, encoding }, (error, out, err) => error ? reject(new Error(String(err).trim().split(/\r?\n/).at(-1) || error.message)) : resolve(out));
+  execFile(program, args, { windowsHide: true, timeout: 180_000, maxBuffer: 1 << 24, encoding }, (error, out, err) => error ? reject(Object.assign(new Error(String(err).trim().split(/\r?\n/).at(-1) || error.message), { unavailable: error.code === 'ENOENT' })) : resolve(out));
 });
 
 /**
@@ -37,7 +37,7 @@ export async function probeClip(tools, bytes) {
     const colour = await run(tools.ffmpeg, ['-v', 'error', '-i', input, '-frames:v', '1', '-vf', 'scale=1:1:flags=area', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], 'buffer');
     if (colour.length < 3) return { error: 'the first picture could not be read' };
     return { codec, width: Number(width), height: Number(height), pictures: times.length, firstMs: times[0], lastMs: times.at(-1), widestGapMs: gaps.length ? Math.max(...gaps) : 0, seekedMs: landed === undefined ? -1 : Number(landed.split(',')[0]) * 1000, first: [...colour.subarray(0, 3)] };
-  } catch (error) { return { error: error.message }; } finally { await rm(folder, { recursive: true, force: true }); }
+  } catch (error) { return { error: error.message, unavailable: error.unavailable === true }; } finally { await rm(folder, { recursive: true, force: true }); }
 }
 
 const near = (a, b, tolerance = 40) => a.every((value, i) => Math.abs(value - b[i]) <= tolerance);
@@ -47,23 +47,34 @@ const near = (a, b, tolerance = 40) => a.every((value, i) => Math.abs(value - b[
  * middle and, for a 3D run, the colour of the picture against the left and right halves of a photo taken just before. A stereo
  * run's clip holds the left eye alone (captain message 1894), so a picture that matches the right half, or matches neither, is named.
  */
-export function describeProbe(tag, clip, source, photoHalves, faults = []) {
+export function describeProbe(tag, clip, source, photoHalves, faults = [], missing = []) {
   const lines = [];
   const kept = clip.durationMs;
   const cadence = source.pictures < 2 ? 'NOT PROVEN, one picture has no gap to measure' : source.widestGapMs <= 2 * FRAME_MS ? 'even' : `uneven, the widest gap is ${source.widestGapMs.toFixed(0)} ms`;
   lines.push(`${tag} decoded: the stored clip's ${source.pictures} pictures over ${((source.lastMs - source.firstMs) / 1000).toFixed(1)} s of a ${(kept / 1000).toFixed(1)} s clip, cadence ${cadence}${clip.dropped ? `, ${clip.dropped} dropped while recording` : ''}.`);
   const middle = kept / 2;
-  if (source.seekedMs < 0 || Math.abs(source.seekedMs - middle) > 1000) faults.push(`${tag}: a seek to the middle ${source.seekedMs < 0 ? 'showed no picture' : 'landed far from the middle'}.`);
+  if (!Number.isFinite(source.seekedMs) || source.seekedMs < 0 || Math.abs(source.seekedMs - middle) > 1000) faults.push(`${tag}: a seek to the middle ${!(source.seekedMs >= 0) ? 'showed no picture' : 'landed far from the middle'}.`);
   lines.push(`${tag} seek: ${source.seekedMs >= 0 ? (Math.abs(source.seekedMs - middle) <= 1000 ? `a seek to the middle showed the picture at ${(source.seekedMs / 1000).toFixed(1)} s` : `a seek to the middle landed at ${(source.seekedMs / 1000).toFixed(1)} s, far from ${(middle / 1000).toFixed(1)} s`) : 'a seek to the middle showed no picture'}.`);
   if (!photoHalves) return lines;
   const leftMatch = near(source.first, photoHalves.left), rightMatch = near(source.first, photoHalves.right);
-  if (near(photoHalves.left, photoHalves.right, 8)) lines.push(`${tag} eye pixels: NOT PROVEN, the photo's two halves are one colour, so the picture cannot say which eye it holds.`);
-  else if (leftMatch && rightMatch) lines.push(`${tag} eye pixels: NOT PROVEN, the picture is within tolerance of both halves of the photo, so it cannot say which eye it holds.`);
+  if (near(photoHalves.left, photoHalves.right, 8)) { missing.push(`${tag}: the photo's two halves are one colour, so the picture cannot say which eye it holds.`); lines.push(`${tag} eye pixels: NOT PROVEN, the photo's two halves are one colour, so the picture cannot say which eye it holds.`); }
+  else if (leftMatch && rightMatch) { missing.push(`${tag}: the picture is within tolerance of both halves of the photo, so it cannot say which eye it holds.`); lines.push(`${tag} eye pixels: NOT PROVEN, the picture is within tolerance of both halves of the photo, so it cannot say which eye it holds.`); }
   else {
     if (rightMatch) faults.push(`${tag}: the picture holds the right eye, not the left.`);
     lines.push(`${tag} eye pixels: ${leftMatch ? 'the picture matches the left half of a photo taken just before, so it holds the left eye' : rightMatch ? 'the picture matches the right half of a photo taken just before, so it holds the right eye, not the left' : 'the picture does not match the left half of a photo taken just before (the app may have changed)'}.`);
   }
   return lines;
+}
+
+/** The coded size of a picture: each side rounded down to even, scaled once into the format's limit (H.264 4096x2304, others 8192x4320), as the recorder does. */
+export function codedFor(width, height, format) {
+  let w = Math.floor(width / 2) * 2, h = Math.floor(height / 2) * 2;
+  const limit = format === 'h264' ? { width: 4096, height: 2304 } : { width: 8192, height: 4320 };
+  if (w > limit.width || h > limit.height) {
+    const scale = Math.min(limit.width / w, limit.height / h);
+    w = Math.floor(Math.floor(w * scale) / 2) * 2; h = Math.floor(Math.floor(h * scale) / 2) * 2;
+  }
+  return { width: w, height: h };
 }
 
 /**
@@ -74,7 +85,8 @@ export function describeProbe(tag, clip, source, photoHalves, faults = []) {
 export function describeSource(tag, expected, source, faults = []) {
   const codec = { h264: 'h264', hevc: 'hevc', av1: 'av1' }[expected.format] ?? expected.format;
   if (source.codec !== codec) faults.push(`${tag}: stored as ${source.codec}, not the ${codec} that was asked for.`);
-  const sized = source.width === expected.width && source.height === expected.height;
-  if (!sized) faults.push(`${tag}: coded ${source.width}x${source.height}, not the display's ${expected.width}x${expected.height}.`);
-  return [`${tag} source: ${source.codec === codec ? `stored as ${source.codec}` : `stored as ${source.codec}, not the ${codec} that was asked for`}, coded ${source.width}x${source.height}${sized ? ", the display's own picture size" : `, not the display's ${expected.width}x${expected.height}`}, ${source.pictures} pictures decode${expected.dropped ? `; ${expected.dropped} were dropped while recording` : ' with none dropped'}.`];
+  const want = codedFor(expected.width, expected.height, expected.format);
+  const sized = source.width === want.width && source.height === want.height;
+  if (!sized) faults.push(`${tag}: coded ${source.width}x${source.height}, not the display's ${want.width}x${want.height}.`);
+  return [`${tag} source: ${source.codec === codec ? `stored as ${source.codec}` : `stored as ${source.codec}, not the ${codec} that was asked for`}, coded ${source.width}x${source.height}${sized ? ", the display's own picture size" : `, not the display's ${want.width}x${want.height}`}, ${source.pictures} pictures decode${expected.dropped ? `; ${expected.dropped} were dropped while recording` : ' with none dropped'}.`];
 }

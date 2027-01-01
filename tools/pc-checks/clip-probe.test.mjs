@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import { describeProbe, describeSource, probeClip } from './clip-probe.mjs';
+import { codedFor, describeProbe, describeSource, probeClip } from './clip-probe.mjs';
 
 const clip = { durationMs: 6000, dropped: 0 };
 const decoded = (over = {}) => ({ pictures: 180, firstMs: 0, lastMs: 5970, widestGapMs: 34, seekedMs: 3000, first: [200, 20, 20], ...over });
@@ -71,4 +71,29 @@ test('a stored clip is read against its format and the display\'s picture size, 
   assert.deepEqual(badFaults, ['v: stored as h264, not the hevc that was asked for.', "v: coded 2560x720, not the display's 1280x720."]);
   assert.match(bad, /coded 2560x720, not the display's 1280x720/);
   assert.match(bad, /3 were dropped while recording/);
+});
+
+// Intent (XR2-1252 review): an unreadable or ambiguous observation leaves the run Incomplete, and only a wrong observed output fails it.
+test('an ambiguous eye reading is missing, not failed, and a seek that reads as no number fails', () => {
+  const faults = [], missing = [], grey = [90, 90, 90];
+  describeProbe('t', clip, decoded({ first: grey }), { left: grey, right: grey }, faults, missing);
+  describeProbe('t', clip, decoded({ first: [115, 0, 0] }), { left: [100, 0, 0], right: [130, 0, 0] }, faults, missing);
+  assert.deepEqual(faults, []);
+  assert.equal(missing.length, 2);
+  describeProbe('t', clip, decoded({ seekedMs: Number.NaN }), null, faults, missing);
+  assert.deepEqual(faults, ['t: a seek to the middle showed no picture.']);
+});
+
+test('the coded size asked for is the display picture rounded down to even and scaled once into the format limit', () => {
+  assert.deepEqual(codedFor(1921, 1081, 'hevc'), { width: 1920, height: 1080 });
+  assert.deepEqual(codedFor(8192, 4320, 'h264'), { width: 4096, height: 2160 });
+  assert.deepEqual(codedFor(16384, 4320, 'av1'), { width: 8192, height: 2160 });
+  const faults = [];
+  describeSource('t', { format: 'h264', dropped: 0, width: 8192, height: 4320 }, { codec: 'h264', width: 4096, height: 2160, pictures: 180, firstMs: 0, lastMs: 5970 }, faults);
+  assert.deepEqual(faults, [], 'a picture scaled into the limit is the size asked for');
+});
+
+test('FFmpeg tools that are not there read as unavailable, not as a bad clip', async () => {
+  const answer = await probeClip({ ffprobe: 'C:/xrb-no-such-folder/ffprobe.exe', ffmpeg: 'C:/xrb-no-such-folder/ffmpeg.exe' }, Buffer.from('not a clip'));
+  assert.equal(answer.unavailable, true);
 });

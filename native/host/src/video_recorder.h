@@ -36,6 +36,8 @@ Size codedSize(int pageWidth, int pageHeight, bool stereo, const std::string& fo
 int bitrateFor(int width, int height, const std::string& format);
 // Empty when FFmpeg's libraries are beside the host; otherwise why Video is off, in words for the person.
 std::string unavailable();
+// Why Video is off on the GPU that renders the page: unavailable(), or the refusal of a vendor this release does not record on (Intel). Empty when it can.
+std::string unavailableOn(ID3D11Device* device);
 // The version of the encoder libraries in use, kept with a probe so a changed library is probed again; empty when they are missing.
 std::string identity();
 // Tests: makes the next clip's worker fail once at a step: 1 a frame's GPU conversion, 2 a quiet-page rewrite, 3 the file's close.

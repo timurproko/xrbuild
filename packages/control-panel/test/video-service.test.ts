@@ -317,3 +317,14 @@ test('a saved format this PC does not offer is refused, and an offered one start
   await service.start();
   assert.deepEqual(state.formats, ['h264']);
 });
+
+// Intent (XR2-979 review): the running adapter's reason refuses Start and shows on status even when every format is offered.
+test('a host that reports Video off refuses Start with its reason while formats are offered', async t => {
+  const { service, state } = await setup(t);
+  state.offered = ['h264', 'hevc', 'av1'];
+  state.hostUnavailable = 'Intel Quick Sync recording is not available in this release.';
+  await assert.rejects(service.start(), /Intel Quick Sync/);
+  assert.equal(service.status().available, false);
+  assert.match(service.status().reason ?? '', /Intel Quick Sync/);
+  assert.deepEqual(await service.list(), []);
+});
