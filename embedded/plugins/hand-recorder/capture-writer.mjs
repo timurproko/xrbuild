@@ -193,5 +193,5 @@ export async function publishTake(library,files,{id,name,platform,expected=null,
     // The still is published under this lock from the identity found above, so it never describes a replaced file or outlives a Delete; one that cannot be saved never fails the save.
     if(still)await writeStill(files.take,still,bound).catch(()=>{});
     return result;
-  },true);
+  },true,id);
 }

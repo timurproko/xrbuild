@@ -1,11 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import { UUID, MAX_CLIP_BYTES } from './format.mjs';
 
 /** The platforms a take can come from; a take without one is shown as Unknown. */
 export const PLATFORMS = Object.freeze(['browser', 'desktop', 'station', 'headset']);
-export const TAKE_EXTENSION = '.xrtake', TAKE_FORMAT = 'xrtake';
+export const TAKE_EXTENSION = '.xrtake', TAKE_FORMAT = 'xrtake', LIBRARY_LOCK = '.library.lock';
 export class LibraryError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
 const missing = e => { if (e.code === 'ENOENT') return null; throw e; };
 const revision = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -104,11 +105,16 @@ export class RecordingLibrary {
     }
     return result.sort((a, b) => String(b.createdUtc ?? '').localeCompare(String(a.createdUtc ?? '')) || a.id.localeCompare(b.id));
   }
-  async locked(work, create = false) {
+  /** `id` is the take the work is on. The lock names it and this process, so explicit recovery of that take can release a lock whose holder ended inside the work. */
+  async locked(work, create = false, id = null) {
+    if (id !== null) this.paths(id);
     if (!await this.ensure(create)) throw new LibraryError('Recording no longer exists', 404);
-    const file = path.join(this.root, '.library.lock');
+    const file = path.join(this.root, LIBRARY_LOCK);
     const handle = await fs.open(file, 'wx').catch(e => { if (e.code === 'EEXIST') throw new LibraryError('Recording library is busy; retry', 409); throw e; });
-    try { return await work(); } finally { await handle.close(); await fs.unlink(file); }
+    try {
+      await handle.writeFile(JSON.stringify({ version: 1, id, owner: { pid: process.pid, startedAt: new Date(performance.timeOrigin).toISOString(), host: os.hostname() } }));
+      return await work();
+    } finally { await handle.close(); await fs.unlink(file); }
   }
   /** `beforeLink`, when given, runs after the metadata is staged and synced and right before a new one is linked into place; a throw there leaves no metadata. */
   async writeMeta(id, value, replace, beforeLink) {
@@ -129,7 +135,7 @@ export class RecordingLibrary {
       await fileInfo(raw, MAX_CLIP_BYTES);
       await this.writeMeta(value.id, value, false);
       return this.entry(value.id);
-    }, true);
+    }, true, value.id);
   }
   async edit(action, input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new LibraryError('Recording operation requires an ID and revision');
@@ -158,6 +164,6 @@ export class RecordingLibrary {
       } else throw new LibraryError('Unknown recording operation');
       await this.writeMeta(value.id, value, true);
       return this.entry(value.id);
-    });
+    }, false, input.id);
   }
 }

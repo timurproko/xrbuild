@@ -1003,11 +1003,11 @@ button.ds-search-close[data-search-clear] { flex: none; width: 28px; padding: 0;
 .ds-tabs[data-icon-tabs] > .ds-tab:nth-child(1 of [role="tab"]:not([hidden])) { margin-inline-start: var(--ds-tab-icon-outset); }
 .ds-tabs[data-icon-tabs] .ds-tab-icon { display: flex; }
 /* Put the 6px notification dot at the top-right of the visible tab content, after the count when shown. */
-.ds-tab[data-dot] .ds-tab-icon, :where(.ds-tab[data-dot]) .ds-tab-label,
+.ds-tab[data-dot] .ds-tab-icon, :where(.ds-tab, .ds-secondary-tab)[data-dot] .ds-tab-label,
 .ds-tabs:not([data-icon-tabs]) > :where(.ds-tab[data-dot]) > .ds-tab-count { position: relative; }
-.ds-tab[data-dot] :is(.ds-tab-icon, .ds-tab-label)::after,
+.ds-tab[data-dot] :is(.ds-tab-icon, .ds-tab-label)::after, .ds-secondary-tab[data-dot] > .ds-tab-label::after,
 .ds-tabs:not([data-icon-tabs]) > .ds-tab[data-dot] > .ds-tab-count::after { content: ""; position: absolute; top: calc(-1 * var(--ds-space-2)); right: calc(-1 * var(--ds-space-6)); width: 6px; height: 6px; border-radius: var(--ds-radius-round); background: var(--ds-text-secondary); pointer-events: none; }
-.ds-tab[data-dot="warning"] :is(.ds-tab-icon, .ds-tab-label)::after,
+.ds-tab[data-dot="warning"] :is(.ds-tab-icon, .ds-tab-label)::after, .ds-secondary-tab[data-dot="warning"] > .ds-tab-label::after,
 .ds-tabs:not([data-icon-tabs]) > .ds-tab[data-dot="warning"] > .ds-tab-count::after { background: var(--ds-warning); }
 .ds-tabs:not([data-icon-tabs]) > .ds-tab[data-dot]:has(> .ds-tab-count) > .ds-tab-label::after { content: none; }
 .ds-tabs:not([data-icon-tabs]) > .ds-tab[data-dot] > .ds-tab-count::after { right: calc(-1 * var(--ds-space-8)); }

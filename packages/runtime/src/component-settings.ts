@@ -54,11 +54,16 @@ export interface ComponentDevice {
   when?: ComponentWhen;
   lock?: ComponentLock;
 }
-/** A sub-heading between settings of one library. It has no value, and no default. */
+/**
+ * A sub-heading between settings of one library. It has no value, and no default. With `subtab: true` it is one of the
+ * library's small tabs in the App card instead, holding the parameters after it up to the next such heading; it takes no
+ * `when`, and a library has at most `MAX_COMPONENT_SUBTABS` of them.
+ */
 export interface ComponentHeading {
   type: 'heading';
   label: string;
   when?: ComponentWhen;
+  subtab?: true;
 }
 export type ComponentParameter = ComponentChoice | ComponentColor | ComponentToggle | ComponentSeveral | ComponentDevice | ComponentHeading;
 /** A parameter that holds a value (every kind but a heading). */
@@ -89,6 +94,8 @@ export interface ComponentGroup {
   values: Record<string, string>;
 }
 const HEX = /^#[0-9a-f]{6}$/;
+/** The most headings a library may mark `subtab: true`. */
+export const MAX_COMPONENT_SUBTABS = 8;
 /** The option values a `several` value names, in the order written; empty for an empty string. */
 export function componentSeveralValues(value: string): string[] { return value ? value.split('|') : []; }
 /** Whether a toggle value is on. */
@@ -123,10 +130,14 @@ const stringMap = (value: unknown) => object(value) && Object.entries(value).eve
 export function componentMetadataErrors(value: ComponentMetadata): { field: string; message: string }[] {
   const errors: { field: string; message: string }[] = [];
   const fail = (field: string) => errors.push({ field, message: 'Invalid component parameter declaration or value' });
+  let subtabs = 0;
   if (value.componentLibrary !== undefined) {
     const library = value.componentLibrary;
     if (!object(library) || !object(library.parameters) || library.label !== undefined && !text(library.label)) fail('componentLibrary');
     else for (const [name, p] of Object.entries(library.parameters)) {
+      // A small tab is a heading marked `subtab: true`, always shown, at most MAX_COMPONENT_SUBTABS of them.
+      const subtab = !object(p) || !('subtab' in p) || p.type === 'heading' && p.subtab === true && p.when === undefined
+        && ++subtabs <= MAX_COMPONENT_SUBTABS;
       const options = (o: ComponentChoice | ComponentSeveral) => Array.isArray(o.options) && !!o.options.length
         && !o.options.some(x => !object(x) || !text(x.value) || x.value.includes('|') || !text(x.label))
         && new Set(o.options.map(x => x.value)).size === o.options.length;
@@ -141,7 +152,7 @@ export function componentMetadataErrors(value: ComponentMetadata): { field: stri
       // `when` names other parameters of this library with one of their valid values.
       const when = p?.when === undefined || object(p.when) && Object.entries(p.when).every(([sibling, value]) =>
         sibling !== name && componentValueValid(library.parameters[sibling], value));
-      if (!declared || !when) fail(`componentLibrary.parameters.${name}`);
+      if (!declared || !when || !subtab) fail(`componentLibrary.parameters.${name}`);
     }
   }
   if (value.componentLibraries !== undefined) {
