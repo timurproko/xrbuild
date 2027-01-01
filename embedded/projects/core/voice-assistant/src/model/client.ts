@@ -41,6 +41,14 @@ export function createWorkerModel(options: WorkerModelOptions): CommandsModel & 
         waiting.delete(event.data.id);
         entry.resolve(event.data);
       };
+      // A worker whose script cannot load, or that dies, answers nothing: each request waiting on it ends as an error.
+      worker.onerror = (event: ErrorEvent) => {
+        event.preventDefault();
+        const message = event.message || 'The commands model worker could not start';
+        for (const [id, entry] of waiting) entry.resolve({ type: 'error', id, message });
+        waiting.clear();
+        worker?.terminate(); worker = null;
+      };
     }
     return worker;
   };

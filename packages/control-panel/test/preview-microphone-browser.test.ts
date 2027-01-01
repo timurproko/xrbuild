@@ -18,13 +18,15 @@ test('a Browser run lets a voice app ask for the microphone from its own origin 
   const workspace = await temporaryDirectory(t, { prefix: 'preview-microphone' });
   const panel = createServer({ repo, workspace, port: await freePort() });
   const origin = panel.url.replace(/\/$/, '');
-  // The app on its own dev origin: it reports the microphone permission it sees and, when asked, opens the microphone.
+  // The app on its own dev origin: it reports whether its frame's policy allows the microphone and the permission it sees and,
+  // when asked, opens the microphone.
   const dev = http.createServer((_req, res) => {
     res.setHeader('content-type', 'text/html');
     res.end(`<script>
       addEventListener('message', async event => {
         if (event.source !== parent || event.origin !== ${JSON.stringify(origin)} || event.data?.type !== 'microphone-probe') return;
-        const reply = { type: 'microphone-probe-result', permission: (await navigator.permissions.query({ name: 'microphone' })).state, opened: null };
+        const policy = (document.permissionsPolicy ?? document.featurePolicy)?.allowsFeature('microphone') ?? null;
+        const reply = { type: 'microphone-probe-result', policy, permission: (await navigator.permissions.query({ name: 'microphone' })).state, opened: null };
         if (event.data.open) {
           try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -50,19 +52,21 @@ test('a Browser run lets a voice app ask for the microphone from its own origin 
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('message',event=>{if(event.origin===${JSON.stringify(devOrigin)}&&event.data?.type==='microphone-probe-ready')window.probeReady=true;});` });
       const probe = (open: boolean) => evaluate(`new Promise(resolve=>{const frame=document.querySelector('#preview');
-        const on=event=>{if(event.source!==frame.contentWindow||event.data?.type!=='microphone-probe-result')return;removeEventListener('message',on);resolve({permission:event.data.permission,opened:event.data.opened});};
+        const on=event=>{if(event.source!==frame.contentWindow||event.data?.type!=='microphone-probe-result')return;removeEventListener('message',on);resolve({policy:event.data.policy,permission:event.data.permission,opened:event.data.opened});};
         addEventListener('message',on);frame.contentWindow.postMessage({type:'microphone-probe',open:${open}},${JSON.stringify(devOrigin)});})`);
 
       await navigate(wrapper(true), '!!window.probeReady');
       assert.equal(await evaluate(`document.querySelector('#preview').allow`), `fullscreen; xr-spatial-tracking; microphone ${devOrigin}`);
-      assert.deepEqual(await probe(false), { permission: 'prompt', opened: null }, 'a voice app may ask, and the browser asks the person');
+      assert.deepEqual(await probe(false), { policy: true, permission: 'prompt', opened: null }, 'a voice app may ask, and the browser asks the person');
       // The person's Allow in Chrome's question, which Chrome keys to the page the person sees.
       await send('Browser.grantPermissions', { origin, permissions: ['audioCapture'] });
-      assert.deepEqual(await probe(true), { permission: 'granted', opened: 'audio tracks: 1' }, 'the voice app hears the fake microphone');
+      assert.deepEqual(await probe(true), { policy: true, permission: 'granted', opened: 'audio tracks: 1' }, 'the voice app hears the fake microphone');
 
       await navigate(wrapper(false), '!!window.probeReady');
       assert.equal(await evaluate(`document.querySelector('#preview').allow`), 'fullscreen; xr-spatial-tracking');
-      assert.deepEqual(await probe(true), { permission: 'denied', opened: 'NotAllowedError' }, 'an app that does not declare Voice Assistant is refused, even after the person allowed another');
+      // Its permission query reports the panel's grant; its frame's policy is what refuses it.
+      const other = await probe(true);
+      assert.deepEqual({ policy: other.policy, opened: other.opened }, { policy: false, opened: 'NotAllowedError' }, 'an app that does not declare Voice Assistant is refused, even after the person allowed another');
     }, { fakeMicrophone: true });
   } finally {
     await new Promise<void>(resolve => dev.close(() => resolve()));

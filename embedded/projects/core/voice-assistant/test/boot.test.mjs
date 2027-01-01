@@ -74,7 +74,8 @@ test('the app starts through main.tsx without an error and draws its test app', 
 });
 
 // Reported: the developer view kept saying the commands model was loading after it was ready. It read the status only when
-// something else drew it again. Here the model files are missing, so loading must give way to failed on its own.
+// something else drew it again, and a model worker that could not start left it loading for good. This server cannot start
+// the worker (it sends worker files as plain bytes) and has no model file, so loading must give way to failed on its own.
 test('the developer view shows the commands model leave loading', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async () => {
   const withBrowser = await browser();
   await withApp(async (port, hosts) => {
