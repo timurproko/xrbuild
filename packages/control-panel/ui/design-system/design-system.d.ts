@@ -37,6 +37,7 @@ export function installDropdowns(root?:Document|Element):()=>void;
 export function floatingHost(owner:Element):HTMLElement;
 export function ownsFloatingScroll(element:Element | null, target:EventTarget | null):boolean;
 export function refreshDropdown(owner:Element):void;
+export function redrawOpenDropdown(owner:Element):void;
 export function drawDropdown(owner:Element,search?:{empty:string;mount(row:HTMLElement,listId:string,filter:(query:string)=>void,clear:()=>void):()=>void}|null):void;
 export function hexToHsv(hex:string):[number,number,number];
 export function hsvToHex(h:number,s:number,v:number):string;

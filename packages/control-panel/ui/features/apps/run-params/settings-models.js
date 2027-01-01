@@ -14,7 +14,8 @@ import { selectModel, projectRunView, runParameterFields, runDropdownModel, runS
 import { hasAppSettingSlider } from './number-sliders.js';
 import { settingsView, settingsActions } from '../run-params.js';
 import { renderModel } from './rendering-model.js';
-import { audioInputs, SHOW_DEVICE_NAMES } from './audio-inputs.ts';
+import { audioInputs, askOnOpening, REFUSAL_HINTS } from './audio-inputs.ts';
+import { shortDeviceNames } from '../../../shared/models/device-names.ts';
 import { controllerChoice, controllerDotOn, handDotOn, POINTER_DOT_SCALE, POINTER_DOT_STYLES, POINTER_INPUT_LABELS, POINTER_INPUTS, pointerLook } from '../../../shared/models/headset-pointer.ts';
 import { pointerFieldSaving } from './pointer-saves.ts';
 import { dotStylePicture } from '../../../design-system/components/dot-style-picture.ts';
@@ -181,19 +182,21 @@ export function appModel(p, rp, hands) {
 }
 
 /**
- * A `device` setting as a dropdown: the system's own device first, then the computer's devices by name. Only a Desktop or Browser
- * run happens on the computer whose devices this page can list; a headset has its own, so it offers the system's alone. A chosen
- * device that is not there stays shown as not connected, and the app uses the system's meanwhile.
+ * A `device` setting as a dropdown: the system's own device first, then the computer's devices by their short names. Only a
+ * Desktop or Browser run happens on the computer whose devices this page can list; a headset has its own, so it offers the
+ * system's alone. While the browser hides the names, opening the list asks for them. A chosen device that is not there stays
+ * shown as not connected, and the app uses the system's meanwhile.
  */
 function deviceSelect(name, value, rp, disabled, title) {
-  const headset = (pluginsView()?.headsetPlatforms ?? []).includes(rp.runSettingsPlatform), list = headset ? { state: 'ready', names: [], named: true } : audioInputs();
+  const headset = (pluginsView()?.headsetPlatforms ?? []).includes(rp.runSettingsPlatform), list = headset ? { state: 'ready', names: [], named: true, refusal: null } : audioInputs();
   const chosen = value.startsWith('device:') ? value.slice('device:'.length) : null;
-  const names = list.state === 'ready' || chosen === null ? list.names : [...new Set([...list.names, chosen])];
-  const missing = chosen !== null && list.state === 'ready' && !list.names.includes(chosen);
-  const options = ['default', ...names.map(device => `device:${device}`), ...(missing ? [`device:${chosen}`] : []), ...(list.named ? [] : [SHOW_DEVICE_NAMES])];
-  const labels = { default: 'System default', [SHOW_DEVICE_NAMES]: 'Show microphone names…', ...Object.fromEntries(names.map(device => [`device:${device}`, device])), ...(missing ? { [`device:${chosen}`]: `${chosen} (not connected)` } : {}) };
-  return selectModel(name, value, { options: [...new Set(options)], optionLabels: labels, raw: true, disabled: disabled || list.state === 'loading',
-    title: headset ? 'A headset uses its own microphone' : title, busyLabel: list.state === 'loading' ? 'Refreshing' : null });
+  // Whether the chosen one is connected is known only once the browser shows the names.
+  const missing = chosen !== null && list.state === 'ready' && list.named && !list.names.includes(chosen);
+  const devices = [...new Set([...list.names, ...(chosen === null ? [] : [chosen])])], short = shortDeviceNames(devices);
+  const labels = { default: 'System default', ...Object.fromEntries(devices.map(device => [`device:${device}`, missing && device === chosen ? `${short[device]} (not connected)` : short[device]])) };
+  return { ...selectModel(name, value, { options: ['default', ...devices.map(device => `device:${device}`)], optionLabels: labels, raw: true, disabled: disabled || list.state === 'loading',
+    title: headset ? 'A headset uses its own microphone' : title, busyLabel: list.state === 'loading' ? 'Refreshing' : null }),
+  ...(headset ? {} : { owner: { onClick: askOnOpening, onKeyDown: askOnOpening }, hint: !list.named && list.refusal ? REFUSAL_HINTS[list.refusal] : undefined }) };
 }
 
 /** What a Hands preset holds that a headset cannot use, as the status pill of its Hands tab says it. */
