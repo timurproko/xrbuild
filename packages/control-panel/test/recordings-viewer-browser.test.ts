@@ -195,6 +195,27 @@ test('a Hands take opens playing from its start with Repeat on, Repeat on goes r
   });
 });
 
+// Intent: the captain's ask that a take open within a second: "show the saved still at once while the frame table loads,
+// then swap to the canvas with no jump in framing or size".
+test('a Hands take shows its saved still on the canvas at once and keeps that canvas, at its size, when the frames arrive', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120000 }, async t => {
+  const { panel } = await fixture(t, { user: ['Pinch'] });
+  await withBrowser(async session => {
+    const { send, evaluate } = session;
+    // The frames come a second and a half late, as they do for a long take, so the still has to stand in.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `const nativeFetch = window.fetch;
+      window.fetch = async (...args) => { const route = new URL(args[0], location.href).pathname; if (route.endsWith('hand-recorder/skeleton')) await new Promise(done => setTimeout(done, 1500)); return nativeFetch(...args); };` });
+    const ui = await drawer(session, panel.url, 1);
+    await ui.press(tile('Pinch'));
+    const CANVAS = `${VIEWER}.querySelector('.shot-stage > canvas.rec-skeleton')`;
+    await ui.until(`!!${CANVAS}?.dataset.pose`, 'the still is drawn');
+    assert.notEqual(await evaluate(PLAY), 'Pause', 'the frames have not arrived, so nothing plays yet');
+    const before = await evaluate(`(() => { const c = ${CANVAS}; c.dataset.same = '1'; return [c.width, c.height, c.dataset.pose]; })()`) as [number, number, string];
+    assert.ok(before[0] > 1 && before[1] > 1, 'the canvas has its size');
+    await ui.until(`${PLAY} === 'Pause'`, 'the frames arrive and the take plays');
+    assert.deepEqual(await evaluate(`[${CANVAS}.dataset.same, ${CANVAS}.width, ${CANVAS}.height]`), ['1', before[0], before[1]], 'the same canvas, at the same size');
+  });
+});
+
 test('a tile\'s hint is when the recording was made in local time, and an older photo or take saved without its time is dated by its file', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const { panel, takes, shots } = await fixture(t, { user: ['Old take'], photos: ['Old photo'] });
   // Older saves without their time: the take's metadata loses createdUtc and the photo's record loses takenAt, and each

@@ -14,7 +14,7 @@ Opening a saved take SHALL read its raw file once, in blocks, to index it, run e
 
 ### Requirement: Tile stills beside the take
 
-A take SHALL have a small still stored beside its raw file, written when it is saved and, for an older take, once on first request. A still SHALL be used only while it matches the raw file's size and SHALL be rebuilt when missing or damaged. Serving a still SHALL NOT read the whole raw file.
+A take SHALL have a small still, holding its clearest pose and the framing of the whole take, stored beside its raw file, written when it is saved and, for an older take, once on first request. A still SHALL be used only while it matches the raw file's size and SHALL be rebuilt when missing or damaged. Serving a still SHALL NOT read the whole raw file.
 
 #### Scenario: Older take without a still
 - **WHEN** a tile asks for a take saved before stills existed

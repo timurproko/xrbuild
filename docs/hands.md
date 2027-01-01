@@ -222,7 +222,7 @@ range without rewriting its file. A take shorter than 10 seconds shows its time 
 
 The viewer draws the hand on a canvas every display frame, blending the two recorded frames around the time, in a frame
 fixed for the whole take. The Recorder reads a take once to serve every frame as one table, keeps it while the file is
-unchanged (so In, Out and a new name do not read it again) and saves a small still beside the take for its tile.
+unchanged (so In, Out and a new name do not read it again) and saves a small still beside the take for its tile; the viewer shows that still until the frames arrive, on the same canvas.
 
 Opening the drawer or the viewer never starts hardware. A closed or restarting panel session pauses polling quietly.
 **Settings → Recorder → Max clip duration (seconds)** uses normal revision-safe plugin config, default **120**, integer

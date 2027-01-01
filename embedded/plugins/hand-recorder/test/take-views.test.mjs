@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createCaptureWriter } from '../capture-writer.mjs';
 import { handsPlace } from '../library.mjs';
 import { openRecording } from '../input-reader.mjs';
-import { readFrameTable } from '../frame-table.mjs';
+import { framingOf, readFrameTable } from '../frame-table.mjs';
 import { removeVerifiedJournal, stillPath } from '../take-still.mjs';
 import { createPanelExtension } from '../server.mjs';
 import { rawJSON } from '../format.mjs';
@@ -80,6 +80,15 @@ test('the frame table keeps every recorded frame, with a hand that is absent fro
   assert.ok(Math.abs(at(1, 1, 0, 0) - 1) < 1e-6);
 });
 
+test('the framing covers the take and ignores one glitched joint, and is null without a hand', () => {
+  const count = 1000, joints = new Float32Array(count * 63).fill(NaN);
+  for (let f = 0; f < count; f++) { joints[f * 63] = f / count; joints[f * 63 + 1] = 0.5 * f / count; }
+  joints[0] = 1000;
+  const framing = framingOf({ joints });
+  assert.ok(framing.size > 1 && framing.size < 1.5, `size ${framing.size}`);
+  assert.equal(framingOf({ joints: new Float32Array(63).fill(NaN) }), null);
+});
+
 test('the skeleton route sends every frame and is read once for repeated, concurrent and edit requests', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), { entry } = await save(userHome, 200), raw = path.join(userHome, 'recordings', 'hands', `${entry.id}.json`);
   const extension = await service(t, userHome);
@@ -101,6 +110,9 @@ test('a tile reads a still saved at save time, and an older take is read once to
   let answer;
   assert.equal(await opens(raw, async () => { answer = await extension.request('still', 'POST', { id: entry.id }); }), 0, 'a tile never reads the take');
   assert.equal(answer.poster, 0); assert.equal(answer.frames[0].hands[0].k.length, 21); assert.ok(answer.bones.length > 0);
+  const table = await extension.request('skeleton', 'POST', { id: entry.id });
+  assert.deepEqual(answer.view, table.view, 'the still carries the framing the whole take is drawn in');
+  assert.ok(answer.view.size > 0);
   for (const damage of ['missing', 'damaged']) {
     if (damage === 'missing') await fs.rm(file); else await fs.writeFile(file, '{"version":1,"size":1');
     assert.equal(await opens(raw, async () => { answer = await extension.request('still', 'POST', { id: entry.id }); }), 1, `${damage}: read once to rebuild`);

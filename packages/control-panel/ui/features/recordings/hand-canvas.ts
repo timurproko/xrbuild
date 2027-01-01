@@ -2,10 +2,11 @@
 // drawn on a canvas. Nothing here touches React, so a frame costs one pass over the joints.
 
 export const JOINT_FLOATS = 63;
+/** `view` is the box of panel metres the whole take is drawn in, fixed by the Recorder so a hand moves inside a still frame. */
 /** What the Recorder's skeleton route answers: the two arrays as base64 of their little-endian bytes. */
-export interface TableAnswer { durationMs: number; bones: number[][]; slots: string[]; count: number; times: string; joints: string }
+export interface TableAnswer { durationMs: number; bones: number[][]; slots: string[]; count: number; view: Framing | null; times: string; joints: string }
 /** `joints` holds, per frame and hand slot, 21 joints of x, y, z in panel metres (x right, y up); NaN is an invalid joint or an absent hand. */
-export interface FrameTable { durationMs: number; bones: number[][]; slots: string[]; count: number; times: Float64Array; joints: Float32Array }
+export interface FrameTable { durationMs: number; bones: number[][]; slots: string[]; count: number; view: Framing | null; times: Float64Array; joints: Float32Array }
 
 function bytes(base64: string): Uint8Array {
   const text = atob(base64), out = new Uint8Array(text.length);
@@ -15,22 +16,20 @@ function bytes(base64: string): Uint8Array {
 export function decodeTable(answer: TableAnswer): FrameTable {
   const times = new Float64Array(bytes(answer.times).buffer), joints = new Float32Array(bytes(answer.joints).buffer);
   if (times.length !== answer.count || joints.length !== answer.count * answer.slots.length * JOINT_FLOATS) throw new Error('The take\'s frames are incomplete');
-  return { durationMs: answer.durationMs, bones: answer.bones, slots: answer.slots, count: answer.count, times, joints };
+  return { durationMs: answer.durationMs, bones: answer.bones, slots: answer.slots, count: answer.count, view: answer.view, times, joints };
 }
 
 export interface Framing { x0: number; y0: number; size: number }
-const BOUND_SAMPLES = 60000;
-/**
- * The box of panel metres the whole take is drawn in, fixed for the take so the hand moves inside a still frame. It spans
- * all but the most extreme 0.2% of joint positions on each side, so one tracker glitch does not shrink every other pose.
- */
-export function framingOf(table: FrameTable): Framing | null {
-  const stride = Math.max(1, Math.ceil(table.joints.length / 3 / BOUND_SAMPLES)), xs: number[] = [], ys: number[] = [];
-  for (let at = 0; at < table.joints.length; at += 3 * stride) { const x = table.joints[at], y = table.joints[at + 1]; if (x === x && y === y) { xs.push(x); ys.push(y); } }
-  if (!xs.length) return null;
-  const span = (values: number[]) => { const sorted = Float32Array.from(values).sort(), cut = Math.floor(sorted.length * 0.002); return [sorted[cut], sorted[sorted.length - 1 - cut]]; };
-  const [xa, xb] = span(xs), [ya, yb] = span(ys), size = Math.max(xb - xa, yb - ya, 0.05), pad = size * 0.12;
-  return { x0: (xa + xb) / 2 - size / 2 - pad, y0: (ya + yb) / 2 - size / 2 - pad, size: size + pad * 2 };
+
+/** What a tile's saved still answers: one pose (hands of 21 joints, null for an untracked one) and the take's framing. */
+export interface StillAnswer { bones: number[][]; frames: { hands: { handedness: string; k: (number[] | null)[] }[] }[]; poster: number | null; view: Framing | null }
+/** The still as a one-frame table, drawn like any other, so the viewer can show it until the take's frames arrive and then swap without the picture moving. */
+export function stillTable(still: StillAnswer, durationMs: number): FrameTable | null {
+  const hands = still.poster === null ? [] : still.frames[still.poster]?.hands ?? [];
+  if (!hands.length || !still.view) return null;
+  const joints = new Float32Array(hands.length * JOINT_FLOATS).fill(NaN);
+  hands.forEach((hand, slot) => hand.k.forEach((point, index) => { if (point && index < 21) joints.set(point, slot * JOINT_FLOATS + index * 3); }));
+  return { durationMs, bones: still.bones, slots: hands.map(hand => hand.handedness), count: 1, view: still.view, times: Float64Array.of(0), joints };
 }
 
 /** The index of the last frame at or before `ms` (0 before the first), starting the search at `hint` since playback moves forward. */

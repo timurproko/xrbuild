@@ -40,8 +40,23 @@ export async function readFrameTable(reader) {
   return { durationMs: reader.header.durationMs, bones: HAND_BONES, slots: slots.map(key => key.split('#')[0]), count: frames.length, times, joints };
 }
 
+const BOUND_SAMPLES = 60000;
+/**
+ * The box of panel metres the whole take is drawn in, fixed for the take so the hand moves inside a still frame. It spans
+ * all but the most extreme 0.2% of joint positions on each side, so one tracker glitch does not shrink every other pose.
+ * Null when no joint was ever valid.
+ */
+export function framingOf(table) {
+  const stride = Math.max(1, Math.ceil(table.joints.length / 3 / BOUND_SAMPLES)), xs = [], ys = [];
+  for (let at = 0; at < table.joints.length; at += 3 * stride) { const x = table.joints[at], y = table.joints[at + 1]; if (x === x && y === y) { xs.push(x); ys.push(y); } }
+  if (!xs.length) return null;
+  const span = values => { const sorted = Float32Array.from(values).sort(), cut = Math.floor(sorted.length * 0.002); return [sorted[cut], sorted[sorted.length - 1 - cut]]; };
+  const [xa, xb] = span(xs), [ya, yb] = span(ys), size = Math.max(xb - xa, yb - ya, 0.05), pad = size * 0.12;
+  return { x0: (xa + xb) / 2 - size / 2 - pad, y0: (ya + yb) / 2 - size / 2 - pad, size: size + pad * 2 };
+}
+
 const base64 = array => Buffer.from(array.buffer, array.byteOffset, array.byteLength).toString('base64');
 /** The route's answer: the table's two arrays as base64 of their little-endian bytes. */
 export function encodeFrameTable(table) {
-  return { durationMs: table.durationMs, bones: table.bones, slots: table.slots, count: table.count, times: base64(table.times), joints: base64(table.joints) };
+  return { durationMs: table.durationMs, bones: table.bones, slots: table.slots, count: table.count, view: framingOf(table), times: base64(table.times), joints: base64(table.joints) };
 }

@@ -7,7 +7,7 @@ import { Alert, Badge, Button, Grid, Icon, IconButton, Media, MediaCard, ResizeH
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
-import { JOINT_FLOATS, decodeTable, drawPose, framingOf, poseAt, type FrameTable, type TableAnswer } from './hand-canvas.ts';
+import { JOINT_FLOATS, decodeTable, drawPose, poseAt, stillTable, type Framing, type FrameTable, type TableAnswer } from './hand-canvas.ts';
 import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, liveTake, tileHint, useStore, MEDIA_SYNC_NOTE, type HandsCapture, type Item, type Photo, type PhotoCapture, type RecordingsState, type Store, type Take } from './model.ts';
 
 type Eye = 'left' | 'right';
@@ -15,7 +15,7 @@ type View = Eye | 'compare';
 // The extension host is a frozen object of functions built in panel-extensions.js; it has no type declaration.
 type Host = any;
 /** A joint a WebXR page reported as invalid is null; it is neither drawn nor given a position. */
-interface Skeleton { durationMs: number; bones: number[][]; frames: { t: number; hands: { handedness: string; k: (number[] | null)[]; s: number }[] }[]; poster: number | null }
+interface Skeleton { durationMs: number; bones: number[][]; frames: { t: number; hands: { handedness: string; k: (number[] | null)[]; s: number }[] }[]; poster: number | null; view: Framing | null }
 interface Context {
   photos: Host; hands: Host; store: Store;
   refreshPhotos(): Promise<void>; refreshHands(): Promise<void>; refreshCapture(): Promise<void>;
@@ -333,7 +333,10 @@ function useRepeat(): [boolean, () => void] {
 }
 
 function HandsViewer({ ctx, item, place, onStep, onClose, onReveal, onDelete }: FormatViewerProps) {
-  const take = item.take!, table = useFrameTable(ctx.hands, take);
+  const take = item.take!, table = useFrameTable(ctx.hands, take), still = useStill(ctx.hands, take);
+  // Until the frames arrive the saved still stands in on the same canvas with the take's own framing, so the picture does not move when they do.
+  const preview = useMemo(() => still ? stillTable(still, take.duration * 1000) : null, [still, take.duration]);
+  const scene = table ?? (table === null ? null : preview);
   const length = table?.durationMs ?? take.duration * 1000;
   const [at, setAt] = useState(0), [playing, setPlaying] = useState(false);
   const [span, setSpan] = useState<[number, number]>([take.in * 1000, take.out * 1000]);
@@ -345,8 +348,8 @@ function HandsViewer({ ctx, item, place, onStep, onClose, onReveal, onDelete }: 
   const moveTo = (ms: number) => { position.current = ms; setAt(ms); drawer.current?.(ms); };
   useEffect(() => {
     const element = canvas.current;
-    if (!element || !table?.count) return;
-    const context = element.getContext('2d')!, framing = framingOf(table), pose = new Float32Array(table.slots.length * JOINT_FLOATS);
+    if (!element || !scene?.count) return;
+    const table = scene, context = element.getContext('2d')!, framing = table.view, pose = new Float32Array(table.slots.length * JOINT_FLOATS);
     let hint = 0, width = 0, height = 0;
     const style = getComputedStyle(element), colors = { line: style.getPropertyValue('--ds-interactive').trim() || '#3b82f6', joint: style.getPropertyValue('--ds-text-primary').trim() || '#e5e7eb' };
     const draw = (ms: number) => {
@@ -360,7 +363,7 @@ function HandsViewer({ ctx, item, place, onStep, onClose, onReveal, onDelete }: 
     });
     fit.observe(element); drawer.current = draw;
     return () => { fit.disconnect(); drawer.current = null; };
-  }, [table]);
+  }, [scene]);
   // A take opens playing from In; a later read of the same take leaves playback as it is.
   const opened = useRef(false);
   useEffect(() => { if (!table || opened.current) return; opened.current = true; if (table.count) { moveTo(bounds.current[0]); setPlaying(true); } }, [table]);
@@ -408,7 +411,7 @@ function HandsViewer({ ctx, item, place, onStep, onClose, onReveal, onDelete }: 
   return (
     <Viewer item={item} place={place} onStep={onStep} onClose={onClose} onReveal={onReveal} onDelete={onDelete}
       transport={{ playing, onToggle: toggle, repeat, onRepeat: toggleRepeat, at, length, step: 50, onSeek: ms => { setPlaying(false); moveTo(ms); }, range: { in: span[0], out: span[1], onChange: edge }, disabled: !readable }}>
-      {table === null ? <EmptyState variant="plain">Cannot be played</EmptyState> : table ? <canvas className="rec-skeleton" ref={canvas} role="img" aria-label={table.count ? 'Hand skeleton' : 'No hand visible'} /> : null}
+      {table === null ? <EmptyState variant="plain">Cannot be played</EmptyState> : scene ? <canvas className="rec-skeleton" ref={canvas} role="img" aria-label={scene.count ? 'Hand skeleton' : 'No hand visible'} /> : null}
     </Viewer>
   );
 }
