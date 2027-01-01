@@ -48,7 +48,7 @@ function createPanelState(initialNavigationRequest: { page: string | null }) {
     projectsLoadError: null,
     /**
      * An Update's new page shows the apps, run and settings the page before it knew until the new panel has answered its
-     * reads (last-known.js): Start, Build and Publish show Refreshing meanwhile.
+     * reads (last-known.ts): Start, Build and Publish show Refreshing meanwhile.
      */
     lastKnown: false,
     projectProblems: [],

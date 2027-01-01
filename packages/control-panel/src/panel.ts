@@ -86,7 +86,7 @@ import type { PluginRoutePort } from './features/plugins/routes.ts';
 import { rebuildProjectRoute } from './features/rebuild/project-routes.ts';
 import type { DeliveryNeeds } from './features/rebuild/contracts.ts';
 import { packagingBuildPort, packagingDeliveryPort, packagingIconPort, packagingProjectPort, packagingSetupPort, packagingSourcePort } from './features/packaging/ports.ts';
-import { admittedSelection, admitDelivery as admitPackagingDelivery, deliverySelection as selectPackagingDelivery, packageBuild as buildPackage, renderIcon as renderPackagingIcon, packageSetupStatus as getPackageSetupStatus, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, sourceExport as exportPackagingSource, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
+import { admittedSelection, admitDelivery as admitPackagingDelivery, deliverySelection as selectPackagingDelivery, packageBuild as buildPackage, renderIcon as renderPackagingIcon, packageSetupStatus as getPackageSetupStatus, installPackagerStep, readPackagerSetup, packagingOf as getPackaging, packagingChoicesOf as getPackagingChoices, preparePackageSetup as preparePackagingSetup, sourceExport as exportPackagingSource, withoutObsoleteContentChoices as removeObsoleteContentChoices } from './features/packaging/service.ts';
 import type { Packaging } from './features/packaging/contracts.ts';
 import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
@@ -1750,6 +1750,25 @@ export class Panel {
 
   packageSetup(p: Project, acceptTerms: boolean, step?: string): Promise<Job> {
     return this.withPluginServices(async () => preparePackagingSetup(packagingSetupPort(this), await this.prepareProject(p), acceptTerms, step));
+  }
+
+  private headsetSetupPackager() {
+    const packager = packagerFor(this.packagers, 'headset')?.packager;
+    if (!packager?.setupStatus) throw new HttpError(409, 'Headset Setup is unavailable.');
+    return packager;
+  }
+
+  headsetPackageSetupStatus(identity: Readonly<Record<string, string>>): Promise<PackagerSetupStatus> {
+    return this.withPluginServices(() => readPackagerSetup(this.headsetSetupPackager(), identity));
+  }
+
+  installHeadsetPackageTool(identity: Readonly<Record<string, string>>, step: string, acceptTerms: boolean, signal: AbortSignal): Promise<Job> {
+    return this.withPluginServices(async () => {
+      const packager = this.headsetSetupPackager();
+      const status = await readPackagerSetup(packager, identity);
+      if (signal.aborted) throw new HttpError(409, 'This test is no longer waiting for Headset Setup.');
+      return installPackagerStep(packager, status, step, acceptTerms, (title, work) => this.startJob('packager-setup', null, title, work));
+    });
   }
 
   /** Source export is a Panel seam; the packaging feature owns its admitted delivery flow. */

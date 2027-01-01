@@ -4,6 +4,9 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout as pause } from 'node:timers/promises';
+import type { Job } from './jobs.ts';
+import type { PackagerSetupStatus } from './packagers.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { catalog, executeCheck, preparationFor, type CheckIO } from '@xr-build/pc-checks/engine';
 import { HttpError, readJson, sendJson } from './http.ts';
@@ -21,7 +24,13 @@ $owner=New-Object System.Windows.Forms.Form; $owner.TopMost=$true; $owner.ShowIn
 $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Windows application (*.exe)|*.exe'; $d.CheckFileExists=$true
 try { $owner.Show(); $owner.Activate(); if ($d.ShowDialog($owner) -eq 'OK') { [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); [Console]::Write($d.FileName) } } finally { $d.Dispose(); $owner.Dispose() }`;
 
-type Ports = { core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>;
+type SetupIdentity = Readonly<Record<string, string>>;
+type SetupWait = { identity: SetupIdentity; signal: AbortSignal; installing: Promise<void> | null; update(): void };
+type Ports = { headsetSetup?: {
+  status(identity: SetupIdentity): Promise<PackagerSetupStatus>;
+  install(identity: SetupIdentity, step: string, acceptTerms: boolean, signal: AbortSignal): Promise<Job>;
+  wait(job: Job, signal: AbortSignal): Promise<Job>;
+}; core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>;
   /** Holds the host for a test; `browser` is where its Browser launches open. */ hold(browser?: string | null): () => void;
   /** The program holding the connection from a client port, or null when it cannot be read. */ requester?(clientPort: number): Promise<string | null>;
   /** The panel's Output lines since a time, for the report of a headset run. */ outputLines?(since: number): { at: number; line: string }[]; /** Ends a capture still recording when the run ends. */ endCaptures?(): Promise<void> };
@@ -37,6 +46,7 @@ export class DebugTests {
   }
   private respond: ((answer: string) => void) | null = null;
   private next: AbortController | null = null;
+  private setupWait: SetupWait | null = null;
   private selectedExe: { file: string; id: string; size: number; mtime: number } | null = null;
   private work: Promise<void> | null = null;
   private pending = false;
@@ -97,6 +107,51 @@ export class DebugTests {
     } catch (error) { await lease?.release(); release?.(); throw error; }
     finally { this.pending = false; }
   }
+  private async prepareHeadsetPackage(run: CheckRun, identity: SetupIdentity, signal: AbortSignal, update: (stage: string) => void) {
+    const setup = this.ports.headsetSetup;
+    if (!setup) throw new Error('Headset Setup is unavailable.');
+    const wait: SetupWait = { identity, signal, installing: null, update: () => update('headset-setup') };
+    this.setupWait = wait;
+    try {
+      for (;;) {
+        signal.throwIfAborted();
+        if (wait.installing) await wait.installing;
+        signal.throwIfAborted();
+        const status = await setup.status(identity);
+        signal.throwIfAborted();
+        if (wait.installing) continue;
+        const missing = status.steps?.filter(step => step.state !== 'ready') ?? [];
+        if (status.state === 'ready' && !missing.length) return;
+        if (status.state === 'unavailable' || !missing.length) throw new Error(status.reason ?? 'Headset Setup could not be checked.');
+        if (JSON.stringify(run.headsetSetup?.status) !== JSON.stringify(status)) {
+          run.headsetSetup = { status, working: false };
+          run.instruction = `Headset Setup: ${missing.map(step => step.label).join(', ')}.`;
+          wait.update();
+        }
+        await pause(1000, undefined, { signal });
+      }
+    } finally {
+      this.setupWait = null;
+      delete run.headsetSetup;
+      await wait.installing;
+    }
+  }
+
+  private async installHeadsetTool(run: CheckRun, step: string, acceptTerms: boolean): Promise<Job> {
+    const wait = this.setupWait, setup = this.ports.headsetSetup;
+    if (!setup || !wait || wait.signal.aborted || !run.headsetSetup || wait.installing) throw new HttpError(409, 'This test is not waiting for a Headset Setup install.');
+    const view = run.headsetSetup;
+    view.working = true;
+    const started = Promise.resolve().then(() => setup.install(wait.identity, step, acceptTerms, wait.signal));
+    // The test waits for the admitted job independently of the browser that opened its progress dialog.
+    wait.installing = started.then(job => setup.wait(job, wait.signal), () => null).then(() => {}).finally(() => {
+      wait.installing = null;
+      if (this.setupWait === wait) { view.working = false; wait.update(); }
+    });
+    wait.update();
+    return started;
+  }
+
   private async execute(run: CheckRun, exe: string | null, signal: AbortSignal) {
     const { archive } = this.ports, observations: unknown[] = [], events: { at: number; stage: string }[] = [];
     // A capture taken from the header while this run is active is part of its report, under the step it happened in.
@@ -110,7 +165,8 @@ export class DebugTests {
     const complete = (id: string) => {if (!run.completed.includes(id)) run.completed.push(id);};
     const update = (stage: string) => {
       if (events.length < 1000) events.push({ at: Date.now(), stage });
-      const version = structuredClone(run), evidence = structuredClone(observations), timeline = structuredClone(events);
+      const { headsetSetup: _liveSetup, ...saved } = run;
+      const version = structuredClone(saved), evidence = structuredClone(observations), timeline = structuredClone(events);
       writes = writes.then(async () => { await archive.checkpoint(version, evidence, timeline); await archive.save(version); }).catch(error => { journalError = error; this.cancel?.abort(); });
       this.ports.log(`${run.check}: ${run.instruction}`); this.ports.changed(run.id);
     };
@@ -124,6 +180,7 @@ export class DebugTests {
     };
     const io: CheckIO = {
       ownedOnly:true, signal, sessionHeader:this.leaseHeader!,
+      prepareHeadsetPackage: identity => this.prepareHeadsetPackage(run, identity, signal, update),
       recover: async reason => {
         run.diagnostic = reason; run.instruction = reason; update('stalled');
         if (run.attempt > 1 || await question(reason,['Relaunch step','Save failure'],true) !== 'Relaunch step') return false;
@@ -229,7 +286,13 @@ export class DebugTests {
       if (!this.active || !this.note || body.kind !== 'photo' && body.kind !== 'hands') throw new HttpError(409,'No test is running to note a capture in.');
       this.note(body.kind === 'photo' ? 'Photo' : 'Hands'); sendJson(res,200,{ noted:true });
     }
-    else if (route === '/answer' || route === '/stop' || route === '/next') {
+    else if (route === '/headset-setup') {
+      const run = this.active;
+      if (!run || body.run !== run.id || run.check !== 'headset-package') throw new HttpError(409, 'This test is no longer waiting for Headset Setup.');
+      if (typeof body.step !== 'string' || !/^[a-z0-9-]{1,40}$/.test(body.step) || typeof body.acceptTerms !== 'boolean') throw new HttpError(400, 'Choose a Headset Setup step and its licence acceptance.');
+      const job = await this.installHeadsetTool(run, body.step, body.acceptTerms);
+      sendJson(res, 202, { ...job, lines: undefined });
+    } else if (route === '/answer' || route === '/stop' || route === '/next') {
       const run = this.active; if (!run || body.run !== run.id) throw new HttpError(409,'This run is no longer active.');
       if (route === '/stop') this.cancel?.abort();
       else if (route === '/next') {

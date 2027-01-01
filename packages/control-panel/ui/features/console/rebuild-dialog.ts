@@ -273,8 +273,9 @@ export function jobLineProgress(lines: string[] = [], stage: string | null = nul
 }
 
 export function rebuildPresentation(job: RebuildJob | null, error = ''): RebuildPresentation {
+  const packageSetup = job?.kind === 'packager-setup';
   if (!error && (job?.cancelled || job?.state === 'cancelled')) return {
-    state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : job.kind === 'desktop-setup' ? 'Setup cancelled' : ['run', 'preview-run'].includes(job.kind ?? '') ? 'Run cancelled' : 'Rebuild cancelled',
+    state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : packageSetup || job.kind === 'desktop-setup' ? 'Setup cancelled' : ['run', 'preview-run'].includes(job.kind ?? '') ? 'Run cancelled' : 'Rebuild cancelled',
     message: job.error || 'Cancelled', output: displayJobLines(job.lines).join('\n') || 'Cancelled', running: false, succeeded: false, cancelled: true,
   };
   const running = !error && (!job || job.state === 'running' || job.state === 'queued');
@@ -306,8 +307,10 @@ export function rebuildPresentation(job: RebuildJob | null, error = ''): Rebuild
   const appsRebuilt = job?.kind === 'host-rebuild' ? job?.result?.apps?.rebuilt?.length ?? 0 : 0;
   return {
     state: running ? 'running' : failed ? 'failed' : 'done',
-    title: appsFailed.length && !panelRestart ? 'Rebuilt, apps need attention' : panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
-    message: error || (setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? failureSummary(job.error, 'Review setup output and retry explicitly.') : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
+    title: packageSetup ? running ? 'Installing package tools' : failed ? 'Setup failed' : 'Setup complete'
+      : appsFailed.length && !panelRestart ? 'Rebuilt, apps need attention' : panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
+    message: error || (packageSetup ? running ? job.title || 'Installing prerequisite…' : failed ? failureSummary(job.error, 'See job output below.') : 'Package tool ready.'
+      : setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? failureSummary(job.error, 'Review setup output and retry explicitly.') : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
       ? runningStepText(job?.lines)
       : failed ? failureSummary(job?.error, 'See build output below.')
       : appsFailed.length ? `The host is ready; ${appsFailed.join(', ')} could not be rebuilt. See the output below.`
@@ -483,11 +486,11 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       if (restartOnClose) message.textContent = cancelError || (autoclose.checked ? 'Restarting the panel to load the rebuilt host…' : 'Close restarts the panel to load the rebuilt host.');
       restart.hidden = restartOnClose || presentation.running || job?.kind === 'desktop-setup' || !recovery.restart || !(job?.result?.restart || job?.result?.restartRequired);
       // Update restarts the panel by itself, so its dialog has no autoclose choice.
-      autoclose.closest('label')!.hidden = job?.kind === 'update';
+      autoclose.closest('label')!.hidden = job?.kind === 'update' || job?.kind === 'packager-setup';
       // The corner X closes the dialog in every state. A finished job also offers Close as its one clear action:
       // on success, or when closing restarts the panel; a failure keeps Retry or Restart instead.
       // Restart is the one action when shown; the corner ✕ still closes the dialog.
-      close.hidden = presentation.running || !restart.hidden || !(presentation.succeeded || restartOnClose);
+      close.hidden = presentation.running || !restart.hidden || !(presentation.succeeded || restartOnClose || job?.kind === 'packager-setup');
       close.classList.toggle('primary', restart.hidden);
       // Retry only for a job that failed or was cancelled: a success (even one that needs a restart) has nothing to retry.
       retry.hidden = presentation.running || !recovery.retry || !restart.hidden || presentation.state !== 'failed';
@@ -612,7 +615,7 @@ export async function followStartedJobInPlace(origin: string, started: RebuildJo
 }
 
 async function followJobStatus(safe: string, started: RebuildJob, options: JobInPlaceOptions, progress: JobProgressAction): Promise<RebuildJob | null> {
-  const label = ['run', 'preview-run'].includes(started.kind ?? '') ? 'Run' : started.kind === 'update' ? 'Update' : 'Rebuild';
+  const label = ['run', 'preview-run'].includes(started.kind ?? '') ? 'Run' : started.kind === 'update' ? 'Update' : started.kind === 'packager-setup' ? 'Setup' : 'Rebuild';
   const deadline = Date.now() + 30 * 60_000;
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -630,7 +633,7 @@ async function followJobStatus(safe: string, started: RebuildJob, options: JobIn
       if (['done', 'failed', 'cancelled'].includes(job.state)) {
         options.onComplete?.(job);
         if (job.cancelled || job.state === 'cancelled') toast({title: job.error || `${label} cancelled`, tone: 'info',
-          message: job.kind === 'update' ? 'Stopped. Completed source changes stay on disk; retry Update to finish interrupted work.' : label === 'Run' ? 'Stopped. Run again when ready.' : 'Stopped. Rebuild again when ready.'});
+          message: job.kind === 'update' ? 'Stopped. Completed source changes stay on disk; retry Update to finish interrupted work.' : label === 'Run' ? 'Stopped. Run again when ready.' : label === 'Setup' ? 'Press Install to try again.' : 'Stopped. Rebuild again when ready.'});
         // A visible Retry must not share the failed job's operation while a restart check is pending.
         if (job.state !== 'done' || job.cancelled) return job;
         announceUpdateNotice(job, { origin: safe });
