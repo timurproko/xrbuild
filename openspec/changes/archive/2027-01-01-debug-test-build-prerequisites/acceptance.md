@@ -20,7 +20,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-01-debug-test-build-prerequisites/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-01-debug-test-build-prerequisites/acceptance.md",
   "finalizedDate": "2027-01-01",
-  "specBaseSha": "d0c5aaf766a17c9864f5444921f206d3bbb2c347",
+  "specBaseSha": "5546b8425a74718e6e234a6a379711d68a8735fe",
   "acceptanceScenarios": [
     "A stale hand tracker shows a Hand tracker row with Rebuild, and Play reads Rebuild Hand tracker first until it is rebuilt.",
     "The start refuses a test whose build became unready since the page read it, naming the row and its fix.",
@@ -31,7 +31,7 @@ The maintainer integration decision accepts these scenarios:
     "A cancelled package build, Rebuild, Update, Run or install reads Cancelled in its window and pop-up, never a success title."
   ],
   "archiveDigest": "87cce4f8fbda9059d4871530ce251c7cde07517b8d532cdd65d98907030ed47a",
-  "specDigest": "1c11885b2d7e1f79e79c31e4a60b418aafe61f8a424b2a8c0f275763eca608a9",
+  "specDigest": "8d15c6c2548786a808ffa0c55aff03d77faf05f041749857e40941e525d90581",
   "tasksDigest": "48305d9729bd433a44c1c6ae44448dbdd8daf468ea14791eabfffc26684b9cce",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []

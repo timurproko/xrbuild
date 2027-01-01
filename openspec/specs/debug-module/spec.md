@@ -1333,6 +1333,35 @@ A running Debug Test's window SHALL show only the test: its own steps, questions
 - **WHEN** any test's window text asks for an install, an update, a license or terms
 - **THEN** the control panel's tests fail and name the text
 
+### Requirement: The Debug Test window shows its running state as a dot
+A running Debug Test's window SHALL show its running state as the status dot a running app's row shows, on the window's top-right corner at that row's corner spacing, and not as a badge beside the step count. The dot SHALL have an accessible name and SHALL NOT meet the drag handle or the title. The window's large line SHALL say Running until the step gives its own instruction, question or wait.
+
+#### Scenario: A test runs
+- **WHEN** a test runs a step that shows no instruction of its own
+- **THEN** the window shows the green dot named Running on its top-right corner, the step count alone under the title, and Running on its large line
+
+#### Scenario: A blocked run
+- **WHEN** the run waits on a recovery question
+- **THEN** the dot takes the warning colour and is named Blocked, and the large line says what is wrong
+
+#### Scenario: The Apps list
+- **WHEN** an app runs
+- **THEN** its row's dot looks and sits as before, drawn by the same design-system rules as the test window's
+
+### Requirement: Tests badges sit where Results badges sit
+The badges of a Debug test's Tests list SHALL keep a row's right space from the shared row token, as Results' badges do, so switching between Tests and Results keeps the first row's badge at the same right edge and height.
+
+#### Scenario: Switching tabs
+- **WHEN** a test with a saved result is shown in a wide or a narrow window and the person switches between Tests and Results
+- **THEN** the first row's badge keeps its right edge and its top and bottom, and the tab panel does not move
+
+### Requirement: A result's ZIP has one copy button
+An opened Debug test result SHALL copy its ZIP with the result's own copy button, which a keyboard reaches and which stays in sight while the result is open; the ZIP's row SHALL keep only Show in Explorer. A run saved without a ZIP SHALL keep a copy button on each file.
+
+#### Scenario: Opening a result
+- **WHEN** a person opens a result that has a ZIP
+- **THEN** the ZIP row shows Show in Explorer and no copy button, and the result's copy button stays in sight while it is open
+
 ### Requirement: Debug Test builds are Prerequisites before Play
 
 Everything a Debug Test needs built, or brought by Update, SHALL be listed in the page's Prerequisites, one row per item: the XR Build host, the hand tracker, its camera recorder, the bench:hands commands, Ascendis's build and Smoothing. A missing item SHALL offer Rebuild or Update, which run as the panel menu runs them. Play SHALL stay disabled, with a short reason, until every item is ready, and the start SHALL read them again.
@@ -1373,32 +1402,3 @@ The Prerequisites card SHALL fold from a chevron at its heading's right, remembe
 #### Scenario: Folded with the Quest disconnected
 - **WHEN** the Quest reads Disconnected
 - **THEN** the heading shows an amber "2 of 3 Ready" and an amber Disconnected, Play is disabled with the Quest's reason, and the card stays folded after a reload
-
-### Requirement: The Debug Test window shows its running state as a dot
-A running Debug Test's window SHALL show its running state as the status dot a running app's row shows, on the window's top-right corner at that row's corner spacing, and not as a badge beside the step count. The dot SHALL have an accessible name and SHALL NOT meet the drag handle or the title. The window's large line SHALL say Running until the step gives its own instruction, question or wait.
-
-#### Scenario: A test runs
-- **WHEN** a test runs a step that shows no instruction of its own
-- **THEN** the window shows the green dot named Running on its top-right corner, the step count alone under the title, and Running on its large line
-
-#### Scenario: A blocked run
-- **WHEN** the run waits on a recovery question
-- **THEN** the dot takes the warning colour and is named Blocked, and the large line says what is wrong
-
-#### Scenario: The Apps list
-- **WHEN** an app runs
-- **THEN** its row's dot looks and sits as before, drawn by the same design-system rules as the test window's
-
-### Requirement: Tests badges sit where Results badges sit
-The badges of a Debug test's Tests list SHALL keep a row's right space from the shared row token, as Results' badges do, so switching between Tests and Results keeps the first row's badge at the same right edge and height.
-
-#### Scenario: Switching tabs
-- **WHEN** a test with a saved result is shown in a wide or a narrow window and the person switches between Tests and Results
-- **THEN** the first row's badge keeps its right edge and its top and bottom, and the tab panel does not move
-
-### Requirement: A result's ZIP has one copy button
-An opened Debug test result SHALL copy its ZIP with the result's own copy button, which a keyboard reaches and which stays in sight while the result is open; the ZIP's row SHALL keep only Show in Explorer. A run saved without a ZIP SHALL keep a copy button on each file.
-
-#### Scenario: Opening a result
-- **WHEN** a person opens a result that has a ZIP
-- **THEN** the ZIP row shows Show in Explorer and no copy button, and the result's copy button stays in sight while it is open
