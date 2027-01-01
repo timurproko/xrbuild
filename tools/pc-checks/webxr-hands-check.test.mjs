@@ -1,6 +1,8 @@
 // Intent (captain, XR2-968 and standing direction on comparison checks): one Debug Tests test runs the Browser and the Quest's VR and
 // MR over Cable and Wi-Fi by itself and saves one sanitized log. A refused source logs its reason and starts nothing; an accepted one
 // records Hands only and reads the take back; a Browser run ends mid-take; a lane the Quest cannot run is skipped and named.
+// Intent: each take, refusal and lane also reaches report.json as a reading, not only the log, and the log
+// calls the viewer's read-back samples preview samples, not frames, with the take's length rounded.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webxrHandsCheck } from './webxr-hands-check.mjs';
@@ -24,11 +26,11 @@ function fixture({ hands = '', platform = 'browser', endsEarly = false } = {}) {
     throw new Error(path);
   };
   const run = { port: 1, label: 'Fixture app', started: true, async stopRun() { if (phase === 'recording') save(3); } };
-  return { api, run, calls, steps: [] };
+  return { api, run, calls, steps: [], readings: [] };
 }
 const parts = (...ids) => ({ part: ids.join(',') });
 const io = f => ({
-  step: text => f.steps.push(text), api: f.api, sleep: async () => {}, move: 'Move a hand.', seconds: 1,
+  step: text => f.steps.push(text), api: f.api, sleep: async () => {}, move: 'Move a hand.', seconds: 1, reading: value => f.readings.push(value),
   begin: (options, id) => options.part.split(',').includes(id),
   withRelaunch: (run, launch) => launch(), launchBrowser: async () => {},
 });
@@ -43,9 +45,13 @@ test('the Browser step records Hands only, then ends the run mid-take and reads 
   const f = fixture();
   const { results } = await webxrHandsCheck(f.run, parts('browser'), io(f));
   assert.deepEqual(f.calls.filter(c => c.includes('capture-start')), ['POST capture-start only=hands', 'POST capture-start only=hands']);
-  assert.match(results[1], /^Browser: stored 5 s \(stopped by the person\) as webxr-hands on browser; 2 frames read back, 75% of joints valid\./);
-  assert.match(results[2], /stored 3 s \(the run ended during the take\)/);
+  assert.match(results[1], /^Browser: stored 5\.0 s \(stopped by the person\) as webxr-hands on browser; 2 preview samples read back, 75% of joints valid\./);
+  assert.match(results[2], /stored 3\.0 s \(the run ended during the take\)/);
   assert.equal(f.run.started, false);
+  assert.deepEqual(f.readings, [
+    { label: 'Hands recording', step: 'Browser', ending: 'stopped', stored: true, opened: true, seconds: 5, platform: 'browser', previewSamples: 2, validJoints: 75 },
+    { label: 'Hands recording', step: 'Browser', ending: 'run ended', stored: true, opened: true, seconds: 3, platform: 'browser', previewSamples: 2, validJoints: 75 },
+  ]);
 });
 
 // Intent: the fix for a stop that left a take recording. A take that ended before the check stopped it (the headset slept)
@@ -55,6 +61,7 @@ test('a take that ended by itself is reported as ended, not stopped', async () =
   const { results } = await webxrHandsCheck(f.run, parts('browser'), io(f));
   assert.equal(results[1], 'Browser: the recording ended before it was stopped.');
   assert.equal(f.calls.includes('POST capture-stop'), false);
+  assert.deepEqual(f.readings, [{ label: 'Hands recording', step: 'Browser', stored: false, opened: false, reason: 'The recording ended before it was stopped.' }]);
 });
 
 test('a refused source logs its reason, starts nothing and uses no device', async () => {
@@ -62,15 +69,17 @@ test('a refused source logs its reason, starts nothing and uses no device', asyn
   const { results } = await webxrHandsCheck(f.run, parts('browser'), io(f));
   assert.equal(results[1], 'Browser: Hands refused: Hands are turned off for this run. No recording was started and no device was used.');
   assert.equal(f.calls.some(c => c.includes('capture-start')), false);
+  assert.deepEqual(f.readings, [{ label: 'Hands recording', step: 'Browser', stored: false, opened: false, refused: true, reason: 'Hands are turned off for this run' }]);
 });
 
 test('a Quest lane records VR and MR but not the return to VR, and tells the wearer when to move a hand', async () => {
   const f = fixture({ platform: 'headset' });
   lanes(f);
   const { results } = await webxrHandsCheck(f.run, parts('cable'), io(f));
-  assert.equal(results.filter(line => /stored 5 s/.test(line)).length, 2);
+  assert.equal(results.filter(line => /stored 5\.0 s/.test(line)).length, 2);
   assert.match(results.join('\n'), /Cable VR: stored[^\n]*\n {2}Cable MR: stored/);
   assert.equal(f.steps.filter(text => /Move one hand in front of you now/.test(text)).length, 2);
+  assert.deepEqual(f.readings.map(({ label, step, drawn }) => [label, step, drawn]), [['Hands recording', 'Cable VR', undefined], ['Hands recording', 'Cable MR', undefined], ['Hands lane', 'Cable', true]]);
 });
 
 test('a lane the Quest cannot run is skipped and named, and the other lane still runs', async () => {
@@ -79,7 +88,11 @@ test('a lane the Quest cannot run is skipped and named, and the other lane still
   f.run.runHeadsetLane = async (lane, seconds, step, { during }) => ++calls === 1 ? { skipped: 'no Quest is ready over the cable' } : { drawn: true, through: 'XR Build Dev', phases: [{ name: 'VR (at start)', mode: 'vr', reading: await during('vr', 'VR (at start)') }] };
   const { results } = await webxrHandsCheck(f.run, parts('cable', 'wifi'), io(f));
   assert.ok(results.includes('Cable: skipped, no Quest is ready over the cable'));
-  assert.match(results.join('\n'), /Wi-Fi VR: stored 5 s/);
+  assert.match(results.join('\n'), /Wi-Fi VR: stored 5\.0 s/);
+  assert.deepEqual(f.readings.filter(value => value.label === 'Hands lane'), [
+    { label: 'Hands lane', step: 'Cable', drawn: false, skipped: true, reason: 'no Quest is ready over the cable' },
+    { label: 'Hands lane', step: 'Wi-Fi', drawn: true },
+  ]);
 });
 
 test('the log carries no address, port or serial', async () => {

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { HttpError } from './http.ts';
-import { plainDirectoryParents, takeExclusiveLock } from './private-storage.ts';
+import { plainDirectoryParents, takeExclusiveLock, type ExclusiveLock } from './private-storage.ts';
 import { fileStamp } from '@xr-build/pc-checks/engine';
 import { diagnosticText, legacyDiagnosticLog } from './debug-test-diagnostics.ts';
 import { parseHandTimeline } from './hand-timeline.ts';
@@ -10,8 +10,11 @@ import { writeFolderZip } from './zip-writer.ts';
 import { isSharedResult, isTestLog, isTestTimeline, type CheckRun, type RunFile } from '../ui/shared/models/debug-tests.ts';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const checkId = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const keepMs = 30 * 24 * 3600000;
 const captureName = /^pc-check-[a-z-]+-\d{4}-\d{2}-\d{2}-\d{6}(?:-[a-z0-9-]+)?\.(?:txt|json)$/;
+/** Crash recovery reads these while a run is active; a finalized run no longer needs them. */
+const programFiles = ['journal.json', 'evidence.json', 'copy.json'];
 export const appReference = (id: string) => createHash('sha256').update(id).digest('hex').slice(0, 24);
 
 async function textFile(file: string, limit = 2 * 1024 * 1024): Promise<string> {
@@ -39,12 +42,49 @@ async function atomicText(file: string, text: string) {
   finally { await fs.rm(temp, { force: true }); }
 }
 const atomic = (file: string, value: unknown) => atomicText(file, JSON.stringify(value, null, 2));
+const present = (file: string) => fs.lstat(file).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; });
+const entriesOf = (folder: string) => fs.readdir(folder, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+  if (error.code === 'ENOENT') return [];
+  throw error;
+});
+async function sameBytes(a: string, b: string) {
+  const [left, right] = await Promise.all([fs.readFile(a), fs.readFile(b)]);
+  return left.equals(right);
+}
+/** Moves one file, copying across volumes. False leaves the file where it was: it is busy, or a different file already has its name. */
+async function moveFile(from: string, to: string): Promise<boolean> {
+  const existing = await fs.lstat(to).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+  if (existing) {
+    if (!existing.isFile() || !await sameBytes(from, to).catch(() => false)) return false;
+    return fs.rm(from).then(() => true, () => false);
+  }
+  try { await fs.rename(from, to); return true; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EXDEV') return false; }
+  try { await fs.copyFile(from, to, fs.constants.COPYFILE_EXCL); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') await fs.rm(to, { force: true });
+    return false;
+  }
+  // A source that cannot be removed now is identical to its copy, and the next start removes it.
+  await fs.rm(from).catch(() => undefined);
+  return true;
+}
+const knownFile = (name: string) => isTestLog(name) || captureName.test(name) || isTestTimeline(name) || name === 'observations.txt';
 export interface PublishedRun { source: string; run: string; check: string; scope: string; app: string; build: string; platform: string; start: number; finalized: number; outcome: string; artifacts: string[]; manifest?: {id:string;bytes:number;sha256:string}[] }
+type RunIdentity = Pick<CheckRun, 'id' | 'check'>;
+type PrivateCopy = { projects: string; recycle(id: string, directory: string): Promise<void> };
+/**
+ * One folder per run, `<root>/<check>/<run>`, holds its report, logs and exports. The root keeps `source.json` and
+ * `index.json`, the only files besides each `report.json` that another computer may read, and `local-index.json`, the
+ * finalized runs as Results shows them, which never leaves this computer.
+ */
 export class TestArchive {
-  readonly publicRoot: string;
-  readonly local: string;
-  constructor(root: string, privateCopy?: {projects: string; recycle(id: string, directory: string): Promise<void>}) { this.privateCopy = privateCopy; this.publicRoot = path.join(root, 'test-runs'); this.local = path.join(root, 'test-captures'); }
-  private readonly privateCopy?: {projects: string; recycle(id: string, directory: string): Promise<void>};
+  readonly root: string;
+  private readonly privateCopy?: PrivateCopy;
+  /** Earlier versions split each run between `test-runs` and `test-captures` here; recovery moves them into `root`. */
+  private readonly legacy?: string;
+  private cached: { stamp: string; runs: CheckRun[] } | null = null;
+  constructor(root: string, privateCopy?: PrivateCopy, legacy?: string) { this.root = root; this.privateCopy = privateCopy; this.legacy = legacy; }
   // A run finishing and a result being deleted both rewrite the index from what they read: one at a time, neither loses
   // the other's change.
   private indexWrites: Promise<unknown> = Promise.resolve();
@@ -53,22 +93,23 @@ export class TestArchive {
     this.indexWrites = next.catch(() => undefined);
     return next;
   }
-  async reserveCopy(run: string, directory: string) {
+  private get activeFile() { return path.join(this.root, 'active.json'); }
+  async reserveCopy(run: RunIdentity, directory: string) {
     if (!this.privateCopy) throw new Error('No workspace for disposable copies.');
     const projects = await fs.realpath(this.privateCopy.projects), id=path.basename(directory);
-    if (!uuid.test(run) || !['pc-test-','pc-headset-','pc-headset-package-'].some(prefix=>id===prefix+run)) throw new Error('Invalid diagnostic copy identity.');
+    if (!uuid.test(run.id) || !['pc-test-','pc-headset-','pc-headset-package-'].some(prefix=>id===prefix+run.id)) throw new Error('Invalid diagnostic copy identity.');
     const relative=path.relative(projects,directory), parts=relative.split(path.sep);
     if (parts.length!==3 || parts[0]!=='projects' || parts[2]!==id) throw new Error('Invalid diagnostic copy location.');
     await plainDirectoryParents(directory);
     const stat=await fs.stat(directory,{bigint:true});
     await atomic(path.join(this.folder(run),'copy.json'), {projects,relative,id,identity:`${stat.dev}:${stat.ino}:${stat.birthtimeNs}`});
   }
-  private async recoverCopy(run: string) {
+  private async recoverCopy(run: RunIdentity) {
     const file=path.join(this.folder(run),'copy.json');
     const copy=await readJson<{projects:string;relative:string;id:string;identity:string}|null>(file,null);
     if (!copy || !this.privateCopy) return;
     const parts=copy.relative.split(path.sep);
-    if (!path.isAbsolute(copy.projects) || parts.length!==3 || parts[0]!=='projects' || !parts[1] || ['.','..'].includes(parts[1]) || parts[2]!==copy.id || !['pc-test-','pc-headset-','pc-headset-package-'].some(prefix=>copy.id===prefix+run)) throw new Error('Invalid interrupted copy receipt.');
+    if (!path.isAbsolute(copy.projects) || parts.length!==3 || parts[0]!=='projects' || !parts[1] || ['.','..'].includes(parts[1]) || parts[2]!==copy.id || !['pc-test-','pc-headset-','pc-headset-package-'].some(prefix=>copy.id===prefix+run.id)) throw new Error('Invalid interrupted copy receipt.');
     const owner = await fs.realpath(copy.projects).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return null;
       throw error;
@@ -84,139 +125,264 @@ export class TestArchive {
     await fs.rm(file,{force:true});
   }
   async lock() {
-    await plainDirectoryParents(this.local); await fs.mkdir(this.local, { recursive: true, mode: 0o700 });
-    return takeExclusiveLock(path.join(this.local, 'session.lock'), { waitMs: 0, describe: 'Another diagnostic run' });
+    await plainDirectoryParents(this.root); await fs.mkdir(this.root, { recursive: true, mode: 0o700 });
+    return takeExclusiveLock(path.join(this.root, 'session.lock'), { waitMs: 0, describe: 'Another diagnostic run' });
   }
   async source() {
-    const file = path.join(this.publicRoot, 'source.json'); let source = await readJson<string | null>(file, null);
-    if (source === null) { source = randomUUID(); await atomic(file, source); }
+    const file = path.join(this.root, 'source.json'); let source = await readJson<string | null>(file, null);
+    if (source === null) {
+      // Saved references name the source, so a computer keeps the one its earlier runs were saved under.
+      const earlier = this.legacy ? await readJson<unknown>(path.join(this.legacy, 'test-runs', 'source.json'), null).catch(() => null) : null;
+      source = typeof earlier === 'string' && uuid.test(earlier) ? earlier : randomUUID();
+      await atomic(file, source);
+    }
     if (!uuid.test(source)) throw new Error('Invalid diagnostic source identity.');
     return source;
   }
-  folder(id: string) { if (!uuid.test(id)) throw new Error('Invalid run identity.'); return path.join(this.local, id); }
-  async begin(run: CheckRun) {
-    const folder = this.folder(run.id); await plainDirectoryParents(folder); await fs.mkdir(folder, { mode: 0o700 });
-    await this.save(run); await atomic(path.join(this.local, 'active.json'), run);
+  folder(run: RunIdentity) {
+    if (!uuid.test(run.id)) throw new Error('Invalid run identity.');
+    if (!checkId.test(run.check)) throw new Error('Invalid test identity.');
+    return path.join(this.root, run.check, run.id);
   }
-  save(run: CheckRun) { return atomic(path.join(this.folder(run.id), 'journal.json'), run); }
+  async begin(run: CheckRun) {
+    const folder = this.folder(run); await plainDirectoryParents(folder); await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+    await this.save(run); await atomic(this.activeFile, run);
+  }
+  save(run: CheckRun) { return atomic(path.join(this.folder(run), 'journal.json'), run); }
   async recoverIfIdle() {
-    if (!await readJson(path.join(this.local, 'active.json'), null) && !(await this.index()).some(row=>row.finalized < Date.now()-keepMs)) return;
+    const legacy = this.legacy ? await present(path.join(this.legacy, 'test-runs')) || await present(path.join(this.legacy, 'test-captures')) : false;
+    if (!legacy && !await readJson(this.activeFile, null) && !(await this.index()).some(row=>row.finalized < Date.now()-keepMs)) return;
     let lease;
     try { lease = await this.lock(); } catch { return; }
     try { await this.recover(); } finally { await lease.release(); }
   }
   async recover() {
-    const admission = await readJson<CheckRun | string | null>(path.join(this.local, 'active.json'), null);
-    if (!admission) {
-      await this.serial(async () => {
-        const rows=await this.index();
-        if (rows.length>100 || rows.some(row=>row.finalized < Date.now()-keepMs)) await this.retain(rows);
-      });
-      return;
-    }
-    const active = typeof admission === 'string' ? admission : admission.id;
+    await this.recoverActive();
+    if (await this.migrate()) await this.recoverActive();
+    await this.serial(async () => {
+      const rows=await this.index();
+      if (rows.length>100 || rows.some(row=>row.finalized < Date.now()-keepMs)) await this.retain(rows, await this.locals());
+    });
+  }
+  private async recoverActive() {
+    const admission = await readJson<CheckRun | null>(this.activeFile, null);
+    if (!admission) return;
+    if (typeof admission !== 'object' || !uuid.test(admission.id) || !checkId.test(admission.check)) throw new Error('Invalid interrupted run record.');
     let run: CheckRun | null = null;
-    try { run = await readJson<CheckRun | null>(path.join(this.folder(active),'journal.json'),null); }
+    try { run = await readJson<CheckRun | null>(path.join(this.folder(admission),'journal.json'),null); }
     catch (error) { if (!(error instanceof SyntaxError)) throw error; }
-    if (!run || run.id!==active || !Array.isArray(run.completed)) {
-      run = typeof admission !== 'string' ? {...admission} : {id:active,check:'unknown',part:'unknown',app:'',platform:'unknown',build:'unavailable',start:0,status:'Running',outcome:'running',current:null,completed:[],attempt:1,instruction:'',prompt:null,files:[]};
-      run.status='Running';
-    }
-    await this.recoverCopy(active);
+    if (!run || run.id!==admission.id || run.check!==admission.check || !Array.isArray(run.completed)) run = {...admission, status:'Running'};
+    await this.recoverCopy(admission);
     if (run.status !== 'Done') { run.status = 'Done'; run.outcome = 'interrupted'; run.prompt = null; run.instruction = 'Interrupted before completion. Check the last preparation or run stage before retrying.'; }
-    if ((await this.index()).some(row => row.run === active)) { await atomic(path.join(this.local, 'active.json'), null); return; }
-    const partial = await readJson(path.join(this.folder(active),'evidence.json'), {observations:[],events:[]}).catch(e=>{if(e instanceof SyntaxError)return {observations:[],events:[]};throw e;});
+    if ((await this.index()).some(row => row.run === admission.id)) { await this.dropProgramFiles(admission); await atomic(this.activeFile, null); return; }
+    const partial = await readJson(path.join(this.folder(admission),'evidence.json'), {observations:[],events:[]}).catch(e=>{if(e instanceof SyntaxError)return {observations:[],events:[]};throw e;});
     await this.finish(run, partial.observations, partial.events);
   }
   checkpoint(run: CheckRun, observations: unknown[], events: {at:number;stage:string}[]) {
-    return atomic(path.join(this.folder(run.id),'evidence.json'), { observations, events });
+    return atomic(path.join(this.folder(run),'evidence.json'), { observations, events });
   }
-  async index() { return readJson<PublishedRun[]>(path.join(this.publicRoot, 'index.json'), []); }
-  async history() {
-    const index = await this.index();
-    return (await Promise.all(index.filter(row => row.finalized >= Date.now() - keepMs).slice(0, 100).map(row => this.finalizedRun(row))))
-      .filter(run => run !== null);
+  async index() { return readJson<PublishedRun[]>(path.join(this.root, 'index.json'), []); }
+  private async locals() { return readJson<CheckRun[]>(path.join(this.root, 'local-index.json'), []); }
+  /** Changes whenever either index is replaced, by this panel or another one sharing the folder. */
+  private async stamp() {
+    return (await Promise.all(['index.json', 'local-index.json'].map(name => fs.stat(path.join(this.root, name), { bigint: true }).then(
+      stat => `${stat.ino}:${stat.size}:${stat.mtimeNs}`,
+      (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return '-'; throw error; })))).join('|');
   }
-  private artifactFolder(run: string, location?: RunFile['location']) {
-    return location === 'test-runs' ? path.join(this.publicRoot, run) : this.folder(run);
-  }
-  private async finalizedRun(row: PublishedRun) {
-    const run = await readJson<CheckRun | null>(path.join(this.folder(row.run), 'journal.json'), null);
-    if (!run || run.status !== 'Done' || run.id !== row.run) return null;
-    const files: RunFile[] = [{ id:'archive', name:`pc-check-${row.check}-${fileStamp(new Date(row.start))}.zip` }, ...run.files];
-    // Older journals did not list every saved export. Read only known diagnostic outputs within the two finalized roots.
-    for (const location of ['test-runs','test-captures'] as const) {
-      const folder = this.artifactFolder(row.run, location);
-      await plainDirectoryParents(folder);
-      const entries = await fs.readdir(folder, {withFileTypes:true}).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return [];
-        throw error;
+  /** The saved results, read again only after an index changed: a state read during a run opens no saved file. */
+  async history(): Promise<CheckRun[]> {
+    const stamp = await this.stamp();
+    if (this.cached?.stamp !== stamp) {
+      const [rows, locals] = await Promise.all([this.index(), this.locals()]);
+      const byId = new Map(locals.map(run => [run.id, run]));
+      const runs = rows.slice(0, 100).flatMap(row => {
+        const run = byId.get(row.run);
+        if (!run || run.status !== 'Done' || run.check !== row.check) return [];
+        return [{ ...run, finalized: row.finalized, files: [{ id:'archive', name:`pc-check-${row.check}-${fileStamp(new Date(row.start))}.zip` }, ...run.files] }];
       });
-      for (const entry of entries) {
-        const name = entry.name;
-        if (!entry.isFile() || !isSharedResult({id:'',name}) || files.some(file => file.name === name && (file.location ?? 'test-captures') === location)) continue;
-        files.push({id:`${location}:${name}`,name,location});
-      }
+      this.cached = { stamp, runs };
     }
-    return {...run,finalized:row.finalized,files};
+    return this.cached.runs.filter(run => run.finalized! >= Date.now() - keepMs);
+  }
+  private async listFiles(folder: string) {
+    const files: RunFile[] = [];
+    for (const entry of await entriesOf(folder)) if (entry.isFile() && knownFile(entry.name)) files.push({ id: `local-${files.length + 1}`, name: entry.name });
+    return files;
   }
   async finish(run: CheckRun, observations: unknown[], events: { at: number; stage: string }[], notes: { reason?: string; output?: { at: number; line: string }[] } = {}) {
-    const source = await this.source(), root = this.folder(run.id), now = Date.now();
+    const source = await this.source(), folder = this.folder(run), now = Date.now();
     const report: PublishedRun = { source, run: run.id, check: run.check, scope: run.part, app: appReference(run.app), build: run.build, platform: run.platform, start: run.start, finalized: now, outcome: run.outcome, artifacts: ['report'] };
     const reference = `xrbuild-log://v1/${source}/${run.id}/report`;
-    const files: RunFile[] = [{ id: 'report', name: 'report.json', reference }];
-    for (const entry of await fs.readdir(root, { withFileTypes: true })) {
-      if (entry.isFile() && (isTestLog(entry.name) || captureName.test(entry.name) || entry.name === 'observations.txt')) files.push({ id: `local-${files.length}`, name: entry.name });
-    }
+    const files: RunFile[] = [{ id: 'report', name: 'report.json', reference }, ...await this.listFiles(folder)];
     const payload = { ...report, reference, ...(run.diagnostic ? { diagnostic: diagnosticText(run.diagnostic) } : {}), completed: run.completed, attempts: run.attempt, ...notes, observations, events };
     const bytes = Buffer.from(JSON.stringify(payload, null, 2));
     if (bytes.length > 2*1024*1024) throw new Error('Report exceeds publication limit.');
-    await atomic(path.join(this.publicRoot, run.id, 'report.json'), payload);
+    await atomic(path.join(folder, 'report.json'), payload);
     report.manifest = [{id:'report',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}];
-    run.files = files; await this.save(run);
+    run.files = files;
+    // The local entry goes first: until the shared index names the run, recovery finalizes it again from its journal.
     await this.serial(async () => {
+      const locals = (await this.locals()).filter(local => local.id !== run.id);
       const prior = (await this.index()).filter(row => row.run !== run.id);
-      await this.retain([report,...prior]);
+      await this.retain([report,...prior], [{...run, finalized: now}, ...locals]);
     });
-    await atomic(path.join(this.local, 'active.json'), null);
+    await this.dropProgramFiles(run);
+    await atomic(this.activeFile, null);
   }
-  /** Deletes a finished run's report and its local captures, then its entry, as retention does. */
+  private async dropProgramFiles(run: RunIdentity) {
+    for (const name of programFiles) await fs.rm(path.join(this.folder(run), name), { force: true });
+  }
+  /** Deletes a finished run's folder, then its entry, as retention does. */
   remove(runId: string) {
     if (!uuid.test(runId)) throw new HttpError(400, 'Invalid run identity.');
     return this.serial(async () => {
-      const rows = await this.index();
-      if (!rows.some(row => row.run === runId)) throw new HttpError(404, 'This result was already deleted.');
-      for (const parent of [this.publicRoot, this.local]) {
-        const folder = path.join(parent, runId); await plainDirectoryParents(folder);
-        await fs.rm(folder, { recursive: true, force: true });
-      }
-      await atomic(path.join(this.publicRoot, 'index.json'), rows.filter(row => row.run !== runId));
+      const rows = await this.index(), row = rows.find(row => row.run === runId);
+      if (!row) throw new HttpError(404, 'This result was already deleted.');
+      await this.discard(row);
+      await this.writeIndexes(rows.filter(row => row.run !== runId), (await this.locals()).filter(run => run.id !== runId));
+      await this.tidyLegacy();
     });
   }
-  private async retain(rows: PublishedRun[]) {
+  private async discard(row: PublishedRun) {
+    if (!uuid.test(row.run)) return;
+    const folders = checkId.test(row.check) ? [this.folder({ id: row.run, check: row.check })] : [];
+    if (this.legacy) folders.push(path.join(this.legacy, 'test-runs', row.run), path.join(this.legacy, 'test-captures', row.run));
+    for (const folder of folders) { await plainDirectoryParents(folder); await fs.rm(folder, { recursive: true, force: true }); }
+    // A test's folder goes with its last run; one still holding a run is not empty and stays.
+    if (checkId.test(row.check)) await fs.rmdir(path.join(this.root, row.check)).catch(() => undefined);
+  }
+  private async writeIndexes(rows: PublishedRun[], locals: CheckRun[]) {
+    this.cached = null;
+    await atomic(path.join(this.root, 'local-index.json'), locals);
+    await atomic(path.join(this.root, 'index.json'), rows);
+  }
+  private async retain(rows: PublishedRun[], locals: CheckRun[]) {
     const retained = rows.filter(row=>row.finalized >= Date.now()-keepMs).slice(0,100);
-    // Retire both directories before dropping their index entry, so an interrupted cleanup is retried.
-    for (const old of rows.filter(row=>!retained.some(current=>current.run===row.run))) {
-      if (!uuid.test(old.run)) continue;
-      for (const parent of [this.publicRoot,this.local]) {
-        const folder=path.join(parent,old.run); await plainDirectoryParents(folder);
-        await fs.rm(folder,{recursive:true,force:true});
+    // Retire each folder before dropping its index entry, so an interrupted cleanup is retried.
+    for (const old of rows.filter(row=>!retained.some(current=>current.run===row.run))) await this.discard(old);
+    if (rows.length || retained.length) await this.writeIndexes(retained, locals.filter(run => retained.some(row => row.run === run.id)));
+  }
+  /**
+   * Moves what earlier versions saved in `test-runs` and `test-captures` into each run's folder, once. A file that cannot
+   * be moved stays where it is and stays listed there; a later start tries it again. True when an interrupted run was
+   * moved and still needs recovery.
+   */
+  private async migrate(): Promise<boolean> {
+    if (!this.legacy) return false;
+    const oldRuns = path.join(this.legacy, 'test-runs'), oldCaptures = path.join(this.legacy, 'test-captures');
+    if (!await present(oldRuns) && !await present(oldCaptures)) return false;
+    let lease: ExclusiveLock | null = null, active = false;
+    try {
+      // An earlier version still running a test holds this lock; its runs move on a later start.
+      if (await present(oldCaptures)) {
+        await plainDirectoryParents(oldCaptures);
+        lease = await takeExclusiveLock(path.join(oldCaptures, 'session.lock'), { waitMs: 0, describe: 'An earlier diagnostic run' });
+      }
+    } catch { return false; }
+    try {
+      await this.serial(async () => {
+        const oldIndex = path.join(oldRuns, 'index.json');
+        const legacyRows = await readJson<PublishedRun[]>(oldIndex, []).catch(() => null);
+        const rows = await this.index(), locals = await this.locals(), earlier = [...locals];
+        const source = await this.source();
+        const admission = await readJson<CheckRun | string | null>(path.join(oldCaptures, 'active.json'), null).catch(() => null);
+        const activeId = typeof admission === 'string' ? admission : admission?.id;
+        const left: PublishedRun[] = [], retire: string[] = [];
+        for (const row of legacyRows ?? []) {
+          if (!row || !uuid.test(row.run) || !checkId.test(row.check) || typeof row.finalized !== 'number') { left.push(row); continue; }
+          if (rows.some(current => current.run === row.run)) continue;
+          const journal = await readJson<CheckRun | null>(path.join(oldCaptures, row.run, 'journal.json'), null).catch(() => null);
+          const files = await this.moveLegacy({ id: row.run, check: row.check }, retire);
+          const base = journal && journal.id === row.run && journal.status === 'Done' && Array.isArray(journal.files) ? journal : await this.fromReport(row, files);
+          const reference = base.files.find(file => file.id === 'report')?.reference ?? `xrbuild-log://v1/${row.source}/${row.run}/report`;
+          rows.push(row);
+          const report = files.find(file => file.name === 'report.json' && file.location);
+          locals.push({ ...base, check: row.check, finalized: row.finalized, files: [{ id: 'report', name: 'report.json', reference, ...(report ? { location: report.location } : {}) }, ...files.filter(file => file.name !== 'report.json').map((file, index) => ({ ...file, id: `local-${index + 1}` }))] });
+        }
+        // Files a previous move left behind, or copies a cross-volume move could not remove, belong to runs already here.
+        for (const local of earlier) {
+          if (!local.files.some(file => file.location) && !await present(path.join(oldRuns, local.id)) && !await present(path.join(oldCaptures, local.id))) continue;
+          if (!checkId.test(local.check) || !uuid.test(local.id)) continue;
+          const files = await this.moveLegacy(local, retire);
+          local.files = local.files.map(file => {
+            if (!file.location) return file;
+            const now = files.find(current => current.name === file.name);
+            return now?.location ? { ...file, location: now.location } : { id: file.id, name: file.name, ...(file.reference ? { reference: file.reference } : {}) };
+          });
+        }
+        rows.sort((a, b) => b.finalized - a.finalized);
+        await this.retain(rows, locals);
+        if (legacyRows && !left.length) await fs.rm(oldIndex, { force: true });
+        else if (legacyRows && left.length !== legacyRows.length) await atomic(oldIndex, left);
+        if (activeId && uuid.test(activeId) && !rows.some(row => row.run === activeId) && !await readJson(this.activeFile, null)) {
+          const journal = await readJson<CheckRun | null>(path.join(oldCaptures, activeId, 'journal.json'), null).catch(() => null);
+          const run: CheckRun = journal?.id === activeId ? journal : typeof admission === 'object' && admission ? admission : { id:activeId, check:'unknown', part:'unknown', app:'', platform:'unknown', build:'unavailable', start:0, status:'Running', outcome:'running', current:null, completed:[], attempt:1, instruction:'', prompt:null, files:[] };
+          if (!checkId.test(run.check)) run.check = 'unknown';
+          const folder = this.folder(run); await plainDirectoryParents(folder); await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+          await this.moveLegacy(run, [], true);
+          await atomic(this.activeFile, run);
+          active = true;
+        }
+        // An interrupted run that could not move yet keeps its marker for the next start.
+        if (!activeId || active || rows.some(row => row.run === activeId)) await fs.rm(path.join(oldCaptures, 'active.json'), { force: true });
+        for (const file of retire) await fs.rm(file, { force: true });
+        if (source === await readJson(path.join(oldRuns, 'source.json'), null).catch(() => null)) await fs.rm(path.join(oldRuns, 'source.json'), { force: true });
+        for (const id of [...locals.map(local => local.id), ...(active && activeId ? [activeId] : [])]) for (const folder of [oldRuns, oldCaptures]) await fs.rmdir(path.join(folder, id)).catch(() => undefined);
+      });
+    } finally { await lease?.release(); }
+    await this.tidyLegacy();
+    return active;
+  }
+  /** Moves one run's earlier files into its folder and lists its result files, with those that had to stay behind. */
+  private async moveLegacy(run: RunIdentity, retire: string[], withProgramFiles = false): Promise<RunFile[]> {
+    const folder = this.folder(run), kept: RunFile[] = [];
+    await plainDirectoryParents(folder); await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+    for (const location of ['test-runs', 'test-captures'] as const) {
+      const from = path.join(this.legacy!, location, run.id);
+      await plainDirectoryParents(from);
+      for (const entry of await entriesOf(from)) {
+        const file = path.join(from, entry.name);
+        // Shared copies and zips are made again from the originals when they are next asked for.
+        if (entry.isDirectory() && (entry.name === 'shared' || entry.name.startsWith('.zip-'))) { await fs.rm(file, { recursive: true, force: true }); continue; }
+        if (!entry.isFile()) continue;
+        if (!withProgramFiles && (programFiles.includes(entry.name) || /^pc-check-.*\.zip$/.test(entry.name))) { retire.push(file); continue; }
+        if (!await moveFile(file, path.join(folder, entry.name)) && (knownFile(entry.name) || entry.name === 'report.json')) kept.push({ id: '', name: entry.name, location });
       }
     }
-    if (rows.length || retained.length) await atomic(path.join(this.publicRoot,'index.json'),retained);
+    const moved = (await this.listFiles(folder)).filter(file => !kept.some(other => other.name === file.name));
+    return [...(await present(path.join(folder, 'report.json')) ? [{ id: 'report', name: 'report.json' }] : []), ...moved, ...kept];
+  }
+  /** A run saved without a journal by an earlier version keeps what its report says. */
+  private async fromReport(row: PublishedRun, files: RunFile[]): Promise<CheckRun> {
+    const location = files.find(file => file.name === 'report.json')?.location;
+    const full = location ? path.join(this.legacy!, location, row.run, 'report.json') : path.join(this.folder({ id: row.run, check: row.check }), 'report.json');
+    const report = await readJson<{ completed?: unknown; attempts?: unknown; reason?: unknown }>(full, {}).catch(() => ({} as { completed?: unknown; attempts?: unknown; reason?: unknown }));
+    const outcome = (['recorded','failed','incomplete','stopped','interrupted'] as const).find(value => value === row.outcome) ?? 'interrupted';
+    return { id: row.run, check: row.check, part: row.scope, app: '', platform: row.platform, build: row.build, start: row.start, status: 'Done', outcome, current: null,
+      completed: Array.isArray(report.completed) ? report.completed.filter((id): id is string => typeof id === 'string') : [], attempt: Number.isSafeInteger(report.attempts) ? report.attempts as number : 1,
+      instruction: typeof report.reason === 'string' ? report.reason : '', prompt: null, files: [] };
+  }
+  /** Removes the earlier layout's folders once nothing is left in them. */
+  private async tidyLegacy() {
+    if (!this.legacy) return;
+    for (const folder of [path.join(this.legacy, 'test-runs'), path.join(this.legacy, 'test-captures'), this.legacy]) await fs.rmdir(folder).catch(() => undefined);
   }
   async file(runId: string, artifact: string, content: boolean, share = false): Promise<{ full: string; name: string; text?: string }> {
     return this.serial(async () => {
-      const row = (await this.index()).find(row => row.run === runId && row.finalized >= Date.now() - keepMs);
-      const run = row ? await this.finalizedRun(row) : null;
+      const run = (await this.history()).find(run => run.id === runId);
       const file = run?.files.find(file => file.id === artifact);
       if (!file || !run || (artifact !== 'archive' && !isSharedResult(file) && !captureName.test(file.name))) throw new HttpError(404, 'The saved diagnostic file was not found.');
       if (artifact === 'archive' && !content) return this.zip(run, file.name);
       return this.savedFile(run, file, content, share);
     });
   }
+  private fileFolder(run: CheckRun, file: RunFile) {
+    if (!file.location) return this.folder(run);
+    if (!this.legacy) throw new HttpError(404, 'The saved diagnostic file was not found.');
+    return path.join(this.legacy, file.location, run.id);
+  }
   private async zip(run: CheckRun, name: string) {
-    const folder = this.folder(run.id);
+    const folder = this.folder(run);
     await plainDirectoryParents(folder);
     const full = path.join(folder, name);
     const stage = path.join(folder, `.zip-${randomUUID()}`);
@@ -229,8 +395,7 @@ export class TestArchive {
       for (const {name} of files) counts.set(name.toLowerCase(), (counts.get(name.toLowerCase()) ?? 0) + 1);
       for (const file of files) {
         const member = await this.savedFile(run, file, false, true);
-        const location = file.id === 'report' ? 'test-runs' : file.location ?? 'test-captures';
-        const directory = (counts.get(member.name.toLowerCase()) ?? 0) > 1 ? path.join(entries, location) : entries;
+        const directory = (counts.get(member.name.toLowerCase()) ?? 0) > 1 ? path.join(entries, file.location ?? 'run') : entries;
         await fs.mkdir(directory, {recursive:true});
         const target = path.join(directory, member.name), stamp = new Date(run.start);
         await fs.copyFile(member.full, target, fs.constants.COPYFILE_EXCL);
@@ -244,11 +409,13 @@ export class TestArchive {
   private async savedFile(run: CheckRun, file: RunFile, content: boolean, share: boolean): Promise<{ full: string; name: string; text?: string }> {
     const artifact = file.id;
     if (share && !isSharedResult(file)) throw new HttpError(403, 'Only shareable test artifacts can be copied or downloaded.');
-    const full = artifact === 'report' ? path.join(this.publicRoot, run.id, 'report.json') : path.join(this.artifactFolder(run.id, file.location), file.name);
+    const full = path.join(this.fileFolder(run, file), file.name);
     await plainDirectoryParents(path.dirname(full));
     const stat = await fs.lstat(full);
     if (!stat.isFile() || stat.nlink !== 1) throw new Error('The exact file is no longer available.');
     if (content && artifact !== 'report') throw new HttpError(403,'Raw captures are local only.');
+    // Copies made for sharing sit beside the originals, under the run's own folder.
+    const shared = path.join(this.folder(run), 'shared', ...(file.location ? [file.location] : []), file.name);
     if (artifact === 'report') {
       const manifest = (await this.index()).find(row=>row.run===run.id)?.manifest?.find(item=>item.id==='report');
       const text = await textFile(full);
@@ -256,14 +423,12 @@ export class TestArchive {
       const report = JSON.parse(text) as { reference?: string };
       if (share && !report.reference) {
         const enriched = { ...report, reference: file.reference };
-        const shared = path.join(this.folder(run.id), 'shared', 'report.json');
         await atomic(shared, enriched);
         return { full: shared, name: 'report.json', ...(content ? { text: JSON.stringify(enriched, null, 2) } : {}) };
       }
       return { full, name: 'report.json', ...(content ? {text} : {}) };
     }
     if (share && (file.name === 'observations.txt' || isTestTimeline(file.name) || !run.shareableLog)) {
-      const shared = path.join(this.folder(run.id), 'shared', file.location ?? 'test-captures', file.name);
       // A timeline export carries its numeric readings, not the app name or machine details in its wrapper.
       if (isTestTimeline(file.name)) {
         await atomic(shared, parseHandTimeline(Buffer.from(await textFile(full, 13 * 1024 * 1024))));
