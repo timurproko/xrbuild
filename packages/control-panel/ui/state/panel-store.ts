@@ -51,6 +51,11 @@ function createPanelState(initialNavigationRequest: { page: string | null }) {
      * reads (last-known.ts): Start, Build and Publish show Refreshing meanwhile.
      */
     lastKnown: false,
+    /**
+     * The screens and plugins are the ones the page before an Update knew until this page reads them (last-known.ts): Output
+     * and Input keep their values, disabled, and say Refreshing meanwhile.
+     */
+    knownLists: false,
     projectProblems: [],
     /** The publication statuses the list was read at; the event stream hands it back (live-events.js connect). */
     publicationStatusRevision: null,
