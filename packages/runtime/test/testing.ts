@@ -15,3 +15,6 @@ export * from '../src/hand-mesh-diagnostics.ts';
 export * from '../src/debug-overlay-live.ts';
 export * from '../src/frame-pause.ts';
 export * from '../src/preview-notice.ts';
+// The stream a Browser or Headset page reports its WebXR hands through, so a panel test sends exactly what a page sends.
+export { WebXrHandStream } from '../src/webxr-hand-stream.ts';
+export { VirtualPanel, XR_JOINTS, type XrFrameLike, type XrInputSource } from '../src/webxr.ts';

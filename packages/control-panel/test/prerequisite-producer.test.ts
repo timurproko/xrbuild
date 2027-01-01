@@ -39,9 +39,9 @@ test('enrolled native source and recipe identity is explicit and copied metadata
   }
 });
 
-// Rebuild ends with this step (host-build.ts): once the source pin matches, it also builds the audited setup resources, so
-// a re-pinned producer with a stale AUDITED_SETUP_RESOURCES fails every Rebuild. Both pins must move together.
-test('the Rebuild metadata step succeeds on this tree: the producer pin and the audited setup resources agree', async t => {
+// Rebuild ends with this step (host-build.ts): once the source pin matches, it also builds the setup resources, so
+// a setup file that fails the property check in prerequisite-resources.ts fails every Rebuild.
+test('the Rebuild metadata step succeeds on this tree: the producer pin matches and the setup resources pass their check', async t => {
   const runtime = await temporaryDirectory(t, { prefix: 'rebuild-metadata' });
   for (const name of ['app-host.exe', 'mesh-supervisor.exe']) await fs.writeFile(path.join(runtime, name), name);
   await writePrerequisiteHostMetadata(REPO, runtime);

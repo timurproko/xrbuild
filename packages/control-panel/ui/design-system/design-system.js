@@ -20,5 +20,5 @@ export { emojiFavicon, setPageIdentity, updateRebuildChip, updateRestartChip } f
 export { renderField, switchWithSides, progressLabel, stepProgress, setProgressTitle, sentenceText, enhanceHelpText, setFieldError, fieldFocusSelector, busyAfter } from './enhancers/field-text.js';
 export { enhanceNumberInput, installNumberSteppers } from './enhancers/number-steppers.js';
 export { hexToHsv, hsvToHex, closeColorPopover, openColorPopover } from './enhancers/color-popover.js';
-export { lifecycleStatusLabel, runStatusTone, setRunStatus, setPauseButton, setRunButtonLabel } from './enhancers/run-status.js';
+export { lifecycleStatusLabel, recordingCounter, runStatusTone, setRunStatus, setPauseButton, setRunButtonLabel } from './enhancers/run-status.js';
 export { mountSidebarSplitter } from './enhancers/sidebar-splitter.js';

@@ -26,6 +26,9 @@ export function validActivity(body: unknown): { source: ActivitySource; level: A
   return { source: source as ActivitySource, level: level as ActivityLevel, text: text.trim().slice(0, ACTIVITY_TEXT_MAX) };
 }
 
+/** What an extension may add to the activity history: a line under the panel's own source, while the extension is loaded. */
+export interface PanelActivityV1 { readonly version: 1; append(text: string, level?: ActivityLevel): void }
+
 /** A bounded history. `onEntry` hears every appended line (the panel sends it to open pages). */
 export class ActivityLog {
   private entries: ActivityEntry[] = [];
