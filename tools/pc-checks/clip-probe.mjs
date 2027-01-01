@@ -64,11 +64,11 @@ export function describeProbe(tag, clip, source, photoHalves, faults = [], missi
   if (!photoHalves) return lines;
   const unproven = why => { missing.push(`${tag}: ${why}.`); lines.push(`${tag} eye pixels: NOT PROVEN, ${why}.`); };
   const leftMatch = near(source.first, photoHalves.left), rightMatch = near(source.first, photoHalves.right);
-  // The photos frame the recording: only when they agree and the clip holds one colour throughout is the scene steady enough to name the eye.
+  // The photos and the clip's colours agree or not; untimed photos cannot show the scene was steady, so a match is only noted, never a proof of the eye.
   const apart = [['during', photoHalves.mid], ['after', photoHalves.after]].find(([, photo]) => photo && (!near(photoHalves.left, photo.left, 24) || !near(photoHalves.right, photo.right, 24)));
   if (near(photoHalves.left, photoHalves.right, 8)) unproven("the photo's two halves are one colour, so the picture cannot say which eye it holds");
   else if (!photoHalves.mid || !photoHalves.after) unproven(`no photo could be taken ${photoHalves.mid ? 'after' : 'during'} the recording to show the app kept its picture`);
-  else if (apart) unproven(`the app's picture changed between the photo taken before the recording and the one taken ${apart[0]} it, so it is not a steady scene`);
+  else if (apart) unproven(`the app's picture changed between the photo taken before the recording and the one taken ${apart[0]} it, so the photos do not agree`);
   else if (!source.samples?.length || !source.samples.every(sample => near(sample, source.first))) unproven("the clip's picture changes, so it cannot say which eye it holds");
   else if (leftMatch && rightMatch) unproven('the picture is within tolerance of both halves of the photo, so it cannot say which eye it holds');
   else if (leftMatch) unproven('the steady picture is consistent with the left half of the photos taken around it, but untimed photos cannot prove which eye was recorded');

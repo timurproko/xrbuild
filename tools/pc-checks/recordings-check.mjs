@@ -1,5 +1,5 @@
 // The Recorder photo, Hands and video check (Debug Tests only; docs/pc-checks.md): takes a photo of the running app and, where
-// the app offers a Hands recording target, a 5 s Hands recording; a Video part records 6 s of the app's picture. Each is read
+// the app offers a Hands recording target, a 5 s Hands recording; a Video part records the app's picture. Each is read
 // back from the Recordings library.
 import { createHash, randomUUID } from 'node:crypto';
 import { meanHalves, readEyeHalves } from './eye-halves.mjs';
@@ -62,7 +62,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     return { ok: false, why: `last read ${last}` };
   }
 
-  // Page rate read once a second from the run's status, so the cost of recording is a measured number of the same page with recording off and on.
+  // Page rate read once a second from the run's status: one sample per second, with the window named by its sample count, not a capture time.
   async function pageRate(seconds) {
     const reads = [];
     for (let i = 0; i < seconds; i++) {
@@ -79,7 +79,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     step(`reading the ${name} page rate for 4 seconds with recording off.`);
     const off = await pageRate(4);
     const photoHalves = shown.stereo ? await photoMeans() : null;
-    step(`recording the running app as a video for 6 seconds in ${name}.`);
+    step(`recording the running app as a video in ${name}.`);
     const before = await listed(10_000);
     if (!before) { results.push(`${tag}: not recorded, the library could not be read before it started.`); missing.push(`${tag}: the library could not be read before the recording.`); return; }
     const known = new Set(before.videos.map(entry => entry.id));
@@ -113,7 +113,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const shape = `${clip.width}x${clip.height} ${clip.platform ?? ''}`.trim();
     results.push(`${tag}: ${clip.state} ${(clip.durationMs / 1000).toFixed(1)} s at ${shape}${clip.reason ? ` (${clip.reason})` : ''}.`);
     // The list's own numbers are stored metadata; the decoded size below is what is compared with the display.
-    results.push(`${tag} mode: listed as ${clip.width}x${clip.height}${shown.stereo ? ' (a 3D run records one eye)' : ''}, ${(clip.durationMs / 1000).toFixed(1)} s kept for a 6 s recording.`);
+    results.push(`${tag} mode: listed as ${clip.width}x${clip.height}${shown.stereo ? ' (a 3D run records one eye)' : ''}, ${(clip.durationMs / 1000).toFixed(1)} s stored.`);
     await readBack(tag, clip, shown, photoHalves && { ...photoHalves, mid: photoMid, after: photoAfter }, format, !drifted && !!after);
   }
 
@@ -204,17 +204,18 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   // an unread poll is never taken for one that ended, and `active` says the last answer still names it as the clip being recorded.
   async function settle(id, budgetMs) {
     const until = Date.now() + budgetMs;
-    let library = null, clip, unread = false, active = false;
+    let library = null, clip, unread = false, active = false, phase = 'not read';
     for (let first = true; first || (!clip && Date.now() < until); first = false) {
       if (!first) await sleep(Math.min(500, Math.max(1, until - Date.now())));
       const read = await listed(Math.max(1000, Math.min(5000, until - Date.now())));
-      unread = read === null;
+      unread = read === null || phaseOf(read) === 'not read';
       if (unread) continue;
       library = read;
+      phase = phaseOf(read);
       clip = read.videos.find(entry => entry.id === id);
       active = read.video?.id === id && phaseOf(read) !== 'idle';
     }
-    return { library, clip, unread, active };
+    return { library, clip, unread, active, phase };
   }
 
   // Whether the owned clip is the one being recorded right now; null when the library could not be read.
@@ -242,7 +243,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const moved = !!viewBefore && !!changed && (viewBefore.stereo !== changed.stereo || viewBefore.eyeW !== changed.eyeW || viewBefore.eyeH !== changed.eyeH);
     const unproven = !switched.error && !moved;
     // A real resize ends the clip by itself as a partial one naming the size change: that is watched for, and decoded, before any Stop.
-    const { library: seen, clip, unread, active } = moved ? await settle(started.id, 10_000) : { library: null, clip: undefined, unread: false, active: false };
+    const { library: seen, clip, unread, active, phase } = moved ? await settle(started.id, 10_000) : { library: null, clip: undefined, unread: false, active: false, phase: 'not read' };
     const endedByItself = !!clip;
     const reasoned = endedByItself && clip.state === 'partial' && /size/i.test(clip.reason ?? '');
     const decoded = endedByItself ? await decodes('Video resize', clip) : null;
@@ -251,7 +252,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     else if (!live) missing.push('Video resize: the library could not be read before the display changed.');
     else if (!live.recording) faults.push(`Video resize: the clip was ${live.finished ? `already ${live.finished.state}` : 'not recording'} before the display changed view, so the change did not end it.`);
     else if (!clip && unread) missing.push(unreadWhile);
-    else if (!clip) faults.push(active ? 'Video resize: the clip was still recording when the wait ended, so the display changing size did not end it.' : 'Video resize: not listed in Recordings after the display changed view.');
+    else if (!clip) faults.push(active ? `Video resize: the clip was still ${phase} when the wait ended, so the display changing size did not end it.` : 'Video resize: not listed in Recordings after the display changed view.');
     else if (!reasoned) faults.push(`Video resize: the clip ended as ${clip.state}${clip.reason ? ` (${clip.reason})` : ''}, not as a partial clip naming the size change.`);
     // The cleanup Stop never decides the outcome; a clip still recording is stopped so nothing is left running.
     let stopped = {};
@@ -276,7 +277,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     // The owned clip must be recording when the app closes: a clip already finished is no save on close.
     const live = await recordingNow(second.id);
     const closed = await run.stopRun().catch(() => null);
-    const { library: after, clip: found, unread, active } = await settle(second.id, 10_000);
+    const { library: after, clip: found, unread, active, phase } = await settle(second.id, 10_000);
     const ended = found ?? null;
     if (!live) { results.push('Video app end: not checked, the library could not be read before the app closed.'); missing.push('Video app end: the library could not be read before the app closed.'); return; }
     if (closed !== true) { results.push(`Video app end: not tested, the check did not close the app (${closed === false ? 'there was no run of its own to stop' : 'stopping it failed'}).`); missing.push('Video app end: the check did not close the app itself, so a save on close was not observed.'); return; }
@@ -284,7 +285,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     if (!ended && unread) { results.push('Video app end: not checked, the library could not be read afterwards.'); missing.push('Video app end: the library could not be read.'); return; }
     const saved = ended ? `the clip was saved as ${ended.state}, ${(ended.durationMs / 1000).toFixed(1)} s${ended.reason ? ` (${ended.reason})` : ''}` : 'the clip was not saved after the app closed';
     const added = after.videos.length - before.videos.length;
-    if (!ended) faults.push(active ? 'Video app end: the clip was still recording after the app closed.' : 'Video app end: the clip was not saved after the app closed.'); else if (added !== 1) faults.push(`Video app end: ${added} clips were added.`);
+    if (!ended) faults.push(active ? `Video app end: the clip was still ${phase} after the app closed.` : 'Video app end: the clip was not saved after the app closed.'); else if (added !== 1) faults.push(`Video app end: ${added} clips were added.`);
     if (ended) results.push(await decodes('Video app end', ended));
     results.push(`Video app end: ${saved}; ${after.videos.length === before.videos.length + (ended ? 1 : 0) ? 'no duplicate clip' : `${after.videos.length - before.videos.length} clips were added`}; the recorder is ${phaseOf(after)}.`);
   }

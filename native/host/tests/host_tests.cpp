@@ -1945,19 +1945,22 @@ static void testIntelRefusal(const std::wstring& dir) {
   }
   if (!device) { std::printf("NOT PROVEN: no Intel adapter here, so the Intel refusal at Start was not run\n"); g_intelNotProven++; return; }
   const std::wstring file = dir + L"\\intel.mp4";
-  { std::ofstream reserved(file, std::ios::binary); }
+  const std::string held = "reserved";
+  { std::ofstream reserved(file, std::ios::binary); reserved << held; }
   videorec::Recorder rec;
   std::string reason;
+  videorec::Result result;
   bool ended = !rec.start(file, device.Get(), 1280, 720, false, "h264", &reason);
   for (auto began = std::chrono::steady_clock::now(); !ended && std::chrono::steady_clock::now() - began < std::chrono::seconds(10);) {
-    videorec::Result result;
     if (rec.poll(&result)) { ended = true; reason = result.reason; } else std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   EXPECT(ended);
   // The fixed Intel reason, spelled here and not read back from the function under test: a refusal reached after a frame pool or an encoder was set up reads differently.
   EXPECT(reason == "Intel Quick Sync recording is not available in this release.");
-  EXPECT(!rec.proven());
-  EXPECT(std::filesystem::exists(file) && std::filesystem::file_size(file) == 0);
+  // Recorder::poll resets its core, so proven() after it proves nothing: the settled result carries the frame count.
+  EXPECT(!result.recorded && result.frames == 0);
+  std::ifstream after(file, std::ios::binary);
+  EXPECT(std::string(std::istreambuf_iterator<char>(after), {}) == held);
 }
 
 static void testVideoRecorder() {
