@@ -19,17 +19,20 @@ import { panelAwayLabel, panelRestarting, watchingRestart } from '../shell/panel
 import { rememberUiRevision, swapPage } from '../shell/panel-swap.js';
 
 /**
- * Maintenance actions and idle text. Restart belongs to More; Update belongs to the right end. An item that `idleRuns`
- * stays available when nothing asks for it, like Rebuild: a Restart is how a person gets out of a state the panel does
- * not see as broken.
+ * Maintenance actions and the hover text each shows when nothing needs it. Restart belongs to More; Update belongs to the
+ * right end. An item that `idleRuns` stays available when nothing asks for it, like Rebuild: a Restart is how a person
+ * gets out of a state the panel does not see as broken. Restart has no idle text, since its label already says what it does.
  */
 export const STATUS_ITEMS = Object.freeze([
-  Object.freeze({ id: 'restart', label: 'Restart', idle: 'Restart the panel', idleRuns: true }),
+  Object.freeze({ id: 'restart', label: 'Restart', idle: '', idleRuns: true }),
   Object.freeze({ id: 'update', label: 'Update', idle: 'Core and workspace are up to date', idleRuns: false }),
 ]);
-/** The More menu's advanced actions; each runs `actions[id]` and is unavailable while `blockedBy` is. */
+/**
+ * The More menu's advanced actions; each runs `actions[id]` and is unavailable while `blockedBy` is. A row's hover text is
+ * only why it is unavailable, since its label already says what it does.
+ */
 export const MORE_ITEMS = Object.freeze([
-  Object.freeze({ id: 'rebuildAll', label: 'Rebuild', hint: 'Rebuild everything from zero', blockedBy: 'rebuild' }),
+  Object.freeze({ id: 'rebuildAll', label: 'Rebuild', blockedBy: 'rebuild' }),
 ]);
 /** Labels the bar shows with a spinner in the maintenance item's place while that work runs, as it shows Restarting for a restart. */
 export const REBUILDING_LABEL = 'Rebuilding';
@@ -133,7 +136,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const resized = new ResizeObserver(() => { if (!moreMenu.hidden) positionFloating(moreMenu, { anchor: moreButton() }); });
   resized.observe(moreMenu);
   for (const item of STATUS_ITEMS) items.set(item.id, { item, inMenu: item.id === 'restart', needed: false, reason: '', blocked: '', forced: null, view: null });
-  const moreEntries = new Map(MORE_ITEMS.map(entry => [entry.id, { entry, disabled: false, tooltip: entry.hint }]));
+  const moreEntries = new Map(MORE_ITEMS.map(entry => [entry.id, { entry, disabled: false, tooltip: '' }]));
   const reloading = { hidden: true, tooltip: undefined };
   const working = { hidden: true, label: REBUILDING_LABEL, tooltip: undefined };
   const runAction = id => { const run = current[id]; if (run) void Promise.resolve(run()).catch(() => {}); };
@@ -210,7 +213,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     for (const record of moreEntries.values()) {
       const blocked = closed ? 'The panel stopped' : blockers[record.entry.blockedBy] ?? '';
       record.disabled = !!blocked;
-      record.tooltip = blocked || record.entry.hint;
+      record.tooltip = blocked;
     }
   };
   /** Every part follows the same inputs, so any change repaints them all. */

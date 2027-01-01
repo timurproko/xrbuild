@@ -914,30 +914,3 @@ test('the capture slot is disabled with no app and the run status counts a Hands
     await evaluate(`document.querySelector('#run-dock button.ds-run-button[aria-label="Stop"]').click()`);
   });
 });
-
-// Intent (XR2-1124): after a headset capture read as media sync on, Recordings shows once, as the panel's warning with Got it,
-// that the headset keeps a copy in the person's Meta account; Got it is saved on this PC.
-test('Recordings shows the headset copy note once after a capture read as sync on, and Got it removes it for good', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
-  const { panel, seed } = await fixture(t);
-  await seed('headset', 'single', 60, Date.now() - 30000);
-  await panel.panel.screenshotService.noteMediaSync({ preference: 'on', events: [], since: '1782000000.500', removedAfter: 1.2 });
-  await withBrowser(async ({ navigate, evaluate, send }) => {
-    const input = realInput({ evaluate, send });
-    const note = `document.querySelector('#activity-plugin-bundled-hand-recorder-recordings .rec-sync-note')`;
-    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
-    await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
-    await evaluate(`document.querySelector('#projects button').click()`);
-    await input.until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
-    await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
-    await input.until(`!!${note}`);
-    assert.equal(await evaluate(`${note}.classList.contains('warning') && ${note}.querySelector('strong').textContent`), 'Your headset keeps a copy in your Meta account');
-    assert.match(await evaluate(`${note}.querySelector('span').textContent`), /^Sync photos and videos is on, so your headset also keeps a copy of each photo and video in your Meta account\. Deleting it in XR Build does not delete that copy\..*meta\.com\/gallery\.$/);
-    await input.shot('recordings-media-sync-note');
-    await input.press('#activity-plugin-bundled-hand-recorder-recordings .rec-sync-note button');
-    await input.until(`!${note}`);
-    // The note leaves the screen at once and the save follows, so the saved state is polled rather than read straight after the press.
-    const saved = async () => (await (await fetch(new URL('/api/screenshots/list', panel.url))).json() as { mediaSyncNote: boolean }).mediaSyncNote;
-    for (let i = 0; i < 50 && await saved(); i++) await sleep(40);
-    assert.equal(await saved(), false, 'Got it is saved');
-  });
-});

@@ -996,7 +996,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: A wearer observation
 - **WHEN** a running part needs an answer
-- **THEN** the dialog's title names the active part, with Running and the test's step count, such as Step 2 of 3, directly below it, and an actionable question below them while the state remains Running
+- **THEN** the dialog's title names the active part, with the test's step count, such as Step 2 of 3, directly below it at the title's left and Running at the right, on the edge of the step rows' pills, and an actionable question below them while the state remains Running
 
 #### Scenario: The substeps of a step
 - **WHEN** the running step gives the person more than one question or instruction to act on
@@ -1012,8 +1012,14 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 - **THEN** the dots stay as they were, and after a relaunch only the dots of the substeps it runs again turn back to still to come
 
 #### Scenario: A long title beside the header buttons
-- **WHEN** a step with a long title, such as Anti-aliasing and Render scale while running, runs in a narrow window
-- **THEN** the title wraps beside Next and Stop test, which have the answers' size and style, and at the narrowest widths the buttons move under the title, with nothing overlapped or cut
+- **WHEN** a step with a long title, such as the longest of every test, Foveation 0, then 1 · Anti-aliasing On, layer without depth, runs in a wide or narrow window
+- **THEN** no buttons sit beside the title: it uses the header's full width, because the dialog holds only the answers, Other and Record below the instruction, and Stop and Next step sit in the page header's run control
+
+#### Scenario: Stop and Next step in the page header
+- **WHEN** a test runs, in any state, preparation and Not ready included, on any platform
+- **THEN** the page header's run control shows Stop, then Next step, then the camera and Running, each visible and pressable above the hidden page and reached by keyboard
+- **AND** Stop ends the test, and Next step, with the tooltip Next step, ends the wait or measurement the step is in; it is enabled only while the step can move on and no question is open, and otherwise disabled in its place
+- **AND** between tests the run control shows Start with no Next step
 
 #### Scenario: Incompatible platform
 - **WHEN** the selected test cannot start because something the person must do or have is missing
@@ -1054,7 +1060,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: Move the test dialog
 - **WHEN** a person drags the running test's dialog by its header band or its handle and the next step or question appears
-- **THEN** the dialog stays where it was dropped, the header's Stop and capture stay visible and usable, and the dialog's answers stay reachable by keyboard
+- **THEN** the dialog stays where it was dropped, the header's Stop, Next step and capture stay visible and usable, and the dialog's answers stay reachable by keyboard
 - **AND** a smaller window moves the dialog back between the header and the status bar or open drawer, while a confirmation such as deleting a result still dims the page
 
 #### Scenario: App icons in the App list
@@ -1063,7 +1069,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: The test dialog shows it can be moved
 - **WHEN** a test is running
-- **THEN** its dialog has the Debug widgets' six-dot handle centred on its top edge, on a header band, darker than the body, that holds the test's name, its title, Running with the step count, and the Next and Stop test buttons
+- **THEN** its dialog has the Debug widgets' six-dot handle centred on its top edge, on a header band, darker than the body, that holds the test's name, its title and the step count with Running
 - **AND** a drag that starts on the band or the handle never selects text, the question's text can still be selected, and the handle's arrow keys move the dialog
 
 #### Scenario: The page waits behind a running test
@@ -1099,7 +1105,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 - **THEN** the photo stays in Recordings
 
 ### Requirement: Local diagnostic history and exact report references
-Results SHALL present finalized runs by test with Jobs outcome colours and show one JSON report followed by the saved files. The report SHALL retain each accepted question and answer with private PC details removed. Each run SHALL keep its files in one folder named for its test and run, and offer one ZIP of its shareable files before the individual file actions. Raw private captures SHALL stay local and the Logs drawer SHALL show events only. Finished runs SHALL be deletable after confirmation.
+Results SHALL present finalized runs by test with Jobs outcome colours and show one JSON report followed by the run's ZIP. The report SHALL retain each accepted question and answer with private PC details removed. Each run SHALL keep its files in one folder named for its test and run, and offer one ZIP of its shareable files as its only file row. Raw private captures SHALL stay local and the Logs drawer SHALL show events only. Finished runs SHALL be deletable after confirmation.
 
 #### Scenario: Resolve evidence
 - **WHEN** an authorized reader resolves an exact reference or a matching finalized run newer than its baseline
@@ -1112,17 +1118,22 @@ Results SHALL present finalized runs by test with Jobs outcome colours and show 
 #### Scenario: Open a finalized result
 - **WHEN** a person expands a saved run
 - **THEN** they can read its JSON report with its observations and copy its text
-- **AND** the first file row is a ZIP named for the check and run date and time
+- **AND** the only file row is a ZIP named for the check and run date and time, with Copy file and Show in Explorer
 
 #### Scenario: Copy one saved file
-- **WHEN** a person chooses Copy file beside a finalized ZIP or individual file from the Windows panel computer
+- **WHEN** a person chooses Copy file beside a finalized run's ZIP, or the Copy button left of Delete on its closed row, from the Windows panel computer
 - **THEN** the panel resolves only that run's file by artifact ID and places the actual file on the Windows clipboard without changing the report text copy action
 - **AND** if the request is remote or the write fails, the panel explains why, offers a download of the selected file and does not report clipboard success
 
 #### Scenario: Share the complete run package
 - **WHEN** a person copies or downloads a ZIP for a finalized run, including a run made before ZIP sharing
 - **THEN** the archive contains its report, all saved check logs including earlier attempts, shareable observations and numeric hand timeline exports from that run, without including the ZIP itself
-- **AND** each file also offered separately has the same shareable bytes as its ZIP member
+- **AND** each member has the same shareable bytes as the saved file it copies
+
+#### Scenario: A run without a ZIP
+- **WHEN** a saved run has no ZIP
+- **THEN** its report lists its shareable files one by one, each with Copy file and Show in Explorer
+- **AND** the Copy button on its closed row is disabled and says there is no ZIP for this run
 
 #### Scenario: Keep private material local
 - **WHEN** a check log is written or a saved artifact is prepared for sharing
@@ -1173,6 +1184,11 @@ Debug Tests SHALL show concise, human-readable running and error messages while 
 - **WHEN** package preparation reports a lockfile conflict or an unrecognized error
 - **THEN** the dialog shows one short plain sentence and the saved log and report retain the diagnostic without private PC details
 
+#### Scenario: A test question
+- **WHEN** a running test asks the person a question
+- **THEN** the dialog shows that question in its own short words above its answers, and never a generic line such as Choose what you see in its place
+- **AND** every Debug test's question is short enough for the dialog
+
 #### Scenario: A setting changes during a test
 - **WHEN** a running test shows a setting change
 - **THEN** the dialog shows its name and value without a description of the change operation
@@ -1194,8 +1210,12 @@ Debug Tests SHALL show concise, human-readable running and error messages while 
 
 #### Scenario: Read a saved result
 - **WHEN** a person opens a finalized result
-- **THEN** one scrollable JSON block with a text-copy action appears before the saved files
+- **THEN** one scrollable JSON block with a text-copy action appears before the run's ZIP
 - **AND** questions and answers are not repeated in separate step rows
+
+#### Scenario: No results yet
+- **WHEN** a test's Results tab has no saved run
+- **THEN** its empty note has the card's side padding above it, below it and at its sides
 
 ### Requirement: A run without a valid reading reads incomplete
 Debug Tests SHALL read a run done only when the readings it took are valid readings of what it tests. A check SHALL be able to end naming each reading it took that is not valid, in a few words; the run then reads incomplete with those as its reason, without duplicates, unless a broken result fails it.
@@ -1244,3 +1264,37 @@ The Embedded Headset package test SHALL check the same prerequisites as Build > 
 - **WHEN** the prerequisites passed and a later preparation step fails
 - **THEN** the dialog shows one short reason for that failure, not “Finish Headset Setup” merely because the diagnostic mentions Setup
 - **AND** the log and report retain the sanitized diagnostic
+
+### Requirement: Each Debug test step shows its latest result
+Each step in a Debug test's Tests list SHALL show, at its right, the outcome of the newest saved or running result that reached it on the platform and app chosen in Run, whether it is selected or not. The labels SHALL come from the saved results, so they stay after switching tests or reloading, and SHALL go with a deleted result.
+
+#### Scenario: Steps a run reached
+- **WHEN** a run of All steps finished two steps and failed on the third
+- **THEN** All steps shows Failed, the first two steps show Done and the third shows Failed, with no label on the steps it did not reach
+- **AND** the labels stay when another step is selected, another test is chosen and chosen again, or the page is reloaded
+
+#### Scenario: A step run again
+- **WHEN** a step was run on its own after an All steps run that reached it
+- **THEN** that step shows the newer run's outcome
+
+#### Scenario: A running test
+- **WHEN** a test is running
+- **THEN** All steps or the running step shows Running, and each step it finished shows Done
+
+#### Scenario: Another platform or app
+- **WHEN** the platform or app chosen in Run differs from the one a result was taken on
+- **THEN** that result labels no step, and the labels show that platform and app's own latest results, or none
+- **AND** a result taken with an older XR Build version still labels its steps until a newer run or a deletion replaces it
+
+#### Scenario: A deleted result
+- **WHEN** the result behind a step's label is deleted
+- **THEN** the step shows the next newest result that reached it, or no label
+
+### Requirement: Substep dots are round
+
+The dots of a running step's substeps SHALL each be a round dot of one size. The current substep SHALL be drawn in the interactive colour, done substeps in a quieter grey, and substeps to come in the plain dot colour.
+
+#### Scenario: The current substep
+- **WHEN** a running step shows its substep dots
+- **THEN** the current dot is as round and as large as the others, never a wider pill, and done, current and to-come dots each have their own colour
+- **AND** a screen reader still reads the row as Part 2 of 4

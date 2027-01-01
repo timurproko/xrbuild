@@ -5,7 +5,7 @@
 // `lead` exists only when the step asks it first, so the list is fixed at the first substep reached.
 import { LIVE_STEPS } from './live.mjs';
 import { MODE_LANES, NATIVE_STEP } from './mode-matrix.mjs';
-import { stylesOf } from './observations.mjs';
+import { APPEARANCE, stylesOf } from './observations.mjs';
 import { partsFor } from './parts.mjs';
 import { INPUT_VARIANTS } from './summaries.mjs';
 
@@ -36,8 +36,11 @@ const LISTS = {
     if (variant.controllers) return [start, say('Put both controllers down and raise your hands.'), MEASURING, say('Pick up one controller and touch a button with your other hand.'), MEASURING];
     return [start, say('Raise your hands, then press a controller trigger.'), MEASURING];
   },
-  handlook: part => [say('Open the Quest menu and look closely at its hands'), say(`In ${part.toUpperCase()}, how do the app's fingers look`), say('How does the app\'s wrist edge look'),
-    ...['left', 'right'].map(side => say(`Does a button respond when you touch it with your ${side} hand?`))],
+  // A hand mesh preset asks for the Meta hands, the wrist edge and the fingers; a skeleton preset starts at its own fingers
+  // question, so its list drops the two it never asks. Without the Meta hands, the comparisons are passed over.
+  handlook: () => [say(APPEARANCE.metaHands, { lead: true }), say(APPEARANCE.wrist, { lead: true, skip: true }),
+    say(new RegExp(`^(${escaped(APPEARANCE.fingers)}|${escaped(APPEARANCE.skeleton)})$`), { skip: true }),
+    ...['left', 'right'].map(side => say(APPEARANCE.touch(side)))],
   mode(part) {
     if (part === NATIVE_STEP.id) return [say(new RegExp(`^${escaped(NATIVE_STEP.name)} \\(.*\\): starting `)), skippable(/: holding VR for /)];
     const lane = MODE_LANES.find(candidate => candidate.id === part);

@@ -15,7 +15,7 @@ const APP = 'bundled:ui-kit';
 const UI_KIT = path.join(REPO, 'embedded/projects/core/ui-kit');
 const questions = [
   { check: 'inputs', part: 'hands', choice: 'Controller also worked' },
-  { check: 'handlook', part: 'vr', choice: 'Reference seen' },
+  { check: 'handlook', part: 'vr', choice: 'Yes' },
 ] as const;
 
 // The engine still presents the real questions. Stand in only for preparing the disposable app and the headset's launch,

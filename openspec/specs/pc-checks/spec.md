@@ -436,7 +436,7 @@ The panel and CLI SHALL dispatch real checks through one registry. A check SHALL
 
 ### Requirement: The hand appearance check uses the app's Headset Hands preset
 
-Check 20, `handlook`, SHALL have two parts, the Hands preset in VR and in MR. Each SHALL launch the disposable copy with Hands as its only input and the part's mode, naming no preset, so the run uses the preset the app's Headset Hands tab shows. Once the app draws, it SHALL log that preset's name locally, ask the wearer to compare the app's fingers and wrist edge with the Quest's own hands, and ask for a touch with each hand.
+Check 20, `handlook`, SHALL have two parts, the Hands preset in VR and in MR. Each SHALL launch the disposable copy with Hands as its only input and the part's mode, naming no preset, so the run uses the preset the app's Headset Hands tab shows. Once the app draws, it SHALL log that preset's name locally, ask only what the preset can show, calling the Quest's own hands Meta hands, and ask for a touch with each hand, each as one short question with plain answers.
 
 #### Scenario: Workspace without Hands presets
 
@@ -455,8 +455,19 @@ Check 20, `handlook`, SHALL have two parts, the Hands preset in VR and in MR. Ea
 
 #### Scenario: Reference and observations
 
-- **WHEN** a part runs
-- **THEN** its app draws before any question, and the wearer is then asked, each in one short sentence, to look at the Quest's own hands in the Quest menu, how the app's fingers and wrist edge look next to them, and whether a touch with the left and the right hand responded
+- **WHEN** a part runs with a preset that draws a hand mesh
+- **THEN** its app draws before any question, and the wearer is then asked Open the Quest menu: do you see the Meta hands?, whether the wrist edge and the bent fingers are the same as the Meta hands, and whether a touch with the left and the right hand responds
+
+#### Scenario: A skeleton preset
+
+- **WHEN** a part runs with a preset that draws only a skeleton or joints, such as UI Kit's
+- **THEN** the wearer is asked You should see skeleton hands: do they bend with your fingers?, then for a touch with each hand, and is not asked about the Meta hands or the wrist edge
+- **AND** the part's result records the Meta hands and the wrist edge as not applicable, so the run can end done
+
+#### Scenario: Meta hands not seen
+
+- **WHEN** the wearer answers No to seeing the Meta hands
+- **THEN** the part asks no comparison and the run reads incomplete, saying the Meta hands were not seen
 
 #### Scenario: Quest menu over the running app
 
@@ -582,26 +593,6 @@ Debug Tests SHALL offer Headset stereo photos, one step per Cable and Wi-Fi, tha
 #### Scenario: A lane cannot run
 - **WHEN** the Quest is not reachable over a link
 - **THEN** the log names the lane and why it was skipped, and the test is not recorded as complete
-
-### Requirement: The headset stereo photos test logs whether the Quest syncs each photo to the Meta account
-
-Headset stereo photos SHALL log one `Media sync:` line under each photo the Quest's capture service took, saying what the headset said about media sync and whether an upload followed, with its seconds after the photo and whether it came before or after XR Build removed the headset's file. It SHALL read the window again at the end for late uploads and add a summary. It SHALL log only fixed words and change no headset setting.
-
-#### Scenario: Sync on with an upload
-- **WHEN** the headset says media sync is on and logs an upload after an MR photo
-- **THEN** the log says the photo uploaded to the headset's Meta account, how many seconds after the photo, and before or after the headset file was removed, and the gallery question is asked once
-
-#### Scenario: Sync off
-- **WHEN** the headset says media sync is off
-- **THEN** the log says it is off and not uploaded, and the gallery question is not asked
-
-#### Scenario: The headset says nothing
-- **WHEN** no media sync line is logged
-- **THEN** the log says the headset said nothing about media sync
-
-#### Scenario: The gallery question
-- **WHEN** an upload was logged
-- **THEN** the test asks once whether the MR photo is still at meta.com/gallery, with Yes, No and Did not look, and asks nothing when no upload was logged
 
 ### Requirement: Headset tests replace the waiting text when the app draws
 

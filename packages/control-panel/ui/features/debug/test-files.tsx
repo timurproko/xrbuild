@@ -28,8 +28,10 @@ const OUTCOME: Record<CheckRun['outcome'], { tone: Tone; word: string }> = {
   recorded: { tone: 'ok', word: 'done' }, failed: { tone: 'err', word: 'failed' }, interrupted: { tone: 'err', word: 'interrupted' },
   stopped: { tone: 'neutral', word: 'stopped' }, incomplete: { tone: 'warn', word: 'incomplete' }, running: { tone: 'run', word: 'running' },
 };
-function SavedFiles({ run, warn }: { run: CheckRun; warn(text: string): void }) {
-  const [fallback, setFallback] = useState<{ file: RunFile; reason: string } | null>(null);
+type CopyFallback = { file: RunFile; reason: string } | null;
+/** Puts one saved file of a run on the Windows clipboard with the Copied pill on its button, or keeps why it could not. */
+function useFileCopy(run: CheckRun) {
+  const [fallback, setFallback] = useState<CopyFallback>(null);
   const copying = useRef(false);
   const copy = async (button: HTMLButtonElement, file: RunFile) => {
     if (copying.current) return;
@@ -45,13 +47,17 @@ function SavedFiles({ run, warn }: { run: CheckRun; warn(text: string): void }) 
       setFallback({ file, reason: (error as Error).message });
     } finally { copying.current = false; }
   };
-  return <><ul className="ds-setup-checks ds-setup-even" aria-label="Saved files">{resultFiles(run.files).map(file =>
+  return { fallback, copy };
+}
+// A run's ZIP holds every file the run saved, so it is the one row; a run saved without a ZIP offers its files one by one.
+function SavedFiles({ run, copy, warn }: { run: CheckRun; copy(button: HTMLButtonElement, file: RunFile): Promise<void>; warn(text: string): void }) {
+  const zip = run.files.filter(file => file.id === 'archive');
+  return <ul className="ds-setup-checks ds-setup-even" aria-label="Saved files">{(zip.length ? zip : resultFiles(run.files)).map(file =>
     <li className="ds-setup-step" key={file.id}><span className="ds-setup-label mono">{file.name}</span>
       <Flex align="center" gap={4} wrap={false}>
         <IconButton icon="copy" label={`Copy file ${file.name}`} tooltip="Copy file" onClick={event => void copy(event.currentTarget, file)} />
         <IconButton icon="folder" label={`Show ${file.name} in Explorer`} tooltip="Show in Explorer" onClick={() => void testApi('/locate',{run:run.id,artifact:file.id}).catch(e => warn(e.message))} />
-      </Flex></li>)}</ul>
-    {fallback && <Notice message={<Flex direction="column" align="start" gap={4}><span>{fallback.reason}</span><Button size="sm" onClick={() => void downloadFile(run.id, fallback.file).catch(e => warn(e.message))}>Download {fallback.file.name}</Button></Flex>} />}</>;
+      </Flex></li>)}</ul>;
 }
 function ConfirmDelete({ name, close, confirm }: { name: string; close(): void; confirm(): void }) {
   return <dialog className="ds-dialog ds-dialog-small" aria-labelledby="test-delete-title" ref={d => { if (d && !d.open) d.showModal(); }} onClose={close}>
@@ -61,6 +67,7 @@ function ConfirmDelete({ name, close, confirm }: { name: string; close(): void; 
 }
 function ResultRow({ run, scope, app, platform, remove, warn }: { run: CheckRun; scope: string; app: string; platform: string; remove(id: string): void; warn(text: string): void }) {
   const [open, setOpen] = useState(false), [text, setText] = useState<string | null>(null), [asking, ask] = useState(false);
+  const { fallback, copy } = useFileCopy(run), zip = run.files.find(file => file.id === 'archive');
   const look = OUTCOME[run.outcome], when = new Date(run.start).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const name = `${scope} · ${app} · ${platform} · ${when}`;
   const toggle = (now: boolean) => {
@@ -69,13 +76,15 @@ function ResultRow({ run, scope, app, platform, remove, warn }: { run: CheckRun;
   };
   // The confirmation is the row's sibling: inside the row's value it would take that slot's right-aligned, bold text.
   return <><Item tone={look.tone} title={scope} detail={`${app} · ${platform} · ${when}`} data-run={run.id}
-    value={<><IconButton icon="trash" tone="danger" className="ds-item-reveal" label={`Delete result ${name}`} tooltip="Delete" onClick={() => ask(true)} /><Badge tone={look.tone}>{look.word}</Badge></>}
-    body={<details open={open} onToggle={event => toggle(event.currentTarget.open)}><summary>report{run.finalized ? <span className="job-time">{duration(run.finalized - run.start)}</span> : null}</summary>
+    value={<><IconButton icon="copy" className="ds-item-reveal" label={`Copy ZIP of result ${name}`} tooltip={zip ? 'Copy file' : 'No ZIP for this run'} disabled={!zip} onClick={event => zip && void copy(event.currentTarget, zip)} />
+      <IconButton icon="trash" tone="danger" className="ds-item-reveal" label={`Delete result ${name}`} tooltip="Delete" onClick={() => ask(true)} /><Badge tone={look.tone}>{look.word}</Badge></>}
+    body={<><details open={open} onToggle={event => toggle(event.currentTarget.open)}><summary>report{run.finalized ? <span className="job-time">{duration(run.finalized - run.start)}</span> : null}</summary>
       {open && text !== null && <Stack>
         <CodeBlock variant="log" copy={{ label: 'Copy full report', onClick: event => void copyWithStatus(event.currentTarget, () => text) }}>{text}</CodeBlock>
-        <SavedFiles run={run} warn={warn} />
+        <SavedFiles run={run} copy={copy} warn={warn} />
       </Stack>}
-    </details>} />
+    </details>
+    {fallback && <Notice message={<Flex direction="column" align="start" gap={4}><span>{fallback.reason}</span><Button size="sm" onClick={() => void downloadFile(run.id, fallback.file).catch(e => warn(e.message))}>Download {fallback.file.name}</Button></Flex>} />}</>} />
     {asking && <ConfirmDelete name={name} close={() => ask(false)} confirm={() => { ask(false); remove(run.id); }} />}</>;
 }
 export function TestHistory({ runs, spec, appName, targets, remove, warn }: { runs: CheckRun[]; spec: CheckItem; appName(id: string): string; targets: Record<string,string>; remove(id: string): void; warn(text: string): void }) {

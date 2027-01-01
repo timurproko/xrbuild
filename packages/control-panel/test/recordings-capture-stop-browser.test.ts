@@ -4,6 +4,8 @@
 // Intent, asked with that fix: while Hands records, the run status shows only a red 00:00 counter, with "Recording 00:00"
 // for screen readers and the tooltip; a take or a photo being saved shows Saving in the same red; then the run's own status
 // returns, and the run control does not move.
+// Intent (captain): "when hands recorded show name of the app as we do for screenshots dont name it Untitled take". A take
+// the Recorder saves is named after the app it was recorded in.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -81,7 +83,7 @@ async function fixture(t: TestContext) {
   onTeardown(t, () => { for (const page of pages) page.close(); });
   return {
     panel, origin, launches,
-    recorder: () => panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as Promise<{ maxClipDurationSeconds: number; capture: { phase: string; take: { id: string } | null; targets: Target[] } }>,
+    recorder: () => panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as Promise<{ maxClipDurationSeconds: number; capture: { phase: string; take: { id: string } | null; targets: Target[] }; entries: { id: string; name: string }[] }>,
     /** A request to the Recorder's own route, sent as a Debug Tests check sends it. */
     post: async (action: string, body: object) => {
       const response = await fetch(new URL(`/api/panel-extensions/bundled%3Ahand-recorder/${action}`, origin), { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -176,6 +178,7 @@ test('every way a Hands take ends leaves the capture button ready, and the next 
     await ui.until(ready, 'the button is ready again after it stopped the take');
     const pressed = await ended(id, 'user', 'user-prefix');
     assert.ok(pressed >= 1.2 && pressed < 10, `the take ran the 1.2 s before the press, not ${pressed} s`);
+    assert.equal((await f.recorder()).entries.find(entry => entry.id === id)?.name, 'Sample', 'the take is named after its app, as its photos are');
 
     // The headset goes to sleep: its page sends nothing, and the take ends when its hands go stale.
     id = await record();

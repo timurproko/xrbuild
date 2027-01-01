@@ -135,11 +135,26 @@ test('Debug Tests dialog displays short package and unexpected errors', {skip:!p
 });
 
 
-test('Debug Tests puts the selected step on the right of the running status, under the title', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t=>{
+// The captain's "All test align on left label with other labels on right": under the title, the step label (All steps,
+// the chosen step or Step N of M) starts where the title's text starts, and the status pill sits at the right, on the
+// edge of the step rows' Done and Not ready pills, in every test and status and in a wide and a narrow window.
+test('Debug Tests puts the step label under the title and the status pill on the step rows\' right edge', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t=>{
   const server=await panel(t);
-  await withBrowser(async({navigate,evaluate})=>{
-    await navigate(`${server.url}gallery/fixtures/dialogs.html?state=test-layout-all`,`document.documentElement.dataset.fixtureReady==='true' && !!document.querySelector('dialog[open] .ds-dialog-header .state')`);
-    const layout=await evaluate(`(()=>{const badge=[...document.querySelectorAll('dialog[open] .ds-dialog-header .state')].find(element=>element.textContent==='Running'), label=badge.parentElement.lastElementChild, a=label.getBoundingClientRect(), b=badge.getBoundingClientRect();return {text:label.textContent, status:badge.textContent, after:a.left > b.left, level:Math.abs((a.top+a.bottom)-(b.top+b.bottom))<=2};})()`);
-    assert.deepEqual(layout,{text:'All steps',status:'Running',after:true,level:true});
+  await withBrowser(async({navigate,evaluate,send})=>{
+    const cases=[['all','All steps'],['conflict','Open the installed headset app and check that it still draws with Wi-Fi off'],['pointer','Step 1 of 1']] as const;
+    for (const width of [900,360]) for (const [state,text] of cases) {
+      await send('Emulation.setDeviceMetricsOverride',{width,height:900,mobile:false,deviceScaleFactor:1});
+      await navigate(`${server.url}gallery/fixtures/dialogs.html?state=test-layout-${state}`,`document.documentElement.dataset.fixtureReady==='true' && !!document.querySelector('dialog[open] .ds-dialog-header .state')`);
+      const layout=await evaluate(`(()=>{const dialog=document.querySelector('dialog[open]'), badge=[...dialog.querySelectorAll('.ds-dialog-header .state')].find(element=>element.textContent==='Running'), label=badge.parentElement.firstElementChild;
+        const a=label.getBoundingClientRect(), b=badge.getBoundingClientRect(), title=dialog.querySelector('.ds-dialog-title').getBoundingClientRect(), frame=dialog.getBoundingClientRect(), style=getComputedStyle(dialog);
+        return {text:label.textContent, status:badge.textContent, left:a.left-title.left, apart:a.right<=b.left, level:Math.abs((a.top+a.bottom)-(b.top+b.bottom))<=2,
+          edge:frame.left+dialog.clientLeft+dialog.clientWidth-parseFloat(style.paddingRight)-b.right, rows:[...dialog.querySelectorAll('.ds-setup-step .state')].map(pill=>pill.getBoundingClientRect().right-b.right)};})()`) as {text:string;status:string;left:number;apart:boolean;level:boolean;edge:number;rows:number[]};
+      const what=`${state} at ${width} px`;
+      assert.deepEqual([layout.text,layout.status,layout.apart,layout.level],[text,'Running',true,true],`${what}: the label, then the pill level with it at the right`);
+      assert.ok(Math.abs(layout.left)<=0.5,`${what}: the label starts under the title's text (${layout.left})`);
+      assert.ok(Math.abs(layout.edge)<=0.5,`${what}: the pill ends on the content's right edge (${layout.edge})`);
+      assert.ok(layout.rows.every(gap=>Math.abs(gap)<=0.5),`${what}: the pill ends where the step rows' pills end (${layout.rows})`);
+      if (state!=='pointer') assert.ok(layout.rows.length>0,`${what}: the step rows show their pills`);
+    }
   });
 });
