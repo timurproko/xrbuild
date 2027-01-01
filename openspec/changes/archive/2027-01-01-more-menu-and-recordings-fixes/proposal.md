@@ -8,6 +8,12 @@ saved as Untitled take, while a photo from the same app is named after it; a tak
 The running Debug test dialog kept Next and Stop test at the header's right, squeezing a step name such as Each
 connected monitor in turn onto three lines, with Running before the step count while the step rows keep their pills at
 the right; the page header's run control already has Stop. In a test's Tests list a step showed Done only while it was selected, so what was done could not be seen.
+In Debug Tests, the test dialog replaced any question longer than 64 characters, or of two sentences, with Choose what
+you see, so a person met Yes, No and Did not look, or Reference seen and Reference unavailable, without the question
+they answer. Hand appearance spoke of a reference the wearer could not place, and asked about the Quest's own hands even
+when the app's preset draws only a skeleton. The current substep dot was a wide pill. A test's empty Results tab had
+more space above and below its note than at its sides. A run's report listed its ZIP and each saved file separately,
+and copying the ZIP meant opening the report first.
 
 ## What Changes
 
@@ -25,18 +31,33 @@ the right; the page header's run control already has Stop. In a test's Tests lis
 
 - Each step in a Debug test's Tests list shows the outcome of the newest result that reached it on the platform and app
   chosen in Run, selected or not, read from the saved results; All steps shows its own runs' outcome.
+- The dialog always shows a test's question in its own words, and every Debug test's question is short enough for it;
+  a test fails when one is not.
+- Hand appearance calls the Quest's own hands Meta hands and answers with Yes, No, Same and Different. With a preset that
+  draws only a skeleton it asks whether the bones bend with the fingers and records the Meta hands and wrist edge as not
+  applicable; with a hand mesh it asks for the Meta hands first, and a No leaves the comparison missing.
+- Each substep dot is round and the same size; the current one is in the interactive colour and done ones in a quieter
+  grey.
+- The empty Results note keeps the card's side padding on every side, and the shared empty note no longer takes a
+  paragraph's margins.
+- A run's report offers its ZIP as the only file row, and its closed row has a Copy button left of Delete that copies
+  the same ZIP.
 
 ## Capabilities
 
 ### Modified Capabilities
 
 - `control-panel`: hover text in the status bar's More menu.
-- `debug-module`: the running test dialog's header, Stop and Next step in the page header's run control, and each
-  step's latest result in the Tests list.
+- `debug-module`: the running test dialog's header, Stop and Next step in the page header's run control, each
+  step's latest result in the Tests list, questions in the test dialog, round substep dots, the empty Results note, and
+  the run's ZIP as its only file row with Copy on the closed row.
 - `hand-recorder`: no media sync note in Recordings, and Hands takes named after their app.
-- `pc-checks`: no media sync reading in Headset stereo photos.
+- `pc-checks`: no media sync reading in Headset stereo photos, and Hand appearance questions by the preset the app
+  draws.
 
 ## Impact
 
 The status bar's More menu, Recordings, the running Debug test dialog and its Design samples, the panel's screenshot routes and headset link, the Headset stereo photos test,
 their tests and `docs/pc-checks.md`; the run's capture target metadata and the Recorder's save. Rebuild and Restart still do the same thing, and headset photos are taken as before.
+The Debug Tests questions and Results, the shared empty note and step dots with their Design samples and design-system
+notes, and the Hand appearance, voice and other tests' questions change too; a run's ZIP holds the same files as before.

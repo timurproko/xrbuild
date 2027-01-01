@@ -19,3 +19,17 @@
 ## 5. Debug test step results
 
 - [x] 5.1 Each step in the Tests list shows the outcome of the newest result that reached it on the chosen platform and app, selected or not, from the saved results; a unit test reads the labels from real saved runs and a browser test reads them across selection, reload and a deletion
+
+## 6. Questions
+
+- [x] 6.1 The dialog shows every question in its own words; every Debug test's question is short, and a unit test scans them all
+- [x] 6.2 Hand appearance asks by the preset: Meta hands, Same and Different for a mesh, bones for a skeleton with not applicable, missing after a No; engine tests cover both presets
+
+## 7. Look
+
+- [x] 7.1 Substep dots are round and the same size, current in the interactive colour and done quieter; the dialog browser test reads their size and colours
+- [x] 7.2 The empty Results note has the card's side padding on every side; the shared empty note takes no margin, and a browser test reads the four spaces
+
+## 8. Results ZIP
+
+- [x] 8.1 A run's report offers its ZIP as the only file row and its closed row has Copy left of Delete; browser tests copy the ZIP from both, and the Windows paste test pastes it
