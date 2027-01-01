@@ -12,7 +12,7 @@ if (watchdog && process.env.NODE_TEST_CONTEXT === 'child-v8' && process.argv[1])
   await once(socket, 'connect');
   socket.on('error', () => socket.destroy());
   socket.setNoDelay(true);
-  socket.write(`${JSON.stringify({ key, file: process.argv[1], pid: process.pid, parent: process.ppid })}\n`);
+  socket.write(`${JSON.stringify({ key, file: process.argv[1], pid: process.pid, parent: process.ppid, started: performance.timeOrigin })}\n`);
   // An otherwise healthy test process must be able to exit while still registered.
   socket.unref();
   const active = new Set();
