@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { EventHub } from '../src/http.ts';
 import { Panel } from '../src/panel.ts';
 
@@ -12,12 +12,12 @@ const INTEL = 'Intel Quick Sync recording is not available in this release.';
 
 async function wired(t: import('node:test').TestContext) {
   const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'video-live-refusal' }));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(core, { recursive: true });
   await fs.mkdir(workspace, { recursive: true });
   const panel = new Panel(core, workspace, new EventHub());
-  t.after(() => panel.beginDisposal());
+  // The Panel closes before the runner's own temporary scope removes, or keeps, its folder.
+  onTeardown(t, () => panel.beginDisposal());
   // The idle probe disagrees with the live host: it offers H.264 for another adapter.
   (panel as unknown as { videoFormatsFeature: unknown }).videoFormatsFeature = {
     offered: async () => ({ formats: ['h264'], reason: undefined }),

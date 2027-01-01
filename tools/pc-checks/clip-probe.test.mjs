@@ -7,13 +7,13 @@ import { codedFor, describeProbe, describeSource, probeClip } from './clip-probe
 
 const clip = { durationMs: 6000, dropped: 0 };
 const decoded = (over = {}) => { const first = over.first ?? [200, 20, 20]; return { pictures: 180, firstMs: 0, lastMs: 5970, widestGapMs: 34, seekedMs: 3000, first, samples: [first, first, first], ...over }; };
-const photo = { left: [205, 25, 20], right: [20, 25, 205], after: { left: [205, 25, 20], right: [20, 25, 205] } };
+const photo = { left: [205, 25, 20], right: [20, 25, 205], mid: { left: [205, 25, 20], right: [20, 25, 205] }, after: { left: [205, 25, 20], right: [20, 25, 205] } };
 
 test('a clip whose picture matches the photo\'s left half reads as the left eye, evenly paced and seekable', () => {
   const faults = [], words = describeProbe('Video 3D', clip, decoded(), photo, faults).join(' ');
   assert.match(words, /cadence even/);
   assert.match(words, /a seek to the middle showed the picture at 3\.0 s/);
-  assert.match(words, /matches the left half of the photos taken around it, so it holds the left eye/);
+  assert.match(words, /matches the left half of the photos taken around it, so it is consistent with the left eye/);
   assert.deepEqual(faults, []);
 });
 
@@ -47,7 +47,7 @@ test('a picture that is not the photo\'s left half is not proven, a stalled cade
 
 // Colours 30 apart sit inside the 40 tolerance of each other, so the picture fits both halves of the photo.
 test('a picture that fits both halves of the photo is not named as either eye', () => {
-  const faults = [], close = { left: [100, 0, 0], right: [130, 0, 0], after: { left: [100, 0, 0], right: [130, 0, 0] } };
+  const faults = [], close = { left: [100, 0, 0], right: [130, 0, 0], mid: { left: [100, 0, 0], right: [130, 0, 0] }, after: { left: [100, 0, 0], right: [130, 0, 0] } };
   const either = describeProbe('t', clip, decoded({ first: [115, 0, 0] }), close, faults).join(' ');
   assert.match(either, /eye pixels: NOT PROVEN, the picture is within tolerance of both halves/);
   assert.doesNotMatch(either, /holds the (left|right) eye/);
@@ -90,9 +90,13 @@ test('a clip that changes between two equal ends, or photos that disagree, is mi
   const ends = describeProbe('t', clip, decoded({ first: red, samples: [red, blue, blue, red] }), photo, faults, missing).join(' ');
   assert.match(ends, /NOT PROVEN, the clip's picture changes/);
   const moved = describeProbe('t', clip, decoded(), { ...photo, after: { left: blue, right: red } }, faults, missing).join(' ');
-  assert.match(moved, /NOT PROVEN, the app's picture changed between the photos/);
+  assert.match(moved, /NOT PROVEN, the app's picture changed between the photo taken before the recording and the one taken after it/);
   const lone = describeProbe('t', clip, decoded(), { ...photo, after: null }, faults, missing).join(' ');
   assert.match(lone, /NOT PROVEN, no photo could be taken after the recording/);
+  // A scene that matches before and after but differs in the middle of the recording is not steady, whatever the clip holds.
+  const during = describeProbe('t', clip, decoded(), { ...photo, mid: { left: blue, right: red } }, faults, missing).join(' ');
+  assert.match(during, /changed between the photo taken before the recording and the one taken during it/);
+  assert.match(describeProbe('t', clip, decoded(), { ...photo, mid: null }, faults, missing).join(' '), /no photo could be taken during the recording/);
   assert.deepEqual(faults, []);
   assert.equal(missing.length, 3);
 });

@@ -44,6 +44,7 @@
 #include <windows.h>
 #include <objbase.h>
 #include <d3d11.h>
+#include <dxgi.h>
 #include <wrl/client.h>
 // rpcndr.h (via objbase.h) defines `small` as `char`, which breaks the older tests that use it as a name.
 #undef small
@@ -1927,6 +1928,36 @@ static std::string fileIdOf(const std::wstring& file) {
   return read ? std::to_string(info.dwVolumeSerialNumber) + ":" + std::to_string((uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow) : std::string();
 }
 
+// The Recorder's own Start on an Intel adapter named by DXGI alone, so the refusal never depends on the mapping under test: it is refused with the vendor's reason, never records or proves a frame, and leaves the reserved file as it was.
+// A machine without an Intel adapter says so; it never counts as a pass.
+static void testIntelRefusal(const std::wstring& dir) {
+  Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
+  Microsoft::WRL::ComPtr<ID3D11Device> device;
+  if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
+    Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+    for (UINT i = 0; !device && factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; i++) {
+      DXGI_ADAPTER_DESC1 desc{};
+      if (SUCCEEDED(adapter->GetDesc1(&desc)) && desc.VendorId == 0x8086 && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
+        D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr);
+    }
+  }
+  if (!device) { std::printf("NOT PROVEN: no Intel adapter here, so the Intel refusal at Start was not run\n"); g_liveNotProven++; return; }
+  const std::wstring file = dir + L"\\intel.mp4";
+  { std::ofstream reserved(file, std::ios::binary); }
+  videorec::Recorder rec;
+  std::string reason;
+  bool ended = !rec.start(file, device.Get(), 1280, 720, false, "h264", &reason);
+  for (auto began = std::chrono::steady_clock::now(); !ended && std::chrono::steady_clock::now() - began < std::chrono::seconds(10);) {
+    videorec::Result result;
+    if (rec.poll(&result)) { ended = true; reason = result.reason; } else std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT(ended);
+  // The vendor's own reason: a refusal reached after a frame pool or an encoder was set up reads differently.
+  EXPECT(reason == videorec::refusalFor(0x8086));
+  EXPECT(!rec.proven());
+  EXPECT(std::filesystem::exists(file) && std::filesystem::file_size(file) == 0);
+}
+
 static void testVideoRecorder() {
   // Intent: sizes, scaling and bitrates the plan fixes: 0.15, 0.10 and 0.08 bit per pixel at 30 fps held between 2 and 40 Mb/s.
   EXPECT(videorec::codedSize(1923, 1081, false, "h264") == (videorec::Size{1922, 1080}));
@@ -1957,6 +1988,7 @@ static void testVideoRecorder() {
   // A folder of this run alone, so the clean-up never touches another run's files.
   const std::wstring dir = (std::filesystem::temp_directory_path() / (L"xrb-video-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()))).wstring();
   std::filesystem::create_directories(dir);
+  testIntelRefusal(dir);
   // The live GPU path needs a hardware D3D11 device and a hardware encoder. A machine without them says the encode is not proven; never a pass.
   Microsoft::WRL::ComPtr<ID3D11Device> device;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
@@ -1966,8 +1998,6 @@ static void testVideoRecorder() {
   } else {
     const std::vector<videorec::Offered> offered = videorec::probeFormats(device.Get());
     if (offered.empty()) { std::printf("NOT PROVEN: no hardware encoder here opens any format\n"); g_liveNotProven++; }
-    // The admission boundary on the real rendering device: a GPU this release refuses offers nothing, so no frame pool or encoder is reached for it.
-    if (!videorec::unavailableOn(device.Get()).empty()) EXPECT(offered.empty());
     constexpr int w = 1280, h = 360;
     auto page = makeTestPage(device.Get(), context.Get(), w, h);
     EXPECT(page != nullptr);

@@ -18,7 +18,7 @@ const run = (program, args, encoding = 'utf8') => new Promise((resolve, reject) 
 
 /**
  * Reads `bytes` (one clip) and returns its codec and size, how many pictures decode, when they are shown, where a seek to the middle lands and
- * the colour of the first picture (`first`) and of each second of the clip (`samples`), or `{ error }`.
+ * the colour of the first picture (`first`) and of every picture of the clip (`samples`), or `{ error }`.
  */
 export async function probeClip(tools, bytes) {
   let folder = null;
@@ -34,14 +34,12 @@ export async function probeClip(tools, bytes) {
     const gaps = times.slice(1).map((time, i) => time - times[i]);
     const middle = (times.at(-1) + FRAME_MS) / 2 / 1000;
     const landed = (await run(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', `${middle}%+#1`, '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', input])).split(/\r?\n/).find(Boolean);
-    // The first picture's colour is its average, read from one decode.
-    const colour = await run(tools.ffmpeg, ['-v', 'error', '-i', input, '-frames:v', '1', '-vf', 'scale=1:1:flags=area', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], 'buffer');
-    if (colour.length < 3) return { error: 'the first picture could not be read' };
-    // One average colour for each second of the whole clip: a picture that changes on the way is seen changing, wherever the first and last pictures agree.
-    const every = await run(tools.ffmpeg, ['-v', 'error', '-i', input, '-vf', 'fps=1,scale=1:1:flags=area', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], 'buffer');
+    // One average colour for every decoded picture: a picture that changes on the way, however briefly, is seen changing.
+    const every = await run(tools.ffmpeg, ['-v', 'error', '-i', input, '-vf', 'scale=1:1:flags=area', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], 'buffer');
     const samples = [];
     for (let at = 0; at + 3 <= every.length; at += 3) samples.push([...every.subarray(at, at + 3)]);
-    return { codec, width: Number(width), height: Number(height), samples, pictures: times.length, firstMs: times[0], lastMs: times.at(-1), widestGapMs: gaps.length ? Math.max(...gaps) : 0, seekedMs: landed === undefined ? -1 : Number(landed.split(',')[0]) * 1000, first: [...colour.subarray(0, 3)] };
+    if (!samples.length) return { error: 'the first picture could not be read' };
+    return { codec, width: Number(width), height: Number(height), samples, pictures: times.length, firstMs: times[0], lastMs: times.at(-1), widestGapMs: gaps.length ? Math.max(...gaps) : 0, seekedMs: landed === undefined ? -1 : Number(landed.split(',')[0]) * 1000, first: samples[0] };
   } catch (error) { return { error: error.message, unavailable: error.unavailable === true || !error.message || /^E[A-Z]+:/.test(error.message) }; } finally { if (folder) await rm(folder, { recursive: true, force: true }).catch(() => {}); }
 }
 
@@ -49,9 +47,10 @@ const near = (a, b, tolerance = 40) => a.every((value, i) => Math.abs(value - b[
 
 /**
  * Words for what a decode shows against the clip's own length: cadence (the widest gap between decoded pictures), a seek into the
- * middle and, for a 3D run, the colour of the picture against the left and right halves of the photos taken just before and just after the
- * recording. A stereo run's clip holds one eye. The picture is taken for steady only when those two photos agree with each other and every
- * second of the clip has the same colour: then a match with only the photo's right half is a fault. Anything else cannot tell the eye and is missing.
+ * middle and, for a 3D run, the colour of the picture against the left and right halves of the photos taken before, during and after the
+ * recording. A stereo run's clip holds one eye. The picture is taken for steady only when those photos agree with each other and every
+ * decoded picture of the clip has the same colour: then a match with only the photo's right half is a fault. Anything else cannot tell the eye and is missing.
+ * A change that leaves no trace in the photos cannot be seen: a match says the clip is consistent with that eye, not that the eye is proven.
  */
 export function describeProbe(tag, clip, source, photoHalves, faults = [], missing = []) {
   const lines = [];
@@ -65,13 +64,14 @@ export function describeProbe(tag, clip, source, photoHalves, faults = [], missi
   if (!photoHalves) return lines;
   const unproven = why => { missing.push(`${tag}: ${why}.`); lines.push(`${tag} eye pixels: NOT PROVEN, ${why}.`); };
   const leftMatch = near(source.first, photoHalves.left), rightMatch = near(source.first, photoHalves.right);
-  // The two photos frame the recording: only when they agree and the clip holds one colour throughout is the scene steady enough to name the eye.
+  // The photos frame the recording: only when they agree and the clip holds one colour throughout is the scene steady enough to name the eye.
+  const apart = [['during', photoHalves.mid], ['after', photoHalves.after]].find(([, photo]) => photo && (!near(photoHalves.left, photo.left, 24) || !near(photoHalves.right, photo.right, 24)));
   if (near(photoHalves.left, photoHalves.right, 8)) unproven("the photo's two halves are one colour, so the picture cannot say which eye it holds");
-  else if (!photoHalves.after) unproven('no photo could be taken after the recording to show the app kept its picture');
-  else if (!near(photoHalves.left, photoHalves.after.left, 24) || !near(photoHalves.right, photoHalves.after.right, 24)) unproven("the app's picture changed between the photos taken before and after the recording, so it is not a steady scene");
+  else if (!photoHalves.mid || !photoHalves.after) unproven(`no photo could be taken ${photoHalves.mid ? 'after' : 'during'} the recording to show the app kept its picture`);
+  else if (apart) unproven(`the app's picture changed between the photo taken before the recording and the one taken ${apart[0]} it, so it is not a steady scene`);
   else if (!source.samples?.length || !source.samples.every(sample => near(sample, source.first))) unproven("the clip's picture changes, so it cannot say which eye it holds");
   else if (leftMatch && rightMatch) unproven('the picture is within tolerance of both halves of the photo, so it cannot say which eye it holds');
-  else if (leftMatch) lines.push(`${tag} eye pixels: the steady picture matches the left half of the photos taken around it, so it holds the left eye.`);
+  else if (leftMatch) lines.push(`${tag} eye pixels: the steady picture matches the left half of the photos taken around it, so it is consistent with the left eye.`);
   else if (rightMatch) { faults.push(`${tag}: the steady picture holds the right eye, not the left.`); lines.push(`${tag} eye pixels: the steady picture matches the right half of the photos taken around it, so it holds the right eye, not the left.`); }
   else unproven('the picture matches neither half of the photos taken around it, so the app may have changed');
   return lines;
