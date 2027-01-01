@@ -89,9 +89,9 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
     await sleep(1000);
     assert.equal(await browser.evaluate(`document.querySelector('[data-ds-rebuild-dialog]').open`), false, 'no late placeholder reopens after cancellation');
     const jobs = server!.panel.jobs.list();
-    assert.equal(jobs.length, 1); assert.equal(phases, 1); assert.equal(jobs[0].state, 'cancelled');
+    assert.equal(jobs.length, 1); assert.equal(phases, 1); assert.equal(jobs[0].state, 'Cancelled');
     assert.ok(!jobs[0].lines.includes('Rebuild complete.'));
-    assert.equal(await browser.evaluate(`document.querySelector('#jobs [data-job="${jobs[0].id}"]').closest('.item').querySelector('.value .state').textContent`), 'cancelled');
+    assert.equal(await browser.evaluate(`document.querySelector('#jobs [data-job="${jobs[0].id}"]').closest('.item').querySelector('.value .state').textContent`), 'Cancelled');
     assert.equal(await browser.evaluate(`document.querySelector('.job-filter[data-state="cancelled"] .n').textContent`), '1');
     assert.equal(await browser.evaluate(`document.querySelector('.job-filter[data-state="failed"] .n').textContent`), '0');
     if (process.env.XRB_TEST_ARTIFACTS) {

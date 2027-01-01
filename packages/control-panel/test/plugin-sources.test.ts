@@ -325,7 +325,7 @@ test('real plugin-source form resolves conflict and switches services without re
       assert.equal(await evaluate(`document.querySelector('.proj[data-plugin="${origin}:shared"]').getAttribute('aria-current')`), 'true');
       assert.equal(await evaluate(`document.querySelector('#plugin-source-form .dropdown-btn .ds-option-label').textContent`), origin === 'bundled' ? 'Embedded' : 'Custom');
       assert.equal(await evaluate(`document.querySelector('#plugin-detail .plugin-roles .state.ok').textContent`), '1.0.0');
-      assert.equal(await evaluate(`document.querySelector('.proj[data-plugin="${origin}:shared"] .meta').textContent`), 'publisher');
+      assert.equal(await evaluate(`document.querySelector('.proj[data-plugin="${origin}:shared"] .meta').textContent`), 'Publisher');
     }
     assert.equal(f.panel.instanceId, instance);
   });

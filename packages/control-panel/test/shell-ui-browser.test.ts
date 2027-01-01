@@ -41,7 +41,7 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
       // Hand-related lines (the tracker plugin and its debug output) are the one Hands source, with one Hands tag.
       assert.equal(await evaluate(`!!document.querySelector('#log-debug [data-source="tracker debug"]')`), false, 'no second Hands chip');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#run-log .entry')].filter(e=>e.textContent.includes('debug check')).map(e=>[e.dataset.source,e.querySelector('.badge').textContent])`), [['hands', 'Hands']], 'one Hands tag');
-      assert.equal(await evaluate(`document.querySelector('#log-debug [data-source="pointer debug"] .ds-filter-label').textContent`), 'pointer debug', 'other plugins keep their own debug chip');
+      assert.equal(await evaluate(`document.querySelector('#log-debug [data-source="pointer debug"] .ds-filter-label').textContent`), 'Pointer debug', 'other plugins keep their own debug chip');
       assert.deepEqual(await evaluate(`[...new Set([...document.querySelectorAll('#run-log .badge')].map(b=>b.textContent))].filter(t=>['Hands','Host','Pointer','hands','host','pointer'].includes(t)).sort()`), ['Hands', 'Host', 'Pointer'], 'row tags start with a capital letter');
       const completed = panel.panel.jobs.start('web-build', null, 'Completed check', async () => {});
       await panel.panel.jobs.wait(completed);

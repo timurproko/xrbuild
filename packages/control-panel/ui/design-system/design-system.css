@@ -603,9 +603,9 @@ button.ds-drag-handle:active, [data-dragging] button.ds-drag-handle { cursor: gr
 .ds-control-group { display: grid; gap: var(--ds-space-stack); }
 /* The one small opener (a Disclosure): a capitalised word after a chevron, closed pointing right, open pointing down. Output, Report,
    Details and Advanced all draw it, in every panel page and plugin page that loads this sheet. */
-.ds-disclosure > summary { display: flex; align-items: center; gap: var(--ds-space-6); list-style: none; cursor: pointer; color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-medium); }
+.ds-disclosure > summary { display: flex; align-items: baseline; gap: var(--ds-space-6); list-style: none; cursor: pointer; color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-medium); }
 .ds-disclosure > summary::-webkit-details-marker { display: none; }
-.ds-disclosure > summary::before { content: ""; flex: none; width: var(--ds-dropdown-chevron-size); height: var(--ds-dropdown-chevron-size); border: solid currentColor; border-width: 0 var(--ds-dropdown-mark-stroke) var(--ds-dropdown-mark-stroke) 0; transform: rotate(-45deg); transition: transform var(--ds-duration-fast); }
+.ds-disclosure > summary::before { content: ""; flex: none; width: var(--ds-dropdown-chevron-size); height: var(--ds-dropdown-chevron-size); border: solid currentColor; border-width: 0 var(--ds-dropdown-mark-stroke) var(--ds-dropdown-mark-stroke) 0; transform: rotate(-45deg); align-self: center; transition: transform var(--ds-duration-fast); }
 .ds-disclosure[open] > summary::before { transform: rotate(45deg); }
 .ds-disclosure > summary:hover { color: var(--ds-text-primary); }
 .ds-disclosure[open] > summary { margin-bottom: var(--ds-space-stack); }
@@ -1207,7 +1207,7 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .ds-output-list .item .value { display: flex; align-items: center; gap: var(--ds-space-8); }
 .ds-output-list .state.neutral { background: var(--ds-surface-raised); }
 .ds-output-list .item:has(> .body > details[open]) { --ds-item-block-end: var(--ds-space-12); }
-.ds-output-list .item .job-time { font-family: var(--font-mono); font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
+.ds-output-list .item .job-time { font-family: var(--font-mono); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-medium); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
 .ds-output-list .item .ds-disclosure > summary .job-time { position: absolute; top: 0; right: 0; }
 .ds-output-list .item > .body > .job-time { display: block; text-align: right; }
 /* A row action shown while its row is hovered, holds focus or has its output open (a delete); without hover (touch) it always shows. */
