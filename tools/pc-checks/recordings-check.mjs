@@ -2,7 +2,7 @@
 // the app offers a Hands recording target, a 5 s Hands recording; a Video part records the app's picture. Each is read
 // back from the Recordings library.
 import { createHash, randomUUID } from 'node:crypto';
-import { meanHalves, readEyeHalves } from './eye-halves.mjs';
+import { readEyeHalves } from './eye-halves.mjs';
 import { describeProbe, describeSource, probeClip, toolsBeside } from './clip-probe.mjs';
 import { recordingTake, takeLength as shown } from './webxr-hands-check.mjs';
 
@@ -62,7 +62,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     return { ok: false, why: `last read ${last}` };
   }
 
-  // Page rate read once a second from the run's status: one sample per second, with the window named by its sample count, not a capture time.
+  // The latest page rate the run's status reports, polled after a one-second wait each time. The page measures its own intervals, so a poll is neither a measured window nor the encoder's cost.
   async function pageRate(seconds) {
     const reads = [];
     for (let i = 0; i < seconds; i++) {
@@ -76,9 +76,8 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
 
   async function recordOne(name, shown, format) {
     const tag = `Video ${FORMAT_NAMES[format] ?? format} ${name}`;
-    step(`reading four one-second ${name} page-rate samples with recording off.`);
+    step(`polling the ${name} page rate four times, a second apart, with recording off.`);
     const off = await pageRate(4);
-    const photoHalves = shown.stereo ? await photoMeans() : null;
     step(`recording the running app as a video in ${name}.`);
     const before = await listed(10_000);
     if (!before) { results.push(`${tag}: not recorded, the library could not be read before it started.`); missing.push(`${tag}: the library could not be read before the recording.`); return; }
@@ -87,9 +86,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     if (started.error) { results.push(`${tag}: not recorded (${started.error}).`); missing.push(`${tag}: the recording did not start.`); return; }
     if (known.has(started.id)) { faults.push(`${tag}: the panel gave back a clip id already in the library.`); return; }
     if (!fresh(tag, started.id)) return;
-    // A photo in the middle of the recording shows the app's picture while the clip is being made.
     const onFirst = await pageRate(3);
-    const photoMid = photoHalves ? await photoMeans() : null;
     const onLast = await pageRate(3);
     const on = onFirst === null || onLast === null ? onFirst ?? onLast : (onFirst + onLast) / 2;
     const after = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
@@ -100,11 +97,9 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     if (off === null || on === null) missing.push(`${tag}: the page rate was not read with recording ${off === null ? 'off' : 'on'}.`);
     results.push(`${tag} source: ${!after ? 'not read, the app status could not be read afterwards' : drifted ? 'the app changed its mode or size while it was recorded' : 'the app kept its mode and size while it was recorded'}.`);
     const rate = value => value === null ? 'not reported' : `${value.toFixed(1)} fps`;
-    results.push(`${tag} page rate: ${rate(off)} with recording off, ${rate(on)} with it on${off !== null && on !== null ? ` (${on - off >= 0 ? '+' : ''}${(on - off).toFixed(1)} fps)` : ''}; the display was ${shown.stereo ? '3D' : '2D'} at ${shown.eyeW}x${shown.eyeH} per eye${shown.stereo ? '; a photo taken during the recording ran between the two batches of samples, so no sample window holds it' : ''}.`);
+    results.push(`${tag} page rate: ${rate(off)} with recording off, ${rate(on)} with it on${off !== null && on !== null ? ` (${on - off >= 0 ? '+' : ''}${(on - off).toFixed(1)} fps)` : ''}; the display was ${shown.stereo ? '3D' : '2D'} at ${shown.eyeW}x${shown.eyeH} per eye.`);
     const stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).catch(error => ({ error: error.message }));
     if (stopped.error) { results.push(`${tag}: could not be stopped (${stopped.error}).`); missing.push(`${tag}: the recording could not be stopped.`); return; }
-    // The last photo is taken after Stop, beside the first and the one taken during the recording; their agreement is only a hint, never proof of a steady scene or of the eye.
-    const photoAfter = photoHalves ? await photoMeans() : null;
     step(`reading the ${name} video back.`);
     const library = await listed(10_000);
     if (library === null) { results.push(`${tag}: not read back, the library could not be read after it stopped.`); missing.push(`${tag}: the library could not be read after it stopped.`); return; }
@@ -114,18 +109,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     results.push(`${tag}: ${clip.state} ${(clip.durationMs / 1000).toFixed(1)} s at ${shape}${clip.reason ? ` (${clip.reason})` : ''}.`);
     // The list's own numbers are stored metadata; the decoded size below is what is compared with the display.
     results.push(`${tag} mode: listed as ${clip.width}x${clip.height}${shown.stereo ? ' (a 3D run records one eye)' : ''}, ${(clip.durationMs / 1000).toFixed(1)} s stored.`);
-    await readBack(tag, clip, shown, photoHalves && { ...photoHalves, mid: photoMid, after: photoAfter }, format, !drifted && !!after);
-  }
-
-  // Photos taken before, during and after a 3D clip, untimed against its frames: their halves are only a hint about which eye was recorded.
-  // Only a photo the panel stored as two pictures side by side is a reference; a single picture is never split. One deadline covers the fetch and its body, as every other read here.
-  async function photoMeans() {
-    try {
-      const photo = await api(run.port, 'POST', '/api/screenshots/capture', {});
-      if (photo.layout !== 'sbs') return null;
-      const response = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/image?id=${encodeURIComponent(photo.id)}`, { signal: AbortSignal.timeout(30_000) });
-      return response.ok ? meanHalves(Buffer.from(await response.arrayBuffer())) : null;
-    } catch { return null; }
+    await readBack(tag, clip, shown, format, !drifted && !!after);
   }
 
   // A fetch that throws or gets a server error is no reading (null), so it leaves the run incomplete; any other answer is what the panel said.
@@ -141,8 +125,8 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   function sha(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 
   // One readback path, by the FFmpeg shipped beside the host: the stored clip is decoded as stored, against the display's picture size and,
-  // in 3D, a hint from the photo halves. The stored bytes are compared before and after, so reading the clip back never changes it.
-  async function readBack(tag, clip, shown, photoHalves, format, comparable) {
+  // in 3D, the eye left unproven. The stored bytes are compared before and after, so reading the clip back never changes it.
+  async function readBack(tag, clip, shown, format, comparable) {
     const base = `http://127.0.0.1:${run.port}/api/screenshots`;
     const host = await api(run.port, 'GET', '/api/host').catch(() => ({}));
     const whole = await get(`${base}/video?id=${encodeURIComponent(clip.id)}`);
@@ -158,9 +142,8 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     else if (source.error) { results.push(`${tag} decoded: FFmpeg could not read it (${source.error}).`); (source.unavailable ? missing : faults).push(`${tag}: ${source.unavailable ? 'the FFmpeg tools beside the host could not be run' : 'FFmpeg could not decode it'}.`); }
     else {
       results.push(...describeSource(tag, { format, dropped: clip.dropped, ...(comparable ? { width: shown.eyeW, height: shown.eyeH } : {}) }, source, faults));
-      results.push(...describeProbe(tag, clip, source, comparable ? photoHalves : null, faults, missing));
-      if (!comparable) results.push(`${tag} eye pixels: NOT PROVEN, the display's mode or size was not held.`);
-      else if (shown.stereo && !photoHalves) missing.push(`${tag}: no photo could be taken to tell which eye the picture holds.`);
+      results.push(...describeProbe(tag, clip, source, faults, missing));
+      if (shown.stereo) { const why = 'no independently known left and right picture was recorded, so which eye the clip holds is not read'; results.push(`${tag} eye pixels: NOT PROVEN, ${why}.`); missing.push(`${tag}: ${why}.`); }
     }
     const again = await get(`${base}/video?id=${encodeURIComponent(clip.id)}`);
     // A second read the panel answered with no clip is a clip that vanished; one that got no answer is no reading.
@@ -208,12 +191,13 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     for (let first = true; first || (!clip && Date.now() < until); first = false) {
       if (!first) await sleep(Math.min(500, Math.max(1, until - Date.now())));
       const read = await listed(Math.max(1000, Math.min(5000, until - Date.now())));
-      unread = read === null || phaseOf(read) === 'not read';
+      // A finished row is a reading by itself; only a reply with neither a recognized phase nor that row is unread.
+      unread = !Array.isArray(read?.videos) || (phaseOf(read) === 'not read' && !read.videos.some(entry => entry.id === id));
       if (unread) continue;
       library = read;
       phase = phaseOf(read);
       clip = read.videos.find(entry => entry.id === id);
-      active = read.video?.id === id && phaseOf(read) !== 'idle';
+      active = read.video?.id === id && !['idle', 'not read'].includes(phase);
     }
     return { library, clip, unread, active, phase };
   }
@@ -221,8 +205,9 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   // Whether the owned clip is the one being recorded right now; null when the library could not be read.
   async function recordingNow(id) {
     const read = await listed(5000);
-    if (read === null || phaseOf(read) === 'not read') return null;
-    return { recording: read.video?.id === id && read.video?.phase === 'recording', finished: read.videos.find(entry => entry.id === id) };
+    const finished = Array.isArray(read?.videos) ? read.videos.find(entry => entry.id === id) : undefined;
+    if (!finished && (read === null || phaseOf(read) === 'not read')) return null;
+    return { recording: read.video?.id === id && read.video?.phase === 'recording', finished };
   }
 
   async function resize() {

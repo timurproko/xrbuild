@@ -7,12 +7,12 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { test } from 'node:test';
-import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { optionsFor, runCheck } from './fixtures/check-options.mjs';
 import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewGaps, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, shownPath, presentResults, recordingCue, refreshRepeats, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './engine.mjs';
 import { replayFaults, sweepRows, tensorrtGaps, tensorrtState, tuneVerdicts } from './tune.mjs';
+import { recordingsCheck } from './recordings-check.mjs';
 import { renderFaults, renderGaps } from './render-results.mjs';
 import { eyeWidthFaults, eyeWidthGaps, inputsFaults, presentGaps, shakeSyncGap } from './summaries.mjs';
 import { timelineReading } from './timeline.mjs';
@@ -674,24 +674,19 @@ const VIDEO_TITLES = {
   settling: 'does not fail a clip that is still saving at teardown once it settles',
   slow: 'ends its teardown read within the settlement budget and does not call an unread library a live recorder',
   unswitchable: 'leaves a display that cannot switch views incomplete',
-  valid: 'keeps the eye unproven for a steady left-consistent clip with untimed photos, while its resize and app-end clips are complete and decoded',
-  wrongeye: 'keeps a steady right-consistent clip unproven, never failed, since untimed photos are no witness',
+  valid: 'keeps the eye unproven without a known reference, while its resize and app-end clips are complete and decoded',
   busy: 'leaves a library that answers 429 for every clip read incomplete, never failed',
   unreadbase: 'starts no resize or app-end recording when the library cannot be read before it',
-  ambiguous: 'leaves a clip whose picture changes between equal ends incomplete, never Left or Failed',
   stoponly: 'fails a resize whose clip ended only when the cleanup Stop ended it',
   stoperror: 'fails a resize whose clip ended only by a Stop that then answered an error',
   earlyend: 'fails a resize whose clip had already ended before the display changed view',
   second429: 'leaves a second whole read that is busy incomplete, not failed',
   second404: 'fails a clip that is gone when it is read a second time',
-  monoref: 'never splits a photo the panel stored as one picture, and leaves the eye incomplete',
-  changed: 'leaves the eye incomplete when the photo taken during the recording shows the scene changed',
   endearly: 'fails an app-end clip that had already finished before the app closed',
   noclose: 'leaves the app-end save unobserved when the stop that should close the app fails after the clip was seen recording',
   drift: 'still checks the codec when the display changed its size, and leaves only the size comparisons incomplete',
 };
-// A steady left-consistent clip with untimed photos is the one reading these real clips leave unproven.
-const EYE_UNPROVEN = 'Video mpeg4 3D: the steady picture is consistent with the left half of the photos taken around it, but untimed photos cannot prove which eye was recorded.';
+const EYE_UNPROVEN = 'Video mpeg4 3D: no independently known left and right picture was recorded, so which eye the clip holds is not read.';
 for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${VIDEO_TITLES[mode]}`, async t => {
   const switchable = mode !== 'unswitchable';
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-video' });
@@ -700,14 +695,12 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
   const calls = [];
   let phase = 'idle', flat = false;
   const views = [], asked = [];
-  // The real modes serve a clip made by the shipped FFmpeg: one steady colour, red for the left eye and blue for the wrong one, against a photo of red and blue halves.
-  const real = ['valid', 'wrongeye', 'busy', 'unreadbase', 'ambiguous', 'stoponly', 'stoperror', 'earlyend', 'second429', 'second404', 'drift', 'monoref', 'changed', 'endearly', 'noclose'].includes(mode), W = real ? 320 : 1920, H = real ? 120 : 1080, ms = real ? 6000 : 6100;
+  // The real modes serve a clip made by the shipped FFmpeg.
+  const real = ['valid', 'busy', 'unreadbase', 'stoponly', 'stoperror', 'earlyend', 'second429', 'second404', 'drift', 'endearly', 'noclose'].includes(mode), W = real ? 320 : 1920, H = real ? 120 : 1080, ms = real ? 6000 : 6100;
   const bin = path.join(fileURLToPath(new URL('../../.cache/native-deps/ffmpeg/bin', import.meta.url)));
   if (real && !fs.existsSync(path.join(bin, 'ffmpeg.exe'))) return t.skip('the shipped FFmpeg is not in the cache');
-  const scene = mode === 'ambiguous' ? ['-f', 'lavfi', '-i', `color=c=0xff0000:s=${W}x${H}:r=30:d=2`, '-f', 'lavfi', '-i', `color=c=0x0000ff:s=${W}x${H}:r=30:d=2`, '-f', 'lavfi', '-i', `color=c=0xff0000:s=${W}x${H}:r=30:d=2`, '-filter_complex', 'concat=n=3:v=1:a=0'] : ['-f', 'lavfi', '-i', `color=c=${mode === 'wrongeye' ? '0x0000ff' : '0xff0000'}:s=${W}x${H}:r=30:d=6`];
+  const scene = ['-f', 'lavfi', '-i', `color=c=0xff0000:s=${W}x${H}:r=30:d=6`];
   const mp4 = real ? (execFileSync(path.join(bin, 'ffmpeg.exe'), ['-v', 'error', ...scene, '-c:v', 'mpeg4', '-g', '30', '-pix_fmt', 'yuv420p', '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov', 'pipe:1'], { maxBuffer: 1 << 26 })) : null;
-  const photo = real ? stereoPhoto() : null, swapped = real ? stereoPhoto(true) : null;
-  let shots = 0;
   const clips = { flat: { id: '20261231-100000-station-ab12', width: W, height: H, platform: 'station', durationMs: ms, state: 'complete' }, deep: { id: '20261231-100100-station-cd34', width: W, height: H, platform: 'station', durationMs: ms, state: 'complete' } };
   const clip = () => flat ? clips.flat : clips.deep, taken = [];
   // Each start is a clip of its own, as the panel's are; one still recording is listed only once it has ended.
@@ -733,8 +726,6 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
       if (url.pathname === '/api/run/view' && req.method === 'POST') { if (!switchable) return send({ error: 'its display has no switchable session' }, 409); flat = JSON.parse(body).flat === true; views.push(flat ? '2D' : '3D'); if (pending && !(starts === 3 && ['stoponly', 'stoperror'].includes(mode))) { if (mode !== 'unlisted') taken.push({ ...pending, state: 'partial', reason: "The app's size changed while recording." }); pending = null; recording = false; } return send({}); }
       if (url.pathname === '/api/screenshots/video-formats') return send(mode === 'refused' ? { formats: [], reason: 'Intel Quick Sync recording is not available in this release.' } : { formats: mode === 'drift' ? ['h264'] : real ? ['mpeg4'] : ['h264', 'hevc'] });
       if (url.pathname === '/api/host' && real) return send({ exe: path.join(bin, 'app-host.exe') });
-      if (url.pathname === '/api/screenshots/capture' && real) return send({ id: `photo${++shots}`, layout: mode === 'monoref' ? 'single' : 'sbs' });
-      if (url.pathname === '/api/screenshots/image' && real) { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(mode === 'changed' && url.searchParams.get('id') === 'photo2' ? swapped : photo); }
       if (url.pathname === '/api/screenshots/list' && mode === 'preunread' && !starts) return send({ error: 'unreadable' }, 500);
       if (url.pathname === '/api/screenshots/list' && mode === 'unreadbase' && starts >= 2 && !pending && !calls.at(-2).includes('video-stop')) return send({ error: 'unreadable' }, 500);
       if (url.pathname === '/api/screenshots/video-start') { asked.push(JSON.parse(body || '{}').format); recording = true; pending = { ...clip(), id: `${clip().id.slice(0, -4)}${String(++starts).padStart(4, '0')}` }; return send({ id: pending.id }); }
@@ -767,24 +758,20 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
   }
   if (mode === 'refused') { assert.deepEqual(faults, []); assert.deepEqual(missing, ['Video: this PC records no video format (Intel Quick Sync recording is not available in this release.).']); assert.ok(!calls.some(call => call.includes('video-start'))); return assert.match(text, /Video: not tested, this PC records no video format \(Intel Quick Sync/); }
   if (mode === 'preunread') { assert.deepEqual(faults, []); assert.ok(!calls.some(call => call.includes('video-start') || call.includes('video-stop')), 'an unread baseline starts and stops no recording'); assert.equal(missing.filter(line => /^Video (?:H\.264|HEVC) [23]D: .*could not be read before/.test(line)).length, 4, missing.join(' | ')); return assert.match(text, /Video H\.264 2D: not recorded, the library could not be read before it started/); }
-  if (mode === 'valid') { assert.deepEqual(faults, []); assert.deepEqual(missing, [EYE_UNPROVEN], 'a steady match with untimed photos leaves only the eye unproven; the resize and app-end clips are complete'); assert.match(text, /mpeg4 3D eye pixels: NOT PROVEN, the steady picture is consistent with the left half/); assert.match(text, /Video mpeg4 3D mode: listed as 320x120 \(a 3D run records one eye\)/); assert.doesNotMatch(text, /one picture at the display's size/); assert.match(text, /Video resize: the clip is partial.*size changed.*the recorder is idle/); assert.match(text, /Video resize decoded: \d+ pictures/); assert.match(text, /Video app end: the clip was saved as complete/); assert.doesNotMatch(text, /ended only when stopped/); return; }
-  if (mode === 'ambiguous') { assert.deepEqual(faults, [], 'a changing picture is no observed wrong eye'); assert.deepEqual(missing, ["Video mpeg4 3D: the clip's picture changes, so it cannot say which eye it holds."]); return assert.match(text, /eye pixels: NOT PROVEN/); }
+  if (mode === 'valid') { assert.deepEqual(faults, []); assert.deepEqual(missing, [EYE_UNPROVEN], 'no known left and right picture leaves only the eye unproven; the resize and app-end clips are complete'); assert.match(text, /mpeg4 3D eye pixels: NOT PROVEN, no independently known left and right picture/); assert.match(text, /Video mpeg4 3D mode: listed as 320x120 \(a 3D run records one eye\)/); assert.doesNotMatch(text, /one picture at the display's size/); assert.match(text, /Video resize: the clip is partial.*size changed.*the recorder is idle/); assert.match(text, /Video resize decoded: \d+ pictures/); assert.match(text, /Video app end: the clip was saved as complete/); assert.doesNotMatch(text, /ended only when stopped/); return; }
   if (mode === 'stoponly' || mode === 'stoperror') { assert.deepEqual(faults, ['Video resize: the clip was still recording when the wait ended, so the display changing size did not end it.'], 'the cleanup Stop never decides the outcome'); assert.deepEqual(missing, [EYE_UNPROVEN]); if (mode === 'stoperror') assert.match(text, /stopping answered/); return; }
-  if (mode === 'monoref') { assert.deepEqual(faults, []); return assert.deepEqual(missing, ['Video mpeg4 3D: no photo could be taken to tell which eye the picture holds.']); }
-  if (mode === 'changed') { assert.deepEqual(faults, []); return assert.deepEqual(missing, ["Video mpeg4 3D: the app's picture changed between the photo taken before the recording and the one taken during it, so the photos do not agree."]); }
   if (mode === 'endearly') { assert.deepEqual(faults, ['Video app end: the clip was already complete before the app closed, so closing did not save it.']); return assert.deepEqual(missing, [EYE_UNPROVEN]); }
   if (mode === 'earlyend') { assert.deepEqual(faults, ['Video resize: the clip was already complete before the display changed view, so the change did not end it.']); return assert.deepEqual(missing, [EYE_UNPROVEN]); }
   if (mode === 'second429') { assert.deepEqual(faults, []); return assert.deepEqual(missing, ['Video mpeg4 2D: the stored bytes could not be read again to compare.', EYE_UNPROVEN, 'Video mpeg4 3D: the stored bytes could not be read again to compare.']); }
   if (mode === 'second404') { assert.deepEqual(faults, ['Video mpeg4 2D: the stored clip disappeared while it was read back.', 'Video mpeg4 3D: the stored clip disappeared while it was read back.']); return assert.deepEqual(missing, [EYE_UNPROVEN]); }
   if (mode === 'drift') { assert.deepEqual(faults, ['Video H.264 2D: stored as mpeg4, not the h264 that was asked for.', 'Video H.264 3D: stored as mpeg4, not the h264 that was asked for.'], 'a wrong codec is still seen when the size was not held'); assert.match(text, /not compared with the display/); assert.match(text, /mode: listed as 320x120/); assert.ok(missing.some(line => /changed its mode or size/.test(line)), missing.join(' | ')); return; }
-  if (mode === 'wrongeye') { assert.deepEqual(faults, [], 'untimed photos never witness a wrong eye'); assert.deepEqual(missing, ['Video mpeg4 3D: the steady picture is consistent with the right half of the photos taken around it, but untimed photos cannot prove which eye was recorded.']); return; }
   if (mode === 'noclose') { assert.deepEqual(faults, ['Video teardown: the recorder is still recording.'], 'the clip the app never closed over is still recording, which is its own fault'); assert.ok(missing.includes('Video app end: the check did not close the app itself, so a save on close was not observed.'), missing.join(' | ')); return assert.match(text, /Video app end: not tested, the check did not close the app/); }
   if (mode === 'busy') { assert.deepEqual(faults, [], 'a busy library is no observed wrong clip'); assert.ok(missing.includes('Video mpeg4 2D: the stored clip could not be fetched.') && missing.includes('Video resize: the stored clip could not be fetched.') && missing.includes('Video app end: the stored clip could not be fetched.'), missing.join(' | ')); return; }
   if (mode === 'unreadbase') { assert.deepEqual(faults, []); assert.equal(asked.length, 2, 'no recording starts on an unread baseline'); assert.ok(missing.includes('Video resize: the library could not be read before the recording.') && missing.includes('Video app end: the library could not be read before the recording.'), missing.join(' | ')); return; }
   if (mode === 'unlisted') return assert.deepEqual(faults.slice(0, 2), ['Video H.264 2D: not listed in Recordings after it stopped.', 'Video H.264 3D: not listed in Recordings after it stopped.']);
   if (mode === 'lingering') return assert.deepEqual(faults, ['Video teardown: the recorder is still recording.']);
   if (mode === 'unread') { assert.deepEqual(faults, [], 'an unread final poll after a saving reply is no live recorder'); assert.equal(missing.at(-1), 'Video teardown: the library could not be read.'); return assert.match(text, /Video teardown: not checked, the library could not be read\./); }
-  if (mode === 'phaseless') { assert.deepEqual(faults, [], 'a reply with no phase is no live recorder'); assert.equal(missing.at(-1), 'Video teardown: the library could not be read.'); return assert.match(text, /Video teardown: not checked, the library could not be read\./); }
+  if (mode === 'phaseless') { assert.deepEqual(faults, [], 'a reply with no phase is no live recorder'); assert.match(text, /Video app end: the clip was saved as complete/, 'a finished row is read without a phase'); assert.equal(missing.at(-1), 'Video teardown: the library could not be read.'); return assert.match(text, /Video teardown: not checked, the library could not be read\./); }
   if (mode === 'slow') { assert.ok(hung, 'the teardown read reached the stand-in'); assert.ok(Date.now() - hung < 7000, `the teardown read outlasted its budget by ${Date.now() - hung} ms`); assert.deepEqual(faults, []); assert.equal(missing.at(-1), 'Video teardown: the library could not be read.'); return assert.match(text, /Video teardown: not checked, the library could not be read\./); }
   if (mode === 'settling') { assert.deepEqual(faults, []); return assert.match(text, /Video teardown: no recording is left running\./); }
   assert.deepEqual(faults, [], 'a clip whose decoding was not observed is not a failure');
@@ -817,14 +804,29 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
   assert.match(text, /Video H\.264 3D source: the app kept its mode and size while it was recorded\./);
 });
 
-// A photo of a stereo display: the left half red, the right half blue.
-function stereoPhoto(swap = false) {
-  const w = 64, h = 16, raw = Buffer.alloc((w * 3 + 1) * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * (w * 3 + 1) + 1 + x * 3; const left = (x < w / 2) !== swap; raw[i] = left ? 255 : 0; raw[i + 2] = left ? 0 : 255; }
-  const chunk = (type, data) => { const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8); out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(zlib.crc32(body), out.length - 4); return out; };
-  const header = Buffer.alloc(13); header.writeUInt32BE(w, 0); header.writeUInt32BE(h, 4); header[8] = 8; header[9] = 2;
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
-}
+// The app exits and keeps its clip between the library read that saw it recording and the Stop the check sends, so no Stop was sent: the run's own stop answers false.
+test('the recordings Video part credits no save on close when the app exited before its own Stop', async () => {
+  let pending = null, seen = false, flat = false, id = 0;
+  const taken = [], stops = [], clip = extra => ({ state: 'complete', durationMs: 6000, width: 320, height: 120, platform: 'station', ...extra });
+  const api = async (port, method, url, body) => {
+    if (url.endsWith('/video-formats')) return { formats: ['h264'] };
+    if (url.endsWith('/api/run/view')) { flat = body.flat; if (pending && id === 3) { taken.push(clip({ id: pending.id, state: 'partial', reason: "The app's size changed." })); pending = null; } return {}; }
+    if (url.endsWith('/api/run/state')) return { status: { stereo: !flat, eyeW: 320, eyeH: 120, pageFps: 60 } };
+    if (url.endsWith('/video-start')) { pending = { id: `clip${++id}` }; return { id: pending.id }; }
+    if (url.endsWith('/video-stop')) { taken.push(clip({ id: pending.id })); pending = null; return {}; }
+    if (url.endsWith('/api/screenshots/list')) {
+      if (pending && id === 4 && seen) { taken.push(clip({ id: pending.id })); pending = null; }
+      seen ||= !!pending && id === 4;
+      return { screenshots: [], videos: taken, video: { id: pending?.id ?? null, phase: pending ? 'recording' : 'idle' } };
+    }
+    return {};
+  };
+  const run = { label: 'App', port: 1, start: async () => {}, stopRun: async () => { stops.push('stop'); return false; } };
+  const outcome = await recordingsCheck(run, { step: () => {}, api, sleep: async () => {}, move: '', wants: part => part === 'video' });
+  assert.equal(stops.length, 1, 'the check asked its own run to stop once');
+  assert.ok(outcome.missing.includes('Video app end: the check did not close the app itself, so a save on close was not observed.'), outcome.missing.join(' | '));
+  assert.ok(!outcome.faults.some(line => line.includes('app end')) && !outcome.results.some(line => /app end: the clip was saved/.test(line)), 'a clip the app saved by itself is no save on close');
+});
 
 // The shake check (XR2-660 part pc-check-hand-shake). Its fixture is the PC's two Dec 25 check 10 hand timelines, trimmed to
 // the tracker wrist of the hand seen most and each draw's sample and display time (packages/sdk/test/data/trim-timelines.mjs).

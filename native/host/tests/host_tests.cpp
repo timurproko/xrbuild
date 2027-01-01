@@ -1947,6 +1947,8 @@ static void testIntelRefusal(const std::wstring& dir) {
   const std::wstring file = dir + L"\\intel.mp4";
   const std::string held = "reserved";
   { std::ofstream reserved(file, std::ios::binary); reserved << held; }
+  const std::string reservedId = fileIdOf(file);
+  const int setups = videorec::frameSetups();
   videorec::Recorder rec;
   std::string reason;
   videorec::Result result;
@@ -1959,6 +1961,9 @@ static void testIntelRefusal(const std::wstring& dir) {
   EXPECT(reason == "Intel Quick Sync recording is not available in this release.");
   // Recorder::poll resets its core, so proven() after it proves nothing: the settled result carries the frame count.
   EXPECT(!result.recorded && result.frames == 0);
+  // Refused before any frame pool was made, and the reservation is the same file, not a copy that holds the same bytes.
+  EXPECT(videorec::frameSetups() == setups);
+  EXPECT(!reservedId.empty() && fileIdOf(file) == reservedId);
   std::ifstream after(file, std::ios::binary);
   EXPECT(std::string(std::istreambuf_iterator<char>(after), {}) == held);
 }

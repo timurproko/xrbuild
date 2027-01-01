@@ -1,4 +1,4 @@
-// Reads a recorded clip back with the `ffprobe` and `ffmpeg` shipped beside the display host: when each picture is shown, which picture a seek lands on and the picture's average colour. The Recorder check has no other way to read a clip (docs/pc-checks.md).
+// Reads a recorded clip back with the `ffprobe` and `ffmpeg` shipped beside the display host: when each picture is shown and which picture a seek lands on. The Recorder check has no other way to read a clip (docs/pc-checks.md).
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,8 +17,7 @@ const run = (program, args, encoding = 'utf8') => new Promise((resolve, reject) 
 });
 
 /**
- * Reads `bytes` (one clip) and returns its codec and size, how many pictures decode, when they are shown, where a seek to the middle lands and
- * the colour of the first picture (`first`) and of every picture of the clip (`samples`), or `{ error }`.
+ * Reads `bytes` (one clip) and returns its codec and size, how many pictures decode, when they are shown and where a seek to the middle lands, or `{ error }`.
  */
 export async function probeClip(tools, bytes) {
   let folder = null;
@@ -34,25 +33,15 @@ export async function probeClip(tools, bytes) {
     const gaps = times.slice(1).map((time, i) => time - times[i]);
     const middle = (times.at(-1) + FRAME_MS) / 2 / 1000;
     const landed = (await run(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', `${middle}%+#1`, '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', input])).split(/\r?\n/).find(Boolean);
-    // One average colour for every decoded picture: a picture that changes on the way, however briefly, is seen changing.
-    const every = await run(tools.ffmpeg, ['-v', 'error', '-i', input, '-vf', 'scale=1:1:flags=area', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], 'buffer');
-    const samples = [];
-    for (let at = 0; at + 3 <= every.length; at += 3) samples.push([...every.subarray(at, at + 3)]);
-    if (!samples.length) return { error: 'the first picture could not be read' };
-    return { codec, width: Number(width), height: Number(height), samples, pictures: times.length, firstMs: times[0], lastMs: times.at(-1), widestGapMs: gaps.length ? Math.max(...gaps) : 0, seekedMs: landed === undefined ? -1 : Number(landed.split(',')[0]) * 1000, first: samples[0] };
+    return { codec, width: Number(width), height: Number(height), pictures: times.length, firstMs: times[0], lastMs: times.at(-1), widestGapMs: gaps.length ? Math.max(...gaps) : 0, seekedMs: landed === undefined ? -1 : Number(landed.split(',')[0]) * 1000 };
   } catch (error) { return { error: error.message, unavailable: error.unavailable === true || !error.message || /^E[A-Z]+:/.test(error.message) }; } finally { if (folder) await rm(folder, { recursive: true, force: true }).catch(() => {}); }
 }
 
-const near = (a, b, tolerance = 40) => a.every((value, i) => Math.abs(value - b[i]) <= tolerance);
-
 /**
- * Words for what a decode shows against the clip's own length: cadence (the widest gap between decoded pictures), a seek into the
- * middle and, for a 3D run, the colour of the picture against the left and right halves of the photos taken before, during and after the
- * recording. A stereo run's clip holds one eye. The photos are not synchronized with the recorded frames and their mean colours cannot see an
- * equal-mean change, so a match in either direction is logged as consistent with that half and is never a proof: the eye stays Not proven
- * (missing) until an independently known or synchronized reference exists. Coded size and the rest of the probe are separate checks.
+ * Words for what a decode shows against the clip's own length: cadence (the widest gap between decoded pictures) and a seek into the
+ * middle. Which eye a 3D run's clip holds is not read here: no known left and right picture is recorded, so the check leaves it unproven.
  */
-export function describeProbe(tag, clip, source, photoHalves, faults = [], missing = []) {
+export function describeProbe(tag, clip, source, faults = [], missing = []) {
   const lines = [];
   const kept = clip.durationMs;
   const cadence = source.pictures < 2 ? 'NOT PROVEN, one picture has no gap to measure' : source.widestGapMs <= 2 * FRAME_MS ? 'even' : `uneven, the widest gap is ${source.widestGapMs.toFixed(0)} ms`;
@@ -61,19 +50,6 @@ export function describeProbe(tag, clip, source, photoHalves, faults = [], missi
   const middle = kept / 2;
   if (!Number.isFinite(source.seekedMs) || source.seekedMs < 0 || Math.abs(source.seekedMs - middle) > 1000) faults.push(`${tag}: a seek to the middle ${!(source.seekedMs >= 0) ? 'showed no picture' : 'landed far from the middle'}.`);
   lines.push(`${tag} seek: ${source.seekedMs >= 0 ? (Math.abs(source.seekedMs - middle) <= 1000 ? `a seek to the middle showed the picture at ${(source.seekedMs / 1000).toFixed(1)} s` : `a seek to the middle landed at ${(source.seekedMs / 1000).toFixed(1)} s, far from ${(middle / 1000).toFixed(1)} s`) : 'a seek to the middle showed no picture'}.`);
-  if (!photoHalves) return lines;
-  const unproven = why => { missing.push(`${tag}: ${why}.`); lines.push(`${tag} eye pixels: NOT PROVEN, ${why}.`); };
-  const leftMatch = near(source.first, photoHalves.left), rightMatch = near(source.first, photoHalves.right);
-  // The photos and the clip's colours agree or not; untimed photos cannot show the scene was steady, so a match is only noted, never a proof of the eye.
-  const apart = [['during', photoHalves.mid], ['after', photoHalves.after]].find(([, photo]) => photo && (!near(photoHalves.left, photo.left, 24) || !near(photoHalves.right, photo.right, 24)));
-  if (near(photoHalves.left, photoHalves.right, 8)) unproven("the photo's two halves are one colour, so the picture cannot say which eye it holds");
-  else if (!photoHalves.mid || !photoHalves.after) unproven(`no photo could be taken ${photoHalves.mid ? 'after' : 'during'} the recording to show the app kept its picture`);
-  else if (apart) unproven(`the app's picture changed between the photo taken before the recording and the one taken ${apart[0]} it, so the photos do not agree`);
-  else if (!source.samples?.length || !source.samples.every(sample => near(sample, source.first))) unproven("the clip's picture changes, so it cannot say which eye it holds");
-  else if (leftMatch && rightMatch) unproven('the picture is within tolerance of both halves of the photo, so it cannot say which eye it holds');
-  else if (leftMatch) unproven('the steady picture is consistent with the left half of the photos taken around it, but untimed photos cannot prove which eye was recorded');
-  else if (rightMatch) unproven('the steady picture is consistent with the right half of the photos taken around it, but untimed photos cannot prove which eye was recorded');
-  else unproven('the picture matches neither half of the photos taken around it, so the app may have changed');
   return lines;
 }
 

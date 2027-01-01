@@ -388,7 +388,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // it builds any frames; main.cpp and host_tests.cpp follow. Prerequisite admission, setup resources and dependency pins are unchanged.
 // Reviewed for the Intel refusal by vendor: video_recorder.cpp/.h add refusalFor(), which unavailableOn() applies to the rendering device before
 // any frame or encoder is set up, and host_tests.cpp starts the Recorder on an Intel adapter named by DXGI and asserts the fixed Intel reason, no proven frame and an unchanged reserved file. Prerequisite admission, setup resources and dependency pins are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'f197afc6c0152e0085f9d3cf40b49bb2f0e3375825dc1ab6efd4619324159ea3';
+// Reviewed for the Intel refusal's frame-setup witness: video_recorder.cpp/.h count the frame pools Start sets up (frameSetups()) and host_tests.cpp asserts
+// an Intel refusal set up none and left the reserved file's identity unchanged. Prerequisite admission, setup resources and dependency pins are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = '510dbfd7216e640fa41b138f5bb64fbb341798fd27b9eaa112860e4f8f3d26d2';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

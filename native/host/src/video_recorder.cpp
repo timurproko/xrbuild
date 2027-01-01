@@ -110,7 +110,10 @@ struct Pipeline {
   }
 };
 
+std::atomic<int> g_frameSetups{0};
+
 bool makeFrames(Pipeline* p, ID3D11Device* device, Size size, std::string* why) {
+  g_frameSetups++;
   p->hw = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA);
   if (!p->hw) { *why = "The GPU could not be shared with the video encoder."; return false; }
   auto* d3 = static_cast<AVD3D11VADeviceContext*>(reinterpret_cast<AVHWDeviceContext*>(p->hw->data)->hwctx);
@@ -324,6 +327,8 @@ std::string unavailableOn(ID3D11Device* device) {
   if (std::string why = unavailable(); !why.empty()) return why;
   return device ? refusalFor(vendorOf(device)) : std::string();
 }
+
+int frameSetups() { return g_frameSetups; }
 
 std::string refusalFor(unsigned vendor) {
   return vendor == 0x8086 ? "Intel Quick Sync recording is not available in this release." : std::string();
