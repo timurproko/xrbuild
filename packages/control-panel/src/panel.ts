@@ -2710,6 +2710,7 @@ export class Panel {
                   note(`XR Build Dev launch: ${progress.describe()}`);
                 }
               },
+              oversized: (bytes, limit) => this.headsetStartup?.dropFrameReport(bytes, limit),
               frame: report => {
                 const result = this.headsetFrame(HEADSET_RUNTIME_ORIGIN, report);
                 if (result === 204) switch (report?.stage) {

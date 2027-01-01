@@ -18,6 +18,7 @@ import { retireOldRunPresets } from './portable-run-store.ts';
 import { isUiModule, serveUiModule, serveVendorModule } from './ui-modules.ts';
 import { isHeadsetConnection } from './headset-adb.ts';
 import { MAX_EYE_PNG_BYTES } from './headset-eye-capture.ts';
+import { HEADSET_FRAME_REPORT_LIMIT } from './headset-runtime-gateway.ts';
 import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, resolveServedFile, sendJson, serveStatic, watchAssets } from './http.ts';
 import { saveManifest, type Manifest, type Project, readProject } from './projects.ts';
 import type { HeadsetReport } from './headset-startup.ts';
@@ -595,7 +596,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (headsetReport) {
       const origin = managedAppOrigin(req.headers.origin);
       if (!origin) throw new HttpError(403, 'Origin is not a managed app origin');
-      const raw = await readBody(req, 256);
+      const raw = await readBody(req, HEADSET_FRAME_REPORT_LIMIT);
       let body: HeadsetReport | null;
       try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'Invalid headset startup report'); }
       res.writeHead(panel.headsetFrame(origin, body), { 'access-control-allow-origin': origin, vary: 'Origin', 'cache-control': 'no-store' }).end();
