@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import type { VoiceAssistant } from '../assistant.ts';
 import { describe } from '../validator.ts';
 import type { VoiceEvent } from '../types.ts';
-import type { ModelStatus } from '../model/client.ts';
+import type { ModelStatusSource } from '../model/client.ts';
 import { PHRASES, UNSEEN_PHRASES, COMMAND_KINDS, LANGUAGES } from '../test-app/phrases.ts';
 import { percent, runReplay, summarize, type PhraseResult } from '../test-app/replay.ts';
 
@@ -20,7 +20,7 @@ interface Entry { at: number; event: VoiceEvent }
  * 120 phrases of the test app against the model to get accuracy per language and kind of command. Off unless the app turns
  * the setting on; an app that does not declare Voice Assistant never loads it.
  */
-export function DeveloperView({ assistant, status, onClose }: { assistant: VoiceAssistant; status?: () => ModelStatus; onClose?: () => void }) {
+export function DeveloperView({ assistant, model: source, onClose }: { assistant: VoiceAssistant; model?: ModelStatusSource; onClose?: () => void }) {
   const [log, setLog] = useState<Entry[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -28,6 +28,9 @@ export function DeveloperView({ assistant, status, onClose }: { assistant: Voice
   const [replay, setReplay] = useState<{ results: PhraseResult[]; running: boolean; done: number; total: number } | null>(null);
   const [rules, setRules] = useState(true);
   const abort = useRef<AbortController | null>(null);
+  // Drawn again at each change of the model's status, so loading gives way to ready or failed as it happens.
+  const subscribe = useCallback((listener: () => void) => source ? source.subscribe(listener) : () => {}, [source]);
+  const model = useSyncExternalStore(subscribe, () => source?.status);
   useEffect(() => assistant.subscribe(event => setLog(entries => [...entries.slice(-199), { at: performance.now(), event }])), [assistant]);
   useEffect(() => assistant.registry.subscribe(() => setDeclared(n => n + 1)), [assistant]);
   void declared;
@@ -49,7 +52,6 @@ export function DeveloperView({ assistant, status, onClose }: { assistant: Voice
   };
   const summary = replay && !replay.running ? summarize(replay.results) : null;
   const awaiting = assistant.awaiting;
-  const model = status?.();
   const controls = assistant.registry.allControls();
   const actions = assistant.registry.allActions();
 
@@ -58,7 +60,7 @@ export function DeveloperView({ assistant, status, onClose }: { assistant: Voice
       <strong>Voice Assistant · developer view</strong>
       {onClose ? <button style={small} onClick={onClose}>Close</button> : null}
     </div>
-    <div data-voice="model-status">Commands model: {model ? `${model.state}${model.device ? ` on ${model.device}` : ''}${model.loadMs ? ` · loaded in ${Math.round(model.loadMs)} ms` : ''}${model.message ? ` · ${model.message}` : ''}` : 'not started'}</div>
+    <div data-voice="model-status">Commands model: {model ? `${model.state}${model.state === 'loading' && model.total ? ` ${Math.round(100 * (model.loaded ?? 0) / model.total)}%` : ''}${model.device ? ` on ${model.device}` : ''}${model.loadMs ? ` · loaded in ${Math.round(model.loadMs)} ms` : ''}${model.message ? ` · ${model.message}` : ''}` : 'not started'}</div>
     <form onSubmit={event => { event.preventDefault(); void send(text); }} style={{ margin: '8px 0' }}>
       <input data-voice="input" style={field} value={text} onChange={event => setText(event.target.value)} placeholder="Type a command" disabled={busy} autoComplete="off" />
     </form>

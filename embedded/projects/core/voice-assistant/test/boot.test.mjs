@@ -21,8 +21,10 @@ const DIFFERING = data => `(async () => {
   return different;
 })()`;
 
-test('the app starts through main.tsx without an error and draws its test app', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async () => {
-  const { withBrowser } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing')).href);
+const browser = async () => (await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing')).href)).withBrowser;
+
+/** Builds src/main.tsx as a window loads it and serves it; `use` gets the port and the query that points every model host at it. */
+async function withApp(use) {
   const root = fileURLToPath(new URL('../', import.meta.url));
   const entry = fileURLToPath(new URL('../src/main.tsx', import.meta.url));
   const [bundle] = await build({
@@ -40,16 +42,21 @@ test('the app starts through main.tsx without an error and draws its test app', 
     res.end(output.type === 'chunk' ? output.code : output.source);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  try {
+  // No model or speech file is fetched: every host the app reads them from is this server, which has none.
+  const port = server.address().port, here = encodeURIComponent(`http://127.0.0.1:${port}/none/`);
+  const hosts = ['voice-models', 'voice-runtime', 'voice-speech-runtime', 'voice-speech-models'].map(name => `${name}=${here}`).join('&');
+  try { await use(port, hosts); } finally { await new Promise(resolve => server.close(resolve)); }
+}
+
+test('the app starts through main.tsx without an error and draws its test app', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async () => {
+  const withBrowser = await browser();
+  await withApp(async (port, hosts) => {
     await withBrowser(async ({ send, on, navigate, evaluate }) => {
       const thrown = [];
       // A speech file the server does not have fails its worker, which is expected here and not a start-up error.
       on('Runtime.exceptionThrown', ({ exceptionDetails }) => { const said = exceptionDetails.exception?.description ?? exceptionDetails.text; if (!/speech worker failed/.test(said)) thrown.push(said); } );
       await send('Runtime.enable');
       await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 800, deviceScaleFactor: 1, mobile: false });
-      // No model or speech file is fetched: every host the app reads them from is this server, which has none.
-      const port = server.address().port, here = encodeURIComponent(`http://127.0.0.1:${port}/none/`);
-      const hosts = ['voice-models', 'voice-runtime', 'voice-speech-runtime', 'voice-speech-models'].map(name => `${name}=${here}`).join('&');
       await navigate(`http://127.0.0.1:${port}/?${hosts}`, 'true');
       // The app marks the body ready after three drawn frames, which its start-up reaches only if nothing before it threw.
       for (let waited = 0; !await evaluate("document.body.classList.contains('ready')"); waited += 100) {
@@ -63,5 +70,24 @@ test('the app starts through main.tsx without an error and draws its test app', 
       const drawn = await evaluate(DIFFERING(data));
       assert.ok(drawn > 5000, `the test app is drawn over the background: ${drawn} pixels differ`);
     });
-  } finally { await new Promise(resolve => server.close(resolve)); }
+  });
+});
+
+// Reported: the developer view kept saying the commands model was loading after it was ready. It read the status only when
+// something else drew it again. Here the model files are missing, so loading must give way to failed on its own.
+test('the developer view shows the commands model leave loading', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async () => {
+  const withBrowser = await browser();
+  await withApp(async (port, hosts) => {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      const status = `document.querySelector('[data-voice="model-status"]')?.textContent`;
+      await navigate(`http://127.0.0.1:${port}/?voice-developer&${hosts}`, `!!${status}`);
+      let said = await evaluate(status);
+      for (let waited = 0; !said.startsWith('Commands model: failed'); waited += 100) {
+        assert.ok(waited < 20000, `the status still says: ${said}`);
+        await sleep(100);
+        said = await evaluate(status);
+      }
+      assert.match(said, /^Commands model: failed · \S/, 'it names why');
+    });
+  });
 });

@@ -14,6 +14,9 @@ if (!target || !route?.startsWith('/preview/') || !token) {
   document.body.textContent = 'Invalid preview address.';
 } else {
   const frame = document.querySelector('#preview');
+  // An app that declares Voice Assistant may ask for the microphone, from its own origin only; the browser still asks the
+  // person. The policy is read when the frame navigates, so it is set before its address.
+  if (params.get('microphone') === '1') frame.allow = `fullscreen; xr-spatial-tracking; microphone ${target.origin}`;
   // Install the bridge before navigating the iframe: dev-origin app modules may report immediately.
   let notice = null;
   const clearNotice = () => {
