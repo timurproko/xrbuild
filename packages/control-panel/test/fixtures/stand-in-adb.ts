@@ -60,6 +60,10 @@ export class StandInAdb {
   holder?: ChildProcess;
   readonly holdSerials: string[] = [];
   usbRestartMs = 0;
+  /** The adb server has lost the plugged-in Quest: it lists no USB row until the server restarts. */
+  serverLostUsb = false;
+  /** The Quest dropped off USB with its cable in: it comes back when its adb restarts in USB mode (`adb usb`). */
+  usbDropped = false;
   wifiAddressFailures = 0;
   wifiUnreachable = false;
   private restartingUntil = 0;
@@ -94,11 +98,16 @@ export class StandInAdb {
     const ok = (stdout = ''): AdbResult => ({ code: 0, stdout, stderr: '' }), fail = (stdout: string): AdbResult => ({ code: 1, stdout, stderr: '' });
     const rest = [...args], serial = rest[0] === '-s' ? (rest.shift(), rest.shift()) : undefined;
     const [verb, ...tail] = rest;
-    const usb = Date.now() >= this.restartingUntil ? this.quest.cable : null;
+    const usb = Date.now() >= this.restartingUntil && !this.serverLostUsb && !this.usbDropped ? this.quest.cable : null;
     if (serial && serial !== usb && serial !== this.wifiLink) return fail(`error: device '${serial}' not found`);
     // adb refuses a command for a device that is listed but not ready, as it does for a sleeping Quest's dropped Wi-Fi link.
     const listed = serial && this.stateOf(serial === usb);
     if (listed && listed !== 'device') return fail(listed === 'unauthorized' ? 'error: device unauthorized.' : `error: device ${listed}`);
+    // The host server: a restart drops every transport, the Wi-Fi link included, and looks for USB devices again.
+    if (verb === 'kill-server') { this.serverLostUsb = false; this.wifiLink = null; return ok(); }
+    if (verb === 'start-server') return ok();
+    if (verb === 'server-status') return ok('usb_backend: NATIVE\r\nversion: "37.0.4-14542204"\r\nexecutable_absolute_path: "C:\\\\tools\\\\adb.exe"\r\n');
+    if (verb === 'usb' && serial && serial === this.wifiLink) { this.quest.listening = false; this.wifiLink = null; this.usbDropped = false; return ok('restarting in USB mode\r\n'); }
     if (verb === 'devices') {
       const lines = ['List of devices attached'];
       if (usb) lines.push(this.line(usb, true));

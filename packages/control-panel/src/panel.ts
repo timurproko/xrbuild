@@ -46,6 +46,7 @@ import { stampedControllerMapping, type StampedControllerMapping } from './contr
 import { launchBlocker, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
 import { dataDir, log } from './env.ts';
 import { HeadsetWake, ManualHeadsetStartup, type HeadsetReport } from './headset-startup.ts';
+import { recoverCable, windowsQuestUsb, type QuestUsb } from './headset-usb.ts';
 import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, HeadsetUnreachable, headsetUnreachable, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type AdbDevice, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, reserveHeadsetRuntimeGateway, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
 import { prepareHeadsetDev } from './headset-dev-prewarm.ts';
@@ -2007,18 +2008,33 @@ export class Panel {
     this.headsetRuntimeStatusReads.delete('cable');
   }
 
+  /** Windows' USB list for the Quest, read on each Disconnected press. */
+  questUsb: () => Promise<QuestUsb> = windowsQuestUsb;
+  /** No Run, start, job or Debug test uses adb, so a recovery that drops adb's links hurts nothing. */
+  private adbIdle(): boolean { return !this.runner.busy && !this.preparingPreview && !this.preparingNativeRun && !this.debugTestHeld && !this.jobs.active().length; }
+
   refreshCableStatus(): Promise<HeadsetStatus> {
     if (this.cableRefresh) return this.cableRefresh;
     this.invalidateCableStatus();
     const work = (async () => {
-      const first = await this.headsetStatus('cable');
-      if (!first.quest) {
-        const link = await this.headsetAdb();
+      // Read-only and slow to start, so it runs beside adb's reads.
+      const windows = this.questUsb().catch((): QuestUsb => ({ entries: null }));
+      let found = await this.headsetStatus('cable');
+      const link = await this.headsetAdb();
+      if (!found.quest) {
         await link.reconnectOfflineCable(this.confirmedCableSerial, () => !this.runner.busy && !this.preparingPreview && !this.preparingNativeRun && !this.jobs.active().length);
         this.invalidateCableStatus();
-        return this.headsetStatus('cable');
+        found = await this.headsetStatus('cable');
       }
-      return first;
+      if (!link.adb) return found;
+      const fresh = () => { this.invalidateCableStatus(); return this.headsetStatus('cable'); };
+      const press = recoverCable(found, { run: link.adb, exe: await pinnedAdb(this.workspace), windows, idle: () => this.adbIdle(), read: fresh })
+        .catch(() => ({ status: found, line: 'the reading failed' }));
+      const logged = press.then(({ line }) => log(`[panel] Disconnected press: ${line}`));
+      // A Quest or a problem adb named is the answer; the reading is still logged.
+      if (found.quest || found.problem) return found;
+      await logged;
+      return (await press).status;
     })().finally(() => { if (this.cableRefresh === work) this.cableRefresh = null; });
     this.cableRefresh = work;
     return work;
