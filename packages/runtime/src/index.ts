@@ -708,7 +708,7 @@ export class Runtime {
       throw error;
     }
     if (!current()) { await this.endXrSession(session); return; }
-    if (this.immersiveRun && this.xrInputs.live && mode === 'immersive-ar' && session.environmentBlendMode !== 'alpha-blend') {
+    if ((this.xrRequiresMr || (this.immersiveRun && this.xrInputs.live)) && mode === 'immersive-ar' && session.environmentBlendMode !== 'alpha-blend') {
       await this.endXrSession(session);
       if (!await this.offerNativeVr(xr)) this.immersiveRun?.report('rejected');
       return;
@@ -806,8 +806,12 @@ export class Runtime {
     return this.xrControllerStates;
   }
 
+  private get xrRequiresMr(): boolean {
+    return this.xrInputs.mode === 'mr' && typeof document !== 'undefined' && !!document.querySelector?.('meta[name=app-xr-test-mr]');
+  }
+
   private async offerNativeVr(xr: XrSystemLike): Promise<boolean> {
-    if (!await detectXrMode(xr, 'immersive-vr') || this.disposed || !this.immersiveRun?.usable()) return false;
+    if (this.xrRequiresMr || !await detectXrMode(xr, 'immersive-vr') || this.disposed || !this.immersiveRun?.usable()) return false;
     this.xrMode = 'immersive-vr';
     this.xrOutput.switchable = false;
     this.xrOutput.appearance = 'vr';
@@ -832,7 +836,8 @@ export class Runtime {
     const managed = this.xrInputs.mode;
     let fellBack = false;
     this.xrOutput.switchable = !!preview && this.xrInputs.live && this.xrOptions.passthroughBackground !== false;
-    if (managed) ({ mode: this.xrMode, fellBack } = await detectMode(xr, this.xrOutput.switchable ? 'mr' : managed));
+    if (this.xrRequiresMr) this.xrMode = await detectXrMode(xr, 'immersive-ar');
+    else if (managed) ({ mode: this.xrMode, fellBack } = await detectMode(xr, this.xrOutput.switchable ? 'mr' : managed));
     else this.xrMode = await detectXrMode(xr, this.xrOptions.mode);
     if (this.disposed) return;
     if (preview) {

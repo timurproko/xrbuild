@@ -32,6 +32,6 @@ export function voiceResults(rows) {
 /** The runner Debug Tests calls: one run of the chosen app on the Quest, the questions, then the log lines. */
 export async function voiceMicrophoneCheck(run, step, io, begin) {
   begin();
-  step(`starting ${run.label} on the Quest over the cable. Put on the headset, allow the microphone when it asks and answer each question.`);
+  step(`starting ${run.label} on the Quest over the cable.`);
   return { phases: [], results: voiceResults(await collectVoice(run, io)) };
 }

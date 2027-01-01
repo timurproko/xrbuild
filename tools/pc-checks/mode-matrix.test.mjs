@@ -3,17 +3,13 @@ import assert from 'node:assert/strict';
 import { framesBetween, MODE_LANES, matrixResults, summarize } from './mode-matrix.mjs';
 import { partsFor } from './parts.mjs';
 
-// XR2-963: the Headset VR and MR steps the Debug Tests list, in the order All steps runs them.
-test('Headset VR and MR lists every Cable and Wi-Fi, XR Build Dev and Meta Browser, Dev server and Built lane, then the native reference', () => {
-  assert.deepEqual(partsFor('mode').map(p => p.name), [
-    'Cable · XR Build Dev · Dev server', 'Cable · XR Build Dev · Built', 'Cable · Meta Browser (manual) · Dev server', 'Cable · Meta Browser (manual) · Built',
-    'Wi-Fi · XR Build Dev · Dev server', 'Wi-Fi · XR Build Dev · Built', 'Wi-Fi · Meta Browser (manual) · Dev server', 'Wi-Fi · Meta Browser (manual) · Built',
-    'Native VR reference']);
+// The five-minute wearer request keeps one default comparison and no native or manual-entry repeat.
+test('Headset VR and MR offers a single Cable � XR Build Dev � Dev server step', () => {
+  assert.deepEqual(partsFor('mode'), [{ id: 'cable-xr-dev', name: 'Cable � XR Build Dev � Dev server' }]);
 });
 
-test('only the cable XR Build Dev Dev server lane starts in saved MR as well as saved VR', () => {
-  assert.deepEqual(MODE_LANES.filter(l => l.starts.includes('mr')).map(l => l.id), ['cable-xr-dev']);
-  assert.ok(MODE_LANES.every(l => l.starts[0] === 'vr'));
+test('recording checks retain both links independently of the shorter Headset VR and MR run', () => {
+  assert.deepEqual(MODE_LANES.map(lane => [lane.connection, lane.entry, lane.server]), [['cable', 'runtime', 'dev'], ['wifi', 'runtime', 'dev']]);
 });
 
 test('without a frame histogram, one appearance reads as per-second frame-time percentiles, the refresh rate its page rate points to and the frames missed against it', () => {

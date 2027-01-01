@@ -12,13 +12,13 @@ import { createServer } from '../src/server.ts';
 import type { CheckRun, TestState } from '../ui/shared/models/debug-tests.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 
-const headset = { general: { inputs: ['controller'] }, render: { renderScale: 1, antialias: 'off', foveation: 0.3 } };
+const headset = { general: { mode: 'vr', inputs: ['controller'] }, render: { renderScale: 1, antialias: 'off', foveation: 0.3 } };
 const browser = { render: { renderScale: 0.75, antialias: 'off' } };
-const sharp = { general: { inputs: ['controller'] }, render: { renderScale: 2, antialias: 'on', foveation: 0.3 } };
+const sharp = { general: { mode: 'mr', inputs: ['controller'] }, render: { renderScale: 2, antialias: 'on', foveation: 0.3 } };
 
 for (const scenario of [
   { name: 'prepares shared Run and Build settings and leaves the original unchanged on completion', check: 'mode', part: 'cable-xr-dev', platform: 'headset', seed: sharp, build: true, outcome: 'incomplete' },
-  { name: 'keeps the Render comparison’s own scale and leaves the original unchanged on failure', check: 'render', part: 'scale-150', platform: 'headset', seed: headset, variant: { renderScale: 1.5 }, outcome: 'failed' },
+  { name: 'keeps the Render comparison’s own scale and leaves the original unchanged on failure', check: 'render', part: 'scale-150', platform: 'headset', seed: { ...headset, general: sharp.general }, variant: { renderScale: 1.5 }, outcome: 'failed' },
   { name: 'leaves the original unchanged when stopped with the overrides already prepared', check: 'mode', part: 'cable-xr-dev', platform: 'headset', seed: sharp, stop: true, outcome: 'stopped' },
   { name: 'does not seed a Browser launch with headset values', check: 'launch', part: 'open', platform: 'browser', seed: browser, stop: true, outcome: 'stopped' },
 ]) {

@@ -1,20 +1,20 @@
 ## Why
 
-Headset Debug Tests can inherit a low Render scale or disabled Anti-aliasing from the selected app, making the picture harder to judge. Use the same sharp starting picture for every headset test except comparisons that are meant to vary those settings.
+Headset Debug Tests can inherit a low-resolution or VR-only Output, and long technical checks can leave the wearer in the headset while it prepares, measures or waits. Give all tests the same temporary starting picture and keep wearer time for short observations.
 
 ## What Changes
 
-- Default headset Debug Tests to Render scale 200% and Anti-aliasing On through shared preparation of the disposable app, including embedded package builds.
-- Let Render comparisons set their own values instead. Leave the Headset Render variants steps, Foveation readbacks and GPU traces unchanged.
-- Keep the selected app's saved Render settings untouched, including after a failure or Stop, and document the rule for new tests.
+- Prepare the disposable headset app, including embedded packages, in MR at Render scale 200% with Anti-aliasing On. Preserve Render comparisons and saved Output.
+- Limit a full test to one wearing block of at most five minutes. Group embedded package observations before the separate off-head server check.
+- Keep one short worn Headset VR and MR comparison instead of counting frame times from an unverified off-head session.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `pc-checks`: Shared, temporary picture-quality defaults for headset Debug Tests.
+- `pc-checks`: Temporary headset Output and bounded wearer observations in Debug Tests.
 
 ## Impact
 
-- The picture in a headset test can be sharper at the cost of more GPU work. Headset VR and MR frame-time comparisons will measure this workload; previously recorded timings may not be comparable.
-- No changes to the panel controls, normal app launches, Browser or Desktop settings, or headset test timing thresholds.
+- Higher render quality and fewer benchmark combinations change what is comparable to earlier reports. Off-head page service and sustained XR frame delivery are separate observations.
+- Browser, Desktop and normal headset launches keep their existing settings.

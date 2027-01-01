@@ -1,17 +1,9 @@
 // The Headset VR and MR lane matrix (docs/pc-checks.md): the lanes, and the log lines read from what each lane measured.
 
 const LINKS = [['cable', 'Cable'], ['wifi', 'Wi-Fi']];
-const ENTRIES = [['xr', 'runtime', 'XR Build Dev'], ['meta', 'manual', 'Meta Browser (manual)']];
-const SERVERS = [['dev', 'Dev server'], ['built', 'Built']];
 
-/** Every link, entry and server the Run offers, each one step of the test. */
-// The cable with XR Build Dev and the Dev server is the one lane that also starts in saved MR, so both directions are covered from both starts.
-const BOTH_STARTS = 'cable-xr-dev';
-export const MODE_LANES = LINKS.flatMap(([connection, link]) => ENTRIES.flatMap(([key, entry, lane]) => SERVERS.map(([server, serverName]) => (
-  { id: `${connection}-${key}-${server}`, connection, entry, server, starts: `${connection}-${key}-${server}` === BOTH_STARTS ? ['vr', 'mr'] : ['vr'], name: `${link} Â· ${lane} Â· ${serverName}`, lane: entry === 'runtime' ? 'XR Build Dev' : 'Meta Browser' }))));
-
-/** The step that starts a page that keeps VR native, to say what the alpha-blend session costs. */
-export const NATIVE_STEP = { id: 'native', name: 'Native VR reference' };
+export const MODE_LANES = LINKS.map(([connection, link]) => ({ id: `${connection}-xr-dev`, connection, entry: 'runtime', server: 'dev', name: `${link} · XR Build Dev · Dev server`, lane: 'XR Build Dev' }));
+export const MODE_PARTS = MODE_LANES.slice(0, 1);
 
 // Refresh rates a Quest offers; the page cannot read the session's own, so the closest one to the page's top rate stands for it.
 const QUEST_RATES = [60, 72, 80, 90, 120];
@@ -73,8 +65,8 @@ const pooled = (row, mode) => {
  * native-VR reference's result when its step ran. A lane the Quest could not run is named with its reason, never counted as a pass.
  */
 export function matrixResults(rows, native = null) {
-  const lines = ['Headset VR and MR lanes (each starts in saved VR, the cable XR Build Dev Dev server lane also in saved MR, switches to the other and back by itself and leaves the app\'s settings as it found them;',
-    'frame times are every XR frame the page drew, from its histogram, or its per-second readings where it sent none):'];
+  const lines = ['Headset VR and MR: one worn Cable · XR Build Dev · Dev server run, starting and ending in MR.',
+    'Wi-Fi, manual Meta Browser, Built, repeated saved-VR launches and native VR are not benchmarked. Off-head frame timing is unverified.'];
   for (const row of rows) {
     if (row.skipped) { lines.push(`  ${row.name}: skipped, ${row.skipped}`); continue; }
     if (row.movedOn) lines.push(`  ${row.name}: moved on by the person, so this is not a measured result.`);
@@ -82,7 +74,7 @@ export function matrixResults(rows, native = null) {
     const through = row.through === row.lane ? '' : ` (asked for ${row.lane}, started through ${row.through})`;
     lines.push(`  ${row.name}: ${row.through}${through}${row.fellBack ? ', MR was not available and fell back to VR' : ''}${row.stillRunning ? '' : ', but the run had ended when it was read'}`);
     if (row.switches?.length) for (const change of row.switches) lines.push(`    Live switch to ${change.mode.toUpperCase()}: confirmed in ${change.elapsedMs} ms`);
-    else if (!row.movedOn) lines.push(`    Live switches not tested: ${row.unavailable}`);
+    else if (!row.movedOn) lines.push(`    Live switch timings not measured: ${row.unavailable ?? 'no complete worn reading'}`);
     for (const phase of row.phases ?? []) lines.push(`    ${phase.name}: ${read(summarize(phase.samples, phase.frames))}`);
   }
   lines.push('');
@@ -99,7 +91,7 @@ export function matrixResults(rows, native = null) {
       lines.push(`  ${row.name}: ${against('VR', vr)}${mr ? `; ${against('MR', mr)}` : ''}`);
     }
   }
-  const ran = rows.filter(r => !r.skipped && r.drawn).length, skipped = rows.filter(r => r.skipped);
+  const ran = rows.filter(r => !r.skipped && r.drawn && r.measured !== false).length, skipped = rows.filter(r => r.skipped);
   lines.push('', `Lanes measured: ${ran} of ${rows.length} begun.${skipped.length ? ` Skipped, not passed: ${skipped.map(r => r.name).join('; ')}.` : ''}`);
   return lines;
 }

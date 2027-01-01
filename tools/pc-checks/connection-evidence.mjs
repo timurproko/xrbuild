@@ -120,11 +120,11 @@ export function transportSteps(lines) {
   };
 }
 
-// Legs where the cable is in and the headset is worn and awake: the Run card should read Connected, never Asleep.
-export const WORN_LEGS = ['idle', 'awake', 'cable play', 'baseline'];
+// Only independently awake power evidence can contradict an Asleep badge.
+export const AWAKE_LEGS = ['idle', 'awake', 'cable play', 'baseline'];
 // Legs where the cable has been in for a while: the Run card should never read Disconnected. A replug, and Cable after a
 // Wi-Fi Play, are judged on their own: the transport comes up again there.
-export const PLUGGED_LEGS = [...WORN_LEGS, 'falling asleep', 'asleep', 'waking'];
+export const PLUGGED_LEGS = [...AWAKE_LEGS, 'falling asleep', 'asleep', 'waking'];
 
 const times = samples => samples.length ? `+${samples[0].t} s in ${samples[0].leg}` : '';
 const legsOf = samples => [...new Set(samples.map(s => s.leg))].join(', ');
@@ -160,13 +160,13 @@ export function connectionVerdicts({ samples = [], plays = {}, wifi = null, reco
       ? `Stays Connected while plugged in: yes. ${plural(plugged.length, 'Cable read')} with the cable in (${legsOf(plugged)}), none Disconnected${failed.length ? `; ${plural(failed.length, 'read')} failed, which the Run card rides out once for a confirmed Cable` : ''}.`
       : `Stays Connected while plugged in: no. ${lost.length} of ${plural(plugged.length, 'Cable read')} with the cable in were Disconnected, in ${plural(drops(samples), 'drop')}, first ${times(lost)}${failed.length ? `; ${plural(failed.length, 'read')} failed` : ''}.`);
   }
-  const worn = cable.filter(s => WORN_LEGS.includes(s.leg)), dark = cable.filter(s => s.leg === 'asleep');
-  const wrongAsleep = worn.filter(s => s.badge === 'Asleep'), darkAsleep = dark.filter(s => s.badge === 'Asleep');
-  if (!dark.length && !worn.length) lines.push('Asleep only when asleep: not measured (no Cable reads while worn or dark).');
+  const awake = cable.filter(s => AWAKE_LEGS.includes(s.leg) && (/^awake(?:\/|$)/).test(s.power ?? '')), dark = cable.filter(s => s.leg === 'asleep');
+  const wrongAsleep = awake.filter(s => s.badge === 'Asleep'), darkAsleep = dark.filter(s => s.badge === 'Asleep');
+  if (!dark.length && !awake.length) lines.push('Asleep only when asleep: not measured (no Cable reads while awake or dark).');
   else {
     const words = [...new Set(dark.map(s => s.power).filter(Boolean))];
     answers.asleepRight = !wrongAsleep.length && (!dark.length || darkAsleep.length > 0);
-    lines.push(`Asleep only when asleep: ${answers.asleepRight ? 'yes' : 'no'}. ${wrongAsleep.length ? `Asleep in ${plural(wrongAsleep.length, 'read')} while worn, first ${times(wrongAsleep)}. ` : `Never Asleep in ${plural(worn.length, 'read')} while worn. `}${!dark.length ? 'The dark-screen leg was not reached.' : darkAsleep.length ? `Asleep in ${darkAsleep.length} of ${plural(dark.length, 'read')} after the screen went dark, first +${darkAsleep[0].t} s.` : `Never Asleep in ${plural(dark.length, 'read')} after the screen went dark`}${dark.length && !darkAsleep.length ? ` (power words read: ${words.join(', ') || 'none'}).` : ''}`);
+    lines.push(`Asleep only when asleep: ${answers.asleepRight ? 'yes' : 'no'}. ${wrongAsleep.length ? `Asleep in ${plural(wrongAsleep.length, 'read')} while awake, first ${times(wrongAsleep)}. ` : `Never Asleep in ${plural(awake.length, 'read')} while awake. `}${!dark.length ? 'The dark-screen leg was not reached.' : darkAsleep.length ? `Asleep in ${darkAsleep.length} of ${plural(dark.length, 'read')} after the screen went dark, first +${darkAsleep[0].t} s.` : `Never Asleep in ${plural(dark.length, 'read')} after the screen went dark`}${dark.length && !darkAsleep.length ? ` (power words read: ${words.join(', ') || 'none'}).` : ''}`);
   }
   const { plugged: plug, unplugged } = plays;
   if (!plug && !unplugged) lines.push('Play blocked only on a real unplug: not measured.');

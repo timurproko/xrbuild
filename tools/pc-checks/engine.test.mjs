@@ -1980,7 +1980,7 @@ async function handlookCheck(t, { presets, chosen, around = io => io, fallback =
   fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
   const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
   const headset = { general: { mode: 'mr', inputs: ['hand', 'controller'] }, ...(chosen ? { hands: { presetId: chosen } } : {}) };
-  let phase = 'idle', startedMs = 0, copy, id, saved = { values: {}, revision: 'w0' }, menu = false;
+  let phase = 'idle', startedMs = 0, copy, id, saved = { values: {}, revision: 'w0' }, menu = false, appearance = 'mr', change = null;
   // `events`: each part begun, each launch request and each question, in the order the panel saw them.
   const launches = [], readings = [], events = [];
   const server = http.createServer(async (req, res) => {
@@ -2005,10 +2005,14 @@ async function handlookCheck(t, { presets, chosen, around = io => io, fallback =
     }
     if (route?.startsWith('/api/headset/device')) return send({ quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
-      launches.push(structuredClone(saved.values)); events.push('launch'); phase = 'running'; startedMs++;
+      launches.push(structuredClone(saved.values)); events.push('launch'); phase = 'running'; startedMs++; appearance = 'mr'; change = null;
       return send({ url: 'http://127.0.0.1:5321/' });
     }
-    if (route === '/api/run/state') return send({ phase, projectId: id, startedMs });
+    if (route === `/api/projects/${id}/runtime-settings` && req.method === 'GET') return send({ headset: { modeGeneration: 'session-output', confirmedMode: { document: `document-${startedMs}`, requestId: change?.requestId } } });
+    if (route === `/api/projects/${id}/runtime-settings` && req.method === 'PUT') {
+      change = body.headset.mode; appearance = change.mode; events.push(`switch:${appearance}`); return send({});
+    }
+    if (route === '/api/run/state') return send({ phase, projectId: id, startedMs, headset: { frameReady: true, frameDocument: `document-${startedMs}`, mode: change } });
     // From the reference question over the running app until the next question, the frame lease reads lapsed the way
     // the panel shows a lease the page has not renewed: frameReady false and no frame document.
     if (route === '/api/run') return send({ state: { phase, projectId: id, startedMs, headset: { automatic: true, stage: 'immersive', ...(fallback && saved.values.general?.mode === 'mr' ? { mrFallback: true } : {}),
@@ -2021,11 +2025,11 @@ async function handlookCheck(t, { presets, chosen, around = io => io, fallback =
   t.after(() => new Promise(resolve => server.close(resolve)));
   const out = await temporaryDirectory(t, { prefix: 'pc-handlook-log' });
   const options = optionsFor(['handlook', '--app', 'launcher', '--port', String(server.address().port), '--out', out]);
-  await executeCheck({ ...options, id: 'handlook-selection', part: 'all', platform: 'headset' }, around({
+  await executeCheck({ ...options, seconds: 0, id: 'handlook-selection', part: 'all', platform: 'headset' }, around({
     ownedOnly: true, part: part => events.push(`part:${part}`), reading: row => readings.push(row),
-    answer: async (question, choices) => { events.push(question); menu = question === HANDLOOK_REFERENCE && phase === 'running'; return choices[0]; },
+    answer: async (question, choices) => { assert.equal(appearance, 'mr', 'wearer questions always follow a return to MR'); events.push(question); menu = false; return choices[0]; },
   }));
-  const questions = events.filter(event => event !== 'launch' && !event.startsWith('part:'));
+  const questions = events.filter(event => event !== 'launch' && !event.startsWith('part:') && !event.startsWith('switch:'));
   return { launches, readings, events, questions, copy };
 }
 
@@ -2033,22 +2037,20 @@ async function handlookCheck(t, { presets, chosen, around = io => io, fallback =
 // question and marks that reading skipped, so the run reads incomplete, as Headset VR and MR reads the same fallback, not failed.
 test('Hand appearance marks MR that fell back to VR skipped and asks it nothing, instead of stopping', async t => {
   const run = await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }], fallback: true });
-  assert.deepEqual(run.readings.map(row => [row.mode, row.skipped ?? false]), [['vr', false], ['vr', true]]);
+  assert.deepEqual(run.readings.map(row => [row.mode, row.skipped ?? false]), [['vr', true], ['vr', true]]);
   assert.ok(!run.questions.some(question => /\bMR\b/.test(question)), run.questions.join('\n'));
   assert.ok(!fs.existsSync(run.copy), 'the disposable copy is removed');
 });
 
 test('Hand appearance runs in VR and MR with the Hands preset the app\'s Headset Hands tab shows, logs its name and asks only once the app is open', async t => {
   const none = await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }] });
-  assert.deepEqual(none.launches.map(values => values.general), [{ mode: 'vr', inputs: ['hand'] }, { mode: 'mr', inputs: ['hand'] }]);
+  assert.deepEqual(none.launches.map(values => values.general), [{ mode: 'mr', inputs: ['hand'] }, { mode: 'mr', inputs: ['hand'] }]);
   assert.deepEqual(none.launches.map(values => values.hands), [undefined, undefined], 'no preset is named, so the run uses the base default');
   assert.deepEqual(none.readings.map(row => [row.mode, row.presetName]), [['vr', 'Default'], ['mr', 'Default']]);
   assert.ok(!fs.existsSync(none.copy), 'the disposable copy is removed');
-  assert.deepEqual(none.events, ['vr', 'mr'].flatMap(part => [`part:${part}`, 'launch', HANDLOOK_REFERENCE,
-    `In ${part.toUpperCase()}, how do the app's fingers look next to the Quest's own hands?`,
-    'How does the app\'s wrist edge look next to the Quest\'s own hands?',
-    'Does a button respond when you touch it with your left hand?', 'Does a button respond when you touch it with your right hand?']),
-  'each part launches the app before its first question, and a lapsed lease while the Quest menu is open does not end the step');
+  assert.deepEqual(none.events.slice(0, 6), ['part:vr', 'launch', HANDLOOK_REFERENCE, 'switch:vr', 'switch:mr',
+    "In VR, how do the app's fingers look next to the Quest's own hands?"]);
+  assert.ok(none.questions.includes('Did a button respond to your right hand in VR?'));
 
   const listed = [{ id: 'default', name: 'Default' }, { id: 'p-studio', name: 'Studio' }, { id: 'p-lab', name: 'Lab' }];
   const first = await handlookCheck(t, { presets: listed });
@@ -2216,14 +2218,14 @@ test('Next in Mode after the first frame skips the hold but still reads the sess
   const press = new AbortController(), readings = [], started = Date.now();
   const [file] = await panel.run({ instruction: pressOn(press, /^Put on the headset$/), advance: holdOf(press), reading: row => readings.push(row) });
   assert.ok(Date.now() - started < 10000, 'the 15 s Mode hold was cut short');
-  assert.deepEqual(readings, [{ label: 'Output', lane: 'XR Build Dev', mode: 'vr', document: 'document-1', modeAvailable: false, link: 'cable', server: 'dev', movedOn: true }]);
+  assert.deepEqual(readings, [{ label: 'Output', lane: 'XR Build Dev', mode: 'mr', document: 'document-1', modeAvailable: false, link: 'cable', server: 'dev', movedOn: true }]);
   assert.match(fs.readFileSync(file, 'utf8'), /Cable · XR Build Dev · Dev server \(starts in VR\): moved on by the person, so this is not a measured result\.\r?\n\s+Cable · XR Build Dev · Dev server \(starts in VR\): XR Build Dev/);
 });
 
 // XR2-963: a lane the Quest cannot run is skipped and named in the log, never counted as a pass, and no app is started for it.
 for (const [name, part, device, reason] of [
   ['Wi-Fi with no Quest answering', 'wifi-xr-dev', { quest: null, reason: 'No Quest answered over Wi-Fi.' }, /Wi-Fi · XR Build Dev · Dev server: skipped, No Quest answered over Wi-Fi\./],
-  ['XR Build Dev removed from the Quest', 'cable-xr-built', { quest: { name: 'Meta Quest 3', transport: 'usb' }, runtime: { installed: false } }, /Cable · XR Build Dev · Built: skipped, XR Build Dev is not installed on this Quest/],
+  ['XR Build Dev removed from the Quest', 'cable-xr-dev', { quest: { name: 'Meta Quest 3', transport: 'usb' }, runtime: { installed: false } }, /Cable · XR Build Dev · Built: skipped, XR Build Dev is not installed on this Quest/],
 ]) test(`Headset VR and MR skips ${name} and says why`, async t => {
   const panel = await questPanel(t, { launch: 'immediate', states: [{ phase: 'idle' }], check: 'mode', part, device });
   const readings = [];

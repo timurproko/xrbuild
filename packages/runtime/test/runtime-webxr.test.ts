@@ -120,6 +120,30 @@ function fakeRenderer(poses = new Map<unknown, FakePose>()) {
 
 const tick = () => new Promise((res) => setTimeout(res, 0));
 
+// Temporary Debug Test MR must not hide the PC window behind a native VR fallback.
+test('a headset Debug Test requires passthrough without changing normal MR fallback', async t => {
+  const savedQuery = document.querySelector, savedInputs = g.__APP_XR_INPUTS__;
+  t.after(() => { document.querySelector = savedQuery; g.__APP_XR_INPUTS__ = savedInputs; setXr(null); });
+  for (const [marked, mode, supported, expected] of [
+    [true, 'mr', ['immersive-vr'], null],
+    [true, 'mr', ['immersive-vr', 'immersive-ar'], 'immersive-ar'],
+    [false, 'mr', ['immersive-vr'], 'immersive-vr'],
+    [true, undefined, ['immersive-vr'], 'immersive-vr'],
+  ] as const) {
+    g.__APP_XR_INPUTS__ = mode ? { mode, hands: false, controllers: true } : undefined;
+    document.querySelector = ((selector: string) => marked && selector === 'meta[name=app-xr-test-mr]' ? {} : null) as typeof document.querySelector;
+    const requests = setXr([...supported]);
+    const xr = currentXr!, request = xr.requestSession.bind(xr);
+    t.mock.method(xr, 'requestSession', async (kind: XrMode, init: unknown) => Object.assign(await request(kind, init), { environmentBlendMode: 'alpha-blend' }));
+    const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+    try {
+      await tick();
+      await runtime.enterXR();
+      assert.deepEqual(requests.map(request => request.mode), expected ? [expected] : []);
+    } finally { runtime.dispose(); }
+  }
+});
+
 test('without WebXR the page keeps the desktop view and has no headset mode', async () => {
   setXr(null);
   const runtime = new Runtime(fakeRenderer() as unknown as THREE.WebGLRenderer, { pointer: false });

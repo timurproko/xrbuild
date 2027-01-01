@@ -35,10 +35,10 @@ const io = f => ({
   begin: (options, id) => options.part.split(',').includes(id),
   withRelaunch: (run, launch) => launch(), launchBrowser: async () => {},
 });
-// A stand-in for the Headset lane runner: it holds VR, then MR, then VR again, calling the hook at each as the real lane does.
+// A stand-in for the Headset lane runner: it visits MR, then VR, then MR again, calling the hook at each as the real lane does.
 const lanes = f => { f.run.runHeadsetLane = async (lane, seconds, step, { during }) => {
   const phases = [];
-  for (const [mode, name] of [['vr', 'VR (at start)'], ['mr', 'MR'], ['vr', 'VR (back)']]) { const reading = await during(mode, name); phases.push({ name, mode, ...(reading ? { reading } : {}) }); }
+  for (const [mode, name] of [['mr', 'MR (at start)'], ['vr', 'VR'], ['mr', 'MR (back)']]) { const reading = await during(mode, name); phases.push({ name, mode, ...(reading ? { reading } : {}) }); }
   return { drawn: true, through: 'XR Build Dev', phases };
 }; };
 
@@ -73,14 +73,14 @@ test('a refused source logs its reason, starts nothing and uses no device', asyn
   assert.deepEqual(f.readings, [{ label: 'Hands recording', step: 'Browser', stored: false, opened: false, refused: true, reason: 'Hands are turned off for this run' }]);
 });
 
-test('a Quest lane records VR and MR but not the return to VR, and tells the wearer when to move a hand', async () => {
+test('a Quest lane records MR and VR but not the return to MR, and tells the wearer when to move a hand', async () => {
   const f = fixture({ platform: 'headset' });
   lanes(f);
   const { results } = await webxrHandsCheck(f.run, parts('cable'), io(f));
   assert.equal(results.filter(line => /stored 5\.0 s/.test(line)).length, 2);
   assert.match(results.join('\n'), /Cable VR: stored[^\n]*\n {2}Cable MR: stored/);
   assert.equal(f.steps.filter(text => /Move one hand in front of you now/.test(text)).length, 2);
-  assert.deepEqual(f.readings.map(({ label, step, drawn }) => [label, step, drawn]), [['Hands recording', 'Cable VR', undefined], ['Hands recording', 'Cable MR', undefined], ['Hands lane', 'Cable', true]]);
+  assert.deepEqual(f.readings.map(({ label, step, drawn }) => [label, step, drawn]), [['Hands recording', 'Cable MR', undefined], ['Hands recording', 'Cable VR', undefined], ['Hands lane', 'Cable', true]]);
 });
 
 test('a lane the Quest cannot run is skipped and named, and the other lane still runs', async () => {
@@ -108,8 +108,8 @@ test('WebXR Hands reaches each step\'s substeps in order: the Browser\'s opening
     begin: (options, id) => options.part.split(',').includes(id) && (panel.begin(id), true),
     launchBrowser: async () => { panel.begin('open'); panel.say('Open app on browser.'); await panel.ask('Is the newly opened app visible and drawing?', ['Visible', 'Not visible', 'Could not tell']); },
   });
-  // The stand-in lane says no hold or switch, so the Cable step passes over those and ends on its MR take.
-  assert.deepEqual(watch.verify(), [{ part: 'browser', count: 3, reached: 3 }, { part: 'cable', count: 6, reached: 5 }]);
+  // The stand-in lane says no hold or switch, so the Cable step passes over those and ends on its VR take.
+  assert.deepEqual(watch.verify(), [{ part: 'browser', count: 3, reached: 3 }, { part: 'cable', count: 5, reached: 4 }]);
 });
 
 test('the log carries no address, port or serial', async () => {

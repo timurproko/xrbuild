@@ -1,6 +1,10 @@
-## 1. Debug Tests use shared, temporary headset Render defaults while preserving Render comparisons and saved app settings
+## 1. Debug Tests use shared, temporary headset Output defaults while preserving Render comparisons and saved app settings
 
-- [x] Apply the shared values when preparing the disposable headset settings, for Headset Run and Embedded Headset package.
-- [x] Keep Headset Render variants' startup values, live changes and Foveation lanes unchanged; do not write to the selected app's saved settings.
-- [x] Add regression coverage for default and comparison settings, non-headset isolation, and saved-settings preservation after completion, failure and Stop.
-- [x] Document the authoring rule and report inheriting cases and timing caveats.
+- [x] Apply MR and the shared Render defaults for Run and Embedded Headset package.
+- [x] Preserve comparison values and Foveation; cover cleanup on completion, failure and Stop and keep other platforms independent.
+
+## 2. A headset Debug Test requires at most five minutes worn across All steps
+
+- [x] Use one shared deadline and explicit take-off instructions; return from VR for wearer questions.
+- [x] Keep one short MR–VR–MR performance comparison, and record no unverified off-head XR timings.
+- [x] Group both embedded MR observations before the off-head server check. Document worn limits and omitted measurements.

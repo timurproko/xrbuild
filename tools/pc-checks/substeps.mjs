@@ -4,27 +4,19 @@
 // `skip` may be passed over by the run (Next, a lane this Quest cannot run, an answer that ends the step); one with
 // `lead` exists only when the step asks it first, so the list is fixed at the first substep reached.
 import { LIVE_STEPS } from './live.mjs';
-import { MODE_LANES, NATIVE_STEP } from './mode-matrix.mjs';
+import { MODE_PARTS } from './mode-matrix.mjs';
 import { stylesOf } from './observations.mjs';
 import { partsFor } from './parts.mjs';
 import { INPUT_VARIANTS } from './summaries.mjs';
 
 const say = (start, flags = {}) => ({ start, ...flags });
 const skippable = start => say(start, { skip: true });
-const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const LINKS = { cable: 'Cable', wifi: 'Wi-Fi' };
 const STYLES = { realistic: 'Realistic', simple: 'Simple ray', off: 'Off' };
 const MEASURING = skippable('Answer saved. Measuring');
 const BROWSER_OPEN = 'Is the newly opened app visible and drawing?';
 
-// A Headset VR and MR lane from one saved Mode: its start, then the hold and the two live switches the lane makes when the
-// Quest draws and offers switching, and Mode's question when the app drew.
-const laneStart = (lane, first) => {
-  const other = first === 'vr' ? 'MR' : 'VR', mode = first.toUpperCase();
-  return [say(`${lane.name}: starting`), skippable(new RegExp(`^${escaped(lane.name)}( \\(starts in ${mode}\\))?: holding ${mode} for `)),
-    skippable(`switching live to ${other}`), skippable(`switching live to ${mode}`)];
-};
-const laneOf = part => MODE_LANES.find(lane => lane.id === `${part}-xr-dev`);
+const switchTo = mode => skippable(`switching live to ${mode}`);
 // The camera recording of record, turn and tune: the recording's start, then its cue for each third (recordingCue), which a
 // recorder that ends early never reaches.
 const RECORDING = [say('recording the cameras for '), ...['Hold your hand still', 'Now move your hand slowly.', 'Now move your hand fast'].map(skippable)];
@@ -36,32 +28,28 @@ const LISTS = {
     if (variant.controllers) return [start, say('Put both controllers down and raise your hands.'), MEASURING, say('Pick up one controller and touch a button with your other hand.'), MEASURING];
     return [start, say('Raise your hands, then press a controller trigger.'), MEASURING];
   },
-  handlook: part => [say('Open the Quest menu and look closely at its hands'), say(`In ${part.toUpperCase()}, how do the app's fingers look`), say('How does the app\'s wrist edge look'),
-    ...['left', 'right'].map(side => say(`Does a button respond when you touch it with your ${side} hand?`))],
-  mode(part) {
-    if (part === NATIVE_STEP.id) return [say(new RegExp(`^${escaped(NATIVE_STEP.name)} \\(.*\\): starting `)), skippable(/: holding VR for /)];
-    const lane = MODE_LANES.find(candidate => candidate.id === part);
-    return lane.starts.flatMap(first => [...laneStart(lane, first), skippable(`${lane.name}: was the room visible in MR`)]);
-  },
-  eyes: part => [say(`${LINKS[part]}: starting`), ...laneStart(laneOf(part), 'vr').slice(1)],
+  handlook: part => [say('Open the Quest menu and look closely at its hands'), ...(part === 'vr' ? [switchTo('VR'), skippable('Look at both hands'), switchTo('MR')] : []),
+    say(`In ${part.toUpperCase()}, how do the app's fingers look`), say("How does the app's wrist edge look"),
+    ...['left', 'right'].map(side => say(part === 'vr' ? `Did a button respond to your ${side} hand in VR?` : `Does a button respond when you touch it with your ${side} hand?`))],
+  mode: () => [say(`${MODE_PARTS[0].name}: starting`), skippable('Put on the headset. Can you see the room?'),
+    switchTo('VR'), switchTo('MR'), skippable('Did VR show the app background')],
+  eyes: part => [say(`${LINKS[part]}: starting`), switchTo('VR'), switchTo('MR'), switchTo('VR'), switchTo('MR')],
   'webxr-hands'(part) {
     if (part === 'browser') return [say('Browser: opening the app'), say(BROWSER_OPEN), skippable('Browser: recording Hands')];
-    const [, hold, toMr, toVr] = laneStart(laneOf(part), 'vr'), link = LINKS[part];
-    return [say(`${link}: starting`), hold, skippable(`${link} VR: recording Hands`), toMr, skippable(`${link} MR: recording Hands`), toVr];
+    const link = LINKS[part];
+    return [say(`${link}: starting`), skippable(`${link} MR: recording Hands`), switchTo('VR'), skippable(`${link} VR: recording Hands`), switchTo('MR')];
   },
   wake: () => [say('Take the headset off and let it fall asleep.'), say('Is the headset off your head with its screen dark?'), say('The panel confirmed a draw.'),
     skippable('Put the headset on. Does the app still draw?')],
   headset: part => part === 'wifi' ? [say('Unplug the cable, then continue.')] : [],
   launch: (part, { platform }) => platform === 'browser' ? [say(BROWSER_OPEN)] : [],
-  'headset-package': part => ({ library: [say('First launch: is the app immersive')], offline: [say('Offline launch: is the app immersive')] })[part] ?? [],
+  'headset-package': part => ({ library: [say('First launch: can you see the room')], offline: [say('Offline launch: can you see the room')] })[part] ?? [],
   connection: part => ({
-    cable: [say('Plug the Quest into this PC by USB'), say('Leave the cable in. Take the headset off'), say('Put the headset back on.'), say('Unplug the USB cable from the Quest.'), say('Plug the USB cable back into the Quest.')],
+    cable: [say('Plug the Quest into this PC by USB'), say('Leave the cable in. Continue when the screen goes dark.'), say('Wake the screen without putting on the headset.'), say('Unplug the USB cable from the Quest.'), say('Plug the USB cable back into the Quest.')],
     // The power-button press is asked only when Play waits long for the Quest over Wi-Fi.
     wifi: [say('This PC remembers no Quest over Wi-Fi yet.', { lead: true }), say('Unplug the USB cable, take the headset off'),
       skippable('Play is still waiting for the Quest over Wi-Fi.'), say('Put the headset on. Is the app open and drawing?')],
-    // One round, then the second round a person may ask for when the first WiFi Play did not restart the Quest's ADB.
-    recovery: [say('Plug the Quest in by USB and put it on.'), skippable('Recovery: WiFi Play with the cable in'), skippable('Cable is still Disconnected.'),
-      skippable('This WiFi Play found ADB over Wi-Fi already on'), skippable('Recovery: WiFi Play with the cable in'), skippable('Cable is still Disconnected.')],
+    recovery: [say('Plug the Quest in by USB and leave it off your head.'), skippable('Recovery: WiFi Play with the cable in'), skippable('Cable is still Disconnected.')],
   })[part],
   'pointer-input': part => [say(`${partsFor('pointer-input').find(p => p.id === part).name}: starting`), ...LIVE_STEPS[part].map(step => say(step.question))],
   record: part => part === 'capture' ? RECORDING : [],

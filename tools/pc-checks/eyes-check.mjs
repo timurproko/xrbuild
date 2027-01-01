@@ -112,6 +112,7 @@ export function eyeResults(rows, galleryAnswer = null) {
     if (!row.drawn) { lines.push(`  ${row.name}: no immersive frame was drawn`); continue; }
     lines.push(`  ${row.name}: ${row.through}${row.fellBack ? ', MR was not available and fell back to VR' : ''}${row.unavailable ? `; live switching was not available (${row.unavailable})` : ''}`);
     for (const phase of row.phases ?? []) {
+      if (['MR (at start)', 'MR (back)'].includes(phase.name)) continue;
       const photo = photoLines(phase.mode, phase.reading), mr = phase.mode === 'mr';
       lines.push(`    ${phase.name}: ${photo.passed ? (mr ? 'one picture with the room' : 'two distinct eyes, each marker in its own eye') : phase.reading?.layout === 'single' ? 'mono system photo, not passed' : 'not passed'}`, ...photo.lines);
       if (phase.reading?.layout === 'single') lines.push(mediaSyncLine(syncOf(phase), !!phase.late && !phase.reading.mediaSync?.events.some(event => event.name === UPLOADED) && !!uploadOf(phase.late)));
@@ -130,10 +131,10 @@ export function eyeResults(rows, galleryAnswer = null) {
 
 /** The failures of every photo taken, each under its link and step, for the run's outcome. */
 export const eyeFaults = rows => rows.flatMap(row => (row.phases ?? []).flatMap(phase =>
-  photoLines(phase.mode, phase.reading).faults.map(text => `${row.name.split(' · ')[0]} ${phase.name}: ${text}`)));
+  (phase.reading ? photoLines(phase.mode, phase.reading).faults : []).map(text => `${row.name.split(' · ')[0]} ${phase.name}: ${text}`)));
 /** Every photo that is no valid reading and every lane skipped, each under its link, for the run's outcome. */
 export const eyeGaps = rows => rows.flatMap(row => row.skipped ? [`${row.name.split(' · ')[0]}: skipped.`] : (row.phases ?? []).flatMap(phase =>
-  photoLines(phase.mode, phase.reading).missing.map(text => `${row.name.split(' · ')[0]} ${phase.name}: ${text}`)));
+  (phase.reading || !['MR (at start)', 'MR (back)'].includes(phase.name) ? photoLines(phase.mode, phase.reading).missing : []).map(text => `${row.name.split(' · ')[0]} ${phase.name}: ${text}`)));
 
 /**
  * Reads each capture-service photo's window again after the last photo, from its own start to the next photo's start (or now), so an
@@ -160,14 +161,16 @@ export async function eyesCheck(run, options, { step, api, begin, withRelaunch, 
     for (const [connection, link] of LINKS) {
       if (!begin(options, connection)) continue;
       const lane = MODE_LANES.find(candidate => candidate.id === `${connection}-xr-dev`);
-      step(`${link}: starting ${run.label} on the Quest. Put on the headset; the app switches VR to MR and back by itself while it takes three photos.`);
-      const row = await withRelaunch(run, () => run.runHeadsetLane(lane, seconds, step, { during: () => photoReading(run, api) }));
+      step(`${link}: starting ${run.label} on the Quest. the app starts in MR and switches while it takes three photos.`);
+      const row = await withRelaunch(run, () => run.runHeadsetLane(lane, seconds, step, { targets: ['vr', 'mr', 'vr', 'mr'], during: (_mode, phase) => ['VR', 'MR', 'VR (again)'].includes(phase) ? photoReading(run, api) : undefined }));
       rows.push(row);
       if (row.movedOn) break;
     }
   } finally { fs.writeFileSync(run.headsetSource, original); }
+  run.wear?.end();
   await lateReadings(run, api, rows);
   // Asked once, and only when the Quest's own log showed an upload: then the MR photo may be in the wearer's account.
   const gallery = ask && anyUpload(rows) ? await ask('The headset logged an upload to your Meta account. Is the photo taken in MR still at meta.com/gallery?', ['Yes', 'No', 'Did not look']) : null;
-  return { phases: [], results: eyeResults(rows, gallery), faults: eyeFaults(rows), missing: eyeGaps(rows) };
+  const missing = [...eyeGaps(rows), ...rows.filter(row => !row.skipped && !row.phases?.length).map(row => `${row.name}: no capture session.`)];
+  return { phases: [], results: eyeResults(rows, gallery), faults: eyeFaults(rows), missing };
 }
