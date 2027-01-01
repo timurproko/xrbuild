@@ -14,7 +14,6 @@ import { runtimeBlock } from '../ui/shared/models/runtime-block.ts';
 import { brokenResult, missingResult, shareReading, stageOf } from './debug-test-readings.ts';
 import { BuildNeeds, type BuildPorts } from './debug-test-builds.ts';
 import { TestArchive } from './debug-test-archive.ts';
-import { copyWindowsFile, requireFileCopyHost } from './debug-test-clipboard.ts';
 import { diagnosticLog, diagnosticText } from './debug-test-diagnostics.ts';
 import { plainDirectoryParents, type ExclusiveLock } from './private-storage.ts';
 import type { CheckItem, CheckRun, CheckSelection, StepOutcome, TestPrerequisite, TestPrerequisites } from '../ui/shared/models/debug-tests.ts';
@@ -57,7 +56,7 @@ export const shortReason = (text: string) => {
 const setupItem = ({ id, label, state, detail, installable, termsUrl, update }: PackagerSetupStep): TestPrerequisite => state === 'ready' ? { id, label, state }
   : { id, label, state, ...(detail && (update || !installable || state === 'blocked') ? { detail: update ? 'Needs update' : detail } : {}),
     ...(installable ? { installable } : {}), ...(termsUrl ? { termsUrl } : {}), ...(update ? { update } : {}) };
-type Ports = { prerequisites?: PrerequisitePorts; /** Where a test's builds are read; without it, a test lists none. */ builds?: BuildPorts; core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>;
+type Ports = { /** The panel's app run as the Apps page reads it, for the test's status word and dot. */ appRun?(): NonNullable<CheckRun['appRun']>; prerequisites?: PrerequisitePorts; /** Where a test's builds are read; without it, a test lists none. */ builds?: BuildPorts; core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>;
   /** Holds the host for a test; `browser` is where its Browser launches open. */ hold(browser?: string | null): () => void;
   /** The program holding the connection from a client port, or null when it cannot be read. */ requester?(clientPort: number): Promise<string | null>;
   /** The panel's Output lines since a time, for the report of a headset run. */ outputLines?(since: number): { at: number; line: string }[];
@@ -249,7 +248,8 @@ export class DebugTests {
     };
     const question = async (text: string, options: string[], recovery = false, display?: { question: string; settings?: string }, accepted?: (answer: string) => void, questionSignal = signal) => {
       questionSignal.throwIfAborted();
-      run.prompt = { id: randomUUID(), question: display?.question ?? text, choices: options, recovery, settings:display?.settings }; run.instruction = text; run.displayInstruction = display?.question; run.wait = undefined; update(recovery ? 'recovery' : 'observation');
+      const other = !recovery && options.includes('Other');
+      run.prompt = { id: randomUUID(), question: display?.question ?? text, choices: other ? options.filter(option => option !== 'Other') : options, recovery, ...(other ? { other } : {}), settings:display?.settings }; run.instruction = text; run.displayInstruction = display?.question; run.wait = undefined; update(recovery ? 'recovery' : 'observation');
       let stop: () => void = () => {};
       try { return await new Promise<string>((resolve, reject) => {
         this.respond = answer => { accepted?.(answer); resolve(answer); }; stop = () => reject(questionSignal.reason); questionSignal.addEventListener('abort', stop, { once:true });
@@ -371,7 +371,7 @@ export class DebugTests {
       try { await (this.recovered ??= this.ports.archive.recoverIfIdle().catch(error => { this.recovered = null; throw error; })); }
       catch (error) { recovery = `Could not recover the last report. ${error instanceof Error ? error.message : String(error)}`; }
       const history = await this.ports.archive.history();
-      sendJson(res,200,{ catalog:choices, busy:!!recovery || this.ports.busy(), active:this.active, history, exe:this.exeChoice(), error:recovery ?? this.saveError, now:Date.now() }); return true;
+      sendJson(res,200,{ catalog:choices, busy:!!recovery || this.ports.busy(), active:this.active ? { ...this.active, stopping: !!this.cancel?.signal.aborted, appRun: this.ports.appRun?.() } : null, history, exe:this.exeChoice(), error:recovery ?? this.saveError, now:Date.now() }); return true;
     }
     if (req.method !== 'POST') throw new HttpError(405,'Unsupported test operation.');
     const body = await readJson<Record<string,unknown>>(req);
@@ -397,7 +397,7 @@ export class DebugTests {
         run.canAdvance = false; this.next.abort(); this.ports.changed(run.id);
       } else {
         const value = body.answer;
-        if (!run.prompt || body.prompt !== run.prompt.id || !this.respond || typeof value !== 'string' || !value.trim() || !run.prompt.choices.includes(value) && (run.prompt.recovery || value.length > 40 || /[\x00-\x1f]/.test(value))) throw new HttpError(409,'Answer the current question.');
+        if (!run.prompt || body.prompt !== run.prompt.id || !this.respond || typeof value !== 'string' || !value.trim() || !run.prompt.choices.includes(value) && (run.prompt.recovery || !run.prompt.other || value.length > 40 || /[\x00-\x1f]/.test(value))) throw new HttpError(409,'Answer the current question.');
         const accept = this.respond; this.respond = null; accept(value.trim());
       }
       sendJson(res,200,{ accepted:true });
@@ -405,13 +405,21 @@ export class DebugTests {
       if (this.active?.id === body.run) throw new HttpError(409,'Stop the test before deleting its result.');
       await this.ports.archive.remove(body.run);
       sendJson(res,200,{ deleted:true });
-    } else if (['/copy-file','/download-file'].includes(route) && typeof body.run === 'string' && typeof body.artifact === 'string') {
-      if (route === '/copy-file') requireFileCopyHost(req, this.ports.port);
+    } else if (route === '/delete-all' && typeof body.check === 'string') {
+      if (this.active && this.active.check === body.check) throw new HttpError(409,'Stop the test before deleting its results.');
+      const { deleted, failed } = await this.ports.archive.removeAll(body.check);
+      sendJson(res,200,{ deleted, failed });
+    } else if (route === '/output' && typeof body.run === 'string') {
+      sendJson(res,200,await this.ports.archive.output(body.run));
+    } else if (route === '/open-folder' && typeof body.run === 'string') {
+      const folder = await this.ports.archive.runFolder(body.run);
+      if (process.platform !== 'win32') throw new HttpError(409,'Explorer is available on Windows.');
+      const child = spawn('explorer.exe',[`"${folder}"`],{detached:true,stdio:'ignore',windowsVerbatimArguments:true});
+      await new Promise<void>((resolve,reject) => child.once('spawn',resolve).once('error',reject)); child.unref();
+      sendJson(res,200,{ opened:true });
+    } else if (route === '/download-file' && typeof body.run === 'string' && typeof body.artifact === 'string') {
       const file = await this.ports.archive.file(body.run, body.artifact, false, true);
-      if (route === '/copy-file') {
-        await copyWindowsFile(file.full);
-        sendJson(res,200,{copied:true});
-      } else {
+      {
         const handle = await fs.promises.open(file.full, 'r');
         try {
           const stat = await handle.stat();

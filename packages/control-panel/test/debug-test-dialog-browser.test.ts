@@ -79,7 +79,7 @@ test('the running test dialog shows the step count under its full-width title, t
     };
     // The running state is the Apps list's dot on the window's top-right corner, 8 px down and 10 px in, green while the
     // run goes on and in the warning colour while it is blocked, with a name of its own, clear of the handle and title.
-    const runningDot = (reading: Reading, name: 'Running' | 'Blocked', width: number) => {
+    const runningDot = (reading: Reading, name: 'Running' | 'Blocked' | 'Waiting for you', width: number) => {
       const dot = reading.dot;
       assert.ok(dot, `${width} px: the window has its running dot`);
       assert.deepEqual([dot.name, dot.role], [name, 'img'], `${width} px: the dot is named ${name}`);
@@ -100,7 +100,7 @@ test('the running test dialog shows the step count under its full-width title, t
     assert.equal(wifi.title, 'Wi-Fi: Play on a sleeping Quest');
     assert.ok(wifi.status, 'the step count is in the header');
     assert.equal(wifi.status.text, 'Step 2 of 3');
-    runningDot(wifi, 'Running', 900);
+    runningDot(wifi, 'Waiting for you', 900);
     assert.ok(wifi.status.box.top >= wifi.heading.bottom - 0.5 && wifi.status.box.bottom <= wifi.header.bottom + 0.5, 'directly below the title, inside the header');
     assert.ok(wifi.dots, 'the step\'s substeps show as dots');
     assert.deepEqual(wifi.dots.states, ['done', 'current', 'to come', 'to come']);
@@ -117,7 +117,7 @@ test('the running test dialog shows the step count under its full-width title, t
     assert.deepEqual([0, 2, 3].map(part => wifi.dots!.looks[part].ring), [0, 0, 0], 'the other dots have no ring');
     assert.ok(wifi.dots.beforeInstruction && wifi.dots.box.bottom <= wifi.instruction.top, 'the dots sit above the instruction');
     assert.ok(wifi.dots.box.top >= wifi.header.bottom, 'the dots belong to the step, below the header');
-    onlyAnswers(wifi, ['Screen is dark', 'Other'], 'a question');
+    onlyAnswers(wifi, ['Yes', 'No', 'Other'], 'a question');
 
     // App launch's last step, a long name, and the longest step name of every test, Headset Render variants' eighth.
     const steps = [['test-app-launch', 'Each connected monitor in turn', 900, 1, 'debug-test-dialog-2-app-launch'],
@@ -141,7 +141,7 @@ test('the running test dialog shows the step count under its full-width title, t
     const one = await open('test-observation', 900);
     assert.equal(one.dots, null, 'one substep shows no dots');
     assert.equal(one.status?.text, 'Step 1 of 1');
-    onlyAnswers(one, ['Yes', 'No', 'Could not tell', 'Other'], 'an observation');
+    onlyAnswers(one, ['Yes', 'No', 'Other'], 'an observation');
     const preparing = await open('test-preparation', 900);
     await shot('debug-test-dialog-4-preparation');
     assert.deepEqual([preparing.title, preparing.status?.text, preparing.dots], ['Prepare test', 'Open from library', null]);

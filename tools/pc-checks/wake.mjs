@@ -1,5 +1,7 @@
 import { movable } from './next.mjs';
+import { YES_NO, isYes } from './answers.mjs';
 import { countDown, countedPause } from './waits.mjs';
+import { powerReader } from './connection.mjs';
 import { survivalLine, wakeAttempt, wakeResults } from './wake-evidence.mjs';
 
 // An unattended run cannot confirm sleep: these are wait budgets, not evidence that the headset slept.
@@ -8,8 +10,23 @@ export const WAKE_WAIT_S = { asleep: 120, again: 240 };
 export async function wakeCheck(run, seconds, { step, sleep, api, answer, reading, relaunch, advance, signal }) {
   const beforeStart = async () => {
     step('Take the headset off and let it fall asleep. Do not touch it again: Play must wake it.');
-    if (answer) await answer('Is the headset off your head with its screen dark?', ['Ready to press Play']);
-    else {
+    const power = answer ? await powerReader(run.workspace) : null;
+    if (power) {
+      // The panel reads the Quest's power over adb: nobody confirms the sleep, and nothing is needed from the person meanwhile.
+      const count = countDown(WAKE_WAIT_S.asleep, 'Pressing Play.', { upTo: true }), begun = Date.now();
+      let state = null;
+      try {
+        while (Date.now() - begun < WAKE_WAIT_S.asleep * 1000 && !signal?.aborted) {
+          state = await power();
+          if (state === 'asleep' || state === null) break;
+          await sleep(2000);
+        }
+      } finally { count.end(); }
+      run.note(state === 'asleep' ? 'The Quest read asleep over adb.' : state === null ? 'adb could not read the Quest\'s power.' : `The Quest still read ${state} after ${WAKE_WAIT_S.asleep} s.`);
+      if (state === null && !isYes(await answer('Is the headset off your head with its screen dark?', YES_NO))) run.note('The wearer said the screen was not dark.');
+    } else if (answer) {
+      if (!isYes(await answer('Is the headset off your head with its screen dark?', YES_NO))) run.note('The wearer said the screen was not dark.');
+    } else {
       run.note(`Unattended run: waiting ${WAKE_WAIT_S.asleep} s for the headset to fall asleep.`);
       await countedPause(WAKE_WAIT_S.asleep, 'Pressing Play.', sleep);
     }
@@ -35,9 +52,9 @@ export async function wakeCheck(run, seconds, { step, sleep, api, answer, readin
     run.note(`After the ${minutes}-minute wait the panel shows the run ${phase}${running ? ` with its frame lease ${lease ? 'current' : 'lapsed'}` : ''}; the check does not know whether the headset slept.`);
     if (running && answer) {
       run.wear?.begin();
-      const saw = await answer('Put the headset on. Does the app still draw?', ['Yes','No','Could not tell']);
+      const saw = await answer('Put the headset on. Does the app still draw?', YES_NO);
       run.wear?.end();
-      found.wearer = /^(yes|y)$/i.test(saw) ? 'yes' : /^(no|n)$/i.test(saw) ? 'no' : 'unclear';
+      found.wearer = isYes(saw) ? 'yes' : /^(no|n)$/i.test(saw) ? 'no' : 'unclear';
     }
     return found;
   };

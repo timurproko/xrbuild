@@ -15,10 +15,10 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 // The questions Headset Hands and Controllers asks in its first two steps (pc-checks observations.mjs).
-const HANDS = { id: 'hands-question', question: 'Raise your hands, then press a controller trigger. What worked?', choices: ['Hands only', 'Controller also worked', 'Neither', 'Could not tell'] };
-const AIM = { id: 'aim-question', question: 'Realistic: point at a button. Styles switch automatically. Where is the dot?', choices: ['On target', 'Offset', 'No dot', 'Could not tell'] };
-const LOOK = { id: 'look-question', question: 'Realistic: how does the dot look?', choices: ['Sharp', 'Blurred', 'No dot', 'Could not tell'] };
-const NEXT_AIM = { id: 'next-aim-question', question: 'Simple ray: point at a button. Styles switch automatically. Where is the dot?', choices: ['On target', 'Offset', 'No dot', 'Could not tell'] };
+const HANDS = { id: 'hands-question', question: 'Raise your hands, then press a controller trigger. What worked?', other: true, choices: ['Hands only', 'Controller also worked', 'Neither', 'Could not tell'] };
+const AIM = { id: 'aim-question', question: 'Realistic: point at a button. Styles switch automatically. Where is the dot?', other: true, choices: ['On target', 'Offset', 'No dot', 'Could not tell'] };
+const LOOK = { id: 'look-question', question: 'Realistic: how does the dot look?', other: true, choices: ['Sharp', 'Blurred', 'No dot', 'Could not tell'] };
+const NEXT_AIM = { id: 'next-aim-question', question: 'Simple ray: point at a button. Styles switch automatically. Where is the dot?', other: true, choices: ['On target', 'Offset', 'No dot', 'Could not tell'] };
 // What the dialog shows, with Next, once the next Controller Style's app draws and before its question (immersive.mjs).
 const NEXT_STYLE = 'Controller Style: Simple ray';
 const started = Date.now();
@@ -77,7 +77,7 @@ type Page = { evaluate(expression: string): Promise<any>; tests: { active: Check
 // offers Next step.
 const DIALOG = `(()=>{const d=document.querySelector('dialog[aria-labelledby="test-run-title"][open]');if(!d)return null;
   return {title:d.querySelector('.ds-dialog-title').textContent,step:d.querySelector('span.muted').textContent,question:d.querySelector('.ds-dialog-instruction').textContent,
-    answers:[...d.querySelectorAll('button:not(.ds-drag-handle)')].map(b=>b.textContent),next:document.querySelector('#test-run-controls button[aria-label="Next step"]')?.disabled===false};})()`;
+    answers:[...d.querySelectorAll('button:not(.ds-drag-handle):not(.ds-dialog-resize)')].map(b=>b.textContent),next:document.querySelector('#test-run-controls button[aria-label="Next step"]')?.disabled===false};})()`;
 const showing = (title: string, prompt: CheckRun['prompt'], next = false) => ({ title, step: title === 'Hands only' ? 'Step 1 of 3' : 'Step 2 of 3', question: prompt?.id === HANDS.id ? 'Raise your hands and press a trigger: what works?' : prompt?.id === AIM.id || prompt?.id === NEXT_AIM.id ? 'Point at a button: where is the dot?' : prompt?.question ?? NEXT_STYLE, answers: prompt ? [...prompt.choices, 'Other'] : [], next });
 const TOAST = `document.querySelector('.ds-toast[data-toast-id="debug-notice"]')?.textContent ?? null`;
 async function shows(page: Page, expected: unknown, withinMs: number, what: string) {

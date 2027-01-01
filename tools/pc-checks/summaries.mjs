@@ -84,7 +84,7 @@ export function eyeWidthResults({ full, panel, report, verdict }) {
     out.push(`The display shows ${report.shown} of each ${report.page}-pixel eye, so Panel draws ${Math.round((100 * report.shown) / report.page)}% of the pixels Full draws.`);
     if (panelIgnored(panel, report)) out.push(`Panel did not take effect: the page kept drawing ${drawn.panel} per eye.`);
   }
-  out.push(verdict === null ? 'What you saw at Panel: not asked (unattended run).' : `What you saw at Panel: ${verdict}`);
+  out.push(verdict === null ? 'What you saw at Full and Panel: not asked (unattended run).' : `What you saw at Full and Panel: ${verdict}`);
   return out;
 }
 
@@ -338,6 +338,9 @@ function inputsWrong(v) {
 /** What each answer says the page showed at least once while its question was open. An answer not listed says nothing seen. */
 const ANSWER_SHOWS = { 'Hands only': ['hand'], 'Controller also worked': ['hand', 'controller'], 'Hands raised': ['hand'], 'Picked up': ['controller'],
   'On target': ['controller', 'dot'], Offset: ['controller', 'dot'], Sharp: ['controller', 'dot'], Blurred: ['controller', 'dot'] };
+// A Yes answers the question of its own row, so the row's label says what it claims was seen.
+const YES_SHOWS = label => /^(Hands only|Before pickup)$/.test(label) ? ['hand'] : label === 'After pickup' ? ['controller'] : /: (aim|dot look)$/.test(label) ? ['controller', 'dot'] : null;
+const showsOf = row => ANSWER_SHOWS[row.answer] ?? (/^yes\b/i.test(row.answer) ? YES_SHOWS(row.label) : null);
 const NOT_SHOWN = { hand: 'no hand was drawn', controller: 'no controller was active', dot: 'no dot was on a control' };
 
 /**
@@ -346,9 +349,9 @@ const NOT_SHOWN = { hand: 'no hand was drawn', controller: 'no controller was ac
  * seen, such as No dot or Could not tell, has nothing to compare.
  */
 function answerChecks(v) {
-  return (v.reading?.seen ?? []).filter(row => ANSWER_SHOWS[row.answer]).map(row => {
+  return (v.reading?.seen ?? []).filter(row => showsOf(row)).map(row => {
     const w = windowOf(row), wrong = [], missing = [];
-    for (const shown of ANSWER_SHOWS[row.answer]) {
+    for (const shown of showsOf(row)) {
       const known = shown === 'dot' ? w.diagnostics > 0 : w.counts.length > 0;
       const seen = shown === 'dot' ? w.hit : w.counts.some(count => (shown === 'hand' ? count.hands : count.controllers) > 0);
       if (!known) missing.push(shown); else if (!seen) wrong.push(NOT_SHOWN[shown]);

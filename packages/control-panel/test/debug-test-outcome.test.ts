@@ -113,6 +113,25 @@ test('a failed headset package keeps redacted job lines in its run log and failu
   assert.match(text, /Package job line: \[package stderr\] failed at \[path omitted\]/);
   assert.match(text, /last build line/);
   assert.doesNotMatch(text, /Example|private/);
-  const zip = await archive.file(saved.id, 'archive', false, true);
-  assert.ok((await fs.stat(zip.full)).size > 0, 'Save failure produces an archive containing shared results');
+  const { text: output, folder } = await archive.output(saved.id);
+  assert.ok(output.indexOf(`===== ${log.name} =====`) >= 0 && output.indexOf(`===== ${log.name} =====`) < output.indexOf('===== report.json ====='), 'the log comes before the report');
+  assert.match(output, /Package job line: \[package stderr\] failed at \[path omitted\]/);
+  assert.doesNotMatch(output, /Example|private/);
+  assert.equal(folder, saved.id);
+});
+
+test('a long run log pastes whole in Output and a file that is not text is listed by name and size', async t => {
+  const lines = Array.from({ length: 11000 }, (_, index) => `Sample ${String(index).padStart(5, '0')}: frame 11.1 ms, hands tracked, controllers idle, 72 fps held steady`);
+  const finish = await debugTests(t, async (run, io) => {
+    io.part('library');
+    const log = io.createLog(path.join(run.out, 'pc-check-headset-package-2027-01-01-120000.txt'));
+    for (const line of lines) log.record(line);
+    await fs.writeFile(path.join(run.out, 'photo-1.png'), Buffer.alloc(3000));
+    throw new Error('Package failed');
+  });
+  const { saved, archive } = await finish({ check:'headset-package', part:'library', platform:'headset', app:'bundled:ui-kit' });
+  const { text } = await archive.output(saved.id);
+  assert.ok(Buffer.byteLength(lines.join('\n')) > 800 * 1024, 'the log is close to the largest a run writes');
+  for (const line of [lines[0], lines[5500], lines.at(-1)!]) assert.ok(text.includes(line), 'the whole log is pasted');
+  assert.match(text, /===== Not included; attach these files from the run's folder \(folder icon below\) =====\nphoto-1\.png \(2\.9 KB\)/);
 });

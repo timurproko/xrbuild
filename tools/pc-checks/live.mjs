@@ -5,6 +5,7 @@ import { observeHeadset } from './immersive.mjs';
 import { askWhileReading } from './observations.mjs';
 import { windowOf } from './summaries.mjs';
 import { dialogSettings } from './dialog-copy.mjs';
+import { YES_NO } from './answers.mjs';
 
 // Each step saves its start in the disposable copy, so every live change begins from a known look whichever step ran
 // before it. Live Pointer starts with both inputs in each Mode, the hand's dot saved on so it stays when its ray goes. Hand
@@ -14,53 +15,52 @@ export const LIVE_START = {
   pointer: { general: { inputs: ['hand','controller'], controllerModels: 'realistic', handRay: true }, pointer: { rayColor: '#ffffff', rayDot: true, handDot: true, controllerDot: true, dotStyle: 'dot', dotScale: 1, dotColor: '#7cc4ff' } },
   input: { general: { inputs: ['controller'], controllerModels: 'realistic', handRay: false } },
 };
-const WHEN = ['Within a second','Took longer','Did not change','Could not tell'];
 const change = (label, headset, look, setting, value, cue) => ({ label, headset,
-  question: `${label}: ${look}. When did it change?`, choices: WHEN,
+  question: `${label}: ${look}. Did it change within a second?`, choices: YES_NO,
   display: { question:cue, settings:dialogSettings([setting,value]) },
 });
 // Leaning back moves the head away from where the session started, where a dot drawn through a wrong view would be hidden.
-const onTip = ray => ({ display:{question:`Aim the ${ray} ray and lean back: is the dot on its tip?`}, label: `${ray[0].toUpperCase()}${ray.slice(1)} ray dot on tip`, question: `Point a ${ray} ray at a button and hold it there, then lean back about 30 cm. Is the dot on the tip of the ray?`, choices: ['On the tip','Away from the tip','No dot','Could not tell'] });
+const onTip = ray => ({ display:{question:`Aim the ${ray} ray and lean back: is the dot on its tip?`}, label: `${ray[0].toUpperCase()}${ray.slice(1)} ray dot on tip`, question: `Point a ${ray} ray at a button and hold it there, then lean back about 30 cm. Is the dot on the tip of the ray?`, choices: YES_NO });
 // What the panel's Pointer tab sends a running app for each choice (savePointerChoice): the Controller switch and the
 // controllers in Ray pointer's Mode are one controller choice, and Dot's Mode sets each input's dot.
 const rays = (controller, hand) => ({ controllerModels: 'realistic', controllerRay: controller, handRay: hand });
 const dots = (hand, controller) => ({ pointer: { rayDot: hand || controller, handDot: hand, controllerDot: controller } });
-const aim = height => ({ display:{question:`Aim from ${height} height: is the dot round and on top?`}, label: `${height[0].toUpperCase()}${height.slice(1)} aim`, question: `Hold a controller at ${height} height and point at a button on the panel. Is the dot round and drawn on top of the panel?`, choices: ['Round, on top','Not round','Hidden by the panel','No dot','Could not tell'] });
+const aim = height => ({ display:{question:`Aim from ${height} height: is the dot round and on top?`}, label: `${height[0].toUpperCase()}${height.slice(1)} aim`, question: `Hold a controller at ${height} height and point at a button on the panel. Is the dot round and drawn on top of the panel?`, choices: YES_NO });
 /** What each step asks, in order. A step with `headset` first makes that change in the running app, then asks. */
 export const LIVE_STEPS = {
   models: [
-    { label: 'Models in hands', question: 'Controller on: hold both controllers. Are the controller models in your hands?', choices: ['In my hands','Not drawn','Not in my hands','Could not tell'] },
-    { label: 'Model buttons', question: 'Press the trigger, the grip and each button. Do they move on the models?', choices: ['Trigger and buttons move','Some do not move','Nothing moves','Could not tell'] },
+    { label: 'Models in hands', question: 'Controller on: hold both controllers. Are the controller models in your hands?', choices: YES_NO },
+    { label: 'Model buttons', question: 'Press the trigger, the grip and each button. Do they move on the models?', choices: YES_NO },
     aim('waist'), aim('chest'), aim('eye'),
   ],
   pointer: [
-    { label: 'Pointer start', question: 'Hold both controllers and point at a button on the panel. Do you see the controller models and their rays?', choices: ['Models and rays','Rays only','Neither','Could not tell'] },
-    change('Controller Off', { controllerModels: 'simple', controllerRay: true }, 'the controller models should go, leaving their rays', 'Controller', false, 'When do the models disappear?'),
-    change('Controller On', { controllerModels: 'realistic', controllerRay: true }, 'the controller models should come back', 'Controller', true, 'When do the models return?'),
-    change('Ray pointer Hands', rays(false, true), 'the controllers\' rays should go, leaving the models and the dot', 'Ray pointer Mode', 'Hands', 'When do the controller rays disappear?'),
-    { label: 'Hand rays', question: 'Put the controllers down and raise your hands. Is there a ray from each hand?', choices: ['Ray from each hand','No hand ray','Could not tell'] },
+    { label: 'Pointer start', question: 'Hold both controllers and point at a button on the panel. Do you see the controller models and their rays?', choices: YES_NO },
+    change('Controller Off', { controllerModels: 'simple', controllerRay: true }, 'the controller models should go, leaving their rays', 'Controller', false, 'Did the models disappear within a second?'),
+    change('Controller On', { controllerModels: 'realistic', controllerRay: true }, 'the controller models should come back', 'Controller', true, 'Did the models return within a second?'),
+    change('Ray pointer Hands', rays(false, true), 'the controllers\' rays should go, leaving the models and the dot', 'Ray pointer Mode', 'Hands', 'Did the controller rays disappear within a second?'),
+    { label: 'Hand rays', question: 'Put the controllers down and raise your hands. Is there a ray from each hand?', choices: YES_NO },
     onTip('hand'),
-    change('Ray pointer Controllers', rays(true, false), 'the rays from your hands should go, leaving a dot where each hand points', 'Ray pointer Mode', 'Controllers', 'When do the hand rays disappear?'),
-    { label: 'Hand dot pinch', question: 'Point a hand at a button so its dot is on it, and pinch. Did the button press?', choices: ['Pressed','Did not press','No dot','Could not tell'] },
-    change('Ray pointer both', rays(true, true), 'the rays from your hands should come back', 'Ray pointer Mode', 'Hands and Controllers', 'When do the hand rays return?'),
-    change('Dot Controllers', dots(false, true), 'the dot where each hand points should go', 'Dot Mode', 'Controllers', 'When do the hand dots disappear?'),
-    change('Dot Hands', dots(true, false), 'the dot where each hand points should come back', 'Dot Mode', 'Hands', 'When do the hand dots return?'),
-    { label: 'Controller without dot', question: 'Pick up the controllers and point at a button on the panel. Is there a ray with no dot at its end?', choices: ['Ray, no dot','A dot too','No ray','Could not tell'] },
-    change('Dot both', dots(true, true), 'the dot should come back at the end of each ray', 'Dot Mode', 'Hands and Controllers', 'When do the dots return?'),
+    change('Ray pointer Controllers', rays(true, false), 'the rays from your hands should go, leaving a dot where each hand points', 'Ray pointer Mode', 'Controllers', 'Did the hand rays disappear within a second?'),
+    { label: 'Hand dot pinch', question: 'Point a hand at a button so its dot is on it, and pinch. Did the button press?', choices: YES_NO },
+    change('Ray pointer both', rays(true, true), 'the rays from your hands should come back', 'Ray pointer Mode', 'Hands and Controllers', 'Did the hand rays return within a second?'),
+    change('Dot Controllers', dots(false, true), 'the dot where each hand points should go', 'Dot Mode', 'Controllers', 'Did the hand dots disappear within a second?'),
+    change('Dot Hands', dots(true, false), 'the dot where each hand points should come back', 'Dot Mode', 'Hands', 'Did the hand dots return within a second?'),
+    { label: 'Controller without dot', question: 'Pick up the controllers and point at a button on the panel. Is there a ray with no dot at its end?', choices: YES_NO },
+    change('Dot both', dots(true, true), 'the dot should come back at the end of each ray', 'Dot Mode', 'Hands and Controllers', 'Did the dots return within a second?'),
     onTip('controller'),
-    change('Ray Colour red', { pointer: { rayColor: '#ff3b30' } }, 'the rays should turn red', 'Ray pointer color', 'Red', 'When do the rays turn red?'),
-    change('Dot Style Ring', { pointer: { dotStyle: 'ring' } }, 'the dot should become a ring', 'Dot Style', 'Ring', 'When does the dot become a ring?'),
-    change('Dot Scale 3', { pointer: { dotScale: 3 } }, 'the dot should grow to about three times its size', 'Dot Scale', 3, 'When does the dot grow?'),
-    change('Dot Colour yellow', { pointer: { dotColor: '#ffd60a' } }, 'the dot should turn yellow', 'Dot color', 'Yellow', 'When does the dot turn yellow?'),
-    change('Ray pointer None', rays(false, false), 'the rays should go, leaving the models and the dot', 'Ray pointer Mode', 'None', 'When do the rays disappear?'),
-    change('Dot None', dots(false, false), 'the dot should go', 'Dot Mode', 'None', 'When does the dot disappear?'),
+    change('Ray Colour red', { pointer: { rayColor: '#ff3b30' } }, 'the rays should turn red', 'Ray pointer color', 'Red', 'Did the rays turn red within a second?'),
+    change('Dot Style Ring', { pointer: { dotStyle: 'ring' } }, 'the dot should become a ring', 'Dot Style', 'Ring', 'Did the dot become a ring within a second?'),
+    change('Dot Scale 3', { pointer: { dotScale: 3 } }, 'the dot should grow to about three times its size', 'Dot Scale', 3, 'Did the dot grow within a second?'),
+    change('Dot Colour yellow', { pointer: { dotColor: '#ffd60a' } }, 'the dot should turn yellow', 'Dot color', 'Yellow', 'Did the dot turn yellow within a second?'),
+    change('Ray pointer None', rays(false, false), 'the rays should go, leaving the models and the dot', 'Ray pointer Mode', 'None', 'Did the rays disappear within a second?'),
+    change('Dot None', dots(false, false), 'the dot should go', 'Dot Mode', 'None', 'Did the dot disappear within a second?'),
   ],
   input: [
-    { label: 'Controllers only', question: 'Controllers only, Controller on: do you see a ray and a controller model in each hand?', choices: ['Ray and model','Ray only','Neither','Could not tell'] },
-    { label: 'Hands added', headset: { hands: true }, question: 'Hands are now on. Put the controllers down and touch a button on the panel with a finger. Did it respond?', choices: ['Responded','No hands drawn','Did not respond','Could not tell'], display:{question:'With controllers down, does a button respond to touch?', settings:dialogSettings(['Input','Hands and Controllers'])} },
-    { label: 'Picked up', question: 'Pick up the controllers. Are the ray and the model back in each hand?', choices: ['Ray and model back','Ray only','Neither','Could not tell'] },
-    { label: 'Controllers removed', headset: { controllers: false }, question: 'Controllers are now off. Did the rays and models go?', choices: ['Gone','Still drawn','Could not tell'], display:{question:'Did the controller rays and models disappear?', settings:dialogSettings(['Input','Hands'])} },
-    { label: 'Controllers back', headset: { controllers: true }, question: 'Controllers are on again. Are the rays and models back?', choices: ['Back','Not back','Could not tell'], display:{question:'Are the controller rays and models back?', settings:dialogSettings(['Input','Hands and Controllers'])} },
+    { label: 'Controllers only', question: 'Controllers only, Controller on: do you see a ray and a controller model in each hand?', choices: YES_NO },
+    { label: 'Hands added', headset: { hands: true }, question: 'Hands are now on. Put the controllers down and touch a button on the panel with a finger. Did it respond?', choices: YES_NO, display:{question:'With controllers down, does a button respond to touch?', settings:dialogSettings(['Input','Hands and Controllers'])} },
+    { label: 'Picked up', question: 'Pick up the controllers. Are the ray and the model back in each hand?', choices: YES_NO },
+    { label: 'Controllers removed', headset: { controllers: false }, question: 'Controllers are now off. Did the rays and models go?', choices: YES_NO, display:{question:'Did the controller rays and models disappear?', settings:dialogSettings(['Input','Hands'])} },
+    { label: 'Controllers back', headset: { controllers: true }, question: 'Controllers are on again. Are the rays and models back?', choices: YES_NO, display:{question:'Are the controller rays and models back?', settings:dialogSettings(['Input','Hands and Controllers'])} },
   ],
 };
 export const SAVED_AFTER_STOP = 'Saved after Stop';

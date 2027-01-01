@@ -38,7 +38,12 @@ export interface CheckRun extends CheckSelection {
    */
   steps?: Record<string, StepOutcome>;
   shareableLog?: boolean;
-  prompt: { id: string; question: string; choices: string[]; recovery?: boolean; settings?: string } | null;
+  /** The panel's own app run while the test is active, read as the Apps page reads it; the window shows its word and dot. */
+  appRun?: { phase: string; platform?: string; paused?: boolean; startedMs?: number | null; headset?: { enterBlocked?: boolean; frameReady?: boolean } | null; status?: { pageFps?: number | null } | null } | null;
+  /** Stop was pressed and the test has not finished ending. */
+  stopping?: boolean;
+  /** `other`: the question offers Other with a "What did you see?" field, because an outcome fits neither of its buttons. */
+  prompt: { id: string; question: string; choices: string[]; recovery?: boolean; other?: boolean; settings?: string } | null;
   files: RunFile[];
 }
 /**

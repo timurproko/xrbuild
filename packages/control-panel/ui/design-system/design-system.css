@@ -722,7 +722,7 @@ input.ds-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-
    done in the quieter hover line, parts to come in the hover border's stronger grey so they stay visible. A row wraps. */
 .ds-step-dots { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-6); }
 .ds-step-dot { flex: none; width: var(--ds-space-8); height: var(--ds-space-8); border-radius: var(--ds-radius-pill); background: var(--ds-border-hover); transition: background-color var(--ds-duration-base); }
-.ds-step-dot[data-state="done"] { background: var(--ds-hover-line); }
+.ds-step-dot[data-state="done"] { background: var(--ds-success); }
 /* The current dot also wears a thin ring with a gap, easy to find at a glance and in a headset. An outline takes no
    layout space, so the row never moves as the current dot changes, and it clears the neighbours inside their gap. */
 .ds-step-dot[data-state="current"] { background: var(--ds-interactive); outline: calc(var(--ds-space-1) * 1.5) solid var(--ds-interactive); outline-offset: var(--ds-space-2); }
@@ -1221,6 +1221,12 @@ dialog.ds-dialog-floating > .ds-dialog-frame { gap: var(--ds-space-section); }
    while the body scrolls. */
 dialog.ds-dialog-floating .ds-dialog-header { --ds-dialog-corner-top: 0px; flex-wrap: wrap; position: sticky; top: calc(-1 * var(--ds-space-20)); z-index: var(--ds-z-raised); margin: calc(-1 * var(--ds-space-20)) calc(-1 * var(--ds-space-20)) 0; padding: var(--ds-space-32) var(--ds-space-20) var(--ds-space-16); background: var(--ds-surface-page); border-bottom: 1px solid var(--ds-border-default); cursor: grab; touch-action: none; user-select: none; }
 dialog.ds-dialog-floating[data-dragging] .ds-dialog-header { cursor: grabbing; }
+/* The corner handle scales the whole window (its CSS zoom), as the debug overlay's card handle does: a 24 px grab area with the
+   same diagonal grip, so a controller or hand ray in the headset can hold it. It stays at the visible bottom-right corner. */
+.ds-dialog-resize-rail { position: sticky; bottom: 0; height: 0; pointer-events: none; }
+.ds-dialog-resize { position: absolute; right: 4px; bottom: 4px; width: 24px; height: 24px; min-width: 24px; margin: 0; cursor: nwse-resize; touch-action: none; pointer-events: auto; }
+.ds-dialog-resize::before { content: ''; width: 10px; height: 10px; background: linear-gradient(135deg, transparent 42%, currentColor 42% 51%, transparent 51% 67%, currentColor 67% 76%, transparent 76%); }
+dialog.ds-dialog-floating[data-resizing], dialog.ds-dialog-floating[data-resizing] * { cursor: nwse-resize !important; user-select: none; }
 dialog.ds-dialog-small.is-stacked::backdrop { background: var(--ds-surface-page); }
 .ds-dialog-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-stack); }
 /* A list scrolling in a dialog reaches its right edge: the bar runs in the side padding, off the rows. */ dialog .ds-scroll-area { margin-right: calc(-1 * var(--ds-dialog-inline)); padding-right: var(--ds-dialog-inline); }
