@@ -1,6 +1,5 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { defaultIcon } from '@xr-build/app-icon';
 import { execFile } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +9,7 @@ import { log } from '../../env.ts';
 import { assertEditableProject, assertWritablePath } from '../../project-access.ts';
 import { prepareEmbeddedProject, projectWritableRoot, withEmbeddedProjectLock, embeddedManifestRevision, embeddedSourcesChanged, workingCopyPreparedWithOneFingerprint, refreshEmbeddedProject } from '../../embedded-project-state.ts';
 import { projectFile } from '../../embedded-projects.ts';
+import { defaultProjectIcon } from '../../project-icons.ts';
 import { refreshManifest } from '../../embedded-source-refresh.ts';
 import { readProjectRunSettings, type ProjectRunSettings } from '../../project-run-settings.ts';
 import { ARCHIVE, defaultEntry, isArchivedId, isInside, liveId, MANIFEST, ManifestConflictError, MoveRefused, PROJECTS, projectManifest, readProject, saveManifest as writeManifest, UNSORTED, validateManifest, type Manifest, type Project } from '../../projects.ts';
@@ -356,7 +356,7 @@ export async function saveProjectManifest(
 }
 
 /** An app's icon and the version its address names (appIconSrc in ui/features/apps/app-icon.ts): its own file's time, or the
- *  default sphere's colour and shape. */
+ *  default sphere's drawing, colour and shape. */
 export async function readProjectIcon(project: Project): Promise<{ png: Buffer; version: string }> {
   const m = project.manifest;
   const file = m?.icon
@@ -366,7 +366,8 @@ export async function readProjectIcon(project: Project): Promise<{ png: Buffer; 
     const [png, stat] = await Promise.all([fs.readFile(file), fs.stat(file)]);
     return { png, version: String(stat.mtimeMs) };
   }
-  return { png: defaultIcon(256, m?.iconColor, m?.iconShape), version: `0-${m?.iconColor ?? 'blue'}-${m?.iconShape ?? 'sphere'}` };
+  const { png, drawing } = defaultProjectIcon(m?.iconColor, m?.iconShape);
+  return { png, version: `${drawing}-${m?.iconColor ?? 'blue'}-${m?.iconShape ?? 'sphere'}` };
 }
 
 const isPng = (png: Buffer) => png.length > 8 && png.readUInt32BE(0) === 0x89504e47 && png.readUInt32BE(4) === 0x0d0a1a0a;

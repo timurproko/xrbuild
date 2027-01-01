@@ -17,6 +17,7 @@ import { chromiumInstall } from './fixtures/chromium-install.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { withReceipt } from './run-settings.client.ts';
 import { appIconSrc } from '../ui/features/apps/app-icon.ts';
+import { createHash } from 'node:crypto';
 
 // The panel's own background rebuild, which the test runner turns off, runs the boot preparation a preview request answers 409 to while it is
 // active; started outside the runner it would race the favicon test.
@@ -866,9 +867,13 @@ test('an app icon is kept by the browser only for the address that names its cur
   const kept = 'private, max-age=31536000, immutable';
   const icon = async () => appIconSrc((await request('GET', '/api/projects/demo')).json);
   const sphere = await icon();
-  assert.equal(sphere, '/api/projects/demo/icon?t=0-blue-sphere');
+  // The address names the sphere's drawing by a digest of the image served: a panel that draws it differently names another.
+  const drawn = Buffer.from(await (await fetch(`http://127.0.0.1:${port}${sphere}`)).arrayBuffer());
+  const drawing = createHash('sha256').update(drawn).digest('hex').slice(0, 12);
+  assert.equal(sphere, `/api/projects/demo/icon?t=${drawing}-blue-sphere`);
   assert.equal((await request('GET', sphere)).headers['cache-control'], kept);
-  assert.equal((await request('GET', '/api/projects/demo/icon?t=0-red-sphere')).headers['cache-control'], 'no-store', 'another colour');
+  assert.equal((await request('GET', `/api/projects/demo/icon?t=${drawing}-red-sphere`)).headers['cache-control'], 'no-store', 'another colour');
+  assert.equal((await request('GET', '/api/projects/demo/icon?t=0-blue-sphere')).headers['cache-control'], 'no-store', 'another drawing');
   assert.equal((await request('GET', '/api/projects/demo/icon')).headers['cache-control'], 'no-store', 'no version');
   assert.equal((await request('PUT', '/api/projects/demo/icon', { body: PNG, type: 'image/png' })).status, 200);
   try {
