@@ -1331,7 +1331,7 @@ for (const streamed of [true, false]) test(`the cameraview check reports each ru
   let outcome = null;
   await runCheck({ ...optionsFor(['cameraview', '--app', 'Ascendis', '--port', String(panel.port), '--out', out]), holdSeconds: 1 }, { reading: row => readings.push(row), measurements: value => { outcome = value; } });
   assert.deepEqual(readings.filter(row => row.label === 'Hand timeline'), [{ label: 'Hand timeline', stored: true, opened: true }, { label: 'Hand timeline', stored: true, opened: true }]);
-  assert.deepEqual(outcome.missing, [...(streamed ? [] : ['View on: camera images not streamed.']), 'View off: no tracking rate.', 'View on: no tracking rate.']);
+  assert.deepEqual(outcome.missing, [...(streamed ? [] : [{ part: 'on', text: 'View on: camera images not streamed.' }]), { part: 'off', text: 'View off: no tracking rate.' }, { part: 'on', text: 'View on: no tracking rate.' }]);
 });
 
 test('the cameraview check stops before starting the app when the hand tracker needs Rebuild', async t => {
@@ -2376,7 +2376,7 @@ test('Hand appearance asks a skeleton preset only about its bones and a touch, a
 
   const unseen = await handlookCheck(t, { presets: listed, chosen: 'p-skin', meshes: ['p-skin'], answer: (question, choices) => question === APPEARANCE.metaHands ? 'No' : choices[0] });
   assert.deepEqual(unseen.questions, ['vr', 'mr'].flatMap(() => [APPEARANCE.metaHands, APPEARANCE.touch('left'), APPEARANCE.touch('right')]));
-  assert.deepEqual(unseen.outcomes.flatMap(outcome => outcome.missing ?? []), ['VR: the Meta hands were not seen, so nothing was compared.', 'MR: the Meta hands were not seen, so nothing was compared.']);
+  assert.deepEqual(unseen.outcomes.flatMap(outcome => outcome.missing ?? []), [{ part: 'vr', text: 'VR: the Meta hands were not seen, so nothing was compared.' }, { part: 'mr', text: 'MR: the Meta hands were not seen, so nothing was compared.' }]);
 });
 
 test('a relaunch of Hand appearance keeps the question about the Quest\'s own hands done, since the relaunch does not ask it again', async t => {
@@ -2616,7 +2616,7 @@ test('Live Pointer asks whether the dot is on the tip of a hand ray and a contro
   assert.match(log, /Hand ray dot on tip: 2:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim, drawn 475 mm from the ray's tip \(WRONG: away from the tip\)/);
   assert.match(log, /Controller ray dot on tip: .*, dot on a control 4 mm from aim, drawn 475 mm from the ray's tip \(WRONG: away from the tip\)/);
   // XR2-1204: the stray dot is the test's own result broken, so the run fails, naming it once at its farthest.
-  assert.deepEqual(faults, ["Dot 475 mm from the ray's tip."]);
+  assert.deepEqual(faults, [{ part: 'pointer', text: "Dot 475 mm from the ray's tip." }]);
 });
 
 test('Live Pointer reports a live change that reached the saved settings or outlived Stop', async t => {
@@ -2625,7 +2625,7 @@ test('Live Pointer reports a live change that reached the saved settings or outl
   assert.deepEqual(readings.find(row => row.saved).saved, { changed: ['pointer.rayColor', 'pointer.rayDot', 'pointer.handDot', 'pointer.controllerDot', 'pointer.dotStyle', 'pointer.dotScale', 'pointer.dotColor'], temporaryCleared: false });
   assert.match(log, /Saved after Stop: WRONG: the saved pointer\.rayColor, pointer\.rayDot, pointer\.handDot, pointer\.controllerDot, pointer\.dotStyle, pointer\.dotScale, pointer\.dotColor changed; the run's temporary settings are still held \(WRONG\)/);
   // XR2-1204: both are the test's own result broken, so the run fails with them.
-  assert.deepEqual(faults, ['Saved settings changed.', 'Temporary settings kept after Stop.']);
+  assert.deepEqual(faults, [{ part: 'pointer', text: 'Saved settings changed.' }, { part: 'pointer', text: 'Temporary settings kept after Stop.' }]);
 });
 
 test('Next in Live Input keeps the live changes and every question, and each row is marked moved on', async t => {
