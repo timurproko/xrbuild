@@ -5,9 +5,9 @@ export default definePage({
   description: 'A heading with an optional action at the far end, then its content one stack gap apart.',
   usedIn: 'Workflow card, Apps AI settings',
   variants: [
-    { label: 'Titled', node: <Section title="Section" style={{ width: '100%' }}><Badge tone="ok">content</Badge></Section> },
-    { label: 'With an action', node: <Section title="AI" headingClass="label" headingAction={<Switch aria-label="AI" hint="Enable AI" />} style={{ width: '100%' }}><Badge tone="ok">content</Badge></Section> },
-    { label: 'Untitled', node: <Section style={{ width: '100%' }}><Badge tone="ok">content</Badge></Section> },
+    { label: 'Titled', node: <Section title="Section" style={{ width: '100%' }}><Badge tone="ok">Content</Badge></Section> },
+    { label: 'With an action', node: <Section title="AI" headingClass="label" headingAction={<Switch aria-label="AI" hint="Enable AI" />} style={{ width: '100%' }}><Badge tone="ok">Content</Badge></Section> },
+    { label: 'Untitled', node: <Section style={{ width: '100%' }}><Badge tone="ok">Content</Badge></Section> },
   ],
   usage: {
     import: "import { Section, Switch } from '/design-system/components/index.ts';",

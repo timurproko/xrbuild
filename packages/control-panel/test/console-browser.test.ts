@@ -69,7 +69,7 @@ test('Jobs put Cancel before the status tag and keep all five states on two line
     }
     const [queued, , done, cancelled, failed] = metrics;
     t.diagnostic(JSON.stringify(metrics.map(({ clip: _clip, ...info }) => info)));
-    assert.deepEqual(metrics.map(info=>info.label), ['queued', 'running', 'done', 'cancelled', 'failed']);
+    assert.deepEqual(metrics.map(info=>info.label), ['Queued', 'Running', 'Done', 'Cancelled', 'Failed']);
     assert.deepEqual(metrics.map(info=>info.tag), Array(5).fill(done.tag));
     assert.deepEqual(metrics.map(info=>[info.top, info.stripe, info.contrasting]), Array(5).fill([done.top, [0, 0], true]));
     assert.deepEqual(metrics.map(info=>info.hasCancel), [true, true, false, false, false]);
@@ -109,8 +109,8 @@ test('Jobs put Cancel before the status tag and keep all five states on two line
       return {label:row.querySelector('.state').textContent, tag:edge('.state'), time:edge('.job-time'), cancel:!!row.querySelector('[data-job-cancel]')};})()`);
     const running = await edges();
     await evaluate(`sampleJob('done',104)`);
-    for (let i=0; i<30 && (await edges()).label !== 'done'; i++) await sleep(20);
-    assert.deepEqual([running, await edges()], [{ label: 'running', tag: 12, time: 12, cancel: true }, { label: 'done', tag: 12, time: 12, cancel: false }]);
+    for (let i=0; i<30 && (await edges()).label !== 'Done'; i++) await sleep(20);
+    assert.deepEqual([running, await edges()], [{ label: 'Running', tag: 12, time: 12, cancel: true }, { label: 'Done', tag: 12, time: 12, cancel: false }]);
     await evaluate(`document.querySelector('[data-job="102"] summary').click()`);
     for (let i=0; i<30 && !await evaluate(`${row(102)}.querySelector('pre').textContent.includes('CANCELLED: Rebuild cancelled')`); i++) await sleep(20);
     assert.match(await evaluate(`${row(102)}.querySelector('pre').textContent`), /CANCELLED: Rebuild cancelled/);

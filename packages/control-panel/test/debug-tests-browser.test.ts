@@ -227,7 +227,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await evaluate(`${trash}.click()`);
     await wait(evaluate,`!!document.querySelector('dialog[aria-labelledby="test-delete-title"][open]')`);
     assert.equal(await evaluate(`document.querySelector('dialog[aria-labelledby="test-delete-title"]').matches(':modal')`),true);
-    assert.match(await evaluate(`document.querySelector('dialog[aria-labelledby="test-delete-title"] .ds-dialog-description').textContent`),/^Open with Wi-Fi off · UI Kit · Headset · .+: its report and local logs will be permanently deleted\.$/);
+    assert.match(await evaluate(`document.querySelector('dialog[aria-labelledby="test-delete-title"] .ds-dialog-description').textContent`),/^All logs will be permanently deleted\.$/);
     await evaluate(`${button('Cancel')}.click()`);
     await wait(evaluate,`!document.querySelector('dialog[aria-labelledby="test-delete-title"]') && document.querySelectorAll('#test-results [data-run]').length===1`);
     await evaluate(`${trash}.click()`);

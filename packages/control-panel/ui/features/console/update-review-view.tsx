@@ -1,6 +1,6 @@
 // The list the Update dialog shows before Update runs: per checkout with something to show, a heading and one row per
 // incoming change.
-import { CodeBlock, Count, Item, ItemList, Notice } from '../../design-system/components/index.ts';
+import { CodeBlock, Count, Disclosure, Item, ItemList, Notice } from '../../design-system/components/index.ts';
 import { copyWithStatus } from '../../design-system/enhancers/job-log.js';
 import { createRootMount } from '../../shared/mount.tsx';
 
@@ -35,10 +35,10 @@ export function UpdateChanges({ groups }: { groups: ChangeGroupView[] }) {
     {group.changes.map(change => {
       const time = <span className="job-time">{change.pull ? change.ago : 'No pull request found'}</span>;
       return <Item key={change.sha} tone={change.pull ? 'info' : 'neutral'} title={change.pull ? `#${change.pull} ${change.name}` : change.name}
-        body={change.body ? <details><summary>Details{time}</summary>
+        body={change.body ? <Disclosure summary={<>Details{time}</>}>
           <CodeBlock tabIndex={0} aria-label={`Details of ${change.name}`}
             copy={{ label: 'Copy details', onClick: event => void copyWithStatus(event.currentTarget, () => change.body) }}>{change.body}</CodeBlock>
-        </details> : time} />;
+        </Disclosure> : time} />;
     })}
   </ItemList>)}</>;
 }

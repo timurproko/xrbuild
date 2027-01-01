@@ -95,8 +95,8 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   const { settingsFilters } = await import('../ui/shared/models/plugin-model.ts');
   assert.deepEqual([...settingsFilters([{ id: 'tracker', settings: [{}] }] as any[]).ids], ['all', 'control-panel', 'tracker'], 'All leads when a plugin has settings');
   assert.deepEqual([...settingsFilters([]).ids], ['control-panel'], 'Apps alone when none has');
-  assert.match(app, /\{ id: 'all', name: 'All', meta: 'settings'/);
-  assert.match(app, /\{ id: 'control-panel', name: 'Apps', meta: 'core'/);
+  assert.match(app, /\{ id: 'all', name: 'All', meta: 'Settings'/);
+  assert.match(app, /\{ id: 'control-panel', name: 'Apps', meta: 'Core'/);
   assert.doesNotMatch(app, /state\.appSettings|app-preferences|\/api\/app-settings/);
   assert.match(app, /requestedFilter && !filters\.has\(requestedFilter\)[\s\S]*searchParams\.delete\('module'\)/);
   assert.match(await fs.readFile(path.resolve(ui, 'features/plugins/plugin-settings.tsx'), 'utf8'), /data-plugin-settings=/);

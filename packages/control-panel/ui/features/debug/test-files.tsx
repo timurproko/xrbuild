@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Badge, Button, CodeBlock, Flex, IconButton, Input, Item, ItemList, Notice, SelectField, Stack } from '../../design-system/components/index.ts';
+import { Badge, Button, CodeBlock, Disclosure, Flex, IconButton, Input, Item, ItemList, Notice, SelectField, Stack } from '../../design-system/components/index.ts';
 import { Dialog, DialogActions, EmptyState } from '../../design-system/composites/index.ts';
 import { copyWithStatus, showCopyStatus } from '../../design-system/enhancers/job-log.js';
 import { duration } from '../../shared/duration.ts';
@@ -55,9 +55,9 @@ function SavedFiles({ run, copy, warn }: { run: CheckRun; copy(button: HTMLButto
         <IconButton icon="folder" label={`Show ${file.name} in Explorer`} tooltip="Show in Explorer" onClick={() => void testApi('/locate',{run:run.id,artifact:file.id}).catch(e => warn(e.message))} />
       </Flex></li>)}</ul>;
 }
-function ConfirmDelete({ name, close, confirm }: { name: string; close(): void; confirm(): void }) {
+function ConfirmDelete({ close, confirm }: { close(): void; confirm(): void }) {
   return <dialog className="ds-dialog ds-dialog-small" aria-labelledby="test-delete-title" ref={d => { if (d && !d.open) d.showModal(); }} onClose={close}>
-    <Dialog title="Delete result?" titleId="test-delete-title" close={null} description={`${name}: its report and local logs will be permanently deleted.`}
+    <Dialog title="Delete result?" titleId="test-delete-title" close={null} description="All logs will be permanently deleted."
       actions={<DialogActions><Button action onClick={close}>Cancel</Button><Button action variant="danger" onClick={confirm}>Delete</Button></DialogActions>} />
   </dialog>;
 }
@@ -75,14 +75,14 @@ function ResultRow({ run, scope, app, platform, remove, warn }: { run: CheckRun;
   return <><Item tone={look.tone} title={scope} detail={`${app} · ${platform} · ${when}`} data-run={run.id}
     value={<><IconButton icon="copy" className="ds-item-reveal" label={`Copy ZIP of result ${name}`} tooltip={zip ? 'Copy file' : 'No ZIP for this run'} disabled={!zip} onClick={event => zip && void copy(event.currentTarget, zip)} />
       <IconButton icon="trash" tone="danger" className="ds-item-reveal" label={`Delete result ${name}`} tooltip="Delete" onClick={() => ask(true)} /><Badge tone={look.tone}>{look.word}</Badge></>}
-    body={<><details open={open} onToggle={event => toggle(event.currentTarget.open)}><summary>Report{run.finalized ? <span className="job-time">{duration(run.finalized - run.start)}</span> : null}</summary>
+    body={<><Disclosure open={open} onToggle={event => toggle(event.currentTarget.open)} summary={<>Report{run.finalized ? <span className="job-time">{duration(run.finalized - run.start)}</span> : null}</>}>
       {open && text !== null && <Stack>
         <CodeBlock variant="log" copy={{ label: 'Copy full report', onClick: event => void copyWithStatus(event.currentTarget, () => text) }}>{text}</CodeBlock>
         <SavedFiles run={run} copy={copy} warn={warn} />
       </Stack>}
-    </details>
+    </Disclosure>
     {fallback && <Notice message={<Flex direction="column" align="start" gap={4}><span>{fallback.reason}</span><Button size="sm" onClick={() => void downloadFile(run.id, fallback.file).catch(e => warn(e.message))}>Download {fallback.file.name}</Button></Flex>} />}</>} />
-    {asking && <ConfirmDelete name={name} close={() => ask(false)} confirm={() => { ask(false); remove(run.id); }} />}</>;
+    {asking && <ConfirmDelete close={() => ask(false)} confirm={() => { ask(false); remove(run.id); }} />}</>;
 }
 export function TestHistory({ runs, spec, appName, targets, remove, warn }: { runs: CheckRun[]; spec: CheckItem; appName(id: string): string; targets: Record<string,string>; remove(id: string): void; warn(text: string): void }) {
   return runs.length ? <ItemList output aria-label="Results">{runs.map(run => <ResultRow key={run.id} run={run} scope={run.part === 'all' ? 'All steps' : spec.parts.find(p => p.id === run.part)?.name ?? run.part}

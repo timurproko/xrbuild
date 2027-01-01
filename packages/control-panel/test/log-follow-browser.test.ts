@@ -61,7 +61,7 @@ test('a job log filled while its card or the console is closed opens at its late
         const { followLog } = await import('/design-system/enhancers/job-log.js');
         const console = document.createElement('section');
         console.id = 'hidden-console'; console.hidden = true;
-        console.innerHTML = '<details id="closed-job" open><summary>output</summary><div class="ds-copy-block"><pre class="log" style="height:120px;overflow:auto"></pre></div></details>';
+        console.innerHTML = '<details id="closed-job" open><summary>Output</summary><div class="ds-copy-block"><pre class="log" style="height:120px;overflow:auto"></pre></div></details>';
         document.body.append(console);
         window.closedLog = followLog(console.querySelector('pre'));
         closedLog.toEnd();

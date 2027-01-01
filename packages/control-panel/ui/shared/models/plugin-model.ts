@@ -6,7 +6,7 @@ import { handMeshDisplayName } from './hand-mesh-name.ts';
 export type Plugin = Record<string, any>;
 export type PluginSetting = Record<string, any>;
 
-export const pluginOriginLabels: Record<string, string> = { bundled: 'embedded', workspace: 'custom' };
+export const pluginOriginLabels: Record<string, string> = { bundled: 'Embedded', workspace: 'Custom' };
 
 const titleCasePluginName = (value: unknown): string => String(value).replace(/^publisher-/, '').split(/[-_\s]+/).filter(Boolean).map((word) => word.toLowerCase() === 'webxr' ? 'WebXR' : word[0]!.toUpperCase() + word.slice(1)).join(' ');
 
@@ -15,6 +15,8 @@ export const managerName = (p: Plugin): string => {
   return p.type === 'hand mesh' ? handMeshDisplayName(name) : name;
 };
 
+/** The type's name as a label: the manifest's type (plugin, platform, hand mesh) starts with a capital. */
+export const typeLabel = (type: string): string => type ? `${type[0].toUpperCase()}${type.slice(1)}` : type;
 export const managerType = (p: Plugin): string => p.type || [...new Set([...p.providers.map((v: Plugin) => v.role), ...(p.packager ? ['platform'] : [])])].join(', ') || 'plugin';
 
 /** The badge-worthy issue of a plugin, if any: invalid metadata outranks a missing native build. */

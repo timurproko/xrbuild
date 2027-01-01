@@ -34,7 +34,7 @@ test('Apps sidebar keeps project names and manifest error details while searchin
     await navigate(panel.url, `!!document.querySelector('.proj[data-id="planet"]') && !!document.querySelector('.proj[data-id="broken"]')`);
     assert.equal(await evaluate(`document.querySelector('.proj[data-id="planet"] .name').textContent`), 'Planet Explorer');
     assert.equal(await evaluate(`document.querySelector('.proj[data-id="broken"] .name').textContent`), 'broken');
-    assert.equal(await evaluate(`document.querySelector('.proj[data-id="broken"] .meta').textContent`), 'manifest has errors');
+    assert.equal(await evaluate(`document.querySelector('.proj[data-id="broken"] .meta').textContent`), 'Manifest has errors');
     if (process.env.XRB_SIDEBAR_SCREENSHOT) {
       const shot = await send('Page.captureScreenshot', { format: 'png' });
       await fs.writeFile(process.env.XRB_SIDEBAR_SCREENSHOT, Buffer.from(shot.data, 'base64'));

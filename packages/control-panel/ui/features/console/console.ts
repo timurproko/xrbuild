@@ -12,7 +12,7 @@ import { duration } from '../../shared/duration.ts';
 import { requireConsoleViews } from './console-views.js';
 import { jobLogCopyHandler, readJobLog } from '../../design-system/enhancers/job-log.js';
 import { createConsoleDebug, DEBUG_IDLE_TEXT, type ConsoleDebug } from './console-debug.js';
-import type { Tone } from '../../design-system/components/index.ts';
+import { JOB_STATUS } from '../../design-system/status-words.ts';
 import type { ConsoleHandlers, ConsoleView } from './drawer.tsx';
 import type { ConsoleTabView, StatusBarHandlers, StatusBarView } from './status-bar.tsx';
 import { navigateTab } from '../../design-system/enhancers/tab-reorder.js';
@@ -108,7 +108,7 @@ export const CONSOLE_MAX_SHARE = 0.7;
 const DEFAULT_HEIGHT = 320;
 // Jobs chips follow a job's life, then end with the problem, like Logs ends with Errors: queued, running, done, cancelled, failed.
 const JOB_STATES = ['queued', 'running', 'done', 'cancelled', 'failed'];
-const JOB_TONES: Record<string, string> = { queued: 'warn', running: 'accent', done: 'success', failed: 'error', cancelled: 'neutral' };
+const JOB_TONES: Record<string, string> = { queued: 'warn', running: 'success', done: 'success', failed: 'error', cancelled: 'neutral' };
 const JOB_LABELS: Record<string, string> = { queued: 'queued', running: 'running', done: 'completed', failed: 'failed', cancelled: 'cancelled' };
 const LEVELS: Array<[string, string, string]> = [['info', '', 'messages'], ['warn', 'warn', 'warnings'], ['err', 'error', 'errors']];
 /** The fixed log sources, in chip order; plugin debug output adds one chip per plugin as it appears. */
@@ -163,7 +163,7 @@ const LOG_SOURCE_LABELS: Record<string, string> = { tracker: 'Hands', hands: 'Ha
 const isHandsSource = (src: unknown) => logSourceLabel(String(src).replace(/ debug$/, '')) === 'Hands';
 const logSourceLabel = (source: string) => LOG_SOURCE_LABELS[source] ?? source;
 /** A plugin's debug source ("tracker debug") as its chip label ("Hands debug"). */
-const debugSourceLabel = (source: string) => `${logSourceLabel(source.replace(/ debug$/, ''))} debug`;
+const debugSourceLabel = (source: string) => { const name = logSourceLabel(source.replace(/ debug$/, '')); return `${name.charAt(0).toUpperCase()}${name.slice(1)} debug`; };
 
 /**
  * Run log lines -> entries like a game engine's console: one entry per message, the untagged lines after a message
@@ -442,12 +442,11 @@ export function mountConsole(target: Document = document, { barView = null, orig
     const states = JOB_STATES.map((status) => ({ id: status, tone: JOB_TONES[status], ariaLabel: `Only ${JOB_LABELS[status]} jobs`, tooltip: `Only ${JOB_LABELS[status]} jobs`,
       count: all.filter((j) => jobState(j) === status).length, pressed: filters.jobStates.has(status) }));
     const shown = all.filter((j) => passes(filters.jobStates, jobState(j))).slice(0, SHOW_JOBS);
-    const pill: Record<string, Tone> = { queued: 'busy', running: 'live', done: 'ok', failed: 'err', cancelled: 'neutral' };
-    const tone: Record<string, string> = { queued: 'warn', running: 'accent', done: 'ok', failed: 'err', cancelled: 'neutral' };
+    const tone: Record<string, string> = { queued: 'warn', running: 'ok', done: 'ok', failed: 'err', cancelled: 'neutral' };
     const cards = shown.map((j) => {
       const state = jobState(j), active = ['running', 'queued'].includes(j.state);
       return {
-        id: j.id, tone: tone[state], title: String(j.title ?? ''), open: j.id === openJob, stateClass: pill[state], stateText: state,
+        id: j.id, tone: tone[state], title: String(j.title ?? ''), open: j.id === openJob, stateClass: JOB_STATUS[state as keyof typeof JOB_STATUS].tone, stateText: JOB_STATUS[state as keyof typeof JOB_STATUS].word,
         detail: jobDetail(j, state),
         // Every running or queued job offers Cancel (the server's cancel contract); a job that cannot stop says why.
         cancel: active ? { disabled: !(j.cancellable && !j.cancelling) || cancelPending.has(j.id),

@@ -6,7 +6,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore, useStore } from '../../state/store.ts';
 import { followLog } from '../../design-system/enhancers/job-log.js';
-import { Alert, Badge, CodeBlock, type CodeBlockProps, FilterChip, IconButton, Item, Log, LogEntry, ResizeHandle, tip, Toolbar, type Tone } from '../../design-system/components/index.ts';
+import { Alert, Badge, CodeBlock, type CodeBlockProps, Disclosure, FilterChip, IconButton, Item, Log, LogEntry, ResizeHandle, tip, Toolbar, type Tone } from '../../design-system/components/index.ts';
 import { EmptyState } from '../../design-system/composites/index.ts';
 
 export interface ChipView { id: string; label?: string; tone?: string; ariaLabel: string; tooltip: string; count: number; pressed: boolean }
@@ -66,9 +66,9 @@ function JobCard({ job, handlers }: { job: JobCardView; handlers: ConsoleHandler
         <Badge tone={job.stateClass}>{job.stateText}</Badge>
       </>}
       body={
-        <details open={job.open} data-job={job.id} onToggle={event => handlers.jobToggled(job.id, event.currentTarget.open)}><summary>output{job.note ? <span className="job-time">{job.note}</span> : null}</summary>
+        <Disclosure open={job.open} data-job={job.id} onToggle={event => handlers.jobToggled(job.id, event.currentTarget.open)} summary={<>Output{job.note ? <span className="job-time">{job.note}</span> : null}</>}>
           <JobLog text={job.lines} copy={{ label: 'Copy job log', className: 'job-copy', onClick: event => handlers.copyJob(event.currentTarget, event.nativeEvent, job.id) }} />
-        </details>
+        </Disclosure>
       } />
   );
 }

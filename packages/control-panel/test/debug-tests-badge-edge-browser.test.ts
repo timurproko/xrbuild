@@ -71,6 +71,7 @@ test('Debug Tests: a part\'s Running and Done badges share one right edge, a row
       assert.deepEqual(badges.map(row => row.end), ['badge Running', 'badge Done', 'badge Running']);
       for (const row of badges) assert.ok(Math.abs(row.rowRight - 12 - row.endRight) <= 0.5, `${width} px: ${row.end} ends 12 px inside its row (${row.endRight} against ${row.rowRight})`);
       assert.equal(new Set(badges.map(row => row.endRight)).size, 1, `${width} px: the badges share their right edge`);
+      assert.ok(Math.abs(edge - badges[0].endRight) <= 0.5, `${width} px: Prerequisites ends where Tests and Results end (${edge} against ${badges[0].endRight})`);
       const parts = rows.slice(1);
       assert.equal(new Set(parts.map(row => row.leadLeft)).size, 1, `${width} px: the step numbers stay in one column`);
       assert.equal(new Set(parts.map(row => row.nameLeft)).size, 1, `${width} px: the step names stay in one column`);
