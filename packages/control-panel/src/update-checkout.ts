@@ -60,6 +60,30 @@ export function commands(dir: string, git: GitRunner, index?: string) {
 }
 const exists = (file: string) => fs.lstat(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
 
+/** What Git keeps under its folder while a merge, cherry-pick, revert, rebase, sequence or bisect is unfinished. */
+const OPERATION_FILES = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_START'];
+/**
+ * Says whether a Git operation is unfinished in the checkout at `dir`, or null when Git or the file system cannot tell.
+ * `read` runs Git there and returns its output. Where Git keeps the operations' files is asked once, in one Git start, for
+ * the check's life: rev-parse prints a line per --git-path in the order asked, the Git folder does not move during one
+ * Update, and every Git start can take a few hundred milliseconds on Windows. Each call still looks for every file.
+ */
+export function unfinishedOperationCheck(dir: string, read: (args: string[]) => Promise<string>): () => Promise<boolean | null> {
+  let located: Promise<string[] | null> | undefined;
+  return async () => {
+    const files = await (located ??= read(['rev-parse', ...OPERATION_FILES.flatMap(name => ['--git-path', name])]).then(output => {
+      const lines = output.trimEnd().split('\n');
+      return lines.length === OPERATION_FILES.length ? lines.map(line => path.resolve(dir, line.trim())) : null;
+    }));
+    if (!files) return null;
+    for (const file of files) {
+      const found = await fs.lstat(file).then(() => true, error => error.code === 'ENOENT' ? false : null);
+      if (found !== false) return found;
+    }
+    return false;
+  };
+}
+
 /**
  * How a working path can take a text merge: `plain` is a regular file whose parent folders are all real folders inside the checkout,
  * `other` a link, folder or special file at the path or in any parent (a text merge would follow or replace it), `absent` nothing there.

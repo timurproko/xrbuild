@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { JobCancelled, JobFailure, LineSplitter, killTree, throwIfJobCancelled, type JobContext } from './jobs.ts';
 import { rebuildUpdatedSources, rebuildUpdatedServices, setupUpdatedCore, updatedSourceOutputsReady } from './update-runtime.ts';
-import { backupRef, checkoutFetchedCommit, resumeProtectedCheckout, CheckoutRefusal, keptWorkspacePath } from './update-checkout.ts';
+import { backupRef, checkoutFetchedCommit, resumeProtectedCheckout, CheckoutRefusal, keptWorkspacePath, unfinishedOperationCheck } from './update-checkout.ts';
 import { heldContents } from './update-backup.ts';
 import { finishUpdateWork, type BuildScope, type FollowupStep } from './update-followup.ts';
 import { adoptMergedWork, type Adoption, type Reach } from './update-adopt.ts';
@@ -131,8 +131,6 @@ export const CORE_MARKER = 'xrb-core-update';
 export const HELD_MARKER = 'xrb-update-held';
 /** Last dependency inputs successfully prepared, not the original commit of a pending update. */
 export const CORE_DEPENDENCIES_MARKER = 'xrb-core-dependencies';
-/** What Git keeps under its folder while a merge, cherry-pick, revert, rebase, sequence or bisect is unfinished. */
-const OPERATION_FILES = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_START'];
 async function markerPath(dir: string, git: GitRunner, marker: string): Promise<string | null> {
   const found = await git(['rev-parse', '--git-path', marker], dir);
   return found.code === 0 ? path.resolve(dir, firstLine(found.output)) : null;
@@ -457,25 +455,13 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
       throw fail('check', 'Cannot inspect branch tracking; check Git configuration and retry Update.');
     return remote.code === 0 && merge.code === 0 && remote.output.trim() === 'origin' && merge.output.trim() === defaultRef;
   };
-  // Where Git keeps each operation's file, asked once per Update: the checkout's Git folder does not move while it runs, and
-  // every Git start can take a few hundred milliseconds on Windows. Whether each file exists is still read before every step.
-  let operationFiles: string[] | undefined;
+  const unfinishedOperation = unfinishedOperationCheck(dir, args => checked(args, 'check', true));
   const ensureUnchanged = async () => {
     if (await readBranch() !== branch || await head() !== before)
       throw fail('check', 'HEAD changed during Update; finish other Git work and retry Update.');
-    if (!operationFiles) {
-      // One rev-parse names every operation's file, a line each in the order asked.
-      const files = (await checked(['rev-parse', ...OPERATION_FILES.flatMap(state => ['--git-path', state])], 'check', true)).trimEnd().split('\n');
-      if (files.length !== OPERATION_FILES.length) throw fail('check', 'Cannot inspect other Git operations; inspect Git status and retry Update.');
-      operationFiles = files.map(file => path.resolve(dir, file.trim()));
-    }
-    for (const file of operationFiles) {
-      const exists = await fs.lstat(file).then(() => true, error => {
-        if (error.code === 'ENOENT') return false;
-        throw fail('check', 'Cannot inspect other Git operations; inspect Git status and retry Update.');
-      });
-      if (exists) throw fail('check', 'Another Git operation is in progress; finish or abort it yourself before retrying Update.');
-    }
+    const unfinished = await unfinishedOperation();
+    if (unfinished === null) throw fail('check', 'Cannot inspect other Git operations; inspect Git status and retry Update.');
+    if (unfinished) throw fail('check', 'Another Git operation is in progress; finish or abort it yourself before retrying Update.');
   };
   const downloaded = new Set<string>();
   const prepareLfs = async (commit: string) => {
