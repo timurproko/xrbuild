@@ -829,11 +829,13 @@ test('a part of a large table is refused for an unknown, expired or wrong-range 
 
 test('one large take is held at a time and shared by its viewers, and another waits while it is being served and takes over once it is idle', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), one = (await save(userHome, 120)).entry, two = (await save(userHome, 130)).entry;
-  let clock = 0; const extension = await service(t, userHome, { batchBytes: 4096, batchIdleMs: 100, now: () => clock }), ask = (entry, body = {}) => extension.request('skeleton', 'POST', { id: entry.id, ...body });
+  let clock = 0, reached; const waiting = new Promise(resolve => { reached = resolve; });
+  const extension = await service(t, userHome, { batchBytes: 4096, batchIdleMs: 100, now: () => clock, batchWaiting: () => reached() }), ask = (entry, body = {}) => extension.request('skeleton', 'POST', { id: entry.id, ...body });
   const first = await ask(one), again = await ask(one);
-  assert.equal(again.batched.build, first.batched.build, 'viewers of one take share its build');
+  assert.notEqual(again.batched.build, first.batched.build, 'each viewer has a transfer of its own');
+  assert.deepEqual(again.sizes, first.sizes, 'of the one table');
   let settled = false; const next = ask(two).then(answer => { settled = true; return answer; });
-  await new Promise(resolve => setTimeout(resolve, 60)); assert.equal(settled, false, 'a take being served is not evicted for another');
+  await waiting; assert.equal(settled, false, 'at the wait itself, a take being served is not evicted for another');
   assert.equal((await ask(one, { build: first.batched.build, part: 0 })).part, 0, 'and it goes on serving');
   clock += 100; const second = await next;
   assert.notEqual(second.batched.build, first.batched.build);
@@ -845,4 +847,12 @@ test('an ordinary take is answered from its kept whole answer, without encoding 
   Buffer.prototype.toString = function (...args) { if (args[0] === 'base64') encodes++; return toString.apply(this, args); };
   try { assert.deepEqual(await extension.request('skeleton', 'POST', { id: entry.id }), first); } finally { Buffer.prototype.toString = toString; }
   assert.equal(encodes, 0, 'a warm request encodes nothing');
+});
+
+test('a viewer that finishes a shared table does not end another viewer\'s transfer of it, and the table is let go with the last', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), { entry } = await save(userHome, 120), extension = await service(t, userHome, { batchBytes: 4096 }), ask = (body = {}) => extension.request('skeleton', 'POST', { id: entry.id, ...body });
+  const fast = await ask(), slow = await ask();
+  for (let part = 0; part < fast.batched.parts; part++) await ask({ build: fast.batched.build, part });
+  for (let part = 0; part < slow.batched.parts; part++) assert.equal((await ask({ build: slow.batched.build, part })).part, part, 'the slower viewer goes on');
+  await assert.rejects(ask({ build: slow.batched.build, part: 0 }), /Recording changed/, 'the last transfer let the table go');
 });

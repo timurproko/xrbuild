@@ -13,9 +13,10 @@ read and parse and, for each event, the codec's bounded copy and deep freeze mad
 - The normalizer's `judge(record)` builds the same envelope as `event(record)` and calls `check`; Play's preflight uses `judge`.
 - The skeleton route keeps the whole encoded answer of a table of at most 4 MiB of array bytes, as before. A larger table is
   kept as its arrays (joints copied to exact size) within the same budget, described by the first answer (numbers plus the byte
-  size of each array) and sent as parts of at most 1 MiB decoded bytes cut from the arrays laid end to end. One build is held at
-  a time under a random id, shared by every viewer of that file for two minutes after its last use; another large take waits
-  until it has been idle for 15 s or has sent its last part. A part is served only while the take is still the file the build read.
+  size of each array) and sent as parts of at most 1 MiB decoded bytes cut from the arrays laid end to end. One table is held at
+  a time; each viewer gets its own transfer id on the shared hold, and the hold is released only when no transfer remains, after
+  two minutes without use, or at close. Another large take waits in the build queue (no request parks a table) until the
+  held one has been idle for 15 s or has no transfer left; close stops that wait. A part is served only while the take is still the file the build read.
 - The viewer fills preallocated float64 and uint32 and float32 arrays from the parts in order and checks the same completeness
   rules as the whole answer. A lost build starts the take again once; a viewer that moved on asks for no more parts.
 

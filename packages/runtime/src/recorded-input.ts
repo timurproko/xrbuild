@@ -113,14 +113,32 @@ const id = (s: unknown): s is string => typeof s === 'string' && s.length > 0 &&
 const obj = (o: unknown): o is Record<string, any> => !!o && Object.getPrototypeOf(o) === Object.prototype;
 const keys = (o: Record<string, any>, names: string[]) => Object.keys(o).length === names.length && names.every(k => Object.hasOwn(o, k));
 function freeze<T>(value: T): T { if (value && typeof value === 'object') { const items = value as any, names = Object.keys(items); for (let i = 0; i < names.length; i++) { const v = items[names[i]]; if (v && typeof v === 'object') freeze(v); } Object.freeze(value); } return value; }
+/**
+ * The one tally of the byte bound, shared by the owned copy and the in-place measure so they cannot drift: nodes, depth, the characters
+ * of strings and key names (an array element's index is its key name), and the printed size of scalars. Characters may escape to six
+ * bytes each; a number prints in at most 25 characters and a string, key or container adds its quotes, colon, comma and brackets. A
+ * bound over that skips the exact serialisation, which then only runs near the limit.
+ */
+function byteBudget(maxBytes: number) {
+  let nodes = 0, chars = 0, scalars = 0;
+  return {
+    node(depth: number) { recordedInputAssert(++nodes <= 150000 && depth <= 32, 'input-bound'); },
+    constant() { scalars += 5; },
+    number(v: number) { recordedInputAssert(finite(v)); scalars += 26; },
+    string(text: string) { chars += text.length; scalars += 2; recordedInputAssert(chars <= maxBytes && text.length <= maxBytes, 'input-bound'); },
+    key(name: string) { chars += name.length; scalars += 3; recordedInputAssert(chars <= maxBytes, 'input-bound'); },
+    list(length: number) { recordedInputAssert(length <= 150000); },
+    done(value: unknown) { if (chars * 6 + scalars + nodes * 4 > maxBytes) recordedInputAssert(new TextEncoder().encode(JSON.stringify(value)).byteLength <= maxBytes, 'input-bound'); },
+  };
+}
 /** Bounded JSON copy before validators: no getters, prototypes, cycles, binary views or nonfinite values. */
 export function recordedInputCopy<T>(input: T, maxBytes = RECORDED_INPUT_LIMITS.eventBytes): T {
-  let nodes = 0, chars = 0, scalars = 0; const path: object[] = [];
+  const budget = byteBudget(maxBytes); const path: object[] = [];
   function copy(v: any, depth: number): any {
-    recordedInputAssert(++nodes <= 150000 && depth <= 32, 'input-bound');
-    if (v === null || typeof v === 'boolean') { scalars += 5; return v; }
-    if (typeof v === 'number') { recordedInputAssert(finite(v)); scalars += 26; return v; }
-    if (typeof v === 'string') { chars += v.length; scalars += 2; recordedInputAssert(chars <= maxBytes && v.length <= maxBytes, 'input-bound'); return v; }
+    budget.node(depth);
+    if (v === null || typeof v === 'boolean') { budget.constant(); return v; }
+    if (typeof v === 'number') { budget.number(v); return v; }
+    if (typeof v === 'string') { budget.string(v); return v; }
     recordedInputAssert(v && typeof v === 'object' && (Array.isArray(v) || obj(v)) && !path.includes(v)); path.push(v);
     const list = Array.isArray(v), result: any = list ? [] : {}, names = Object.getOwnPropertyNames(v); let count = 0;
     for (let i = 0; i < names.length; i++) {
@@ -128,16 +146,13 @@ export function recordedInputCopy<T>(input: T, maxBytes = RECORDED_INPUT_LIMITS.
       if (list && k === 'length') continue;
       const d = Object.getOwnPropertyDescriptor(v, k)!; count++;
       recordedInputAssert('value' in d && d.enumerable && k !== '__proto__' && k !== 'constructor' && k !== 'prototype');
-      chars += k.length; scalars += 3; recordedInputAssert(chars <= maxBytes, 'input-bound'); result[k] = copy(d.value, depth + 1);
+      budget.key(k); result[k] = copy(d.value, depth + 1);
     }
-    if (list) recordedInputAssert(count === v.length && v.length <= 150000);
+    if (list) { recordedInputAssert(count === v.length); budget.list(v.length); }
     path.pop(); return result;
   }
   const result = copy(input, 0);
-  // Characters of strings and keys may escape to six bytes each; a number prints in at most 25 characters and a string, key or
-  // container adds its quotes, colon, comma and brackets. A bound over that skips the exact serialisation, which then only runs
-  // near the limit.
-  if (chars * 6 + scalars + nodes * 4 > maxBytes) recordedInputAssert(new TextEncoder().encode(JSON.stringify(result)).byteLength <= maxBytes, 'input-bound');
+  budget.done(result);
   return freeze(result);
 }
 function modifiers(m: unknown): m is RecordedModifiers { return obj(m) && keys(m, ['shift','ctrl','alt','meta','capsLock','numLock']) && Object.values(m).every(v => typeof v === 'boolean'); }
@@ -169,26 +184,22 @@ function recordedInputStateRecord(d: unknown): d is RecordedInputStateRecord {
   return s.known === false ? keys(s, ['known']) : s.known === true && keys(s, ['known','held','modifiers','focus','capture','composition']) && Array.isArray(s.held) && s.held.length <= 256 && s.held.every(id) && new Set(s.held).size === s.held.length && uint(s.modifiers) && s.modifiers <= 31 && (s.focus === null || typeof s.focus === 'boolean') && (s.capture === null || id(s.capture)) && (s.composition === null || typeof s.composition === 'string' && s.composition.length <= 16384);
 }
 export interface RecordedInputCodec { kind: string; schema: string; maxBytes: number; validate(data: unknown): boolean }
-/** A registry never creates a target or starts a device. Future kinds register independently. */
 /** The bounds of recordedInputCopy for a value already parsed from JSON (plain data, no getters): the same limits, nothing copied or frozen. */
 function recordedInputMeasure(input: unknown, maxBytes: number): void {
-  let nodes = 0, chars = 0, scalars = 0;
+  const budget = byteBudget(maxBytes);
   function walk(v: any, depth: number): void {
-    recordedInputAssert(++nodes <= 150000 && depth <= 32, 'input-bound');
-    if (v === null || typeof v === 'boolean') { scalars += 5; return; }
-    if (typeof v === 'number') { recordedInputAssert(finite(v)); scalars += 26; return; }
-    if (typeof v === 'string') { chars += v.length; scalars += 2; recordedInputAssert(chars <= maxBytes && v.length <= maxBytes, 'input-bound'); return; }
-    // An element costs what recordedInputCopy charges it: its index as a key name, and three bytes of punctuation.
-    if (Array.isArray(v)) { recordedInputAssert(v.length <= 150000); for (let i = 0; i < v.length; i++) { chars += String(i).length; scalars += 3; recordedInputAssert(chars <= maxBytes, 'input-bound'); walk(v[i], depth + 1); } return; }
+    budget.node(depth);
+    if (v === null || typeof v === 'boolean') return budget.constant();
+    if (typeof v === 'number') return budget.number(v);
+    if (typeof v === 'string') return budget.string(v);
+    if (Array.isArray(v)) { budget.list(v.length); for (let i = 0; i < v.length; i++) { budget.key(String(i)); walk(v[i], depth + 1); } return; }
     recordedInputAssert(obj(v)); const names = Object.keys(v);
-    for (let i = 0; i < names.length; i++) {
-      const k = names[i]; recordedInputAssert(k !== '__proto__' && k !== 'constructor' && k !== 'prototype');
-      chars += k.length; scalars += 3; recordedInputAssert(chars <= maxBytes, 'input-bound'); walk(v[k], depth + 1);
-    }
+    for (let i = 0; i < names.length; i++) { const k = names[i]; recordedInputAssert(k !== '__proto__' && k !== 'constructor' && k !== 'prototype'); budget.key(k); walk(v[k], depth + 1); }
   }
   walk(input, 0);
-  if (chars * 6 + scalars + nodes * 4 > maxBytes) recordedInputAssert(new TextEncoder().encode(JSON.stringify(input)).byteLength <= maxBytes, 'input-bound');
+  budget.done(input);
 }
+/** A registry never creates a target or starts a device. Future kinds register independently. */
 export class RecordedInputCodecs {
   private entries = new Map<string, RecordedInputCodec>();
   constructor() { for (const [kind, validate] of [['hands', hands], ['mouse', mouse], ['keyboard', keyboard]] as const) this.register({ kind, ...RECORDED_INPUT_CODECS[kind], validate }); }

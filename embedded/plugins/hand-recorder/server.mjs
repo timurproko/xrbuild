@@ -45,9 +45,10 @@ export async function createPanelExtension(context) {
   const MAX_ENTRIES = context.maxTableEntries ?? Math.floor(INPUT_LIMITS.bytes / 128), FRAME_CHARS = 64 * 1024 * 1024, tablesPending = new Map(), tablesDone = new Map();
   // A table of at most BATCH_BYTES (of array bytes) is encoded once and kept as its whole answer. A larger one is kept as its arrays
   // only, described by its first answer and then sent in parts of at most PART_BYTES decoded bytes each (the JSON response is a third
-  // larger, being base64), cut from the one build that answer named. One build is held at a time, shared by every viewer of that file,
-  // so the tables alive are the kept set's, within its budget, and at most one more; another large take waits until the held one
-  // has been idle for IDLE_MS or has sent its last part.
+  // larger, being base64), cut from the build that answer named. One table is held at a time, shared by the viewers of that file, each
+  // with a transfer of its own, so the tables alive are the kept set's, within its budget, the one being served and the one the table
+  // queue is waiting to serve. Another large take waits there, inside the queue, so no request parks a table of its own, until the
+  // held one has been idle for IDLE_MS or its last transfer is done.
   const BATCH_BYTES = context.batchBytes ?? 4 * 1024 * 1024, PART_BYTES = Math.min(BATCH_BYTES, 1024 * 1024), HOLD_MS = context.batchHoldMs ?? 120000, IDLE_MS = context.batchIdleMs ?? 15000, now = context.now ?? Date.now, holds = new Map();
   let tableChars = 0, tableQueue = Promise.resolve();
   const identityKey = (id, s) => `${id}:${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
@@ -106,47 +107,57 @@ export async function createPanelExtension(context) {
   async function skeleton(id) {
     const entry = await library.entry(id), raw = library.rawFile(entry), key = identityKey(entry.id, await fs.lstat(raw));
     const kept = tablesDone.get(key);
-    if (kept) { tablesDone.delete(key); tablesDone.set(key, kept); return answer(entry.id, key, kept); }
+    if (kept?.body) { tablesDone.delete(key); tablesDone.set(key, kept); return { id: entry.id, ...kept.body }; }
+    const again = kept && !tablesPending.has(key);
     if (!tablesPending.has(key)) {
       const work = tableQueue.then(async () => {
+        if (closed) throw new LibraryError('Recorder is closed', 409);
+        const held = again && tablesDone.get(key)?.table; if (held) { await acquire(key, held); return { table: held }; }
         let job = coldJob(entry.id, raw, key, entry.sha256);
         // A tile's read already under way cannot feed a table; its still is then found saved and only the table is built.
         if (job.started) { await job.result.catch(() => {}); job = coldJob(entry.id, raw, key, entry.sha256); }
         job.wantTable = true;
-        const { body, table } = await job.begin(); return { body, table };
+        const { body, table } = await job.begin();
+        if (body) return { body }; await acquire(key, table); return { table };
       });
       tableQueue = work.then(() => {}, () => {});
       tablesPending.set(key, work);
       work.then(() => {}, () => {}).then(() => tablesPending.delete(key));
     }
-    return answer(entry.id, key, await tablesPending.get(key));
+    const made = await tablesPending.get(key);
+    return made.body ? { id: entry.id, ...made.body } : batch(entry.id, key, made.table);
   }
-  const answer = (id, key, made) => made.body ? { id, ...made.body } : batch(id, key, made.table);
   function release(hold) { clearTimeout(hold.timer); if (holds.get(hold.key) === hold) holds.delete(hold.key); hold.free(); }
   const live = hold => now() < hold.until;
   const touch = hold => { hold.until = now() + HOLD_MS; hold.used = now(); hold.timer.refresh(); };
-  async function batch(id, key, table) {
+  const manifest = (id, hold) => { const build = randomUUID(); hold.transfers.add(build); return { id, batched: { build, parts: tableParts(hold.table, PART_BYTES), partBytes: PART_BYTES }, ...describeTable(hold.table) }; };
+  const batch = async (id, key, table) => manifest(id, await acquire(key, table));
+  // The table's hold: the one already held for this file, or a new one once no other table is being served.
+  async function acquire(key, table) {
     for (;;) {
+      if (closed) throw new LibraryError('Recorder is closed', 409);
       const mine = holds.get(key);
-      if (mine && live(mine)) { touch(mine); return { id, batched: { build: mine.build, parts: tableParts(table, PART_BYTES), partBytes: PART_BYTES }, ...describeTable(table) }; }
+      if (mine && live(mine)) { touch(mine); return mine; }
       const other = holds.values().next().value;
       if (!other) break;
       if (!live(other) || now() - other.used >= IDLE_MS) release(other);
-      else await Promise.race([other.gone, new Promise(resolve => setTimeout(resolve, Math.min(IDLE_MS, 1000)).unref())]);
+      else { context.batchWaiting?.(); await Promise.race([other.gone, new Promise(resolve => setTimeout(resolve, Math.min(IDLE_MS, 1000)).unref())]); }
     }
-    const hold = { id, key, table, build: randomUUID(), until: 0, used: 0, free: null, timer: setTimeout(() => release(hold), HOLD_MS) };
+    const hold = { key, table, transfers: new Set(), until: 0, used: 0, free: null, timer: setTimeout(() => release(hold), HOLD_MS) };
     hold.timer.unref(); hold.gone = new Promise(resolve => { hold.free = resolve; }); touch(hold); holds.set(key, hold);
-    return { id, batched: { build: hold.build, parts: tableParts(table, PART_BYTES), partBytes: PART_BYTES }, ...describeTable(table) };
+    return hold;
   }
-  // One part of a table a first answer described. It is cut from that answer's own build, and only while the take is still the file it was built from.
+  // One part of a table a first answer described. It is cut from the table of that answer's transfer, only while the take is still the
+  // file it was built from; the last part ends this transfer only, and the table is let go with its last transfer.
   async function skeletonPart(id, build, part) {
-    const entry = await library.entry(id), hold = [...holds.values()].find(h => h.build === build);
-    if (!hold || !live(hold) || hold.id !== entry.id || hold.key !== identityKey(entry.id, await fs.lstat(library.rawFile(entry)))) throw new LibraryError('Recording changed; reload', 409);
+    const entry = await library.entry(id), current = identityKey(entry.id, await fs.lstat(library.rawFile(entry)));
+    const hold = [...holds.values()].find(h => h.transfers.has(build));
+    if (!hold || !live(hold) || hold.key !== current) throw new LibraryError('Recording changed; reload', 409);
     const parts = tableParts(hold.table, PART_BYTES);
     if (!Number.isInteger(part) || part < 0 || part >= parts) throw new LibraryError('Unknown part of the recording', 400);
     touch(hold);
     const data = tablePart(hold.table, part, PART_BYTES);
-    if (part === parts - 1) release(hold);
+    if (part === parts - 1) { hold.transfers.delete(build); if (!hold.transfers.size) release(hold); }
     return { id: entry.id, build, part, data };
   }
   // A tile reads only the small saved still, at once. A take with none (one saved before stills existed, or whose file has
