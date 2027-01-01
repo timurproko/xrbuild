@@ -6,6 +6,10 @@ import { clipLimit } from './format.mjs';
 const sameTarget = (a,b) => a && b && a.targetId===b.targetId && a.targetEpoch===b.targetEpoch && a.sessionId===b.sessionId && a.headerId===b.headerId;
 const policy = t => JSON.stringify([...t.enabledKinds].sort());
 const nullClocks = () => ({captureMs:null,publishMs:null,arrivalMs:null});
+// A take is named after the app it was recorded in, as its photos are. The writer refuses a name over 100 characters or
+// with control characters, which would lose the take, so the app's name is made to fit. Without an app (a standalone
+// Hands session) it is undefined, so the writer keeps its Untitled take.
+const appTakeName = target => typeof target.appName==='string' && target.appName.replace(/[\x00-\x1f]/g,' ').trim().slice(0,100).trim() || undefined;
 // Metadata belongs inside [0, frontier), including a take saved while paused at that frontier.
 const before = ms => { if(!(ms>0))return null;const v=new DataView(new ArrayBuffer(8));v.setFloat64(0,ms);v.setBigUint64(0,v.getBigUint64(0)-1n);return v.getFloat64(0); };
 
@@ -264,7 +268,7 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
         await Promise.all(t.readers.map(r=>r.work));await t.checkpoint;
         for(const r of t.readers)flushBoundaries(t,r);
         if(t.partialReason)t.writer.sealPartial(t.partialReason,t.unknownFrontier?null:t.lossAt??t.duration);
-        const saved=await t.writer.finish(t.duration,reason);
+        const saved=await t.writer.finish(t.duration,reason,appTakeName(t.target));
         latestSavedId=saved.id;latestSavedPartialReason=t.writer.status.terminal?.reason??null;saveSerial++;t.phase='saved';
       }catch(e){t.phase='error';error=e.message;}
       finally{
