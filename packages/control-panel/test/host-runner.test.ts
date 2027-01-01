@@ -57,7 +57,7 @@ for (const held of ['lane', 'reservation']) test(`Stop pending old ${held} clean
     const child = (runner as any).host;
     assert.equal(child?.pid, pid, 'the fixture killer targets exactly the owned child');
     const childClosed = new Promise<void>(resolve => child.once('close', resolve));
-    process.kill(pid);
+    try { process.kill(pid); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
     // Windows can terminate the process before Node receives close. Await that event so the
     // teardown's 10 ms grace does not issue a second process.kill against an already-gone PID.
     await childClosed;
