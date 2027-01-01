@@ -277,7 +277,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // only by the other's file (icons.js, dropdown.js); the rest of the bytes are same-length minified local names.
   // Both together (Repeat glyph and circled down arrow): the bundle's inputs differ from main's only by the arrow-down-circle
   // entry in icons.js and from the branch's only by the repeat entry, 34,864 bytes; no markers, visible text, imports or URLs.
-  'setup.mjs': ['ebfa43b6c5762b6169289e7987131482ee1345826f95d4c96b7fdb588c738f48', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (recording counter): run-status.js adds recordingCounter, which setup never calls, so it is tree-shaken and
+  // the minifier only renames the local behind the openPackagedSetup export (Tn to Hn, 2 places). Same 34,864-byte length;
+  // no marker, visible text, import or URL changes.
+  'setup.mjs': ['7cbfa48577cd47d91d7f39691b1eb94d822cd7776e30ef7bd77fd7db88530f20', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.

@@ -2,6 +2,7 @@
 // app offers a Hands recording target, a 5 s Hands recording, then reads both back from the Recordings library.
 import { randomUUID } from 'node:crypto';
 import { readEyeHalves } from './eye-halves.mjs';
+import { recordingTake } from './webxr-hands-check.mjs';
 
 export async function recordingsCheck(run, { step, api, sleep, move }) {
   const recorder = '/api/panel-extensions/bundled%3Ahand-recorder/';
@@ -32,7 +33,7 @@ export async function recordingsCheck(run, { step, api, sleep, move }) {
   step(`recording Hands for 5 seconds. ${move}`);
   await api(run.port, 'POST', recorder + 'capture-start', { commandId: randomUUID(), headerId: target.headerId, targetEpoch: target.targetEpoch, only: 'hands' });
   await sleep(5000);
-  const active = (await api(run.port, 'GET', recorder + 'state')).capture?.take;
+  const active = recordingTake((await api(run.port, 'GET', recorder + 'state')).capture);
   if (!active) { results.push('Hands: the recording ended before it was stopped.'); return { phases: [], results }; }
   await api(run.port, 'POST', recorder + 'capture-stop', { takeId: active.id });
   step('reading the Hands recording back.');
