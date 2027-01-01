@@ -60,8 +60,9 @@ function takeDocument(id: string, createdUtc: string, frames = 3) {
 }
 
 /**
- * Writes a one-second Hands take as the Recorder saves it, beside its metadata. A `current` take carries the kinds and
- * platform newer takes record; an older one has neither.
+ * Writes a version 3 Hands take as the Recorder saves it, beside its metadata. By default (`frames` 3) it lasts one second;
+ * any other `frames` makes a take of that many frames 5 ms apart, and the metadata's duration and Out equal the document's.
+ * A `current` take carries the kinds and platform newer takes record; an older one has neither.
  */
 export async function writeHandsTake(folder: string, name: string, createdUtc: string, current: boolean, frames = 3): Promise<{ id: string; file: string }> {
   const id = randomUUID(), file = path.join(folder, `${id}.json`);
