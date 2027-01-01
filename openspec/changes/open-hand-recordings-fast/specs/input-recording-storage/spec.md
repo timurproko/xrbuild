@@ -18,7 +18,7 @@ Opening a saved take SHALL read its raw file once, in blocks, to index it, run e
 
 #### Scenario: Background journal clean-up
 - **WHEN** a verified journal is cleared in the background
-- **THEN** the clean-up may hash the raw file, and opening a tile or the viewer never does
+- **THEN** the clean-up may hash the raw file; a saved still's response does not wait for it, and a cold viewer still hashes the take as part of its own verified read
 
 ### Requirement: Reading stays pinned to the opened file
 

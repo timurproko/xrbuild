@@ -104,6 +104,20 @@ test('a version 2 take keeps the clock origin of its first capture whether its h
   }
 });
 
+test('a large version 2 take opens in one pass when its header comes first and reads its samples one more time when the header comes last', { skip: !apiFile }, async t => {
+  const dir = await scratch(t), fields = { kind: 'xrbuild-hand-session', version: 2, id: ID, source: { owner: 'core:fixture', id: 'native' }, sessionId: 'session-1', epoch: 'source-1', frameSpace: 'panel-metres', axes: 'x-right,y-up,z-viewer', processing: 'provider-published', globalAdjustmentsApplied: false, clockDomain: 'windows-qpc-ms' };
+  const samples = Array.from({ length: 6000 }, (_, i) => sample(i + 1, i * 10));
+  const first = path.join(dir, 'header-first.json'), last = path.join(dir, 'samples-first.json');
+  await fs.writeFile(first, rawJSON({ ...fields, samples })); await fs.writeFile(last, rawJSON({ samples, ...fields }));
+  const size = (await fs.stat(first)).size;
+  assert.ok(size > 1_000_000, `${size} bytes spans many blocks`);
+  for (const [file, passes] of [[first, 1], [last, 2]]) {
+    let reader; const { bytes } = await reading(file, async () => { reader = await openRecording(file); }); t.after(() => reader.close());
+    assert.equal(reader.stats.events, 6000);
+    assert.ok(bytes <= passes * size && bytes > (passes - 0.5) * size, `${path.basename(file)}: ${bytes} bytes read of ${size}, expected ${passes} pass(es)`);
+  }
+});
+
 test('events are never yielded from a file edited in place after the first one, and stopping early still reports it', async t => {
   const userHome = await scratch(t), { entry } = await save(userHome, 1500), file = rawOf(userHome, entry.id);
   const edit = () => fs.utimes(file, new Date(), new Date(Date.now() + 5000));
@@ -497,23 +511,39 @@ test('a take edited in place after it was linked into the library, with its size
   assert.equal((await new RecordingLibrary(handsPlace(userHome)).list()).length, 0, 'no metadata was published for it');
 });
 
+test('a take edited after its digest was checked, while its metadata is being written, is not completed and keeps its journal', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), write = RecordingLibrary.prototype.writeMeta; let edited = null;
+  // The digest was checked and the file bound; the edit lands during the next publication step, with size and modification time put back.
+  RecordingLibrary.prototype.writeMeta = async function (id, ...rest) {
+    const file = path.join(this.root, `${id}.json`), before = await fs.stat(file), bytes = await fs.readFile(file); bytes[bytes.length >> 1] ^= 1;
+    await fs.writeFile(file, bytes); await fs.utimes(file, before.atime, before.mtime); edited = file;
+    return write.call(this, id, ...rest);
+  };
+  try { await assert.rejects(save(userHome, 20), /changed before it was completed/); } finally { RecordingLibrary.prototype.writeMeta = write; }
+  const names = await fs.readdir(path.dirname(edited));
+  assert.ok(names.some(name => name.startsWith('.partial-')), 'the journal is kept');
+  assert.ok(!names.some(name => name.endsWith('.still.json')), 'no still for bytes nobody verified');
+});
+
 test('a journal copy whose removal failed is removed by the next clean-up of the same take and frees its space, and no other folder is touched', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), { entry, writer } = await save(userHome, 20, { keepJournal: true }), raw = rawOf(userHome, entry.id), root = path.dirname(raw);
   // Folders that only look like this take's retired copy: beside the journals, and inside the folder retired copies go to, under another take's number.
-  const lookalike = path.join(root, `.retired-${entry.id}-${'0'.repeat(36)}`), other = path.join(root, '.retired', `${ID}-${'0'.repeat(36)}`);
+  const unproven = path.join(root, '.retired', `${entry.id}-${'2'.repeat(36)}`), lookalike = path.join(root, `.retired-${entry.id}-${'0'.repeat(36)}`), other = path.join(root, '.retired', `${ID}-${'0'.repeat(36)}`);
   await fs.mkdir(lookalike); await fs.mkdir(other, { recursive: true });
+  // An ordinary folder under this take's retired-copy name with no proof that it was retired as redundant may be something else: it stays.
+  await fs.mkdir(unproven); await fs.writeFile(path.join(unproven, 'manifest.json'), '{}');
   // A link in the retired folder under this take's own name, standing for a folder that is not a retired copy: it is never followed or removed.
   const outside = path.join(root, 'outside-folder'), linked = path.join(root, '.retired', `${entry.id}-${'1'.repeat(36)}`);
   await fs.mkdir(outside); await fs.writeFile(path.join(outside, 'keep.txt'), 'x'); await fs.symlink(outside, linked, 'junction');
   const remove = fs.rm; let refused = 0;
   fs.rm = async (target, ...rest) => { if (path.dirname(String(target)) === path.join(root, '.retired') && String(target).includes(entry.id) && !refused++) throw new Error('the copy is held'); return remove(target, ...rest); };
   try { await assert.rejects(removeVerifiedJournal(root, entry.id, { raw }), /the copy is held/, 'a failed removal is reported, so it is tried again'); } finally { fs.rm = remove; }
-  const left = async () => (await fs.readdir(path.join(root, '.retired'))).filter(name => name.startsWith(entry.id) && name !== path.basename(linked));
+  const left = async () => (await fs.readdir(path.join(root, '.retired'))).filter(name => name.startsWith(entry.id) && !name.endsWith('.retired.json') && name !== path.basename(linked) && name !== path.basename(unproven));
   assert.equal((await left()).length, 1, 'the failed removal left one retired copy');
   await assert.rejects(fs.stat(writer.dir), { code: 'ENOENT' });
   await removeVerifiedJournal(root, entry.id, { raw });
   assert.deepEqual(await left(), [], 'the copy is gone');
-  await fs.access(lookalike); await fs.access(other); await fs.access(path.join(outside, 'keep.txt'));
+  await fs.access(lookalike); await fs.access(other); await fs.access(path.join(outside, 'keep.txt')); await fs.access(path.join(unproven, 'manifest.json'));
   assert.ok((await fs.lstat(linked)).isSymbolicLink(), 'the link itself is untouched');
 });
 
@@ -523,7 +553,7 @@ test('a failed journal removal during Delete leaves the take whole, and deleting
   fs.rm = async (target, ...rest) => { if (path.dirname(String(target)) === path.join(root, '.retired') && !refused++) throw new Error('the copy is held'); return remove(target, ...rest); };
   try { await assert.rejects(extension.request('delete', 'POST', { id: entry.id, revision: entry.revision }), /the copy is held/); } finally { fs.rm = remove; }
   await fs.access(raw); await assert.rejects(fs.stat(writer.dir), { code: 'ENOENT' });
-  assert.equal((await fs.readdir(path.join(root, '.retired'))).length, 1, 'the failed removal left one retired copy and the take is still there');
+  assert.equal((await fs.readdir(path.join(root, '.retired'))).filter(name => !name.endsWith('.retired.json')).length, 1, 'the failed removal left one retired copy and the take is still there');
   assert.deepEqual(await extension.request('delete', 'POST', { id: entry.id, revision: entry.revision }), { deleted: entry.id });
   assert.deepEqual(await fs.readdir(path.join(root, '.retired')), [], 'the retry freed the copy');
 });
