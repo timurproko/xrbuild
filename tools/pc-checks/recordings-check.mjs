@@ -76,7 +76,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
 
   async function recordOne(name, shown, format) {
     const tag = `Video ${FORMAT_NAMES[format] ?? format} ${name}`;
-    step(`reading the ${name} page rate for 4 seconds with recording off.`);
+    step(`reading four one-second ${name} page-rate samples with recording off.`);
     const off = await pageRate(4);
     const photoHalves = shown.stereo ? await photoMeans() : null;
     step(`recording the running app as a video in ${name}.`);
@@ -100,10 +100,10 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     if (off === null || on === null) missing.push(`${tag}: the page rate was not read with recording ${off === null ? 'off' : 'on'}.`);
     results.push(`${tag} source: ${!after ? 'not read, the app status could not be read afterwards' : drifted ? 'the app changed its mode or size while it was recorded' : 'the app kept its mode and size while it was recorded'}.`);
     const rate = value => value === null ? 'not reported' : `${value.toFixed(1)} fps`;
-    results.push(`${tag} page rate: ${rate(off)} with recording off, ${rate(on)} with it on${off !== null && on !== null ? ` (${on - off >= 0 ? '+' : ''}${(on - off).toFixed(1)} fps)` : ''}; the display was ${shown.stereo ? '3D' : '2D'} at ${shown.eyeW}x${shown.eyeH} per eye${shown.stereo ? '; a photo taken during the recording is within the rate read with it on' : ''}.`);
+    results.push(`${tag} page rate: ${rate(off)} with recording off, ${rate(on)} with it on${off !== null && on !== null ? ` (${on - off >= 0 ? '+' : ''}${(on - off).toFixed(1)} fps)` : ''}; the display was ${shown.stereo ? '3D' : '2D'} at ${shown.eyeW}x${shown.eyeH} per eye${shown.stereo ? '; a photo taken during the recording ran between the two batches of samples, so no sample window holds it' : ''}.`);
     const stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).catch(error => ({ error: error.message }));
     if (stopped.error) { results.push(`${tag}: could not be stopped (${stopped.error}).`); missing.push(`${tag}: the recording could not be stopped.`); return; }
-    // The last photo frames the recording with the first and the one taken during it: the scene is steady only when all agree.
+    // The last photo is taken after Stop, beside the first and the one taken during the recording; their agreement is only a hint, never proof of a steady scene or of the eye.
     const photoAfter = photoHalves ? await photoMeans() : null;
     step(`reading the ${name} video back.`);
     const library = await listed(10_000);
@@ -117,7 +117,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     await readBack(tag, clip, shown, photoHalves && { ...photoHalves, mid: photoMid, after: photoAfter }, format, !drifted && !!after);
   }
 
-  // A photo taken before, during and after a 3D clip: the left half's colour is what the clip's picture is read against, and the right half what it must not be.
+  // Photos taken before, during and after a 3D clip, untimed against its frames: their halves are only a hint about which eye was recorded.
   // Only a photo the panel stored as two pictures side by side is a reference; a single picture is never split. One deadline covers the fetch and its body, as every other read here.
   async function photoMeans() {
     try {
@@ -141,7 +141,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   function sha(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 
   // One readback path, by the FFmpeg shipped beside the host: the stored clip is decoded as stored, against the display's picture size and,
-  // in 3D, the photo's left half. The stored bytes are compared before and after, so reading the clip back never changes it.
+  // in 3D, a hint from the photo halves. The stored bytes are compared before and after, so reading the clip back never changes it.
   async function readBack(tag, clip, shown, photoHalves, format, comparable) {
     const base = `http://127.0.0.1:${run.port}/api/screenshots`;
     const host = await api(run.port, 'GET', '/api/host').catch(() => ({}));
