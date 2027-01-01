@@ -72,9 +72,12 @@ for (const chooseMonitor of [false, true]) test(`Run ${chooseMonitor ? 'on a cho
     console.log(`real host early exit: ${second.state().warning} (${Date.now() - began} ms)`);
     assert.equal(second.state().phase, 'idle');
   }
+  // Only the explicit Stop counts: closes recorded before it (an automatic close after a load error, say) are dropped and the host must still be running.
+  const runningBefore = runner.state().phase === 'running';
+  kills.length = 0;
   const stopped = await stop();
   const last = runner.state().last;
-  const problems = orderlyStopProblems({ status: stopped.status, idle: runner.state().phase === 'idle', last, kills, pid });
+  const problems = orderlyStopProblems({ status: stopped.status, idle: runner.state().phase === 'idle', last, kills, pid, runningBefore });
   assert.deepEqual(problems, [], JSON.stringify({ reply: stopped.json, last, kills }));
   for (let i = 0; i < 100 && await hostsLeft(host) > 0; i++) await sleep(100);
   assert.equal(await hostsLeft(host), 0, 'no host process is left after Stop');

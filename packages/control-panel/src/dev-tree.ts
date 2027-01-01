@@ -46,7 +46,7 @@ export class DevTrees {
    */
   async end(pid: number, rootGone = false): Promise<string | null> {
     const tree = this.devTrees.get(pid);
-    // One deadline bounds the last read, the waits for exit and the member work, so an inconclusive cleanup is reported instead of piling up. The root is still signalled when the last look has spent it.
+    // One deadline bounds the waits below (for the last look, for member commands, for the abandoned ones), not the commands themselves: a wait that runs out is not exit evidence and leaves the tree reported as unconfirmed. The root is still signalled when the last look has spent the deadline, so its exit wait can start after the deadline and the look's grace.
     const until = Date.now() + this.confirmMs;
     if (tree) {
       tree.ending = true; tree.deadline = until; clearInterval(tree.timer);
@@ -89,7 +89,7 @@ export class DevTrees {
    */
   async endMembers(tree: DevTree, until: number): Promise<number[] | null> {
     const ended = new Set<number>();
-    // A command that reaches the budget is ended with it (its own timeout), given a timeout no longer than the budget; member reads and signals that were still waiting are not started once the budget is spent (the root signal above is not one of them).
+    // Member commands are given the remaining budget as their own timeout, which asks them to report by the deadline but does not end them; this only waits for a report up to the grace past it. Member reads and signals not yet started are skipped once the budget is spent (the root signal above is not one of them).
     const read = () => Date.now() >= until ? Promise.resolve(null) : this.within(this.snapshot(this.budget(until)), until);
     let last: number[] | null = null;
     const failed = new Set<number>();
@@ -116,7 +116,7 @@ export class DevTrees {
     }
   }
   budget(until: number): number { return Math.max(1, until - Date.now()); }
-  /** Member commands carry the remaining budget as their own timeout, so they are expected to report by the deadline; this waits up to the grace past it for a report, and a command still running after that is not joined. The last look and the root signal are bounded by the deadline and this grace, not by a budget of their own. */
+  /** Member commands carry the remaining budget as their own timeout, so they are expected to report by the deadline, though nothing here ends them; this waits up to the grace past the deadline for a report, and a command still running after that is given one more wait (up to the confirmation interval) and is then not joined. The wait for the last look is bounded this way; the root signal is sent afterwards even when that wait ran out, and its own exit wait is not bounded by the grace. */
   commandGraceMs = 1_000;
   readonly abandoned: Array<Promise<unknown>> = [];
   async within<T>(work: Promise<T>, until: number): Promise<T | null> {
