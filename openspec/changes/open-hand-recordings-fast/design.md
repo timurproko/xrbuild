@@ -3,16 +3,21 @@
 - The reader keeps its interface and refusals. It reads 64 KB blocks once, hashing the same bytes it parses, and validates and
   indexes each event as it goes. Only a file whose header or track descriptor follows its events reads those events a second time.
 - An additive optional `observe` argument hands each checked event of a track to a consumer during that same pass. The skeleton
-  route and the tile still collect from it, and the first Play judges its events with it, so none of them reads the file again.
+  route and the tile still collect from it, and the first Play judges its events with it, so none of them reads the file again. A viewer asking for a take whose tile job is still queued starts that job at once, so the
+  one open makes both.
 - The frame table is compressed-sparse-row: each frame lists only the hands present, each as 63 float32 joints plus its hand
   number (track, side, provider id), so a take with many hands or long gaps costs what it holds. Framing comes from valid joints
-  only, thinned to a bounded sample.
+  only, thinned to a bounded sample. With several hand tracks a hand recorded once is stored once and each frame lists, by
+  reference, the entries it shows, so a rarely updating track costs four bytes per hand per frame, never its joints again; the
+  table's byte size is worked out before its arrays are allocated.
 - A table is cached by file identity (size, modification and change time), built once for concurrent requests, reserved in a
   bounded budget before it is built and not kept when it alone exceeds the budget.
 - A still is a small JSON beside the take keyed by the same identity. Opening a tile reads only it; a missing, damaged or stale one
   is rebuilt once by an observing read.
 - A journal folder is removed only when it proves it holds nothing the published take lacks (released, not recovered, unlocked,
-  hash equal). Anything else stays for explicit recovery.
+  hash equal). The remover holds an exclusive claim file inside the folder until it renames the folder away from its recoverable
+  name in one step, and deletes only the renamed folder; removals of one folder run one after another, so Delete never meets a
+  tile's clean-up half way. Anything else stays for explicit recovery.
 - The viewer draws a canvas each display frame from the table, updating React a few times a second, and shows the saved still on
   the same canvas until the table arrives.
 

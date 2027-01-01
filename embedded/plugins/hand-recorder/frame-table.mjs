@@ -1,5 +1,5 @@
 // Every hand frame of one take as flat tables the viewer draws from directly, sent little-endian as base64 inside the
-// route's JSON. Only hands that are present are stored: frame `i` owns entries `offsets[i]` up to `offsets[i + 1]`, each
+// route's JSON. Only hands that are present are stored: frame `i` owns the slots `offsets[i]` up to `offsets[i + 1]` (an entry each, or the entry `refs[slot]` when the take has several hand tracks), each
 // entry one hand's 21 joints (x, y, z) and the number of the hand it is (`ids`), so a take that is mostly empty costs no more
 // than its hands, and a frame with any number of hands keeps them all.
 import { HAND_BONES } from './skeleton.mjs';
@@ -59,15 +59,14 @@ export function frameTableBuilder() {
   };
   /**
    * With one hand track each event is a frame. With several, each event is still a frame but shows the latest hands of every
-   * track, so a track's hands stay on screen between its own events and events at one time compose into one scene.
+   * track, so a track's hands stay on screen between its own events and events at one time compose into one scene. A hand
+   * recorded once is stored once: a frame lists the entries it shows in `refs`, so a track that updates rarely costs four
+   * bytes per hand in each frame of the others, never its joints again.
    */
-  const result = durationMs => {
-    const framing = sampler.framing();
-    if (tracks.length === 1) {
-      const [only] = tracks;
-      return { durationMs, bones: HAND_BONES, count: only.times.length, entries: only.entries, view: framing, times: Float64Array.from(only.times), offsets: Uint32Array.from(only.offsets), ids: Uint32Array.from(only.ids), joints: only.joints.subarray(0, only.entries * FLOATS) };
-    }
-    const heads = tracks.map(() => 0), latest = tracks.map(() => [0, 0]), times = [], offsets = [0], ids = []; let joints = new Float32Array(FLOATS * 64), entries = 0;
+  let merged = null;
+  const merge = () => {
+    if (merged) return merged;
+    const heads = tracks.map(() => 0), latest = tracks.map(() => [0, 0]), picks = [], times = []; let refs = 0;
     for (;;) {
       let pick = -1;
       for (let i = 0; i < tracks.length; i++) {
@@ -76,21 +75,42 @@ export function frameTableBuilder() {
       }
       if (pick < 0) break;
       latest[pick] = [tracks[pick].offsets[heads[pick]], tracks[pick].offsets[heads[pick] + 1]];
-      for (let i = 0; i < tracks.length; i++) {
-        for (let entry = latest[i][0]; entry < latest[i][1]; entry++) {
-          if ((entries + 1) * FLOATS > joints.length) { const bigger = new Float32Array(joints.length * 2); bigger.set(joints); joints = bigger; }
-          joints.set(tracks[i].joints.subarray(entry * FLOATS, (entry + 1) * FLOATS), entries * FLOATS); ids.push(tracks[i].ids[entry]); entries++;
-        }
-      }
-      times.push(tracks[pick].times[heads[pick]]); offsets.push(entries); heads[pick]++;
+      for (const range of latest) refs += range[1] - range[0];
+      picks.push(pick); times.push(tracks[pick].times[heads[pick]]); heads[pick]++;
     }
-    return { durationMs, bones: HAND_BONES, count: times.length, entries, view: framing, times: Float64Array.from(times), offsets: Uint32Array.from(offsets), ids: Uint32Array.from(ids), joints: joints.subarray(0, entries * FLOATS) };
+    return merged = { picks, times, refs };
   };
-  return { observe, result: durationMs => tracks.length ? result(durationMs) : { durationMs, bones: HAND_BONES, count: 0, entries: 0, view: null, times: new Float64Array(0), offsets: Uint32Array.of(0), ids: new Uint32Array(0), joints: new Float32Array(0) } };
+  /** The bytes the table's arrays will take, worked out before any of them is allocated. */
+  const plan = () => {
+    const entries = tracks.reduce((sum, own) => sum + own.entries, 0);
+    if (tracks.length <= 1) return { entries, bytes: entries * (FLOATS * 4 + 4) + (tracks[0]?.times.length ?? 0) * 12 + 4 };
+    const { picks, refs } = merge();
+    return { entries, bytes: entries * (FLOATS * 4 + 4) + refs * 4 + picks.length * 12 + 4 };
+  };
+  const result = durationMs => {
+    const framing = sampler.framing();
+    if (tracks.length === 1) {
+      const [only] = tracks;
+      return { durationMs, bones: HAND_BONES, count: only.times.length, entries: only.entries, view: framing, times: Float64Array.from(only.times), offsets: Uint32Array.from(only.offsets), refs: null, ids: Uint32Array.from(only.ids), joints: only.joints.subarray(0, only.entries * FLOATS) };
+    }
+    const { picks, times, refs: total } = merge(), base = [], entries = plan().entries;
+    const joints = new Float32Array(entries * FLOATS), ids = new Uint32Array(entries);
+    let at = 0;
+    for (const own of tracks) { base.push(at); joints.set(own.joints.subarray(0, own.entries * FLOATS), at * FLOATS); ids.set(own.ids, at); at += own.entries; }
+    const heads = tracks.map(() => 0), latest = tracks.map(() => [0, 0]), offsets = new Uint32Array(picks.length + 1), refs = new Uint32Array(total); let used = 0;
+    picks.forEach((pick, frame) => {
+      latest[pick] = [tracks[pick].offsets[heads[pick]], tracks[pick].offsets[heads[pick] + 1]]; heads[pick]++;
+      latest.forEach((range, i) => { for (let entry = range[0]; entry < range[1]; entry++) refs[used++] = base[i] + entry; });
+      offsets[frame + 1] = used;
+    });
+    return { durationMs, bones: HAND_BONES, count: picks.length, entries, view: framing, times: Float64Array.from(times), offsets, refs, ids, joints };
+  };
+  const empty = durationMs => ({ durationMs, bones: HAND_BONES, count: 0, entries: 0, view: null, times: new Float64Array(0), offsets: Uint32Array.of(0), refs: null, ids: new Uint32Array(0), joints: new Float32Array(0) });
+  return { observe, plan, result: durationMs => tracks.length ? result(durationMs) : empty(durationMs) };
 }
 
 const base64 = array => Buffer.from(array.buffer, array.byteOffset, array.byteLength).toString('base64');
-/** The route's answer: the table's four arrays as base64 of their little-endian bytes. */
+/** The route's answer: the table's arrays as base64 of their little-endian bytes (`refs` only when frames share entries). */
 export function encodeFrameTable(table) {
-  return { durationMs: table.durationMs, bones: table.bones, count: table.count, entries: table.entries, view: table.view, times: base64(table.times), offsets: base64(table.offsets), ids: base64(table.ids), joints: base64(table.joints) };
+  return { durationMs: table.durationMs, bones: table.bones, count: table.count, entries: table.entries, view: table.view, times: base64(table.times), offsets: base64(table.offsets), refs: table.refs ? base64(table.refs) : null, ids: base64(table.ids), joints: base64(table.joints) };
 }

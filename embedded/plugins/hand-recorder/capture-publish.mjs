@@ -5,7 +5,7 @@ import { rawJSON } from './format.mjs';
 import { demand, validateInputHeader, validateTrack } from './input-format.mjs';
 import { openRecording } from './input-reader.mjs';
 import { regular, same, writeAll } from './input-json.mjs';
-import { identityOf, stillCollector, writeStill } from './take-still.mjs';
+import { boundIdentity, stillCollector, writeStill } from './take-still.mjs';
 import { atomicJSON, journalPath, journalRecord, syncDirectory, JOURNAL_MAX } from './capture-journal.mjs';
 export const persistManifest = (dir,m) => atomicJSON(path.join(dir,'manifest.json'),m);
 export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,published={}}={}) {
@@ -38,6 +38,8 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,pu
   if(!rawStat) await verify(staging); else { demand(final.hash,'Unowned raw file conflict'); await verify(files.raw); }
   const verifiedRaw = rawStat ? await regular(files.raw) : null;
   const verifiedStaging = !rawStat ? await regular(staging) : null;
+  // What the verifying read hashed must still be the file now stood on, or the hash would vouch for other bytes.
+  demand(boundIdentity(verified, verifiedRaw ?? verifiedStaging),'Recording changed after it was verified');
   const entry=await library.locked(async()=>{
     const existing=await fs.lstat(files.raw).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
     if(existing) demand(verifiedRaw && same(verifiedRaw,existing),'Raw changed during publication');
@@ -54,8 +56,8 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,pu
     // The still is published under this lock from the identity the verifying read saw, so it can never describe a file that was
     // replaced, or outlive a Delete. A file linked in from staging keeps its bytes and only its change time moves. A still that
     // cannot be saved never fails the save; the tile makes it the first time it is shown.
-    if(still) await writeStill(files.raw,still,verified,work=>work(),{relinked:!existing});
-    published.raw=files.raw; published.identity=identityOf(await fs.lstat(files.raw));
+    if(still) await writeStill(files.raw,still,verified,work=>work(),{relinked:!existing}).catch(()=>{});
+    published.raw=files.raw; published.identity=boundIdentity(verified,await fs.lstat(files.raw),!existing);
     return result;
   },true);
   return entry;

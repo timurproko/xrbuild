@@ -14,8 +14,8 @@ if(phase==='raw-before-meta'){
   finally{RecordingLibrary.prototype.writeMeta=original;}
 }else if(phase==='metadata-published'){
   // The journal folder is removed once a take is published; a crash before that removal leaves it, as this does.
-  const remove=fs.rm;fs.rm=async()=>{};
-  try{await w.finish(1000);}finally{fs.rm=remove;}
+  const move=fs.rename;fs.rename=async(from,...rest)=>{if(path.basename(String(from)).startsWith('.partial-'))throw new Error('crash before journal removal');return move(from,...rest);};
+  try{await w.finish(1000);}finally{fs.rename=move;}
 }
 // Bypass provider/storage cleanup exactly as an abruptly exiting process does.
 process.exit(0);

@@ -12,7 +12,7 @@ import { handsPlace } from '../library.mjs';
 import { openRecording } from '../input-reader.mjs';
 import { PointSampler } from '../framing.mjs';
 import { FLOATS, frameTableBuilder } from '../frame-table.mjs';
-import { identityOf, removeVerifiedJournal, stillPath, writeStill } from '../take-still.mjs';
+import { TakeChangedError, identityOf, removeVerifiedJournal, stillPath, writeStill } from '../take-still.mjs';
 import { createPanelExtension } from '../server.mjs';
 import { rawJSON } from '../format.mjs';
 import { track, event, header, sample, scratch, ID } from './storage-fixtures.mjs';
@@ -35,9 +35,9 @@ async function save(userHome, count, { keepJournal = false, hands = usual } = {}
     if (i % 100 === 99) await writer.checkpoint(i * 10);
   }
   await writer.checkpoint(count * 10);
-  const remove = fs.rm;
-  if (keepJournal) fs.rm = async (target, ...rest) => { if (String(target).endsWith('.partial-' + writer.id)) throw new Error('the journal folder is held'); return remove(target, ...rest); };
-  try { return { writer, entry: await writer.finish(count * 10) }; } finally { fs.rm = remove; }
+  const move = fs.rename;
+  if (keepJournal) fs.rename = async (from, ...rest) => { if (String(from).endsWith('.partial-' + writer.id)) throw new Error('the journal folder is held'); return move(from, ...rest); };
+  try { return { writer, entry: await writer.finish(count * 10) }; } finally { fs.rename = move; }
 }
 async function service(t, userHome) {
   const { temporaryDirectory } = await import(pathToFileURL(createRequire(apiFile).resolve('@xr-build/plugin-api/testing-temp')).href);
@@ -224,9 +224,16 @@ test('a still is never published for a take that is gone or has changed since it
   await fs.writeFile(raw, '{}');
   const identity = identityOf(await fs.lstat(raw));
   await fs.rm(raw);
-  const value = await writeStill(raw, { view: null, hands: null }, identity);
-  assert.equal(value.hands, null, 'the caller still gets its answer');
+  await assert.rejects(writeStill(raw, { view: null, hands: null }, identity), TakeChangedError, 'a pose read from a take that is gone is never answered as its picture');
   assert.deepEqual(await fs.readdir(dir), [], 'no still and no half-written one is left behind');
+});
+
+test('a still that cannot be written is still answered while the take is the one that was read', async t => {
+  const dir = await scratch(t), raw = path.join(dir, `${ID}.json`);
+  await fs.writeFile(raw, '{}'); await fs.mkdir(stillPath(raw));
+  const value = await writeStill(raw, { view: null, hands: null }, identityOf(await fs.lstat(raw)));
+  assert.equal(value.hands, null, 'the sidecar is unavailable, the verified pose is served');
+  assert.deepEqual((await fs.readdir(dir)).sort(), [`${ID}.json`, `${ID}.still.json`], 'no half-written file is left behind');
 });
 
 test('the journal folder goes when a take is published and verified, and for an older take when its tile is first shown', { skip: !apiFile }, async t => {
@@ -289,10 +296,12 @@ test('the frame table keeps a hand track\'s pose through the other track\'s even
   // The open's pass shows track a whole, then track b whole, whatever their times.
   for (const e of [publication('a', 0, 1, [hand(1, -1, 0)]), publication('a', 10, 3, [hand(1, -1, 0.1)]), publication('a', 20, 5, [hand(1, -1, 0.2)])]) a(e);
   for (const e of [publication('b', 10, 2, [hand(1, 1, 5)]), publication('b', 30, 6, [])]) b(e);
-  const table = builder.result(30), x = (frame, at) => table.joints[(table.offsets[frame] + at) * FLOATS];
+  const table = builder.result(30), x = (frame, at) => table.joints[table.refs[table.offsets[frame] + at] * FLOATS];
+  assert.equal(table.entries, 4, 'a hand recorded once is stored once, however many frames show it');
   assert.deepEqual(Array.from(table.times), [0, 10, 10, 20, 30], 'every event of either track is a frame, in clip order');
   assert.deepEqual(Array.from(table.offsets), [0, 1, 3, 5, 7, 8]);
-  assert.deepEqual(Array.from(table.ids), [0, 0, 1, 0, 1, 0, 1, 0]);
+  assert.deepEqual(Array.from(table.ids), [0, 0, 0, 1], 'track a\'s three hands, then track b\'s one');
+  assert.deepEqual(Array.from(table.refs), [0, 0, 3, 1, 3, 2, 3, 2], 'each frame lists the entries it shows');
   assert.equal(x(1, 0), Math.fround(0), 'frame 1, track b\'s event: track a still shows its 0 ms pose'); assert.equal(x(1, 1), Math.fround(5));
   assert.equal(x(2, 0), Math.fround(0.1), 'frame 2, track a\'s event at the same time, composes with track b\'s'); assert.equal(x(2, 1), Math.fround(5));
   assert.equal(x(3, 0), Math.fround(0.2)); assert.equal(x(3, 1), Math.fround(5), 'track b\'s hand stays while track a moves');
@@ -369,7 +378,7 @@ test('a still is not published for a file that was replaced by another with the 
   const verified = identityOf(await fs.lstat(raw)), other = path.join(dir, 'other.json');
   await fs.writeFile(other, '{"a":2}'); await fs.utimes(other, (await fs.stat(raw)).atime, (await fs.stat(raw)).mtime);
   await fs.rm(raw); await fs.rename(other, raw);
-  await writeStill(raw, { view: null, hands: null }, verified);
+  await assert.rejects(writeStill(raw, { view: null, hands: null }, verified), TakeChangedError);
   assert.deepEqual(await fs.readdir(dir), [`${ID}.json`], 'a different file number is a different take');
   const now = identityOf(await fs.lstat(raw));
   await writeStill(raw, { view: null, hands: null }, { ...now, ctimeMs: now.ctimeMs - 5 }, work => work(), { relinked: true });
@@ -393,4 +402,73 @@ test('a tile and Delete asked together leave the take deleted and Delete answere
   const [, deleted] = await Promise.allSettled([extension.request('still', 'POST', { id: entry.id }), extension.request('delete', 'POST', { id: entry.id, revision: entry.revision })]);
   assert.deepEqual(deleted.value, { deleted: entry.id }, String(deleted.reason));
   await assert.rejects(fs.stat(writer.dir), { code: 'ENOENT' });
+});
+
+test('a save refuses a take edited after its verifying read and before it is published', { skip: !apiFile }, async t => {
+  // The staged file is looked at a fixed number of times per save; the edit lands just before the look that follows the verifying read.
+  const saving = async (userHome, editAt) => {
+    let looks = 0; const real = fs.lstat;
+    fs.lstat = async (target, ...rest) => {
+      if (String(target).endsWith('assembled.json') && ++looks === editAt) await fs.appendFile(String(target), ' ');
+      return real(target, ...rest);
+    };
+    try { const result = await save(userHome, 20).then(() => 'saved', error => error.message); return { looks, result }; } finally { fs.lstat = real; }
+  };
+  const counted = await saving(await scratch(t), 0);
+  assert.equal(counted.result, 'saved');
+  const edited = await saving(await scratch(t), counted.looks - 1);
+  assert.match(edited.result, /changed after it was verified/, 'the hash of the verifying read never vouches for other bytes');
+});
+
+test('Delete waits for a tile\'s clean-up of the same take and then finds the journal gone, never leaving a take removed and its journal recoverable', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), { entry, writer } = await save(userHome, 30, { keepJournal: true }), raw = rawOf(userHome, entry.id), extension = await service(t, userHome);
+  let release; const gate = new Promise(resolve => { release = resolve; }); let paused;
+  const reached = new Promise(resolve => { paused = resolve; }), open = fs.open;
+  fs.open = async (target, ...rest) => { if (String(target) === raw && !paused.done) { paused.done = true; paused(); await gate; } return open(target, ...rest); };
+  try {
+    await extension.request('still', 'POST', { id: entry.id });
+    await reached;
+    const deleting = extension.request('delete', 'POST', { id: entry.id, revision: entry.revision });
+    await new Promise(resolve => setTimeout(resolve, 100)); release();
+    assert.deepEqual(await deleting, { deleted: entry.id });
+  } finally { fs.open = open; release(); }
+  await assert.rejects(fs.stat(writer.dir), { code: 'ENOENT' }, 'the journal went with the take, whichever cleared it');
+  await assert.rejects(fs.stat(raw), { code: 'ENOENT' });
+});
+
+test('a viewer asking for a take whose tile is queued behind another take starts it at once and reads it once', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), first = await save(userHome, 40), second = await save(userHome, 40), extension = await service(t, userHome);
+  const one = rawOf(userHome, first.entry.id), two = rawOf(userHome, second.entry.id);
+  await fs.rm(stillPath(one)); await fs.rm(stillPath(two));
+  let release; const gate = new Promise(resolve => { release = resolve; }); let opensOfTwo = 0, blocked; const held = new Promise(resolve => { blocked = resolve; });
+  const open = fs.open;
+  fs.open = async (target, ...rest) => {
+    if (String(target) === two) opensOfTwo++;
+    if (String(target) === one) { blocked(); await gate; }
+    return open(target, ...rest);
+  };
+  try {
+    const tileOne = extension.request('still', 'POST', { id: first.entry.id });
+    await held;
+    const tileTwo = extension.request('still', 'POST', { id: second.entry.id });
+    const late = new Promise((_, reject) => setTimeout(() => reject(new Error('the viewer waited behind the other take\'s tile')), 5000).unref());
+    const table = await Promise.race([extension.request('skeleton', 'POST', { id: second.entry.id }), late]);
+    assert.equal(table.count, 40, 'the viewer was answered while the other take\'s read was still held');
+    assert.equal(opensOfTwo, 1, 'the queued tile job was promoted: one open makes the table and the still');
+    assert.equal((await tileTwo).poster, 0);
+    release(); await tileOne;
+  } finally { fs.open = open; release(); }
+});
+
+test('a 255-hand frame and thousands of empty updates from another track cost the hands once and four bytes per hand per frame', () => {
+  const builder = frameTableBuilder(), a = builder.observe(track('hands', 'a')), b = builder.observe(track('hands', 'b'));
+  const publication = (trackId, offsetMs, clipSequence, hands) => ({ trackId, offsetMs, clipSequence, data: { type: 'publication', sample: frameAt(clipSequence, offsetMs, hands) } });
+  a(publication('a', 0, 1, Array.from({ length: 255 }, (_, i) => hand(i + 1, i % 2 ? 1 : -1, i / 1000))));
+  for (let i = 0; i < 2000; i++) b(publication('b', 10 + i, i + 2, []));
+  const planned = builder.plan().bytes, table = builder.result(3000);
+  assert.equal(table.entries, 255); assert.equal(table.joints.length, 255 * FLOATS, 'the joints of each recorded hand are held once');
+  assert.equal(table.count, 2001); assert.equal(table.refs.length, 255 * 2001, 'each frame lists the 255 hands it shows');
+  const held = table.times.byteLength + table.offsets.byteLength + table.refs.byteLength + table.ids.byteLength + table.joints.byteLength;
+  assert.equal(planned, held, 'the bytes reported before allocating are the bytes allocated');
+  assert.ok(held < 4_000_000, `${held} bytes, where copying each hand into each frame would take ${2001 * 255 * FLOATS * 4}`);
 });

@@ -67,6 +67,11 @@ export function stillCollector() {
   };
 }
 
+/** The identity of `now` when it is the file a reader `verified` (a hard link only moves the change time), otherwise null. */
+export function boundIdentity(verified, now, relinked = false) { return sameIdentity(verified, now, relinked ? KEYS.slice(0, 4) : KEYS) ? identityOf(now) : null; }
+/** The take changed, or is gone, between being read and its still being saved: the pose read is not the take's. */
+export class TakeChangedError extends Error {}
+
 /** The pose cut to the hands that fit the size a reader accepts: a frame may hold up to 255 hands, a tile's picture need not. */
 function fitted(value) {
   let hands = value.hands;
@@ -79,31 +84,41 @@ function fitted(value) {
  * time; `relinked` leaves the change time out, for a file hard-linked into place after it was read, which changes only
  * that). The file is written whole and renamed in, so a half-written still is never seen. `publish` runs this where the
  * caller can keep a Delete from interleaving; inside it the take's file must still be the verified one, and the still is
- * stamped with the identity found there, or nothing is saved. A still that cannot be saved is still returned, so a tile is
- * never refused for it.
+ * stamped with the identity found there. A take that changed or is gone throws `TakeChangedError`, so its old pose is never
+ * shown as the take's. A still that merely cannot be written is still returned, so a tile is never refused for it.
  */
 export async function writeStill(raw, { view, hands }, verified, publish = work => work(), { relinked = false } = {}) {
   const file = stillPath(raw), temp = `${file}.partial-${randomUUID()}`; let value = fitted({ version: 1, identity: null, view, hands });
   try {
     await publish(async () => {
-      const now = await fs.lstat(raw);
-      if (!sameIdentity(verified, now, relinked ? KEYS.slice(0, 4) : KEYS)) throw new Error('The take changed while its still was made');
-      value = { ...value, identity: identityOf(now) };
+      const now = await fs.lstat(raw).catch(() => null), bound = now && boundIdentity(verified, now, relinked);
+      if (!bound) throw new TakeChangedError('The take changed while its still was made');
+      value = { ...value, identity: bound };
       await fs.writeFile(temp, JSON.stringify(value) + '\n', { flag: 'wx' });
       await fs.rename(temp, file);
     });
-  } catch { await fs.rm(temp, { force: true }); }
+  } catch (error) { await fs.rm(temp, { force: true }); if (error instanceof TakeChangedError) throw error; }
   return value;
 }
 
+const removals = new Map();
 /**
  * Removes a take's `.partial-<id>` journal folder once it is redundant: the take was published, its manifest is released
- * and at its last stage, and the manifest's hash is the hash of the file now on disk (`hash`, or a function that works it
- * out, called only when the manifest alone does not rule the folder out). Anything else is left exactly as it is: a live
- * capture or one under recovery (an owner or recovery lock is present), a journal recovery salvaged a torn prefix from,
- * and any folder that cannot be read as a valid journal. Returns whether a folder was removed.
+ * and at its last stage, and the manifest's hash is the hash of the file now on disk (`hash` when `identity` is the file's
+ * identity as it is now, otherwise worked out from the file). Anything else is left exactly as it is: a live capture or one
+ * under recovery (an owner or recovery lock is present), a journal recovery salvaged a torn prefix from, and any folder
+ * that cannot be read as a valid journal. Removals of one folder run one after another, so a Delete never meets a tile's
+ * clean-up half way. Returns whether a folder was removed.
  */
-export async function removeVerifiedJournal(root, id, { raw, hash = null, identity = null }) {
+export function removeVerifiedJournal(root, id, args) {
+  const dir = journalDirectory(root, id), before = removals.get(dir) ?? Promise.resolve();
+  const run = before.catch(() => {}).then(() => removeOnce(root, id, args));
+  removals.set(dir, run);
+  const done = () => { if (removals.get(dir) === run) removals.delete(dir); };
+  run.then(done, done);
+  return run;
+}
+async function removeOnce(root, id, { raw, hash = null, identity = null }) {
   const dir = journalDirectory(root, id), lockFile = path.join(dir, '.recovery.lock');
   if (!await fs.lstat(dir).catch(missing)) return false;
   const eligible = async () => {
@@ -116,24 +131,22 @@ export async function removeVerifiedJournal(root, id, { raw, hash = null, identi
   try { await ordinaryDirectory(dir); first = await eligible(); } catch { return false; }
   if (!first) return false;
   try { lock = await fs.open(lockFile, 'wx'); } catch { return false; }
+  let redundant = false;
   try {
     const again = await eligible().catch(() => null);
     if (!again || again.snapshot !== first.snapshot) return false;
     const stat = await fs.lstat(raw).catch(missing);
     if (!stat) return false;
     const known = hash !== null && sameIdentity(identity, stat) ? hash : await fileHash(raw);
-    if (again.manifest.final.hash !== known || !sameIdentity(identityOf(stat), await fs.lstat(raw).catch(() => ({})))) return false;
-    await lock.close(); lock = null;
-    // A folder that cannot be removed must not keep our claim, which recovery would take for another owner's.
-    for (let attempt = 1; ; attempt++) {
-      try { await fs.rm(dir, { recursive: true, force: true }); break; }
-      catch (error) {
-        if (!await fs.lstat(dir).catch(missing)) break;
-        if (attempt === 3) { await fs.rm(lockFile, { force: true }); throw error; }
-      }
-    }
-    return true;
-  } finally { if (lock) { await lock.close(); await fs.rm(lockFile, { force: true }); } }
+    redundant = again.manifest.final.hash === known && sameIdentity(identityOf(stat), await fs.lstat(raw).catch(() => ({})));
+  } finally { await lock.close(); if (!redundant) await fs.rm(lockFile, { force: true }); }
+  if (!redundant) return false;
+  // The claim file stays in the folder, so it is held until the folder leaves its recoverable name in one step; only the
+  // renamed folder is then deleted, which can fail or stop half way without recovery ever seeing it.
+  const retired = path.join(root, `.retired-${id}-${randomUUID()}`);
+  try { await fs.rename(dir, retired); } catch (error) { await fs.rm(lockFile, { force: true }); throw error; }
+  await fs.rm(retired, { recursive: true, force: true }).catch(() => {});
+  return true;
 }
 /** The content hash of a take's file, as the reader computes it. */
 export async function fileHash(raw) { const handle = await fs.open(raw); try { return await hashHandle(handle, (await handle.stat()).size); } finally { await handle.close(); } }

@@ -46,13 +46,49 @@ export async function createPanelExtension(context) {
     for (const [key, kept] of tablesDone) { if (tableChars + need <= FRAME_CHARS) break; tableChars -= kept.chars; tablesDone.delete(key); }
     return tableChars + need <= FRAME_CHARS;
   };
+  // One open of a take makes whatever it lacks: its still, and its table when a viewer has asked for it. A tile's job waits its
+  // turn in `stillQueue`; a viewer that wants the same take starts that job at once instead, so it never waits behind the
+  // tiles of other takes, and the take is read once for both.
   const stillJobs = new Map(), tidied = new Set(); let stillQueue = Promise.resolve();
-  // The still of a take that has none is collected in the same pass as its table, and saved once that pass ends.
   async function finishStill(id, raw, reader, collected) {
     const value = await writeStill(raw, collected.result(reader.header.durationMs), reader.identity, work => library.locked(work, false, id));
     // A tile is never refused for a journal that will not go; it is tried again the next time the tile is shown.
     if (capture.activeId !== id) await removeVerifiedJournal(path.dirname(raw), id, { raw, hash: reader.hash, identity: reader.identity }).catch(() => {});
     return value;
+  }
+  async function readCold(job) {
+    const { id, raw, key } = job, saved = await readStill(raw);
+    const builder = job.wantTable ? frameTableBuilder() : null, collected = saved ? null : stillCollector();
+    if (!builder && !collected) return { value: saved, body: null };
+    const observers = [builder?.observe, collected?.observe].filter(Boolean);
+    const reader = await openRecording(raw, { observe: track => { const each = observers.map(observe => observe(track)).filter(Boolean); return each.length ? event => each.forEach(watch => watch(event)) : undefined; } });
+    try {
+      if (identityKey(id, reader.identity) !== key) throw new LibraryError('Recording changed; reload', 409);
+      let body = null, chars = 0, holds = false;
+      if (builder) {
+        // Reserved by file size before anything is encoded; the table's real size is checked before its arrays are allocated.
+        holds = makeRoom(Math.ceil(reader.identity.size / 3));
+        if (builder.plan().bytes * 4 / 3 > FRAME_CHARS * 4) throw new LibraryError('This recording holds too many hands to show', 413);
+        body = encodeFrameTable(builder.result(reader.header.durationMs)); chars = ['times', 'offsets', 'refs', 'ids', 'joints'].reduce((sum, name) => sum + (body[name]?.length ?? 0), 0);
+      }
+      const value = collected ? await finishStill(id, raw, reader, collected) : saved;
+      if (collected) tidied.add(key);
+      if (body && holds && makeRoom(chars)) { tablesDone.set(key, { chars, body }); tableChars += chars; }
+      return { value, body };
+    } finally { await reader.close(); }
+  }
+  function coldJob(id, raw, key) {
+    let job = stillJobs.get(key); if (job) return job;
+    job = { id, raw, key, started: false, wantTable: false };
+    job.result = new Promise((resolve, reject) => { job.settle = { resolve, reject }; });
+    job.result.catch(() => {});
+    job.begin = () => {
+      if (job.started) return job.result; job.started = true;
+      readCold(job).then(job.settle.resolve, job.settle.reject).then(() => { if (stillJobs.get(key) === job) stillJobs.delete(key); });
+      return job.result;
+    };
+    stillJobs.set(key, job);
+    return job;
   }
   async function skeleton(id) {
     const entry = await library.entry(id), raw = library.paths(id).raw, key = identityKey(entry.id, await fs.lstat(raw));
@@ -60,18 +96,11 @@ export async function createPanelExtension(context) {
     if (kept) { tablesDone.delete(key); tablesDone.set(key, kept); return { id: entry.id, ...kept.body }; }
     if (!tablesPending.has(key)) {
       const work = tableQueue.then(async () => {
-        await stillJobs.get(key)?.catch(() => {});
-        const builder = frameTableBuilder(), collected = await readStill(raw) ? null : stillCollector();
-        const observers = collected ? [builder.observe, collected.observe] : [builder.observe];
-        const reader = await openRecording(raw, { observe: track => { const each = observers.map(observe => observe(track)).filter(Boolean); return each.length ? event => each.forEach(watch => watch(event)) : undefined; } });
-        try {
-          if (identityKey(entry.id, reader.identity) !== key) throw new LibraryError('Recording changed; reload', 409);
-          const holds = makeRoom(Math.ceil(reader.identity.size / 3));
-          const body = encodeFrameTable(builder.result(reader.header.durationMs)), chars = body.times.length + body.offsets.length + body.ids.length + body.joints.length;
-          if (collected) { const job = finishStill(id, raw, reader, collected).then(value => { tidied.add(key); return value; }); stillJobs.set(key, job); await job.catch(() => {}); stillJobs.delete(key); }
-          if (holds && makeRoom(chars)) { tablesDone.set(key, { chars, body }); tableChars += chars; }
-          return body;
-        } finally { await reader.close(); }
+        let job = coldJob(entry.id, raw, key);
+        // A tile's read already under way cannot feed a table; its still is then found saved and only the table is built.
+        if (job.started) { await job.result.catch(() => {}); job = coldJob(entry.id, raw, key); }
+        job.wantTable = true;
+        return (await job.begin()).body;
       });
       tableQueue = work.catch(() => {});
       tablesPending.set(key, work);
@@ -94,14 +123,9 @@ export async function createPanelExtension(context) {
     const found = await readStill(raw);
     if (found) { void tidy(id, raw, key); return stillAnswer(entry.id, found); }
     if (tablesPending.has(key)) { await tablesPending.get(key).catch(() => {}); const made = await readStill(raw); if (made) return stillAnswer(entry.id, made); }
-    if (!stillJobs.has(key)) {
-      const job = stillQueue.then(async () => {
-        const collected = stillCollector(), reader = await openRecording(raw, { observe: collected.observe });
-        try { const value = await finishStill(id, raw, reader, collected); tidied.add(key); return value; } finally { await reader.close(); }
-      });
-      stillQueue = job.catch(() => {}); stillJobs.set(key, job); stillQueue.then(() => stillJobs.delete(key));
-    }
-    return stillAnswer(entry.id, await stillJobs.get(key));
+    const job = coldJob(entry.id, raw, key);
+    if (!job.queued) { job.queued = true; stillQueue = stillQueue.then(() => job.begin()).then(() => {}, () => {}); }
+    return stillAnswer(entry.id, (await job.result).value);
   }
   async function settings() {
     const state = await api.readUserPluginConfigState(context.workspace, context.plugin.id, context.plugin.meta.config ?? []);

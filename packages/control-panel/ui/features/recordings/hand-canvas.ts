@@ -4,12 +4,13 @@
 export const JOINT_FLOATS = 63;
 export interface Framing { x0: number; y0: number; size: number }
 /** What the Recorder's skeleton route answers: little-endian arrays as base64. `view` is the box of panel metres the whole take is drawn in. */
-export interface TableAnswer { durationMs: number; bones: number[][]; count: number; entries: number; view: Framing | null; times: string; offsets: string; ids: string; joints: string }
+export interface TableAnswer { durationMs: number; bones: number[][]; count: number; entries: number; view: Framing | null; times: string; offsets: string; refs: string | null; ids: string; joints: string }
 /**
- * Frame `i` owns entries `offsets[i]` to `offsets[i + 1]`, one per hand that was present. An entry is 21 joints of x, y, z in panel
+ * Frame `i` owns the slots `offsets[i]` to `offsets[i + 1]`, one per hand that was present: the slot itself is the entry, or
+ * `refs[slot]` is when `refs` is set (a take with several hand tracks, whose frames share the entries they show). An entry is 21 joints of x, y, z in panel
  * metres (x right, y up), NaN for an invalid joint, and `ids[entry]` is the hand's number, the same for that hand in every frame.
  */
-export interface FrameTable { durationMs: number; bones: number[][]; count: number; entries: number; widest: number; view: Framing | null; times: Float64Array; offsets: Uint32Array; ids: Uint32Array; joints: Float32Array }
+export interface FrameTable { durationMs: number; bones: number[][]; count: number; entries: number; widest: number; view: Framing | null; times: Float64Array; offsets: Uint32Array; refs: Uint32Array | null; ids: Uint32Array; joints: Float32Array }
 
 function bytes(base64: string): Uint8Array {
   const text = atob(base64), out = new Uint8Array(text.length);
@@ -17,15 +18,16 @@ function bytes(base64: string): Uint8Array {
   return out;
 }
 export function decodeTable(answer: TableAnswer): FrameTable {
-  const times = new Float64Array(bytes(answer.times).buffer), offsets = new Uint32Array(bytes(answer.offsets).buffer), ids = new Uint32Array(bytes(answer.ids).buffer), joints = new Float32Array(bytes(answer.joints).buffer);
-  const complete = times.length === answer.count && offsets.length === answer.count + 1 && offsets[0] === 0 && offsets[answer.count] === answer.entries && ids.length === answer.entries && joints.length === answer.entries * JOINT_FLOATS;
+  const times = new Float64Array(bytes(answer.times).buffer), offsets = new Uint32Array(bytes(answer.offsets).buffer), refs = answer.refs ? new Uint32Array(bytes(answer.refs).buffer) : null, ids = new Uint32Array(bytes(answer.ids).buffer), joints = new Float32Array(bytes(answer.joints).buffer);
+  const complete = times.length === answer.count && offsets.length === answer.count + 1 && offsets[0] === 0 && offsets[answer.count] === (refs ? refs.length : answer.entries) && ids.length === answer.entries && joints.length === answer.entries * JOINT_FLOATS;
   if (!complete) throw new Error('The take\'s frames are incomplete');
+  if (refs) for (let i = 0; i < refs.length; i++) if (refs[i] >= answer.entries) throw new Error('The take\'s frames are incomplete');
   let widest = 0;
   for (let i = 0; i < answer.count; i++) {
     if (offsets[i + 1] < offsets[i]) throw new Error('The take\'s frames are incomplete');
     widest = Math.max(widest, offsets[i + 1] - offsets[i]);
   }
-  return { durationMs: answer.durationMs, bones: answer.bones, count: answer.count, entries: answer.entries, widest, view: answer.view, times, offsets, ids, joints };
+  return { durationMs: answer.durationMs, bones: answer.bones, count: answer.count, entries: answer.entries, widest, view: answer.view, times, offsets, refs, ids, joints };
 }
 
 /** What a tile's saved still answers: one pose (hands of 21 joints, null for an untracked one) and the take's framing. */
@@ -36,7 +38,7 @@ export function stillTable(still: StillAnswer, durationMs: number): FrameTable |
   if (!hands.length || !still.view) return null;
   const joints = new Float32Array(hands.length * JOINT_FLOATS).fill(NaN);
   hands.forEach((hand, entry) => hand.k.forEach((point, index) => { if (point && index < 21) joints.set(point, entry * JOINT_FLOATS + index * 3); }));
-  return { durationMs, bones: still.bones, count: 1, entries: hands.length, widest: hands.length, view: still.view, times: Float64Array.of(0), offsets: Uint32Array.of(0, hands.length), ids: Uint32Array.from(hands, (_, i) => i), joints };
+  return { durationMs, bones: still.bones, count: 1, entries: hands.length, widest: hands.length, view: still.view, times: Float64Array.of(0), offsets: Uint32Array.of(0, hands.length), refs: null, ids: Uint32Array.from(hands, (_, i) => i), joints };
 }
 
 /** The index of the last frame at or before `ms` (0 before the first), starting the search at `hint` since playback moves forward. */
@@ -67,13 +69,13 @@ export function newPose(table: FrameTable): Pose {
  * Returns the frame index to hand back as the next `hint`.
  */
 export function poseAt(table: FrameTable, ms: number, pose: Pose, hint = 0): number {
-  const { times, offsets, ids, joints } = table, index = frameIndexAt(times, ms, hint), next = Math.min(index + 1, table.count - 1);
+  const { times, offsets, refs, ids, joints } = table, index = frameIndexAt(times, ms, hint), next = Math.min(index + 1, table.count - 1);
   const t0 = times[index], span = times[next] - t0, u = span > 0 ? Math.min(1, Math.max(0, (ms - t0) / span)) : 0;
   const out = pose.joints; let hands = 0;
   const first = offsets[index], last = offsets[index + 1], from = offsets[next], to = offsets[next + 1];
-  for (let entry = first; entry < last; entry++) {
-    let match = -1;
-    if (next !== index) for (let other = from; other < to; other++) if (ids[other] === ids[entry]) { match = other; break; }
+  for (let slot = first; slot < last; slot++) {
+    const entry = refs ? refs[slot] : slot; let match = -1;
+    if (next !== index) for (let other = from; other < to; other++) { const candidate = refs ? refs[other] : other; if (ids[candidate] === ids[entry]) { match = candidate; break; } }
     const a = entry * JOINT_FLOATS, b = match * JOINT_FLOATS, o = hands * JOINT_FLOATS;
     for (let i = 0; i < JOINT_FLOATS; i++) {
       const p = joints[a + i], q = match < 0 ? NaN : joints[b + i];
@@ -81,9 +83,9 @@ export function poseAt(table: FrameTable, ms: number, pose: Pose, hint = 0): num
     }
     pose.ids[hands++] = ids[entry];
   }
-  if (next !== index) for (let entry = from; entry < to; entry++) {
-    let seen = false;
-    for (let other = first; other < last; other++) if (ids[other] === ids[entry]) { seen = true; break; }
+  if (next !== index) for (let slot = from; slot < to; slot++) {
+    const entry = refs ? refs[slot] : slot; let seen = false;
+    for (let other = first; other < last; other++) if (ids[refs ? refs[other] : other] === ids[entry]) { seen = true; break; }
     if (seen) continue;
     const b = entry * JOINT_FLOATS, o = hands * JOINT_FLOATS;
     for (let i = 0; i < JOINT_FLOATS; i++) { const q = joints[b + i]; out[o + i] = q === q && u >= 0.5 ? q : NaN; }
