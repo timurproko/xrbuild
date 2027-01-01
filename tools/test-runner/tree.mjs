@@ -34,10 +34,13 @@ export async function newestTestTreeChange(dir) {
 /**
  * Removes `dir` and everything below it without following links. Read-only entries are made writable first.
  * Returns the bytes removed and every path that could not be removed (with its error code); never throws for those.
+ * `last` names an entry of `dir` that is removed only after everything else in it was: a run keeps its marker, and so
+ * stays recognizable, when the rest of it cannot be removed. An aborted `signal` stops before the next entry
+ * ('stopped'), leaving the rest in place.
  */
-export async function removeTestTree(dir, { retries = 5 } = {}) {
+export async function removeTestTree(dir, { retries = 5, last, signal } = {}) {
   const errors = [];
-  let removedBytes = 0;
+  let removedBytes = 0, stopped = false;
   const unlink = async (target, stat) => {
     try { await fs.unlink(target); }
     catch (error) {
@@ -48,12 +51,17 @@ export async function removeTestTree(dir, { retries = 5 } = {}) {
     }
     if (!stat.isSymbolicLink()) removedBytes += stat.size;
   };
-  const visit = async target => {
+  const visit = async (target, top = false) => {
+    if (signal?.aborted) { stopped = true; return; }
     let stat;
     try { stat = await fs.lstat(target); } catch (error) { if (error.code === 'ENOENT') return; errors.push({ path: target, code: error.code ?? 'ERROR', error: error.message }); return; }
     try {
       if (stat.isDirectory()) {
-        for (const name of await fs.readdir(target)) await visit(path.join(target, name));
+        const names = await fs.readdir(target), kept = top && last !== undefined && names.includes(last);
+        for (const name of names) if (!kept || name !== last) await visit(path.join(target, name));
+        if (stopped || kept && errors.length) return;
+        if (kept) await visit(path.join(target, last));
+        if (stopped) return;
         for (let attempt = 0; ; attempt++) {
           try { await fs.rmdir(target); break; }
           catch (error) {
@@ -67,6 +75,6 @@ export async function removeTestTree(dir, { retries = 5 } = {}) {
       } else await unlink(target, stat);
     } catch (error) { errors.push({ path: target, code: error.code ?? 'ERROR', error: error.message }); }
   };
-  await visit(path.resolve(dir));
-  return { result: errors.length ? 'failed' : 'removed', removedBytes, errors };
+  await visit(path.resolve(dir), true);
+  return { result: stopped ? 'stopped' : errors.length ? 'failed' : 'removed', removedBytes, errors };
 }

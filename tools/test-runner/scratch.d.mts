@@ -9,8 +9,8 @@ export function fallbackScratchParent(options?: { env?: NodeJS.ProcessEnv; platf
 export function scratchParent(options?: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform }): { parent: string; source: ScratchSource };
 export function assertScratchPathBudget(parent: string, options?: { tail?: number; limit?: number }): number;
 export function validateScratchParent(selected: { parent: string; source: ScratchSource }, options?: { core?: string; tail?: number }): Promise<string>;
-export function readRunMarker(run: string): Promise<{ purpose: string; version: 1; repo: string; user: string; pid: number; token: string; started: string } | null>;
+export function readRunMarker(run: string): Promise<{ purpose: string; version: 1; repo: string; user: string; pid: number; token: string; started: string; children?: number[]; keep?: boolean } | null>;
 export function scratchEnvironment(run: string, token: string, env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 export function keepRequested(env?: NodeJS.ProcessEnv, keep?: boolean): boolean;
 export interface ScratchRun { run: string; token: string; parent?: string; source?: ScratchSource; env: NodeJS.ProcessEnv; nested: boolean; keep: boolean }
-export function withScratchRun<T>(work: (run: ScratchRun) => T | Promise<T>, options?: { env?: NodeJS.ProcessEnv; keep?: boolean; core?: string; tail?: number; log?: (line: string) => void }): Promise<T>;
+export function withScratchRun<T>(work: (run: ScratchRun) => T | Promise<T>, options?: { env?: NodeJS.ProcessEnv; keep?: boolean; core?: string; tail?: number; log?: (line: string) => void; sweep?: { now?: () => number } }): Promise<T>;
