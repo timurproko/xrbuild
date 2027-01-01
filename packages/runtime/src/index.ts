@@ -108,7 +108,7 @@ export * from './interaction/core/index.ts';
 export { DEFAULT_DISPLAY, getAppVersion, getHostInfo, type DisplayInfo, type HostInfo } from './host.ts';
 export { iconRender, iconReady, iconServing, serveIconCapture, type IconRequest, type IconStudioMessage } from './icon.ts';
 export { fitIcon, iconControls, IconStage, loadAppIcon, updateIcon, type IconFactory } from './icon-object.ts';
-export { connectComponentSettings } from './component-settings-client.ts';
+export { connectComponentSettings, managedSettingsEndpoint } from './component-settings-client.ts';
 export { appCursorEndpoint, watchAppCursor, type AppCursorChoice } from './app-cursor-client.ts';
 export { headsetPointerEndpoint, watchHeadsetPointer, type HeadsetPointerChoice } from './headset-pointer-client.ts';
 export { DEFAULT_POINTER_LOOK, POINTER_DOT_STYLES, isPointerColor, isPointerDotStyle, resolvePointerLook, type PointerDotStyle, type PointerLook } from './pointer-look.ts';
