@@ -1,5 +1,7 @@
 // The Runtime and Application cards with sample data: every section, the compact tab view, a tab that needs
-// attention, and the fewest sections an app shows. Nothing is saved; the controller map is replaced by a stand-in island.
+// attention, the fewest sections an app shows, and (`switches`) every kind of switch the cards draw: a second library's
+// switches under sub-headings, as Voice Assistant declares them, and the Debug overlay switch disabled while no preset is
+// chosen. Nothing is saved; the controller map is replaced by a stand-in island.
 import './memory-storage.ts';
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system/design-system.js';
 import { showSettingsCard } from '/features/settings/settings-card.tsx';
@@ -8,6 +10,7 @@ import { GOVERNOR_TUNING } from '/shared/models/frame-governor-tuning.ts';
 const select = (name: string, value: string, options: string[], labels: Record<string, string> = {}, extra: object = {}) => ({ name, value, options, labels, raw: true, ...extra });
 const state = new URLSearchParams(location.search).get('state') ?? 'full';
 const collapsed = state === 'compact';
+const switches = state === 'switches';
 localStorage.setItem('panel.appSettingsCollapsed', collapsed ? '1' : '0');
 localStorage.setItem('panel.appSettingsTab', 'general');
 localStorage.removeItem(`xrb.tabOrder.${location.pathname}|Settings sections`);
@@ -35,7 +38,7 @@ const model = {
       { label: 'Input', ...select('input', 'mouse', ['mouse', 'hands'], { mouse: 'Mouse', hands: 'Hands' }) },
     ],
     switches: [
-      { labelId: 'sample-fullscreen-label', label: 'Fullscreen', checked: true, disabled: false, attributes: { id: 'sample-fullscreen' }, inverted: false, sides: null },
+      { labelId: 'sample-fullscreen-label', label: 'Fullscreen', tooltip: 'Run borderless on the selected display.', checked: true, disabled: false, attributes: { id: 'sample-fullscreen' }, inverted: false, sides: null },
       { labelId: 'sample-camera-label', label: 'Camera', checked: true, disabled: false, attributes: { id: 'sample-camera' }, inverted: false, sides: { on: 'Perspective' } },
     ],
   },
@@ -48,7 +51,7 @@ const model = {
     status: state === 'attention' ? { projectId: 'sample/app', tone: 'err', label: 'Prerequisite', tooltip: 'Install the tracking library first.' } : { projectId: 'sample/app', tone: 'ok', label: 'Ready', tooltip: 'The preset is ready.' },
     inUse: [{ text: 'Tracking 2.1', running: false }],
   } : null,
-  debug: full ? { layouts: select('debugLayouts', JSON.stringify(['frames']), ['frames', 'inputs'], { frames: 'Frames', inputs: 'Inputs' }, { multiple: true }), overlay: { on: true, empty: false }, closeButton: true } : null,
+  debug: full ? { layouts: select('debugLayouts', JSON.stringify(switches ? [] : ['frames']), ['frames', 'inputs'], { frames: 'Frames', inputs: 'Inputs' }, { multiple: true }), overlay: switches ? { on: false, empty: true } : { on: true, empty: false }, closeButton: true } : null,
   render: full ? {
     selects: [{ label: 'Quality', ...select('rendering.quality', 'high', ['low', 'medium', 'high'], { low: 'Low', medium: 'Medium', high: 'High' }) }],
     syncRender: { toggle: { labelId: 'sample-sync-render-label', label: 'Sync render with tracking', checked: true, disabled: false, attributes: { id: 'sample-sync-render' }, inverted: false, sides: null },
@@ -59,7 +62,15 @@ const model = {
         { key: 'general', title: 'General', controls: [{ kind: 'select', select: { label: 'Layout', ...select('appSettings.layout', 'left', ['left', 'right'], { left: 'Left hand', right: 'Right hand' }) } }] },
         { key: 'own-sound', title: 'Sound', controls: [{ kind: 'boolean', label: 'Music', name: 'appSettings.music', checked: true, disabled: false, title: '' }, { kind: 'number', label: 'Volume', name: 'appSettings.volume', value: 0.5, min: 0, max: 1, step: 0.1, disabled: false, title: '' }] },
       ],
-        libraries: [{ id: 'theme', title: 'Theme', fields: [{ kind: 'color', label: 'Accent colour', name: 'componentSettings.theme.accent', value: '#3366ff', error: null }] }], controllers: { running: false, hands: ['left', 'right'] } }
+        libraries: [{ id: 'theme', title: 'Theme', fields: [{ kind: 'color', label: 'Accent colour', name: 'componentSettings.theme.accent', value: '#3366ff', error: null }] },
+          ...(switches ? [{ id: 'voice-assistant', title: 'Voice Assistant', fields: [
+            { kind: 'heading', label: 'Understanding', name: 'componentSettings.voice-assistant.understandingHeading' },
+            { kind: 'select', select: { label: 'When unsure', ...select('componentSettings.voice-assistant.unsure', 'ask', ['ask', 'show', 'nothing'], { ask: 'Ask which one', show: 'Show what it would do', nothing: 'Do nothing' }) } },
+            { kind: 'boolean', label: 'Several actions', name: 'componentSettings.voice-assistant.multi', checked: true, error: null },
+            { kind: 'heading', label: 'Diagnostics', name: 'componentSettings.voice-assistant.diagnosticsHeading' },
+            { kind: 'boolean', label: 'Developer view', name: 'componentSettings.voice-assistant.developer', checked: false, error: null },
+            { kind: 'boolean', label: 'Keep transcripts in logs', name: 'componentSettings.voice-assistant.keepText', checked: false, error: null },
+          ] }] : [])], controllers: { running: false, hands: ['left', 'right'] } }
     : { own: [], libraries: [], controllers: null },
   actions,
 };

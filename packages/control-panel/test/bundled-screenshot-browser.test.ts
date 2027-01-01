@@ -45,6 +45,10 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
     const camera = `document.querySelector('#run-dock button[aria-label="Take photo"]')`;
     const drawer = `document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`;
     const failure = `document.querySelector('[data-toast-id="screenshots-error"]')`;
+    const hover = async (element: string) => {
+      const { x, y } = await evaluate(`(() => { const r = (${element}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number };
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    };
     const until = async (condition: () => Promise<boolean>, message: string) => {
       for (let i = 0; i < 100; ++i) {
         if (await condition()) return;
@@ -93,9 +97,14 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         const mono = (await server.panel.screenshots.list()).find(entry => entry.appName === name && entry.mono)!;
         assert.deepEqual([mono.layout, mono.scene, mono.mode, path.extname(mono.file), mono.mono], ['single', undefined, undefined, '.jpg', 'The app on the headset is older than this panel and cannot give two eyes']);
         assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(mono)), jpg);
-        const details = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card[data-ds-tooltip-title*="Mono"]')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}))`;
-        await until(() => evaluate(`${details}.length === 1`), `${name} mono tile says why it is mono: ${await evaluate("JSON.stringify([...document.querySelectorAll('.ds-media-card')].map(t => [t.dataset.dsTooltipTitle, t.getAttribute('aria-label')]))")}`);
-        assert.equal(await evaluate(`${details}[0].dataset.dsTooltipTitle`), 'Photo · Mono · The app on the headset is older than this panel and cannot give two eyes');
+        const details = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card[data-tooltip*="Mono"]')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}))`;
+        await until(() => evaluate(`${details}.length === 1`), `${name} mono tile says why it is mono: ${await evaluate("JSON.stringify([...document.querySelectorAll('.ds-media-card')].map(t => [t.dataset.tooltip, t.getAttribute('aria-label')]))")}`);
+        // The hint opens with when the photo was made, which screenshots-browser.test.ts owns; the rest says why it is mono.
+        const why = ' · Mono · The app on the headset is older than this panel and cannot give two eyes';
+        const hint: string = await evaluate(`${details}[0].dataset.tooltip.replace(/\\s/g, ' ')`);
+        assert.equal(hint.slice(hint.indexOf(' · ')), why);
+        await hover(`${details}[0]`);
+        await until(() => evaluate(`[...document.querySelectorAll('.ds-tooltip')].some(t => t.checkVisibility() && t.textContent.replace(/\\s/g, ' ').endsWith(${JSON.stringify(why)}))`), `${name} mono tile's tooltip shows why it is mono on hover`);
         assert.equal(await evaluate(`${details}[0].querySelector('[aria-label="Stereo"]')`), null);
         assert.equal(await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}) && tile.querySelector('[aria-label="Stereo"]')).length`), 1);
         // Intent (captain, XR2-1116): in MR the photo is the headset's own picture with the room: one picture, with no Stereo mark
@@ -108,7 +117,9 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(room)), jpg);
         const tiles = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}))`;
         await until(() => evaluate(`${tiles}.length === 3`), `${name} MR photo tile is listed`);
-        assert.deepEqual(JSON.parse(await evaluate(`JSON.stringify(${tiles}.map(tile => [tile.dataset.dsTooltipTitle, Boolean(tile.querySelector('[aria-label="Stereo"]'))]))`)).filter(([title]: [string]) => !/Mono|App scene/.test(title)), [['Photo', false]]);
+        // The MR tile's hint is only when it was made, with no fact after it, so no words call it a fallback.
+        assert.deepEqual(JSON.parse(await evaluate(`JSON.stringify(${tiles}.map(tile => [tile.dataset.tooltip, Boolean(tile.querySelector('[aria-label="Stereo"]'))]))`))
+          .filter(([hint]: [string]) => !/Mono|App scene/.test(hint)).map(([hint, stereo]: [string, boolean]) => [hint.split(' · ').slice(1), stereo]), [[[], false]]);
         eyes.mock.mockImplementation(twoEyes);
         if (proof) {
           await fs.mkdir(proof, { recursive: true });

@@ -25,11 +25,15 @@ export interface SwitchProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
  * A switch. By default it names its state on its right, On or Off; `sides` gives it labels of its own instead and `bare`
  * draws the track alone. The stylesheet shows whichever of the two words matches `:checked`, so the word follows a click
  * and a value set by script alike, with no redraw. Controlled with `checked` and `onChange`, or uncontrolled with `defaultChecked`.
+ *
+ * Only the track takes the pointer: the hover border, the pointer cursor and a click. The words beside it and the space
+ * around them do nothing, so the switch is never inside a `<label>`, which would pass its own hover and clicks, over the
+ * whole row, to the input. Its field is a `div` that names it with `aria-label` or `aria-labelledby`.
  */
 export function Switch({ sides, bare, hint, keepHintOnClick, wrapperClassName, className, children, ...input }: SwitchProps) {
   const control = <input type="checkbox" role="switch" className={className} {...input} />;
   const tooltip = { ...tip(hint), 'data-tooltip-click-update': keepHintOnClick && hint ? '' : undefined };
-  if (bare) return <label className={join('ds-switch', wrapperClassName)} {...tooltip}>{control}{children}</label>;
+  if (bare) return <span className={join('ds-switch', wrapperClassName)} {...tooltip}>{control}{children}</span>;
   if (!sides) {
     return (
       <span className={join('ds-switch ds-switch-on-off', wrapperClassName)} {...tooltip}>
