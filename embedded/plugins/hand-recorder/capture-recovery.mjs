@@ -32,22 +32,25 @@ async function prefix(dir,m) {
  * it is published whoever still runs; one that was cut short is refused while its owner may be alive or is on another computer.
  */
 async function recoverTake(library,files,id,offlineGeneration) {
-  const pinned=await regular(files.take);
-  const meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
-  if(meta){
-    // A visible take is returned only when its metadata really describes this file.
-    const entry=await library.entry(id);demand(entry.format==='xrtake','Published recording metadata conflict');
-    const reader=await openRecording(files.take);
-    try{demand(reader.header.id===id&&entry.createdUtc===reader.header.createdUtc&&entry.duration===reader.header.durationMs/1000,'Published recording metadata conflict');}finally{await reader.close();}
-    return entry;
-  }
-  return publishTake(library,files,{id,pinned,authorize:async reader=>{
-    demand(reader.header.id===id,'Recording ID conflict');
-    if(reader.stats.sealed)return;
-    const owner=reader.origin.owner;
-    if(owner.host===os.hostname())demand(!alive(owner.pid),'Recording owner is alive (including possible PID reuse)');
-    else demand(offlineGeneration===id,'Owner is unverifiable; explicit offline generation required');
-  }});
+  // Under the library lock a take that is sealed has been closed by its writer, which seals, closes and publishes holding it.
+  return library.locked(async()=>{
+    const pinned=await regular(files.take);
+    const meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+    if(meta){
+      // A visible take is returned only when its metadata describes this very file, by the digest it was committed with.
+      const entry=await library.entry(id);demand(entry.format==='xrtake'&&entry.sha256,'Published recording metadata conflict');
+      const reader=await openRecording(files.take);
+      try{demand(reader.header.id===id&&entry.createdUtc===reader.header.createdUtc&&entry.duration===reader.header.durationMs/1000&&entry.sha256===reader.hash,'Published recording metadata conflict');}finally{await reader.close();}
+      return entry;
+    }
+    return publishTake(library,files,{id,pinned,authorize:async reader=>{
+      demand(reader.header.id===id,'Recording ID conflict');
+      if(reader.stats.sealed)return;
+      const owner=reader.origin.owner;
+      if(owner.host===os.hostname())demand(!alive(owner.pid),'Recording owner is alive (including possible PID reuse)');
+      else demand(offlineGeneration===id,'Owner is unverifiable; explicit offline generation required');
+    }},{locked:true});
+  },true);
 }
 /** The library that holds `id`: the folder the panel saves Hands takes in, or else the flat one older versions used. */
 async function locate(home,id) {
@@ -60,7 +63,9 @@ async function locate(home,id) {
 }
 export async function recoverCapture(home,id,{offlineGeneration=null}={}) {
   demand(typeof id==='string'&&UUID.test(id),'Recovery requires a UUID');home=await locate(home,id);const library=new RecordingLibrary(home),dir=path.join(library.root,'.partial-'+id);
-  const binary=library.paths(id);if(await fs.lstat(binary.take).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;}))return recoverTake(library,binary,id,offlineGeneration);
+  // The committed metadata names the file a take is in; without it a binary take is the one with no legacy journal beside it.
+  const binary=library.paths(id),committed=await boundedJSON(binary.meta).then(r=>r.value,()=>null),exists=file=>fs.lstat(file).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;});
+  if(committed?committed.format==='xrtake':await exists(binary.take)&&!await exists(dir))return recoverTake(library,binary,id,offlineGeneration);
   await ordinaryDirectory(dir);
   const manifestFile=path.join(dir,'manifest.json'),snapshot=await boundedJSON(manifestFile),m=validateManifest(snapshot.value,id);m.tracks.forEach(validateTrack);
   // Returning an already visible matching item is read-only, not owner takeover.

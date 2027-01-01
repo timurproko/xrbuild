@@ -4,8 +4,8 @@
 //   chunk  = "CHNK", u32 compressedLength, u32 rawLength, u32 eventCount, u32 crc32(compressed), deflate-raw(records)
 //   index  = "XIDX", u32 length, u32 crc32(json), json { chunks, events, final }, then the seal "XEND", u32 length of that json
 //
-// The seal alone tells a finished file from one cut short: a file that ends with it is refused if anything in it is damaged,
-// and a file without it is read up to its last intact chunk.
+// A finished file is told from one cut short by its footer, the index and seal in full: a file that has it, even with the
+// seal's own bytes damaged, is refused if anything in it is damaged, and a file without it is read up to its last intact chunk.
 //
 // A chunk holds the events of one second in global clip order and stands alone: the radius memory below restarts in each one,
 // so a chunk decodes with no other. Native hand frames and WebXR hand frames are stored as float32 tables; every other
@@ -16,8 +16,10 @@ import { parseJSON } from './input-json.mjs';
 
 export const MAGIC = Buffer.from('XRTAKE4\n');
 export const CHUNK_TAG = 'CHNK', INDEX_TAG = 'XIDX', SEAL_TAG = 'XEND', SEAL_BYTES = 8, CHUNK_HEADER = 20;
-/** A chunk's records, inflated, stay within this; the writer closes a chunk before it would pass it. */
-export const MAX_CHUNK_BYTES = 8 * 1024 * 1024, MAX_CHUNK_PAYLOAD = MAX_CHUNK_BYTES + 65536, CHUNK_TARGET_BYTES = 1024 * 1024;
+/** A chunk's records, inflated, stay within this (one record is at most a track's event budget); the writer closes a chunk before it would pass it. */
+export const MAX_CHUNK_BYTES = 4 * 1024 * 1024, MAX_CHUNK_PAYLOAD = MAX_CHUNK_BYTES + 65536, CHUNK_TARGET_BYTES = 1024 * 1024;
+/** The most events a chunk holds, so that what a reader builds from one chunk stays small however the bytes were packed. */
+export const MAX_CHUNK_EVENTS = 8192;
 const CRC_TABLE = (() => { const table = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ c >>> 1 : c >>> 1; table[n] = c >>> 0; } return table; })();
 /** CRC-32 (zlib's), written out because `zlib.crc32` is missing before Node 22.2. */
 export function crc32(bytes) { let c = 0xffffffff; for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ c >>> 8; return (c ^ 0xffffffff) >>> 0; }
@@ -101,6 +103,8 @@ export function encodeBody(track, event) {
   return { kind, body: out.done(), extras };
 }
 
+/** What one native hand takes on the wire: id, side, bits, then 21 keypoints, 21 scores, 4 pinch points, a grab point and 4 palm points. */
+const HAND_WIRE_BYTES = 6 + (JOINTS + 4 + 1 + 4) * 12 + JOINTS * 4;
 const EMPTY_BLOCK = Buffer.from(new Uint8Array(12));
 /** The radius memory of a chunk: the last block each WebXR hand (by track and side) wrote or read. */
 export const newMemory = () => new Map();
@@ -142,7 +146,8 @@ export function decodeRecords(raw, tracks, count) {
         const arrivalMs = flags & 1 ? input.f64() : null, uncertaintyMs = flags & 2 ? input.f64() : null, origin = ORIGINS[flags >> 2 & 3]; demand(origin, 'Malformed take record');
         if (kind === HANDS) {
           demand(tracks[index].kind === 'hands', 'Malformed take record');
-          const captureTimeMs = input.f64(), publishTimeMs = input.f64(), sequence = input.f64(), seqValue = input.u32(), trackingHz = input.f64(), caps = input.u8(), n = input.u8(), hands = new Array(n), seq = seqValue === 0 && caps & 8 ? -0 : seqValue;
+          const captureTimeMs = input.f64(), publishTimeMs = input.f64(), sequence = input.f64(), seqValue = input.u32(), trackingHz = input.f64(), caps = input.u8(), n = input.u8(), seq = seqValue === 0 && caps & 8 ? -0 : seqValue;
+          demand(input.n + n * HAND_WIRE_BYTES <= raw.length, 'Malformed take record'); const hands = new Array(n);
           for (let h = 0; h < n; h++) {
             const idValue = input.i32(), handednessValue = input.u8() - 1, bits = input.u8(), id = idValue === 0 && bits & 32 ? -0 : idValue, handedness = handednessValue === 0 && bits & 64 ? -0 : handednessValue;
             hands[h] = { id, handedness, grabbing: (bits & 1) === 1, pinch: [(bits & 2) !== 0, (bits & 4) !== 0, (bits & 8) !== 0, (bits & 16) !== 0], keypoints: input.vecs(JOINTS), scores: input.floats(JOINTS), pinchPositions: input.vecs(4), grabPosition: input.vec(), palm: input.vecs(4) };
@@ -151,7 +156,7 @@ export function decodeRecords(raw, tracks, count) {
         } else {
           demand(kind === WEBXR && tracks[index].kind === 'webxr-hands', 'Malformed take record');
           const captureTimeMs = input.f64(), sequence = input.f64(), frameEpoch = input.f64(), n = input.u8(), shapes = new Array(n); demand(n <= 2, 'Malformed take record');
-          for (let h = 0; h < n; h++) { const side = input.u8(), valid = input.u32(); demand(side < 2, 'Malformed take record'); shapes[h] = { side, valid, positions: input.vecs(popcount(valid)) }; }
+          for (let h = 0; h < n; h++) { const side = input.u8(), valid = input.u32(); demand(side < 2 && valid >>> JOINTS === 0, 'Malformed take record'); shapes[h] = { side, valid, positions: input.vecs(popcount(valid)) }; }
           const hands = new Array(n);
           for (let h = 0; h < n; h++) {
             const { side, valid, positions } = shapes[h], key = index * 2 + side; let block;

@@ -101,6 +101,16 @@ export function validateEvent(track, e, p = progress(), duration = Infinity) {
  * list has its one length, every field its one type, floats are finite), so only what a value can still get wrong is judged:
  * order, clocks, ranges and the sample's place after the one before it. Any other event goes through `validateEvent`.
  */
+/**
+ * A reconstructed hand frame obeys the same event budget as the record the writer admitted and a v3 reader measures: the size of
+ * its pretty JSON. A frame this small by construction (one hand is at most about 7 KB of pretty JSON, a WebXR joint about 350
+ * bytes) is accepted without measuring; only a frame that could pass the budget is measured exactly.
+ */
+function frameFits(track, e) {
+  const sample = e.data.sample, budget = track.bounds.eventBytes;
+  const bound = 2048 + (track.kind === 'hands' ? sample.frame.hands.length * 10240 : sample.hands.length * 21 * 512);
+  if (bound > budget) boundedJSONSize(e, budget);
+}
 export function validateFrameEvent(track, e, p) {
   demand(e.trackSequence === p.sequence + 1 && e.clipSequence > p.clip && time(e.offsetMs) && e.offsetMs >= p.offset, 'Invalid take record');
   const c = e.clocks, s = e.data.sample;
@@ -120,6 +130,7 @@ export function validateFrameEvent(track, e, p) {
     const old = p.webxr; demand(!old || s.sequence > old.sequence && s.captureTimeMs >= old.captureTimeMs && s.frameEpoch >= old.frameEpoch, 'WebXR hand samples out of order');
     p.webxr = { sequence: s.sequence, captureTimeMs: s.captureTimeMs, frameEpoch: s.frameEpoch };
   }
+  frameFits(track, e);
   const map = p.mapping ?? track.clock.mappings.filter(m => m.sourceOriginMs <= c.captureMs).at(-1);
   demand(map, 'Missing source clock mapping'); demand(Math.abs(c.captureMs - map.sourceOriginMs + map.offsetOriginMs - e.offsetMs) <= (map.uncertaintyMs ?? 0) + (e.uncertaintyMs ?? 0) + 0.001, 'Invalid source clock mapping');
   p.sequence = e.trackSequence; p.offset = e.offsetMs; p.clip = e.clipSequence; return e;

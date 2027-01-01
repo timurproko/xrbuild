@@ -9,10 +9,13 @@ standalone Hands target, refusing ambiguity without a new chooser. The permanent
 
 `recordedInputV1` is the published normalized replay boundary, not a file reader or an OS macro API.
 The capture foundation owns the file formats, writer and **single bounded reader** (PR 181).
-New recordings are saved as `.xrtake` binary takes (container version 4): a JSON head, one-second deflate chunks with
-checksums and a chunk index. Positions are float32, a minute of two Headset hands is about 2 MB and each finished chunk
-is synced as it is written, so a killed capture keeps every complete chunk and needs no `.partial` folder. The reader
-shows the same v3-shaped header for it; JSON v3, v2 and `.hands` takes stay readable and are not converted.
+New recordings are saved as `.xrtake` binary takes (container version 4): a JSON head, deflate chunks of one second (or
+fewer events when a second holds more than 8,192 events or 1 MiB) with checksums, and at the end an index and a seal.
+Positions are float32, a minute of two Headset hands is about 2 MB and each finished chunk is synced as it is written, so a
+killed capture keeps every complete chunk and needs no `.partial` folder. A file with its seal is finished and is refused
+if anything in it is damaged; one without it is read up to its last intact chunk. The reader shows the same v3-shaped
+header for it. Saved JSON v3 and v2 takes stay readable by the same reader, and native `.hands` recordings stay replayable
+through their own native path; none is converted.
 That reader maps records/checkpoints into this boundary; playback must not read or reinterpret files itself.
 The existing `rawHandPublicationsV1` remains a read-only hand-specific publication capability.
 Contract revision 6 retains prior capture amendments and fail-open cleanup, adding complete mixed-kind source

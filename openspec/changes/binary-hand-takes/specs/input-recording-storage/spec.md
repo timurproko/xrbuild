@@ -2,7 +2,7 @@
 
 ### Requirement: Binary take format for new recordings
 
-New recordings SHALL be saved as a binary take file with extension `.xrtake` and container version 4: a JSON head, length-framed one-second deflate chunks each with a checksum, and a chunk index. Captured positions SHALL read back equal as float32, gaps, mouse and keyboard events SHALL keep their order, and nothing SHALL be dropped. Older formats SHALL stay readable through the same interface and SHALL NOT be converted.
+New recordings SHALL be saved as a binary take file with extension `.xrtake` and container version 4: a JSON head, checksummed deflate chunks of one second each (closed earlier when a second holds more than a reader builds at once), and an index and seal. Captured positions SHALL read back equal as float32, gaps, mouse and keyboard events SHALL keep their order, and nothing SHALL be dropped. Older formats SHALL stay readable through the same interface and SHALL NOT be converted.
 
 #### Scenario: Round trip
 - **WHEN** a take is written and opened
@@ -13,16 +13,20 @@ New recordings SHALL be saved as a binary take file with extension `.xrtake` and
 - **THEN** the take is at most 3 MB or 1.5 MB respectively
 
 #### Scenario: Older takes
-- **WHEN** a JSON v3, v2 or `.hands` take is opened
+- **WHEN** a JSON v3 or v2 take is opened by the Recorder's reader, or a native `.hands` recording is replayed by its native path
 - **THEN** it reads as before and is not converted
 
 #### Scenario: Killed capture
 - **WHEN** a capture process ends before the take is finished
 - **THEN** the take file keeps every complete chunk, loses at most the last second, opens as interrupted and is published once by recovery, with no `.partial` folder
 
-#### Scenario: Damaged sealed take
-- **WHEN** a take with an index has a damaged chunk or trailing bytes
+#### Scenario: Damaged finished take
+- **WHEN** a take that has its index and seal has a damaged chunk, index, trailing bytes or damaged seal bytes
 - **THEN** it is refused rather than opened in part
+
+#### Scenario: Finished and complete are different
+- **WHEN** a take ended because input was lost or the user stopped early
+- **THEN** its file is finished (it has its footer) and its header says it is not complete
 
 ## MODIFIED Requirements
 
@@ -51,6 +55,10 @@ A binary take is its own journal: every complete synced chunk is a checksummed p
 #### Scenario: Active or uncertain owner
 - **WHEN** a take is owned by a live process, ownership is unverifiable or the manifest/lock generation changed
 - **THEN** ordinary recovery refuses rather than taking over its files
+
+#### Scenario: Finished take whose metadata was not saved
+- **WHEN** a take has its seal but no metadata and its writer has let go of the library
+- **THEN** recovery publishes it under its own name even while the panel still runs, and refuses while the writer still holds the library
 
 #### Scenario: Repeated recovery after commit
 - **WHEN** recovery is repeated after metadata publication but before journal cleanup

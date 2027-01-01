@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { UUID } from './format.mjs';
 import { INPUT_LIMITS, demand, label, progress, validateEvent, validateFrameEvent, validateInputHeader, validateTrack, owned } from './input-format.mjs';
 import { regular, same, parseJSON } from './input-json.mjs';
-import { MAGIC, CHUNK_TAG, INDEX_TAG, SEAL_BYTES, CHUNK_HEADER, MAX_CHUNK_BYTES, MAX_CHUNK_PAYLOAD, HEAD_LIMIT, crc32, isSeal, decodeRecords, inflateChunk, freezeDeep } from './take-codec.mjs';
+import { MAGIC, CHUNK_TAG, INDEX_TAG, SEAL_BYTES, CHUNK_HEADER, MAX_CHUNK_BYTES, MAX_CHUNK_EVENTS, MAX_CHUNK_PAYLOAD, HEAD_LIMIT, crc32, isSeal, decodeRecords, inflateChunk, freezeDeep } from './take-codec.mjs';
 
 /** Forward reader of a file in blocks of at least 1 MB, each byte hashed once in order. It starts from the bytes already read. */
 class Scanner {
@@ -23,6 +23,19 @@ class Scanner {
   }
   /** Reads and hashes whatever follows, so the digest always covers the whole file. */
   async finish() { while (this.filePos < this.size) { const block = Buffer.allocUnsafe(Math.min(1 << 20, this.size - this.filePos)), { bytesRead } = await this.handle.read(block, 0, block.length, this.filePos); demand(bytesRead > 0, 'Recording changed during hash'); this.#seen(block.subarray(0, bytesRead)); this.filePos += bytesRead; } }
+}
+
+/**
+ * Whether a file that did not read as finished still ends with a finished file's footer: its seal, or, when the seal's own
+ * bytes are damaged, the index its length points at. A cut-short file has neither, so only real damage is refused as damage.
+ */
+async function footerPresent(handle, size, last, chunkCount) {
+  if (isSeal(last)) return true;
+  const length = last.readUInt32LE(4), start = size - SEAL_BYTES - length - 12;
+  if (length > INPUT_LIMITS.descriptorBytes + chunkCount * 512 + 65536 || start < MAGIC.length) return false;
+  const frame = Buffer.alloc(12 + length); let got = 0;
+  while (got < frame.length) { const { bytesRead } = await handle.read(frame, got, frame.length - got, start + got); if (bytesRead === 0) return false; got += bytesRead; }
+  return frame.toString('latin1', 0, 4) === INDEX_TAG && frame.readUInt32LE(4) === length && crc32(frame.subarray(12)) === frame.readUInt32LE(8);
 }
 
 function checkedHead(head) {
@@ -55,7 +68,8 @@ export async function openBinaryTake({ absolute, stat, handle, observe, lead }) 
     if (tag !== CHUNK_TAG) { torn = true; break; }
     const header = await scan.take(CHUNK_HEADER - 4); if (!header) { torn = true; break; }
     const meta = { compressed: header.readUInt32LE(0), raw: header.readUInt32LE(4), events: header.readUInt32LE(8), crc: header.readUInt32LE(12) };
-    demand(meta.raw > 0 && meta.raw <= MAX_CHUNK_BYTES && meta.compressed <= MAX_CHUNK_PAYLOAD && meta.events > 0 && meta.events <= meta.raw / 2 && meta.events <= INPUT_LIMITS.events - total, 'Take chunk exceeds its bound');
+    demand(meta.raw > 0 && meta.raw <= MAX_CHUNK_BYTES && meta.compressed <= MAX_CHUNK_PAYLOAD && meta.events > 0 && meta.events <= MAX_CHUNK_EVENTS && meta.events <= meta.raw / 2 && meta.events <= INPUT_LIMITS.events - total, 'Take chunk exceeds its bound');
+    demand(++indexCount <= INPUT_LIMITS.indexEntries, 'Sparse index exceeds bound');
     const payload = await scan.take(meta.compressed); if (!payload) { torn = true; break; }
     let inflated; try { inflated = inflateChunk(payload, meta); } catch { torn = true; break; }
     const { events, trackAt, kindAt } = decodeRecords(inflated, tracks, meta.events);
@@ -73,7 +87,7 @@ export async function openBinaryTake({ absolute, stat, handle, observe, lead }) 
   }
   await scan.finish(); demand(scan.filePos === stat.size, 'Recording changed during hash'); const hash = hasher.digest('hex');
   // Only a file that lacks the seal was cut short; damage in a sealed file is never read as a shorter take.
-  if (!index) { demand(!isSeal(scan.last), 'Sealed take is damaged'); demand(torn || scan.at === stat.size, 'Malformed take'); demand(chunks.length > 0 && total > 0, 'No usable recording prefix'); }
+  if (!index) { demand(!await footerPresent(handle, stat.size, scan.last, chunks.length), 'Sealed take is damaged'); demand(torn || scan.at === stat.size, 'Malformed take'); demand(chunks.length > 0 && total > 0, 'No usable recording prefix'); }
   else demand(!torn, 'Take is cut short');
   let final;
   if (index) {
@@ -135,7 +149,8 @@ export async function openBinaryTake({ absolute, stat, handle, observe, lead }) 
       demand(!closed && !iterating && Number.isFinite(positionMs) && positionMs >= 0); await assertPinned(); const s = streams.find(s => s.track.trackId === trackId); demand(s, 'Unknown track');
       const hit = s.checkpoints.filter(i => i.offsetMs <= positionMs).at(-1);
       if (!hit) return { offsetMs: 0, state: s.track.initialState };
-      return owned({ offsetMs: hit.offsetMs, state: (await load(hit.chunk)).events[hit.ordinal].data.state });
+      const state = (await load(hit.chunk)).events[hit.ordinal].data.state; await assertPinned();
+      return owned({ offsetMs: hit.offsetMs, state });
     },
     async close() { if (!closed) { demand(!iterating, 'Finish reader iteration before closing'); closed = true; cache.clear(); await handle.close(); } },
   };

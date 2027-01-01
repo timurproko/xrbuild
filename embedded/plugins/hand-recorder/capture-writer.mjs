@@ -13,7 +13,7 @@ import { ordinaryDirectory, regular, writeAll } from './input-json.mjs';
 import { syncDirectory } from './capture-journal.mjs';
 import { openRecording } from './input-reader.mjs';
 import { boundIdentity, stillCollector, writeStill } from './take-still.mjs';
-import { CHUNK_HEADER, CHUNK_TARGET_BYTES, headFrame, indexFrame, encodeBody, encodeRecord, newMemory, frameChunk, inflateChunk, decodeRecords } from './take-codec.mjs';
+import { CHUNK_HEADER, CHUNK_TARGET_BYTES, MAX_CHUNK_EVENTS, headFrame, indexFrame, encodeBody, encodeRecord, newMemory, frameChunk, inflateChunk, decodeRecords } from './take-codec.mjs';
 
 export async function createCaptureWriter(home,options) {
   const {tracks: suppliedTracks, id=randomUUID(),createdUtc=new Date().toISOString(),maxDurationSeconds=120,latenessMs=100,limits={}}=options;
@@ -46,8 +46,8 @@ export async function createCaptureWriter(home,options) {
     pending.sort((a,b)=>a.event.offsetMs-b.event.offsetMs||a.ordinal-b.ordinal);
     while(pending.length&&pending[0].event.offsetMs<=watermark){
       const item=pending.shift(); queuedBytes-=item.bytes; const event={...item.event,clipSequence:++sequence},second=Math.floor(event.offsetMs/1000);
-      // A chunk ends with its second, or earlier when it holds as much as a reader decodes at once.
-      if(open&&(open.second!==second||rawBytes+(item.encoded.body?.length??item.bytes)+256>CHUNK_TARGET_BYTES))await flush();
+      // A chunk ends with its second, or earlier when it holds as many events or bytes as a reader decodes at once.
+      if(open&&(open.second!==second||records.length>=MAX_CHUNK_EVENTS||rawBytes+(item.encoded.body?.length??item.bytes)+256>CHUNK_TARGET_BYTES))await flush();
       open??={second,firstMs:event.offsetMs,firstClip:event.clipSequence,trackFirst:tracks.map(()=>null)};
       open.lastMs=event.offsetMs; open.lastClip=event.clipSequence; open.trackFirst[item.index]??=event.offsetMs;
       const record=encodeRecord(item.index,event,item.encoded,memory.current); records.push(record); rawBytes+=record.length;
@@ -55,7 +55,11 @@ export async function createCaptureWriter(home,options) {
     // Nothing later than the watermark can belong to a finished second.
     if(open&&watermark>=(open.second+1)*1000)await flush();
   }).catch(e=>{fail('storage-write-failed');throw e;}); chain.catch(()=>{}); return chain; };
-  const release=async()=>{if(closed)return;closed=true;admitting=false;await handle.close().catch(()=>{});cleanupVerified=true;};
+  // Closing is verified: the activity slot is released only once the file is really closed (closing a closed handle is a no-op).
+  const release=async()=>{if(closed&&cleanupVerified)return;closed=true;admitting=false;await handle.close();cleanupVerified=true;};
+  // The file this writer holds open is still the one at its path, never a file someone put there.
+  const sameFile=(a,b)=>b.isFile()&&a.dev===b.dev&&a.ino===b.ino;
+  const owns=async()=>demand(sameFile(await handle.stat(),await fs.lstat(file)),'The recording file is no longer this take\'s');
   // Drops every event at or after `end`, which is only needed when a take stopped earlier than what was already written. The
   // events before `end` that share a chunk with later ones are recompressed into a staged copy of the file that replaces it in
   // one step, so the bytes already synced stay whole until the replacement is complete.
@@ -65,17 +69,20 @@ export async function createCaptureWriter(home,options) {
     const header=Buffer.alloc(CHUNK_HEADER);await handle.read(header,0,CHUNK_HEADER,entry.at);
     const raw=inflateChunk(payload,{compressed:entry.compressed,raw:entry.raw,crc:header.readUInt32LE(16)}),decoded=decodeRecords(raw,tracks,entry.events);
     const kept=decoded.events.findIndex(e=>e.offsetMs>=end); demand(kept>=0);
-    if(kept===0){await handle.truncate(entry.at); position=entry.at; chunks.length=first; return;}
+    if(kept===0){await owns();await handle.truncate(entry.at); position=entry.at; chunks.length=first; return;}
     const part=raw.subarray(0,decoded.ends[kept-1]),{frame,compressed}=await frameChunk(part,kept),events=decoded.events.slice(0,kept),trackFirst=tracks.map(()=>null);
     events.forEach((e,i)=>{trackFirst[decoded.trackAt[i]]??=e.offsetMs;});
-    const staged=file+'.trim'; await fs.rm(staged,{force:true}); const out=await fs.open(staged,'wx'); let complete=false;
+    await owns(); const staged=`${file}.trim-${randomUUID()}`,out=await fs.open(staged,'wx'); let complete=false,mine=null;
     try {
       for(let at=0;at<entry.at;){const n=Math.min(1<<20,entry.at-at),block=Buffer.allocUnsafe(n),got=await handle.read(block,0,n,at);demand(got.bytesRead===n,'Truncated recording');await writeAll(out,block);at+=n;}
-      await writeAll(out,frame); await out.sync(); complete=true;
+      await writeAll(out,frame); await out.sync(); mine=await out.stat(); complete=true;
     } finally { await out.close(); if(!complete)await fs.rm(staged,{force:true}); }
+    // Only the staged file this writer made is ever replaced in, or removed; a file that took its place is left alone.
+    const ours=async()=>{const now=await fs.lstat(staged).catch(()=>null);return now&&sameFile(mine,now);};
+    await owns(); demand(await ours(),'The staged recording is no longer this take\'s');
     await handle.close();
-    try { await fs.rename(staged,file); } catch(error) { handle=await fs.open(file,'r+'); await fs.rm(staged,{force:true}); throw error; }
-    handle=await fs.open(file,'r+'); chunks.length=first; position=entry.at+frame.length;
+    try { await fs.rename(staged,file); } catch(error) { handle=await fs.open(file,'r+'); if(await ours())await fs.rm(staged,{force:true}); throw error; }
+    handle=await fs.open(file,'r+'); demand(sameFile(mine,await handle.stat()),'The recording file is no longer this take\'s'); chunks.length=first; position=entry.at+frame.length;
     chunks.push({at:entry.at,compressed,raw:part.length,events:kept,firstMs:events[0].offsetMs,lastMs:events.at(-1).offsetMs,firstClip:events[0].clipSequence,lastClip:events.at(-1).clipSequence,trackFirst});
   };
   const api={ id,generation:id,file,
@@ -115,8 +122,15 @@ export async function createCaptureWriter(home,options) {
         watermark=Math.max(watermark,end);await drain();await flush();await trim(end);
         const header={kind:'xrbuild-input-session',version:3,id,createdUtc,durationMs:end,complete:!terminal,stopReason:terminal?.reason??stopReason,integrity:{endMs:end,reason:terminal?.reason??null},timeline:{clock:'active-monotonic',pausedTime:'excluded',latenessMs}};validateInputHeader(header);
         const total=chunks.reduce((sum,c)=>sum+c.events,0),tail=indexFrame({chunks,events:total,final:{durationMs:header.durationMs,complete:header.complete,stopReason:header.stopReason,integrity:header.integrity,name:name.trim()}});
-        await writeAll(handle,tail,position);position+=tail.length;await handle.sync();await release();
-        return await publishTake(library,files,{id,name:name.trim(),platform:options.platform,expected:header});
+        // The seal, its sync and the close are one step under the library lock, so a recovery never meets a take whose writer still
+        // holds it, and the verified file is the one that is published.
+        return await library.locked(async()=>{
+          const before=position; let sealed=false;
+          try {
+            await owns(); await writeAll(handle,tail,position);sealed=true;await handle.sync(); position+=tail.length;await release();
+          } catch(e){ if(sealed&&!closed)await handle.truncate(before).catch(()=>{}); await release().catch(()=>{}); throw e; }
+          return publishTake(library,files,{id,name:name.trim(),platform:options.platform,expected:header},{locked:true});
+        },true);
       })().catch(async e=>{fail('finalization-failed');await release().catch(()=>{});throw e;});return finishPromise;
     },
     /** Stops without saving. A file that holds no complete chunk has nothing to recover and is removed; any other is left for recovery. */
@@ -130,21 +144,22 @@ export async function createCaptureWriter(home,options) {
  * still; nothing is linked or copied, so the file that was verified is the file that is published. A take that cannot be
  * published stays where it is, whole, for recovery.
  */
-export async function publishTake(library,files,{id,name,platform,expected=null,pinned=null,authorize=null}) {
-  const collected=stillCollector(); let still=null,verified=null,header,kinds;
+export async function publishTake(library,files,{id,name,platform,expected=null,pinned=null,authorize=null},{locked=false}={}) {
+  const collected=stillCollector(); let still=null,verified=null,verifiedHash=null,header,kinds;
   const reader=await openRecording(files.take,{observe:collected.observe});
-  try { header=reader.header; kinds=[...new Set(reader.tracks.map(t=>t.kind))]; demand(header.id===id&&(!expected||rawJSON(header)===rawJSON(expected)),'Published recording hash conflict'); demand(!pinned||boundIdentity(reader.identity,pinned),'Recording changed after its owner was checked'); await authorize?.(reader); platform??=reader.origin?.platform??undefined; name??=reader.origin?.name??'Recovered take'; still=collected.result(header.durationMs); verified=reader.identity; } finally { await reader.close(); }
+  try { header=reader.header; kinds=[...new Set(reader.tracks.map(t=>t.kind))]; demand(header.id===id&&(!expected||rawJSON(header)===rawJSON(expected)),'Published recording hash conflict'); demand(!pinned||boundIdentity(reader.identity,pinned),'Recording changed after its owner was checked'); await authorize?.(reader); platform??=reader.origin?.platform??undefined; name??=reader.origin?.name??'Recovered take'; still=collected.result(header.durationMs); verified=reader.identity; verifiedHash=reader.hash; } finally { await reader.close(); }
   await regular(files.take);
-  return library.locked(async()=>{
+  const exclusive=work=>locked?work():library.locked(work,true);
+  return exclusive(async()=>{
     const meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
     demand(!meta,'Published recording metadata conflict');
     demand(!await fs.lstat(files.json).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;}),'A recording with this ID already exists');
     const bound=boundIdentity(verified,await fs.lstat(files.take)); demand(bound,'Recording changed after it was verified');
     const standing=async()=>demand(boundIdentity(bound,await fs.lstat(files.take)),'Published recording changed before it was completed');
-    await library.writeMeta(id,{version:1,id,name,duration:header.durationMs/1000,in:0,out:header.durationMs/1000,createdUtc:header.createdUtc,kinds,format:TAKE_FORMAT,...(platform?{platform}:{})},false,standing);
+    await library.writeMeta(id,{version:1,id,name,duration:header.durationMs/1000,in:0,out:header.durationMs/1000,createdUtc:header.createdUtc,kinds,format:TAKE_FORMAT,sha256:verifiedHash,...(platform?{platform}:{})},false,standing);
     let result; try { result=await library.entry(id); await standing(); } catch(error) { await fs.rm(files.meta,{force:true}); throw error; }
     // The still is published under this lock from the identity found above, so it never describes a replaced file or outlives a Delete; one that cannot be saved never fails the save.
     if(still)await writeStill(files.take,still,bound).catch(()=>{});
     return result;
-  },true);
+  });
 }

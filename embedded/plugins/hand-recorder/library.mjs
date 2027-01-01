@@ -43,6 +43,7 @@ function checked(value, id) {
   if(value.kinds!==undefined&&(!Array.isArray(value.kinds)||!value.kinds.length||value.kinds.length>16||new Set(value.kinds).size!==value.kinds.length||value.kinds.some(k=>!['hands','webxr-hands','mouse','keyboard'].includes(k))))throw new LibraryError('Invalid recording kind summary');
   if(value.platform!==undefined&&!PLATFORMS.includes(value.platform))throw new LibraryError('Invalid recording platform');
   if(value.format!==undefined&&value.format!==TAKE_FORMAT)throw new LibraryError('Invalid recording format');
+  if(value.sha256!==undefined&&(value.format!==TAKE_FORMAT||typeof value.sha256!=='string'||!/^[0-9a-f]{64}$/.test(value.sha256)))throw new LibraryError('Invalid recording digest');
   return value;
 }
 /** Where new Hands takes are kept, under the person's own user folder: `<home>/recordings/hands`. */
