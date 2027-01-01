@@ -88,7 +88,8 @@ test('Run reads Launching from the press until the app draws, then Running, also
     const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(`${message}: ${JSON.stringify(await evaluate(`document.querySelector('#run-state')?.textContent`))}`); };
     const headerButton = (label: string) => `[...document.querySelectorAll('header button')].find(b => b.getAttribute('aria-label') === ${JSON.stringify(label)} && b.offsetParent)`;
     const caption = `document.querySelector('#run-state')?.textContent.trim()`;
-    await navigate(server.url, `!!document.querySelector('nav .proj')`);
+    // The press acts on the page's startup reads: a press before they land is overwritten by them and the caption stays Ready.
+    await navigate(server.url, `document.body.hasAttribute('data-panel-loaded') && !!document.querySelector('nav .proj')`);
     await evaluate(`[...document.querySelectorAll('nav .proj')].find(b => b.textContent.trim().startsWith('Viewer')).click()`);
     await until(`!!${headerButton('Start')} && !${headerButton('Start')}.disabled`, 'the header offers Start');
 
