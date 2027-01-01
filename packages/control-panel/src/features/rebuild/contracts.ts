@@ -1,5 +1,4 @@
 import type { ActivityLog } from '../../activity-log.ts';
-import type { BuildInputs } from '../../build-inputs.ts';
 import type { PreparationRequest } from '../../preparations.ts';
 import type { DeliveryOwner, DeliveryUse } from '../../delivery-prerequisites.ts';
 import type { Job, JobContext, JobRunner } from '../../jobs.ts';
@@ -15,7 +14,7 @@ export interface DesktopSetupBody { action?: unknown; revision?: unknown; confir
 /** One entry of the preparation list as a background check reads it: its id, label and whether it applies to a request. */
 export interface PendingPreparation { id: string; label: string; preparedBy: boolean }
 
-/** What the rebuild feature needs from the panel: its paths, jobs, state readers and the shared build helpers it does not own. */
+/** What the rebuild feature needs from the panel: its paths, jobs and state readers. */
 export interface RebuildPort {
   /** The labels of the preparation entries that are not ready, for the Rebuild needed notice. */
   pendingNoticeLabels(): Promise<string[]>;
@@ -47,12 +46,10 @@ export interface RebuildPort {
   editableManifest(p: Project): Manifest;
   entryOf(p: Project, m: Manifest): string;
   writableRoot(p: Project): string;
-  /** The shared build helpers stay in the panel: publishing and headset Run use them too. */
-  checkEffectiveManifest(p: Project): Promise<void>;
-  buildInputsOf(p: Project, m: Manifest): Promise<BuildInputs>;
-  finalizeBrowserOutput(p: Project, m: Manifest, checkOnly?: boolean): Promise<boolean>;
-  recordBrowserBuild(p: Project, entry: string, inputs: BuildInputs): Promise<void>;
-  rebuildBrowserOutput(p: Project, m: Manifest, ctx: JobContext, install?: { unfrozen?: boolean; refresh?: boolean }): Promise<void>;
+  /** A dev server of this app is running, so its dependency cache is left alone. */
+  appRunning(projectId: string): boolean;
+  ensureInstalled(ctx: Pick<JobContext, 'run' | 'line' | 'jobId'>, refresh?: boolean, unfrozen?: boolean): Promise<void>;
+  appEnv(): Record<string, string>;
 }
 
 /** The part of the feature the HTTP routes call. */

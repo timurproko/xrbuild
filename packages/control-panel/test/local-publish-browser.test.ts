@@ -38,7 +38,7 @@ test('Publish to Localhost works on a fresh workspace over loopback http, and th
     panel.panel.awaitPublicationStatus = true;
     await panel.panel.loadPublishers();
     // The browser build is not what this checks: the built output is the fixture's dist.
-    (panel.panel as any).ensureBrowserBuild = async () => {}; (panel.panel as any).rebuildBrowserOutput = async () => {};
+    (panel.panel as any).ensureBrowserBuild = async () => {}; panel.panel.rebuild.browserBuild.rebuildBrowserOutput = async () => {};
     (panel.panel as any).publicationApp = async () => path.join(project, 'dist');
     await new Promise<void>((resolve, reject) => {
       panel.server.once('error', reject);

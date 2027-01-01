@@ -182,7 +182,7 @@ test(`catalog ${mode} launch tolerates an unrelated icon build failure with ${pr
   await fs.writeFile(path.join(launcher, 'dist/index.html'), '<h1>Launcher</h1>');
   const p = await readProject(launcher, 'launcher', 'unsorted'); assert.ok(p);
   let iconAttempts = 0, previews = 0;
-  const panel = f.server.panel as unknown as { executeBrowserBuild: () => Promise<void> };
+  const panel = f.server.panel.rebuild.browserBuild as unknown as { executeBrowserBuild: () => Promise<void> };
   panel.executeBrowserBuild = async () => { iconAttempts++; throw new Error('Unrelated app build failed'); };
   f.server.panel.runLaunch.preparePreview = async () => { previews++; return 'http://127.0.0.1/fixture'; };
   const result = mode === 'native' ? await f.server.panel.run(p, 'built')
