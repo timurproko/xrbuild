@@ -20,6 +20,10 @@ test('Debug Tests saves an Other answer (typed in What did you see?) from the di
   }});
   await new Promise<void>(resolve=>server.server.listen(server.port,'127.0.0.1',resolve)); t.after(()=>server.close());
   const post=(route:string,body:object)=>fetch(server.url+'api/debug/tests/'+route,{method:'POST',headers:{origin:new URL(server.url).origin,'content-type':'application/json'},body:JSON.stringify(body)});
+  // The test copy of the app is made under Prerequisites before Play.
+  const base = {check:'launch',part:'open',platform:'browser',app:'bundled:ui-kit'};
+  assert.equal((await post('install', { ...base, step: 'app-copy', acceptTerms: false })).status, 202);
+  for (const end = Date.now() + 30000; Date.now() < end;) { const rows = (await (await post('prerequisites', base)).json() as { items: { state: string }[] }).items; if (rows.every(row => row.state === 'ready')) break; await new Promise(r => setTimeout(r, 100)); }
   const started=await post('start',{check:'launch',part:'open',platform:'browser',app:'bundled:ui-kit'}); assert.equal(started.status,202);
   const {id}=await started.json() as CheckRun;
   const wait=async(evaluate:(value:string)=>Promise<unknown>,condition:string)=>{for(const end=Date.now()+20000;Date.now()<end;){if(await evaluate(condition))return;await sleep(50);}assert.fail(condition);};
