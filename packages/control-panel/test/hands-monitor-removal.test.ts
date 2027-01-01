@@ -29,7 +29,6 @@ test('Hands ignores old resolution preferences, preserves saved files and keeps 
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, saved);
   const panel = createServer({ repo, workspace, port: await freePort() });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {

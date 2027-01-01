@@ -69,7 +69,6 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
   await fs.writeFile(path.join(plugin, 'browser.mjs'), `export const version=1;export function mount(host){window.__extensionHost=host;const tab=host.consoleTabs.register({id:'example',label:'Example'});tab.body.innerHTML='<div class="empty-note">No examples yet.</div>';tab.strip.textContent='Fixed strip';tab.center.textContent='Header controls';host.runControls.register(context=>{(window.__extensionRuns??=[]).push(context);const {element}=context;const b=element.ownerDocument.createElement('button');b.textContent='Example control';element.append(b);return ()=>b.remove()});}`);
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
   onTeardown(t, () => server.close());
   await withBrowser(async ({ navigate, evaluate }) => {

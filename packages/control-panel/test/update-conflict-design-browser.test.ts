@@ -8,7 +8,7 @@ import { withBrowser } from './browser-fixture.ts';
 
 test('the approved Update conflict dialog keeps its files, diff and log in one fixed viewport', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90_000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'update-conflict-design' }), port = await freePort();
-  const panel = createServer({ repo: path.resolve(import.meta.dirname, '../../..'), workspace: path.join(root, 'absent'), port, developerMode: true });
+  const panel = createServer({ askOrigin: true, repo: path.resolve(import.meta.dirname, '../../..'), workspace: path.join(root, 'absent'), port, developerMode: true });
   onTeardown(t, () => panel.close());
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   await withBrowser(async ({ navigate, evaluate, send }) => {

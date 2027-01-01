@@ -23,7 +23,6 @@ async function serverFixture(t: TestContext) {
   const f = await fixture(t), builds: boolean[] = [], buildScopes: string[] = [];
   const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
   // These tests own explicit Update/status Git. Passive discovery has separate real-Git coverage.
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   cleanup.push(async () => { await server.close(); await Promise.all(server.panel.jobs.active().map(job => server.panel.jobs.wait(job))); });
   server.panel.desktopSetup = { isBusy: async () => false } as never;
   server.panel.updateDeps = { core: f.core.checkout, git: f.runner, outputsReady: async scope => buildScopes.includes('all') || buildScopes.includes(scope), rebuild: async (pluginsOnly, _ctx, scope) => { builds.push(pluginsOnly); buildScopes.push(scope ?? 'all'); return []; } };

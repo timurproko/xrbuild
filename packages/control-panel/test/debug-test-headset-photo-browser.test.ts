@@ -29,7 +29,6 @@ async function headsetPanel(t: TestContext) {
   try { server = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(root, 'diagnostics'), port }); }
   finally { if (previous === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = previous; }
   onTeardown(t, () => server.close());
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   const device = { tools: true, quest: { serial: 'fixture', name: 'Meta Quest 3', transport: 'usb' as const }, reason: null, problem: false };
   t.mock.method(server.panel, 'headsetStatus', async () => device);
   const runner = server.panel.runner, idle = runner.state();

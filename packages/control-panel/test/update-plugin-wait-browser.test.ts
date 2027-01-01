@@ -41,7 +41,6 @@ test('an Update that changes plugin files raises no plugin-services toast before
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ type: 'input', title: 'Sample Input', version: '0.1.0' }));
   const app = createServer({ repo, workspace, port: await freePort() });
-  app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
   onTeardown(t, () => app.close());
 
@@ -116,7 +115,6 @@ test('an Update that changes plugin files shows no Rebuild in the status bar or 
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist', display: 'desktop', platform: 'station', inputs: ['mouse'] }));
   await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Demo</title>');
   const app = createServer({ repo, workspace, port: await freePort() });
-  app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
   onTeardown(t, () => app.close());
   await app.panel.synchronizePluginServices(true);

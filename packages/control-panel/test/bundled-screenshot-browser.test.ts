@@ -17,7 +17,6 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
   const workspace = await temporaryDirectory(t, { prefix: 'bundled-shots' });
   const port = await freePort(), server = createServer({ repo: REPO, workspace, port, recordingsRoot: await temporaryDirectory(t, { prefix: 'shots-profile' }) });
   onTeardown(t, () => server.close());
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   server.server.listen(port, '127.0.0.1');
   await once(server.server, 'listening');
 

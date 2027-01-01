@@ -48,7 +48,6 @@ async function panel(t: TestContext, service: Record<string, unknown>) {
   const workspace = path.join(await temporaryDirectory(t, { prefix: 'agents-relay' }), 'workspace'), port = await freePort();
   const server = createServer({ repo: REPO, workspace, port });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   onTeardown(t, () => server.close());
   return server;

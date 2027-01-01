@@ -190,7 +190,7 @@ test('read-only status leaves index and remote refs alone, and tooltip never vou
 
 async function serverFixture(t: TestContext) {
   const f = await setup(t);
-  const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, workspaceKind: 'explicit', port: await freePort() });
+  const server = createServer({ askOrigin: true, repo: f.core.checkout, workspace: f.workspace.checkout, workspaceKind: 'explicit', port: await freePort() });
   const gate = { release: () => {}, wait: Promise.resolve() };
   server.panel.desktopSetup = { isBusy: async () => false, deps: { tools: async () => ({ cmake: null, generator: 'test' }) } } as never;
   server.panel.updateDeps = { ...f.deps, rebuild: async pluginsOnly => { f.rebuilds.push(pluginsOnly); await gate.wait; return ['tracker']; } };

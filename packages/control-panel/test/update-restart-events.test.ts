@@ -9,7 +9,7 @@ import { fixture } from './helpers/update-fixture.ts';
 // This process validates manifests with the code it loaded, so it must not announce a change once an Update moved the files.
 async function finishUpdate(t: TestContext, result: { restartRequired: boolean }) {
   const f = await fixture(t), port = await freePort();
-  const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port, developerMode: false });
+  const server = createServer({ askOrigin: true, repo: f.core.checkout, workspace: f.workspace.checkout, port, developerMode: false });
   onTeardown(t, () => server.close());
   server.panel.onRestart = () => {};
   const announced: unknown[] = [];

@@ -18,7 +18,6 @@ test('an isolated development snapshot never offers Update, even when a live eve
     const workspace = await temporaryDirectory(t, { prefix: 'dev-snapshot-update' }), port = await freePort();
     const panel = createServer({ repo: root, workspace, port, developerMode: true, devSnapshot });
     // No Git reads: the only "new commits" news is the push below.
-    panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
     await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
     try {
       await withBrowser(async ({ send, navigate, evaluate }) => {

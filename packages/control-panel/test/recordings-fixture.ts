@@ -99,7 +99,6 @@ export async function fixture(t: TestContext, { photos = [], legacy = [], user =
   if (large) await seedTake(large.name, path.join(recordingsRoot, 'recordings', 'hands'), at -= 60000, true, large.frames);
   for (const name of legacy) await seedTake(name, path.join(workspace, 'recordings'), at -= 60000, false);
   const port = await freePort(), panel = createServer({ repo: REPO, workspace, port, recordingsRoot });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   await panel.panel.extensions.refresh();

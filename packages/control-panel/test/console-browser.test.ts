@@ -17,7 +17,6 @@ async function fixture(t: TestContext, realRepo = false) {
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
   const port = await freePort(), panel = createServer({ repo: realRepo ? REPO : repo, workspace, port });
   if (realRepo) panel.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   return panel;
