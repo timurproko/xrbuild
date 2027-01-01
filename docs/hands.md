@@ -220,14 +220,20 @@ goes on from In, and with Repeat off it stops at Out, where Play starts again fr
 timeline; a drag or their arrow keys move them in 100 ms steps, at least 100 ms apart, and each move saves the take's
 range without rewriting its file. A take shorter than 10 seconds shows its time in tenths of a second.
 
+The viewer draws the hand on a canvas every display frame, blending the two recorded frames around the time, in a frame
+fixed for the whole take. The Recorder reads a take once, in the same pass that checks it, to serve every frame as one table (and, for a take with no still yet, its still), (a table asked for after a tile-only read has begun reads the take again; background clean-up of a verified journal may hash the take separately), keeps it while the file is
+unchanged (so In, Out and a new name do not read it again) and saves a small still beside the take for its tile; the viewer shows that still until the frames arrive, on the same canvas.
+
 Opening the drawer or the viewer never starts hardware. A closed or restarting panel session pauses polling quietly.
 **Settings → Recorder → Max clip duration (seconds)** uses normal revision-safe plugin config, default **120**, integer
 range **5–600**, step **1**; it is not part of a hand preset.
 
 New photos and takes are written under the user profile's `.xrbuild/recordings/photo` and `.xrbuild/recordings/hands`.
 Photos and takes in a workspace's older `screenshots` and `recordings` folders stay where they are and are still
-listed. Raw take files stay unchanged; names and ranges are kept beside them. Reads are passive; nothing is
-automatically converted, uploaded or copied into packages/source exports. See the
+listed. Raw take files stay unchanged; names and ranges are kept beside them. Reads leave the take and its recovery material as they are; nothing is
+automatically converted, uploaded or copied into packages/source exports. The one thing that goes unasked is the
+journal folder of a take that is published and verified byte for byte, which holds nothing the take does not; a
+journal that is live, recovered, damaged or not proven to match stays for recovery. See the
 [plugin documentation](../embedded/plugins/hand-recorder/README.md) for the format, safety bounds and the separate
 capture and playback boundaries. Existing retained readers and files below are unchanged.
 
