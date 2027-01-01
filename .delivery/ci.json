@@ -40,7 +40,8 @@
       ],
       "ignore": [
         "packages/control-panel/test/**"
-      ]
+      ],
+      "test_minutes": 20
     },
     "control-panel": {
       "name": "Control-panel tests",
@@ -60,7 +61,8 @@
       "ignore": [
         "packages/control-panel/test/prerequisite-producer.test.ts",
         "packages/control-panel/test/user-prerequisite.test.ts"
-      ]
+      ],
+      "test_minutes": 22
     },
     "embedded": {
       "name": "Embedded public boundaries",
@@ -78,7 +80,8 @@
         "embedded/**/*.test.{ts,tsx,mjs,js}",
         "packages/control-panel/test/native-build.fixture.ts",
         "packages/control-panel/test/embedded-workflows.fixture.ts"
-      ]
+      ],
+      "test_minutes": 20
     },
     "public-build": {
       "name": "Public build targets and leak gates",

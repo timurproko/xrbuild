@@ -143,7 +143,9 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
     // A running test owns the header (design-system.css hides the app's own run header then), so this control carries
     // the shared capture slot and the identity of the app the test started, which capture contributions act on.
     document.body.dataset.testRun=running?'active':'';
-    const follow=()=>{const target=runControlTarget(document.querySelector<RunControlHost>('[data-app-run-header]'));setRunControlTarget(control,running?target.id:null,running && target.active);};
+    // A terminal word such as Stopping makes the capture slot retire this control's target (panel-extensions.js); following
+    // that change back would start the slot again, which retires it again, without end.
+    const follow=(event?:Event)=>{if(event?.target===control)return;const target=runControlTarget(document.querySelector<RunControlHost>('[data-app-run-header]'));setRunControlTarget(control,running?target.id:null,running && target.active);};
     follow();document.addEventListener('ds-run-target-changed',follow);document.dispatchEvent(new CustomEvent('ds-run-control-mounted'));
     return ()=>{document.removeEventListener('ds-run-target-changed',follow);document.body.dataset.testRun='';};
   },[showing,running]);

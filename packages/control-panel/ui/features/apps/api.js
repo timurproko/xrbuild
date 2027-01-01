@@ -4,7 +4,7 @@ import { SettingsWriter } from '../../services/settings-writer.js';
 import { toast, closeToast } from '../../design-system/enhancers/toast.js';
 import { createRunSettings, discardRetiredRunChoices } from '../../shared/models/run-settings-state.ts';
 import { ApiError } from '../../shared/panel-api-error.js';
-import { isPanelNetworkError, isPluginDiscoveryPending, PanelNetworkError } from '../../shared/models/panel-availability.ts';
+import { isPanelNetworkError, isPluginDiscoveryPending, isRestartUndelivered, PanelNetworkError } from '../../shared/models/panel-availability.ts';
 import { isRestartingResponse } from '../shell/navigation.js';
 import { showErrorDialog } from '../../design-system/enhancers/error-dialog.js';
 import { askIn } from './ask-dialog-controller.js';
@@ -182,6 +182,11 @@ export async function confirmable(path, body = {}) {
 export function report(e) {
   // The preparer that answers on the port while the panel restarts is part of the restart, not an error to show.
   if (isRestartingResponse(e) || /^The panel is still being prepared/i.test(String(e?.message ?? ''))) return;
+  // A press XR Build's front still held when it restarted fully never reached a panel, and the page does not send it again.
+  if (isRestartUndelivered(e)) {
+    toast({ id: 'panel-restart-undelivered', title: 'XR Build restarted', message: 'This action was not started. Try it again once XR Build is back.', tone: 'warn' });
+    return;
+  }
   if (isPluginDiscoveryPending(e)) {
     if (e.data?.details?.code === 'plugin-discovery-pending') watchPluginDiscovery();
     toast({ id: 'plugin-discovery-action', title: 'Checking plugins…', message: 'This action was not started. Wait a moment, then try it again.', tone: 'warn' });

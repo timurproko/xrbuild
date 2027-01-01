@@ -3,10 +3,27 @@ import net from 'node:net';
 import { EventEmitter } from 'node:events';
 import type { Duplex } from 'node:stream';
 import { CLIENT_PORT_HEADER } from './client-port.ts';
+import { RESTART_UNDELIVERED_CODE, RESTART_UNDELIVERED_MESSAGE } from '../ui/shared/models/panel-availability.ts';
+
+/** How long a front closing for a full restart waits for its answers to held presses to be sent. */
+const ANSWER_ALLOWANCE_MS = 1000;
+
+/** Answers a held press that no panel will serve: it was not started. Resolves once the answer is sent or its connection is gone. */
+function answerUndelivered(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  if (res.destroyed || res.headersSent) return Promise.resolve();
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, ANSWER_ALLOWANCE_MS);
+    res.once('close', () => { clearTimeout(timer); resolve(); });
+    req.resume();
+    res.writeHead(503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', connection: 'close' });
+    res.end(JSON.stringify({ error: RESTART_UNDELIVERED_MESSAGE, details: { code: RESTART_UNDELIVERED_CODE } }));
+  });
+}
 
 export function createPanelFront(port: number) {
   let backend: number | null = null, closing = false;
-  const waiting = new Set<(port: number) => void>();
+  /** Requests waiting for a panel; `answer` is how a press is told it was not started when none will come. */
+  const waiting = new Set<{ run: (port: number) => void; answer?: () => Promise<void> }>();
   const upgrades = new Set<Duplex>();
   const events = new EventEmitter();
   let inFlight = 0;
@@ -20,14 +37,17 @@ export function createPanelFront(port: number) {
       if (--inFlight === 0) { for (const resolve of drained) resolve(true); drained.clear(); }
     };
   }
-  function dispatch(run: (port: number) => void, closed: (remove: () => void) => void) {
+  function dispatch(run: (port: number) => void, closed: (remove: () => void) => void, answer?: () => Promise<void>) {
     if (closing) return;
     if (backend !== null) return run(backend);
-    waiting.add(run);
-    closed(() => waiting.delete(run));
+    const held = { run, answer };
+    waiting.add(held);
+    closed(() => waiting.delete(held));
     events.emit('queued');
   }
   const server = http.createServer((req, res) => {
+    // A read needs no answer when the front closes: the page reads again from the panel that comes back.
+    const answer = ['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? 'GET') ? undefined : () => answerUndelivered(req, res);
     dispatch(target => {
       if (res.destroyed) return;
       const done = track();
@@ -42,7 +62,7 @@ export function createPanelFront(port: number) {
       upstream.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); });
       res.on('close', () => upstream.destroy());
       req.pipe(upstream);
-    }, remove => res.once('close', remove));
+    }, remove => res.once('close', remove), answer);
   });
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => socket.destroy());
@@ -78,14 +98,23 @@ export function createPanelFront(port: number) {
     listen: () => new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); }); }),
     select(target: number | null) {
       backend = target;
-      if (target !== null) for (const run of [...waiting]) { waiting.delete(run); run(target); }
+      if (target !== null) for (const held of [...waiting]) { waiting.delete(held); held.run(target); }
     },
-    close: () => new Promise<void>((resolve, reject) => {
+    /**
+     * Stops serving. For a full restart (`restarting`), the next panel starts in another process once this port is closed,
+     * so no panel will serve a press still held here: each is answered that it was not started, never dropped, and the page
+     * says so rather than sending it again. Other held requests close with their connections.
+     */
+    async close({ restarting = false } = {}) {
       closing = true;
+      const held = [...waiting];
       waiting.clear();
       for (const socket of upgrades) socket.destroy();
-      server.close(error => error && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING' ? reject(error) : resolve());
+      const stopped = new Promise<void>((resolve, reject) => server.close(error => error && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING' ? reject(error) : resolve()));
+      stopped.catch(() => {});
+      if (restarting) await Promise.all(held.map(request => request.answer?.()));
       server.closeAllConnections();
-    }),
+      await stopped;
+    },
   };
 }

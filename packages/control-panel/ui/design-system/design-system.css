@@ -1182,12 +1182,13 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .item .main { min-width: 0; }
 .item .title { font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item .item-message { font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-regular); overflow-wrap: anywhere; }
-/* Count the stack's existing gap toward the notice inset; ordinary rows and the card's end padding stay unchanged. */
+/* Count the stack's gap above, and under a notice that ends its card the card's end padding (12 px in a narrow window), toward the notice inset; ordinary rows and card padding stay unchanged. */
 .ds-notice-row { --ds-notice-extra: max(0px, calc(var(--ds-space-16) - var(--ds-notice-layout-gap, var(--ds-space-stack)))); margin-block-start: var(--ds-notice-extra); }
 .ds-flex[data-direction="column"]:not([data-gap]) > .ds-notice-row { --ds-notice-layout-gap: var(--ds-space-8); }
 .ds-flex[data-gap="16"] > .ds-notice-row { --ds-notice-layout-gap: var(--ds-space-16); }
 .ds-notice-row:has(+ :not([hidden], .field-error:empty)) { margin-block-end: var(--ds-notice-extra); }
 .ds-notice-row + .ds-notice-row { margin-block-start: 0; }
+:is(.ds-card, .card) > .ds-notice-row:nth-last-child(1 of :not([hidden])), :is(.ds-card, .card) > :nth-last-child(1 of :not([hidden])) > .ds-notice-row:nth-last-child(1 of :not([hidden])), :is(.ds-card, .card) > :nth-last-child(1 of :not([hidden])) > :nth-last-child(1 of :not([hidden])) > .ds-notice-row:nth-last-child(1 of :not([hidden])) { margin-block-end: max(0px, calc(var(--ds-space-16) - var(--card-block))); }
 .item .detail { font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); font-family: var(--font-mono); overflow-wrap: anywhere; }
 .item .aside { display: flex; flex-direction: column; align-items: flex-end; gap: var(--ds-space-2); text-align: right; }
 .item .value { font-weight: var(--ds-font-weight-semibold); }
