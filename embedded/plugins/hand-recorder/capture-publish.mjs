@@ -60,9 +60,9 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,pu
     const standing=async()=>demand(boundIdentity(bound,await fs.lstat(files.raw)),'Published recording changed before it was completed');
     await standing(); await regular(files.raw); final.stage='raw-published'; await persistManifest(dir,m);
     if(!meta) await library.writeMeta(m.id,{version:1,id:m.id,name:final.name,duration:final.header.durationMs/1000,in:0,out:final.header.durationMs/1000,createdUtc:m.createdUtc,kinds:[...new Set(m.tracks.map(t=>t.kind))],...(m.platform?{platform:m.platform}:{})},false);
-    const result=await library.entry(m.id);
-    // Metadata makes the take visible, so a file that no longer is the verified one takes back only the metadata this attempt published.
-    try { await standing(); } catch(error) { if(!meta) await fs.rm(files.meta,{force:true}); throw error; }
+    // Metadata makes the take visible, so when the file is no longer the verified one, or cannot be read as a take at all, only the metadata this attempt published is taken back.
+    let result;
+    try { result=await library.entry(m.id); await standing(); } catch(error) { if(!meta) await fs.rm(files.meta,{force:true}); throw error; }
     final.stage='metadata-published'; await persistManifest(dir,m);
     // The still is published under this lock from the identity found above, so it never describes a replaced file or outlives a
     // Delete; one that cannot be saved never fails the save, and the tile makes it the first time it is shown.

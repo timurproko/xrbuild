@@ -81,8 +81,9 @@ test('a take opens in one pass of its file, and a header or track descriptor sto
   const sequences = async reader => { const seen = []; for await (const e of reader.events()) seen.push(e.clipSequence); return seen; };
   for (const [name, source, passes] of [['usual', file, 1], ['header last', late, 2], ['descriptor last', after, 2]]) {
     const own = (await fs.stat(source)).size;
-    let reader; const { bytes } = await reading(source, async () => { reader = await openRecording(source); });
+    let reader; const { bytes, blocks } = await reading(source, async () => { reader = await openRecording(source); });
     t.after(() => reader.close());
+    assert.ok(blocks >= passes * Math.floor(own / 65536) && blocks <= passes * Math.ceil(own / 65536) + passes, `${name}: ${blocks} block reads of a ${own}-byte file for ${passes} pass(es)`);
     assert.ok(bytes <= passes * own, `${name}: opening read ${bytes} bytes of a ${own}-byte file, more than ${passes} read(s)`);
     assert.ok(bytes > (passes - 0.5) * own, `${name}: ${bytes} bytes read is fewer than the ${passes} read(s) the layout needs`);
     assert.equal(reader.hash, await hashOf(source), `${name}: the hash is the digest of the file bytes`);
@@ -534,6 +535,18 @@ test('a take edited after its digest was checked, while its metadata is being wr
   assert.equal((await new RecordingLibrary(handsPlace(userHome)).list()).length, 0, 'the metadata this attempt published is taken back, so the failed save is not listed');
 });
 
+test('a save whose file disappears while its metadata is written is refused, leaves the other takes listable and keeps its journal', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), { entry: kept } = await save(userHome, 20), write = RecordingLibrary.prototype.writeMeta; let gone = null;
+  RecordingLibrary.prototype.writeMeta = async function (id, ...rest) {
+    const file = path.join(this.root, `${id}.json`); gone = file;
+    const result = await write.call(this, id, ...rest); await fs.rm(file); return result;
+  };
+  try { await assert.rejects(save(userHome, 20)); } finally { RecordingLibrary.prototype.writeMeta = write; }
+  const names = await fs.readdir(path.dirname(gone));
+  assert.ok(names.some(name => name.startsWith('.partial-')), 'the journal is kept');
+  assert.deepEqual((await new RecordingLibrary(handsPlace(userHome)).list()).map(item => item.id), [kept.id], 'only the earlier take is listed');
+});
+
 test('a journal copy whose removal failed is removed by the next clean-up of the same take and frees its space, and no other folder is touched', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), { entry, writer } = await save(userHome, 20, { keepJournal: true }), raw = rawOf(userHome, entry.id), root = path.dirname(raw);
   // Folders that only look like this take's retired copy: beside the journals, and inside the folder retired copies go to, under another take's number.
@@ -560,8 +573,19 @@ test('a journal copy whose removal failed is removed by the next clean-up of the
   await removeVerifiedJournal(root, entry.id, { raw });
   await fs.access(path.join(place, 'other.txt')); await fs.access(aside);
   await fs.rm(place, { recursive: true }); await fs.rename(aside, place);
+  // The same swap landing while the proof is being read, which is after the directory was first looked at.
+  const proofFile = `${place}.retired.json`, readFile = fs.readFile; let swapped = false;
+  fs.readFile = async (target, ...rest) => { const value = await readFile(target, ...rest); if (path.resolve(String(target)) === path.resolve(proofFile) && !swapped) { swapped = true; await fs.rename(place, aside); await fs.mkdir(place); await fs.writeFile(path.join(place, 'other.txt'), 'x'); } return value; };
+  try { await removeVerifiedJournal(root, entry.id, { raw }); } finally { fs.readFile = readFile; }
+  assert.ok(swapped); await fs.access(path.join(place, 'other.txt')); await fs.access(aside);
+  await fs.rm(place, { recursive: true }); await fs.rename(aside, place);
+  // A proof whose directory is already gone is cleaned up by the next clean-up.
+  const orphan = path.join(root, '.retired', `${entry.id}-${'5'.repeat(36)}.retired.json`);
+  await fs.writeFile(orphan, JSON.stringify({ version: 1, id: entry.id, hash: 'x', dev: 0, ino: 1 }));
   await removeVerifiedJournal(root, entry.id, { raw });
   assert.deepEqual(await left(), [], 'the copy is gone');
+  await assert.rejects(fs.lstat(orphan), { code: 'ENOENT' });
+  await assert.rejects(fs.lstat(proofFile), { code: 'ENOENT' });
   await fs.access(lookalike); await fs.access(other); await fs.access(path.join(outside, 'keep.txt')); await fs.access(path.join(unproven, 'manifest.json')); await fs.access(malformed); await fs.access(foreign);
   assert.ok((await fs.lstat(linked)).isSymbolicLink(), 'the link itself is untouched');
 });
