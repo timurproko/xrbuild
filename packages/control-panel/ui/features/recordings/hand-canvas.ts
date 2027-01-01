@@ -80,7 +80,11 @@ export function poseAt(table: FrameTable, ms: number, pose: Pose, hint = 0): num
   if (!table.parts) return blend(table, ms, pose, hint, 0);
   // Each hand track is blended between its own two events, whatever the others do, and the tracks are drawn together.
   let hands = 0;
-  for (const part of table.parts) { blend(part, ms, pose, 0, hands); hands = pose.hands; }
+  pose.hands = 0;
+  for (const part of table.parts) {
+    if (!part.count || ms < part.times[0]) continue; // a track that has not begun shows no hand yet
+    blend(part, ms, pose, 0, hands); hands = pose.hands;
+  }
   return 0;
 }
 function blend(table: FrameTable, ms: number, pose: Pose, hint: number, start: number): number {

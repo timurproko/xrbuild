@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { parseJSON, ordinaryDirectory, hashHandle } from './input-json.mjs';
+import { demand, INPUT_LIMITS } from './input-format.mjs';
 import { boundedJSON, validateManifest } from './capture-journal.mjs';
 import { HAND_BONES, frameQuality, posterIndex } from './skeleton.mjs';
 import { presentHands, round } from './frame-table.mjs';
@@ -30,6 +31,8 @@ export async function readStill(raw) {
       bytes = Buffer.alloc(size); const { bytesRead } = await handle.read(bytes, 0, size, 0); if (bytesRead !== size) return null;
     } finally { await handle.close(); }
     const value = parseJSON(bytes);
+    // The take may have changed while the sidecar was being read; the answer is only ever of the take as it is now.
+    if (!sameIdentity(identityOf(stat), await fs.lstat(raw).catch(() => ({})))) return null;
     if (value?.version !== 1 || !sameIdentity(value.identity, stat) || !finiteView(value.view) || !Array.isArray(value.hands) && value.hands !== null) return null;
     if (value.hands && !value.hands.every(hand => hand && typeof hand.handedness === 'string' && Array.isArray(hand.k) && hand.k.length === 21 && hand.k.every(point => point === null || Array.isArray(point) && point.length === 3 && point.every(Number.isFinite)))) return null;
     return value;
@@ -96,6 +99,8 @@ export async function writeStill(raw, { view, hands }, verified, publish = work 
       await fs.writeFile(temp, JSON.stringify(value) + '\n', { flag: 'wx' });
       await fs.rename(temp, file);
     });
+    const after = await fs.lstat(raw).catch(() => null);
+    if (!after || !boundIdentity(verified, after)) throw new TakeChangedError('The take changed while its still was made');
   } catch (error) {
     await fs.rm(temp, { force: true });
     if (error instanceof TakeChangedError) throw error;
@@ -150,15 +155,31 @@ async function removeOnce(root, id, { raw, hash = null, identity = null }) {
   if (!redundant) return false;
   // The claim file stays in the folder, so it is held until the folder leaves its recoverable name in one step; only the
   // renamed folder is then deleted, which can fail or stop half way without recovery ever seeing it.
-  const retired = path.join(root, `.retired-${id}-${randomUUID()}`);
-  try { await fs.rename(dir, retired); } catch (error) { await fs.rm(lockFile, { force: true }); throw error; }
-  await fs.rm(retired, { recursive: true, force: true }).catch(() => {});
+  const retired = path.join(retiredRoot(root), `${id}-${randomUUID()}`);
+  try { await fs.mkdir(retiredRoot(root), { recursive: true }); await fs.rename(dir, retired); } catch (error) { await fs.rm(lockFile, { force: true }); throw error; }
+  // A removal that fails leaves the copy where only this code looks, and the next clean-up of the take finishes it.
+  await fs.rm(retired, { recursive: true, force: true });
   return true;
 }
-/** Deletes this take's own retired journal copies left by a removal that failed or was cut short, and nothing else in the folder. */
+const retiredRoot = root => path.join(root, '.retired');
+/** Finishes the removal of this take's own retired journal copies, which live only in the folder this code retires them into. */
 async function sweepRetired(root, id) {
-  const own = new RegExp(`^\\.retired-${id}-[0-9a-f-]{36}$`);
-  for (const name of await fs.readdir(root).catch(() => [])) if (own.test(name)) await fs.rm(path.join(root, name), { recursive: true, force: true }).catch(() => {});
+  const own = new RegExp(`^${id}-[0-9a-f-]{36}$`);
+  for (const name of await fs.readdir(retiredRoot(root)).catch(missing) ?? []) if (own.test(name)) await fs.rm(path.join(retiredRoot(root), name), { recursive: true, force: true });
+}
+/**
+ * The content hash of a take's file and the identity it had, read through one open handle: the file must be a regular file
+ * within the intake bound, the handle must be the file at the path, and it must not have changed while it was read.
+ */
+export async function pinnedRead(raw) {
+  const handle = await fs.open(raw, 'r');
+  try {
+    const before = await handle.stat(), atPath = await fs.lstat(raw);
+    demand(before.isFile() && before.size <= INPUT_LIMITS.bytes && before.dev === atPath.dev && before.ino === atPath.ino, 'Recording is not the expected file');
+    const hash = await hashHandle(handle, before.size), after = await handle.stat();
+    demand(sameIdentity(identityOf(before), after), 'Recording changed while it was read');
+    return { hash, identity: identityOf(after) };
+  } finally { await handle.close(); }
 }
 /** The content hash of a take's file, as the reader computes it. */
-export async function fileHash(raw) { const handle = await fs.open(raw); try { return await hashHandle(handle, (await handle.stat()).size); } finally { await handle.close(); } }
+export async function fileHash(raw) { return (await pinnedRead(raw)).hash; }

@@ -8,11 +8,11 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createCaptureWriter } from '../capture-writer.mjs';
-import { handsPlace } from '../library.mjs';
+import { RecordingLibrary, handsPlace } from '../library.mjs';
 import { openRecording } from '../input-reader.mjs';
 import { PointSampler } from '../framing.mjs';
 import { FLOATS, encodeFrameTable, frameTableBuilder } from '../frame-table.mjs';
-import { TakeChangedError, identityOf, removeVerifiedJournal, stillPath, writeStill } from '../take-still.mjs';
+import { TakeChangedError, identityOf, readStill, removeVerifiedJournal, stillPath, writeStill } from '../take-still.mjs';
 import { createPanelExtension } from '../server.mjs';
 import { RecordingLibraries } from '../library-set.mjs';
 import { rawJSON } from '../format.mjs';
@@ -33,17 +33,17 @@ async function save(userHome, count, { keepJournal = false, hands = usual } = {}
   const h = track(), writer = await createCaptureWriter(handsPlace(userHome), { tracks: [h] });
   for (let i = 0; i < count; i++) {
     assert.ok(writer.enqueue(candidate(event(h, i * 10, i + 1, i + 1, { type: 'publication', sample: frameAt(i + 1, i * 10, hands(i)) })), i + 1));
-    if (i % 100 === 99) await writer.checkpoint(i * 10);
+    if (i % 2 === 1) await writer.checkpoint(i * 10);
   }
   await writer.checkpoint(count * 10);
   const move = fs.rename;
   if (keepJournal) fs.rename = async (from, ...rest) => { if (String(from).endsWith('.partial-' + writer.id)) throw new Error('the journal folder is held'); return move(from, ...rest); };
   try { return { writer, entry: await writer.finish(count * 10) }; } finally { fs.rename = move; }
 }
-async function service(t, userHome) {
+async function service(t, userHome, extra = {}) {
   const { temporaryDirectory } = await import(pathToFileURL(createRequire(apiFile).resolve('@xr-build/plugin-api/testing-temp')).href);
   const workspace = await temporaryDirectory(t, { prefix: 'views-workspace' });
-  const extension = await createPanelExtension({ version: 1, signal: new AbortController().signal, capabilities: {}, pluginApi: apiFile, workspace, userHome, plugin: { id: 'hand-recorder', meta, sourceRoot: fileURLToPath(new URL('..', import.meta.url)) } });
+  const extension = await createPanelExtension({ version: 1, signal: new AbortController().signal, capabilities: {}, pluginApi: apiFile, workspace, userHome, ...extra, plugin: { id: 'hand-recorder', meta, sourceRoot: fileURLToPath(new URL('..', import.meta.url)) } });
   t.after(() => extension.close());
   return extension;
 }
@@ -477,9 +477,8 @@ test('a legal sparse take of sixteen hand tracks opens with every frame: 255-han
   assert.equal(encoded.tracks.length, 16);
 });
 
-test('a take edited in place after it was linked into the library, with its size and modification time put back, gets no still and keeps its journal', { skip: !apiFile }, async t => {
-  const userHome = await scratch(t), edited = []; let writer;
-  const real = fs.unlink;
+test('a take edited in place after it was linked into the library, with its size and modification time put back, is not reported as saved, gets no still and keeps its journal', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), edited = [], real = fs.unlink;
   // The staged file is unlinked right after the link; the edit lands then, as a later change would.
   fs.unlink = async (target, ...rest) => {
     const done = await real(target, ...rest);
@@ -490,22 +489,28 @@ test('a take edited in place after it was linked into the library, with its size
     }
     return done;
   };
-  try { ({ writer } = await save(userHome, 20)); } finally { fs.unlink = real; }
+  try { await assert.rejects(save(userHome, 20), /changed after it was linked/, 'the save is interrupted, not completed'); } finally { fs.unlink = real; }
   assert.equal(edited.length, 1);
-  await assert.rejects(fs.stat(stillPath(edited[0])), { code: 'ENOENT' }, 'no still for bytes nobody verified');
-  await fs.access(writer.dir);
+  const root = path.dirname(edited[0]), names = await fs.readdir(root);
+  assert.ok(names.some(name => name.startsWith('.partial-')), 'the journal is kept');
+  assert.ok(!names.some(name => name.endsWith('.still.json')), 'no still for bytes nobody verified');
+  assert.equal((await new RecordingLibrary(handsPlace(userHome)).list()).length, 0, 'no metadata was published for it');
 });
 
-test('a journal copy whose removal failed is removed by the next clean-up of the same take and frees its space, and nothing else in the folder is touched', { skip: !apiFile }, async t => {
+test('a journal copy whose removal failed is removed by the next clean-up of the same take and frees its space, and no other folder is touched', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), { entry, writer } = await save(userHome, 20, { keepJournal: true }), raw = rawOf(userHome, entry.id), root = path.dirname(raw);
-  const stranger = path.join(root, `.retired-${ID}-${'0'.repeat(36)}`); await fs.mkdir(stranger);
+  // Folders that only look like this take's retired copy: beside the journals, and inside the folder retired copies go to, under another take's number.
+  const lookalike = path.join(root, `.retired-${entry.id}-${'0'.repeat(36)}`), other = path.join(root, '.retired', `${ID}-${'0'.repeat(36)}`);
+  await fs.mkdir(lookalike); await fs.mkdir(other, { recursive: true });
   const remove = fs.rm; let refused = 0;
-  fs.rm = async (target, ...rest) => { if (path.basename(String(target)).startsWith(`.retired-${entry.id}-`) && !refused++) throw new Error('the copy is held'); return remove(target, ...rest); };
-  try { assert.equal(await removeVerifiedJournal(root, entry.id, { raw }), true, 'the journal left its recoverable name'); } finally { fs.rm = remove; }
-  assert.equal((await fs.readdir(root)).filter(name => name.startsWith(`.retired-${entry.id}-`)).length, 1, 'the failed removal left one retired copy');
+  fs.rm = async (target, ...rest) => { if (path.dirname(String(target)) === path.join(root, '.retired') && String(target).includes(entry.id) && !refused++) throw new Error('the copy is held'); return remove(target, ...rest); };
+  try { await assert.rejects(removeVerifiedJournal(root, entry.id, { raw }), /the copy is held/, 'a failed removal is reported, so it is tried again'); } finally { fs.rm = remove; }
+  const left = async () => (await fs.readdir(path.join(root, '.retired'))).filter(name => name.startsWith(entry.id));
+  assert.equal((await left()).length, 1, 'the failed removal left one retired copy');
   await assert.rejects(fs.stat(writer.dir), { code: 'ENOENT' });
   await removeVerifiedJournal(root, entry.id, { raw });
-  assert.deepEqual((await fs.readdir(root)).filter(name => name.startsWith('.retired-')), [path.basename(stranger)], 'the copy is gone; an unrelated folder stays');
+  assert.deepEqual(await left(), [], 'the copy is gone');
+  await fs.access(lookalike); await fs.access(other);
 });
 
 test('a still asked for while Delete wins the race is refused, never answered with the pose read from the deleted take', { skip: !apiFile }, async t => {
@@ -523,4 +528,44 @@ test('a still asked for while Delete wins the race is refused, never answered wi
     assert.equal(answer.value, undefined, 'no pose is painted for a take that is gone'); assert.ok(answer.error);
   } finally { RecordingLibraries.prototype.locked = locked; release(); }
   await assert.rejects(fs.stat(stillPath(raw)), { code: 'ENOENT' });
+});
+
+const crowd = () => Array.from({ length: 255 }, (_, k) => hand(k + 1, k % 2 ? 1 : -1, k / 1000));
+test('the skeleton route serves every frame of a dense 255-hand take in one read, and refuses only a take with more hands than its limit', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), { entry } = await save(userHome, 40, { hands: crowd }), raw = rawOf(userHome, entry.id), size = (await fs.stat(raw)).size;
+  const extension = await service(t, userHome); let table;
+  const { opens, bytes } = await reading(raw, async () => { table = await extension.request('skeleton', 'POST', { id: entry.id }); });
+  assert.equal(table.count, 40, 'every frame'); assert.equal(table.entries, 40 * 255);
+  assert.equal(floats(table.joints).length, 40 * 255 * FLOATS);
+  assert.equal(opens, 1); assert.ok(bytes <= size + 65536, `${bytes} bytes read of a ${size}-byte file`);
+  const exact = await service(t, userHome, { maxTableEntries: 40 * 255 }), under = await service(t, userHome, { maxTableEntries: 40 * 255 - 1 });
+  assert.equal((await exact.request('skeleton', 'POST', { id: entry.id })).count, 40, 'a take at the limit is served whole');
+  await assert.rejects(under.request('skeleton', 'POST', { id: entry.id }), /more hands than can be shown/, 'one hand over the limit stops the build');
+});
+
+test('the skeleton route serves every frame of a sparse take whose other track updates thousands of times, in one read', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), a = track('hands', 'a'), b = track('hands', 'b'), writer = await createCaptureWriter(handsPlace(userHome), { tracks: [a, b] });
+  let ordinal = 0;
+  writer.enqueue(candidate(event(a, 0, 1, ++ordinal, { type: 'publication', sample: frameAt(1, 0, crowd()) })), ordinal);
+  for (let i = 0; i < 2000; i++) { writer.enqueue(candidate(event(b, 10 + i, i + 1, ++ordinal, { type: 'publication', sample: frameAt(i + 1, 10 + i, []) })), ordinal); if (i % 100 === 99) await writer.checkpoint(10 + i); }
+  await writer.checkpoint(2100);
+  const entry = await writer.finish(2100), raw = rawOf(userHome, entry.id), size = (await fs.stat(raw)).size, extension = await service(t, userHome); let table;
+  const { opens, bytes } = await reading(raw, async () => { table = await extension.request('skeleton', 'POST', { id: entry.id }); });
+  assert.equal(table.tracks.length, 2); assert.equal(table.count, 2001, 'no frame is dropped'); assert.equal(table.entries, 255);
+  assert.equal(floats(table.tracks[0].joints).length, 255 * FLOATS);
+  assert.equal(opens, 1); assert.ok(bytes <= size + 65536, `${bytes} bytes read of a ${size}-byte file`);
+});
+
+test('a still is never answered for a take that changes while its sidecar is being written or read', async t => {
+  const dir = await scratch(t), raw = path.join(dir, `${ID}.json`);
+  await fs.writeFile(raw, '{"a":1}');
+  const verified = identityOf(await fs.lstat(raw)), move = fs.rename;
+  fs.rename = async (from, to, ...rest) => { const done = await move(from, to, ...rest); if (String(to) === stillPath(raw)) await fs.appendFile(raw, ' '); return done; };
+  try { await assert.rejects(writeStill(raw, { view: null, hands: null }, verified), TakeChangedError, 'the edit landed during the sidecar write'); } finally { fs.rename = move; }
+  const current = identityOf(await fs.lstat(raw));
+  await writeStill(raw, { view: null, hands: null }, current);
+  assert.ok(await readStill(raw), 'the saved still answers while the take is unchanged');
+  const open = fs.open;
+  fs.open = async (file, ...rest) => { const handle = await open(file, ...rest); if (String(file) === stillPath(raw)) await fs.appendFile(raw, ' '); return handle; };
+  try { assert.equal(await readStill(raw), null, 'the edit landed during the sidecar read'); } finally { fs.open = open; }
 });

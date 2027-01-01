@@ -5,7 +5,7 @@ import { rawJSON } from './format.mjs';
 import { demand, validateInputHeader, validateTrack } from './input-format.mjs';
 import { openRecording } from './input-reader.mjs';
 import { regular, same, writeAll } from './input-json.mjs';
-import { boundIdentity, fileHash, identityOf, stillCollector, writeStill } from './take-still.mjs';
+import { boundIdentity, pinnedRead, stillCollector, writeStill } from './take-still.mjs';
 import { atomicJSON, journalPath, journalRecord, syncDirectory, JOURNAL_MAX } from './capture-journal.mjs';
 export const persistManifest = (dir,m) => atomicJSON(path.join(dir,'manifest.json'),m);
 export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,published={}}={}) {
@@ -32,7 +32,7 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,pu
     } finally { await output.close(); }
     const reader=await openRecording(staging); final.hash=reader.hash; await reader.close(); final.stage='assembled'; await persistManifest(dir,m);
   }
-  // The verifying read also collects the tile's still, so saving a take costs no further pass over its file.
+  // The verifying read also collects the tile's still, so making it costs no pass of its own.
   const collected=stillCollector(); let still=null,verified=null;
   const verify=async file=>{ const r=await openRecording(file,{observe:collected.observe}); try { demand(r.header.id===m.id&&r.hash===final.hash&&rawJSON(r.header)===rawJSON(final.header),'Published recording hash conflict'); still=collected.result(r.header.durationMs); verified=r.identity; } finally { await r.close(); } };
   if(!rawStat) await verify(staging); else { demand(final.hash,'Unowned raw file conflict'); await verify(files.raw); }
@@ -50,18 +50,17 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,pu
       demand(entry.duration===final.header.durationMs/1000&&entry.createdUtc===m.createdUtc,'Published recording metadata conflict');
     }
     if(!existing){ demand(verifiedStaging && same(verifiedStaging,await regular(staging)),'Staging changed during publication'); await fs.link(staging,files.raw); await fs.unlink(staging); await syncDirectory(library.root); }
+    // Linking changes a file's change time, so the identity the verifying read saw cannot vouch for a linked file any more: its bytes
+    // are hashed again through one pinned handle before anything else is published, and a file that no longer hashes to the verified
+    // digest stops the save here, with the journal untouched. A file already in place is the verified one by its identity.
+    let bound;
+    if(existing) bound=boundIdentity(verified,await fs.lstat(files.raw));
+    else { const linked=await pinnedRead(files.raw); demand(linked.hash===final.hash,'Published recording changed after it was linked'); bound=linked.identity; }
     await regular(files.raw); final.stage='raw-published'; await persistManifest(dir,m);
     if(!meta) await library.writeMeta(m.id,{version:1,id:m.id,name:final.name,duration:final.header.durationMs/1000,in:0,out:final.header.durationMs/1000,createdUtc:m.createdUtc,kinds:[...new Set(m.tracks.map(t=>t.kind))],...(m.platform?{platform:m.platform}:{})},false);
     const result=await library.entry(m.id); final.stage='metadata-published'; await persistManifest(dir,m);
-    // A file linked in from staging changes its change time, so the identity the verifying read saw cannot vouch for it any more.
-    // Its bytes are read and hashed once more here, under the lock, between two looks at the file; only a file that hashes to the
-    // verified digest and did not move meanwhile gets a still, and only then may the journal be removed on its say-so. A file
-    // that was already in place is the verified one by its identity alone. The still is published from that identity under this
-    // lock, so it can never describe a replaced file or outlive a Delete, and one that cannot be saved never fails the save: the
-    // tile makes it the first time it is shown.
-    let bound=null;
-    if(existing) bound=boundIdentity(verified,await fs.lstat(files.raw));
-    else { const before=await fs.lstat(files.raw), hash=await fileHash(files.raw), after=await fs.lstat(files.raw); if(hash===final.hash&&same(before,after)) bound=identityOf(after); }
+    // The still is published under this lock from the identity found above, so it never describes a replaced file or outlives a
+    // Delete; one that cannot be saved never fails the save, and the tile makes it the first time it is shown.
     if(bound&&still) await writeStill(files.raw,still,bound).catch(()=>{});
     published.raw=files.raw; published.identity=bound;
     return result;

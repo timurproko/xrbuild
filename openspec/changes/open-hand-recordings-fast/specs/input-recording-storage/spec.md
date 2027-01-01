@@ -2,7 +2,7 @@
 
 ### Requirement: One-pass reading of a saved take
 
-Opening a saved take SHALL read its raw file once, in blocks, to index it, run every check and compute its content hash, with the same interface and the same refusals as reading it in separate passes. A consumer MAY ask to see each checked event during that pass, so it need not read the file again.
+Opening a saved take SHALL read its raw file once, in blocks, to index it, run every check and compute its content hash, with the same interface and the same refusals as reading it in separate passes. A consumer MAY ask to see each checked event during that pass, so it need not read the file again. The file is read again only for a table asked for after a tile-only read has begun, and once more, through one pinned handle, for a newly saved take after it is linked into the library.
 
 #### Scenario: Header after the tracks
 - **WHEN** a valid file stores its header or a track descriptor after the events

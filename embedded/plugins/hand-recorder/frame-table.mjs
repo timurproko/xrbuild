@@ -40,14 +40,15 @@ export function presentHands(event) {
  * provider lists its hands never turns one hand into another. The pass shows one track after another, so each track's
  * frames are kept apart, one table each.
  */
-export function frameTableBuilder() {
-  const numbers = new Map(), sampler = new PointSampler(), tracks = [];
+export function frameTableBuilder({ maxEntries = Infinity, refuse = () => new RangeError('Too many hands') } = {}) {
+  const numbers = new Map(), sampler = new PointSampler(), tracks = []; let total = 0;
   const observe = track => {
     if (track.kind !== 'hands' && track.kind !== 'webxr-hands') return undefined;
     const own = { times: [], offsets: [0], ids: [], entries: 0, joints: new Float32Array(FLOATS * 64) }; tracks.push(own);
     return event => {
       const hands = presentHands(event); if (!hands) return;
       for (const hand of hands) {
+        if (++total > maxEntries) throw refuse();
         let number = numbers.get(hand.key); if (number === undefined) numbers.set(hand.key, number = numbers.size);
         if ((own.entries + 1) * FLOATS > own.joints.length) { const bigger = new Float32Array(own.joints.length * 2); bigger.set(own.joints); own.joints = bigger; }
         const at = own.entries * FLOATS; own.joints.fill(NaN, at, at + FLOATS);
@@ -63,7 +64,7 @@ export function frameTableBuilder() {
    * A take with one track is that track's table; with several, the answer lists the tracks' tables.
    */
   const single = (own, durationMs, view) => ({ durationMs, bones: HAND_BONES, count: own.times.length, entries: own.entries, view, times: Float64Array.from(own.times), offsets: Uint32Array.from(own.offsets), ids: Uint32Array.from(own.ids), joints: own.joints.subarray(0, own.entries * FLOATS) });
-  /** The bytes the table's arrays will take, worked out before any of them is allocated. */
+  /** The bytes the table's arrays take, from the hands the pass has counted. */
   const plan = () => ({ entries: tracks.reduce((sum, own) => sum + own.entries, 0), bytes: tracks.reduce((sum, own) => sum + own.entries * (FLOATS * 4 + 4) + own.times.length * 12 + 4, 0) });
   const result = durationMs => {
     const view = sampler.framing();

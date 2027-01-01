@@ -5,10 +5,11 @@ import path from 'node:path';
 import { LibraryError, handsPlace } from './library.mjs';
 import { RecordingLibraries } from './library-set.mjs';
 import { clipLimit } from './format.mjs';
+import { INPUT_LIMITS } from './input-format.mjs';
 import { RecordingPlayback } from './playback.mjs';
 import { createRecorderCapture } from './recorder-capture.mjs';
 import { encodeFrameTable, frameTableBuilder } from './frame-table.mjs';
-import { readStill, removeVerifiedJournal, stillAnswer, stillCollector, writeStill } from './take-still.mjs';
+import { boundIdentity, readStill, removeVerifiedJournal, stillAnswer, stillCollector, writeStill } from './take-still.mjs';
 
 export async function createPanelExtension(context) {
   const api = await import(pathToFileURL(context.pluginApi).href);
@@ -36,10 +37,11 @@ export async function createPanelExtension(context) {
   // A saved take's bytes never change; In, Out and its name live in its metadata. Its frame table is therefore kept by the
   // take file's identity (device, file number, size and both change times, never the metadata revision), so an edit does not
   // read the file again. Requests that arrive while a table is being built share that one build, which is not part of the
-  // kept set. Builds run one at a time, so memory in flight is one take's, estimated from its file size (a hand costs the
-  // file at least 1 KiB of JSON and the table 0.3 KiB, so a third of the size in characters is beyond any take) and reserved
-  // before it is built; a table that does not fit is served but not kept.
-  const FRAME_CHARS = 64 * 1024 * 1024, tablesPending = new Map(), tablesDone = new Map();
+  // kept set. Builds run one at a time, so memory in flight is one take's. Every frame of a take the reader accepts is served: the
+  // table's hands are counted as the open's pass meets them and stop the build before the arrays grow past what the intake bound
+  // can hold (a hand takes at least 128 bytes of JSON). Once the open is done, a table that does not fit the kept set's budget is
+  // served but not kept.
+  const MAX_ENTRIES = context.maxTableEntries ?? Math.floor(INPUT_LIMITS.bytes / 128), FRAME_CHARS = 64 * 1024 * 1024, tablesPending = new Map(), tablesDone = new Map();
   let tableChars = 0, tableQueue = Promise.resolve();
   const identityKey = (id, s) => `${id}:${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
   const makeRoom = need => {
@@ -53,12 +55,15 @@ export async function createPanelExtension(context) {
   async function finishStill(id, raw, reader, collected) {
     const value = await writeStill(raw, collected.result(reader.header.durationMs), reader.identity, work => library.locked(work, false, id));
     // A tile is never refused for a journal that will not go; it is tried again the next time the tile is shown.
-    if (capture.activeId !== id) await removeVerifiedJournal(path.dirname(raw), id, { raw, hash: reader.hash, identity: reader.identity }).catch(() => {});
-    return value;
+    const cleaned = capture.activeId === id ? false : await removeVerifiedJournal(path.dirname(raw), id, { raw, hash: reader.hash, identity: reader.identity }).then(() => true, () => false);
+    // The pose is answered only while the take is still the one it was read from, also after the awaits above.
+    const now = await fs.lstat(raw).catch(() => null);
+    if (!now || !boundIdentity(reader.identity, now)) throw new LibraryError('Recording changed; reload', 409);
+    return { value, cleaned };
   }
   async function readCold(job) {
     const { id, raw, key } = job, saved = await readStill(raw);
-    const builder = job.wantTable ? frameTableBuilder() : null, collected = saved ? null : stillCollector();
+    const builder = job.wantTable ? frameTableBuilder({ maxEntries: MAX_ENTRIES, refuse: () => new LibraryError('This recording holds more hands than can be shown', 413) }) : null, collected = saved ? null : stillCollector();
     if (!builder && !collected) return { value: saved, body: null };
     const observers = [builder?.observe, collected?.observe].filter(Boolean);
     const reader = await openRecording(raw, { observe: track => { const each = observers.map(observe => observe(track)).filter(Boolean); return each.length ? event => each.forEach(watch => watch(event)) : undefined; } });
@@ -66,13 +71,12 @@ export async function createPanelExtension(context) {
       if (identityKey(id, reader.identity) !== key) throw new LibraryError('Recording changed; reload', 409);
       let body = null, chars = 0, holds = false;
       if (builder) {
-        // Reserved by file size before anything is encoded; the table's real size is checked before its arrays are allocated.
+        // Reserved by file size for the kept set before anything is encoded.
         holds = makeRoom(Math.ceil(reader.identity.size / 3));
-        if (builder.plan().bytes * 4 / 3 > FRAME_CHARS * 4) throw new LibraryError('This recording holds too many hands to show', 413);
         body = encodeFrameTable(builder.result(reader.header.durationMs)); chars = (body.tracks ?? [body]).reduce((sum, part) => sum + part.times.length + part.offsets.length + part.ids.length + part.joints.length, 0);
       }
-      const value = collected ? await finishStill(id, raw, reader, collected) : saved;
-      if (collected) tidied.add(key);
+      const finished = collected ? await finishStill(id, raw, reader, collected) : null, value = finished ? finished.value : saved;
+      if (finished?.cleaned) tidied.add(key);
       if (body && holds && makeRoom(chars)) { tablesDone.set(key, { chars, body }); tableChars += chars; }
       return { value, body };
     } finally { await reader.close(); }
@@ -116,7 +120,8 @@ export async function createPanelExtension(context) {
     if (tidied.has(key) || capture.activeId === id) return;
     if (tidied.size > 2000) tidied.clear();
     tidied.add(key);
-    await removeVerifiedJournal(path.dirname(raw), id, { raw }).catch(() => {});
+    // A removal that failed is tried again the next time the tile is shown.
+    await removeVerifiedJournal(path.dirname(raw), id, { raw }).catch(() => { tidied.delete(key); });
   }
   async function still(id) {
     const entry = await library.entry(id), raw = library.paths(id).raw, key = identityKey(entry.id, await fs.lstat(raw));

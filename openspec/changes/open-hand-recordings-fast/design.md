@@ -4,12 +4,15 @@
   indexes each event as it goes. Only a file whose header or track descriptor follows its events reads those events a second time.
 - An additive optional `observe` argument hands each checked event of a track to a consumer during that same pass. The skeleton
   route and the tile still collect from it, and the first Play judges its events with it, so none of them reads the file again. A viewer asking for a take whose tile job is still queued starts that job at once, so the
-  one open makes both.
+  one open makes both. Two cases do read more: a table asked for after a tile-only read has begun reads the take again (the tile
+  read cannot feed it), and a newly saved take is hashed once more through one pinned handle after it is linked into the library,
+  before anything else is published, because linking changes the file's change time.
 - The frame table is compressed-sparse-row: each frame lists only the hands present, each as 63 float32 joints plus its hand
   number (track, side, provider id), so a take with many hands or long gaps costs what it holds. Framing comes from valid joints
   only, thinned to a bounded sample. With several hand tracks each track keeps its own table and the viewer blends every
   track between its own two neighbouring events at the display time, so one track's updates never copy or hold back another's
-  hands; the table's byte size is worked out before its arrays are allocated.
+  hands; the hands are counted as the pass meets them and stop the build at the bound the intake limit implies, so every frame of an
+  accepted take is served.
 - A table is cached by file identity (size, modification and change time), built once for concurrent requests, reserved in a
   bounded budget before it is built and not kept when it alone exceeds the budget.
 - A still is a small JSON beside the take keyed by the same identity. Opening a tile reads only it; a missing, damaged or stale one

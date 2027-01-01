@@ -103,6 +103,11 @@ test('each hand track is blended between its own events and drawn with the other
   const pose = newPose(both); poseAt(both, 500, pose);
   assert.equal(pose.hands, 2);
   assert.deepEqual([pose.ids[0], pose.joints[0], pose.ids[1], pose.joints[JOINT_FLOATS]], [1, 0.5, 2, 5], 'hand 1 is half way at 500 ms although track B has no event until 999 ms');
+  const late = newPose(both), lateTwo = { ...two, times: Float64Array.of(999, 1999) }, staggered: FrameTable = { ...both, parts: [one, lateTwo] };
+  poseAt(staggered, 998, late);
+  assert.deepEqual([late.hands, late.ids[0]], [1, 1], 'a track that begins at 999 ms shows no hand before then');
+  poseAt(staggered, 999, late);
+  assert.deepEqual([late.hands, late.ids[1], late.joints[JOINT_FLOATS]], [2, 2, 5], 'and shows its hand from its first timestamp');
   const track = (ms: number) => ({ durationMs: 1000, bones: [], count: 1, entries: 1, view: { x0: 0, y0: 0, size: 1 }, times: b64(Float64Array.of(ms)), offsets: b64(Uint32Array.of(0, 1)), ids: b64(Uint32Array.of(7)), joints: b64(new Float32Array(JOINT_FLOATS)) });
   const decoded = decodeTable({ durationMs: 1000, bones: [], count: 2, entries: 2, view: { x0: 0, y0: 0, size: 1 }, tracks: [track(0), track(5)] });
   assert.equal(decoded.parts?.length, 2); assert.equal(decoded.widest, 2);
