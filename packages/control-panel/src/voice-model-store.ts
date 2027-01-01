@@ -117,7 +117,9 @@ export async function downloadVoiceFiles(core: string, workspace: string, files:
         } }), createWriteStream(part, { flags: 'wx' }), { signal: options.signal });
       } catch (error) {
         options.signal?.throwIfAborted();
-        const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : error instanceof Error ? error.message : String(error);
+        const detail = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+        const inner = detail instanceof AggregateError ? detail.errors.find(item => item instanceof Error && (item.message || (item as NodeJS.ErrnoException).code)) as NodeJS.ErrnoException | undefined : undefined;
+        const cause = detail instanceof Error ? detail.message || (detail as NodeJS.ErrnoException).code || inner?.message || inner?.code || (error instanceof Error && error.message) || 'Unknown error' : String(detail) || 'Unknown error';
         throw new Error(`Could not download ${entry.path}: ${cause}. Check the connection and press Download again; finished files are kept.`, { cause: error });
       }
       if (!await validFile(part, entry)) throw new Error(`${entry.id} does not match its pinned size and SHA-256`);

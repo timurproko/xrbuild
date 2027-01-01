@@ -83,7 +83,7 @@ test('approved download requires acceptance before the loopback fixture is store
   assert.equal((await another.request('POST', `${another.route}/voice-models`, {})).status, 400);
 });
 
-for (const failure of ['fetch', 'stream'] as const) test(`voice download explains a ${failure} failure and preserves finished files`, async t => {
+for (const failure of ['fetch', 'stream', 'aggregate-code', 'aggregate-inner'] as const) test(`voice download explains a ${failure} failure and preserves finished files`, async t => {
   const f = await voiceFixture(t);
   const data = await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/test/speech/clips/en-color-blue.wav'));
   const file = { id: 'recorded-english', url: 'https://huggingface.co/test/recorded-english', path: 'speech-models/en-color-blue.wav', size: data.length,
@@ -97,6 +97,11 @@ for (const failure of ['fetch', 'stream'] as const) test(`voice download explain
   globalThis.fetch = async (input, init) => {
     if (input !== file.url) return originalFetch(input, init);
     if (failure === 'fetch') throw new TypeError('fetch failed', { cause: new Error('DNS unavailable') });
+    if (failure.startsWith('aggregate')) {
+      const cause = new AggregateError([new Error('connect failed')]);
+      if (failure === 'aggregate-code') Object.assign(cause, { code: 'ETIMEDOUT' });
+      throw new TypeError('fetch failed', { cause });
+    }
     let sent = false;
     return new Response(new ReadableStream({ pull(controller) {
       if (!sent) { sent = true; controller.enqueue(data.subarray(0, 100)); }
@@ -109,7 +114,7 @@ for (const failure of ['fetch', 'stream'] as const) test(`voice download explain
   const job = f.server.panel.jobs.get(started.json.id); assert.ok(job);
   const result = await f.server.panel.jobs.wait(job);
   assert.equal(result.state, 'failed');
-  assert.equal(result.error, `Could not download speech-models/en-color-blue.wav: ${failure === 'fetch' ? 'DNS unavailable' : 'connection reset'}. Check the connection and press Download again; finished files are kept.`);
+  assert.equal(result.error, `Could not download speech-models/en-color-blue.wav: ${{ fetch: 'DNS unavailable', stream: 'connection reset', 'aggregate-code': 'ETIMEDOUT', 'aggregate-inner': 'connect failed' }[failure]}. Check the connection and press Download again; finished files are kept.`);
   assert.deepEqual(await fs.readdir(folder), ['finished.wav']);
   assert.deepEqual(await fs.readFile(path.join(folder, 'finished.wav')), data);
   globalThis.fetch = (input, init) => input === file.url ? Promise.resolve(new Response(data)) : originalFetch(input, init);
