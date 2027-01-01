@@ -8,6 +8,7 @@ const POLL_MS = 100;
 // Longer than the panel's own 15 s search for the browser window, so a late start after Stop is seen.
 const AFTER_STOP_WATCH_MS = 20000;
 const READY_DEADLINE_MS = 240000;
+const DRAWING_WAIT_MS = 10000;
 const reasonOf = error => String(error?.message ?? error).replace(/^.*? answered \d+: /s, '');
 
 /**
@@ -54,7 +55,7 @@ export async function launchCheck(run, options, deps, probes = readings) {
     return { reason: reason ?? state?.warning ?? 'The app ended without a reason.', exitCode: last?.exitCode ?? null, lines: last?.lines ?? [] };
   }
 
-  /** Waits until the app runs (and on Desktop draws), the launch is refused, or Next is pressed. */
+  /** Waits until the app runs, the launch is refused, or Next is pressed. */
   async function untilReady(launch, previous, next) {
     const deadline = Date.now() + READY_DEADLINE_MS;
     let seenStarting = false;
@@ -63,8 +64,7 @@ export async function launchCheck(run, options, deps, probes = readings) {
       if (ours && state.phase === 'starting') { seenStarting = true; launch.mark('starting'); }
       if (ours && state.phase === 'running' && state.startedMs && state.startedMs !== previous) {
         launch.mark('running');
-        if (platform === 'desktop' && state.status?.pageFps > 0) launch.mark('drawing');
-        if (platform === 'browser' || state.status?.pageFps > 0) return { state };
+        return { state };
       }
       let ended = !!launch.outcome.error;
       if (!ended && state.phase === 'idle' && (seenStarting || launch.outcome.job)) {
@@ -119,6 +119,12 @@ export async function launchCheck(run, options, deps, probes = readings) {
       const record = { label, platform, elevation: facts.elevation, chosen, list: facts.list, windows: null, failure: ready.failure, before };
       if (ready.state?.startedMs && !ready.failure) { run.startedMs = ready.state.startedMs; }
       if (!ready.failure && !ready.moved) {
+        // Running is the panel's own word (the host's first status line). Whether frames are drawn is a reading: a runner without a GPU reports none.
+        if (platform === 'desktop') {
+          let drawn = ready.state.status?.pageFps > 0;
+          for (const until = Date.now() + DRAWING_WAIT_MS; !drawn && Date.now() < until;) { await sleep(250); drawn = (await run.state()).status?.pageFps > 0; }
+          if (drawn) launch.mark('drawing'); else run.note(`${label}: the host reported no page frame rate within ${DRAWING_WAIT_MS / 1000} s of running.`);
+        }
         record.windows = await probes.readWindows([ready.state.pid].filter(Boolean));
         launch.mark('window found');
         const target = chosen && facts.list?.find(m => m.index === chosen.index)?.device;
