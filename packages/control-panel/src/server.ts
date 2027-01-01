@@ -50,6 +50,7 @@ import { within } from './plugin-reload.ts';
 import { isRetiredHandsPath } from '../ui/shared/models/hands-routes.ts';
 import { HandsTools } from './hands-tools.ts';
 import { DebugTests } from './debug-tests.ts';
+import { requestingProgram } from './preview-browser.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { dataDir } from './env.ts';
 import { userProfileRoot } from './screenshots.ts';
@@ -395,7 +396,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       events.emit('projects-changed',{});
     }}, opts.legacyDiagnosticsDir),
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
-    hold: () => panel.acquireTestCapture(),
+    hold: browser => panel.acquireTestCapture(browser), requester: requestingProgram,
     outputLines: since => panel.headsetOutputLines(since),
     endCaptures: async () => {
       const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { phase?: string; take?: { id: string } | null } } | undefined;
