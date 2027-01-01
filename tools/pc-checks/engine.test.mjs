@@ -755,7 +755,7 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
   process.env.XRB_PC_CHECKS_UNATTENDED = '1';
   t.after(() => { for (const [name, value] of [['LOCALAPPDATA', saved.local], ['XRB_PC_CHECKS_UNATTENDED', saved.unattended]]) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
   let faults = null, missing = null;
-  const files = await executeCheck({ check: 'recordings', id: 'video', part: 'video', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false, measurements: outcome => { faults = outcome.faults; missing = outcome.missing; } });
+  const files = await executeCheck({ check: 'recordings', id: 'video', part: 'video', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false, measurements: outcome => { const all = [...outcome.faults, ...outcome.missing]; assert.ok(all.every(finding => finding.part === 'video'), 'a Video finding names its step, so All steps keeps Photo and Hands outcomes'); faults = outcome.faults.map(finding => finding.text); missing = outcome.missing.map(finding => finding.text); } });
   const text = fs.readFileSync(files[0], 'utf8');
   if (mode === 'broken') {
     assert.deepEqual(faults.slice(0, 2), ['Video H.264 2D: the stored clip could not be fetched.', 'Video H.264 3D: the stored clip could not be fetched.']);
@@ -844,8 +844,8 @@ test('the recordings Video part credits no save on close when the app exited bef
   assert.deepEqual(posts, [], 'an app that had already exited is sent no owned Stop');
   assert.ok(rechecks.length >= 1, 'the real recheck read the run state, which was idle');
   assert.ok(outcome.results.some(line => /Video app end: not tested.*there was no run of its own to stop/.test(line) && !/stopping it failed/.test(line)), `the result says there was no owned run, not that stopping failed: ${outcome.results.join(' | ')}`);
-  assert.ok(outcome.missing.includes('Video app end: the check did not close the app itself, so a save on close was not observed.'), outcome.missing.join(' | '));
-  assert.ok(!outcome.faults.some(line => line.includes('app end')) && !outcome.results.some(line => /app end: the clip was saved/.test(line)), 'a clip the app saved by itself is no save on close');
+  assert.ok(outcome.missing.some(finding => finding.text === 'Video app end: the check did not close the app itself, so a save on close was not observed.'), JSON.stringify(outcome.missing));
+  assert.ok(!outcome.faults.some(finding => finding.text.includes('app end')) && !outcome.results.some(line => /app end: the clip was saved/.test(line)), 'a clip the app saved by itself is no save on close');
 });
 
 // The shake check (XR2-660 part pc-check-hand-shake). Its fixture is the PC's two Dec 25 check 10 hand timelines, trimmed to

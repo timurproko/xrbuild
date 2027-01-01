@@ -162,3 +162,16 @@ test('a long run log pastes whole in Output and a file that is not text is liste
   for (const line of [lines[0], lines[5500], lines.at(-1)!]) assert.ok(text.includes(line), 'the whole log is pasted');
   assert.match(text, /===== Not included; attach these files from the run's folder \(folder icon below\) =====\nphoto-1\.png \(2\.9 KB\)/);
 });
+
+// A Video finding names its step, so on All steps a fault or gap in Video leaves the valid Photo and Hands step Done.
+test('on All steps a Video gap marks only Video incomplete and a Video fault only Video failed, with Photo and Hands done', async t => {
+  let video: { faults?: { part: string; text: string }[]; missing?: { part: string; text: string }[] } = {};
+  const finish = await debugTests(t, async (run, io) => { io.part('capture'); io.reading(photo); io.reading(takes.opened); io.part('video'); io.measurements({ phases:[], ...video }); return []; });
+  const body = {check:'recordings',part:'all',platform:'desktop',app:'bundled:launcher'};
+  const note = { part:'video', text:'Video H.264 2D: the stored clip could not be fetched.' };
+  for (const [found, step, outcome] of [[{ missing:[note] }, 'incomplete', 'incomplete'], [{ faults:[note] }, 'failed', 'failed'], [{}, 'recorded', 'recorded']] as const) {
+    video = found;
+    const { saved } = await finish(body);
+    assert.deepEqual([saved.steps, saved.outcome], [{ capture:'recorded', video:step }, outcome], step);
+  }
+});

@@ -16,7 +16,13 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   await run.start({ handTimeline: false });
   const results = [], faults = [], missing = [], used = new Set();
   if (wants('capture')) { begin('capture'); await photoAndHands(); }
-  if (wants('video')) { begin('video'); await video(); }
+  if (wants('video')) {
+    begin('video');
+    const from = [faults.length, missing.length];
+    await video();
+    // A finding with no step hides every step's outcome on All steps, so the Video findings carry theirs.
+    [faults, missing].forEach((list, i) => list.splice(from[i], list.length, ...list.slice(from[i]).map(text => ({ part: 'video', text }))));
+  }
   return { phases: [], results, faults, missing };
 
   // One test, every format this GPU records, both views of the Station display: each clip is recorded in 2D, then in 3D, and read back the same way.

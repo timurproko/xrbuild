@@ -466,7 +466,7 @@ jobs:
           XRB_TEST_ACQUISITION_CHILD: ${{ github.workspace }}/.artifacts/provider-session/Release/acquisition-tests.exe
       # Same user-cache path as installed-product consumers; host-tests gets an owned APP_TEST_ROOT.
       - name: Build and test the managed host
-        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs --exec -- pnpm host --workspace=.artifacts/native-ci --core-only --tests
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs --exec -- pnpm host --workspace=.artifacts/native-ci --core-only --tests --offline-only
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/host-tests
           APP_REQUIRE_HAND_TIMELINE_FIXTURE: '1'
