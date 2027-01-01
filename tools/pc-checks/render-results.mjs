@@ -46,14 +46,17 @@ export function renderFaults(variants) {
   });
 }
 
-/** Why a live Anti-aliasing change is no reading of the layer: a runtime that does not read the layer's multisampling. */
-export const renderGaps = variants => variants.flatMap(v => judged(v).filter(s => 'antialias' in s.patch && typeof s.reading.layerAntialias !== 'boolean')
-  .map(s => `${v.name}: ${changeWords(s.patch)} not read on the layer.`));
-
-const DRAW_PATHS = { direct: 'straight into the layer', 'direct-multisampled': 'straight into the layer, multisampled', copy: 'into three.js\'s own 4-sample buffer, then copied into the layer' };
-
 /** The lane's traces at its first two Foveation values (0, then 1), or null where a step gave none. */
 const laneTraces = v => [v.gpu?.[0] ?? null, v.gpu?.[1] ?? null];
+
+/** Why a live Anti-aliasing change is no reading of the layer: a runtime that does not read the layer's multisampling. */
+export const renderGaps = variants => variants.flatMap(v => [
+  ...judged(v).filter(s => 'antialias' in s.patch && typeof s.reading.layerAntialias !== 'boolean').map(s => `${v.name}: ${changeWords(s.patch)} not read on the layer.`),
+  // A Foveation lane the profiler gave no trace for is not judged, so the run reads incomplete, never done.
+  ...(v.lane && !v.movedOn && foveationReached(v.lane, ...laneTraces(v)).reached === null ? [`${v.lane}: Foveation not judged, no GPU trace.`] : []),
+]);
+
+const DRAW_PATHS = { direct: 'straight into the layer', 'direct-multisampled': 'straight into the layer, multisampled', copy: 'into three.js\'s own 4-sample buffer, then copied into the layer' };
 
 /** The Foveation values a variant is traced at, in order: the startup one, then each live change. */
 const foveationSteps = v => [v.render.foveation, ...(v.live ?? []).map(c => renderPatch(c).foveation)].filter(n => typeof n === 'number');

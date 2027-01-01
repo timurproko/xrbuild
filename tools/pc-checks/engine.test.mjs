@@ -1658,6 +1658,15 @@ test('Foveation lanes start at 0, change to 1, and each ends with whether the dr
   assert.match(text, /^ {2}Anti-aliasing On with the marker: Foveation not judged, no trace at 1; eye 6\.3 ms at 0, not traced at 1\.$/m);
 });
 
+// XR2-1238: a lane with no trace is not judged, which is a missing reading: the run reads incomplete, never done.
+test('a Foveation lane without a GPU trace is a missing reading, and a traced or moved-on lane is not', () => {
+  const [, , , , auto, , off] = RENDER_VARIANTS;
+  const trace = foveatedBins => ({ surface: { width: 3360, height: 1760, msaa: 4, bins: 60, ms: 6, stages: [] }, tracedBins: 60, foveatedBins });
+  const read = { before: headsetRenderReadback(0, 0), after: [headsetRenderReadback(1, 1), headsetRenderReadback(0, 0)] };
+  assert.deepEqual(renderGaps([{ ...auto, ...read }, { ...off, ...read, after: read.after.slice(0, 1), gpu: [trace(0), null] }]), ['Anti-aliasing Auto: Foveation not judged, no GPU trace.', 'Anti-aliasing Off: Foveation not judged, no GPU trace.']);
+  assert.deepEqual(renderGaps([{ ...off, ...read, after: read.after.slice(0, 1), gpu: [trace(0), trace(30)] }, { ...auto, ...read, movedOn: true }]), []);
+});
+
 test('a Foveation lane traces the GPU after each readback and keeps the traces with the report', async () => {
   let phase = 'idle', startedMs = 0, chosen = 0;
   const events = [];
