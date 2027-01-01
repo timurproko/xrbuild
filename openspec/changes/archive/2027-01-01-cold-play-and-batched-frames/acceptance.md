@@ -3,8 +3,8 @@
 Verdict: accepted only when an authorized human directly merges the containing exact pull-request head after required current-head validation, explicitly asks the active agent to execute that protected exact-head merge while it is currently eligible, or, only when delivery policy permits it and repository auto-merge is enabled, personally enables native auto-merge for the unchanged head and GitHub integrates it after validation succeeds. The native auto-merge route does not apply to pull requests changing `.delivery/repo.json` or the repository skill catalog.
 
 The maintainer integration decision accepts these scenarios:
-- Cold Play of a 22 MB JSON take reaches the app in a median of 498 ms against 635 ms before; 5 of 10 runs are under 0.5 s
-- The goal of 0.5 s is not met in every run, because the reader's own JSON walk and parse remain
+- Cold Play of a 22 MB JSON take reaches an in-process runtime sink in a median of 498 ms against 635 ms before; 5 of 10 runs are under 0.5 s
+- Open gap: cold Play is not under 0.5 s in every run, because the reader's own JSON walk and parse remain, and it is not yet measured in a separately launched app
 - A huge take arrives in parts of at most 1 MiB and the viewer keeps answering presses during the transfer
 - Saved files and replay into apps are unchanged
 
@@ -19,8 +19,8 @@ The maintainer integration decision accepts these scenarios:
   "finalizedDate": "2027-01-01",
   "specBaseSha": "5546b8425a74718e6e234a6a379711d68a8735fe",
   "acceptanceScenarios": [
-    "Cold Play of a 22 MB JSON take reaches the app in a median of 498 ms against 635 ms before; 5 of 10 runs are under 0.5 s",
-    "The goal of 0.5 s is not met in every run, because the reader's own JSON walk and parse remain",
+    "Cold Play of a 22 MB JSON take reaches an in-process runtime sink in a median of 498 ms against 635 ms before; 5 of 10 runs are under 0.5 s",
+    "Open gap: cold Play is not under 0.5 s in every run, because the reader's own JSON walk and parse remain, and it is not yet measured in a separately launched app",
     "A huge take arrives in parts of at most 1 MiB and the viewer keeps answering presses during the transfer",
     "Saved files and replay into apps are unchanged"
   ],
