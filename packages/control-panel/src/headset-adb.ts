@@ -34,6 +34,8 @@ export interface HeadsetStatus {
   tools: boolean; quest: { name: string; transport: 'usb' | 'wifi'; asleep?: true } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup;
   waiting?: true;
   runtime?: { installed: boolean; termsUrl: string; reason?: string; outdated?: boolean };
+  /** What the Disconnected press found when adb listed no USB Quest, as one line for the Run row. */
+  usbNotice?: string;
 }
 export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string }
 
@@ -78,7 +80,7 @@ export function parseDevices(output: string): AdbDevice[] {
   }
   return devices;
 }
-const isQuest = (device: AdbDevice) => /^Quest/i.test(device.model) || QUEST_PRODUCTS.has(device.product);
+export const isQuest = (device: AdbDevice) => /^Quest/i.test(device.model) || QUEST_PRODUCTS.has(device.product);
 /** `Quest_3` is shown as `Meta Quest 3`. */
 export const questName = (device: AdbDevice) => `Meta ${(/^Quest/i.test(device.model) ? device.model : 'Quest').replaceAll('_', ' ')}`;
 
@@ -215,6 +217,8 @@ export class HeadsetLink {
   private readonly o: HeadsetLinkOptions;
   constructor(options: HeadsetLinkOptions) { this.o = options; }
   private get run(): AdbRun { if (!this.o.run) throw new HeadsetError(NO_TOOLS); return this.o.run; }
+  /** The pinned adb for a caller that reads or recovers the host side, such as the Disconnected press; null without one. */
+  get adb(): AdbRun | null { return this.o.run; }
 
   private async devices(timeoutMs?: number): Promise<AdbDevice[]> {
     const result = await this.run(['devices', '-l'], { timeoutMs });

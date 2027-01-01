@@ -42,6 +42,8 @@ export async function componentSettingsFixture(t: TestContext, options: { librar
   // running after 9 s while Display showed Refreshing. A test that needs another screen list sets panel.monitors itself.
   server.panel.monitors = async () => monitorNames([{ index: 0, device: '\\\\.\\DISPLAY1', name: 'Generic PnP Monitor', primary: true, width: 1920, height: 1080,
     devicePath: '\\\\?\\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}' }]);
+  // The Disconnected press reads Windows' USB list through PowerShell too; a test that places a miss sets panel.questUsb.
+  server.panel.questUsb = async () => ({ entries: null });
   await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => server.close());
   const request = async (method: string, route: string, body?: unknown) => {

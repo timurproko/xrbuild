@@ -10,7 +10,7 @@ import { runSettingsClient } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { StandInAdb } from './fixtures/stand-in-adb.ts';
 import { FOREIGN_RUNTIME, HeadsetLink } from '../src/headset-adb.ts';
-import { HEADSET_WIFI_WAITING } from '../ui/shared/models/headset-notices.ts';
+import { HEADSET_USB_ABSENT, HEADSET_WIFI_WAITING } from '../ui/shared/models/headset-notices.ts';
 
 const packager = (name: string, label: string, webxr = false) => ({ name, label, ...(webxr ? { target: 'webxr' } : {}), standalone: false,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in this fixture'); } });
@@ -56,7 +56,8 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     try { await refreshing(); } finally { first.resolve(); }
     await until(`${STATUS}?.hint === 'Refresh USB connection'`, 'the status names the missing Quest');
     assert.deepEqual(await evaluate(STATUS), { text: 'Disconnected', tone: 'neutral', hint: 'Refresh USB connection' });
-    // The approved recovery pill stays retryable when a fresh USB inventory is still empty.
+    // The approved recovery pill stays retryable when a fresh USB inventory is still empty, and says what Windows sees.
+    panel.questUsb = async () => ({ entries: [] });
     // The captain's ask: "when i click disconnected the icon lets animate but label stay disconnected". While the press
     // refreshes, only the icon spins: the badge keeps its words and width, and a screen reader hears it refreshing.
     const badge = `(() => { const b = document.querySelector('[data-headset-status]'); return { text: b.textContent, width: b.getBoundingClientRect().width, label: b.getAttribute('aria-label') }; })()`;
@@ -69,7 +70,7 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
       await until(`document.querySelector('[data-headset-status]')?.getAttribute('aria-busy') === 'true'`, 'the press refreshes');
       assert.deepEqual(await evaluate(badge), { text: 'Disconnected', width: idle.width, label: 'Disconnected. Refreshing USB connection' });
     } finally { held.resolve(); panel.headsetStatus = unheld; }
-    await until(`document.querySelector('[data-headset-problem]')?.textContent.includes('still not detected over USB')`);
+    await until(`document.querySelector('[data-headset-problem]')?.textContent.includes(${JSON.stringify(HEADSET_USB_ABSENT)})`);
     assert.equal(await evaluate(`document.activeElement === document.querySelector('[data-headset-status]')`), true);
     assert.equal(await evaluate(`document.querySelector('[data-headset-status]').getAttribute('aria-label')`), 'Disconnected. Refresh USB connection');
     const badgeGap = `document.querySelector('[data-headset-status]').getBoundingClientRect().left - document.querySelector('.platform-options').getBoundingClientRect().right`;

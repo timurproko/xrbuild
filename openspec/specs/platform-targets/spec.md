@@ -910,7 +910,7 @@ While a Headset app runs, Input SHALL stay editable and a change SHALL apply to 
 
 ### Requirement: Cable connection refresh
 
-The panel SHALL freshly check Cable inventory on selection, after its own debugging-mode transitions, and on an explicit refresh. An explicit refresh SHALL coalesce concurrent requests and SHALL only reconnect an identified previously confirmed offline USB headset when no Run or device job is active. A fresh authorized inventory, not command success, SHALL determine connection status.
+The panel SHALL freshly check Cable inventory on selection, after its own debugging-mode transitions, and on an explicit refresh. An explicit refresh SHALL coalesce concurrent requests, SHALL place a remaining miss with Windows' USB device list and SHALL recover it only when no Run, job or diagnostic test uses the debug bridge. A fresh authorized inventory, not command success, SHALL determine connection status.
 
 #### Scenario: Cable is selected again
 - **WHEN** Cable is selected after another connection
@@ -924,9 +924,25 @@ The panel SHALL freshly check Cable inventory on selection, after its own debugg
 - **WHEN** a fresh inventory identifies the previously confirmed headset as the sole offline USB device and no Run or device job is active
 - **THEN** the panel may issue one serial-scoped host reconnect and checks inventory again before reporting the result
 
+#### Scenario: Windows still lists the debugging interface
+- **WHEN** the inventory lists no USB headset, Windows lists the headset's debugging interface as working and nothing uses the debug bridge
+- **THEN** the panel restarts the host debug bridge server and reads Cable again before reporting the result
+
+#### Scenario: Windows lost the headset that answers over Wi-Fi
+- **WHEN** Windows lists the headset without its debugging interface, with a USB error or not at all, exactly one headset answers over Wi-Fi and nothing uses the debug bridge
+- **THEN** the panel asks that headset to restart debugging in USB mode and reads Cable again before reporting the result
+
+#### Scenario: No software recovery fits
+- **WHEN** a miss remains with the headset missing from Windows, listed without its debugging interface, listed with a USB error, or the debug bridge in use
+- **THEN** the inline diagnostic names that case and the one step a person can take in one short line
+
 #### Scenario: Recovery cannot safely target USB
-- **WHEN** USB is absent, ambiguous, unauthorized, healthy, unconfirmed or in active use
-- **THEN** the panel does not issue a reconnect, restart the shared server, switch device mode or reset Windows devices
+- **WHEN** USB is ambiguous, unauthorized, healthy or unconfirmed, the Windows list is unreadable, or a Run, job or diagnostic test uses the debug bridge
+- **THEN** the panel does not issue a reconnect, restart the shared server or switch device mode, and it never resets Windows devices
+
+#### Scenario: Every refresh is logged
+- **WHEN** the person activates the Disconnected Cable status
+- **THEN** the panel log records the inventory, the debug bridge server's version and origin, Windows' USB list, the case, the action and the result, with serials and addresses replaced
 
 #### Scenario: Inventory is unavailable
 - **WHEN** the Cable inventory cannot be read
