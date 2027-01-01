@@ -1,7 +1,9 @@
 // Header-only tooltip policy.
 import { runStatusTone as lifecycleTone, setRunStatus } from '../../design-system/design-system.js';
 
-export const runStatusTone = label => label === 'Launching' ? 'busy' : lifecycleTone(label);
+/** A headset run whose page needs a person to press Enter in the headset: a state to act on, not a live one. */
+export const ENTER_IN_HEADSET = 'Enter in headset';
+export const runStatusTone = label => label === 'Launching' ? 'busy' : label === ENTER_IN_HEADSET ? 'warn' : lifecycleTone(label);
 
 /** A status that draws less than it says (a recording's bare counter) carries its words in `data-run-status-label`, shown on hover. */
 export function syncRunStatusTooltip(element) {
