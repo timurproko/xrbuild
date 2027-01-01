@@ -9,12 +9,15 @@ import { countedPause } from './waits.mjs';
 
 const FORMAT_NAMES = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1' };
 
-/** The fixed waits of this check, in seconds, that durations.mjs adds up: the Hands recording, each video clip's page-rate reads (off, then on twice), and the resize and app-end pauses. */
-export const WAIT_S = { hands: 5, rate: [4, 3, 3], resize: [2, 3], end: 2 };
+/** The waits of this check, in seconds, that durations.mjs adds up: the Hands recording, each clip's page-rate reads (off, then on twice), the resize and app-end pauses, the longest a view, a settlement and the teardown poll may take, and the limit from Play after which no clip is started. */
+export const WAIT_S = { hands: 5, rate: [4, 3, 3], resize: [2, 3], end: 2, view: 15, settle: 10, teardown: 5, limit: 240 };
 export const VIDEO_FORMATS = Object.keys(FORMAT_NAMES).length;
 
 /** The Photo and Hands results also reach the report as readings that say whether each was stored and opened again, so a stored file that did not open again reads as failed and one not stored as incomplete. */
-export async function recordingsCheck(run, { step, api, sleep, move, wants = () => true, begin = () => {}, reading = () => {} }) {
+export async function recordingsCheck(run, { step, api, sleep, move, wants = () => true, begin = () => {}, reading = () => {}, limitS = WAIT_S.limit }) {
+  // Every request, probe and settlement is cut to what is left of the limit, and no clip starts after it, so the whole check ends by it.
+  const deadline = Date.now() + limitS * 1000, within = ms => Math.max(1000, Math.min(ms, deadline - Date.now())), over = () => Date.now() >= deadline;
+  const call = (method, url, body, ms = 10_000) => api(run.port, method, url, body, within(ms));
   const recorder = '/api/panel-extensions/bundled%3Ahand-recorder/';
   step(`starting ${run.label} with its saved settings. The first start after an update can take a few minutes.`);
   await run.start({ handTimeline: false });
@@ -32,7 +35,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   // One test, every format this GPU records, both views of the Station display: each clip is recorded in 2D, then in 3D, and read back the same way.
   async function video() {
     let reached = false;
-    const offered = await api(run.port, 'GET', '/api/screenshots/video-formats').catch(error => ({ error: error.message }));
+    const offered = await call('GET', '/api/screenshots/video-formats').catch(error => ({ error: error.message }));
     if (offered.error || !offered.formats?.length) {
       const why = offered.error ? `the formats this PC records could not be read (${offered.error})` : `this PC records no video format${offered.reason ? ` (${offered.reason})` : ''}`;
       results.push(`Video: not tested, ${why}.`); missing.push(`Video: ${why}.`); return;
@@ -42,8 +45,9 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const missed = new Set();
     for (const format of offered.formats) for (const [name, flat] of [['2D', true], ['3D', false]]) {
       if (missed.has(name)) continue;
+      if (over()) { missing.push(`Video ${FORMAT_NAMES[format] ?? format} ${name}: the ${limitS} s limit ran out before it was recorded.`); continue; }
       step(`switching the display to ${name} for the video.`);
-      const switched = await api(run.port, 'POST', '/api/run/view', { flat }).catch(error => ({ error: error.message }));
+      const switched = await call('POST', '/api/run/view', { flat }, 20_000).catch(error => ({ error: error.message }));
       if (switched.error) { missed.add(name); results.push(`Video ${name}: not tested, this display cannot switch to ${name} (${switched.error}).`); missing.push(`Video ${name}: the display cannot switch to ${name}.`); continue; }
       const shown = await showing(!flat);
       if (!shown.ok) { missed.add(name); results.push(`Video ${name}: not tested, the display did not reach ${name} (${shown.why}).`); missing.push(`Video ${name}: the display did not reach ${name}.`); continue; }
@@ -53,7 +57,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     if (reached) await lossAndEnd();  // a display that never reached a view records nothing
     // Saving ends by itself once the clip settles; one 5 s budget covers every read and sleep, and the last poll decides: a poll that missed the budget is 'not read', never a live recorder.
     // Each poll gets at least one second, so a recorder that really is still recording is read as recording, not as an unread library because the last poll came in the budget's final milliseconds.
-    const settleBy = Date.now() + 5000, budget = () => Math.max(1000, settleBy - Date.now());
+    const settleBy = Date.now() + within(WAIT_S.teardown * 1000), budget = () => Math.max(1000, settleBy - Date.now());
     let left = phaseOf(await listed(budget()));
     while (left !== 'idle' && Date.now() < settleBy) { await sleep(Math.min(500, Math.max(1, settleBy - Date.now()))); left = phaseOf(await listed(budget())); }
     if (left === 'not read') missing.push('Video teardown: the library could not be read.'); else if (left !== 'idle') faults.push(`Video teardown: the recorder is still ${left}.`);
@@ -63,8 +67,8 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   // The display answers the switch asynchronously, so the view is read back from the run's own status until it reports the asked mode and a picture size.
   async function showing(stereo) {
     let last = 'no status';
-    for (let i = 0; i < 30; i++) {
-      const state = await api(run.port, 'GET', '/api/run/state').catch(error => ({ error: error.message }));
+    for (let i = 0; i < WAIT_S.view; i++) {
+      const state = await call('GET', '/api/run/state').catch(error => ({ error: error.message }));
       const status = state.status;
       last = state.error ?? (status ? `${status.stereo ? '3D' : '2D'}, ${status.eyeW}x${status.eyeH}` : 'no status');
       if (status && !!status.stereo === stereo && status.eyeW > 0 && status.eyeH > 0) return { ok: true, status };
@@ -78,7 +82,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const reads = [];
     for (let i = 0; i < seconds; i++) {
       await sleep(1000);
-      const status = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
+      const status = (await call('GET', '/api/run/state').catch(() => ({}))).status;
       if (typeof status?.pageFps === 'number') reads.push(status.pageFps);
     }
     reads.sort((a, b) => a - b);
@@ -93,14 +97,14 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const before = await listed(10_000);
     if (!before) { results.push(`${tag}: not recorded, the library could not be read before it started.`); missing.push(`${tag}: the library could not be read before the recording.`); return; }
     const known = new Set(before.videos.map(entry => entry.id));
-    const started = await api(run.port, 'POST', '/api/screenshots/video-start', { format }).catch(error => ({ error: error.message }));
+    const started = await call('POST', '/api/screenshots/video-start', { format }, 20_000).catch(error => ({ error: error.message }));
     if (started.error) { results.push(`${tag}: not recorded (${started.error}).`); missing.push(`${tag}: the recording did not start.`); return; }
     if (known.has(started.id)) { faults.push(`${tag}: the panel gave back a clip id already in the library.`); return; }
     if (!fresh(tag, started.id)) return;
     const onFirst = await pageRate(WAIT_S.rate[1]);
     const onLast = await pageRate(WAIT_S.rate[2]);
     const on = onFirst === null || onLast === null ? onFirst ?? onLast : (onFirst + onLast) / 2;
-    const after = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
+    const after = (await call('GET', '/api/run/state').catch(() => ({}))).status;
     // A recording whose app changed mode or size, or whose page rate was never read, has nothing sound to compare against.
     const drifted = !!after && (after.stereo !== shown.stereo || after.eyeW !== shown.eyeW || after.eyeH !== shown.eyeH);
     if (!after) missing.push(`${tag}: the app's mode and size could not be read after the recording.`);
@@ -109,7 +113,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     results.push(`${tag} source: ${!after ? 'not read, the app status could not be read afterwards' : drifted ? 'the app changed its mode or size while it was recorded' : 'the app kept its mode and size while it was recorded'}.`);
     const rate = value => value === null ? 'not reported' : `${value.toFixed(1)} fps`;
     results.push(`${tag} page rate: ${rate(off)} with recording off, ${rate(on)} with it on${off !== null && on !== null ? ` (${on - off >= 0 ? '+' : ''}${(on - off).toFixed(1)} fps)` : ''}; the display was ${shown.stereo ? '3D' : '2D'} at ${shown.eyeW}x${shown.eyeH} per eye.`);
-    const stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).catch(error => ({ error: error.message }));
+    const stopped = await call('POST', '/api/screenshots/video-stop', {}, 20_000).catch(error => ({ error: error.message }));
     if (stopped.error) { results.push(`${tag}: could not be stopped (${stopped.error}).`); missing.push(`${tag}: the recording could not be stopped.`); return; }
     step(`reading the ${name} video back.`);
     const library = await listed(10_000);
@@ -127,7 +131,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   // One deadline covers the whole read, body included; a busy or timed-out reply (408, 425, 429, 5xx) is no reading either.
   async function get(url, headers) {
     try {
-      const response = await fetch(url, { headers, signal: AbortSignal.timeout(30_000) });
+      const response = await fetch(url, { headers, signal: AbortSignal.timeout(within(30_000)) });
       if (response.status >= 500 || [408, 425, 429].includes(response.status)) return null;
       return { ok: response.ok, status: response.status, bytes: response.ok ? Buffer.from(await response.arrayBuffer()) : Buffer.alloc(0) };
     } catch { return null; }
@@ -139,7 +143,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   // in 3D, the eye left unproven. The stored bytes are compared before and after, so reading the clip back never changes it.
   async function readBack(tag, clip, shown, format, comparable) {
     const base = `http://127.0.0.1:${run.port}/api/screenshots`;
-    const host = await api(run.port, 'GET', '/api/host').catch(() => ({}));
+    const host = await call('GET', '/api/host').catch(() => ({}));
     const whole = await get(`${base}/video?id=${encodeURIComponent(clip.id)}`);
     if (!whole?.ok) { results.push(`${tag} decoded: not read (the clip could not be fetched${whole ? `, status ${whole.status}` : ''}).`); (whole ? faults : missing).push(`${tag}: the stored clip could not be fetched.`); return; }
     const stored = whole.bytes;
@@ -148,7 +152,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     results.push(`${tag} range: ${rangeOk ? 'the first 1 KiB by byte range is the stored bytes' : ranged ? `byte range did not return the stored bytes (status ${ranged.status})` : 'not read, the byte range could not be fetched'}.`);
     if (!rangeOk) (ranged ? faults : missing).push(`${tag}: ${ranged ? 'a byte range did not return the stored bytes' : 'the byte range could not be fetched'}.`);
     const tools = host.exe ? toolsBeside(host.exe) : null;
-    const source = tools ? await probeClip(tools, stored) : null;
+    const source = tools ? await probeClip(tools, stored, within(60_000)) : null;
     if (!tools) { results.push(`${tag} decoded: not read (the panel did not name the host program).`); missing.push(`${tag}: the panel did not name the host program to decode with.`); }
     else if (source.error) { results.push(`${tag} decoded: FFmpeg could not read it (${source.error}).`); (source.unavailable ? missing : faults).push(`${tag}: ${source.unavailable ? 'the FFmpeg tools beside the host could not be run' : 'FFmpeg could not decode it'}.`); }
     else {
@@ -166,17 +170,17 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
 
   // A clip that was ended by a resize or by the app closing is decoded before its metadata is taken for a playable video.
   async function decodes(tag, clip) {
-    const host = await api(run.port, 'GET', '/api/host').catch(() => ({}));
+    const host = await call('GET', '/api/host').catch(() => ({}));
     if (!host.exe) { missing.push(`${tag}: the panel did not name the host program to decode with.`); return `${tag} decoded: NOT PROVEN (the panel did not name the host program).`; }
     const response = await get(`http://127.0.0.1:${run.port}/api/screenshots/video?id=${encodeURIComponent(clip.id)}`);
     if (!response?.ok) { (response ? faults : missing).push(`${tag}: the stored clip could not be fetched.`); return `${tag} decoded: not read (the clip could not be fetched${response ? `, status ${response.status}` : ''}).`; }
-    const probe = await probeClip(toolsBeside(host.exe), response.bytes);
+    const probe = await probeClip(toolsBeside(host.exe), response.bytes, within(60_000));
     if (probe.error) (probe.unavailable ? missing : faults).push(`${tag}: ${probe.unavailable ? 'the FFmpeg tools beside the host could not be run' : 'FFmpeg could not decode it'}.`);
     return probe.error ? `${tag} decoded: FFmpeg could not read it (${probe.error}).` : `${tag} decoded: ${probe.pictures} pictures over ${((probe.lastMs - probe.firstMs) / 1000).toFixed(1)} s, ${probe.width}x${probe.height}.`;
   }
 
   // The library as the panel lists it, or null when it could not be read: an unread library is never taken for an empty one.
-  async function listed(timeoutMs = 10_000) { return api(run.port, 'GET', '/api/screenshots/list', undefined, timeoutMs).catch(() => null); }
+  async function listed(timeoutMs = 10_000) { return call('GET', '/api/screenshots/list', undefined, timeoutMs).catch(() => null); }
   // A reply without a recognized phase is no reading: it is never taken for an idle recorder.
   function phaseOf(library) { const phase = library?.video?.phase; return ['idle', 'starting', 'recording', 'stopping', 'saving'].includes(phase) ? phase : 'not read'; }
 
@@ -191,7 +195,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   }
 
   // Loss or resize while recording (the display changes view, so the picture changes size), then the app ending during a recording.
-  async function lossAndEnd() { await resize(); await appEnd(); }
+  async function lossAndEnd() { for (const [what, part] of [['resize', resize], ['app end', appEnd]]) if (over()) missing.push(`Video ${what}: the ${limitS} s limit ran out before it ran.`); else await part(); }
 
   // The library lists finished clips only; the clip being recorded is `video.id` with its `video.phase`. One bounded settlement for the owned clip:
   // each read is bounded and the budget covers every read and sleep. `unread` says the last poll got no answer, so a clip seen recording before
@@ -224,22 +228,22 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   async function resize() {
     const known = await baseline('Video resize');
     if (!known) return;
-    const started = await api(run.port, 'POST', '/api/screenshots/video-start', {}).catch(error => ({ error: error.message }));
+    const started = await call('POST', '/api/screenshots/video-start', {}, 20_000).catch(error => ({ error: error.message }));
     if (started.error) { results.push(`Video resize: not tested (${started.error}).`); missing.push('Video resize: the recording did not start.'); return; }
     if (known.videos.some(entry => entry.id === started.id)) { faults.push('Video resize: the panel gave back a clip id already in the library.'); return; }
     if (!fresh('Video resize', started.id)) return;
     await sleep(WAIT_S.resize[0] * 1000);
     // The owned clip must be the one recording just before the change: a clip that ended earlier is no recovery from it.
-    const viewBefore = (await api(run.port, 'GET', '/api/run/state', undefined, 5000).catch(() => ({}))).status;
+    const viewBefore = (await call('GET', '/api/run/state', undefined, 5000).catch(() => ({}))).status;
     const live = await recordingNow(started.id);
     step('changing the display view while the video records.');
-    const switched = await api(run.port, 'POST', '/api/run/view', { flat: !!viewBefore?.stereo }).catch(error => ({ error: error.message }));
+    const switched = await call('POST', '/api/run/view', { flat: !!viewBefore?.stereo }, 20_000).catch(error => ({ error: error.message }));
     await sleep(WAIT_S.resize[1] * 1000);
-    const changed = (await api(run.port, 'GET', '/api/run/state').catch(() => ({}))).status;
+    const changed = (await call('GET', '/api/run/state').catch(() => ({}))).status;
     const moved = !!viewBefore && !!changed && (viewBefore.stereo !== changed.stereo || viewBefore.eyeW !== changed.eyeW || viewBefore.eyeH !== changed.eyeH);
     const unproven = !switched.error && !moved;
     // A real resize ends the clip by itself as a partial one naming the size change: that is watched for, and decoded, before any Stop.
-    const { library: seen, clip, unread, active, phase } = moved ? await settle(started.id, 10_000) : { library: null, clip: undefined, unread: false, active: false, phase: 'not read' };
+    const { library: seen, clip, unread, active, phase } = moved ? await settle(started.id, WAIT_S.settle * 1000) : { library: null, clip: undefined, unread: false, active: false, phase: 'not read' };
     const endedByItself = !!clip;
     const reasoned = endedByItself && clip.state === 'partial' && /size/i.test(clip.reason ?? '');
     const decoded = endedByItself ? await decodes('Video resize', clip) : null;
@@ -252,7 +256,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     else if (!reasoned) faults.push(`Video resize: the clip ended as ${clip.state}${clip.reason ? ` (${clip.reason})` : ''}, not as a partial clip naming the size change.`);
     // The cleanup Stop never decides the outcome; a clip still recording is stopped so nothing is left running.
     let stopped = {};
-    if (!endedByItself) stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).then(reply => reply ?? {}, error => ({ error: error.message }));
+    if (!endedByItself) stopped = await call('POST', '/api/screenshots/video-stop', {}, 20_000).then(reply => reply ?? {}, error => ({ error: error.message }));
     const final = await listed(5000);
     const shown = endedByItself ? clip : final?.videos.find(entry => entry.id === started.id);
     const where = switched.error ? `the display could not change view (${switched.error})` : !live ? 'the library could not be read before the display changed' : !live.recording ? `the clip was ${live.finished ? `already ${live.finished.state}` : 'not recording'} before the display changed` : shown ? `the clip is ${shown.state}, ${(shown.durationMs / 1000).toFixed(1)} s${shown.reason ? ` (${shown.reason})` : ''}${moved && !endedByItself ? ', and had not ended by itself' : ''}` : !final && !seen ? 'the library could not be read afterwards' : 'no clip was kept';
@@ -265,7 +269,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     step('closing the app while a video records.');
     const before = await baseline('Video app end');
     if (!before) return;
-    const second = await api(run.port, 'POST', '/api/screenshots/video-start', {}).catch(error => ({ error: error.message }));
+    const second = await call('POST', '/api/screenshots/video-start', {}, 20_000).catch(error => ({ error: error.message }));
     if (second.error) { results.push(`Video app end: not tested (${second.error}).`); missing.push('Video app end: the recording did not start.'); return; }
     if (before.videos.some(entry => entry.id === second.id)) { faults.push('Video app end: the panel gave back a clip id already in the library.'); return; }
     if (!fresh('Video app end', second.id)) return;
@@ -273,7 +277,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     // The owned clip must be recording when the app closes: a clip already finished is no save on close.
     const live = await recordingNow(second.id);
     const closed = await run.stopRun().catch(() => null);
-    const { library: after, clip: found, unread, active, phase } = await settle(second.id, 10_000);
+    const { library: after, clip: found, unread, active, phase } = await settle(second.id, WAIT_S.settle * 1000);
     const ended = found ?? null;
     if (!live) { results.push('Video app end: not checked, the library could not be read before the app closed.'); missing.push('Video app end: the library could not be read before the app closed.'); return; }
     if (closed !== true) { results.push(`Video app end: not tested, the check did not close the app (${closed === false ? 'there was no run of its own to stop' : 'stopping it failed'}).`); missing.push('Video app end: the check did not close the app itself, so a save on close was not observed.'); return; }

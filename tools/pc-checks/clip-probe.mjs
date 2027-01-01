@@ -12,27 +12,28 @@ export const toolsBeside = hostExe => {
   return { ffprobe: path.join(folder, 'ffprobe.exe'), ffmpeg: path.join(folder, 'ffmpeg.exe') };
 };
 
-const run = (program, args, encoding = 'utf8') => new Promise((resolve, reject) => {
-  execFile(program, args, { windowsHide: true, timeout: 180_000, maxBuffer: 1 << 24, encoding }, (error, out, err) => error ? reject(Object.assign(new Error(String(err).trim().split(/\r?\n/).at(-1) || error.message), { unavailable: error.code === 'ENOENT' || error.killed === true || !!error.signal || (typeof error.code === 'number' && (error.code < 0 || error.code > 255)) })) : resolve(out));
+const run = (program, args, timeout) => new Promise((resolve, reject) => {
+  execFile(program, args, { windowsHide: true, timeout, maxBuffer: 1 << 24, encoding: 'utf8' }, (error, out, err) => error ? reject(Object.assign(new Error(String(err).trim().split(/\r?\n/).at(-1) || error.message), { unavailable: error.code === 'ENOENT' || error.killed === true || !!error.signal || (typeof error.code === 'number' && (error.code < 0 || error.code > 255)) })) : resolve(out));
 });
 
 /**
  * Reads `bytes` (one clip) and returns its codec and size, how many pictures decode, when they are shown and where a seek to the middle lands, or `{ error }`.
  */
-export async function probeClip(tools, bytes) {
+export async function probeClip(tools, bytes, timeoutMs = 60_000) {
+  const until = Date.now() + timeoutMs, left = () => Math.max(1000, until - Date.now());  // one limit for the three reads
   let folder = null;
   try {
     folder = await mkdtemp(path.join(tmpdir(), 'xrb-clip-probe-'));
     const input = path.join(folder, 'in.mp4');
     await writeFile(input, bytes);
     // Decoded pictures and the times they are shown at, not the packets a header lists: a clip that cannot be decoded reads as holding none.
-    const times = (await run(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', input]))
+    const times = (await run(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', input], left()))
       .split(/\r?\n/).filter(Boolean).map(line => Number(line.split(',')[0]) * 1000).filter(Number.isFinite).sort((a, b) => a - b);
     if (!times.length) return { error: 'the clip holds no picture' };
-    const [codec, width, height] = (await run(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height', '-of', 'csv=p=0', input])).trim().split(',');
+    const [codec, width, height] = (await run(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height', '-of', 'csv=p=0', input], left())).trim().split(',');
     const gaps = times.slice(1).map((time, i) => time - times[i]);
     const middle = (times.at(-1) + FRAME_MS) / 2 / 1000;
-    const landed = (await run(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', `${middle}%+#1`, '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', input])).split(/\r?\n/).find(Boolean);
+    const landed = (await run(tools.ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', `${middle}%+#1`, '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', input], left())).split(/\r?\n/).find(Boolean);
     return { codec, width: Number(width), height: Number(height), pictures: times.length, firstMs: times[0], lastMs: times.at(-1), widestGapMs: gaps.length ? Math.max(...gaps) : 0, seekedMs: landed === undefined ? -1 : Number(landed.split(',')[0]) * 1000 };
   } catch (error) { return { error: error.message, unavailable: error.unavailable === true || !error.message || /^E[A-Z]+:/.test(error.message) }; } finally { if (folder) await rm(folder, { recursive: true, force: true }).catch(() => {}); }
 }

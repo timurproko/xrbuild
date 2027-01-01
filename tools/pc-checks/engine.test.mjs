@@ -810,6 +810,15 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
   assert.match(text, /Video H\.264 3D source: the app kept its mode and size while it was recorded\./);
 });
 
+// A display too slow to reach its views cannot stretch the test past its limit: once the limit has run out no clip is started and each view left is reported as not recorded.
+test('the recordings Video part starts no clip once its time limit has run out', async () => {
+  const started = [];
+  const api = async (port, method, url) => url.endsWith('/video-formats') ? { formats: ['h264', 'hevc'] } : url.endsWith('/video-start') ? (started.push(url), { id: 'late' }) : url.endsWith('/api/screenshots/list') ? { screenshots: [], videos: [], video: { id: null, phase: 'idle' } } : {};
+  const outcome = await recordingsCheck({ label: 'App', port: 1, start: async () => {} }, { step: () => {}, api, sleep: async () => {}, move: '', wants: part => part === 'video', limitS: 0 });
+  assert.deepEqual(started, []);
+  assert.deepEqual(outcome.missing.map(finding => finding.text), ['H.264 2D', 'H.264 3D', 'HEVC 2D', 'HEVC 3D'].map(view => `Video ${view}: the 0 s limit ran out before it was recorded.`));
+});
+
 // The app exits and keeps its clip between the library read that saw it recording and the Stop the check sends: the run's own ownership recheck finds it idle, so no Stop is sent.
 test('the recordings Video part credits no save on close when the app exited before its own Stop', async t => {
   let pending = null, seen = false, flat = false, id = 0;
