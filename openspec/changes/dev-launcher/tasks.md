@@ -7,9 +7,9 @@
 
 ## 2. Proof
 
-- [x] 2.1 `dev-launcher.test.ts`: fast-forking child, parent exiting before its grandchild, Stop, owner closing the pipe, launcher killed, child failure and exit-code collision, nested jobs, quoting, folder and stdin, IPC, missing executable, foreign pipe, version and usage.
-- [x] 2.2 Each guard removed once and the matching test shown failing; ten clean rounds at the delivered head.
+- [x] 2.1 `dev-launcher.test.ts`: fast-forking child, parent exiting before its grandchild, Stop, owner closing the pipe, launcher killed, child failure and exit-code collision, nested jobs, quoting, folder and stdin EOF, IPC, missing executable, foreign pipe, version and usage, built binary without runtime DLL or elevation.
+- [x] 2.2 Guards removed one at a time and the matching test shown failing, except removing the wait on the empty job, which still passes. The foreign-pipe test proves refusal of a taken name only. Not shown: the logon-session restriction, console streams, the control-failure and unknown-root reports, the early-disconnect and result-race paths. Ten clean rounds at the delivered head.
 
 ## 3. CI
 
-- [x] 3.1 Build the launcher only where `dev-launcher.test.ts` runs (control-panel group, named-files dispatch, nightly bisect); the test reads the native sources so a native-only change selects it.
+- [x] 3.1 Build the launcher only where `dev-launcher.test.ts` runs (control-panel group, named-files dispatch, and inside the nightly bisect command for that file); the test names the native files in literal `new URL` calls so a native-only change selects it, checked with the planner.

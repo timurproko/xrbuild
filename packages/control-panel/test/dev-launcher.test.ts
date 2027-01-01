@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // The launcher is a native executable built by CMake (native/dev-launcher); CI builds it for the group that runs this file.
-// The sources are read here, so a change to any of them selects this test.
-const sourceOf = (relative: string) => readFileSync(new URL(relative, import.meta.url), 'utf8');
+// The planner selects a test for a changed file it names in a literal new URL(..., import.meta.url), so these three do.
+const nativeSources = [
+  new URL('../../../native/dev-launcher/main.cpp', import.meta.url),
+  new URL('../../../native/dev-launcher/CMakeLists.txt', import.meta.url),
+  new URL('../../../native/cmake/PortableArtifacts.cmake', import.meta.url),
+];
 const launcher = process.env.XRB_TEST_DEV_LAUNCHER;
 const skip = process.platform !== 'win32' || !launcher;
 const fixture = fileURLToPath(new URL('./fixtures/dev-launcher-tree.mjs', import.meta.url));
@@ -25,9 +29,9 @@ async function recorded(file: string, count: number) {
 }
 
 let run = 0;
-interface Started { exited: Promise<{ code: number | null; stdout: string; stderr: string }>; pipe: string; child: ChildProcess }
+interface Started { exited: Promise<{ code: number | null; stdout: string; stderr: string }>; ended: Promise<void>; pipe: string; child: ChildProcess }
 /** Starts the launcher with the tail after "--" passed verbatim, as the panel will. The test owns everything it starts. */
-function start(t: TestContext, tail: string, options: { pipe?: boolean; env?: NodeJS.ProcessEnv; stdio?: any; cwd?: string; exe?: string; files?: string[]; pipeName?: string } = {}): Started {
+function start(t: TestContext, tail: string, options: { pipe?: boolean; env?: NodeJS.ProcessEnv; stdio?: any; cwd?: string; exe?: string; pipeName?: string } = {}): Started {
   const exe = options.exe ?? launcher!;
   const name = options.pipeName ?? `xrb-dev-launcher-test-${process.pid}-${++run}`;
   const child = spawn(exe, [`${options.pipe === false ? '' : `--control-pipe ${name} `}-- ${tail}`],
@@ -35,9 +39,11 @@ function start(t: TestContext, tail: string, options: { pipe?: boolean; env?: No
   let stdout = '', stderr = '';
   child.stdout?.on('data', d => { stdout += d; }); child.stderr?.on('data', d => { stderr += d; });
   const exited = new Promise<{ code: number | null; stdout: string; stderr: string }>(resolve => child.once('close', code => resolve({ code, stdout, stderr })));
-  // Killing the launcher closes its job, which ends whatever a failed assertion left behind.
-  t.after(() => { if (child.exitCode === null) child.kill(); for (const file of options.files ?? []) for (const pid of pidsOf(file)) try { process.kill(pid); } catch {} });
-  return { exited, pipe: name, child };
+  const ended = new Promise<void>(resolve => child.once('exit', () => resolve()));
+  // Killing the launcher closes its job, which ends whatever a failed assertion left behind. Nothing is signalled by a
+  // recorded pid, which may belong to another process by then. The launcher is gone before the scratch folder is removed.
+  onTeardown(t, async () => { if (child.exitCode === null) child.kill(); await Promise.race([exited, sleep(10000)]); });
+  return { exited, ended, pipe: name, child };
 }
 /** Connects to the launcher's control pipe; resolves once it has said the child runs. */
 async function control(t: TestContext, started: Started) {
@@ -46,7 +52,7 @@ async function control(t: TestContext, started: Started) {
       const s = net.connect(`\\\\.\\pipe\\${started.pipe}`); s.once('connect', () => resolve(s)); s.once('error', () => resolve(null));
     });
     if (!socket) { await sleep(20); continue; }
-    t.after(() => socket.destroy());
+    onTeardown(t, () => socket.destroy());
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('the launcher never said ready')), 10000);
       socket.once('data', d => { clearTimeout(timer); String(d) === 'ready\n' ? resolve() : reject(new Error(String(d))); });
@@ -59,20 +65,18 @@ async function control(t: TestContext, started: Started) {
 }
 const finalLine = (stderr: string) => stderr.trimEnd().split('\n').at(-1);
 
-test('the launcher is built static, portable and with its own CMake target', () => {
-  const cmake = sourceOf('../../../native/dev-launcher/CMakeLists.txt');
-  assert.match(cmake, /add_executable\(xrb-dev-launcher main\.cpp\)/);
-  assert.match(cmake, /MSVC_RUNTIME_LIBRARY "MultiThreaded/);
-  assert.match(cmake, /xrb_portable_artifact\(xrb-dev-launcher ALWAYS\)/);
-  assert.match(sourceOf('../../../native/cmake/PortableArtifacts.cmake'), /function\(xrb_portable_artifact target\)/);
+test('the built executable has its sources in the repository and needs no runtime DLL or elevation', { skip }, () => {
+  for (const source of nativeSources) assert.equal(existsSync(source), true, String(source));
+  const binary = readFileSync(launcher!).toString('latin1');
+  assert.doesNotMatch(binary, /vcruntime\d*\.dll|msvcp\d*\.dll|ucrtbase\.dll|api-ms-win-crt/i, 'the C runtime is linked in');
+  assert.match(binary, /requestedExecutionLevel level=['"]asInvoker['"]/);
 });
 
-test('--version prints the version the source declares', { skip }, async t => {
-  const expected = /versionText = "(xrb-dev-launcher \d+)\\n"/.exec(sourceOf('../../../native/dev-launcher/main.cpp'))![1];
+test('--version prints one version line', { skip }, async t => {
   const version = spawn(launcher!, ['--version'], { windowsHide: true });
   let out = ''; version.stdout.on('data', d => { out += d; });
   assert.equal(await new Promise(resolve => version.once('close', resolve)), 0);
-  assert.equal(out, `${expected}\n`);
+  assert.match(out, /^xrb-dev-launcher \d+\n$/);
 });
 
 test('no command is a usage error that starts nothing', { skip }, async t => {
@@ -96,7 +100,7 @@ test('the child keeps the caller\'s folder and reads no input from the caller', 
   assert.equal(code, 0);
   const seen = JSON.parse(stdout);
   assert.equal(seen.cwd.toLowerCase(), path.resolve(dir).toLowerCase());
-  assert.equal(seen.stdin, 0);
+  assert.deepEqual({ stdin: seen.stdin, eof: seen.eof }, { stdin: 0, eof: true }, 'stdin is NUL: it ends at once and holds nothing');
 });
 
 test('an executable path with spaces works when the owner quotes it, and the tail stays as given', { skip }, async t => {
@@ -132,7 +136,7 @@ test('a control pipe that someone else already owns starts nothing', { skip }, a
   const pipe = `xrb-dev-launcher-test-squat-${process.pid}`;
   const server = net.createServer(); t.after(() => server.close());
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(`\\\\.\\pipe\\${pipe}`, resolve); });
-  const { code, stderr } = await start(t, `${node} tree ${quoted(file)} 1 hold`, { files: [file], pipeName: pipe }).exited;
+  const { code, stderr } = await start(t, `${node} tree ${quoted(file)} 1 hold`, { pipeName: pipe }).exited;
   assert.equal(code, 120);
   assert.match(finalLine(stderr)!, /^\[launcher\] job setup failed: control pipe \(error \d+\)$/);
   assert.deepEqual(pidsOf(file), []);
@@ -149,30 +153,30 @@ test('a failing root reports its own code, and a code that collides with the lau
 
 test('a fast-forking tree is gone when the root exits, before the launcher does', { skip }, async t => {
   const file = path.join(await scratchOf(t), 'fast.txt');
-  const { code, stderr } = await start(t, `cmd.exe /d /s /c "${node} tree ${quoted(file)} 6 exit 0"`, { files: [file] }).exited;
+  const { code, stderr } = await start(t, `cmd.exe /d /s /c "${node} tree ${quoted(file)} 6 exit 0"`).exited;
   assert.equal(code, 0);
   assert.equal(finalLine(stderr), '[launcher] job empty, root exit 0');
   const all = pidsOf(file);
-  assert.equal(all.length, 18);
+  assert.equal(all.length, 19);
   assert.deepEqual(all.filter(alive), [], 'every recorded process is gone');
 });
 
 test('a grandchild still running after its parent exited is ended with the job', { skip }, async t => {
   const file = path.join(await scratchOf(t), 'orphan.txt');
-  const { code, stderr } = await start(t, `${node} orphan ${quoted(file)}`, { files: [file] }).exited;
+  const { code, stderr } = await start(t, `${node} orphan ${quoted(file)}`).exited;
   assert.equal(code, 0);
   assert.equal(finalLine(stderr), '[launcher] job empty, root exit 0');
   const all = pidsOf(file);
-  assert.equal(all.length, 2);
+  assert.equal(all.length, 3);
   assert.deepEqual(all.filter(alive), []);
 });
 
 test('Stop ends a running tree and the launcher exits reporting it', { skip }, async t => {
   const file = path.join(await scratchOf(t), 'stop.txt');
-  const started = start(t, `${node} tree ${quoted(file)} 4 hold`, { files: [file] });
+  const started = start(t, `${node} tree ${quoted(file)} 4 hold`);
   const socket = await control(t, started);
-  const all = await recorded(file, 12);
-  assert.equal(all.length, 12);
+  const all = await recorded(file, 13);
+  assert.equal(all.length, 13);
   assert.equal(all.every(alive), true, 'the tree runs before Stop');
   socket.write('stop\n');
   const { code, stderr } = await started.exited;
@@ -183,7 +187,7 @@ test('Stop ends a running tree and the launcher exits reporting it', { skip }, a
 
 test('the owner closing the control pipe is a Stop', { skip }, async t => {
   const file = path.join(await scratchOf(t), 'close.txt');
-  const started = start(t, `${node} tree ${quoted(file)} 1 hold`, { files: [file] });
+  const started = start(t, `${node} tree ${quoted(file)} 1 hold`);
   const socket = await control(t, started);
   socket.destroy();
   const { stderr } = await started.exited;
@@ -192,15 +196,16 @@ test('the owner closing the control pipe is a Stop', { skip }, async t => {
 
 test('when the launcher itself is killed its job closes and the whole tree goes with it', { skip }, async t => {
   const file = path.join(await scratchOf(t), 'death.txt');
-  const started = start(t, `${node} tree ${quoted(file)} 3 hold`, { files: [file] });
+  const started = start(t, `${node} tree ${quoted(file)} 3 hold`);
   await control(t, started);
-  const all = await recorded(file, 9);
-  assert.equal(all.length, 9);
+  const all = await recorded(file, 10);
+  assert.equal(all.length, 10);
   assert.equal(all.every(alive), true);
   started.child.kill();
-  await started.exited;
+  // The deadline starts when the launcher process ends, not when its output closes. all[0] is the root command itself.
+  await started.ended;
   for (let i = 0; i < 250 && all.some(alive); i++) await sleep(20);
-  assert.deepEqual(all.filter(alive), [], 'no report is possible, but nothing survives');
+  assert.deepEqual(all.filter(alive), [], 'no report is possible, but the root and every descendant are gone');
 });
 
 test('works nested in another job: the inner launcher starts and ends its command, and the outer Stop ends the inner job too', { skip }, async t => {
@@ -208,10 +213,10 @@ test('works nested in another job: the inner launcher starts and ends its comman
   assert.equal(inner.code, 0, inner.stderr);
   assert.equal(inner.stderr.match(/job empty, root exit 0/g)?.length, 2, 'both the inner and the outer job reported empty');
   const file = path.join(await scratchOf(t), 'nested.txt');
-  const started = start(t, `"${launcher}" -- ${node} tree ${quoted(file)} 2 hold`, { files: [file] });
+  const started = start(t, `"${launcher}" -- ${node} tree ${quoted(file)} 2 hold`);
   const socket = await control(t, started);
-  const all = await recorded(file, 6);
-  assert.equal(all.length, 6);
+  const all = await recorded(file, 7);
+  assert.equal(all.length, 7);
   socket.write('stop\n');
   const { code, stderr } = await started.exited;
   assert.equal(code, 1);

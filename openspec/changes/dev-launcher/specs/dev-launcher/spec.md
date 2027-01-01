@@ -1,3 +1,7 @@
+## Purpose
+
+Runs a Dev command inside its own Windows Job Object so that Stop ends every descendant and reports whether the job is empty.
+
 ## ADDED Requirements
 
 ### Requirement: A Dev command runs inside its own Job Object from its first instruction
@@ -28,13 +32,18 @@ The launcher SHALL pass the text after `--` as the child's command line unchange
 - **WHEN** the owner spawns the launcher with an IPC channel and the worker sends `ready` and answers `activate`
 - **THEN** both messages arrive
 
-### Requirement: Stop and exit are reported truthfully
+### Requirement: Stop ends the whole tree
 
-On a request through its control pipe, or when the pipe's owner closes it, the launcher SHALL terminate the job and wait until it has no active process. The pipe SHALL be limited to the launcher's logon session. After any end of the root it SHALL end leftover members and exit only once the job is empty. Its last stderr line SHALL say `job empty, root exit <code>` (with `stopped` after a Stop), `job not empty: <n> processes`, or what could not be confirmed. A control pipe that cannot be served or an unreadable root result SHALL be reported as such, never as a Stop or a root result. Exit codes 120 to 124 are the launcher's own; a root code in 120 to 125 is returned as 125.
+On a request through its control pipe, or when the pipe's owner closes it, the launcher SHALL terminate the job and wait until it has no active process. The pipe SHALL be limited to the launcher's logon session. A pipe that cannot be served SHALL be reported as such, never as a Stop.
 
 #### Scenario: Stop
 - **WHEN** the owner writes to the control pipe while the tree runs
 - **THEN** the tree is gone, the launcher exits with the last line `job empty, root exit 1, stopped`
+
+
+### Requirement: Exit reports the job truthfully
+
+After any end of the root the launcher SHALL end leftover members and exit with the root's code only once the job is empty; if the job still has active processes after ten seconds it SHALL exit 122. Its last stderr line SHALL say `job empty, root exit <code>` (with `stopped` after a Stop), `job not empty: <n> processes`, or what could not be confirmed. Exit codes 120 to 124 are the launcher's own; a root code in 120 to 125 is returned as 125.
 
 #### Scenario: The launcher is killed
 - **WHEN** the launcher process is terminated

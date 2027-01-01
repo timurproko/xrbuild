@@ -105,7 +105,8 @@ bool ownerGone(DWORD error) { return error == ERROR_BROKEN_PIPE || error == ERRO
 DWORD WINAPI control(void* arg) {
   auto c = static_cast<Control*>(arg);
   DWORD n = 0; char byte = 0;
-  if (!ConnectNamedPipe(c->pipe, nullptr) && GetLastError() != ERROR_PIPE_CONNECTED) { c->failed = true; c->error = GetLastError(); }
+  // A client that connected and closed at once (ERROR_NO_DATA) is the owner gone, a Stop like any later disconnect.
+  if (!ConnectNamedPipe(c->pipe, nullptr) && GetLastError() != ERROR_PIPE_CONNECTED && !ownerGone(GetLastError())) { c->failed = true; c->error = GetLastError(); }
   else if (!WriteFile(c->pipe, "ready\n", 6, &n, nullptr) || n != 6) { if (!ownerGone(GetLastError())) { c->failed = true; c->error = GetLastError(); } }
   else if (!ReadFile(c->pipe, &byte, 1, &n, nullptr) && !ownerGone(GetLastError())) { c->failed = true; c->error = GetLastError(); }
   // A request or a closed pipe is a Stop. A pipe that cannot be served ends the run too, since it can no longer be
@@ -190,7 +191,11 @@ int wmain() {
 
   HANDLE waits[] = {child.hProcess, stop};
   const DWORD waited = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
-  const bool stopped = waited == WAIT_OBJECT_0 + 1 && !ctl.failed;
+  // The control thread's result is read only when its event ended the wait (it writes before it signals); when the root
+  // exited first, the root's exit is the result and a racing thread is ignored.
+  const bool controlEnded = waited == WAIT_OBJECT_0 + 1;
+  const bool controlFailed = controlEnded && ctl.failed;
+  const bool stopped = controlEnded && !controlFailed;
   const DWORD waitError = waited == WAIT_FAILED ? GetLastError() : 0;
   // Every way out ends the whole job: leftovers of a root that exited on its own are killed like a Stop.
   TerminateJobObject(job, 1);
@@ -206,7 +211,7 @@ int wmain() {
     say("[launcher] root exit unknown (error " + std::to_string(waitError ? waitError : GetLastError()) + ")\n");
     ExitProcess(codeReport);
   }
-  if (ctl.failed) {
+  if (controlFailed) {
     say("[launcher] control pipe failed (error " + std::to_string(ctl.error) + "); job empty, root exit " + std::to_string(root) + "\n");
     ExitProcess(codeReport);
   }

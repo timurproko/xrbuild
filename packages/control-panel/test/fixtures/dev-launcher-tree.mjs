@@ -12,7 +12,8 @@ const child = (childMode, ...args) => {
   record(c.pid);
   return c;
 };
-const until = async (count) => { while (recorded() < count) await new Promise(r => setTimeout(r, 10)); };
+// Every wait is bounded: a fixture that cannot finish its setup ends itself.
+const until = async (count) => { const end = Date.now() + 30000; while (recorded() < count) { if (Date.now() > end) process.exit(70); await new Promise(r => setTimeout(r, 10)); } };
 // A finite backstop: a containment failure must not leave a detached process running after the test.
 const idle = () => { setInterval(() => {}, 1000); setTimeout(() => process.exit(0), 120000); };
 
@@ -21,22 +22,24 @@ if (mode === 'idle') idle();
 else if (mode === 'forker') { child('idle'); child('idle'); idle(); }
 else if (mode === 'tree') {
   // tree <file> <forkers> <exit|hold> [code]: a burst of forkers, then the root exits (or holds for Stop).
+  record(process.pid);
   const forkers = Number(rest[0]);
   for (let i = 0; i < forkers; i++) child('forker');
-  await until(forkers * 3);
+  await until(forkers * 3 + 1);
   if (rest[1] === 'hold') idle(); else process.exit(Number(rest[2] ?? 0));
 } else if (mode === 'orphan') {
   // The middle process starts the grandchild and exits before the root does.
+  record(process.pid);
   const mid = child('spawner');
-  await until(2);
-  if (mid.exitCode === null) await new Promise(resolve => mid.once('exit', resolve));
+  await until(3);
+  if (mid.exitCode === null) await Promise.race([new Promise(resolve => mid.once('exit', resolve)), new Promise(resolve => setTimeout(() => process.exit(70), 30000))]);
   process.exit(0);
 } else if (mode === 'spawner') { child('idle'); process.exit(0); }
 else if (mode === 'probe') {
   // What the launcher gave this process: its folder and how much input it can read from the caller (none, when stdin is NUL).
   let bytes = 0; const report = (extra = {}) => { console.log(JSON.stringify({ cwd: process.cwd(), stdin: bytes, ...extra })); process.exit(0); };
-  process.stdin.on('data', d => { bytes += d.length; }); process.stdin.on('end', () => report());
-  setTimeout(() => report({ hung: true }), 3000);
+  process.stdin.on('data', d => { bytes += d.length; }); process.stdin.on('end', () => report({ eof: true }));
+  setTimeout(() => report({ eof: false }), 3000);
 } else if (mode === 'exit') process.exit(Number(rest[0] ?? 0));
 else if (mode === 'ipc') {
   // The prepared worker's shape: ready to the owner, then an activate message back.
