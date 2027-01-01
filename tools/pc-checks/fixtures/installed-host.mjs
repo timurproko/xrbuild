@@ -29,5 +29,7 @@ if (state === 'exit') {
   console.log(`@status ${JSON.stringify(state === 'failed'
     ? { uptimeS: 4, pageFps: 60, handState: 'failed', handsHz: 0, hands: 0 }
     : { uptimeS: 8, pageFps: 60, handState: 'running', handsHz: 56.9, hands: 1 })}`);
+  // Each line on stdin asks for one status line cut off mid-way, as a garbled status line reaches the capture.
+  process.stdin.on('data', () => console.log('@status {"uptimeS": 9, "pageFps": 60, "handSt'));
   process.stdin.resume();
 }

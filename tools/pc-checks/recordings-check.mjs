@@ -13,10 +13,10 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   const recorder = '/api/panel-extensions/bundled%3Ahand-recorder/';
   step(`starting ${run.label} with its saved settings. The first start after an update can take a few minutes.`);
   await run.start({ handTimeline: false });
-  const results = [], faults = [], used = new Set();
+  const results = [], faults = [], missing = [], used = new Set();
   if (wants('capture')) { begin('capture'); await photoAndHands(); }
   if (wants('video')) { begin('video'); await video(); }
-  return { phases: [], results, faults };
+  return { phases: [], results, faults, missing };
 
   // One test, every format this GPU records, both views of the Station display: each clip is recorded in 2D, then in 3D, and read back the same way.
   async function video() {
@@ -40,7 +40,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     // Saving ends by itself once the clip settles; one 5 s budget covers every read and sleep, and a read that misses it is 'not read', never a live recorder; the last phase it did read stands.
     const settleBy = Date.now() + 5000, budget = () => Math.max(1, settleBy - Date.now());  let left = phaseOf(await listed(budget()));
     while (left !== 'idle' && left !== 'not read' && Date.now() < settleBy) { await sleep(Math.min(500, budget())); const seen = phaseOf(await listed(budget())); if (seen !== 'not read') left = seen; }
-    if (left !== 'idle' && left !== 'not read') faults.push(`Video teardown: the recorder is still ${left}.`);
+    if (left === 'not read') missing.push('Video teardown: the library could not be read.'); else if (left !== 'idle') faults.push(`Video teardown: the recorder is still ${left}.`);
     results.push(`Video teardown: ${left === 'idle' ? 'no recording is left running' : left === 'not read' ? 'not checked, the library could not be read' : `still ${left}`}.`);
   }
 
@@ -183,6 +183,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const unproven = !switched.error && !moved;
     const stopped = await api(run.port, 'POST', '/api/screenshots/video-stop', {}).catch(error => ({ error: error.message }));
     const library = await listed(), clip = library?.videos.find(entry => entry.id === started.id);
+    if (library === null) missing.push('Video resize: the library could not be read.');
     results.push(`Video resize${unproven ? ' NOT PROVEN (the display kept its mode and size when its view was changed, so the clip was not resized)' : ''}: ${switched.error ? `the display could not change view (${switched.error})` : library === null ? 'the library could not be read afterwards' : clip ? `the clip is ${clip.state}, ${(clip.durationMs / 1000).toFixed(1)} s${clip.reason ? ` (${clip.reason})` : ''}` : 'no clip was kept'}${stopped.error ? `; stopping answered ${stopped.error}` : ''}; the recorder is ${phaseOf(library)}.`);
     if (clip) results.push(await decodes('Video resize', clip));
     step('closing the app while a video records.');
@@ -191,7 +192,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     if (!fresh('Video app end', second.id)) return;
     await sleep(2000);
     const before = await listed();
-    if (before === null) { results.push('Video app end: not tested, the library could not be read before the app closed.'); return; }
+    if (before === null) { results.push('Video app end: not tested, the library could not be read before the app closed.'); missing.push('Video app end: the library could not be read.'); return; }
     await run.stopRun();
     let ended = null, after = null;
     for (let i = 0; i < 20 && !ended; i++) {
@@ -199,7 +200,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
       const found = after?.videos.find(entry => entry.id === second.id);
       if (found && found.state !== 'recording') ended = found; else await sleep(500);
     }
-    if (after === null) { results.push('Video app end: not checked, the library could not be read afterwards.'); return; }
+    if (after === null) { results.push('Video app end: not checked, the library could not be read afterwards.'); missing.push('Video app end: the library could not be read.'); return; }
     const saved = ended ? `the clip was saved as ${ended.state}, ${(ended.durationMs / 1000).toFixed(1)} s${ended.reason ? ` (${ended.reason})` : ''}` : 'the clip was not saved after the app closed';
     if (ended) results.push(await decodes('Video app end', ended));
     results.push(`Video app end: ${saved}; ${after.videos.length === before.videos.length + (ended ? 1 : 0) ? 'no duplicate clip' : `${after.videos.length - before.videos.length} clips were added`}; the recorder is ${phaseOf(after)}.`);

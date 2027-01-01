@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { eyeFaults, eyeResults, eyesCheck, mediaSyncLine, mediaSyncSummary, photoLines, photoReading } from './eyes-check.mjs';
+import { eyeFaults, eyeGaps, eyeResults, eyesCheck, mediaSyncLine, mediaSyncSummary, photoLines, photoReading } from './eyes-check.mjs';
 import { partsFor } from './parts.mjs';
 
 const stereo = (mode, over = {}) => ({ width: 3360, height: 1760, layout: 'sbs', scene: 'app', mode, mono: null, bytes: 90000,
@@ -88,6 +88,22 @@ test('a photo whose image does not come back did not open again, and the run fai
   assert.deepEqual([passed, lines, faults], [false, ['      the photo did not open again (the panel answered 404)'], ['Photo did not open again.']]);
   assert.deepEqual(eyeFaults([lane('Cable · XR Build Dev · Dev server', [{ name: 'MR', mode: 'mr', reading }, { name: 'VR (back)', mode: 'vr', reading: stereo('vr') }])]),
     ['Cable MR: Photo did not open again.']);
+});
+
+// XR2-1238: a run that took no valid photo reads incomplete, with each photo that is not one: none taken, one the panel did not
+// take, a mono fallback, and a VR photo with neither box seen; a lane skipped took none. A photo that passed or shows the product
+// wrong is a reading. The readings are the fixtures above and the panel's answers to a refused capture.
+test('a photo not taken, a mono fallback, a VR photo with no box seen and a skipped lane are missing, and a reading is not', () => {
+  const missing = (asked, photo) => photoLines(asked, photo).missing;
+  assert.deepEqual([missing('vr', stereo('vr')), missing('mr', roomShot()), missing('mr', stereo('mr')), missing('vr', stereo('mr'))], [[], [], [], []]);
+  assert.deepEqual(missing('vr', null), ['No photo.']);
+  assert.deepEqual(missing('vr', { error: 'the photo was not taken (POST /api/screenshots/capture answered 409: No headset run is drawing)' }), ['Photo not taken.']);
+  assert.deepEqual(missing('vr', { bytes: 0, opened: false, error: 'the photo did not open again (the panel answered 404)' }), []);
+  assert.deepEqual(missing('mr', roomShot({ mode: null, mono: 'The headset session was paused' })), ['Mono photo.']);
+  assert.deepEqual(missing('vr', stereo('vr', { markers: { magentaLeft: 0, cyanLeft: 0, magentaRight: 0, cyanRight: 0, verdict: 'neither box was visible (the app may hide them, or it is not the app scene)' } })), ['No box seen.']);
+  const phases = [{ name: 'VR (at start)', mode: 'vr', reading: stereo('vr') }, { name: 'MR', mode: 'mr', reading: roomShot({ mode: null, mono: 'The headset session was paused' }) }, { name: 'VR (back)', mode: 'vr' }];
+  assert.deepEqual(eyeGaps([lane('Cable · XR Build Dev · Dev server', phases), { name: 'Wi-Fi · XR Build Dev · Dev server', skipped: 'No Quest answered over Wi-Fi.' }]),
+    ['Cable MR: Mono photo.', 'Cable VR (back): No photo.', 'Wi-Fi: skipped.']);
 });
 
 test('a mono system photo is logged with its case, as mono, and is never a pass', () => {

@@ -98,6 +98,8 @@ export class DebugTests {
     let writes = Promise.resolve(), journalError: unknown, incomplete = false;
     // What the check found broken in what it tested, each as a short sentence: any one makes the run failed, not incomplete.
     const faults: string[] = [], fault = (text: string | null) => { if (text && !faults.includes(text)) faults.push(text); };
+    // What the check took that is not a valid reading, each as a short sentence: the run's reason when it reads incomplete.
+    const gaps: string[] = [];
     const startedParts: string[] = [], bench = ['turn','tune'].includes(run.check);
     const complete = (id: string) => {if (!run.completed.includes(id)) run.completed.push(id);};
     const update = (stage: string) => {
@@ -160,6 +162,7 @@ export class DebugTests {
       },
       measurements: outcome => {
         for (const text of outcome.faults ?? []) fault(diagnosticText(text));
+        for (const text of (outcome.missing ?? []).map(diagnosticText)) { incomplete = true; if (!gaps.includes(text)) gaps.push(text); }
         for (const [index,phase] of (outcome.phases ?? []).entries()) {
           if (!phase.samples.some(s => Number.isFinite(s.pageFps))) incomplete = true;
           observations.push({ part:startedParts[index] ?? run.current, samples: phase.samples.map(sample => Object.fromEntries(Object.entries(sample).filter(([key,value]) => ['t','pageFps','frameMs','handsHz','hands','eyeW','eyeH'].includes(key) && typeof value === 'number' && Number.isFinite(value)))) });
@@ -180,7 +183,7 @@ export class DebugTests {
           const parts = choices.find(c=>c.id === run.check)!.parts.filter(p=>run.part === 'all' || p.id === run.part);
           if (!parts.every(p=>run.completed.includes(p.id))) incomplete = true;
           run.outcome = faults.length ? 'failed' : incomplete ? 'incomplete' : 'recorded';
-          run.instruction = faults.length ? faults.join(' ') : incomplete ? 'Required observations are missing.' : 'Measurements recorded.'; break;
+          run.instruction = faults.length ? faults.join(' ') : incomplete ? gaps.join(' ') || 'Required observations are missing.' : 'Measurements recorded.'; break;
         } catch (error) {
           signal.throwIfAborted();
           const reason = (error as Error).message; run.diagnostic = reason; run.instruction = reason; update('failed');

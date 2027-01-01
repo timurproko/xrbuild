@@ -76,12 +76,32 @@ test('a check that names its own result broken fails with what it found, and one
   assert.deepEqual([clean.saved.outcome, clean.report.reason], ['recorded', undefined]);
 });
 
-// XR2-979 review: a Video part that still finds a recorder running at teardown is saved failed with that reason; an unobserved one is recorded.
-test('the selected Video part saves a failed outcome with its teardown reason, and an unobserved part stays recorded', async t => {
-  let faults = ['Video teardown: the recorder is still recording.'];
-  const finish = await debugTests(t, async (run, io) => { io.part(run.part); io.measurements({ phases:[], faults }); return []; });
+// XR2-979 review, and the documented rule that a result the run never got leaves it incomplete: a Video part that still finds a recorder running at teardown is failed with that reason, and one whose library could not be read is incomplete.
+test('the selected Video part saves a failed outcome with its teardown reason, and an unread library leaves it incomplete', async t => {
+  let outcome: { faults?: string[]; missing?: string[] } = { faults:['Video teardown: the recorder is still recording.'] };
+  const finish = await debugTests(t, async (run, io) => { io.part(run.part); io.measurements({ phases:[], ...outcome }); return []; });
   const body = {check:'recordings',part:'video',platform:'desktop',app:'bundled:launcher'}, broken = await finish(body);
-  assert.deepEqual([broken.saved.outcome, broken.report.outcome, broken.report.reason], ['failed', 'failed', faults[0]]);
-  faults = [];
-  assert.equal((await finish(body)).saved.outcome, 'recorded');
+  assert.deepEqual([broken.saved.outcome, broken.report.outcome, broken.report.reason], ['failed', 'failed', 'Video teardown: the recorder is still recording.']);
+  outcome = { missing:['Video teardown: the library could not be read.'] };
+  const gap = await finish(body);
+  assert.deepEqual([gap.saved.outcome, gap.report.outcome, gap.report.reason], ['incomplete', 'incomplete', 'Video teardown: the library could not be read.']);
+});
+
+// The ask (XR2-1238): a run that took no valid reading reads incomplete, with what was not valid as its reason, and a broken
+// result still fails it. A check names those readings as its measurements' missing; these are what the Headset stereo photos
+// test gives for a mono fallback photo and a VR photo with neither box seen (eyes-check.test.mjs owns that it does).
+test('a check that names readings that are not valid reads incomplete with them, and failed when it also names a broken result', async t => {
+  let outcome: { faults?: string[]; missing?: string[] } = {};
+  const finish = await debugTests(t, async (run, io) => { io.part(run.part); io.measurements({ phases:[], ...outcome }); return []; });
+  const body = {check:'eyes',part:'cable',platform:'headset',app:'bundled:ui-kit'};
+  const missing = ['Cable MR: Mono photo.', 'Cable VR (back): No box seen.'];
+  outcome = { missing };
+  const gap = await finish(body);
+  assert.deepEqual([gap.saved.outcome, gap.report.outcome, gap.report.reason], ['incomplete', 'incomplete', 'Cable MR: Mono photo. Cable VR (back): No box seen.']);
+  outcome = { missing, faults:['Cable VR (at start): One view drawn twice.'] };
+  const broken = await finish(body);
+  assert.deepEqual([broken.saved.outcome, broken.report.reason], ['failed', 'Cable VR (at start): One view drawn twice.']);
+  outcome = {};
+  const clean = await finish(body);
+  assert.deepEqual([clean.saved.outcome, clean.report.reason], ['recorded', undefined]);
 });

@@ -61,7 +61,6 @@ test('the video route serves the whole file, any byte range of it, a 416 outside
   assert.deepEqual([beyond.status, beyond.headers.get('content-range')], [416, `bytes */${whole.length}`]);
   for (const other of ['20261230-100000-station-zzzz', '../../secret', '']) assert.equal((await fetch(`${base}/video?id=${encodeURIComponent(other)}`)).status, 404, `an id outside the store: ${other}`);
 });
-
 test('saving an eye stages the export in the user folder, streams it and removes it; a mono clip has none to choose', async t => {
   const calls: { input: unknown; eye: Eye; stagedIn: string; maxBytes?: number }[] = [];
   const { base, id, service, file } = await serve(t, async (input, output, eye, _signal, maxBytes) => {
@@ -84,7 +83,6 @@ test('saving an eye stages the export in the user folder, streams it and removes
   assert.equal((await fetch(`${base}/video-eye?id=${mono.id}&eye=left`)).status, 409);
   assert.equal(calls.length, 1, 'a mono clip never reaches the encoder');
 });
-
 test('a failed export answers with its reason and leaves nothing staged; a closed download stops the export', async t => {
   let aborted = false;
   const { base, id, service } = await serve(t, async (_input, output, eye, signal) => {
@@ -109,7 +107,6 @@ test('a failed export answers with its reason and leaves nothing staged; a close
   for (let waited = 0; waited < 2000 && (await fs.readdir(service.video.store.exportRoot)).length; waited += 20) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(await fs.readdir(service.video.store.exportRoot), []);
 });
-
 // Intent: review finding contain-video-storage. The clip being written is neither played nor exported while it is the active one.
 test('the active clip is not played or exported and a stopped one is', async t => {
   const { base, id, service } = await serve(t, async (_input, output) => { await fs.writeFile(output, Buffer.from('eye')); });
@@ -145,21 +142,18 @@ test('deleting or revealing a capture affects only the selected kind when a phot
   assert.equal((await post('delete', 'photo')).status, 200);
   assert.deepEqual(await service.store.list(), []);
 });
-
 test('deleting a video removes its file and record', async t => {
   const { base, id, service } = await serve(t);
   const response = await fetch(`${base}/delete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, kind: 'video' }) });
   assert.equal(response.status, 200);
   assert.deepEqual(await service.video.list(), []);
 });
-
 // Intent: XR2-1065 finding serve-and-export-one-playable-clip at 740ce6c: a file shorter than its playable prefix is no clip, for playback and for an eye.
 test('a clip shorter than its playable part is refused, never offered as a shorter download', async t => {
   const { base, id, file, playable } = await serve(t);
   await fs.truncate(file, playable - 1);
   for (const url of [`${base}/video?id=${id}`, `${base}/video-eye?id=${id}&eye=left`]) assert.equal((await fetch(url)).status, 404, url);
 });
-
 // Intent: XR2-1065 finding serve-and-export-one-playable-clip: the handle opened for a request is closed when the request cannot go on.
 test('a playback request whose file cannot be read closes the handle it opened', async t => {
   const { base, id, service } = await serve(t);
@@ -177,7 +171,6 @@ test('a playback request whose file cannot be read closes the handle it opened',
   assert.ok(opened > 0);
   assert.equal(closed, opened, 'every handle the request opened is closed');
 });
-
 // Intent: XR2-1065 finding serve-and-export-one-playable-clip at aa34e26: the handle is released also when the stream cannot even be set up.
 test('a playback request whose stream cannot be set up closes the handle it opened', async t => {
   const { base, id, service } = await serve(t);

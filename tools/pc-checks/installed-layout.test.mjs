@@ -47,7 +47,7 @@ async function capture(t, domain, state) {
 for (const domain of [null, 'Example Company']) {
   test(`approved installed capture uses only the fresh ${domain === null ? 'unassigned' : 'assigned'} package log`, windows, async t => {
     const result = await capture(t, domain, 'running');
-    assert.match((await result.run)[0], /reported hand frames/);
+    assert.match((await result.run).results[0], /reported hand frames/);
     const report = fs.readFileSync(result.report.file, 'utf8');
     assert.ok(report.includes(`host.log of this installed run (${result.current}):\n${fs.readFileSync(result.current, 'utf8').trimEnd()}`));
     assert.doesNotMatch(report, /older root must not be used/);
