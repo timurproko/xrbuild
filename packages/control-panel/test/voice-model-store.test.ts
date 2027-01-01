@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { downloadVoiceFiles, missingVoiceFiles, selectVoiceFiles, voiceFiles, voiceStoreRoot, type VoiceFile } from '../src/voice-model-store.ts';
+import { downloadVoiceFiles, missingVoiceFiles, requireVoiceFiles, selectVoiceFiles, voiceFiles, voiceStoreRoot, type VoiceFile } from '../src/voice-model-store.ts';
 
 const core = fileURLToPath(new URL('../../../', import.meta.url));
 const clip = fileURLToPath(new URL('../../../embedded/projects/core/voice-assistant/test/speech/clips/en-color-blue.wav', import.meta.url));
@@ -32,4 +32,5 @@ test('approved model store refuses a changed file and keeps verified downloads',
   const changed = Buffer.from(data); changed[changed.length - 1] ^= 0xff;
   await fs.writeFile(stored, changed);
   assert.deepEqual((await missingVoiceFiles(core, workspace, [recording])).map(file => file.id), ['recorded-english']);
+  await assert.rejects(requireVoiceFiles(core, workspace, [recording]), /Download voice models before continuing: speech-models\/en-color-blue\.wav/);
 });

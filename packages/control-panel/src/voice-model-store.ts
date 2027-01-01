@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { assertWritablePath } from './project-access.ts';
+import { HttpError } from './http.ts';
 
 export interface VoiceFile {
   id: string;
@@ -72,6 +73,12 @@ export async function missingVoiceFiles(core: string, workspace: string, files: 
     if (!await validFile(target, entry)) missing.push(entry);
   }
   return missing;
+}
+
+/** Run and Build name every missing or damaged file so it can be downloaded again. */
+export async function requireVoiceFiles(core: string, workspace: string, files: readonly VoiceFile[]): Promise<void> {
+  const missing = await missingVoiceFiles(core, workspace, files);
+  if (missing.length) throw new HttpError(409, `Download voice models before continuing: ${missing.map(file => file.path).join(', ')}`);
 }
 
 export interface VoiceDownloadOptions {
