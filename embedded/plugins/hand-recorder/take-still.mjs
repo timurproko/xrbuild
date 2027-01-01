@@ -156,28 +156,36 @@ async function removeOnce(root, id, { raw, hash = null, identity = null }) {
   // The claim file stays in the folder, so it is held until the folder leaves its recoverable name in one step; only the
   // renamed folder is then deleted, which can fail or stop half way without recovery ever seeing it.
   const retired = path.join(retiredRoot(root), `${id}-${randomUUID()}`);
-  try { await fs.mkdir(retiredRoot(root), { recursive: true }); await fs.rename(dir, retired); } catch (error) { await fs.rm(lockFile, { force: true }); throw error; }
+  try { await ordinaryDirectory(retiredRoot(root), true); await fs.rename(dir, retired); } catch (error) { await fs.rm(lockFile, { force: true }); throw error; }
   // A removal that fails leaves the copy where only this code looks, and the next clean-up of the take finishes it.
-  await fs.rm(retired, { recursive: true, force: true });
+  await removeOwned(retired);
   return true;
 }
 const retiredRoot = root => path.join(root, '.retired');
+/** Removes a retired copy only while it is still an ordinary directory; a link or file of that name is left alone. */
+async function removeOwned(copy) {
+  const stat = await fs.lstat(copy).catch(missing);
+  if (stat?.isDirectory() && !stat.isSymbolicLink()) await fs.rm(copy, { recursive: true, force: true });
+}
 /** Finishes the removal of this take's own retired journal copies, which live only in the folder this code retires them into. */
 async function sweepRetired(root, id) {
-  const own = new RegExp(`^${id}-[0-9a-f-]{36}$`);
-  for (const name of await fs.readdir(retiredRoot(root)).catch(missing) ?? []) if (own.test(name)) await fs.rm(path.join(retiredRoot(root), name), { recursive: true, force: true });
+  const own = new RegExp(`^${id}-[0-9a-f-]{36}$`), folder = retiredRoot(root);
+  try { await ordinaryDirectory(folder); } catch { return; }
+  for (const name of await fs.readdir(folder).catch(missing) ?? []) if (own.test(name)) await removeOwned(path.join(folder, name));
 }
 /**
  * The content hash of a take's file and the identity it had, read through one open handle: the file must be a regular file
  * within the intake bound, the handle must be the file at the path, and it must not have changed while it was read.
  */
 export async function pinnedRead(raw) {
+  const named = await fs.lstat(raw);
+  demand(named.isFile() && !named.isSymbolicLink() && named.nlink === 1 && named.size <= INPUT_LIMITS.bytes, 'Recording is not the expected file');
   const handle = await fs.open(raw, 'r');
   try {
-    const before = await handle.stat(), atPath = await fs.lstat(raw);
-    demand(before.isFile() && before.size <= INPUT_LIMITS.bytes && before.dev === atPath.dev && before.ino === atPath.ino, 'Recording is not the expected file');
-    const hash = await hashHandle(handle, before.size), after = await handle.stat();
-    demand(sameIdentity(identityOf(before), after), 'Recording changed while it was read');
+    const before = await handle.stat();
+    demand(before.isFile() && before.nlink === 1 && before.dev === named.dev && before.ino === named.ino, 'Recording is not the expected file');
+    const hash = await hashHandle(handle, before.size), after = await handle.stat(), atPath = await fs.lstat(raw);
+    demand(sameIdentity(identityOf(before), after) && sameIdentity(identityOf(after), atPath), 'Recording changed while it was read');
     return { hash, identity: identityOf(after) };
   } finally { await handle.close(); }
 }

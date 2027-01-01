@@ -12,7 +12,7 @@ import { RecordingLibrary, handsPlace } from '../library.mjs';
 import { openRecording } from '../input-reader.mjs';
 import { PointSampler } from '../framing.mjs';
 import { FLOATS, encodeFrameTable, frameTableBuilder } from '../frame-table.mjs';
-import { TakeChangedError, identityOf, readStill, removeVerifiedJournal, stillPath, writeStill } from '../take-still.mjs';
+import { TakeChangedError, identityOf, readStill, pinnedRead, removeVerifiedJournal, stillPath, writeStill } from '../take-still.mjs';
 import { createPanelExtension } from '../server.mjs';
 import { RecordingLibraries } from '../library-set.mjs';
 import { rawJSON } from '../format.mjs';
@@ -29,11 +29,11 @@ const hashOf = async file => createHash('sha256').update(await fs.readFile(file)
 const usual = i => { const left = hand(1, -1, 0), right = hand(2, 1, 1); return i % 2 ? (i % 3 ? [left, right] : [right, left]) : [left]; };
 
 /** A take saved by the Recorder's own writer: `count` frames 10 ms apart, each holding the hands `hands(i)` lists. */
-async function save(userHome, count, { keepJournal = false, hands = usual } = {}) {
+async function save(userHome, count, { keepJournal = false, hands = usual, every = 100 } = {}) {
   const h = track(), writer = await createCaptureWriter(handsPlace(userHome), { tracks: [h] });
   for (let i = 0; i < count; i++) {
     assert.ok(writer.enqueue(candidate(event(h, i * 10, i + 1, i + 1, { type: 'publication', sample: frameAt(i + 1, i * 10, hands(i)) })), i + 1));
-    if (i % 2 === 1) await writer.checkpoint(i * 10);
+    if (i % every === every - 1) await writer.checkpoint(i * 10);
   }
   await writer.checkpoint(count * 10);
   const move = fs.rename;
@@ -345,7 +345,7 @@ test('a mixed take never yields the payload read after an edit, even when the ed
 
 test('a tile for a frame with 255 hands stays within the small still both times it is asked for and reads only that', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), crowd = () => Array.from({ length: 255 }, (_, i) => hand(i + 1, i % 2 ? 1 : -1, i / 1000));
-  const { entry } = await save(userHome, 4, { hands: crowd }), raw = rawOf(userHome, entry.id), extension = await service(t, userHome);
+  const { entry } = await save(userHome, 4, { hands: crowd, every: 2 }), raw = rawOf(userHome, entry.id), extension = await service(t, userHome);
   const size = (await fs.stat(stillPath(raw))).size;
   assert.ok(size <= 64 * 1024, `the still written at save is ${size} bytes`);
   for (const visit of [1, 2]) {
@@ -502,15 +502,41 @@ test('a journal copy whose removal failed is removed by the next clean-up of the
   // Folders that only look like this take's retired copy: beside the journals, and inside the folder retired copies go to, under another take's number.
   const lookalike = path.join(root, `.retired-${entry.id}-${'0'.repeat(36)}`), other = path.join(root, '.retired', `${ID}-${'0'.repeat(36)}`);
   await fs.mkdir(lookalike); await fs.mkdir(other, { recursive: true });
+  // A link in the retired folder under this take's own name, standing for a folder that is not a retired copy: it is never followed or removed.
+  const outside = path.join(root, 'outside-folder'), linked = path.join(root, '.retired', `${entry.id}-${'1'.repeat(36)}`);
+  await fs.mkdir(outside); await fs.writeFile(path.join(outside, 'keep.txt'), 'x'); await fs.symlink(outside, linked, 'junction');
   const remove = fs.rm; let refused = 0;
   fs.rm = async (target, ...rest) => { if (path.dirname(String(target)) === path.join(root, '.retired') && String(target).includes(entry.id) && !refused++) throw new Error('the copy is held'); return remove(target, ...rest); };
   try { await assert.rejects(removeVerifiedJournal(root, entry.id, { raw }), /the copy is held/, 'a failed removal is reported, so it is tried again'); } finally { fs.rm = remove; }
-  const left = async () => (await fs.readdir(path.join(root, '.retired'))).filter(name => name.startsWith(entry.id));
+  const left = async () => (await fs.readdir(path.join(root, '.retired'))).filter(name => name.startsWith(entry.id) && name !== path.basename(linked));
   assert.equal((await left()).length, 1, 'the failed removal left one retired copy');
   await assert.rejects(fs.stat(writer.dir), { code: 'ENOENT' });
   await removeVerifiedJournal(root, entry.id, { raw });
   assert.deepEqual(await left(), [], 'the copy is gone');
-  await fs.access(lookalike); await fs.access(other);
+  await fs.access(lookalike); await fs.access(other); await fs.access(path.join(outside, 'keep.txt'));
+  assert.ok((await fs.lstat(linked)).isSymbolicLink(), 'the link itself is untouched');
+});
+
+test('a failed journal removal during Delete leaves the take whole, and deleting again finishes it and frees the retired copy', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), { entry, writer } = await save(userHome, 20, { keepJournal: true }), raw = rawOf(userHome, entry.id), root = path.dirname(raw), extension = await service(t, userHome);
+  const remove = fs.rm; let refused = 0;
+  fs.rm = async (target, ...rest) => { if (path.dirname(String(target)) === path.join(root, '.retired') && !refused++) throw new Error('the copy is held'); return remove(target, ...rest); };
+  try { await assert.rejects(extension.request('delete', 'POST', { id: entry.id, revision: entry.revision }), /the copy is held/); } finally { fs.rm = remove; }
+  await fs.access(raw); await assert.rejects(fs.stat(writer.dir), { code: 'ENOENT' });
+  assert.equal((await fs.readdir(path.join(root, '.retired'))).length, 1, 'the failed removal left one retired copy and the take is still there');
+  assert.deepEqual(await extension.request('delete', 'POST', { id: entry.id, revision: entry.revision }), { deleted: entry.id });
+  assert.deepEqual(await fs.readdir(path.join(root, '.retired')), [], 'the retry freed the copy');
+});
+
+test('a take edited after its digest was read is not certified, even when the edit keeps its size and modification time', { skip: !apiFile }, async t => {
+  const dir = await scratch(t), file = path.join(dir, 'take.json'), other = path.join(dir, 'other.json');
+  await fs.writeFile(file, 'a'.repeat(4096)); await fs.writeFile(other, 'b'.repeat(4096));
+  const before = await fs.stat(file); await fs.utimes(other, before.atime, before.mtime);
+  const lstat = fs.lstat; let calls = 0;
+  // The second look at the path is the one after the hash: the edit lands between the hash and that look.
+  fs.lstat = async (target, ...rest) => { if (path.resolve(String(target)) === path.resolve(file) && ++calls === 2) { await fs.writeFile(file, await fs.readFile(other)); await fs.utimes(file, before.atime, before.mtime); } return lstat(target, ...rest); };
+  try { await assert.rejects(pinnedRead(file), /changed while it was read/); } finally { fs.lstat = lstat; }
+  assert.equal(calls, 2);
 });
 
 test('a still asked for while Delete wins the race is refused, never answered with the pose read from the deleted take', { skip: !apiFile }, async t => {
@@ -532,7 +558,7 @@ test('a still asked for while Delete wins the race is refused, never answered wi
 
 const crowd = () => Array.from({ length: 255 }, (_, k) => hand(k + 1, k % 2 ? 1 : -1, k / 1000));
 test('the skeleton route serves every frame of a dense 255-hand take in one read, and refuses only a take with more hands than its limit', { skip: !apiFile }, async t => {
-  const userHome = await scratch(t), { entry } = await save(userHome, 40, { hands: crowd }), raw = rawOf(userHome, entry.id), size = (await fs.stat(raw)).size;
+  const userHome = await scratch(t), { entry } = await save(userHome, 40, { hands: crowd, every: 2 }), raw = rawOf(userHome, entry.id), size = (await fs.stat(raw)).size;
   const extension = await service(t, userHome); let table;
   const { opens, bytes } = await reading(raw, async () => { table = await extension.request('skeleton', 'POST', { id: entry.id }); });
   assert.equal(table.count, 40, 'every frame'); assert.equal(table.entries, 40 * 255);

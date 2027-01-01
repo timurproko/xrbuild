@@ -1,7 +1,7 @@
 ## Decisions
 
 - The reader keeps its interface and refusals. It reads 64 KB blocks once, hashing the same bytes it parses, and validates and
-  indexes each event as it goes. Only a file whose header or track descriptor follows its events reads those events a second time.
+  indexes each event as it goes. Only a file whose header or track descriptor follows its events reads those events a second time (the same exception the spec names).
 - An additive optional `observe` argument hands each checked event of a track to a consumer during that same pass. The skeleton
   route and the tile still collect from it, and the first Play judges its events with it, so none of them reads the file again. A viewer asking for a take whose tile job is still queued starts that job at once, so the
   one open makes both. Two cases do read more: a table asked for after a tile-only read has begun reads the take again (the tile
@@ -14,8 +14,8 @@
   hands; the hands are counted as the pass meets them and stop the build at the bound the intake limit implies, so every frame of an
   accepted take is served.
 - A table is cached by file identity (size, modification and change time), built once for concurrent requests, reserved in a
-  bounded budget before it is built and not kept when it alone exceeds the budget.
-- A still is a small JSON beside the take keyed by the same identity. Opening a tile reads only it; a missing, damaged or stale one
+  bounded budget once it is built (the hands are counted while the pass collects them, and stop the build at the intake bound) and not kept when it alone exceeds the budget. Background clean-up of a verified journal may hash the take's raw file; that read belongs to clean-up, not to opening a tile or the viewer.
+- A still is a small JSON beside the take keyed by the same identity. Opening a tile reads only it (the clean-up above aside); a missing, damaged or stale one
   is rebuilt once by an observing read.
 - A journal folder is removed only when it proves it holds nothing the published take lacks (released, not recovered, unlocked,
   hash equal). The remover holds an exclusive claim file inside the folder until it renames the folder away from its recoverable
