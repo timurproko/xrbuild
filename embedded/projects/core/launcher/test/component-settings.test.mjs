@@ -38,6 +38,10 @@ test('saved managed theme updates the actual run entry without remount, capture 
   try {
     state.canvas.clientWidth = 800;
     state.app.setProjection('orthographic');
+    // The catalog is read by an effect after mount, so on a busy machine it can land after componentApp's fixed 30 ms
+    // settle; until it does, Next page stays hidden and the press below captures nothing.
+    for (let i = 0; i < 100 && !cards(state).length; i++) await sleep(10);
+    assert.deepEqual(cards(state).map(c => c.userData.launcherCard.entry.title), ['Scene 1', 'Scene 2', 'Scene 3'], 'the first catalog page is shown before it is paged');
     for (let i = 0; i < 60; i++) state.tick(i * 16);
     const app = state.app, mount = state.handle, next = controls(state).find(c => c.title.text === 'Next page');
     assert.equal(next.themeId, 'accent', 'saved selection is applied on the initial mount');
