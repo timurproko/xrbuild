@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { redrawSettingsCard } from '../run-params/settings-card.js';
 import { liveModeView } from './live-mode.ts';
 
-type EnvironmentRequest = { requestId: string; document: string; color: string };
+type EnvironmentRequest = { requestId: string; document: string; color: string; sent?: number };
 type LiveRun = { projectId: string; startedMs: number; phase: string; platform: string; headset?: { stage?: string; frameReady?: boolean; frameDocument?: string; mrFallback?: boolean; modeUnavailableReason?: string; modeAvailable?: boolean; environmentSession?: number; mode?: { requestId?: string } } };
 type RuntimeSettings = { headset?: { environmentOutput?: string; environment?: EnvironmentRequest; confirmedEnvironment?: EnvironmentRequest } };
 /**
@@ -85,7 +85,7 @@ async function hydrate(entry: Entry, document: string, key: string | null, outpu
     if (receipt?.document === document) entry.confirmed = receipt.color;
     entry.hydrated = true;
     idle(entry);
-    if (!entry.pending && asked?.document === document && asked.requestId !== receipt?.requestId) { entry.pending = { requestId: asked.requestId, color: asked.color }; watch(entry, asked.requestId, document, asked.color); }
+    if (!entry.pending && asked?.document === document && asked.requestId !== receipt?.requestId) { entry.pending = { requestId: asked.requestId, color: asked.color }; entry.latest = asked.requestId; watch(entry, asked.requestId, document, asked.color, CONFIRM_MS - (Date.now() - (asked.sent ?? Date.now()))); }
     redrawSettingsCard();
   } catch {
     // The confirmed color stays shown; this state is read again until it answers or the display state moves on.
@@ -107,8 +107,7 @@ function finish(entry: Entry, requestId: string, warning: string | null, confirm
   if (!active(entry) || entry.pending?.requestId !== requestId) return;
   stop(entry);
   entry.pending = null;
-  // A warning belongs to the attempt that raised it: an older attempt settling never erases a newer attempt's warning.
-  // Only the newest attempt may warn; an older one failing late leaves the newest attempt's outcome alone.
+  // One ownership rule: only the newest attempt (`latest`, also an adopted pick after a reload) may warn or clear its own warning; an older one leaves the newest's outcome alone.
   if (warning) { if (entry.latest === requestId) { entry.warning = warning; entry.warnId = requestId; } }
   else if (!entry.warnId || entry.warnId === requestId) { entry.warning = null; entry.warnId = null; }
   if (confirmed) entry.confirmed = confirmed;
@@ -147,8 +146,8 @@ function expire(entry: Entry, requestId: string, document: string, color: string
 }
 
 /** Follows one request's receipt until the headset confirms it or the deadline passes. */
-function watch(entry: Entry, requestId: string, document: string, color: string): void {
-  entry.expiry ??= setTimeout(() => expire(entry, requestId, document, color), CONFIRM_MS);
+function watch(entry: Entry, requestId: string, document: string, color: string, remaining = CONFIRM_MS): void {
+  entry.expiry ??= setTimeout(() => expire(entry, requestId, document, color), Math.max(0, remaining));
   const read = () => void readSettings(entry).then(held => {
     if (!active(entry) || entry.pending?.requestId !== requestId) return;
     if (held.confirmedEnvironment?.requestId === requestId && held.confirmedEnvironment.document === document) return finish(entry, requestId, null, color);

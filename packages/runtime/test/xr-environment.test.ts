@@ -70,8 +70,8 @@ test('a pick drawn on time that the host did not confirm gives way to the last c
   assert.equal(env.shown, '#222222', 'drawn, its receipt still on its way');
   env.reply({ confirmed: { requestId: 'kept', color: '#111111' }, session: 1, polledAt: 500 });
   assert.equal(env.shown, '#222222', 'a read before its deadline cannot say it was refused');
-  env.reply({ confirmed: { requestId: 'kept', color: '#111111' }, session: 1, polledAt: 1500 });
-  assert.equal(env.shown, '#111111', 'the receipt was refused after the deadline: the confirmed color is back');
+  now = 1500; env.reply({ confirmed: { requestId: 'kept', color: '#111111' }, session: 1, polledAt: 1500 });
+  assert.equal(env.shown, '#111111', 'past its own deadline an unanswered draw stops showing: the confirmed color is back');
   env.reply({ environment: ask('again', '#333333', 5000), confirmed: { requestId: 'kept', color: '#111111' }, session: 1, polledAt: 1600 });
   env.beforeFrame(true); env.afterFrame(() => {}, true);
   env.endSession(); inSession(env);
@@ -102,8 +102,8 @@ test('a pick the host accepted survives an Exit before the next poll, and a refu
   // The newer pick arrives on an earlier reply, while b is still inside its deadline; the later reply is the one that shows b unconfirmed.
   env.reply({ environment: ask('c', '#333333', 5000), confirmed: { requestId: 'a', color: '#111111' }, session: 3, polledAt: 6500 });
   assert.equal(env.shown, '#222222', 'b is still drawn while its deadline has not passed');
-  env.reply({ confirmed: { requestId: 'a', color: '#111111' }, session: 3, polledAt: 7100 });
-  assert.equal(env.shown, '#111111', 'the refused pick is gone on that reply, with the newer pick waiting undrawn');
+  now = 7100; env.reply({ confirmed: { requestId: 'a', color: '#111111' }, session: 3, polledAt: 7100 });
+  assert.equal(env.shown, '#111111', 'the unanswered pick stops showing at its deadline, with the newer pick waiting undrawn');
 });
 
 test('the host answer to the drawn report decides at once, also on the first frame of the next session and after the deadline', (t) => {
@@ -148,4 +148,25 @@ test('a poll read before a counted report cannot set back what that report settl
   assert.equal(env.shown, '#222222', 'the next frame keeps the counted color, before any corrective poll');
   env.reply({ confirmed: { requestId: 'b', color: '#222222' }, session: 1, polledAt: 250 });
   assert.equal(env.shown, '#222222');
+});
+
+test('a counted answer still settles a draw after the conservative deadline, a poll omitting it and a long retry, and an unanswered draw stops showing', (t) => {
+  let now = 0; t.mock.method(performance, 'now', () => now);
+  const env = new XrEnvironment();
+  env.enter({ color: '#000000' }); inSession(env);
+  env.reply({ environment: ask('a', '#111111', 1000), session: 1, polledAt: 0 });
+  now = 900; env.beforeFrame(true); env.afterFrame(() => {}, true);
+  assert.equal(env.shown, '#111111');
+  // A poll that began after the local cutoff, read before the host counted the report, still names the old color.
+  now = 1100; env.reply({ session: 1, polledAt: 1100 });
+  assert.equal(env.shown, '#000000', 'the tentative color stops showing at its deadline');
+  now = 60000; env.settle('a', true);
+  env.beforeFrame(true);
+  assert.equal(env.shown, '#111111', 'the counted answer, however late, is the confirmed color on the next frame, with no corrective poll');
+  const none = new XrEnvironment();
+  none.enter({ color: '#000000' }); inSession(none);
+  now = 0; none.reply({ environment: ask('b', '#222222', 1000), session: 1, polledAt: 0 });
+  none.beforeFrame(true); none.afterFrame(() => {}, true);
+  now = 1200; none.beforeFrame(true);
+  assert.equal(none.shown, '#000000', 'with no answer in the same session the draw is rolled back at its deadline');
 });

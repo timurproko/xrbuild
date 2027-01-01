@@ -14,16 +14,14 @@ export function resolveEnvironment(value: unknown): EnvironmentChoice | undefine
 /** A poll reply as the page read it: what the host serves now, what it has confirmed, and the immersive session it serves. */
 export type EnvironmentReply = { environment?: { requestId: string; color: string; remainingMs: number }; confirmed?: { requestId: string; color: string }; session: number; polledAt: number };
 
-/** How long a drawn pick's report may wait in the ordered report queue (the lease) before nobody is assumed to answer it. */
-const REPORT_WAIT_MS = 5000;
-
 /**
  * The Color this page shows. A live request replaces it only on a frame that can show it (`beforeFrame`), and `afterFrame`
  * reports that request once, after the frame drew it. The host decides whether that report counted and says so in its answer to that
  * very report (`settle`) or, later, in a poll. A drawn pick shows in the session that drew it until then; a new session starts from the
  * last confirmed color, never from an unanswered draw of the old one, and takes that draw's color only once the host says it counted.
- * A refused one gives way to the last confirmed color. Only if no answer ever comes does a pick's deadline, plus the time a report can
- * wait, end it. A poll that began before the last answer cannot overwrite what that answer settled.
+ * A refused one gives way to the last confirmed color. What may be painted and what the host's answer may still settle are separate:
+ * a draw stops showing at its own deadline, but its answer, however late, still settles it (unless a newer answer did). A poll that
+ * began before the last answer cannot overwrite what that answer settled.
  * A reply counts only if it names the host's count for this page's current session: the host counts each session start and
  * exit once (so start k is 2k-1 and exit k is 2k), the page counts the same two events, and anything read before the last
  * of them reached the host is from another session.
@@ -46,11 +44,10 @@ export class XrEnvironment {
   /** The session the host is counting has begun here (after this page reported it). */
   sessionStarted(): void { this.started++; this.inSession = true; this.show(); }
 
-  /** An immersive session ended: its unconfirmed request never draws. A pick already drawn keeps showing until the host answers its report, so one it accepted is not replaced by the older color while the page re-enters. */
+  /** An immersive session ended: its unconfirmed request never draws, and an unanswered draw is no longer painted (its answer still settles it). */
   endSession(): void {
     this.inSession = false;
     this.drop();
-    this.lapse();
     this.show();
   }
 
@@ -64,13 +61,10 @@ export class XrEnvironment {
     this.show();
   }
 
-  private show(): void { this.color = (this.inSession ? this.awaiting.filter(entry => entry.session === this.started).at(-1)?.color : undefined) ?? this.known; }
-
-  /** A drawn pick nobody answered, long after its deadline and the time a report can wait, is retired. */
-  private lapse(): void {
-    const now = performance.now(), before = this.awaiting.length;
-    this.awaiting = this.awaiting.filter(entry => now <= entry.until + REPORT_WAIT_MS || !this.retired.add(entry.requestId));
-    if (this.awaiting.length !== before) this.show();
+  /** Only an unanswered draw of this session and inside its own deadline is painted; anything else is the last confirmed color. */
+  private show(): void {
+    const now = performance.now();
+    this.color = (this.inSession ? this.awaiting.filter(entry => entry.session === this.started && now <= entry.until).at(-1)?.color : undefined) ?? this.known;
   }
 
   /** What one poll read. A reply of another session changes nothing: neither its pick nor its omission. */
@@ -81,8 +75,6 @@ export class XrEnvironment {
       const at = this.awaiting.findIndex(entry => entry.requestId === reply.confirmed!.requestId);
       if (at >= 0) this.awaiting.splice(0, at + 1);
     }
-    // An unconfirmed pick a poll started after its deadline still does not confirm was refused.
-    this.awaiting = this.awaiting.filter(entry => reply.polledAt <= entry.until || !this.retired.add(entry.requestId));
     this.show();
     const asked = reply.environment;
     if (!asked) { this.wanted = undefined; return; }
@@ -97,13 +89,14 @@ export class XrEnvironment {
   }
 
   beforeFrame(owned: boolean): void {
-    this.lapse();
+    this.show();
     if (this.wanted && performance.now() > this.wanted.until) this.drop();
     if (owned && this.wanted) this.color = this.wanted.color;
   }
 
   afterFrame(report: (stage: string) => void, owned: boolean): void {
     if (!owned || !this.wanted) return;
+    if (this.awaiting.length >= 32) this.awaiting.shift();
     this.awaiting.push({ requestId: this.wanted.requestId, color: this.wanted.color, until: this.wanted.until, session: this.started });
     this.retired.add(this.wanted.requestId);
     report(`environment:${this.wanted.requestId}:ok`);
