@@ -5,4 +5,3 @@
 - [x] 1.3 Video in the capture slot, drawer tiles and viewer with eye switch and Save menu
 - [x] 1.4 Keep Browser and Headset video off with their reasons and add a Video part to the Debug Tests recorder check
 - [x] 1.5 The Recorder's Video format setting, offering the formats this GPU records
-- [ ] 1.6 Windows proof: app-host Start adopts the panel reservation and refuses a wrong or missing identity with its own reply and unchanged files (not proven where the GPU refuses first)
