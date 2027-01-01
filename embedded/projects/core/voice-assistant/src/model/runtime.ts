@@ -5,6 +5,8 @@
  * file is refused, never run.
  */
 export const RUNTIME_HOST = 'https://cdn.jsdelivr.net/npm/';
+/** The commands model: Google's FunctionGemma 270M, converted for ONNX Runtime. */
+export const MODEL_ID = 'onnx-community/functiongemma-270m-it-ONNX';
 
 export interface RuntimeFile { path: string; sha256: string }
 
@@ -31,12 +33,20 @@ const blobUrl = (bytes: ArrayBuffer | string, type: string) => URL.createObjectU
 
 /** What the app uses of transformers.js. */
 export interface Transformers {
-  env: { backends: { onnx: { wasm?: { wasmPaths: unknown } } }; cacheDir?: string; localModelPath?: string; allowLocalModels?: boolean; allowRemoteModels?: boolean; remoteHost?: string };
+  env: { backends: { onnx: { wasm?: { wasmPaths: unknown } } }; cacheDir?: string; localModelPath?: string; allowLocalModels?: boolean; allowRemoteModels?: boolean; remoteHost?: string; useBrowserCache?: boolean };
   AutoTokenizer: { from_pretrained(id: string): Promise<{
     apply_chat_template(messages: unknown, options: unknown): unknown;
     batch_decode(tokens: unknown, options: unknown): string[];
   }> };
   AutoModelForCausalLM: { from_pretrained(id: string, options: unknown): Promise<{ generate(inputs: unknown): Promise<unknown>; dispose?(): Promise<void> }> };
+}
+
+export function configureGemmaEnvironment(env: Transformers['env'], options: { cacheDir?: string; localModelPath?: string; modelHost?: string; useBrowserCache?: boolean }, wasm: { mjs: string; wasm: string }): void {
+  if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = wasm;
+  if (options.cacheDir) env.cacheDir = options.cacheDir;
+  if (options.localModelPath) { env.localModelPath = options.localModelPath; env.allowLocalModels = true; env.allowRemoteModels = false; }
+  if (options.modelHost) env.remoteHost = options.modelHost;
+  if (options.useBrowserCache !== undefined) env.useBrowserCache = options.useBrowserCache;
 }
 
 /** Fetches, checks and loads the runtime; its WebAssembly files are handed to it as checked local copies. */

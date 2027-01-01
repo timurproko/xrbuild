@@ -50,9 +50,12 @@ function pathCandidates(text: string, binary: boolean): PathCandidate[] {
       // A bare UNC host/share can occur by chance inside printable pixel bytes. In binaries, require
       // a string/token boundary or an actual path below the share. Keep v1 review occurrences intact.
       const before = decoded[match.index - 1];
-      const stringEvidence = !binary || !match[0].startsWith('\\\\') || match.index === 0 ||
+      // Generated regex character classes can look like UNC paths; retain their v1 inventory entries.
+      const unicodeClass = !binary && /[-\[]/.test(before) && decoded[match.index + candidate.length] === ']' &&
+        /^(?:\\\\u[0-9a-f]{4}|\\\\-|[.0-9-])+$/i.test(candidate) && (candidate.match(/\\\\u[0-9a-f]{4}/gi)?.length ?? 0) >= 3;
+      const stringEvidence = !unicodeClass && (!binary || !match[0].startsWith('\\\\') || match.index === 0 ||
         /[ "'=:([{<,;|]/.test(before) || (before === '`' && decoded[match.index + candidate.length] === '`') ||
-        /^[^\\/]+[\\/][^\\/]/.test(body);
+        /^[^\\/]+[\\/][^\\/]/.test(body));
       found.push({ index: (string.index ?? 0) + match.index, value: candidate, stringEvidence });
     }
   }

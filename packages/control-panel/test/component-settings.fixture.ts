@@ -38,6 +38,7 @@ export async function componentSettingsFixture(t: TestContext, options: { librar
   // So are the controller mapping rules, which Application > Controllers reads.
   await copyPanelRuntimeModules(core);
   const port = await freePort(), server = createServer({ repo: core, workspace, port });
+  server.panel.voiceTermsDirectory = path.join(root, 'user-data');
   // One virtual screen in place of the machine's own read: that read starts PowerShell, which on a busy CI runner was still
   // running after 9 s while Display showed Refreshing. A test that needs another screen list sets panel.monitors itself.
   server.panel.monitors = async () => monitorNames([{ index: 0, device: '\\\\.\\DISPLAY1', name: 'Generic PnP Monitor', primary: true, width: 1920, height: 1080,

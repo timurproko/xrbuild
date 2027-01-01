@@ -3,7 +3,7 @@ import { loadGemma, type GemmaOptions } from './gemma.ts';
 import type { CommandsModel, ToolDeclaration, VoiceContext } from '../types.ts';
 
 export type WorkerRequest =
-  | { type: 'load'; id: number; options: Pick<GemmaOptions, 'device' | 'modelHost' | 'runtimeHost' | 'dtype'> }
+  | { type: 'load'; id: number; options: Pick<GemmaOptions, 'device' | 'modelHost' | 'runtimeHost' | 'dtype' | 'useBrowserCache'> }
   | { type: 'infer'; id: number; request: { text: string; context: VoiceContext; tools: ToolDeclaration[] } };
 export type WorkerReply =
   | { type: 'progress'; id: number; file?: string; loaded?: number; total?: number; status: string }
