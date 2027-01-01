@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { headsetInputsOf, readProject } from '../src/projects.ts';
+import { projectRunOperation } from '../src/run-operation-snapshot.ts';
+import { runSettingsClient } from './run-settings.client.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
+
+const headsetPackager = { name: 'headset', label: 'Headset', target: 'webxr', needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw Error('No builds in UI fixture'); } };
+
+// The real Display form of a Headset app: the Environment Color swatch sits under Output only in VR at laptop and narrow width,
+// opens the shared picker from the keyboard, saves each edit as the portable Headset value, and MR hides it without discarding it.
+test('Display shows the Environment Color under VR Output, saves each edit and keeps it across MR', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const f = await componentSettingsFixture(t);
+  f.server.panel.packagers = { found: [{ dir: f.core, packager: headsetPackager as any, run: HEADSET_DECLARATION }], problems: [] };
+  f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
+    const until = async (condition: string) => { for (let i = 0; i < 160; i++) { if (await evaluate(condition)) return; await sleep(50); } assert.fail(condition); };
+    const saved = async () => (await f.request('GET', '/api/projects/launcher/portable-run')).json.values?.general?.environment;
+    const untilSaved = async (expected: object) => {
+      for (let i = 0; i < 160; i++) { const value = await saved(); if (JSON.stringify(value) === JSON.stringify(expected)) return; await sleep(50); }
+      assert.deepEqual(await saved(), expected);
+    };
+    const field = (name: string) => `document.querySelector('#component-settings [name="${name}"]')`;
+    const choose = async (name: string, label: string) => {
+      const listed = `[...document.querySelectorAll('.dropdown-list [role="option"]')].some(e => e.textContent.trim() === ${JSON.stringify(label)})`;
+      await until(`!${field(name)}.closest('.dropdown').querySelector('.dropdown-btn').disabled`);
+      await evaluate(`${field(name)}.closest('.dropdown').querySelector('.dropdown-btn').click()`);
+      await until(listed);
+      await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(e => e.textContent.trim() === ${JSON.stringify(label)}).click()`);
+    };
+    let width = 1440;
+    const capture = async (name: string) => {
+      if (!process.env.XRB_ENVIRONMENT_EVIDENCE_DIRECTORY) return;
+      const card = await evaluate(`(() => { const r = document.querySelector('#component-settings').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: Math.min(r.height, 900) }; })()`);
+      const image = await send('Page.captureScreenshot', { format: 'png', clip: { ...card, scale: 1 } });
+      await writeFile(path.join(process.env.XRB_ENVIRONMENT_EVIDENCE_DIRECTORY, `${name}-${width}.png`), Buffer.from(image.data, 'base64'));
+    };
+    const resize = async (next: number) => { width = next; await send('Emulation.setDeviceMetricsOverride', { width, height: 1100, deviceScaleFactor: 1, mobile: false }); await sleep(250); };
+    const press = async (key: string, code: number, text?: string) => {
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode: code, ...(text ? { text } : {}) });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: code });
+    };
+    const settle = () => until(`!document.querySelector('.runtime-settings').textContent.includes('Refreshing')`);
+    await navigate(f.server.url, `!!document.querySelector('#component-settings [name="display"]')`);
+    await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
+    await until(`document.querySelector('button.proj.selected')?.dataset.id === 'launcher' && !!${field('display')}`);
+    await until(`!!document.querySelector('[data-choice="webxr:headset"]') && !document.querySelector('.runtime-settings').textContent.includes('Refreshing')`);
+    await sleep(100);
+    await evaluate(`window.__headsetViewRead = false; document.addEventListener('run-settings-shown', e => { if (e.detail.id === 'launcher') window.__headsetViewRead = true; }); document.querySelector('[data-choice="webxr:headset"]').click()`);
+    await until(`!!${field('headsetMode')} && window.__headsetViewRead`);
+    await settle();
+
+    // MR is the default Output: there is no Environment to offer.
+    assert.equal(await evaluate(`${field('headsetMode')}.value`), 'mr');
+    assert.equal(await evaluate(`!!${field('environmentColor')}`), false, 'MR hides Environment');
+
+    await choose('headsetMode', 'VR');
+    await until(`!!${field('environmentColor')}`);
+    const geometry = () => evaluate(`(() => {
+      const root = document.querySelector('#component-settings'), output = root.querySelector('[name="headsetMode"]').closest('.dropdown').getBoundingClientRect(),
+        swatch = root.querySelector('[data-component-color="environmentColor"]'), round = swatch.getBoundingClientRect(),
+        heading = [...root.querySelectorAll('.runtime-environment .label')].map(e => e.textContent.trim());
+      return { under: round.top >= output.bottom - 1, inside: round.right <= document.documentElement.clientWidth + 1 && round.left >= 0, heading, noViewType: !root.querySelector('[name="environmentView"]') && !root.querySelector('[name="environmentPreset"]'), overflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 };
+    })()`);
+    const laptop = await geometry();
+    assert.deepEqual(laptop, { under: true, inside: true, heading: ['Environment'], noViewType: true, overflow: true }, 'laptop layout');
+    await capture('display-color');
+    await resize(390);
+    await capture('display-color');
+    assert.deepEqual(await geometry(), { under: true, inside: true, heading: ['Environment'], noViewType: true, overflow: true }, 'narrow layout');
+    await resize(1440);
+
+    // The keyboard reaches the Color swatch after Output, Enter opens the shared picker, and the picker edits the saved Color.
+    await evaluate(`${field('headsetMode')}.closest('.dropdown').querySelector('.dropdown-btn').focus()`);
+    await press('Tab', 9);
+    assert.equal(await evaluate(`document.activeElement === document.querySelector('#component-settings [data-component-color="environmentColor"]')`), true, 'Tab from Output lands on the Color swatch');
+    await press('Enter', 13, '\r');
+    await until(`!!document.querySelector('.ds-color-popover') && document.activeElement?.closest('.ds-color-popover')`);
+    await evaluate(`(() => { const hex = document.querySelector('.ds-color-popover .ds-color-hex'); hex.focus(); hex.select(); })()`);
+    await send('Input.insertText', { text: '#336699' });
+    await press('Enter', 13, '\r');
+    await until(`!document.querySelector('.ds-color-popover')`);
+    await untilSaved({ color: '#336699' });
+    await settle();
+    await capture('display-color-picked');
+
+    const run = runSettingsClient(f.server.url);
+    const admitted = async () => {
+      const project = (await readProject(f.local, 'launcher', 'unsorted'))!, { receipt } = await run.view('launcher');
+      return headsetInputsOf(projectRunOperation(project.manifest!, await f.server.panel.runSettings.capture(project, 'headset-run', receipt)));
+    };
+    assert.deepEqual((await admitted()).environment, { color: '#336699' }, 'the saved Color is what a Run is admitted with');
+    assert.equal((await admitted()).mode, 'vr');
+    // Save preset, Reset to defaults and Apply through the Run presets routes: reset clears the Environment, apply brings it back.
+    const { platform, values } = await run.view('launcher');
+    const presetId = await run.addPreset('launcher', platform, 'Blue backdrop', values);
+    const edit = async (body: object) => { const { workingRevision, libraryRevision } = await run.view('launcher'); return run.request('PUT', '/api/projects/launcher/portable-run', { platform, revision: workingRevision, ...(body.action === 'apply' ? { libraryRevision } : {}), ...body }); };
+    assert.equal((await edit({ action: 'clear' })).status, 200);
+    assert.equal((await admitted()).environment, undefined, 'after Reset to defaults a Run is admitted with the app\'s own backdrop');
+    assert.equal((await edit({ action: 'apply', presetId })).status, 200);
+    assert.deepEqual((await admitted()).environment, { color: '#336699' }, 'Apply admits the saved preset\'s Environment');
+    await choose('headsetMode', 'MR');
+    await until(`!${field('environmentColor')}`);
+    await capture('display-mr');
+    await resize(390);
+    await capture('display-mr');
+    await resize(1440);
+    assert.deepEqual(await saved(), { color: '#336699' }, 'MR keeps the saved Environment');
+    await choose('headsetMode', 'VR');
+    await until(`!!${field('environmentColor')}`);
+    assert.equal(await evaluate(`${field('environmentColor')}.value`), '#336699', 'VR brings the Color back');
+
+    // The saved Environment is what the page shows again after a reload, and the form offered Environment only once VR was chosen.
+    await untilSaved({ color: '#336699' });
+    await navigate(f.server.url, `!!document.querySelector('button.proj[data-id="launcher"]')`);
+    await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
+    await until(`${field('environmentColor')}?.value === '#336699'`);
+
+    // Build shows the same Environment group, the same way at both widths, and MR hides it there too.
+    await evaluate(`localStorage.setItem('panel.surface', 'build')`);
+    await navigate(f.server.url, `!!document.querySelector('button.proj[data-id="launcher"]')`);
+    await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
+    await until(`document.querySelector('[data-surface="build"]')?.getAttribute('aria-selected') === 'true'`);
+    await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
+    await until(`${field('environmentColor')}?.value === '#336699'`);
+    assert.deepEqual(await geometry(), { under: true, inside: true, heading: ['Environment'], noViewType: true, overflow: true }, 'Build laptop layout');
+    await capture('build-color');
+    await resize(390);
+    await capture('build-color');
+    assert.deepEqual(await geometry(), { under: true, inside: true, heading: ['Environment'], noViewType: true, overflow: true }, 'Build narrow layout');
+    await resize(1440);
+    await choose('headsetMode', 'MR');
+    await until(`!${field('environmentColor')}`);
+    await capture('build-mr');
+    await resize(390);
+    await capture('build-mr');
+  });
+});
