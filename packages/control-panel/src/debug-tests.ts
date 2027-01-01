@@ -397,7 +397,8 @@ export class DebugTests {
       await this.preparation?.settle(selection).catch(error => this.ports.log(`Could not record the test copy: ${(error as Error).message}`));
       // A Hands take still recording belongs to this run: it is saved before the run's report closes.
       await this.ports.endCaptures?.().catch(error => this.ports.log(`Could not end the capture: ${(error as Error).message}`));
-      run.prompt = null; run.substeps = undefined; run.wait = undefined; update(run.outcome); await writes;
+      // The dots stay in the saved run, so its result screen draws the row where the run ended.
+      run.prompt = null; run.wait = undefined; update(run.outcome); await writes;
       if (journalError) throw journalError;
       // A failed run keeps its reason and the panel's Output lines, so the report alone says why a headset check gave up.
       const output = this.ports.outputLines?.(run.start) ?? [];
