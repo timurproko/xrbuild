@@ -35,7 +35,15 @@ async function prefix(dir,m) {
  */
 async function recoverTake(library,files,id,offlineGeneration) {
   const pinned=await regular(files.take),marker=files.take+'.owner';
-  const note=await boundedJSON(marker).then(r=>r.value,e=>{if(e.code==='ENOENT')return null;throw e;});
+  // A note that is absent is no note; one that is there but unreadable or not a note is an owner that cannot be known.
+  const readNote=async()=>{
+    let found; try{found=await boundedJSON(marker);}catch(e){if(e.code==='ENOENT')return null;throw e;}
+    const v=found.value; demand(v&&typeof v==='object'&&!Array.isArray(v)&&typeof v.id==='string'&&v.owner&&typeof v.owner==='object','Recording owner note is unreadable');
+    return {value:v,hash:found.hash};
+  };
+  // Only the note that was read and judged is removed, and only while it is still that note.
+  const dropNote=async read=>{if(!read)return;const now=await readNote().catch(()=>null);if(now&&now.hash===read.hash)await fs.rm(marker,{force:true});};
+  const read=await readNote(),note=read?.value??null;
   const mayWrite=owner=>{
     if(owner.host===os.hostname())demand(!alive(owner.pid),'Recording owner is alive (including possible PID reuse)');
     else demand(offlineGeneration===id,'Owner is unverifiable; explicit offline generation required');
@@ -46,7 +54,7 @@ async function recoverTake(library,files,id,offlineGeneration) {
     const entry=await library.entry(id);demand(entry.format==='xrtake'&&entry.sha256,'Published recording metadata conflict');
     const reader=await openRecording(files.take);
     try{demand(reader.header.id===id&&entry.createdUtc===reader.header.createdUtc&&entry.duration===reader.header.durationMs/1000&&entry.sha256===reader.hash,'Published recording metadata conflict');if(note){demand(note.id===id&&JSON.stringify(note.owner)===JSON.stringify(reader.origin.owner),'Recording owner note conflict');mayWrite(note.owner);}}finally{await reader.close();}
-    if(note)await fs.rm(marker,{force:true});
+    await dropNote(read);
     return entry;
   }
   const entry=await publishTake(library,files,{id,pinned,authorize:async reader=>{
@@ -56,7 +64,7 @@ async function recoverTake(library,files,id,offlineGeneration) {
     if(reader.stats.sealed)return;
     mayWrite(owner);
   }});
-  if(note)await fs.rm(marker,{force:true});
+  await dropNote(read);
   return entry;
 }
 /** The library that holds `id`: the folder the panel saves Hands takes in, or else the flat one older versions used. */

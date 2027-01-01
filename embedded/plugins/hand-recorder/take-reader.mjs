@@ -38,6 +38,7 @@ async function footerPresent(handle, size, last, chunkCount) {
   return frame.toString('latin1', 0, 4) === INDEX_TAG && frame.readUInt32LE(4) === length && crc32(frame.subarray(12)) === frame.readUInt32LE(8);
 }
 
+const MAX_CLIP_MS = 600 * 1000;
 function checkedHead(head) {
   demand(head && Object.getPrototypeOf(head) === Object.prototype && head.format === 'xrbuild-input-take' && head.version === 4 && typeof head.id === 'string' && UUID.test(head.id) && label(head.createdUtc), 'Unsupported take header');
   demand(head.timeline && head.timeline.clock === 'active-monotonic' && head.timeline.pausedTime === 'excluded' && Number.isFinite(head.timeline.latenessMs) && head.timeline.latenessMs >= 0 && head.timeline.latenessMs <= 1000, 'Unsupported take header');
@@ -55,7 +56,7 @@ export async function openBinaryTake({ absolute, stat, handle, observe, lead }) 
   const headBytes = await scan.take(headLength), headCrc = (await scan.take(4))?.readUInt32LE(0); demand(headBytes && crc32(headBytes) === headCrc, 'Take header checksum failure');
   const head = checkedHead(parseJSON(headBytes)), tracks = head.tracks.map(owned);
   const streams = tracks.map(track => ({ track, watch: undefined, p: progress(), checkpoints: [] })), chunks = [];
-  let total = 0, lastOffset = -1, lastClip = 0, index = null, torn = false, indexCount = 0, frontier = 0;
+  let total = 0, lastOffset = -1, lastClip = 0, index = null, torn = false, indexCount = 0, frontier = 0, timeCount = 0;
   for (;;) {
     const tagBytes = await scan.take(4); if (!tagBytes) { torn = scan.at < stat.size; break; }
     const tag = tagBytes.toString('latin1');
@@ -70,8 +71,8 @@ export async function openBinaryTake({ absolute, stat, handle, observe, lead }) 
     }
     if (tag === TIME_TAG) {
       const body = await scan.take(TIME_BYTES - 4); if (!body) { torn = true; break; }
-      const ms = body.readDoubleLE(0); if (crc32(body.subarray(0, 8)) !== body.readUInt32LE(8) || !Number.isFinite(ms) || ms < frontier) { torn = true; break; }
-      frontier = ms; continue;
+      const ms = body.readDoubleLE(0); if (crc32(body.subarray(0, 8)) !== body.readUInt32LE(8) || !Number.isFinite(ms) || ms <= frontier || ms > MAX_CLIP_MS) { torn = true; break; }
+      demand(++timeCount <= INPUT_LIMITS.indexEntries, 'Take timeline frames exceed their bound'); frontier = ms; continue;
     }
     if (tag !== CHUNK_TAG) { torn = true; break; }
     const header = await scan.take(CHUNK_HEADER - 4); if (!header) { torn = true; break; }
