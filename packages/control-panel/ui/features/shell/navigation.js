@@ -4,7 +4,7 @@ import {isRetiredHandsTool} from '../../shared/models/hands-routes.ts';
 import {rebuildHostInPlace,updateInPlace} from '../console/rebuild-dialog.ts';
 import {mountAppRunHeader} from '../apps/app-run-header.js';
 import {mountStatusBar} from '../console/status-bar.js';
-import {isPanelUnavailable} from '../../shared/models/panel-availability.ts';
+import {isPanelUnavailable,isRestartUndelivered} from '../../shared/models/panel-availability.ts';
 import { waitForRestart } from './restart-wait.js';
 import { beginAway, endAway, watchRestart, watchingRestart } from './panel-away.js';
 import { swapPage } from './panel-swap.js';
@@ -210,7 +210,8 @@ export async function restartPanelWhenIdle(origin=location.origin, { onWaiting =
       await pause(1000); continue;
     }
     if (response.ok) return follow({ ...current, ...body });
-    if (response.status === 503 && body?.error === 'The panel is restarting') return follow({ ...current, restarting: true });
+    // A request the front still held as XR Build restarted fully was not started: that restart is followed instead.
+    if (response.status === 503 && (body?.error === 'The panel is restarting' || isRestartUndelivered({ data: body }))) return follow({ ...current, restarting: true });
     const after = await readRestartPing(safe);
     if (after?.instanceId && after.instanceId !== instanceId) return follow(current);
     return { refused: body?.error || `Restart failed (${response.status})` };

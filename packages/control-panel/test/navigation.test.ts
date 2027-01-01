@@ -7,6 +7,8 @@ import {readToolLinks,validateToolLinks,TOOLS_FILE} from '../src/navigation.ts';
 import {panelOrigin,panelDestination,toolDestination,managedToolDestination,navigationItems,requestedNavigation,menuKeyboard,shouldReportNavigationError,isRestartingResponse,isPanelUnavailable,isReplacementPanel,restartPanelInPlace} from '../ui/features/shell/navigation.js';
 import { MORE_ITEMS, STATUS_ITEMS } from '../ui/features/console/status-bar.js';
 import { appSource } from './app-source.ts';
+import { ApiError } from '../ui/shared/panel-api-error.js';
+import { isRestartUndelivered, RESTART_UNDELIVERED_CODE, RESTART_UNDELIVERED_MESSAGE } from '../ui/shared/models/panel-availability.ts';
 const fixture={id:'tracker',label:'Hand Tracking',url:'http://127.0.0.1:5220/'};
 test('tool links are bounded local navigation metadata, not commands or credentials',()=>{
   assert.deepEqual(validateToolLinks({tools:[{...fixture,command:'ignored'}]}),[fixture]);
@@ -93,6 +95,18 @@ test('a panel that is briefly unreachable is not a failure for background reads'
   assert.equal(isPanelUnavailable(Object.assign(new Error('The panel is restarting'),{status:503})),true);
   assert.equal(isPanelUnavailable(new TypeError("Cannot read properties of undefined (reading 'x')")),false,'code errors still surface');
   assert.equal(isPanelUnavailable(Object.assign(new Error('Provider failed'),{status:500})),false);
+});
+// The front's answer to a press it still held as XR Build restarted fully (panel-front.ts): the press was not started.
+test('a press not started because XR Build restarted fully is said on the page, not taken for the panel being away',async()=>{
+  const answer={error:RESTART_UNDELIVERED_MESSAGE,details:{code:RESTART_UNDELIVERED_CODE}};
+  // The Apps page's requests and the plain errors other pages make from the same answer.
+  for(const error of [new ApiError(503,answer),Object.assign(new Error(answer.error),{status:503})]){
+    assert.equal(isRestartUndelivered(error),true);
+    assert.equal(isPanelUnavailable(error),false,'pages that stay quiet while the panel is away still show it');
+  }
+  assert.equal(isRestartUndelivered(new ApiError(503,{error:'The panel is restarting'})),false);
+  const app=await appSource();
+  assert.match(app,/function report\(e\) \{[\s\S]*?if \(isRestartUndelivered\(e\)\) \{\s*toast\(\{ id: 'panel-restart-undelivered', title: 'XR Build restarted', message: 'This action was not started\. Try it again once XR Build is back\.', tone: 'warn' \}\);\s*return;/);
 });
 test('Rebuild all is a one-shot maintenance link like Rebuild, and only the panel origin offers it in place',()=>{
   assert.equal(requestedNavigation('http://127.0.0.1:5182/?maintenance=rebuild-all').maintenance,'rebuild-all');
