@@ -7,7 +7,7 @@ import { $, initialNavigationRequest, state } from './core.js';
 import { renderRun } from './host-run.js';
 import { activePublicationJob, finishPublicationJob, handPresetStatus, hydrateRunOverrides, lockSavedSettingsWhileRunning, platformFlow, publicationJobTarget, releaseRunSurfacePins, reportPublicationFailure, selected, setPublicationJobView } from './detail.js';
 import { renderDetail } from './workflow.js';
-import { allProjects, holdProjectReloads, liveProjectsShown, loadHost, loadMonitors, loadPackages, loadPanelFreshness, loadPlugins, loadProjects, loadRun, reloadProjectsInBackground, loadWorkspace, quietJobs } from './loading.js';
+import { allProjects, endUpdateHold, heldForUpdate, holdForUpdate, liveProjectsShown, loadHost, loadMonitors, loadPackages, loadPanelFreshness, loadPlugins, loadProjects, loadRun, reloadProjectsInBackground, loadWorkspace, quietJobs, updateRestartPhase } from './loading.js';
 import { dropLastKnown, keepLastKnown, showLastKnown, takeLastKnown } from './last-known.js';
 import { renderProjects } from './projects-list.js';
 import { loadManagedPlugins, renderSettingsViews, showPage } from '../plugins/plugin-manager.ts';
@@ -105,7 +105,9 @@ function connect() {
     }
   });
   on('hands-changed', () => { handPresetStatus.clear(); void runSettings.reloadAll(); void buildSettings.reloadAll(); loadPlugins({ quiet: true }).catch(report); });
-  on('plugins-changed', () => {
+  // Its reads of the run settings, Debug presets and navigation wait for an Update as the apps and plugins do (heldForUpdate).
+  on('plugins-changed', function pluginsChanged() {
+    if (heldForUpdate('plugins-changed', pluginsChanged)) return;
     void loadDebug().catch(() => {});
     void runSettings.reloadAll(); void buildSettings.reloadAll();
     state.packageSetup.clear(); state.packageSetupChecks.clear(); state.publicationOverrides.clear(); state.releaseOverrides.clear(); state.releaseSelection.clear();
@@ -154,11 +156,12 @@ activity.onRunLog((text) => {
 
 activity.onJob((j, prev) => {
   if ((j.kind === 'host-rebuild' || j.kind === 'update') && prev?.state !== j.state) redrawSettingsCard();
-  // A running Update changes the files, and one that needs a restart leaves them changed under this panel: the list holds until
-  // the restart. One that failed, was cancelled or changed no code lets it go.
+  // A running Update changes the files, and one that needs a restart leaves them changed under this panel: the reads hold until
+  // the restart. One that failed, was cancelled or changed no code lets them go.
   if (j.kind === 'update' && prev?.state !== j.state) {
-    if (j.state === 'running' || j.state === 'done' && j.result?.restartRequired) holdProjectReloads(true);
-    else if (['done', 'failed', 'cancelled'].includes(j.state)) holdProjectReloads(false);
+    if (j.state === 'running') holdForUpdate('running');
+    else if (j.state === 'done' && j.result?.restartRequired) holdForUpdate('restart');
+    else if (['done', 'failed', 'cancelled'].includes(j.state)) holdForUpdate(null);
   }
   // A Build or Publish that prepared quietly opens its dialog only now, with the failure and Retry.
   if (quietJobs.has(j.id) && j.state === 'failed' && !j.cancelled && prev?.state !== 'failed' && !$('#job-progress').open) {
@@ -200,12 +203,15 @@ activity.onJob((j, prev) => {
 
 addEventListener('pageshow', event => { if(event.persisted)connect(); });
 
+// The Update's restart waits for a running app, fails or goes ahead (update-activation.js): the reads go or hold with it.
+document.addEventListener('ds-update-restart', event => updateRestartPhase(event.detail?.phase ?? null));
+
 /**
  * After a panel restart whose browser files are the ones this page already runs (panel-swap.js), the page is kept: it
  * opens its event stream again and reads what the new panel holds. Run, Hands and the other tool pages reload instead.
  */
 document.xrbPanelResume = async ({ update = false } = {}) => {
-  holdProjectReloads(false);
+  endUpdateHold();
   connect();
   await Promise.all([activity.refreshData(), statusBar.refresh(), loadWorkspace(), loadNavigation(), loadDebug().catch(() => {})]);
   await Promise.all([loadProjects(), loadRun()]);
@@ -256,11 +262,16 @@ addEventListener('focus', () => { void loadDebug().catch(() => {}); });
 
 projectDataReady = identityReady.then(() => Promise.all([loadProjects(), loadRun()]));
 
+// An Update's new page draws Output from the screens the page before knew, saying Refreshing until its own read answers. That
+// read does not wait for the new panel's plugin discovery, so it goes at once rather than after the host read.
+const monitorsReady = pageLoading.updateRestart ? identityReady.then(() => loadMonitors()) : null;
+void monitorsReady?.catch(() => {});
+
 // Keep the HTTP/1 connection pool available rather than starting every scan beside the initial project read.
 const projectToolsReady = projectDataReady.then(() => Promise.all([loadPackages(), loadHost()])).catch(report);
 const freshnessReady = projectDataReady.then(loadPanelFreshness).catch(report);
 void Promise.all([projectToolsReady, freshnessReady]).then(async () => {
-  await loadMonitors();
+  await (monitorsReady ?? loadMonitors());
   if (!document.activeElement || document.activeElement === document.body) renderDetail();
   // Marks the end of the startup reads: browser tests read it to act on the settled page, or to show they acted before it.
   document.body.dataset.panelLoaded = '';

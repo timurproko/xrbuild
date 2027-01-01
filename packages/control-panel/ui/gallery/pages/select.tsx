@@ -16,7 +16,7 @@ const appLabels = { 'sample-blue': 'Sample app', 'sample-green': 'Another app', 
 const appIcons = { 'sample-blue': '/gallery/fixtures/sample-app-blue.svg', 'sample-green': '/gallery/fixtures/sample-app-green.svg', missing: '/shared/no-such-icon.svg' };
 
 export default definePage({
-  description: 'A dropdown list with a label, status marks, icons and compact sizes, or a pill beside actions. A usable choice accents the pill. In a two-column field grid, a dropdown left alone on the last row keeps one column. An icon is one line tall, so rows keep their height; one that fails to load shows the fallback. A swatch is a round item showing only the chosen icon, named by its button.',
+  description: 'A dropdown list with a label, status marks, icons and compact sizes, or a pill beside actions. A usable choice accents the pill. In a two-column field grid, a dropdown left alone on the last row keeps one column. An icon is one line tall, so rows keep their height; one that fails to load shows the fallback. A swatch is a round item showing only the chosen icon, named by its button. A list still loading shows one label; a list read again over one known before keeps its value with the word beside it. Neither opens.',
   usedIn: 'Every settings form, Debug workspace and Screenshots filter (compact), Headset Run connection, Build package mode, Pointer dot style (swatch)',
   variants: [
     { label: 'Default', node: <SelectField label="Dropdown" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'], { controlled: true })} /> },
@@ -53,6 +53,8 @@ export default definePage({
     </Grid> },
     { label: 'Error', node: <SelectField label="With an error" error="Choose another one." {...pick('sample-error', 'one', ['one', 'two'])} /> },
     { label: 'Loading', node: <SelectField label="Loading" {...pick('sample-busy', 'one', ['one'], { busyLabel: 'Checking…' })} /> },
+    { label: 'Refreshing a known list', node: <SelectField label="Refreshing" {...pick('sample-busy-known', 'two', ['one', 'two'], { busyDetail: 'Refreshing' })} /> },
+    { label: 'Refreshing a known multi-select', node: <SelectField label="Refreshing multiple" {...pick('sample-busy-known-multi', ['one', 'two'] as unknown as string, ['one', 'two', 'three'], { multiple: true, busyDetail: 'Refreshing' })} /> },
     { label: 'Disabled', node: <Field label="Disabled"><Select {...pick('sample-alone', 'one', ['one', 'two'], { disabled: true })} /></Field> },
   ],
   usage: {

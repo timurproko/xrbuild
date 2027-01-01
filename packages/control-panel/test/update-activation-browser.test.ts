@@ -104,6 +104,22 @@ const olderFiles = `document.xrbUiRevision = 'older-files'; void 0`;
 const reconnecting = `document.querySelector('[data-toast-id="panel-reconnecting"]')`;
 const errorModal = `document.querySelector('[data-ds-error-dialog][open] [data-error-title]')?.textContent === 'Something went wrong'`;
 
+/** Counts the page's reads of the panel that a change notice can start. */
+function countReads(panel: ReturnType<typeof createServer>) {
+  const reads = { projects: 0, packages: 0, plugins: 0, navigation: 0, debug: 0, runSettings: 0 };
+  interceptReads(panel, route => {
+    const at = route?.split('?')[0] ?? '';
+    if (at === '/api/projects') reads.projects++;
+    if (at === '/api/packages') reads.packages++;
+    if (at === '/api/plugins') reads.plugins++;
+    if (at === '/api/navigation') reads.navigation++;
+    if (at === '/api/debug') reads.debug++;
+    if (at.includes('/portable-run')) reads.runSettings++;
+    return false;
+  });
+  return reads;
+}
+
 function interceptReads(panel: ReturnType<typeof createServer>, intercept: (route: string | undefined, response: ServerResponse, forward: () => void) => boolean) {
   const server = panel.server;
   const handle = server.listeners('request')[0] as (req: IncomingMessage, res: ServerResponse) => void;
@@ -494,10 +510,18 @@ const startControl = `document.querySelector('#run-dock button:not([data-run-pau
 const debugSection = `!!document.querySelector('[data-settings-key="debug"]')`;
 const demoIcon = `(() => { const img = [...document.querySelectorAll('.proj')].find(row => row.textContent.includes('Demo'))?.querySelector('img');
   return !!img?.complete && img.naturalWidth > 0 && !img.classList.contains('icon-loading'); })()`;
+// The Output and Input dropdowns as drawn: the label of their value, the word beside it, and whether they can open.
+const runLists = `(() => { const shown = id => { const button = document.querySelector('[data-run-param="' + id + '"]')?.closest('.dropdown')?.querySelector('.dropdown-btn');
+  return button ? { label: button.querySelector('.ds-option-label')?.textContent ?? null, detail: button.querySelector('.ds-option-detail')?.textContent ?? null, disabled: button.disabled } : null; };
+  return { output: shown('display'), input: shown('inputs') }; })()`;
+// The same screen from every panel, wherever the tests run.
+const FIXTURE_MONITORS = JSON.stringify({ monitors: [{ index: 0, name: 'Fixture screen', primary: true, handle: null, slots: [] }] });
+function answerMonitors(response: ServerResponse) { response.writeHead(200, { 'content-type': 'application/json' }); response.end(FIXTURE_MONITORS); }
 
 // The owner asked that after an Update the new page shows at once, drawn from the values the page before it knew, while the
 // new panel's first reads run: only the affected control shows Refreshing, and Start never shows ready on those values. The
-// rest stays as it was, the Debug settings and the app's icon included, so nothing moves when the reads answer.
+// rest stays as it was, the Debug settings, the app's icon and the Output and Input values included, so nothing moves when
+// the reads answer.
 test('after an Update the new page shows the app it knew while the new panel reads, with Start refreshing', options, async t => {
   const reads = Promise.withResolvers<void>();
   let projectsAsked = false;
@@ -506,29 +530,48 @@ test('after an Update the new page shows the app it knew while the new panel rea
     async prepareReplacement(server) {
       interceptReads(server, (route, response, forward) => {
         const at = route?.split('?')[0] ?? '';
-        if (at !== '/api/projects' && at !== '/api/debug' && !at.endsWith('/icon')) return false;
+        if (at !== '/api/projects' && at !== '/api/debug' && at !== '/api/monitors' && at !== '/api/plugins' && !at.endsWith('/icon')) return false;
         if (at === '/api/projects') projectsAsked = true;
-        void reads.promise.then(() => { if (!response.destroyed) forward(); });
+        void reads.promise.then(() => { if (response.destroyed) return; if (at === '/api/monitors') answerMonitors(response); else forward(); });
         return true;
       });
     },
   });
+  interceptReads(f.original, (route, response) => { if (route !== '/api/monitors') return false; answerMonitors(response); return true; });
   try {
     await writeDemoApp(f.workspace.checkout);
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'demo');` });
+      // Pictures of the page before, during and after the restart, for a change's proof (as the Station restart tests take them).
+      const proof = process.env.XRB_PROOF_DIR;
+      if (proof) await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      const snap = async (phase: string) => {
+        if (!proof) return;
+        await fs.mkdir(proof, { recursive: true });
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        await fs.writeFile(path.join(proof, `update-page-${phase}.png`), Buffer.from(data, 'base64'));
+      };
       const ready = `${demoCaption}?.value === 'Example' && !${startControl}.disabled && ${startControl}.dataset.tooltip === 'Start'`;
       await navigate(f.url, `document.body.hasAttribute('data-panel-loaded') && ${ready} && ${debugSection} && ${demoIcon}`);
+      const lists = await evaluate(runLists) as { output: { label: string }; input: { label: string } };
+      assert.deepEqual(lists, { output: { label: 'Fixture screen', detail: null, disabled: false }, input: { label: lists.input.label, detail: null, disabled: false } },
+        'Output and Input are ready before the Update');
+      await snap('before');
       await evaluate(`window.__beforeUpdate = true; ${olderFiles}`);
       await until(() => f.original.hub.size > 0, 'Apps connected before Update');
       await f.start();
       await until(() => projectsAsked, 'the new page asked the new panel for its apps');
       await until(() => evaluate(`!window.__beforeUpdate && !document.body.hasAttribute('data-page-shell-pending') && ${demoCaption}?.value === 'Example' && ${demoIcon}`),
         'the new page shows the app, its icon and its settings while the reads run');
+      await snap('during');
       assert.deepEqual(await evaluate(`({ restarting: ${labelShown}, disabled: ${startControl}.disabled, tooltip: ${startControl}.dataset.tooltip, debug: ${debugSection} })`),
         { restarting: true, disabled: true, tooltip: 'Refreshing', debug: true }, 'Start waits for the new panel under Restarting; Debug stays');
+      assert.deepEqual(await evaluate(runLists), { output: { ...lists.output, detail: 'Refreshing', disabled: true }, input: { ...lists.input, detail: 'Refreshing', disabled: true } },
+        'Output and Input keep their values and wait for the new panel');
       reads.resolve();
       await until(() => evaluate(`${label}?.hidden && ${ready} && ${debugSection}`), 'Start is ready once the restart is over');
+      await until(async () => JSON.stringify(await evaluate(runLists)) === JSON.stringify(lists), 'Output and Input are ready once the new panel answered them');
+      await snap('after');
     });
   } finally { reads.resolve(); }
 });
@@ -538,15 +581,7 @@ test('after an Update the new page shows the app it knew while the new panel rea
 test('after an Update the page keeps the apps and plugins it knew until the restart instead of the old panel reading the updated files', options, async t => {
   const f = await activationFixture(t);
   f.original.panel.onRestart = () => {};
-  const reads = { projects: 0, packages: 0, plugins: 0, navigation: 0 };
-  interceptReads(f.original, route => {
-    const at = route?.split('?')[0];
-    if (at === '/api/projects') reads.projects++;
-    if (at === '/api/packages') reads.packages++;
-    if (at === '/api/plugins') reads.plugins++;
-    if (at === '/api/navigation') reads.navigation++;
-    return false;
-  });
+  const reads = countReads(f.original);
   await writeDemoApp(f.workspace.checkout);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'demo');` });
@@ -564,9 +599,47 @@ test('after an Update the page keeps the apps and plugins it knew until the rest
       { caption: 'Example', errors: null });
     const beforePlugins = { ...reads };
     f.original.hub.send('plugins-changed', {});
-    // A plugin change reads the navigation right before the plugins (live-events.js).
-    await until(() => reads.navigation > beforePlugins.navigation, 'the page acted on the plugin change');
-    assert.equal(reads.plugins, beforePlugins.plugins, 'the page did not read the plugins from the panel that runs the code from before the Update');
+    // The packages notice after it reads the packages (live-events.js): once they are read, the plugin change was handled.
+    f.original.hub.send('packages-changed', {});
+    await until(() => reads.packages > beforePlugins.packages, 'the page acted on the notices');
+    assert.deepEqual({ ...reads, packages: beforePlugins.packages }, beforePlugins,
+      'a plugin change read no plugins, run settings, Debug presets or navigation from the panel that runs the code from before the Update');
+  });
+});
+
+// The owner asked that the page not stay on what it last read when an Update's restart waits for a running app or fails: the
+// panel that answers then keeps answering, so the apps, the plugins and what a plugin change reads come from it again.
+for (const ending of ['waits for a running app', 'fails'] as const) test(`after an Update whose restart ${ending}, the page reads the apps and plugins again`, options, async t => {
+  const f = await activationFixture(t);
+  let attempts = 0;
+  // A restart that did not stop the panel: past the page's wait, it offers Restart (see the timed-out Update test).
+  if (ending === 'fails') f.original.panel.onRestart = () => { attempts++; (f.original.panel as unknown as { restartRequestedMs: number }).restartRequestedMs -= 31_000; };
+  const reads = countReads(f.original);
+  await writeDemoApp(f.workspace.checkout);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'demo');` });
+    await navigate(f.url, `${appsReady} && ${demoCaption}?.value === 'Example'`);
+    await evaluate(`(() => { const now = Date.now; Date.now = () => now() + (window.__restartClockOffset ?? 0); })()`);
+    await until(() => f.original.hub.size > 0, 'Apps connected before Update');
+    let held = { ...reads };
+    if (ending === 'fails') {
+      await f.start();
+      await until(async () => attempts === 1 && await evaluate(labelShown), 'the restart is under way');
+      // Told while the restart is coming, the page holds these reads until the restart is over or has failed.
+      held = { ...reads };
+      f.original.hub.send('projects-changed', {});
+      f.original.hub.send('plugins-changed', {});
+      await evaluate('window.__restartClockOffset = 31_000');
+      await until(() => evaluate(`${notice}?.textContent.includes('Choose Restart to try again.')`), 'the restart failed');
+    } else {
+      await f.start(77);
+      await until(() => evaluate(`${notice}?.textContent.includes('Update installed')`), 'the restart waits for the app');
+      held = { ...reads };
+      f.original.hub.send('projects-changed', {});
+      f.original.hub.send('plugins-changed', {});
+    }
+    await until(() => reads.projects > held.projects && reads.plugins > held.plugins && reads.navigation > held.navigation && reads.runSettings > held.runSettings,
+      'the page read the apps, the plugins and what the plugin change asked for from the panel that still answers');
   });
 });
 

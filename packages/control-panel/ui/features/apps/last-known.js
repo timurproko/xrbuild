@@ -1,8 +1,8 @@
 // What the Apps page knew when an Update restarted the panel, handed to the page the restart loads. The new panel's first
 // reads wait for its plugin discovery, which takes seconds after a restart; the new page draws the apps, the run and the
-// selected app's settings, its Debug choices and the app icons from these values at once, shows, and replaces them as the
-// panel answers. Start, Build and Publish show Refreshing meanwhile (state.lastKnown), and Restarting stays up until the
-// reads have loaded.
+// selected app's settings, its Debug choices, the app icons and the Output and Input lists from these values at once, shows,
+// and replaces them as the panel answers. Start, Build and Publish show Refreshing meanwhile (state.lastKnown), so do Output
+// and Input until their own lists are read (state.knownLists), and Restarting stays up until the reads have loaded.
 import { activity, buildSettings, knownProjectIcons, runSettings, seedProjectIcons } from './api.js';
 import { state } from './core.js';
 import { knownProjectsAnswer, showKnownProjects } from './loading.js';
@@ -23,7 +23,9 @@ export function keepLastKnown(view = window) {
     const selected = state.selected;
     const known = { at: Date.now(), repo: state.repo, workspace: state.workspace, projects, run: state.run, packages: state.packages, selected,
       views: selected ? { run: runSettings.view(selected) ?? null, build: buildSettings.view(selected) ?? null } : null,
-      debug: activity?.debug?.known?.() ?? null, icons: knownProjectIcons() };
+      debug: activity?.debug?.known?.() ?? null, icons: knownProjectIcons(),
+      // The screens Output lists and the plugins it and Input offer choices from; a plugin read held for the Update is the last one.
+      lists: state.monitorsLoaded && state.pluginsLoaded && state.plugins && !state.plugins.servicesAbsent ? { monitors: state.monitors, plugins: state.plugins } : null };
     view.sessionStorage.setItem(KEY, JSON.stringify(known));
   } catch (error) { console.warn('The values this page knew were not kept for the page after the restart', error); }
 }
@@ -56,6 +58,9 @@ export async function showLastKnown(known) {
     }
     if (known.debug) activity?.debug?.seed?.(known.debug);
     if (known.icons) seedProjectIcons(known.icons);
+    if (known.lists && !state.monitorsLoaded && !state.pluginsLoaded) {
+      state.monitors = known.lists.monitors; state.plugins = known.lists.plugins; state.knownLists = true;
+    }
     state.lastKnown = true;
     await showKnownProjects(known.projects);
     return true;
