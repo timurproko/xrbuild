@@ -1023,9 +1023,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: Incompatible platform
 - **WHEN** the selected test cannot start because something the person must do or have is missing
-- **THEN** a warning notice explains it and Start cannot start the test, with the same short reason as its tooltip
-- **AND** a notice about the app, such as Select UI Kit for the embedded package check., sits in Run right below the App dropdown, or below Installed Windows app for the installed package test, and never in Prerequisites
-- **AND** choosing the right app removes the notice, and a Prerequisites block that held only that notice disappears
+- **THEN** Prerequisites explains it as a warning notice and Start cannot start the test
 
 #### Scenario: Debug opens with nothing chosen
 - **WHEN** a person opens Debug with no mode remembered for the browser tab, no `#test` link and no running test
@@ -1039,8 +1037,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: Run card
 - **WHEN** a person opens Tests
-- **THEN** the first card is titled Run in the header Prerequisites uses, and holds Platform, with nothing beside its platform tabs, then App, or Installed Windows app for the installed package test, then any notice about that choice
-- **AND** Prerequisites holds only what must be installed, built, connected or ready
+- **THEN** the first card is titled Run in the header Prerequisites uses, and holds Platform, with nothing beside its platform tabs, then App
 
 #### Scenario: Fold a test group
 - **WHEN** a person clicks a group header, or presses Enter or Space on it
@@ -1087,7 +1084,6 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 #### Scenario: The headset's state in Prerequisites
 - **WHEN** a person selects a test that needs a Quest connected over USB
 - **THEN** Prerequisites shows the Quest's connection as Apps does, and while it reads Disconnected over the cable pressing it refreshes the USB connection
-- **AND** Play waits for a Quest as the Apps page's Play does, with the Quest's reason as its tooltip
 
 #### Scenario: A photo while a test runs
 - **WHEN** a running test has opened its app and asks a question
@@ -1324,44 +1320,3 @@ A running Debug Test's window SHALL show only the test: its own steps, questions
 #### Scenario: A new Debug Test
 - **WHEN** any test's window text asks for an install, an update, a license or terms
 - **THEN** the control panel's tests fail and name the text
-
-### Requirement: Debug Test builds are Prerequisites before Play
-
-Everything a Debug Test needs built, or brought by Update, SHALL be listed in the page's Prerequisites, one row per item: the XR Build host, the hand tracker, its camera recorder, the bench:hands commands, Ascendis's build and Smoothing. A missing item SHALL offer Rebuild or Update, which run as the panel menu runs them. Play SHALL stay disabled, with a short reason, until every item is ready, and the start SHALL read them again.
-
-#### Scenario: A stale hand tracker
-- **WHEN** a person selects Camera view on Desktop and the hand tracker is older than its source
-- **THEN** Prerequisites shows XR Build host Ready and Hand tracker with Older than its source and Rebuild
-- **AND** Play is disabled with the tooltip Rebuild Hand tracker first, and Rebuild opens the panel's Rebuild window; once it ends the rows are read again
-
-#### Scenario: A workspace without bench:hands commands
-- **WHEN** a person selects Tune and the workspace's bench:hands lacks a command a step uses
-- **THEN** the bench:hands row names the missing command and offers Update
-
-#### Scenario: The start reads them again
-- **WHEN** a build stops being ready between the last read and Play
-- **THEN** the start refuses with the item and the job to run under Prerequisites, such as Hand tracker is not ready. Rebuild it under Prerequisites., and the test does not start
-
-#### Scenario: What each test lists
-- **WHEN** a person selects a camera or skeleton layer test
-- **THEN** Camera view lists the host and hand tracker; Recordings lists the camera recorder and bench:hands; Turn and Tune list the host, hand tracker, camera recorder, bench:hands and Ascendis; Shake lists Smoothing for its steps with a skeleton layer
-
-### Requirement: Prerequisites row buttons are the setup button
-
-Every button in a Debug Test's Prerequisites rows SHALL be the setup button the Hands page's layer Install uses: Install, Update, Retry and Rebuild. Rows SHALL keep one height whether they show a badge or a button, and their badges and buttons SHALL line up at the right edge.
-
-#### Scenario: A row with Install
-- **WHEN** Prerequisites shows the Packaging library row with its license and Install beside Ready rows
-- **THEN** Install is as high as the Ready badges, every row has one height, and the right edges line up
-
-### Requirement: Prerequisites fold to a summary
-
-The Prerequisites card SHALL fold from a chevron at its heading's right, remembered as other folding cards are. Folded, its heading SHALL show "X of Y Ready", counting rows with a state and no notes, green when all are ready and amber otherwise, then at most one state to act on that is not an install, worded as its row: Busy first, then Disconnected or Asleep. Asleep SHALL not read as a blocker, since Play wakes the Quest.
-
-#### Scenario: Folded with the Quest asleep
-- **WHEN** a person folds Prerequisites while every row is ready and the Quest reads Asleep
-- **THEN** the heading shows a green "3 of 3 Ready" and a neutral Asleep, and Play stays enabled
-
-#### Scenario: Folded with the Quest disconnected
-- **WHEN** the Quest reads Disconnected
-- **THEN** the heading shows an amber "2 of 3 Ready" and an amber Disconnected, Play is disabled with the Quest's reason, and the card stays folded after a reload
