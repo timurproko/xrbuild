@@ -93,13 +93,19 @@ export type AppControl =
 export type LibraryField =
   | { kind: 'color'; label: string; name: string; value: string; error: string | null; disabled?: boolean }
   | { kind: 'boolean'; label: string; name: string; checked: boolean; disabled?: boolean; title?: string; error: string | null }
-  | { kind: 'select'; select: SelectModel & { label: string } }
-  /** A sub-heading between a library's settings; it has no input. */
-  | { kind: 'heading'; label: string; name: string };
+  /** `warning`: what needs a look about the value, such as a chosen microphone that is not connected. */
+  | { kind: 'select'; select: SelectModel & { label: string }; warning?: string }
+  /** A sub-heading between a library's settings; it has no input. With `subtab` it starts one of the library's small tabs. */
+  | { kind: 'heading'; label: string; name: string; subtab?: boolean };
+
+export interface AppOwnSection { key: string; title: string; controls: AppControl[] }
 
 export interface AppModel {
-  /** The app's own settings: General (settings no section names), then each section its app.json declares. */
-  own: Array<{ key: string; title: string; controls: AppControl[] }>;
+  /**
+   * The app's own settings: General (settings no section names), then each section its app.json declares. Where sections
+   * are marked `subtab`, the first holds them as small tabs (`subtabs`, General first) and has no controls of its own.
+   */
+  own: Array<AppOwnSection & { subtabs?: AppOwnSection[] }>;
   libraries: Array<{ id: string; title: string; fields: LibraryField[] }>;
   /** Present where the platform declares controller sides; the map itself is an imperative island. */
   controllers: { running: boolean; hands: Array<'left' | 'right'> } | null;

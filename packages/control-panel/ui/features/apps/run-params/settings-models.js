@@ -117,7 +117,7 @@ export function pointerModel(p, rp) {
 /** Own app settings as the APP section's controls: each setting's type picks its control (settings-model data, never markup). */
 /**
  * The app's own settings as APPLICATION tabs: General (the settings no section names), then the sections its app.json
- * declares in `appSettingSections` (Sound), each with its controls.
+ * declares in `appSettingSections` (Sound), each with its controls. Sections marked `subtab` are small tabs of the first.
  */
 export function appOwnSections(rp) {
   const settings = rp.manifest?.appSettings ?? [];
@@ -135,8 +135,8 @@ export function appOwnSections(rp) {
     if (hasAppSettingSlider(setting)) return { kind: 'range', label, name, value, ...bounds, unit: setting.unit ?? '', error: state.fieldErrors[name] ?? null };
     return { kind: 'number', label, name, value, ...bounds, error: state.fieldErrors[name] ?? null };
   };
-  const sections = appSettingTabs(settings, rp.manifest.appSettingSections).map(tab => ({ key: tab.key, title: tab.title, controls: tab.settings.map(control) }));
-  return sections;
+  const section = tab => ({ key: tab.key, title: tab.title, controls: tab.settings.map(control) });
+  return appSettingTabs(settings, rp.manifest.appSettingSections).map(tab => tab.subtabs ? { ...section(tab), subtabs: tab.subtabs.map(section) } : section(tab));
 }
 
 /**
@@ -172,11 +172,14 @@ export function appModel(p, rp, hands) {
     const running = projectRunning(p), lockedTitle = 'Stop the app to change this; it applies at the next start';
     return { id: group.id, title, fields: shown.map(([name, parameter]) => {
       const full = `componentSettings.${group.id}.${name}`;
-      if (parameter.type === 'heading') return { kind: 'heading', label: parameter.label, name: full };
+      if (parameter.type === 'heading') return { kind: 'heading', label: parameter.label, name: full, ...(parameter.subtab ? { subtab: true } : {}) };
       const disabled = parameter.lock === 'next-start' && running, hold = disabled ? lockedTitle : undefined;
       if (parameter.type === 'color') return { kind: 'color', label: parameter.label, name: full, value: values[name], error: state.fieldErrors[full] ?? null, disabled };
       if (parameter.type === 'toggle') return { kind: 'boolean', label: parameter.label, name: full, checked: values[name] === 'on', disabled, title: hold, error: state.fieldErrors[full] ?? null };
-      if (parameter.type === 'device') return { kind: 'select', select: { label: parameter.label, ...deviceSelect(full, values[name], rp, disabled, hold) } };
+      if (parameter.type === 'device') {
+        const device = deviceSelect(full, values[name], rp, disabled, hold);
+        return { kind: 'select', select: { label: parameter.label, ...device.select }, ...(device.missing ? { warning: 'The chosen microphone is not connected' } : {}) };
+      }
       const options = parameter.options.map(option => option.value), optionLabels = Object.fromEntries(parameter.options.map(option => [option.value, option.label]));
       const several = parameter.type === 'several';
       return { kind: 'select', select: { label: parameter.label, ...selectModel(full, several ? (values[name] ? values[name].split('|') : []) : values[name], { options, optionLabels, raw: true, multiple: several, disabled, title: hold }) } };
@@ -189,7 +192,7 @@ export function appModel(p, rp, hands) {
  * A `device` setting as a dropdown: the system's own device first, then the computer's devices by their short names. Only a
  * Desktop or Browser run happens on the computer whose devices this page can list; a headset has its own, so it offers the
  * system's alone. While the browser hides the names, opening the list asks for them. A chosen device that is not there stays
- * shown as not connected, and the app uses the system's meanwhile.
+ * shown as not connected, and the app uses the system's meanwhile; `missing` says so.
  */
 function deviceSelect(name, value, rp, disabled, title) {
   const headset = (pluginsView()?.headsetPlatforms ?? []).includes(rp.runSettingsPlatform), list = headset ? { state: 'ready', names: [], named: true, refusal: null } : audioInputs();
@@ -198,9 +201,9 @@ function deviceSelect(name, value, rp, disabled, title) {
   const missing = chosen !== null && list.state === 'ready' && list.named && !list.names.includes(chosen);
   const devices = [...new Set([...list.names, ...(chosen === null ? [] : [chosen])])], short = shortDeviceNames(devices);
   const labels = { default: 'System default', ...Object.fromEntries(devices.map(device => [`device:${device}`, missing && device === chosen ? `${short[device]} (not connected)` : short[device]])) };
-  return { ...selectModel(name, value, { options: ['default', ...devices.map(device => `device:${device}`)], optionLabels: labels, raw: true, disabled: disabled || list.state === 'loading',
+  return { missing, select: { ...selectModel(name, value, { options: ['default', ...devices.map(device => `device:${device}`)], optionLabels: labels, raw: true, disabled: disabled || list.state === 'loading',
     title: headset ? 'A headset uses its own microphone' : title, busyLabel: list.state === 'loading' ? 'Refreshing' : null }),
-  ...(headset ? {} : { owner: { onClick: askOnOpening, onKeyDown: askOnOpening }, hint: !list.named && list.refusal ? REFUSAL_HINTS[list.refusal] : undefined }) };
+  ...(headset ? {} : { owner: { onClick: askOnOpening, onKeyDown: askOnOpening }, hint: !list.named && list.refusal ? REFUSAL_HINTS[list.refusal] : undefined }) } };
 }
 
 /** What a Hands preset holds that a headset cannot use, as the status pill of its Hands tab says it. */

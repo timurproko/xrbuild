@@ -233,6 +233,30 @@ test('owned XR Build Dev uses a fresh immersive VIEW and exact association over 
   assert.equal(launches(adb).length, 1);
 });
 
+// The largest report the panel's parser takes: bins up to 200 with counts up to 9 digits.
+const maxFrameReport = `frames:999999999:999:${Array(201).fill('200x999999999').join(',')}`;
+// The report that XR2-1347's Quest run lost: 27 bins, 264 bytes with its envelope.
+const grownFrameReport = 'frames:10:0:5x1,14x1,16x1,20x1,21x2,24x1,25x5,26x1,27x10,28x5,29x15,30x38,31x62,32x92,33x99,34x72,35x55,36x45,37x17,38x7,39x4,40x1,41x1,43x3,47x3,59x1,98x1';
+
+test('XR Build Dev gateway takes a frame report past 256 bytes and the largest one, and counts one dropped for size', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { adb } = f;
+  await withRuntime(f);
+  const opened = nextLaunch(adb), starting = startHeadset(f, 'built', 'cable'), page = await opened;
+  const { report } = await admitRuntime(adb, page);
+  assert.equal((await report('session')).status, 204);
+  assert.equal((await report('frame')).status, 204);
+  assert.equal((await starting).status, 200);
+  const send = (stage: string) => report(stage);
+  assert.equal((await send(grownFrameReport)).status, 204);
+  assert.equal((await state(f)).headset.frames.seq, 10);
+  assert.equal((await send(maxFrameReport)).status, 204);
+  assert.equal((await state(f)).headset.frames.seq, 999999999);
+  await assert.rejects(send(`frames:11:0:${'30x1,'.repeat(1500)}`), 'a body over the limit is dropped without an answer');
+  const drops = (await state(f)).headset.frameDrops;
+  assert.equal(drops.count, 1); assert.equal(drops.limit, 4096); assert.ok(drops.largest > 4096);
+  assert.equal((await state(f)).headset.frames.seq, 999999999);
+});
+
 test('Wi-Fi reuses verified APK bytes, not a cable serial, package path, or a foreign signer', { timeout: 25_000 }, async t => {
   const f = await headsetFixture(t), { adb } = f;
   await withRuntime(f);
@@ -825,6 +849,11 @@ test('built Headset Run is Running on page load, gates frames independently, and
   assert.equal(panel.runner.captureState().running, true);
   const frameDocument = (await state(fixture)).headset?.frameDocument;
   assert.ok(frameDocument && frameDocument !== document, 'frame identity is opaque');
+  // XR2-1347: the growing frame report passed the old 256-byte limit, so every later one was refused.
+  assert.equal((await frame(fixture, page, grownFrameReport, document)).status, 204);
+  assert.equal((await state(fixture)).headset?.frames?.seq, 10);
+  assert.equal((await frame(fixture, page, maxFrameReport, document)).status, 204);
+  assert.equal((await state(fixture)).headset?.frames?.seq, 999999999);
   assert.equal((await frame(fixture, page, 'exited', document)).status, 204);
   assert.equal((await state(fixture)).headset?.frameDocument, undefined);
   assert.equal((await frame(fixture, page, 'session', document)).status, 204);
