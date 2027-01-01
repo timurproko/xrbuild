@@ -1245,6 +1245,45 @@ test('the panel shows no headset install or browser choice, and can Stop while w
     });
   });
 
+// Asked for: "if we technically cand make i can switch it at runtime then disable the dropdown if we can then make it switches because currently it is not".
+// Play locks the saved settings before the run reports its platform, for as long as the start takes (held here by 0.8 s);
+// once the headset draws, Output must take a choice.
+test('Output switches the app a Play click started, without reloading the panel page', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30_000 }, async t => {
+  const fixture = await headsetFixture(t), { f, adb } = fixture;
+  const modeRequest = async () => (await f.request('GET', '/api/projects/launcher/runtime-settings')).json?.headset;
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'launcher'); localStorage.setItem('panel.dev.launcher','0');
+      const post = window.fetch; window.fetch = async (...args) => { if (String(args[0]).endsWith('/headset-run')) await new Promise(r => setTimeout(r, 800)); return post(...args); };` });
+    const dock = `document.querySelector('#run-dock button')`;
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-headset-status][data-connected]') && !${dock}?.disabled`);
+    await evaluate(`document.querySelector('[data-tab="general"]')?.click()`);
+    const field = `document.querySelector('[name="headsetMode"]')`, button = `${field}?.closest('.dropdown')?.querySelector('.dropdown-btn')`;
+    const opened = nextLaunch(adb);
+    await evaluate(`${dock}.click()`);
+    const page = await opened, doc = randomUUID();
+    const reason = `[document.querySelector('[name="headsetMode"]')?.closest('.dropdown')?.getAttribute('data-ds-tooltip-title') ?? null, document.querySelector('[name="headsetMode"]')?.closest('.dropdown')?.getAttribute('data-tooltip') ?? null]`;
+    await until(() => evaluate(`${button}?.disabled === true`), 'Output is disabled while the app starts');
+    assert.deepEqual(await evaluate(reason), ['Output can be changed once the app is running on the headset.', null], 'a start is not a reason to stop the app');
+    for (const stage of ['loaded', 'session', 'frame', 'mode-available']) assert.equal((await frame(fixture, page, stage, doc)).status, 204);
+    // The headset answers the panel's own reading of its current Output, as the running page does.
+    let probe = '';
+    await until(async () => (probe = (await modeRequest())?.modeProbe?.requestId ?? '') !== '', 'the panel reads the headset\'s Output');
+    assert.equal((await frame(fixture, page, `mode:mr:${probe}`, doc)).status, 204);
+    await until(() => evaluate(`${button}?.disabled === false`), 'Output can be chosen once the headset draws');
+    assert.equal(await evaluate(`${field}.disabled`), false, 'the value field is no longer locked as a saved setting');
+    await evaluate(`${button}.click()`);
+    await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(option => option.textContent.trim().startsWith('VR')).click()`);
+    await until(async () => (await modeRequest())?.mode?.mode === 'vr', 'the choice of VR reaches the running app');
+    assert.equal((await frame(fixture, page, 'exited', doc)).status, 204);
+    await until(() => evaluate(`${button}?.disabled === true`), 'Output is disabled once the app leaves immersive mode');
+    assert.match(String((await evaluate(reason) as string[])[0]), /not in immersive mode/);
+    const stopping = stop(fixture);
+    await frame(fixture, page, 'left', doc);
+    await stopping;
+  });
+});
+
 // Wake on Play (XR2-763 part g-wake-on-play): Meta's browser crashed on open when the Quest slept, so Play wakes it first.
 // "Opened" means the app's page was admitted, which these tests send as the page's own `loaded` report.
 const PROX_CLOSE = 'com.oculus.vrpowermanager.prox_close', PROX_AUTOMATIC = 'com.oculus.vrpowermanager.automation_disable';

@@ -178,19 +178,27 @@ export function lockSavedSettingsWhileRunning(p) {
     element.dataset.runLocked = element.disabled ? 'was-disabled' : '';
     element.disabled = true; tooltipOwner?.setAttribute('data-tooltip', 'Stop the app to change this');
   };
+  const release = (element) => {
+    if (element.dataset.runLocked === undefined) return;
+    if (element.dataset.runLocked !== 'was-disabled') element.disabled = false;
+    delete element.dataset.runLocked;
+    element.closest('label, .field, .dropdown')?.removeAttribute('data-tooltip');
+  };
   if (!running) {
-    for (const element of document.querySelectorAll('[data-run-locked]')) {
-      if (element.dataset.runLocked !== 'was-disabled') element.disabled = false;
-      delete element.dataset.runLocked;
-      element.closest('label, .field, .dropdown')?.removeAttribute('data-tooltip');
-    }
+    for (const element of document.querySelectorAll('[data-run-locked]')) release(element);
     return;
   }
   for (const input of document.querySelectorAll('#settings [name], #component-settings [name], #build-settings [name]')) {
-    if (LIVE_SETTINGS.test(input.name) || (LIVE_RUN_PARAMS.has(input.dataset.runParam) && (input.dataset.runParam !== 'inputs' || headsetRunning(p))) || (input.dataset.runParam === 'mode' && input.dataset.modeRun !== undefined && headsetRunning(p)) || input.name.startsWith('appSettings.') || input.name.startsWith('ai-') || GOVERNOR_TUNING.some(setting => setting.key === input.name)) continue;
+    const dropdownButton = input.closest('.dropdown')?.querySelector('.dropdown-btn');
+    // A setting the run takes live is released if an earlier pass locked it: a field is drawn before the run reports its
+    // platform, so the first pass locks what the next one finds live.
+    if (LIVE_SETTINGS.test(input.name) || (LIVE_RUN_PARAMS.has(input.dataset.runParam) && (input.dataset.runParam !== 'inputs' || headsetRunning(p))) || input.dataset.modeRun !== undefined || input.name.startsWith('appSettings.') || input.name.startsWith('ai-') || GOVERNOR_TUNING.some(setting => setting.key === input.name)) {
+      release(input);
+      if (dropdownButton) release(dropdownButton);
+      continue;
+    }
     const owner = input.closest('label, .field, .dropdown');
     lock(input, owner);
-    const dropdownButton = input.closest('.dropdown')?.querySelector('.dropdown-btn');
     if (dropdownButton) lock(dropdownButton, owner);
   }
   // The Platform tabs lock with no tooltip: the header's run controls already show that the app runs.
@@ -218,7 +226,7 @@ export async function startProjectRun(p, clickedAt = Date.now()) {
         ...(headset ? { connection: headsetConnection(), clickedAt, sentAt: Date.now(), clientSteps: steps } : {}) }), runSettings, headset ? steps : undefined);
       sessionStorage.setItem(previewTokenKey(p), token);
       return started;
-    });
+    }, { headset: platform === 'headset' });
   }
   return startManagedRun(p, mode, flat, () => withRunReceipt(p.id, (receipt) => api('POST', `${projectUrl(p.id)}/run`, {
     receipt, mode,

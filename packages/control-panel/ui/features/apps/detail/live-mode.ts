@@ -4,7 +4,7 @@ import { redrawSettingsCard } from '../run-params/settings-card.js';
 
 type Mode = 'mr' | 'vr';
 type ModeReport = { mode: Mode; requestId: string; document: string };
-type LiveRun = { projectId: string; startedMs: number; phase: string; platform: string; headset?: { frameReady?: boolean; frameDocument?: string; modeAvailable?: boolean; modeUnavailableReason?: 'no-ar' | 'opt-out' | 'recovery'; vrRecovery?: boolean; mrFallback?: boolean; mode?: ModeReport } };
+type LiveRun = { projectId: string; startedMs: number; phase: string; platform: string; headsetStart?: boolean; headset?: { stage?: string; pageLoaded?: boolean; frameReady?: boolean; frameDocument?: string; modeAvailable?: boolean; modeUnavailableReason?: 'no-ar' | 'opt-out' | 'recovery'; vrRecovery?: boolean; mrFallback?: boolean; mode?: ModeReport } };
 type RuntimeSettings = { headset?: { confirmedMode?: ModeReport; mode?: ModeReport; modeGeneration?: string } };
 type Pending = { kind: 'reading' | 'probe' | 'observe' | 'request'; requestId?: string; mode?: Mode };
 type Entry = { projectId: string; startedMs: number; document: string | null; confirmed: Mode | null; pending: Pending | null; warning: string | null; timer?: ReturnType<typeof setTimeout>; generation?: string; restoreMode?: Mode | null; wanted?: Mode | null; confirmedRequest?: string; lastDocument?: string; announcement?: string; readingRequest?: string | null };
@@ -126,13 +126,32 @@ export function observeLiveMode(run: LiveRun | null) {
   }
 }
 
+/** Why Output cannot be chosen now, as the dropdown's tooltip; null while it can or a choice is in flight (Refreshing says so). */
+function unavailableHint(run: LiveRun | null, pending: boolean): string | null {
+  const headset = run?.headset;
+  if (headset?.vrRecovery) return 'Press Enter VR in the headset.';
+  if (headset?.modeUnavailableReason === 'no-ar') return headset.mrFallback ? null : 'Mixed reality is not available in this browser.';
+  if (headset?.modeUnavailableReason === 'opt-out') return 'This app does not allow passthrough background switching.';
+  if (headset?.modeUnavailableReason === 'recovery') return 'Output cannot be changed in this VR session. Stop and start again to use MR.';
+  if (pending) return null;
+  if (run?.phase !== 'running' || !headset) return 'Output can be changed once the app is running on the headset.';
+  // Once the page has loaded, a headset that does not draw has left immersive mode or lost contact with the panel.
+  if (!headset.frameReady) return headset.pageLoaded ? 'The app is not in immersive mode on the headset, or the headset page lost contact with the panel. Output can be changed once it is back.' : 'Output can be changed once the headset page has loaded.';
+  return headset.modeAvailable === true ? null : 'Output can be changed once the headset reports it.';
+}
+
 export function liveModeView(p: { id: string }) {
   const run = liveRun();
-  if (!current || current.projectId !== p.id || current.startedMs !== run?.startedMs || run?.phase === 'idle') return null;
+  if (!current || current.projectId !== p.id || current.startedMs !== run?.startedMs || run?.phase === 'idle') {
+    // Play draws the run before the headset reports anything: Output waits for it, not locked as a saved setting.
+    if (run?.headsetStart && run.phase === 'starting' && run.projectId === p.id) return { confirmed: null, disabled: true, refreshing: true, announcement: '', warning: null, hint: unavailableHint(run, false), document: null, startedMs: run.startedMs };
+    return null;
+  }
   const headset = run?.headset;
   const available = run?.phase === 'running' && headset?.frameReady && headset?.modeAvailable === true && current.document === headset.frameDocument;
   const reason = headset?.vrRecovery ? 'Press Enter VR in the headset.' : headset?.modeUnavailableReason === 'no-ar' ? (headset.mrFallback ? null : 'Mixed reality is not available in this browser.') : headset?.modeUnavailableReason === 'opt-out' ? 'This app does not allow passthrough background switching.' : headset?.modeUnavailableReason === 'recovery' ? 'Output cannot be changed in this VR session. Stop and start again to use MR.' : null;
-  return { confirmed: current.confirmed, disabled: !available || !!current.pending, refreshing: !!current.pending || !headset?.frameReady, announcement: current.announcement, warning: headset?.modeUnavailableReason === 'no-ar' && headset.mrFallback ? null : reason ?? current.warning, document: current.document, startedMs: current.startedMs };
+  const disabled = !available || !!current.pending;
+  return { confirmed: current.confirmed, disabled, refreshing: !!current.pending || !headset?.frameReady, announcement: current.announcement, warning: headset?.modeUnavailableReason === 'no-ar' && headset.mrFallback ? null : reason ?? current.warning, hint: disabled ? unavailableHint(run, !!current.pending) : null, document: current.document, startedMs: current.startedMs };
 }
 
 /**
