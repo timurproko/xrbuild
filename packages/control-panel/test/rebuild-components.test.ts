@@ -49,7 +49,7 @@ async function components(t: TestContext, options: { reload?: string | null; pub
   let nativeBuilds = 0, launches = 0;
   server.panel.rebuildDeps.rebuildNative = async () => { nativeBuilds++; return {} as never; };
   server.panel.desktopSetup.deps.tools = async () => ({ cmake: 'checked', generator: 'checked' } as never);
-  (server.panel as unknown as { runNative: () => Promise<void> }).runNative = async () => { launches++; };
+  server.panel.runLaunch.runNative = async () => { launches++; };
   // Update discovery starts with the listener and, once origin has a newer commit, its list read fetches origin's default
   // branch into the remote-tracking ref these tests' own pulls and direct runUpdate calls fetch. Git refuses the second of
   // two fetches of one ref ("cannot lock ref"). An Update job pauses discovery first; these tests reach Git directly.
@@ -146,7 +146,7 @@ for (const origin of ['workspace', 'bundled']) for (const action of ['rebuild', 
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist', ...(action === 'package' || action === 'preview' ? { target: 'webxr' } : {}), ...(action === 'package' ? { platform: 'demo-pack' } : {}) }));
   await fs.writeFile(path.join(project, 'dist/index.html'), '<html><head></head><body>demo</body></html>');
-  (f.server.panel as unknown as { preparePreview: () => Promise<string> }).preparePreview = async () => 'http://127.0.0.1/fixture';
+  f.server.panel.runLaunch.preparePreview = async () => 'http://127.0.0.1/fixture';
   const launch = action === 'run' || action === 'preview' ? await runSettingsClient(f.server.url).act(origin === 'bundled' ? 'bundled:demo' : 'demo', action, { mode: 'built' }) : null;
   const response = launch ? { status: launch.status, body: launch.json } : await f.request(action === 'rebuild' ? '/api/host/rebuild' : `/api/projects/${origin === 'bundled' ? 'bundled%3Ademo' : 'demo'}/${action === 'build' ? 'build-web' : action}`, 'POST', action === 'package' ? {} : { mode: 'built' });
   assert.equal(response.status, 202, JSON.stringify(response.body));
@@ -182,9 +182,9 @@ test(`catalog ${mode} launch tolerates an unrelated icon build failure with ${pr
   await fs.writeFile(path.join(launcher, 'dist/index.html'), '<h1>Launcher</h1>');
   const p = await readProject(launcher, 'launcher', 'unsorted'); assert.ok(p);
   let iconAttempts = 0, previews = 0;
-  const panel = f.server.panel as unknown as { executeBrowserBuild: () => Promise<void>; preparePreview: () => Promise<string> };
+  const panel = f.server.panel as unknown as { executeBrowserBuild: () => Promise<void> };
   panel.executeBrowserBuild = async () => { iconAttempts++; throw new Error('Unrelated app build failed'); };
-  panel.preparePreview = async () => { previews++; return 'http://127.0.0.1/fixture'; };
+  f.server.panel.runLaunch.preparePreview = async () => { previews++; return 'http://127.0.0.1/fixture'; };
   const result = mode === 'native' ? await f.server.panel.run(p, 'built')
     : await f.server.panel.preview(p, 'built', 'catalog-preview-token-1234', { clientPort: 1 });
   if (preparation !== 'current') {

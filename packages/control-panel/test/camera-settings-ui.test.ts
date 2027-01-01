@@ -12,7 +12,7 @@ const ui = path.resolve(import.meta.dirname, '../ui');
 test('project 2D mode replaces global camera settings and keeps the remaining controls explicit', async t => {
   const [html, app, navigation, style, design, panel, server, fullscreenHtml, fullscreenApp] = await Promise.all([
     ...['pages/index.html', 'pages/app.js', 'features/shell/navigation.js', 'pages/style.css', 'design-system/design-system.css'].map((file) => /(?:^|\/)app\.js$/.test(file) ? appSource() : fs.readFile(path.join(ui, file), 'utf8')),
-    fs.readFile(path.resolve(import.meta.dirname, '../src/panel.ts'), 'utf8'),
+    Promise.all(['../src/features/run/launch-core.ts', '../src/panel.ts'].map(file => fs.readFile(path.resolve(import.meta.dirname, file), 'utf8'))).then(parts => parts.join('\n')),
     fs.readFile(path.resolve(import.meta.dirname, '../src/server.ts'), 'utf8'),
     fs.readFile(path.join(ui, 'pages/fullscreen-preview.html'), 'utf8'),
     fs.readFile(path.join(ui, 'pages/fullscreen-preview.js'), 'utf8'),

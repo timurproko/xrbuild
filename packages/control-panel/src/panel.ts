@@ -3,8 +3,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 // icon render), the built package list, the host runner, and quitting.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { CURSOR_SCALE, appSettingsLaunchParameters, appSettingValueErrors, resolveAppSettings, type AppSettingValues, closeButtonLaunchParameters, isCursorScale, isCursorStyle, renderingLaunchParameters, resolveCursorStyle, type RenderingChoice } from '@app/runtime';
-import { patchRenderIntent, renderDeliveryOptions, renderForRuntime, renderIntent, withRenderIntent, type RenderEdit, type RenderIntent } from '../ui/shared/models/render-settings.ts';
+import { CURSOR_SCALE, appSettingValueErrors, resolveAppSettings, type AppSettingValues, isCursorStyle, type RenderingChoice } from '@app/runtime';
+import { patchRenderIntent, renderDeliveryOptions, renderIntent, withRenderIntent, type RenderEdit, type RenderIntent } from '../ui/shared/models/render-settings.ts';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import os from 'node:os';
@@ -16,7 +16,6 @@ import { SettingsService, renderEdit as settingsRenderEdit, type AppCursor } fro
 export type { RuntimeSettings } from './features/settings/contracts.ts';
 import { fileURLToPath } from 'node:url';
 import { APP_FAVICON_FILE, finalizeBrowserBuild } from './browser-build.ts';
-import { projectPath } from './embedded-projects.ts';
 import { packageIdentityOf } from './package-identity.ts';
 export { packageIdentityOf };
 import { checkPublishedAddress, packagePublication, withoutObsoleteEmbed } from './package-embed.ts';
@@ -37,7 +36,7 @@ import { setupEmbeddedServices, embeddedServiceReadiness, type ServiceReadiness 
 import { inFileBatches, walkFileBatches } from './file-batches.ts';
 import { type DiscoverySnapshot } from './plugin-discovery.ts';
 import { cleanWorkingCache } from './cache-maintenance.ts';
-import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
+import { requireProjectOutput } from './project-build.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { copyMissingAppAssets } from './app-assets.ts';
 import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, editedCoreCopies, refreshCoreCopies } from './core-copies.ts';
@@ -45,16 +44,15 @@ import type { Piece } from './background-rebuild.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { saveProjectRunSettings } from './project-run-settings.ts';
 import { resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
-import { handPolicyDocument } from './hand-policy-document.ts';
-import { controllerMappingDocument, controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
+import { controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
 
 import { launchBlocker, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
-import { appLogDir, dataDir, log } from './env.ts';
+import { dataDir, log } from './env.ts';
 import { readAppDataFolder } from './app-data-folder.ts';
-import { HeadsetWake, ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
+import { HeadsetWake, ManualHeadsetStartup, type HeadsetReport } from './headset-startup.ts';
 import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, HeadsetUnreachable, headsetUnreachable, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type AdbDevice, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
-import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, reserveHeadsetRuntimeGateway, type HeadsetGatewayListener, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
-import { prepareHeadsetDev, type PreparedHeadsetDev } from './headset-dev-prewarm.ts';
+import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, reserveHeadsetRuntimeGateway, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
+import { prepareHeadsetDev } from './headset-dev-prewarm.ts';
 import { HeadsetRuntimeProgress, HeadsetRuntimeTimeout } from './headset-runtime-progress.ts';
 import { HeadsetRunTiming, headsetStep } from './headset-run-timing.ts';
 import { resolvedHostFreshness, listProviders } from './host-build.ts';
@@ -67,12 +65,11 @@ import { closeServices, pluginReloadMode, within, type LoadedService } from './p
 import { openSetupHelp } from './setup-help.ts';
 import type { SetupHelpLink } from '../ui/shared/models/setup-help.ts';
 import { panelFreshness, panelSourceRoots, type PanelFreshness } from './panel-freshness.ts';
-import { RawHandPublicationBroker, type RawSource } from './raw-hand-publications.ts';
+import { RawHandPublicationBroker } from './raw-hand-publications.ts';
 import { InputCaptureTargets } from './capture-targets.ts';
 import { WebXrHandBroker } from './webxr-hand-publications.ts';
 import { DeliveredAppInputBroker } from './delivered-app-input.ts';
 import { RecordedInputBroker } from './recorded-input.ts';
-import { nativeInputKinds } from './recorded-input-policy.ts';
 import { HostRunner, type HostLaunchOptions, type RunMode, type RunState } from './host-runner.ts';
 import { settingInUseText, handStatusText, type PluginSetting } from './plugin-manager.ts';
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, resolvePluginCatalog, discoverProjectCatalog, scopedProjectFolder, type PluginCatalog } from './extension-catalog.ts';
@@ -103,16 +100,16 @@ import { readBackupDiff, readHeldDiff, readHeldReview } from './update-held-revi
 import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
 import { packagerFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type HeadsetDevelopmentRuntime, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type PackagerSetupStep, type RoleSelection } from './packagers.ts';
 import { runRegistryOf, type RunRegistry } from './run-declarations.ts';
-import { resolveRun } from '../ui/shared/models/run-resolver.ts';
 import { selectPlatform, switchRunSettings } from '../ui/shared/models/platform-choice.ts';
 import { PackageList, packageOutput } from './packages.ts';
 import { discoverHandProviders, handProviderKey, webxrHandProvider, type HandProviderKey } from './hand-providers.ts';
-import { compatibleLaunchUrl, launchParameters } from './launch-aliases.ts';
+import { launchParameters } from './launch-aliases.ts';
 import { isNativeLauncherDocument } from '@app/runtime/core';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
 import { RunHandsDelivery, type NativeHandObserver } from './features/run/hands-delivery.ts';
 import { LaunchDescription } from './features/run/launch-description.ts';
-import type { PreviewBuiltDocument, PreviewFilePorts, PreviewScope, RunRoutePorts } from './features/run/contracts.ts';
+import type { PreviewBuiltDocument, PreviewFilePorts, PreviewScope, RunAdmission, RunOptions, RunRoutePorts, WarmHeadset, WarmHeadsetTransport } from './features/run/contracts.ts';
+import { RunLaunch } from './features/run/launch-core.ts';
 import { correctionKey } from './hand-correction-state.ts';
 import { HandCorrectionArtifacts } from './hand-correction-artifacts.ts';
 import { HandsRunOverrides, isRunHandsId, type HandsRunContext } from './hands-run-overrides.ts';
@@ -126,7 +123,7 @@ import { HandMeshRetirement } from './hand-mesh-retirement.ts';
 import { resolveAppHandPreset, resolveOperationHands } from './hands-presets-state.ts';
 import { selectedHandProvider, resolveHandInput, resolveHeadsetInput, type HandContext, type HandsState } from './hands-state.ts';
 import { collectBuildInputs, localDependencyFingerprint, unreadableNow, type BuildInputs } from './build-inputs.ts';
-import { projectManifest, manifestFile, buildTargetOf, compareVersions, CONTROLLER_MODES, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, nextVersion, readProject, saveManifest, selectionOf, validateManifest, pointerErrors, type ControllerModelsMode, type FieldError, type Manifest, type Project } from './projects.ts';
+import { projectManifest, manifestFile, compareVersions, CONTROLLER_MODES, headsetInputsOf, isHeadsetBuild, isArchivedId, liveId, MANIFEST, ManifestConflictError, nextVersion, readProject, saveManifest, selectionOf, validateManifest, pointerErrors, type ControllerModelsMode, type FieldError, type Manifest, type Project } from './projects.ts';
 import type { XrInputs } from './hand-policy-document.ts';
 import { type PublisherDiscovery } from './publishers.ts';
 import { appVersionDocument, receiptMatchesOutput, verifyBuildReceipt, writeBuildReceipt } from './publication.ts';
@@ -138,7 +135,7 @@ import { HEADSET_ANDROID_TOOLS, HEADSET_WIFI_OTHER } from '../ui/shared/models/h
 import { launchPreviewBrowser } from './preview-browser.ts';
 import type { MonitorPlacement } from './run-local-bindings.ts';
 import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
-import { type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunSettingsReceipt } from './run-operation-snapshot.ts';
+import { type AdmittedRunSettings, type RunDisplay, type RunOperation } from './run-operation-snapshot.ts';
 import { projectIconSource } from './project-icons.ts';
 import { assertProjectIdle as projectAssertIdle, deleteProject as projectDelete, editableManifest as projectEditableManifest, entryOf as projectEntryOf, manifestOf as projectManifestOf, migrateRuntime as projectMigrateRuntime, moveProject as projectMove, openInShell as projectOpenInShell, prepareProject as projectPrepare, ProjectWorkingCopyRefresh, reloadPreparedProject as projectReloadPrepared, updateManifest as projectUpdateManifest, writableRoot as projectWritableRootOf } from './features/projects/service.ts';
 import { openJobStage, recoverJobStages, stagingRoot, type JobStage, type StageKind, type StagingCleanup } from './job-staging.ts';
@@ -151,20 +148,11 @@ import { PublishingService, publishingProjectRoute, type DeliveryAdmission, type
 /** How long Run and Preview wait for a plugin services update already in flight before refusing. */
 export const PLUGIN_CHANGE_WAIT_MS = 60_000;
 const PENDING_DISCOVERY_MAX_AGE_MS = 1000;
-const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
 
 const APP_ICON = path.join('packages', 'app-icon', 'src', 'cli.ts');
 const RECYCLE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'recycle.ps1');
 
-/** How an action is admitted: with the receipt of the page it was started from, or already captured. Without either, as saved now. */
-export interface RunAdmission { receipt?: RunSettingsReceipt; settings?: AdmittedRunSettings }
-export interface RunOptions extends RunAdmission {
-  cameraView?: boolean; handTimeline?: boolean;
-  /** Host launch options for this run only. */
-  hostLaunch?: HostLaunchOptions;
-  /** The Build platform whose version this run shows (a run started from Build). */
-  versionFrom?: string;
-}
+export type { RunAdmission, RunOptions } from './features/run/contracts.ts';
 /** The Run settings a delivery uses, for its log. */
 function deliveryLines({ settings, controllers }: DeliveryAdmission): string[] {
   const { choice, platform, selection, flat, fullscreen } = settings, name = platform[0].toUpperCase() + platform.slice(1);
@@ -290,17 +278,11 @@ function jobPreparation(kind: string, all = false): PanelPreparationRequest | nu
   }
 }
 
-type WarmHeadsetTransport = {
-  device: { serial: string; id: string }; browser: HeadsetLaunch;
-  runtime: { remote: string; identity: HeadsetRuntimeIdentity };
-  listener: HeadsetGatewayListener; release: (deadline?: number) => Promise<void>;
-};
-type WarmHeadset = {
-  key: string; abort: AbortController; expires: ReturnType<typeof setTimeout>;
-  dev?: PreparedHeadsetDev; transport?: WarmHeadsetTransport; mapping?: Promise<void>;
-};
 /** The Quest a Wi-Fi Play reached or is waiting for: its adb address and, once read, its private fingerprint. */
 type HeadsetBinding = { serial: string; device?: string };
+
+/** What the Quest precheck of a headset Run found; the launch core hands it back unread to openOnHeadset. */
+type HeadsetPrecheck = Awaited<ReturnType<Panel['checkHeadsetForRun']>>;
 
 export class Panel {
   readonly handSessions: HandSessions;
@@ -587,6 +569,8 @@ export class Panel {
   private readonly launchDescription: LaunchDescription;
   /** The run's live hands and what ends with the run; tests install live hands through it. */
   readonly runHandsDelivery: RunHandsDelivery;
+  /** Starts previews and native Runs; a test that stubs a launch stage replaces it here. */
+  readonly runLaunch: RunLaunch<HeadsetPrecheck>;
   private readonly settingsFeature: SettingsService;
   private readonly projectRefreshFeature: ProjectWorkingCopyRefresh;
 
@@ -613,6 +597,76 @@ export class Panel {
         servicesPending: this.servicesPending, servicesProblem: this.servicesProblem, servicesNeedRestart: this.servicesNeedRestart,
         preparingNativeRun: this.preparingNativeRun, preparingPreview: this.preparingPreview,
       }),
+    });
+    const panel = this;
+    this.runLaunch = new RunLaunch<HeadsetPrecheck>({
+      get repo() { return panel.repo; },
+      get workspace() { return panel.workspace; },
+      get projects() { return panel.projects; },
+      get panelUrl() { return panel.panelUrl; },
+      get runner() { return panel.runner; },
+      get jobs() { return panel.jobs; },
+      get launchDescription() { return panel.launchDescription; },
+      get runHandsDelivery() { return panel.runHandsDelivery; },
+      get runSettings() { return panel.runSettings; },
+      get correctionArtifacts() { return panel.correctionArtifacts; },
+      get debugTools() { return panel.debugTools; },
+      get desktopSetup() { return panel.desktopSetup; },
+      get meshRetirement() { return panel.meshRetirement; },
+      get headsetCleanup() { return panel.headsetCleanup; },
+      get retryHeadsetTab() { return panel.retryHeadsetTab; },
+      get activeRun() { return panel.activeRun; }, set activeRun(value) { panel.activeRun = value; },
+      get previewProjection() { return panel.previewProjection; }, set previewProjection(value) { panel.previewProjection = value; },
+      get activeHandSource() { return panel.activeHandSource; }, set activeHandSource(value) { panel.activeHandSource = value; },
+      get activeHandPresetId() { return panel.activeHandPresetId; }, set activeHandPresetId(value) { panel.activeHandPresetId = value; },
+      get nativeHandPolicy() { return panel.nativeHandPolicy; }, set nativeHandPolicy(value) { panel.nativeHandPolicy = value; },
+      get meshStatus() { return panel.meshStatus; }, set meshStatus(value) { panel.meshStatus = value; },
+      get meshRun() { return panel.meshRun; }, set meshRun(value) { panel.meshRun = value; },
+      get controllerAssets() { return panel.controllerAssets; }, set controllerAssets(value) { panel.controllerAssets = value; },
+      get controllerAssetsPreparing() { return panel.controllerAssetsPreparing; }, set controllerAssetsPreparing(value) { panel.controllerAssetsPreparing = value; },
+      get preparingNativeRun() { return panel.preparingNativeRun; }, set preparingNativeRun(value) { panel.preparingNativeRun = value; },
+      get preparingPreview() { return panel.preparingPreview; }, set preparingPreview(value) { panel.preparingPreview = value; },
+      nativeProviders: (...args) => panel.nativeProviders(...args),
+      launchBrowser: (...args) => panel.launchBrowser(...args),
+      monitors: (...args) => panel.monitors(...args),
+      admitDelivery: (...args) => panel.admitDelivery(...args),
+      admitLaunch: (...args) => panel.admitLaunch(...args),
+      applyMeshChoice: (...args) => panel.applyMeshChoice(...args),
+      cancellableLaunch: (ctx, launch) => panel.cancellableLaunch(ctx, launch),
+      checkHeadsetForRun: (...args) => panel.checkHeadsetForRun(...args),
+      clearHeadsetWarm: (...args) => panel.clearHeadsetWarm(...args),
+      admittedSelection: settings => admittedSelection(settings),
+      deliverySelection: (...args) => panel.deliverySelection(...args),
+      editableManifest: (...args) => panel.editableManifest(...args),
+      endRun: (...args) => panel.endRun(...args),
+      ensureBrowserBuild: (...args) => panel.ensureBrowserBuild(...args),
+      ensureDevInstalled: (...args) => panel.ensureDevInstalled(...args),
+      ensureEffectiveDevInstalled: (...args) => panel.ensureEffectiveDevInstalled(...args),
+      entryOf: (...args) => panel.entryOf(...args),
+      hostArgs: (...args) => panel.hostArgs(...args),
+      liveRuntime: (...args) => panel.liveRuntime(...args),
+      appEnv: (...args) => panel.appEnv(...args),
+      markWarmActivity: (...args) => panel.markWarmActivity(...args),
+      missingPlugins: (...args) => panel.missingPlugins(...args),
+      openOnHeadset: (...args) => panel.openOnHeadset(...args),
+      preparationNeeded: (...args) => panel.preparationNeeded(...args),
+      prepareCatalogIcons: (...args) => panel.prepareCatalogIcons(...args),
+      prepareProject: (...args) => panel.prepareProject(...args),
+      refuseCaptureConflict: (...args) => panel.refuseCaptureConflict(...args),
+      refuseDuringUpdate: (...args) => panel.refuseDuringUpdate(...args),
+      refuseIfBusy: (...args) => panel.refuseIfBusy(...args),
+      refuseIfLaunchBlocked: (...args) => panel.refuseIfLaunchBlocked(...args),
+      requirePlatform: (...args) => panel.requirePlatform(...args),
+      retireHeadsetWarm: (...args) => panel.retireHeadsetWarm(...args),
+      startJob: (...args) => panel.startJob(...args),
+      startQueuedUpdate: (...args) => panel.startQueuedUpdate(...args),
+      stopMesh: (...args) => panel.stopMesh(...args),
+      synchronizePluginServices: (...args) => panel.synchronizePluginServices(...args),
+      takeHeadsetWarm: (...args) => panel.takeHeadsetWarm(...args),
+      testLaunchOwner: (...args) => panel.testLaunchOwner(...args),
+      waitForPluginChange: (...args) => panel.waitForPluginChange(...args),
+      webBuild: (...args) => panel.webBuild(...args),
+      headsetRuntimeRoot: (...args) => panel.headsetRuntimeRoot(...args),
     });
     this.runHandsDelivery = new RunHandsDelivery({
       runner: this.runner, handSessions: () => this.handSessions, correctionArtifacts: this.correctionArtifacts,
@@ -2071,42 +2125,8 @@ export class Panel {
   }
 
   /** Starts one panel-owned standalone WebXR browser preview and returns its app URL. */
-  async preview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: number; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset }, prepared?: JobContext): Promise<string | Job> {
-    try { return await this.startPreview(p, mode, token, options, prepared); }
-    catch (error) { throw this.loggedLaunchRefusal(p, !!options.connection, error); }
-  }
-  /** A refusal reaches only the page that pressed Play; this line is what a shared panel log can show of it. */
-  private loggedLaunchRefusal(p: Project, headset: boolean, error: unknown): unknown {
-    const details = (error as { details?: { reason?: unknown; log?: unknown } }).details, reason = details?.reason;
-    log(`[panel] ${headset ? 'Headset' : 'Browser'} launch of ${p.id} refused (${typeof reason === 'string' ? reason : 'error'}): ${typeof details?.log === 'string' ? details.log : (error as Error).message}`);
-    return error;
-  }
-  private async startPreview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: number; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset }, prepared?: JobContext): Promise<string | Job> {
-    // A headset run is a preview whose page opens in Quest Browser instead of a window on this PC.
-    const { connection, timing } = options, settings = await this.admitLaunch(p, connection ? 'headset-run' : 'browser-preview', options), launch = { clientPort: options.clientPort, settings, connection, timing };
-    if (!prepared && !options.preflightChecked && await headsetStep(timing, 'preview prerequisites', () => this.preparationNeeded({ action: 'browser' })))
-      return this.startJob('preview-run', p.id, `Prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => ({ url: await this.preview(p, mode, token, launch, ctx) })));
-    if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
-    await headsetStep(timing, 'wait for plugin changes', () => this.waitForPluginChange());
-    if (!options.servicesChecked) await headsetStep(timing, 'synchronize plugin services', () => this.synchronizePluginServices(true, undefined, timing));
-    this.refuseIfLaunchBlocked(p, this.launchDescription.launchState());
-    this.refuseDuringUpdate();
-    if (p.readOnly && !prepared) this.refuseIfBusy(p.id);
-    this.refuseCaptureConflict();
-    this.markWarmActivity('preview-prepare'); this.preparingPreview = true;
-    let warm: WarmHeadset | undefined;
-    try {
-      warm = connection ? options.warmed ?? this.takeHeadsetWarm(p.id, mode, connection) : (this.clearHeadsetWarm(), undefined);
-      const lockAt = performance.now();
-      return await withEmbeddedProjectLock(this.repo, this.projects, p, async () => {
-        timing?.mark('preview project lock', lockAt);
-        const effective = mode === 'dev' || p.workingRoot ? await headsetStep(timing, 'app working copy', () => this.prepareProject(p)) : p;
-        await headsetStep(timing, 'catalog preparation', () => this.prepareCatalogIcons(effective, prepared));
-        return this.preparePreview(effective, mode, settings, token, options.clientPort, connection, timing, warm);
-      }, release => this.launchDescription.holdProjectRun(release));
-    }
-    finally { if (warm && !options.warmed) this.retireHeadsetWarm(warm); this.preparingPreview = false; this.startQueuedUpdate(); }
-  }
+  preview(...args: Parameters<RunLaunch<HeadsetPrecheck>['preview']>) { return this.runLaunch.preview(...args); }
+  private loggedLaunchRefusal(...args: Parameters<RunLaunch<HeadsetPrecheck>['loggedLaunchRefusal']>) { return this.runLaunch.loggedLaunchRefusal(...args); }
   /** The settings a launch uses, taken once. While plugins are exchanged nothing can be judged, so that is waited for or refused first. */
   private admitLaunch(p: Project, operation: RunOperation, { settings, receipt }: RunAdmission): Promise<AdmittedRunSettings> {
     return runAdmitLaunch(settings, {
@@ -2156,119 +2176,6 @@ export class Panel {
   /** Reuse existing managed launch identity; never authorize a bare project ID. */
   componentSettingsScope(query: URLSearchParams): boolean { return this.settingsFeature.componentSettingsScope(query); }
 
-  private async preparePreview(p: Project, mode: RunMode, settings: AdmittedRunSettings, token: string, clientPort: number, connection?: HeadsetConnection, timing?: HeadsetRunTiming, warm?: WarmHeadset): Promise<string> {
-    const m = await headsetStep(timing, 'launch manifest', () => this.launchDescription.launchManifest(p, settings)), projection = settings.flat ? 'orthographic' : 'perspective', { fullscreen } = settings, placement = settings.bindings.monitor ?? { kind: 'primary' };
-    if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
-    const bundledOutput = await headsetStep(timing, 'resolve preview output', () => p.workingRoot && mode === 'built' ? effectiveProjectOutput(this.repo, this.workspace, p) : p.readOnly ? requireProjectOutput(this.repo, this.workspace, p) : null);
-    if (!p.readOnly && mode === 'dev') this.editableManifest(p);
-    if (buildTargetOf(m) !== 'webxr' || (!connection && selectionOf(m).platform)) throw new HttpError(409, `${p.id} is not a standalone WebXR preview`);
-    if (!this.panelUrl) throw new HttpError(500, 'the panel preview address is unavailable');
-    if (mode === 'dev') {
-      await headsetStep(timing, 'Dev dependencies', () => p.workingRoot ? this.ensureEffectiveDevInstalled(p) : this.ensureDevInstalled());
-    }
-    const route = projectPreviewRoute(p, bundledOutput ?? undefined);
-    if (this.runner.busy) throw new HttpError(409, 'stop the running app first');
-    // The app's own cursor style and scale (Runtime > Mouse); unset, the runtime defaults.
-    const cursor = resolveCursorStyle(m.cursor), cursorScale = isCursorScale(m.cursorScale) ? m.cursorScale : undefined;
-    const session = randomUUID();
-    await headsetStep(timing, 'recheck Run capabilities', () => this.runSettings.recheck(settings));
-    // A headset takes its own WebXR hands and the controller bindings its Run values carry, as a publication does.
-    const delivered = await headsetStep(timing, 'resolve preview inputs', () => this.deliverySelection(m, settings));
-    // Input changes while a headset Run plays, so a Run always stamps the WebXR hand policy and prepares the hand correction,
-    // whatever Input was saved; the page gates hands and controllers from the live value. Build and Publish keep the saved Input.
-    const selection = connection ? { ...delivered, handPolicy: 'webxr' as const } : delivered;
-    const controllers = connection ? (await headsetStep(timing, 'resolve controller mapping', () => this.admitDelivery(p, 'headset-run', { settings }))).controllers : null;
-    timing?.mark('preview settings checked');
-    const headset = connection && selection.headsetInputs ? { inputs: { ...selection.headsetInputs, live: true }, controllers: controllers ? stampedControllerMapping(controllers) : null } : undefined;
-    const testOwner = !connection ? this.testLaunchOwner() : undefined;
-    const builtDocument = (headset || testOwner) && mode === 'built' ? { project: p, entry: bundledOutput?.entry ?? await projectPath(p, m.entry ?? defaultEntry(m.kind)), timing, testOwner } : undefined;
-    const mouseEnabled = selection.inputs.includes('mouse');
-    this.activeHandSource = selection.handSource;
-    // Settings/provider reads yielded: another request may have reserved the runner meanwhile.
-    if (this.runner.busy) throw new HttpError(409, 'stop the running app first');
-    this.activeRun = { projectId: p.id, manifest: m };
-    this.previewProjection = { route, token, session, fullscreen, projection,
-      projectId: p.id, handPolicy: selection.handPolicy === 'off' ? 'off' : 'webxr', headset, builtDocument };
-    this.activeHandPresetId = selection.handPresetId;
-    const previewHands = new LiveHands(selection.handProfile!, selection.handRevision, session);
-    previewHands.envelope.correction = selection.handPolicy === 'off' ? null : await this.correctionArtifacts.prepare(this.repo, this.workspace, selection.handCorrection, session, selection.handSource ? handProviderKey(selection.handSource) : 'webxr', new URL(this.panelUrl!).origin);
-    this.runHandsDelivery.setLiveHands(previewHands, selection.handPostprocessing,
-      { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
-    let href = '';
-    let checked: ReturnType<Panel['checkHeadsetForRun']> | undefined;
-    try {
-      const open = async (address: string, started: (child: ChildProcess) => void, launchCurrent: () => boolean) => {
-        const monitors = () => this.monitors();
-        if (placement.kind === 'primary') return this.launchBrowser(address, clientPort, placement, fullscreen, { started, current: launchCurrent, monitors, log: line => log(`[panel] ${line}`) });
-        // A chosen screen: the window opens on an empty page and gets the app's address only once it is proven to be there.
-        const hold = new URL('/pages/preview-hold.html', this.panelUrl!);
-        hold.searchParams.set('token', token);
-        hold.searchParams.set('session', session);
-        const child = await this.launchBrowser(hold.href, clientPort, placement, fullscreen, { started, current: launchCurrent, monitors, label: settings.bindings.monitorLabel, log: line => log(`[panel] ${line}`) });
-        const current = this.previewProjection;
-        if (current?.token !== token || current.session !== session) throw new Error('The preview was stopped');
-        current.release = address;
-        return child;
-      };
-      await this.runner.startPreview({ screenshotPlatform: connection ? 'headset' : 'browser', captureInputKinds:[...new Set([...(selection.inputs??[]).filter(n=>n!=='none'),...(selection.handPolicy==='off'?[]:['webxr-hands'])])], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: settings.flat,
-        ...(headset ? { headsetTiming: timing, headsetCleanup: () => this.headsetCleanup,
-          // Wi-Fi connect can restart adbd on first setup. Only read-only cable checks run ahead of Vite.
-          headsetDev: warm?.dev,
-          // A Run can turn Controllers on while it plays, so the model files are staged whatever Input it started with.
-          headsetAssetsPrepare: headset.inputs.controllers || headset.inputs.live ? (current: () => boolean) => {
-            const pending = (async () => {
-              const root = path.join(this.headsetRuntimeRoot(), 'controller-run'); await fs.mkdir(root, { recursive: true });
-              const folder = await fs.mkdtemp(path.join(root, 'run-'));
-              try {
-                await stageControllerModels(folder, { repo: this.repo });
-                if (!current() || this.previewProjection?.session !== session) throw new Error('The preview was stopped');
-                this.controllerAssets = { route, folder };
-                return folder;
-              } catch (error) { await fs.rm(folder, { recursive: true, force: true, maxRetries: 3 }); throw error; }
-            })();
-            this.controllerAssetsPreparing = pending;
-            void pending.finally(() => { if (this.controllerAssetsPreparing === pending) this.controllerAssetsPreparing = null; }).catch(() => {});
-            return pending;
-          } : undefined,
-          headsetPrepare: connection && mode === 'dev' && !this.retryHeadsetTab && (connection === 'cable' || warm?.transport) ? current => {
-            checked = this.checkHeadsetForRun(connection, current, timing, warm, connection === 'cable');
-            void checked.catch(() => {}); // observed by launch, or abandoned if Vite fails/Stop wins
-          } : undefined,
-          devHead: headsetPreviewHead(true) + handPolicyDocument('', selection.handPolicy, selection.handProfile, false, true, headset.inputs) + (headset.controllers ? controllerMappingDocument('', headset.controllers) : '') } : {}) }, mode, async (devUrl, started, current) => {
-        const url = devUrl ? new URL(devUrl) : new URL(route, this.panelUrl!);
-        if (devUrl) url.searchParams.set('app-resume', '1');
-        url.searchParams.set('app-preview-token', token);
-        url.searchParams.set('app-preview-panel', new URL(this.panelUrl!).origin);
-        url.searchParams.set('app-panel', this.panelUrl!);
-        url.searchParams.set('app-project', p.id);
-        url.searchParams.set('app-hand-project', p.id);
-        url.searchParams.set('app-camera', projection);
-        url.searchParams.set('app-mouse', mouseEnabled ? '1' : '0');
-        url.searchParams.set('app-hand', selection.handPolicy);
-        url.searchParams.set('app-cursor', cursor);
-        if (cursorScale !== undefined) url.searchParams.set('app-cursor-scale', String(cursorScale));
-        for (const [key, value] of renderingLaunchParameters(renderForRuntime(m))) url.searchParams.set(key, value);
-        for (const [key, value] of appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues))) url.searchParams.set(key, value);
-        url.searchParams.set('app-preview-session', session);
-        url.searchParams.set('app-preview-fullscreen', fullscreen ? '1' : '0');
-        url.searchParams.set('app-preview-route', route);
-        href = compatibleLaunchUrl(url).href;
-        if (connection) return this.openOnHeadset(connection, href, [Number(new URL(this.panelUrl!).port), ...(devUrl ? [Number(new URL(devUrl).port)] : [])], started, current, timing, checked, warm);
-        if (!devUrl) return open(href, started, current);
-        const wrapper = new URL('/pages/fullscreen-preview.html', this.panelUrl!);
-        // The dev URL already contains percent-encoded settings. Keep it out of the wrapper's HTTP request line.
-        wrapper.hash = href;
-        wrapper.searchParams.set('route', route);
-        wrapper.searchParams.set('token', token);
-        wrapper.searchParams.set('session', session);
-        return open(wrapper.href, started, current);
-      });
-    } catch (e) {
-      if (this.previewProjection?.token === token && this.previewProjection.session === session) this.endRun();
-      throw e instanceof HttpError ? e : new HttpError(e instanceof HeadsetError ? 409 : 400, (e as Error).message);
-    }
-    return href;
-  }
 
   /** The adb Headset setup installed, found at each use so a tool installed meanwhile counts. Tests replace it. */
   headsetAdb: () => Promise<HeadsetLink> = async () => {
@@ -3101,127 +3008,8 @@ export class Panel {
   }
 
   /** flat: Orthographic managed camera; non-desktop displays also start mono and may switch live. */
-  async run(p: Project, mode: RunMode, options: RunOptions = {}, prepared?: JobContext): Promise<void | Job> {
-    const settings = await this.admitLaunch(p, 'native-run', options), launch = { ...options, settings };
-    if (!prepared && await this.preparationNeeded({ action: 'run', native: true })) {
-      if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
-      return this.startJob('run', p.id, `Prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => {
-        await this.run(p, mode, launch, ctx);
-        return { launched: true };
-      }));
-    }
-    if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
-    await this.waitForPluginChange();
-    await this.synchronizePluginServices(true);
-    const desktopSetupBusy = await this.desktopSetup.isBusy();
-    this.refuseIfLaunchBlocked(p, this.launchDescription.launchState());
-    if (this.jobs.active().some(job => job.kind === 'host-rebuild' || job.kind === 'run' && !prepared)) throw new HttpError(409, 'wait for the native rebuild to finish before running');
-    if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before running');
-    if (this.jobs.active().some(job => job.kind === 'desktop-setup') || desktopSetupBusy) throw new HttpError(409, 'wait for desktop setup to finish before running');
-    if (p.readOnly && !prepared) this.refuseIfBusy(p.id);
-    this.refuseCaptureConflict();
-    this.clearHeadsetWarm();
-    this.markWarmActivity('native-prepare'); this.preparingNativeRun = true;
-    try {
-      await withEmbeddedProjectLock(this.repo, this.projects, p, async () => {
-        // Custom arguments run from editable sources, even when starting from a shipped build. Dev already needs those sources.
-        const useWorkingSources = p.readOnly && !!p.manifest?.host?.args?.length;
-        if (mode === 'dev' || p.workingRoot || useWorkingSources) p = await this.prepareProject(p);
-        if (mode === 'built' && useWorkingSources) {
-          if (prepared) await this.ensureBrowserBuild(p, this.editableManifest(p), prepared);
-          else {
-            const done = await this.jobs.wait(this.webBuild(p));
-            if (done.state === 'failed') throw new HttpError(409, done.error ?? 'Project build failed');
-          }
-        }
-        await this.prepareCatalogIcons(p, prepared);
-        await this.runNative(p, mode, launch);
-      }, release => this.launchDescription.holdProjectRun(release));
-    }
-    finally { this.preparingNativeRun = false; this.startQueuedUpdate(); }
-  }
+  run(...args: Parameters<RunLaunch<HeadsetPrecheck>['run']>) { return this.runLaunch.run(...args); }
 
-  private async runNative(p: Project, mode: RunMode, { settings, cameraView = false, handTimeline = false, hostLaunch, versionFrom }: RunOptions & { settings: AdmittedRunSettings }): Promise<void> {
-    const m = await this.launchDescription.launchManifest(p, settings), { flat } = settings;
-    if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
-    const bundledOutput = p.workingRoot && mode === 'built' ? await effectiveProjectOutput(this.repo, this.workspace, p) : p.readOnly ? await requireProjectOutput(this.repo, this.workspace, p) : null;
-    if (!p.readOnly && mode === 'dev') this.editableManifest(p);
-    if (buildTargetOf(m) === 'webxr') throw new HttpError(409, `${p.id} is a WebXR headset app: open it in a browser, or build a package for the headset`);
-    const fresh = await resolvedHostFreshness(this.repo, this.workspace);
-    if (!fresh.exists) throw new HttpError(409, fresh.hostProblem ?? 'app-host.exe is not built: rebuild the host first');
-    if (this.runner.busy) throw new HttpError(409, `${this.runner.projectId} is running: stop it first`);
-    await this.runSettings.recheck(settings);
-    const selection: ReturnType<typeof admittedSelection> & { handProfileRun?: RoleSelection['handProfileRun'] } = admittedSelection(settings);
-    await this.requirePlatform(selection.platform);
-    const runtime = resolveRun({ operation: 'host-runtime', backend: 'native', display: selection.display, flat });
-    const debug = settings.debug && this.debugTools.managedConfig(settings.debug, settings.debug.preset, this.panelUrl ?? 'http://127.0.0.1:5180/');
-    this.activeHandSource = selection.handSource;
-    const chosen = [...selection.inputs ?? [], selection.display, selection.platform].filter((n) => n && !BUILTIN_PROVIDERS.has(n));
-    const missing = await this.missingPlugins(chosen);
-    if (missing.length) throw new HttpError(409, `plugin ${missing.join(', ')} is not built in the workspace: rebuild the host first`, { needsRebuild: true });
-    if (mode === 'dev') {
-      if (p.workingRoot) await this.ensureEffectiveDevInstalled(p); else await this.ensureDevInstalled();
-    }
-    const attemptedAt = Date.now();
-    // The app's own cursor style and scale (Runtime > Mouse); unset, the runtime defaults.
-    const cursor = resolveCursorStyle(m.cursor), cursorScale = isCursorScale(m.cursorScale) ? m.cursorScale : undefined;
-    this.activeRun = { projectId: p.id, manifest: m };
-    this.nativeHandPolicy = selection.handPolicy === 'off' ? 'off' : 'native';
-    this.activeHandPresetId = selection.handPresetId;
-    const nativeHands = new LiveHands(selection.handProfile!, selection.handRevision);
-    nativeHands.envelope.correction = selection.handPolicy === 'off' ? null : await this.correctionArtifacts.prepare(this.repo, this.workspace, selection.handCorrection, nativeHands.envelope.runId, selection.handSource ? handProviderKey(selection.handSource) : 'native', new URL(this.panelUrl!).origin);
-    this.runHandsDelivery.setLiveHands(nativeHands, selection.handPostprocessing,
-      { projectId: p.id, projectName: m.name, presetId: selection.handPresetId, presetName: selection.handPresetName }, selection.handCorrection);
-    selection.handProfileRun = nativeHands.envelope;
-    this.meshStatus = 'None';
-    let meshRuntime: import('@app/runtime/core').MeshRuntime | null = null;
-    if (selection.handPolicy !== 'off') {
-      try {
-        const state = { raw: { postprocessing: selection.handPostprocessing }, revision: selection.handRevision };
-        const registry = await discoverHandMeshPlugins(this.repo, this.workspace);
-        const run = new HandMeshRun(() => ['https://app.local', ...(this.panelUrl ? [new URL(this.panelUrl).origin] : []), ...(this.runner.state().devUrl ? [new URL(this.runner.state().devUrl!).origin] : [])], status => { if (this.meshRun === run) this.meshStatus = status; }, { supervisor: path.join(path.dirname(fresh.exe), 'xrb-mesh-supervisor.exe'), beforeProcessor: () => this.meshRetirement.drain() });
-        this.meshRun = run; this.meshStatus = 'Starting';
-        meshRuntime = await run.start(null, {}, state.revision);
-        this.applyMeshChoice(state, registry);
-      } catch (error) { this.meshStatus = `Skeleton fallback: ${(error as Error).message}`; await this.stopMesh(); }
-    }
-    const nativeSelection = { ...selection, ...(debug ? { debug } : {}), ...(meshRuntime ? { handMeshRuntime: meshRuntime } : {}) };
-    let rawSources: RawSource[] = [];
-    if (selection.handPolicy === 'native') {
-      try {
-        const registry = await discoverHandProviders(this.repo, this.workspace, this.nativeProviders);
-        rawSources = (selection.inputs ?? []).filter(name => !['none', 'mouse', 'keyboard'].includes(name)).map(runtimeName => {
-          const rows = registry.providers.filter(row => row.available && row.runtimeName === runtimeName);
-          if (rows.length !== 1) throw new Error('Unresolved raw source');
-          const row = rows[0]; return { owner: row.owner, id: row.id, runtimeName, label: row.label, version: row.version };
-        });
-      } catch { /* Missing optional source proof leaves observation unavailable, never substitutes a provider. */ }
-    }
-    try {
-      await this.runner.start({
-        screenshotPlatform: selection.platform ? 'station' : 'desktop',
-        projectId: p.id, projectName: m.name, logDir: appLogDir(this.workspace, p.id), ...(settings.notices.length ? { notices: [...settings.notices] } : {}), mode, debugLayoutIds: [...settings.debug?.layoutIds ?? []], handTimeline, hostLaunch, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
-        acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
-        rawSources,
-        recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.launchDescription.nativeRecordedDocument(url, root) },
-        captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>rawSources?.some(s=>s.runtimeName===n)?'hands':n))],
-        builtUrl: mode === 'built' && this.panelUrl
-          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(this.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(renderForRuntime(m)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
-        devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), panelUrl: this.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handPresetId: selection.handPresetId, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, appSettings: resolveAppSettings(m.appSettings, m.appSettingValues), rendering: renderForRuntime(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: runtime.external, cameraView,
-        cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
-        hostArgs: [`--title=${m.name}`, `--camera-projection=${runtime.cameraProjection}`, ...(await this.hostArgs(p, m, { fullscreen: settings.fullscreen, monitor: settings.bindings.monitor }, nativeSelection, versionFrom)), ...(runtime.view ? [`--view=${runtime.view}`] : [])],
-        ...(settings.bindings.monitor?.kind === 'bound' ? { placement: { label: settings.bindings.monitorLabel } } : {}),
-      });
-      // start() includes dev-server preparation; sidecar readiness must not start the SDK deadline.
-      this.meshRun?.appStarted();
-    } catch (e) {
-      if (!this.activeRun || this.activeRun.manifest === m) { this.endRun(); await this.stopMesh(); }
-      const last = this.runner.state().last;
-      const output = last?.projectId === p.id && last.endedMs >= attemptedAt ? last.lines : null;
-      if (e instanceof HttpError) throw e;
-      throw new HttpError(400, (e as Error).message, output?.length ? output.join('\n') : undefined);
-    }
-  }
 
   /**
    * A plugin services update in flight (after a plugin setting or enable change) ends within moments: Run and Preview
