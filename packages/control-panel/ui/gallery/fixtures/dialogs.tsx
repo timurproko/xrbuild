@@ -98,6 +98,16 @@ function debugTestWaiting() {
   root.render(<RunModal spec={spec} run={run} pending={false} answer={() => {}} />);
 }
 
+// Quest connection's Cable step while it waits up to 42 s for the Quest to read asleep, or a wait of `seconds` that runs
+// its full time, to watch it reach zero and say what the step does next.
+function debugTestWait(seconds?: number) {
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  const spec = { title: 'Quest connection by cable and Wi-Fi', parts: [{ id: 'cable', name: 'Cable: idle, sleep, wake, Play and unplug' }, { id: 'wifi', name: 'Wi-Fi: Play on a sleeping Quest' }, { id: 'recovery', name: 'Recovery: Cable after Wi-Fi, cable left in' }] };
+  const wait = seconds ? { until: Date.now() + seconds * 1000, then: 'Reading the Quest idle.' } : { until: Date.now() + 42000, upTo: true as const, then: 'No Cable yet. Reading the PC.' };
+  const run = { part: 'all', current: 'cable', canAdvance: true, prompt: null, instruction: 'Cable: asleep', displayInstruction: seconds ? 'Cable: settling' : 'Cable: asleep', wait };
+  root.render(<RunModal spec={spec} run={run} pending={false} answer={() => {}} />);
+}
+
 // Quest connection's Wi-Fi step on its sleep question, after the setup question it asks when this PC remembers no Quest
 // over Wi-Fi: the second of the step's four substeps.
 function debugTestSubsteps() {
@@ -207,6 +217,8 @@ try {
     iconStudio();
   } else if (state === 'test-waiting') {
     debugTestWaiting();
+  } else if (state === 'test-wait' || state.startsWith('test-wait-')) {
+    debugTestWait(Number(state.slice('test-wait-'.length)) || undefined);
   } else if (state === 'test-substeps') {
     debugTestSubsteps();
   } else if (state === 'test-long-title') {

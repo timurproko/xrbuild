@@ -3,19 +3,28 @@ import type { CheckItem, CheckRun } from '../../shared/models/debug-tests.ts';
 
 export interface StepLabel { word: string; tone: Tone }
 
-// Done keeps the quiet pill the step list has always shown; the other outcomes take the colours Results gives them.
-const OUTCOME: Record<CheckRun['outcome'], StepLabel> = {
-  recorded: { word: 'Done', tone: 'neutral' }, failed: { word: 'Failed', tone: 'err' }, interrupted: { word: 'Interrupted', tone: 'err' },
+/** The badge of a result, the same in the step list and in Results. */
+export const OUTCOME: Record<CheckRun['outcome'], StepLabel> = {
+  recorded: { word: 'Done', tone: 'ok' }, failed: { word: 'Failed', tone: 'err' }, interrupted: { word: 'Interrupted', tone: 'err' },
   incomplete: { word: 'Incomplete', tone: 'warn' }, stopped: { word: 'Stopped', tone: 'neutral' }, running: { word: 'Running', tone: 'run' },
 };
 
-/** What one run says about a row of the step list, or null when the run never reached it. */
-function said(run: CheckRun, row: string): StepLabel | null {
-  if (run.part === row) return OUTCOME[run.outcome];
-  if (row === 'all' || run.part !== 'all') return null;
-  // An All steps run labels each step it reached: the ones it finished as done, the one it ended on with its outcome.
-  if (run.completed.includes(row)) return OUTCOME.recorded;
-  return run.current === row ? OUTCOME[run.outcome] : null;
+/**
+ * What one run says about a row of the step list: its label, null when the run reached the row but holds no result for
+ * it that is sure to be true, or undefined when the run never reached it.
+ */
+function said(run: CheckRun, row: string): StepLabel | null | undefined {
+  // The step running now shows Running; each step the run saved a result for shows that result.
+  if (run.outcome === 'running' && (run.part === row || run.current === row)) return OUTCOME.running;
+  // A run of one step (or of All steps, on its own row) shows its outcome; a step that did its part in a run left
+  // incomplete by what no step measured still shows Done.
+  if (run.part === row) return OUTCOME[run.steps?.[row] ?? run.outcome];
+  if (row === 'all' || run.part !== 'all') return undefined;
+  const own = run.steps?.[row];
+  if (own) return OUTCOME[own];
+  // A step the run reached but holds no result for (a run saved before steps kept their own, or a finding any step could
+  // own) shows none, rather than one that could be false.
+  return run.completed.includes(row) || run.current === row ? null : undefined;
 }
 
 /**
@@ -28,7 +37,10 @@ export function stepLabels(spec: Pick<CheckItem, 'parts'>, saved: CheckRun[], li
   // A test of one step lists no All steps, so a run of all its steps is a run of that step.
   const runs = (live ? [{ ...live, outcome: 'running' as const }, ...saved] : saved).map(run => only && run.part === 'all' ? { ...run, part: only } : run);
   return new Map(rows.flatMap(row => {
-    for (const run of runs) { const label = said(run, row); if (label) return [[row, label] as const]; }
+    for (const run of runs) {
+      const label = said(run, row);
+      if (label !== undefined) return label ? [[row, label] as const] : [];
+    }
     return [];
   }));
 }

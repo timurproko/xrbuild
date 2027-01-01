@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Job } from './jobs.ts';
 import type { PackagerSetupStatus, PackagerSetupStep } from '../ui/shared/models/package-setup.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { catalog, executeCheck, headsetPackageIdentity, preparationFor, prerequisitesFor, type CheckIO } from '@xr-build/pc-checks/engine';
+import { catalog, executeCheck, headsetPackageIdentity, preparationFor, prerequisitesFor, type CheckIO, type Finding, type TestWait } from '@xr-build/pc-checks/engine';
 import { HttpError, readJson, sendJson } from './http.ts';
 import { runtimeBlock } from '../ui/shared/models/runtime-block.ts';
 import { brokenResult, missingResult, shareReading, stageOf } from './debug-test-readings.ts';
@@ -17,10 +17,12 @@ import { TestArchive } from './debug-test-archive.ts';
 import { copyWindowsFile, requireFileCopyHost } from './debug-test-clipboard.ts';
 import { diagnosticLog, diagnosticText } from './debug-test-diagnostics.ts';
 import { plainDirectoryParents, type ExclusiveLock } from './private-storage.ts';
-import type { CheckItem, CheckRun, CheckSelection, TestPrerequisite, TestPrerequisites } from '../ui/shared/models/debug-tests.ts';
+import type { CheckItem, CheckRun, CheckSelection, StepOutcome, TestPrerequisite, TestPrerequisites } from '../ui/shared/models/debug-tests.ts';
 
 const exec = promisify(execFile);
 const choices: CheckItem[] = catalog();
+/** Whether the count the window shows is still `wait`, which a test ending that wait early takes away. */
+const sameWait = (shown: TestWait | undefined, wait: TestWait) => shown?.until === wait.until && shown.then === wait.then;
 const picker = `Add-Type -AssemblyName System.Windows.Forms
 $owner=New-Object System.Windows.Forms.Form; $owner.TopMost=$true; $owner.ShowInTaskbar=$false; $owner.Opacity=0
 $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='Windows application (*.exe)|*.exe'; $d.CheckFileExists=$true
@@ -217,16 +219,35 @@ export class DebugTests {
     // What the check took that is not a valid reading, each as a short sentence: the run's reason when it reads incomplete.
     const gaps: string[] = [];
     const startedParts: string[] = [], bench = ['turn','tune'].includes(run.check);
+    const parts = choices.find(c=>c.id === run.check)!.parts.filter(p=>run.part === 'all' || p.id === run.part);
+    // Each step's own result: what the check found under a step marks that step alone. A finding no step can be given to
+    // leaves out every step without one of its own, since any of them could be its step.
+    const findings = new Map<string, 'failed' | 'incomplete'>();
+    let unplaced = false, ended: StepOutcome | undefined;
+    // `null` is the run as a whole: a reading taken before any step, or a finding about no step.
+    const found = (part: string | null | undefined, kind: 'failed' | 'incomplete') => {
+      if (part === null) return;
+      const at = part ?? (parts.length === 1 ? parts[0].id : null);
+      if (!at) unplaced = true;
+      else if (findings.get(at) !== 'failed') findings.set(at, kind);
+    };
+    const placed = (finding: Finding) => typeof finding === 'string' ? { part: undefined, text: finding } : finding;
+    const stepResults = () => Object.fromEntries(startedParts.flatMap(part => {
+      const own = findings.get(part) ?? (part === run.current ? ended : undefined) ?? (run.completed.includes(part) && !unplaced ? 'recorded' : undefined);
+      return own ? [[part, own] as const] : [];
+    }));
     const complete = (id: string) => {if (!run.completed.includes(id)) run.completed.push(id);};
     const update = (stage: string) => {
+      run.steps = stepResults();
       if (events.length < 1000) events.push({ at: Date.now(), stage });
       const version = structuredClone(run), evidence = structuredClone(observations), timeline = structuredClone(events);
       writes = writes.then(async () => { await archive.checkpoint(version, evidence, timeline); await archive.save(version); }).catch(error => { journalError = error; this.cancel?.abort(); });
-      this.ports.log(`${run.check}: ${run.instruction}`); this.ports.changed(run.id);
+      if (stage !== 'wait') this.ports.log(`${run.check}: ${run.instruction}`);
+      this.ports.changed(run.id);
     };
     const question = async (text: string, options: string[], recovery = false, display?: { question: string; settings?: string }, accepted?: (answer: string) => void, questionSignal = signal) => {
       questionSignal.throwIfAborted();
-      run.prompt = { id: randomUUID(), question: display?.question ?? text, choices: options, recovery, settings:display?.settings }; run.instruction = text; run.displayInstruction = display?.question; update(recovery ? 'recovery' : 'observation');
+      run.prompt = { id: randomUUID(), question: display?.question ?? text, choices: options, recovery, settings:display?.settings }; run.instruction = text; run.displayInstruction = display?.question; run.wait = undefined; update(recovery ? 'recovery' : 'observation');
       let stop: () => void = () => {};
       try { return await new Promise<string>((resolve, reject) => {
         this.respond = answer => { accepted?.(answer); resolve(answer); }; stop = () => reject(questionSignal.reason); questionSignal.addEventListener('abort', stop, { once:true });
@@ -247,41 +268,51 @@ export class DebugTests {
       completed: id=>{complete(id);update('completed:'+id);},
       // The question, instruction or step that follows saves it.
       substeps: state => { run.substeps = state ?? undefined; },
-      part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; run.displayInstruction = undefined; update('part:'+id); },
-      instruction: (text, preparation, displayInstruction, stage) => {
+      // App launch's own Open inside WebXR Hands' Browser step is not one of WebXR Hands' steps.
+      part: id => { if (!choices.find(c=>c.id === run.check)!.parts.some(p=>p.id === id)) return; if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; run.displayInstruction = undefined; run.wait = undefined; update('part:'+id); },
+      instruction: (text, preparation, displayInstruction, stage, wait) => {
         if (signal.aborted) return;
         if (!run.current && preparation && run.preparation) {
           const stage = run.preparation.steps.indexOf(preparation);
           if (stage >= 0) run.preparation.current = stage;
         }
-        run.instruction = text; run.displayInstruction = displayInstruction; update(stage ?? stageOf(text));
+        run.instruction = text; run.displayInstruction = displayInstruction; run.wait = wait ?? undefined; update(stage ?? stageOf(text));
+      },
+      countdown: (wait, ends) => {
+        if (signal.aborted) return;
+        if (wait) run.wait = wait;
+        else if (!ends || sameWait(run.wait, ends)) run.wait = undefined;
+        update('wait');
       },
       answer: (text, options, questionSignal, display) => question(text, options, false, display, answer => {
-        if (answer === 'Could not tell') incomplete = true;
+        if (answer === 'Could not tell') { incomplete = true; found(run.current, 'incomplete'); }
         observations.push({ part:run.current, attempt:run.attempt, question:diagnosticText(text), answer:diagnosticText(answer) });
-        run.prompt = null; run.instruction = 'Answer saved. Preparing the next step.'; run.displayInstruction = undefined;
+        run.prompt = null; run.instruction = 'Answer saved. Preparing the next step.'; run.displayInstruction = undefined; run.wait = undefined;
         update('answer');
       }, questionSignal),
       reading: (value,part) => {
-        const evidence = shareReading(value);
-        if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) incomplete = true;
-        if ((run.check === 'mode' || run.check === 'eyes') && evidence.label === 'Output' && evidence.modeAvailable !== true) incomplete = true;
-        if (run.check === 'pointer-input' && (evidence.saved ? evidence.saved.changed === null || evidence.saved.temporaryCleared === null : !evidence.diagnostic || evidence.hands === null)) incomplete = true;
-        if (evidence.wake && (!evidence.wake.woke || !evidence.wake.handedBack || !evidence.wake.page || !evidence.wake.entry || !evidence.wake.drew || evidence.wake.lease === null || evidence.wake.wearer === null)) incomplete = true;
-        if (evidence.label === 'Rendering' && (!evidence.renderBefore || evidence.renderAfter?.some(v=>!v || v.foveation === null))) incomplete = true;
-        if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) incomplete = true;
-        if (evidence.connection?.stopped) incomplete = true;
-        if (missingResult(evidence)) incomplete = true;
-        fault(brokenResult(evidence));
-        if (evidence.movedOn || evidence.skipped) incomplete = true;
+        const evidence = shareReading(value), at = part ?? run.current;
+        let short = false;
+        if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) short = true;
+        if ((run.check === 'mode' || run.check === 'eyes') && evidence.label === 'Output' && evidence.modeAvailable !== true) short = true;
+        if (run.check === 'pointer-input' && (evidence.saved ? evidence.saved.changed === null || evidence.saved.temporaryCleared === null : !evidence.diagnostic || evidence.hands === null)) short = true;
+        if (evidence.wake && (!evidence.wake.woke || !evidence.wake.handedBack || !evidence.wake.page || !evidence.wake.entry || !evidence.wake.drew || evidence.wake.lease === null || evidence.wake.wearer === null)) short = true;
+        if (evidence.label === 'Rendering' && (!evidence.renderBefore || evidence.renderAfter?.some(v=>!v || v.foveation === null))) short = true;
+        if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) short = true;
+        if (evidence.connection?.stopped) short = true;
+        if (missingResult(evidence)) short = true;
+        if (evidence.movedOn || evidence.skipped) short = true;
+        if (short) { incomplete = true; found(at, 'incomplete'); }
+        const broken = brokenResult(evidence);
+        if (broken) { fault(broken); found(at, 'failed'); }
         if (evidence.installedBuild) run.build = evidence.installedBuild;
-        observations.push({part:part ?? run.current,attempt:run.attempt,...evidence}); update('measurement');
+        observations.push({part:at,attempt:run.attempt,...evidence}); update('measurement');
       },
       measurements: outcome => {
-        for (const text of outcome.faults ?? []) fault(diagnosticText(text));
-        for (const text of (outcome.missing ?? []).map(diagnosticText)) { incomplete = true; if (!gaps.includes(text)) gaps.push(text); }
+        for (const { part, text } of (outcome.faults ?? []).map(placed)) { fault(diagnosticText(text)); found(part, 'failed'); }
+        for (const { part, text } of (outcome.missing ?? []).map(placed)) { const gap = diagnosticText(text); incomplete = true; found(part, 'incomplete'); if (!gaps.includes(gap)) gaps.push(gap); }
         for (const [index,phase] of (outcome.phases ?? []).entries()) {
-          if (!phase.samples.some(s => Number.isFinite(s.pageFps))) incomplete = true;
+          if (!phase.samples.some(s => Number.isFinite(s.pageFps))) { incomplete = true; found(startedParts[index] ?? run.current, 'incomplete'); }
           observations.push({ part:startedParts[index] ?? run.current, samples: phase.samples.map(sample => Object.fromEntries(Object.entries(sample).filter(([key,value]) => ['t','pageFps','frameMs','handsHz','hands','eyeW','eyeH'].includes(key) && typeof value === 'number' && Number.isFinite(value)))) });
         }
       },
@@ -297,7 +328,6 @@ export class DebugTests {
           await this.runCheck({ ...run, exe, app: run.app || null, port:this.ports.port, out:archive.folder(run), render:null, tracking:null, step:null }, io);
           signal.throwIfAborted();
           if (!bench && run.current) complete(run.current);
-          const parts = choices.find(c=>c.id === run.check)!.parts.filter(p=>run.part === 'all' || p.id === run.part);
           if (!parts.every(p=>run.completed.includes(p.id))) incomplete = true;
           run.outcome = faults.length ? 'failed' : incomplete ? 'incomplete' : 'recorded';
           run.instruction = faults.length ? faults.join(' ') : incomplete ? gaps.join(' ') || 'Required observations are missing.' : 'Measurements recorded.'; break;
@@ -312,12 +342,18 @@ export class DebugTests {
           run.attempt++; run.current = null; run.substeps = undefined; if (run.preparation) run.preparation.current = 0; run.instruction = 'Checking prerequisites again.'; update('retry');
         }
       }
-    } catch (error) { run.outcome = signal.aborted ? 'stopped' : 'failed'; run.instruction = signal.aborted ? 'Stopped.' : (error as Error).message; }
+    } catch (error) {
+      run.outcome = signal.aborted ? 'stopped' : 'failed'; run.instruction = signal.aborted ? 'Stopped.' : (error as Error).message;
+      // A failure the check gives under its steps (App launch's, after all of them ran) marks those steps, not the last one.
+      const under = ((error as { faults?: Finding[] }).faults ?? []).map(placed).filter(({ part }) => parts.some(p=>p.id === part));
+      for (const { part } of under) found(part, 'failed');
+      if (signal.aborted || !under.length) ended = run.outcome;
+    }
     finally {
       this.note = null;
       // A Hands take still recording belongs to this run: it is saved before the run's report closes.
       await this.ports.endCaptures?.().catch(error => this.ports.log(`Could not end the capture: ${(error as Error).message}`));
-      run.prompt = null; run.substeps = undefined; update(run.outcome); await writes;
+      run.prompt = null; run.substeps = undefined; run.wait = undefined; update(run.outcome); await writes;
       if (journalError) throw journalError;
       // A failed run keeps its reason and the panel's Output lines, so the report alone says why a headset check gave up.
       const output = this.ports.outputLines?.(run.start) ?? [];
@@ -332,7 +368,7 @@ export class DebugTests {
       try { await (this.recovered ??= this.ports.archive.recoverIfIdle().catch(error => { this.recovered = null; throw error; })); }
       catch (error) { recovery = `Could not recover the last report. ${error instanceof Error ? error.message : String(error)}`; }
       const history = await this.ports.archive.history();
-      sendJson(res,200,{ catalog:choices, busy:!!recovery || this.ports.busy(), active:this.active, history, exe:this.exeChoice(), error:recovery ?? this.saveError }); return true;
+      sendJson(res,200,{ catalog:choices, busy:!!recovery || this.ports.busy(), active:this.active, history, exe:this.exeChoice(), error:recovery ?? this.saveError, now:Date.now() }); return true;
     }
     if (req.method !== 'POST') throw new HttpError(405,'Unsupported test operation.');
     const body = await readJson<Record<string,unknown>>(req);

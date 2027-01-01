@@ -98,7 +98,9 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
   // Reads can finish out of order: one shows unless a read started after it already shows. Showing only the latest read
   // started would keep the page at an old step for as long as panel events start reads faster than one finishes, as a
   // Quest app's input report does each second.
-  const refresh=async()=>{const v=++revision.current;asked.current=Date.now();const next=await testApi<TestState>();if(v>shown.current){shown.current=v;setState(next);setLinkError('');}};
+  // The panel's clock minus this page's, so a wait counts down to the panel's own deadline; a few ms of jitter is kept out.
+  const [clock,setClock]=useState(()=>initial.now===undefined?0:initial.now-Date.now());
+  const refresh=async()=>{const v=++revision.current;asked.current=Date.now();const next=await testApi<TestState>();if(v>shown.current){shown.current=v;setState(next);setLinkError('');if(next.now!==undefined){const offset=next.now-Date.now();setClock(c=>Math.abs(c-offset)>250?offset:c);}}};
   useEffect(()=>{
     let disposed=false;
     const sync=()=>{void refresh().catch(e=>{if(!disposed)setLinkError(e.message);});};
@@ -173,7 +175,7 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
       <div id="test-results" role="tabpanel">{tab==='history'?<TestHistory runs={history} spec={spec} appName={v=>projects.find(p=>p.id===v)?.manifest?.name ?? v} targets={targets} remove={run=>void action(()=>testApi('/delete',{run}))} warn={notify}/>:<ul className="ds-choice-list ds-setup-checks ds-setup-even ds-setup-choices" aria-label="Test steps">{[...(spec.parts.length>1?[{id:'all',name:'All steps',seconds:undefined}]:[]),...spec.parts].map(p=><li className="ds-setup-step" key={p.id}><button type="button" aria-label={p.name} aria-pressed={p.id===part || spec.parts.length===1} onClick={()=>setPart(p.id)}><Flex as="span" gap={8}>{p.id==='all'?<Icon name="layers"/>:<span className="muted mono">{String(spec.parts.indexOf(p)+1).padStart(2,'0')}</span>}<span>{p.name}</span><Spacer/>{labels.has(p.id) && <Badge tone={labels.get(p.id)!.tone}>{labels.get(p.id)!.word}</Badge>}</Flex></button></li>)}</ul>}</div></Stack></Card>
       {(linkError || state.error) && <EmptyState error role="alert">{linkError || state.error}</EmptyState>}</Stack>
     </>}
-    {running && <RunModal run={run} spec={spec} pending={pending} answer={answer=>void action(()=>testApi('/answer',{run:run.id,prompt:run.prompt?.id,answer}),true)} />}
+    {running && <RunModal run={run} spec={spec} pending={pending} clock={clock} answer={answer=>void action(()=>testApi('/answer',{run:run.id,prompt:run.prompt?.id,answer}),true)} />}
     {pathMenu && <PathDialog runs={history} close={()=>setPathMenu(false)}/>}
   </>;
 }

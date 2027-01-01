@@ -10,6 +10,13 @@ export function resultFiles(files: RunFile[]) {
   const logs = files.filter(file => isTestLog(file.name)).sort((a,b) => attempt(b.name) - attempt(a.name) || b.name.localeCompare(a.name));
   return [...files.filter(file => file.id === 'archive' || file.id === 'report'), ...logs, ...files.filter(file => file.name === 'observations.txt' || isTestTimeline(file.name))];
 }
+/**
+ * A timed wait the test window counts down each second: `until` is its end on the panel's clock, `upTo` marks a wait that
+ * ends as soon as what it waits for happens, and `then` is what the step does once the count is out (tools/pc-checks/waits.mjs).
+ */
+export interface TestWait { until: number; upTo?: true; then: string }
+/** One step's own result in a run. */
+export type StepOutcome = 'recorded' | 'failed' | 'incomplete' | 'stopped' | 'interrupted';
 export interface CheckRun extends CheckSelection {
   id: string; start: number; build: string; status: 'Running' | 'Done';
   /** When a finished run's report was saved; history rows carry it. */
@@ -23,6 +30,13 @@ export interface CheckRun extends CheckSelection {
   canAdvance?: boolean;
   current: string | null; completed: string[]; instruction: string; attempt: number;
   diagnostic?: string; displayInstruction?: string;
+  /** The wait the window counts down now, while the run shows no question. */
+  wait?: TestWait;
+  /**
+   * Each step the run reached with its own result. A run saved before steps had their own results has none, and a step whose
+   * result the run could not tell apart from another's is left out.
+   */
+  steps?: Record<string, StepOutcome>;
   shareableLog?: boolean;
   prompt: { id: string; question: string; choices: string[]; recovery?: boolean; settings?: string } | null;
   files: RunFile[];
@@ -44,4 +58,5 @@ export interface TestPrerequisite {
   fix?: 'rebuild' | 'update';
 }
 export interface TestPrerequisites { items: TestPrerequisite[]; ready: boolean; installing: string | null }
-export interface TestState { busy: boolean; catalog: CheckItem[]; active: CheckRun | null; history: CheckRun[]; error: string | null; exe: { id: string; name: string } | null }
+/** `now` is the panel's clock when it answered, so a countdown shows the time left on the panel's clock, not the page's. */
+export interface TestState { busy: boolean; catalog: CheckItem[]; active: CheckRun | null; history: CheckRun[]; error: string | null; exe: { id: string; name: string } | null; now?: number }

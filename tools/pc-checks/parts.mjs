@@ -29,6 +29,10 @@ const headset = new Set(['inputs','handlook','mode','eyes','webxr-hands','render
 export const HEADSET_LAUNCH_PARTS = ['open', 'reopen'];
 export const platformsFor = id => id === 'launch' ? ['desktop','browser','headset'] : [headset.has(id) ? 'headset' : 'desktop'];
 export function partsFor(id) { return specs[id].map(([id, name]) => ({ id, name })); }
+/** What `list` finds in each row, under the step `partOf` gives that row, so each step of a run shows its own result. */
+export const underSteps = (rows, partOf, list) => rows.flatMap(row => list([row]).map(text => ({ part: partOf(row), text })));
+/** The step of a check whose steps follow `table` in order, for a row copied from that table. */
+export const stepAt = (check, table, row) => partsFor(check)[table.findIndex(entry => entry.name === row.name)]?.id;
 export const prep = {
   workspace: 'Find the workspace', copy: 'Prepare the disposable app',
   fixture: 'Prepare UI Kit and check USB', build: 'Build the headset package', install: 'Transfer and install',

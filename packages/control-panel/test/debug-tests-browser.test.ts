@@ -192,7 +192,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     const row=`document.querySelector('#test-results .item')`, trash=`${row}.querySelector('[aria-label^="Delete result "]')`, rowCopy=`${row}.querySelector('[aria-label^="Copy ZIP of result "]')`;
     await wait(evaluate,`!!${row}`);
     assert.deepEqual(await evaluate(`[${row}.querySelector('.title').textContent,${row}.querySelector('.main .detail').textContent.split(' · ').slice(0,2).join(' · '),${row}.querySelector('.value .state').textContent,${row}.classList.contains('tone-neutral')]`),
-      ['Open with Wi-Fi off','UI Kit · Headset','stopped',true]);
+      ['Open with Wi-Fi off','UI Kit · Headset','Stopped',true]);
     assert.equal(await evaluate(`getComputedStyle(${trash}).opacity`),'0','Delete waits for the row to be hovered or focused');
     // The closed row copies the run's ZIP too, from a Copy button left of Delete with the report's file tooltip.
     assert.deepEqual(await evaluate(`[...${row}.querySelector('.value').children].map(e=>e.getAttribute('aria-label')?.replace(/ of result .*| result .*/,'') ?? e.className)`),['Copy ZIP','Delete','state neutral']);
@@ -202,15 +202,18 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     await wait(evaluate,`getComputedStyle(${trash}).opacity==='1'`);
     await evaluate(`${row}.querySelector('summary').click()`);
     await wait(evaluate,`!!${row}.querySelector('pre.log')`);
+    // While the result is open its Copy stays in sight, since it is the one way to copy the ZIP.
+    await evaluate(`document.activeElement.blur()`); await sleep(400);
+    assert.equal(await evaluate(`getComputedStyle(${rowCopy}).opacity`),'1');
     assert.equal(await evaluate(`!!${row}.querySelector('[aria-label="Saved files"] .state')`),false);
     assert.equal(await evaluate(`!!${row}.querySelector('[aria-label="Copy full report"]')`),true);
     const saved = await evaluate(`Array.from(${row}.querySelectorAll('[aria-label="Saved files"] li'), li => {
       const name = li.querySelector('.ds-setup-label').textContent;
       return { name, buttons: [...li.querySelectorAll('button')].map(button => button.getAttribute('aria-label')) };
     })`) as {name:string;buttons:string[]}[];
-    // The ZIP holds every file the run saved, so it is the only row.
+    // The ZIP holds every file the run saved, so it is the only row; the result's own Copy copies it.
     assert.equal(saved.length,1); assert.match(saved[0]?.name ?? '',/^pc-check-headset-package-.*\.zip$/);
-    assert.deepEqual(saved[0].buttons,[`Copy file ${saved[0].name}`,`Show ${saved[0].name} in Explorer`]);
+    assert.deepEqual(saved[0].buttons,[`Show ${saved[0].name} in Explorer`]);
     // A forwarded request must never touch the host clipboard or announce success; rapid repeats share the pending action.
     await send('Network.enable');
     await send('Network.setExtraHTTPHeaders',{headers:{'X-Forwarded-For':'192.0.2.16'}});

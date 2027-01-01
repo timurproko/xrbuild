@@ -45,10 +45,13 @@ button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 /
 .ds-setup-even > .ds-setup-step:first-child { padding-top: var(--ds-space-4); }
 .ds-setup-choices { gap: 0; }
 .ds-setup-choices > .ds-setup-step, .ds-setup-choices > .ds-setup-step:first-child, .ds-setup-choices > .ds-setup-step:last-child { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; padding-block: 0; }
-.ds-setup-choices > .ds-setup-step > button { min-width: 0; padding-block: calc(var(--ds-space-4) - 1px); }
+/* A choice's line is as tall as an Item's line of actions and badge, and stays at the top of a row made taller by its
+   neighbours, so its badge sits where an output list's does (Debug Tests' Tests and Results); the row keeps its height. */
+.ds-setup-choices > .ds-setup-step > button { display: grid; align-content: start; min-width: 0; padding-block: calc((var(--ds-header-control-h) - var(--ds-icon-button-size)) / 2 - 1px); }
+.ds-setup-choices > .ds-setup-step > button > .ds-flex { min-block-size: var(--ds-icon-button-size); }
 .ds-setup-choices > .ds-setup-step:has(> button:is([aria-pressed="true"], :hover, :focus-visible)),
 .ds-setup-choices > .ds-setup-step:has(+ .ds-setup-step > button:is([aria-pressed="true"], :hover, :focus-visible)) { border-bottom-color: transparent; }
-.ds-stack:has(> [role="tabpanel"] > .ds-setup-choices) { row-gap: var(--card-block); }
+[role="tabpanel"] > .ds-setup-choices { margin-block-start: calc(var(--ds-space-8) - (var(--ds-header-control-h) - var(--ds-icon-button-size)) / 2); }
 /* An empty note alone in a card's tab panel keeps the card's side padding above and below it too. */
 .ds-stack:has(> [role="tabpanel"] > .empty-note:only-child) { row-gap: var(--card-inline); }
 :is(.ds-card, .card) > .ds-stack:last-child > [role="tabpanel"]:last-child > .empty-note:only-child { margin-block-end: calc(var(--card-inline) - var(--card-block)); }
@@ -108,7 +111,7 @@ button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 /
 :root, :host {
   --font-sans: var(--ds-font-family-sans); --font-mono: var(--ds-font-family-mono);
   --ds-space-field: var(--ds-space-4); --ds-space-chip: var(--ds-space-6);
-  --ds-space-stack: var(--ds-space-12); --ds-space-section: var(--ds-space-24);
+  --ds-space-stack: var(--ds-space-12); --ds-space-section: var(--ds-space-24); --ds-space-row-end: var(--ds-space-12);
   --ds-text-on-dark: var(--ds-white); --ds-surface-media: var(--ds-black); --ds-mask-opaque: var(--ds-black); --ds-border-swatch: var(--ds-white);
   --ds-disabled-opacity: var(--ds-opacity-disabled);
   --ds-shadow-selected: inset 0 0 0 1px var(--ds-selection-border);
@@ -201,7 +204,7 @@ button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 /
 }
 /* ===== Tier 3: component and layout tokens ===== */
 :root, :host {
-  --top-h: 56px; --ds-header-control-h: 34px; --ds-header-control-icon-size: 24px;
+  --top-h: 56px; --ds-header-control-h: 34px; --ds-header-control-icon-size: 24px; --ds-icon-button-size: 28px;
   /* A dropdown box (.dropdown-btn: base text, 8px padding, 1px border) and a status chip (.state: xs text, 4px padding), both at the normal line height. */
   --ds-select-h: calc(var(--ds-font-size-base) * var(--ds-line-height-normal) + 2 * (var(--ds-space-8) + 1px)); --ds-chip-h: calc(var(--ds-font-size-xs) * var(--ds-line-height-normal) + 2 * var(--ds-space-4));
   /* The narrowest cell of .ds-compact-fields: an On/Off switch or a number stepper under its label (Ambient sound, Rate step, fps),
@@ -488,12 +491,12 @@ body[data-app-run="active"]:not([data-test-run="active"]) #test-run-controls { d
 .menu-dot.rebuild { background: var(--ds-rebuild); }
 .menu-dot.update { background: var(--ds-info); }
 
-/* Compact inline navigation, without card/button chrome on every choice. A state badge ending a choice meets the list's
-   right edge, in line with the badges of a setup checklist (Debug Tests' Running and Done beside Prerequisites' Ready). */
+/* Compact inline navigation, without card/button chrome on every choice. A state badge ending a choice keeps a row's
+   right space, as an Item's badge does (Debug Tests' Tests beside Results); the button's own 1px frame is part of it. */
 .ds-choice-list { display: grid; gap: var(--ds-space-2); }
 .ds-choice-list > button, .ds-choice-list > li > button { --fill: transparent; --edge: transparent; --ink: var(--ds-text-secondary); padding: var(--ds-space-6) var(--ds-space-8); text-align: left; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
 .ds-choice-list > button[aria-pressed="true"], .ds-choice-list > li > button[aria-pressed="true"] { --fill: var(--ds-interactive-subtle); --ink: var(--ds-text-primary); font-weight: var(--ds-font-weight-semibold); }
-.ds-choice-list > button:has(> .ds-flex > .state:last-child), .ds-choice-list > li > button:has(> .ds-flex > .state:last-child) { padding-right: 0; }
+.ds-choice-list > button:has(> .ds-flex > .state:last-child), .ds-choice-list > li > button:has(> .ds-flex > .state:last-child) { padding-right: calc(var(--ds-space-row-end) - 1px); }
 
 /* Controls */
 button, .ds-button-link { --fill: var(--ds-surface-subtle); --edge: color-mix(in srgb, var(--ds-text-secondary) 45%, var(--ds-border-default)); --ink: var(--ds-text-primary); --tint: var(--ds-interactive); --tint-edge: var(--ds-interactive); font: inherit; font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); color: var(--ink); background: var(--fill); border: 1px solid var(--edge); border-radius: var(--ds-radius-md); padding: var(--ds-space-8) var(--ds-space-16); cursor: pointer; transition: background-color var(--ds-duration-fast), border-color var(--ds-duration-fast); }
@@ -520,7 +523,7 @@ button.small, .ds-button-link.small, :is(.ds-controls-small, .ds-controls-compac
 .ds-button-link { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 /* Icon buttons keep their icon centred inside small toolbars. */
 :is(.ds-controls-small, .ds-controls-compact) button.ds-icon-button { padding: 0; }
-button.ds-icon-button, a.ds-icon-button, button.app-debug-widget-settings-button { align-self: center; flex: none; margin-left: auto; width: 28px; height: 28px; min-width: 28px; padding: 0; display: grid; place-items: center; box-sizing: border-box; border: 0; border-radius: var(--ds-radius-md); background: transparent; color: color-mix(in srgb, var(--ds-text-secondary) 78%, transparent); text-decoration: none; }
+button.ds-icon-button, a.ds-icon-button, button.app-debug-widget-settings-button { align-self: center; flex: none; margin-left: auto; width: var(--ds-icon-button-size); height: var(--ds-icon-button-size); min-width: var(--ds-icon-button-size); padding: 0; display: grid; place-items: center; box-sizing: border-box; border: 0; border-radius: var(--ds-radius-md); background: transparent; color: color-mix(in srgb, var(--ds-text-secondary) 78%, transparent); text-decoration: none; }
 .ds-inline-icons > .ds-icon-button { margin-left: 0; }
 button.ds-icon-button:hover:not(:disabled), a.ds-icon-button:hover, button.app-debug-widget-settings-button:hover:not(:disabled) { background: var(--ds-surface-subtle); border-color: transparent; color: var(--ds-text-primary); }
 .ds-icon-button:focus-visible, .app-debug-widget-settings-button:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
@@ -789,6 +792,22 @@ button.state[aria-busy="true"] .ds-icon svg { animation: ds-spin var(--ds-durati
 .state.live::before, .state.run::before { content: ""; width: 7px; height: 7px; border-radius: var(--ds-radius-round); background: currentColor; animation: ds-blink var(--ds-duration-pulse) ease-in-out infinite; }
 @keyframes ds-blink { 50% { opacity: var(--ds-opacity-faint); } }
 @keyframes blink { 50% { opacity: var(--ds-opacity-faint); } }
+/* The status dot (SidebarStatusDot): a run state, or a plugin's issue in its badge colour. In its corner badge it sits on
+   the top-right corner of the row or window that holds it, where it is easy to see. An absolute grid item with a grid
+   area is placed in that area: the reset places it on the row itself. Steady while running like the header status;
+   only starting and stopping blink. */
+.pill:has(> .run-dot) { position: absolute; grid-column: auto; grid-row: auto; top: var(--ds-space-8); right: var(--ds-space-10); z-index: var(--ds-z-raised); }
+.run-dot { display: block; width: 9px; height: 9px; border-radius: var(--ds-radius-round); }
+.run-dot:is(.launching, .stopping) { animation: blink var(--ds-duration-pulse) ease-in-out infinite; }
+.run-dot:is(.launching, .stopping, .paused, .plugin-issue.warn) { background: var(--ds-warning); box-shadow: var(--ds-shadow-halo-warning); }
+.run-dot.running { background: var(--ds-success); box-shadow: var(--ds-shadow-halo-success); }
+.run-dot.plugin-issue { animation: none; }
+.run-dot.plugin-issue.rebuild { background: var(--ds-rebuild); box-shadow: var(--ds-shadow-halo-rebuild); }
+.run-dot.plugin-issue.err { background: var(--ds-error); box-shadow: var(--ds-shadow-halo-error); }
+/* Countdown: the time left of a timed wait. The time keeps one width so the line never moves while it counts. */
+.ds-countdown { display: inline-flex; flex: none; align-items: baseline; gap: var(--ds-space-6); white-space: nowrap; }
+.ds-countdown-time { min-width: 5ch; text-align: right; font-family: var(--font-mono); font-size: var(--ds-font-size-lg); font-variant-numeric: tabular-nums; }
+.ds-countdown-label { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); }
 
 /* Menus */
 .menu { position: fixed; z-index: var(--ds-z-menu); min-width: 150px; padding: var(--ds-space-4); background: var(--ds-surface-raised); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); box-shadow: var(--ds-shadow-overlay); display: flex; flex-direction: column; }
@@ -1139,7 +1158,7 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .console .entry.warn { border-left-color: var(--ds-warning); } .console .entry.warn .msg { color: var(--ds-warning); }
 .console .entry.err { border-left-color: var(--ds-error); background: var(--ds-error-subtle); } .console .entry.err .msg { color: var(--ds-error); }
 .list { display: flex; flex-direction: column; gap: var(--ds-space-8); }
-.item { --ds-item-block-padding: var(--ds-space-8); display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; column-gap: var(--ds-space-12); align-items: center; padding: var(--ds-item-block-padding) var(--ds-space-12) var(--ds-item-block-end, var(--ds-item-block-padding)) 0; border-radius: var(--ds-radius-md); background: var(--ds-surface-subtle); }
+.item { --ds-item-block-padding: var(--ds-space-8); display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; column-gap: var(--ds-space-12); align-items: center; padding: var(--ds-item-block-padding) var(--ds-space-row-end) var(--ds-item-block-end, var(--ds-item-block-padding)) 0; border-radius: var(--ds-radius-md); background: var(--ds-surface-subtle); }
 /* Messages reserve the action height even without a button. Titled list rows keep their natural height. */
 .item:has(> .main > .item-message) { min-block-size: calc(var(--ds-small-button-min-h) + 2 * var(--ds-item-block-padding)); }
 .item .stripe { align-self: stretch; margin-block: calc(-1 * var(--ds-item-block-padding)) calc(-1 * var(--ds-item-block-end, var(--ds-item-block-padding))); border-radius: var(--ds-radius-md) 0 0 var(--ds-radius-md); background: var(--ds-interactive); }
@@ -1176,9 +1195,9 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .ds-output-list .item .job-time { font-family: var(--font-mono); font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
 .ds-output-list .item details > summary .job-time { position: absolute; top: 0; right: 0; }
 .ds-output-list .item > .body > .job-time { display: block; text-align: right; }
-/* A row action shown while its row is hovered or holds focus (a delete); without hover (touch) it always shows. */
+/* A row action shown while its row is hovered, holds focus or has its output open (a delete); without hover (touch) it always shows. */
 .item .ds-item-reveal { opacity: 0; transition: opacity var(--ds-duration-fast); }
-.item:is(:hover, :focus-within) .ds-item-reveal { opacity: 1; }
+.item:is(:hover, :focus-within, :has(> .body details[open])) .ds-item-reveal { opacity: 1; }
 @media (hover: none) { .item .ds-item-reveal { opacity: 1; } }
 
 dialog { background: var(--ds-surface-raised); color: var(--ds-text-primary); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); --ds-dialog-inline: var(--ds-space-20); padding: var(--ds-space-20) var(--ds-dialog-inline); max-width: 920px; max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; box-shadow: var(--ds-shadow-overlay); }
