@@ -8,7 +8,7 @@ import {identityErrors,versionCode} from './identity.mjs';
 import {RUN_DECLARATION} from './run-declaration.mjs';
 import {signingDir,signingKey,signingStep,signingGuidance,redacting} from './signing.mjs';
 import {loadToolchain,toolchainDescriptor,toolchainSteps} from './toolchain.mjs';
-import {installAndroidSdk,installGradle,installJdk,installLibrary,installMetaHelper,installPlatformTools,installedMetaHelper} from './install.mjs';
+import {installAndroidSdk,installGradle,installJdk,installLibrary,installMetaHelper,installPlatformTools,installedMetaHelper,pruneLibraries} from './install.mjs';
 import {buildApk,embeddedPort} from './mobile-build.mjs';
 import {ensureIdentity} from './identity-lifecycle.mjs';
 import {signingHelper} from './apk-signing.mjs';
@@ -50,6 +50,8 @@ export async function createPackager(context,dependencies={}){
    // Cache-only digest check shared with Setup, so a confirmed replacement refuses before the previous APK is removed.
    if(!await installedMetaHelper(context,{verify:dependencies.verifyMetaHelper}))throw Error(helperSetupRequired);
    const toolchain=await load(context);
+   // Older packaging library copies a restart released go now; one still in use stays for a later build.
+   await pruneLibraries(context,log).catch(()=>{});
    await (dependencies.ensureIdentity??ensureIdentity)(paths,identity.id,toolchain,{log,signal});
   },
   async prepare(o){

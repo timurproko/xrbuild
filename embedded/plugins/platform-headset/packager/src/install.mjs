@@ -1,14 +1,14 @@
 // Guided installs for headset prerequisites, run only from the setup checklist's explicit Install action.
 // Each tool is a pinned upstream release checked against its published SHA-256 and unpacked into this plugin's own
-// user config folder: native tools in tools/, the inventoried packaging library alone in toolchain/ (the build checks
-// every file there). Nothing is installed system-wide.
+// user config folder: native tools in tools/, each packaging library install in a fresh folder of its own under
+// toolchains/ beside its offline Gradle cache (the build checks every library file). Nothing is installed system-wide.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {execFile, spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {contextPaths} from './ownership.mjs';
+import {contextPaths,inside,relative} from './ownership.mjs';
 import {META_HELPER,metaHelper as fetchMetaHelper,verifiedMetaHelper} from './meta-helper.mjs';
 
 /** Eclipse Temurin JDK 17 (Windows x64), the OpenJDK line Android build tooling expects. */
@@ -380,7 +380,118 @@ const lockFolder = () => path.join(path.dirname(path.dirname(fileURLToPath(impor
 /** Deletes a temporary folder, retrying while Windows still holds files; a folder that stays locked is left for next time. */
 async function removeBestEffort(folder, log) {
   try { await fs.rm(folder, {recursive: true, force: true, maxRetries: 10, retryDelay: 500}); }
-  catch (error) { log(`Left the temporary folder ${path.basename(folder)} (${error.code ?? error.message}); the next install removes it.`); }
+  catch (error) { log(`Left the temporary folder ${path.basename(folder)} (${error.code ?? error.message}${await heldBy(error)}); the next install removes it.`); }
+}
+
+// Windows Restart Manager names the programs using a file, such as one that loaded a native module from it. Fixed
+// P/Invoke signatures are emitted in memory (no compiler), the paths arrive in an environment variable, and each reply
+// line is "pid|app name|executable" with both names in base64.
+const HOLDERS_QUERY = String.raw`$ErrorActionPreference = 'Stop';
+$files = [string[]]@($env:XRB_HEADSET_HELD_FILES.Split([char]10) | Where-Object { $_ });
+$builder = [AppDomain]::CurrentDomain.DefineDynamicAssembly([Reflection.AssemblyName]::new('HeadsetFileHolders'), [Reflection.Emit.AssemblyBuilderAccess]::Run).DefineDynamicModule('Native').DefineType('HeadsetFileHolders', [Reflection.TypeAttributes]::Public);
+$ref = [UInt32].MakeByRefType();
+foreach ($entry in @(@('RmStartSession', [Type[]]@($ref, [UInt32], [IntPtr])), @('RmRegisterResources', [Type[]]@([UInt32], [UInt32], [string[]], [UInt32], [IntPtr], [UInt32], [IntPtr])), @('RmGetList', [Type[]]@([UInt32], $ref, $ref, [IntPtr], $ref)), @('RmEndSession', [Type[]]@([UInt32])))) {
+  $method = $builder.DefinePInvokeMethod($entry[0], 'rstrtmgr.dll', [Reflection.MethodAttributes]'Public,Static,PinvokeImpl', [Reflection.CallingConventions]::Standard, [UInt32], $entry[1], [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode);
+  $method.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig);
+};
+$native = $builder.CreateType(); $marshal = [Runtime.InteropServices.Marshal];
+$key = $marshal::AllocHGlobal(128); $start = [Object[]]@([UInt32]0, [UInt32]0, $key);
+try {
+  if ($native.GetMethod('RmStartSession').Invoke($null, $start) -ne 0) { return };
+  $session = [UInt32]$start[0];
+  try {
+    if ($native.GetMethod('RmRegisterResources').Invoke($null, [Object[]]@($session, [UInt32]$files.Length, $files, [UInt32]0, [IntPtr]::Zero, [UInt32]0, [IntPtr]::Zero)) -ne 0) { return };
+    $list = [Object[]]@($session, [UInt32]0, [UInt32]0, [IntPtr]::Zero, [UInt32]0);
+    if ($native.GetMethod('RmGetList').Invoke($null, $list) -ne 234) { return };
+    $capacity = [UInt32]$list[1] + 8; $stride = 668; $buffer = $marshal::AllocHGlobal([Int32]($capacity * $stride));
+    try {
+      $list = [Object[]]@($session, [UInt32]0, [UInt32]$capacity, $buffer, [UInt32]0);
+      if ($native.GetMethod('RmGetList').Invoke($null, $list) -ne 0) { return };
+      for ($i = 0; $i -lt [UInt32]$list[2]; $i++) {
+        $row = [IntPtr]::Add($buffer, $i * $stride); $id = $marshal::ReadInt32($row);
+        $app = $marshal::PtrToStringUni([IntPtr]::Add($row, 12));
+        $exe = try { [Diagnostics.Process]::GetProcessById($id).ProcessName + '.exe' } catch { '' };
+        [Console]::WriteLine(('{0}|{1}|{2}' -f $id, [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($app)), [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($exe))));
+      };
+    } finally { $marshal::FreeHGlobal($buffer) };
+  } finally { [void]$native.GetMethod('RmEndSession').Invoke($null, [Object[]]@($session)) };
+} finally { $marshal::FreeHGlobal($key) };`;
+
+/** The programs Windows reports as using any of these files, as "app (name.exe, PID n)"; none elsewhere or when Windows cannot tell. */
+export async function fileHolders(files, {query = promisify(execFile)} = {}) {
+  if (process.platform !== 'win32' || !files.length) return [];
+  const powershell = path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const text = value => Buffer.from(value, 'base64').toString('utf8');
+  try {
+    const {stdout} = await query(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', HOLDERS_QUERY],
+      {windowsHide: true, timeout: 45000, env: {...process.env, XRB_HEADSET_HELD_FILES: files.join('\n')}});
+    return String(stdout).split(/\r?\n/).flatMap(line => {
+      const match = /^([1-9]\d*)\|([A-Za-z0-9+/]*={0,2})\|([A-Za-z0-9+/]*={0,2})$/.exec(line.trim());
+      if (!match) return [];
+      const pid = Number(match[1]), app = text(match[2]), exe = text(match[3]);
+      const names = [exe, `PID ${pid}`, ...(pid === process.pid ? ['this XR Build panel'] : [])].filter(Boolean).join(', ');
+      return [app && app !== exe ? `${app} (${names})` : `${exe || 'a program'} (${names})`];
+    });
+  } catch { return []; }
+}
+/** ", in use by …" for a file Windows refused to change, naming the programs using it where Windows can tell. */
+async function heldBy(error) {
+  if (!['EPERM', 'EBUSY', 'EACCES'].includes(error?.code) || typeof error.path !== 'string') return '';
+  const holders = await fileHolders([error.path]);
+  return holders.length ? `, in use by ${holders.join('; ')}` : '';
+}
+
+/**
+ * Each packaging library install gets a fresh folder, toolchains/<version>-<id>/, holding the inventoried library in
+ * library/ and its offline Gradle cache in gradle-ro-cache/. Builds switch to it only once it is complete and
+ * verified, so the copy they used before is never changed in place: a process that loaded its native modules keeps
+ * Windows from deleting them, and a cancelled install leaves that copy in use.
+ */
+const LIBRARIES = 'toolchains';
+/** The folder of a toolchain description's library: its `root` inside the config folder, or toolchain/ for one written before per-install folders. */
+export const libraryRoot = (config, descriptor) => path.join(config, descriptor?.root === undefined ? 'toolchain' : relative(descriptor.root));
+// Library copies this process imported: Node never unloads them, so they stay until a later process removes them.
+// Kept on the global object so an in-place reload of this plugin still knows them.
+const loadedLibraries = globalThis[Symbol.for('xr-build.headset.loaded-libraries')] ??= new Set();
+export function libraryLoaded(root) { loadedLibraries.add(path.resolve(root)); }
+
+/** The library and cache folders the active toolchain description names, or none when it is missing or unreadable. */
+async function activeToolchain(context, config) {
+  try {
+    if (context.config.values.toolchainConfigured !== true) return [];
+    const descriptor = JSON.parse(await fs.readFile(path.join(config, relative(context.config.values.toolchainFile)), 'utf8'));
+    return [libraryRoot(config, descriptor), descriptor.gradleReadOnlyCache];
+  } catch { return []; }
+}
+
+/**
+ * Removes earlier library installs that nothing uses any more: folders under toolchains/ other than the recorded and
+ * active ones, and the toolchain/ folder and tools/gradle-ro-cache/ of an install made before per-install folders once
+ * a newer install replaced them. A copy this process loaded, or one another program still holds, stays for a later
+ * install or build, with the program named where Windows can tell.
+ */
+export async function pruneLibraries(context, log = () => {}) {
+  const {config} = await contextPaths(context), recorded = await readRecord(config);
+  const legacy = [path.join(config, 'toolchain'), path.join(toolsFolder(config), 'gradle-ro-cache')];
+  const retired = (Array.isArray(recorded.retired) ? recorded.retired : []).filter(folder => legacy.includes(folder));
+  const keep = [recorded.library?.path, recorded.library?.readOnlyCache, ...await activeToolchain(context, config), ...loadedLibraries]
+    .filter(folder => typeof folder === 'string' && path.isAbsolute(folder)).map(folder => path.resolve(folder));
+  const libraries = path.join(config, LIBRARIES);
+  const installs = (await fs.readdir(libraries, {withFileTypes: true}).catch(() => [])).filter(entry => entry.isDirectory()).map(entry => path.join(libraries, entry.name));
+  const left = [];
+  for (const folder of [...installs, ...retired]) {
+    const name = path.relative(config, folder).split(path.sep).join('/');
+    if (keep.some(used => inside(folder, used) || inside(used, folder))) { if (retired.includes(folder)) left.push(folder); continue; }
+    try {
+      // No maxRetries: Node retries EPERM from a loaded native module forever.
+      await fs.rm(folder, {recursive: true, force: true});
+      log(`Removed the older packaging library copy ${name}.`);
+    } catch (error) {
+      if (retired.includes(folder)) left.push(folder);
+      log(`Kept the older packaging library copy ${name} for now (${error.code ?? error.message}${await heldBy(error)}); a later install or build removes it once it is free.`);
+    }
+  }
+  if (left.length !== retired.length || retired.length !== (recorded.retired?.length ?? 0)) await record(config, {retired: left.length ? left : undefined});
 }
 const sha256File = async file => createHash('sha256').update(await fs.readFile(file)).digest('hex');
 
@@ -448,72 +559,92 @@ export async function installLibrary(context, {log, buildApk, serveIcon, verifyM
   const helper = recorded.helper;
   const {config} = await contextPaths(context);
   await relocateTools(config, log);
-  const tools = toolsFolder(config), root = path.join(config, 'toolchain');
+  const tools = toolsFolder(config);
   const current = await readRecord(config);
   const [java, sdkPath, gradlePath] = [current.jdk.path, current.androidSdk.path, current.gradle];
   const npmCli = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
   if (!await exists(npmCli)) throw Error('npm was not found next to Node.js; install Node.js with npm');
-
-  // 1. The library alone in toolchain/, from the reviewed lockfile.
-  log(`Installing ${LIBRARY.name} ${LIBRARY.version} and its locked dependencies (about ${Math.round(LIBRARY.installedSize / 1048576)} MB)…`);
-  log(`Source: ${LIBRARY.url}`);
-  await fs.rm(root, {recursive: true, force: true});
-  await fs.mkdir(root, {recursive: true});
-  await fs.copyFile(path.join(lockFolder(), 'package.json'), path.join(root, 'package.json'));
-  // The shipped lockfile keeps each package checksum in hex (the repository's name guard reads base64 as words);
-  // npm needs the standard form, so it is restored here and npm ci still verifies every package against it.
-  const lock = JSON.parse(await fs.readFile(path.join(lockFolder(), 'package-lock.json'), 'utf8'));
-  for (const item of Object.values(lock.packages ?? {})) {
-    const match = /^(sha\d+)hex-([0-9a-f]+)$/.exec(item.integrity ?? '');
-    if (match) item.integrity = `${match[1]}-${Buffer.from(match[2], 'hex').toString('base64')}`;
-  }
-  await fs.writeFile(path.join(root, 'package-lock.json'), JSON.stringify(lock, null, 2) + String.fromCharCode(10));
-  const npmEnv = {...process.env, npm_config_cache: path.join(tools, 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false'};
-  await npm([npmCli, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=warn'], {cwd: root, env: npmEnv, log, signal});
-  if (signal?.aborted) throw cancelled();
-  // The 1.28.1 package ships no LICENSE file, so the Apache-2.0 text 1.27.0 shipped (kept beside the lockfile) is its notice.
-  if (await exists(path.dirname(path.join(root, LIBRARY.notice)))) await fs.copyFile(path.join(lockFolder(), 'LICENSE.bubblewrap'), path.join(root, LIBRARY.notice));
-  if (!await exists(path.join(root, LIBRARY.module)) || !await exists(path.join(root, LIBRARY.notice))) throw Error('The packaging library is incomplete after npm ci');
-  const libraryModule = await import(pathToFileURL(path.join(root, LIBRARY.module)).href);
-  const library = libraryModule.default ?? libraryModule;
-
-  // 2. One online build of a throwaway project fills the Gradle cache; its dependencies become a read-only cache
-  //    that real builds use with --offline.
-  log('Warming the Gradle dependency cache with a throwaway build (first run downloads the Android build plugin)…');
-  // Warm-up folders an earlier run could not delete (Windows keeps files locked while Gradle's daemon exits).
-  for (const name of (await fs.readdir(tools)).filter(name => name.startsWith('.warmup-'))) await removeBestEffort(path.join(tools, name), log);
-  const warm = path.join(tools, `.warmup-${randomUUID()}`), userHome = gradlePath.userHome;
-  const icon = await serveIcon(WARMUP_ICON);
-  // Real builds add Meta's helper and its dependencies, so the warm-up project must resolve the same set for the offline cache to hold them.
+  // Earlier installs that nothing holds any more, such as a copy a restart released.
+  await pruneLibraries(context, log);
+  const install = path.join(config, LIBRARIES, `${LIBRARY.version}-${randomUUID().slice(0, 8)}`), root = path.join(install, 'library');
+  const readOnly = path.join(install, 'gradle-ro-cache'), next = path.join(config, `toolchain.next-${path.basename(install)}.json`);
+  let files, switched = false;
   try {
-    const toolchain = {library, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, manifestOptions: {...LIBRARY.manifestOptions}};
-    // A plain marker error: the build wrapper rewrites thrown values into Errors, keeping only their message.
-    const WARMED = 'headset warm-up build complete', stop = Error(WARMED);
-    await buildApk({projectDir: path.join(warm, 'mobile'), cacheDir: userHome, packageId: 'com.xrbuild.warmup', title: 'Warmup', host: 'example.com', scopePath: '/',
-      iconUrl: icon.url, metaHelper: helper, version: '0.1.0', versionCode: 1, assets: {source: {root: warm, files: {}}},
-      keystore: path.join(warm, 'unused.keystore'), alias: 'unused', password: 'unused-warmup', log}, toolchain,
-      async (command, dir, env) => { await gradle(command, dir, env, log, signal); throw stop; }).catch(error => { if (error?.message !== WARMED) throw error; });
-  } finally {
-    await icon.close();
-    await removeBestEffort(warm, log);
-  }
-  const readOnly = path.join(tools, 'gradle-ro-cache');
-  await fs.rm(readOnly, {recursive: true, force: true});
-  await fs.cp(path.join(userHome, 'caches', 'modules-2'), path.join(readOnly, 'modules-2'), {recursive: true});
-  // Gradle's read-only cache must not carry lock or garbage-collection files.
-  const prune = async dir => { for (const entry of await fs.readdir(dir, {withFileTypes: true})) { const full = path.join(dir, entry.name); if (entry.isDirectory()) await prune(full); else if (entry.name.endsWith('.lock') || entry.name === 'gc.properties') await fs.rm(full, {force: true}); } };
-  await prune(readOnly);
-  log('Offline Gradle cache ready.');
+    // 1. The library alone in its own new folder, from the reviewed lockfile. The copy builds use now stays untouched.
+    log(`Installing ${LIBRARY.name} ${LIBRARY.version} and its locked dependencies (about ${Math.round(LIBRARY.installedSize / 1048576)} MB)…`);
+    log(`Source: ${LIBRARY.url}`);
+    await fs.mkdir(root, {recursive: true});
+    await fs.copyFile(path.join(lockFolder(), 'package.json'), path.join(root, 'package.json'));
+    // The shipped lockfile keeps each package checksum in hex (the repository's name guard reads base64 as words);
+    // npm needs the standard form, so it is restored here and npm ci still verifies every package against it.
+    const lock = JSON.parse(await fs.readFile(path.join(lockFolder(), 'package-lock.json'), 'utf8'));
+    for (const item of Object.values(lock.packages ?? {})) {
+      const match = /^(sha\d+)hex-([0-9a-f]+)$/.exec(item.integrity ?? '');
+      if (match) item.integrity = `${match[1]}-${Buffer.from(match[2], 'hex').toString('base64')}`;
+    }
+    await fs.writeFile(path.join(root, 'package-lock.json'), JSON.stringify(lock, null, 2) + String.fromCharCode(10));
+    const npmEnv = {...process.env, npm_config_cache: path.join(tools, 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false'};
+    await npm([npmCli, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=warn'], {cwd: root, env: npmEnv, log, signal});
+    if (signal?.aborted) throw cancelled();
+    // The 1.28.1 package ships no LICENSE file, so the Apache-2.0 text 1.27.0 shipped (kept beside the lockfile) is its notice.
+    if (await exists(path.dirname(path.join(root, LIBRARY.notice)))) await fs.copyFile(path.join(lockFolder(), 'LICENSE.bubblewrap'), path.join(root, LIBRARY.notice));
+    if (!await exists(path.join(root, LIBRARY.module)) || !await exists(path.join(root, LIBRARY.notice))) throw Error('The packaging library is incomplete after npm ci');
+    const libraryModule = await import(pathToFileURL(path.join(root, LIBRARY.module)).href);
+    libraryLoaded(root);
+    const library = libraryModule.default ?? libraryModule;
 
-  // 3. The toolchain description the build reviews, then the configuration switch.
-  log('Recording every library file in toolchain.json…');
-  const files = await inventory(root);
-  const descriptor = {version: 1, reviewed: true,
-    source: {url: LIBRARY.url, version: LIBRARY.version, sha256: LIBRARY.sha256, license: 'Apache-2.0', notice: LIBRARY.notice},
-    module: LIBRARY.module, files, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, gradleReadOnlyCache: readOnly, manifestOptions: {...LIBRARY.manifestOptions}};
-  await fs.writeFile(path.join(config, 'toolchain.json'), JSON.stringify(descriptor, null, 1) + '\n');
+    // 2. One online build of a throwaway project fills the Gradle cache; its dependencies become a read-only cache
+    //    that real builds use with --offline.
+    log('Warming the Gradle dependency cache with a throwaway build (first run downloads the Android build plugin)…');
+    // Warm-up folders an earlier run could not delete (Windows keeps files locked while Gradle's daemon exits).
+    for (const name of (await fs.readdir(tools)).filter(name => name.startsWith('.warmup-'))) await removeBestEffort(path.join(tools, name), log);
+    const warm = path.join(tools, `.warmup-${randomUUID()}`), userHome = gradlePath.userHome;
+    const icon = await serveIcon(WARMUP_ICON);
+    // Real builds add Meta's helper and its dependencies, so the warm-up project must resolve the same set for the offline cache to hold them.
+    try {
+      const toolchain = {library, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, manifestOptions: {...LIBRARY.manifestOptions}};
+      // A plain marker error: the build wrapper rewrites thrown values into Errors, keeping only their message.
+      const WARMED = 'headset warm-up build complete', stop = Error(WARMED);
+      await buildApk({projectDir: path.join(warm, 'mobile'), cacheDir: userHome, packageId: 'com.xrbuild.warmup', title: 'Warmup', host: 'example.com', scopePath: '/',
+        iconUrl: icon.url, metaHelper: helper, version: '0.1.0', versionCode: 1, assets: {source: {root: warm, files: {}}},
+        keystore: path.join(warm, 'unused.keystore'), alias: 'unused', password: 'unused-warmup', log}, toolchain,
+        async (command, dir, env) => { await gradle(command, dir, env, log, signal); throw stop; }).catch(error => { if (error?.message !== WARMED) throw error; });
+    } finally {
+      await icon.close();
+      await removeBestEffort(warm, log);
+    }
+    await fs.cp(path.join(userHome, 'caches', 'modules-2'), path.join(readOnly, 'modules-2'), {recursive: true});
+    // Gradle's read-only cache must not carry lock or garbage-collection files.
+    const prune = async dir => { for (const entry of await fs.readdir(dir, {withFileTypes: true})) { const full = path.join(dir, entry.name); if (entry.isDirectory()) await prune(full); else if (entry.name.endsWith('.lock') || entry.name === 'gc.properties') await fs.rm(full, {force: true}); } };
+    await prune(readOnly);
+    log('Offline Gradle cache ready.');
+
+    // 3. The toolchain description the build reviews, checked in full before it replaces toolchain.json: that switch
+    //    is the one step builds see, and everything before it leaves the copy they use in place.
+    log('Recording every library file in toolchain.json…');
+    files = await inventory(root);
+    const descriptor = {version: 1, reviewed: true, root: path.relative(config, root).split(path.sep).join('/'),
+      source: {url: LIBRARY.url, version: LIBRARY.version, sha256: LIBRARY.sha256, license: 'Apache-2.0', notice: LIBRARY.notice},
+      module: LIBRARY.module, files, jdkPath: java, sdkPath, gradleCommand: gradlePath.command, gradleReadOnlyCache: readOnly, manifestOptions: {...LIBRARY.manifestOptions}};
+    await fs.writeFile(next, JSON.stringify(descriptor, null, 1) + '\n');
+    const {toolchainDescriptor} = await import('./toolchain.mjs');
+    await toolchainDescriptor({...context, config: {...context.config, values: {...context.config.values, toolchainConfigured: true, toolchainFile: path.basename(next)}}});
+    if (signal?.aborted) throw cancelled();
+    await fs.rename(next, path.join(config, 'toolchain.json'));
+    switched = true;
+  } catch (error) {
+    if (error instanceof Error) error.message += await heldBy(error);
+    throw error;
+  } finally {
+    if (!switched) { await fs.rm(next, {force: true}).catch(() => {}); await pruneLibraries(context, log).catch(() => {}); }
+  }
   await saveConfig({toolchainConfigured: true, toolchainFile: 'toolchain.json'});
-  await record(config, {library: {version: LIBRARY.version, path: root, files: files.length, metaHelper: META_HELPER.version}});
+  // The folders of an install made before per-install folders go once nothing holds them.
+  const retired = new Set(Array.isArray(current.retired) ? current.retired : []);
+  if (current.library?.path === path.join(config, 'toolchain')) retired.add(current.library.path);
+  if (await exists(path.join(tools, 'gradle-ro-cache'))) retired.add(path.join(tools, 'gradle-ro-cache'));
+  await record(config, {library: {version: LIBRARY.version, path: root, readOnlyCache: readOnly, files: files.length, metaHelper: META_HELPER.version}, retired: retired.size ? [...retired] : undefined});
   log(`Packaging library ${LIBRARY.version} installed (${files.length} files). Headset builds are configured.`);
+  await pruneLibraries(context, log);
   return root;
 }

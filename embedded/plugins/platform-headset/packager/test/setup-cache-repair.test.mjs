@@ -100,7 +100,7 @@ test('Setup offers the older managed library cache for refresh, then reports it 
     buildApk: async (o, _tools, assemble) => assemble(command, o.projectDir, { GRADLE_USER_HOME: o.cacheDir }),
     saveConfig: async values => Object.assign(w.context.config.values, values),
   });
-  assert.deepEqual(await fs.readFile(path.join(readOnly, dependency)), aar);
+  assert.deepEqual(await fs.readFile(path.join(JSON.parse(await fs.readFile(descriptorFile, 'utf8')).gradleReadOnlyCache, dependency)), aar);
   const refreshed = await packager.setupStatus();
   assert.equal(refreshed.state, 'ready');
   assert.equal(library(refreshed).state, 'ready');
