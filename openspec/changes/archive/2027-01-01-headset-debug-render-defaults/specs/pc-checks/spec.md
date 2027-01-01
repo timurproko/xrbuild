@@ -66,7 +66,7 @@ Check 17, `mode`, SHALL run one Cable · XR Build Dev · Dev server comparison i
 
 ### Requirement: The hand appearance check uses the app's Headset Hands preset
 
-Check 20, `handlook`, SHALL have two parts, the Hands preset in VR and in MR. Each SHALL launch the disposable copy in MR with Hands as its only input, naming no preset, so the run uses the preset the app's Headset Hands tab shows. Each part SHALL log the preset name locally and collect the appearance and touch observations. The VR part SHALL return to MR before asking how VR looked.
+Check 20, `handlook`, SHALL have VR and MR parts. Both SHALL start the disposable copy in MR with Hands only and use the app's saved Headset Hands preset without naming one. The VR part SHALL return to MR before questions. Once the app draws, the test SHALL log the preset name locally, call the Quest's own hands Meta hands, and ask short questions about what that preset shows and a touch with each hand.
 
 #### Scenario: Workspace without Hands presets
 
@@ -85,8 +85,19 @@ Check 20, `handlook`, SHALL have two parts, the Hands preset in VR and in MR. Ea
 
 #### Scenario: Reference and observations
 
-- **WHEN** a part runs
-- **THEN** its app draws before any question, and the wearer is then asked, each in one short sentence, to look at the Quest's own hands in the Quest menu, how the app's fingers and wrist edge look next to them, and whether a touch with the left and the right hand responded
+- **WHEN** a part runs with a preset that draws a hand mesh
+- **THEN** its app draws before any question, and the wearer is then asked Open the Quest menu: do you see the Meta hands?, whether the wrist edge and the bent fingers are the same as the Meta hands, and whether a touch with the left and the right hand responds
+
+#### Scenario: A skeleton preset
+
+- **WHEN** a part runs with a preset that draws only a skeleton or joints, such as UI Kit's
+- **THEN** the wearer is asked You should see skeleton hands: do they bend with your fingers?, then for a touch with each hand, and is not asked about the Meta hands or the wrist edge
+- **AND** the part's result records the Meta hands and the wrist edge as not applicable, so the run can end done
+
+#### Scenario: Meta hands not seen
+
+- **WHEN** the wearer answers No to seeing the Meta hands
+- **THEN** the part asks no comparison and the run reads incomplete, saying the Meta hands were not seen
 
 #### Scenario: Quest menu over the running app
 
