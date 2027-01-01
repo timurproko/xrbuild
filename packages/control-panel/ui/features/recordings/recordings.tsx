@@ -566,7 +566,7 @@ function Slot({ ctx, host, setStatus }: { ctx: Context; host: RunControlHost | n
   if (shown.current.id !== shownId) { shown.current = { id: shownId, ms: 0 }; reading.current = { at: Date.now(), ms: clipRecording ? clip!.elapsedMs : take?.elapsedMs ?? 0 }; }
   shown.current.ms = Math.max(shown.current.ms, Math.min(take?.maxMs ?? Infinity, reading.current.ms + (counting ? Date.now() - reading.current.at : 0)));
   const second = Math.floor(shown.current.ms / 1000);
-  useEffect(() => { setStatus?.(clip?.phase === 'starting' || (pending === 'vstart' && !clipRecording) ? { text: 'Starting' } : clip?.phase === 'stopping' ? { text: 'Stopping' } : saving ? { saving: true } : recording ? { recordingMs: second * 1000 } : null); }, [recording, saving, second, clip?.phase, pending]);
+  useEffect(() => { setStatus?.(clip?.phase === 'starting' || (pending === 'vstart' && !clipRecording && !clipSaving) ? { text: 'Starting' } : clip?.phase === 'stopping' ? { text: 'Stopping' } : saving ? { saving: true } : recording ? { recordingMs: second * 1000 } : null); }, [recording, saving, second, clip?.phase, pending]);
   // A new run starts on Photo: the run control host names its run, so the mode drops when a different run is named, not when availability or frames flicker.
   const follow = useRef<() => void>(() => {});
   useEffect(() => {

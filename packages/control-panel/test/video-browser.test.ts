@@ -90,7 +90,7 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await until(`!!document.querySelector('dialog.shot-viewer[open] video')`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('${tabs}')].map(b=>[b.textContent,b.getAttribute('aria-selected')])`), [['Left', 'true'], ['Right', 'false'], ['Compare', 'false']]);
     await until(`document.querySelector('dialog.shot-viewer video').readyState >= 2`);
-    // Intent: XR2-1065 finding prove-shared-video-autoplay-and-moving-compare: the viewer plays from the start on its own and repeats (the shared Repeat is on by default); turning Repeat off makes the same clip stop at its end, and turning it on again restores the loop.
+    // Repeat persists, so it is tried on a reopened viewer as well as the mounted one.
     const video = `document.querySelector('dialog.shot-viewer video')`, repeat = `document.querySelector('dialog.shot-viewer .shot-repeat')`;
     await until(`!${video}.paused && ${video}.currentTime > 0`);
     assert.equal(await evaluate(`window.firstPlayAt < 0.3`), true, 'the clip first plays from its start');
@@ -133,21 +133,24 @@ test('a stereo video tile and viewer follow the prototype: left eye first, eyes 
     await evaluate(`document.body.click()`);
     await evaluate(`document.querySelector('dialog.shot-viewer [aria-label="Close"]').click()`);
     await until(`!document.querySelector('dialog.shot-viewer')`);
+    // Delete is judged on disk, so the page's list reads are counted and held: a list can remove an orphaned outcome itself and hide a leak.
+    await evaluate(`(() => { const fetchNow = window.fetch; window.listing = 0; window.listGate = new Promise(resolve => { window.openLists = resolve; }); window.listGated = false; window.fetch = (...args) => { if (!/screenshots\\/list/.test(String(args[0]))) return fetchNow(...args); if (window.listGated) return window.listGate.then(() => fetchNow(...args)); window.listing++; return fetchNow(...args).finally(() => window.listing--); }; })()`);
     const at = await evaluate(`(()=>{const r=document.querySelector('${tile}').getBoundingClientRect();return {x:r.left+20,y:r.top+20}})()`) as { x: number; y: number };
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'right', clickCount: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'right', clickCount: 1 });
     await until(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].map(i=>i.textContent).join() === 'Show in folder,Delete'`);
     await evaluate(`[...document.querySelectorAll('[role=menu]:not([hidden]) [role=menuitem]')].find(i => i.textContent === 'Delete').click()`);
     await until(`!!document.querySelector('dialog.ask[open]')`);
-    // Intent: XR2-1065 finding check-shared-video-menu-and-delete-settlement: the tile leaves at once, while the real Delete request is held unanswered, and the files go only when it settles.
+    await until(`window.listing === 0`);
+    await evaluate(`window.listGated = true`);
     await evaluate(`(() => { const fetchNow = window.fetch; window.deleteAnswer = new Promise(resolve => { window.fetch = (...args) => { if (!/delete/.test(String(args[0]))) return fetchNow(...args); return new Promise(release => { window.releaseDelete = () => resolve(fetchNow(...args).then(r => { release(r.clone()); return r.status; })); }); }; }); })()`);
     await evaluate(`[...document.querySelectorAll('dialog.ask[open] button')].find(b => b.textContent.trim() === 'Delete').click()`);
     await until(`document.querySelectorAll('${tile}').length === 0 && !!window.releaseDelete`);
-    // The files are read from disk, as a list could remove an orphaned outcome itself and hide a leak.
     const files = async () => (await fs.readdir(path.dirname(store.filePath(record)))).filter(name => name.startsWith(record.id)).sort();
     assert.deepEqual(await files(), [`${record.id}.final.json`, `${record.id}.json`, `${record.id}.mp4`], 'the media, the reservation and the outcome are all still on disk while the Delete request is unanswered');
     assert.equal(await evaluate(`(window.releaseDelete(), window.deleteAnswer)`), 200, 'the real Delete request is answered');
     assert.deepEqual(await files(), [], 'the media, the reservation and the outcome are gone once the Delete settles');
+    await evaluate(`window.openLists()`);
 
     const broken = await store.begin({ app: 'sample', appName: 'Sample', platform: 'desktop', layout: 'single', width: 320, height: 120 });
     await fs.copyFile(FIXTURE, store.filePath(broken));

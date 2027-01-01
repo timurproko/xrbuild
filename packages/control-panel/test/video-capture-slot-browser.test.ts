@@ -115,11 +115,13 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     let release!: () => void;
     holdOpen = new Promise<void>(resolve => { release = resolve; });
     await evaluate(`document.querySelector('${CAMERA}').click()`);
+    await evaluate(`(() => { const now = window.fetch; window.fakeVideo = null; window.servedId = null; window.fetch = (...args) => now(...args).then(async r => { if (!String(args[0]).includes('screenshots/list')) return r; window.servedId = window.fakeVideo?.id ?? null; return !window.fakeVideo ? r : new Response(JSON.stringify({ ...await r.json(), video: window.fakeVideo }), { status: 200, headers: { 'content-type': 'application/json' } }); }); })()`);
     await until(`document.querySelector('${STATUS}')?.textContent === 'Starting'`, 'the header says Starting while the host has not opened the file');
-    // Intent: XR2-1065 finding show-video-pressed-only-after-admission: until the owned host is recording, the same glyph stays unpressed.
     assert.deepEqual(await evaluate(`(() => { const b = document.querySelector('${CAMERA}'); return [b.getAttribute('aria-pressed'), b.getAttribute('aria-label'), b.classList.contains('recorder-record'), b.disabled]; })()`), ['false', 'Record video', false, true], 'a held Video Start shows Starting on the unpressed button');
     assert.equal(await glyph(), idle, 'the held Start keeps the same glyph');
-    // Intent: XR2-1065 finding show-video-pressed-only-after-admission: a new run named while the Start is held resets the mode to Photo, and the held request still never paints the button red or Stop.
+    await evaluate(`window.fakeVideo = { phase: 'saving', id: 'H', elapsedMs: 3000, available: true, reason: null, stereo: true }`);
+    await until(`window.servedId === 'H' && document.querySelector('${STATUS}')?.textContent === 'Saving'`, 'a reported Saving outranks the Start reply still pending');
+    await evaluate(`window.fakeVideo = null`);
     running(1500);
     await until(`document.querySelector('${CAMERA}').getAttribute('aria-label') === 'Take photo'`, 'the new run resets the mode to Photo while the Start is held');
     assert.deepEqual(await evaluate(`(() => { const b = document.querySelector('${CAMERA}'); return [b.getAttribute('aria-pressed'), b.classList.contains('recorder-record')]; })()`), ['false', false], 'the held Video Start is not Stop after the run changed');
@@ -136,14 +138,14 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await sleep(2300);
     const later = await seconds();
     assert.ok(later > first, `the elapsed time moves (${first} then ${later})`);
-    // Intent: XR2-1065 finding keep-counter-on-current-video: a header that polls a new recording without seeing idle counts that recording from its own first reading, neither from the old clip's floor nor from zero when the two first readings are equal. The clip status the page polls is replaced here.
-    await evaluate(`(() => { const now = window.fetch; window.fakeVideo = null; window.fetch = (...args) => now(...args).then(async r => !window.fakeVideo || !String(args[0]).includes('screenshots/list') ? r : new Response(JSON.stringify({ ...await r.json(), video: window.fakeVideo }), { status: 200, headers: { 'content-type': 'application/json' } })); })()`);
+    // The poll reply is replaced here, so each reading lands in a poll the test can see.
     const clipAt = (id: string, ms: number) => evaluate(`window.fakeVideo = { phase: 'recording', id: '${id}', elapsedMs: ${ms}, available: true, reason: null, stereo: true }`);
     const untilSecond = async (ok: (n: number) => boolean, what: string) => { for (let i = 0; i < 300 && !ok(await seconds()); i++) await sleep(40); assert.ok(ok(await seconds()), `${what}, shows ${await seconds()}`); };
     await clipAt('A', 9000); await untilSecond(n => n >= 9, 'the counter follows a clip at 9 s');
-    await clipAt('B', 1000); await untilSecond(n => n === 1 || n === 2, 'a new clip counts from its own reading, not the old clip floor');
-    await clipAt('C', 1000); await sleep(1200);
-    assert.ok(await seconds() >= 1, 'an equal first reading under a new id counts on from it, not from zero');
+    const applied = async (id: string) => { await clipAt(id, 1000); await until(`window.servedId === '${id}'`); await sleep(150); };
+    await applied('B'); await untilSecond(n => n === 1 || n === 2, 'a new clip counts from its own reading, not the old clip floor');
+    await applied('C');
+    assert.ok([1, 2, 3].includes(await seconds()), `an equal first reading under a new id shows at once as 1 s, not zero, shows ${await seconds()}`);
     await evaluate(`window.fakeVideo = null`);
     await untilSecond(n => n < 9, 'the counter follows the real clip again');
     assert.equal(await evaluate(`document.querySelector('${CAMERA}').disabled`), false, 'the pressed button stays usable as Stop while recording');
@@ -154,14 +156,11 @@ test('the capture button takes a photo, offers Video, records with the same glyp
       assert.deepEqual(await evaluate(`(() => { const probe = document.createElement('i'); probe.style.color = 'var(--err)'; document.body.append(probe); const red = getComputedStyle(probe).color; probe.remove(); const s = getComputedStyle(document.querySelector('${button}')); return [s.color === red, s.borderTopColor === red]; })()`), [true, true], `the hovered recording button is red on ${page}, not the shared hover fill`);
     };
     await redUnderPointer('Hands');
-    // Intent: XR2-1065 finding keep-video-pressed-red-under-pointer. The Apps page mounts the same run control: the same glyph stays pressed red under the pointer there, at the wide and the phone-sized window, and the pictures are taken in both.
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
     await evaluate(`document.querySelector('#projects button').click()`);
     await until(`document.querySelector('${APPS_CAMERA}')?.getAttribute('aria-pressed') === 'true'`, 'the Apps page shows the recording');
     assert.equal(await evaluate(`document.querySelector('${APPS_CAMERA} svg').outerHTML`), idle, 'the Apps page shows the same glyph');
     await redUnderPointer('Apps', APPS_CAMERA);
-    // Intent: XR2-1065 finding keep-video-glyph-size-and-test-narrow-hover: at a phone-sized window the pointer on the pressed Apps button
-    // keeps its glyph size and red treatment, and the whole elapsed time is on screen in the shared narrow Apps layout.
     const DOCK_STATUS = '#run-dock .ds-run-status';
     await send('Emulation.setDeviceMetricsOverride', { width: 420, height: 760, deviceScaleFactor: 1, mobile: false });
     await sleep(300);
@@ -177,7 +176,6 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal(await post('capture'), 200, 'a photo may be taken while a clip records');
     assert.equal(starts, 1, 'the refused repeat started nothing');
     await shoot('slot-pressed-video', true);
-    // Intent: review finding keep-capture-status-readable. At a phone-sized panel the recording status keeps its place in the header: nothing else in it is covered by the run control, and the control stays inside the window.
     await send('Emulation.setDeviceMetricsOverride', { width: 420, height: 760, deviceScaleFactor: 1, mobile: false });
     await sleep(300);
     assert.deepEqual(await evaluate(`(() => { const control = document.querySelector('[data-app-run-header]'), c = control.getBoundingClientRect();
