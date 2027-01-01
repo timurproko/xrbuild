@@ -1,4 +1,4 @@
-// Reads a recorded clip back with the `ffprobe` and `ffmpeg` shipped beside the display host: when each picture is shown and which picture a seek lands on. The Recorder check has no other way to read a clip (docs/pc-checks.md).
+// Reads a recorded clip back with the `ffprobe` shipped beside the display host (`ffmpeg` ships with it but this probe does not run it): when each picture is shown and which picture a seek lands on. The Recorder check has no other way to read a clip (docs/pc-checks.md).
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
