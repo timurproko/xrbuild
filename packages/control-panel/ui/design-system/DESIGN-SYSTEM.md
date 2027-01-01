@@ -1,6 +1,6 @@
 # XR Build UI design system
 
-`design-system.css` is the visual source of truth for XR Build developer tools. `style.css` contains only control-panel product layout and feature-specific presentation.
+`design-system.css` and its imported component stylesheets are the visual source of truth for XR Build developer tools. `style.css` contains only control-panel product layout and feature-specific presentation.
 
 ## Appearance and the component library
 

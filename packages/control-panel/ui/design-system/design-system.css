@@ -1,7 +1,6 @@
 /* XR Build UI design system
    Shared visual primitives for the control panel and workspace tools. Product modules own only
    their content layout; typography, application chrome, controls and surfaces live here.
-
    Every visual value comes from one of three token tiers, declared in this file's first blocks:
    1. Primitive tokens: raw scales and palettes (colour, space, type, radius, shadow, opacity, motion, z-index). They carry no
       meaning and no theme.
@@ -11,7 +10,44 @@
    Rules read semantic and component tokens and the primitive scales (space, type, radius, opacity, motion, layers), never
    palette colours and never literal colours, radii, shadows, z-indexes, durations or font sizes. The pre-token names (--bg, --surface, --fg, --accent...) stay as aliases of the semantic tokens for plain
    scripts and plugins. */
-
+.ds-setup-list { display: grid; gap: var(--ds-space-stack); margin: 0; padding: 0; list-style: none; }
+.ds-setup-step { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--ds-space-12); padding-block: var(--ds-space-10); border-bottom: 1px solid var(--ds-border-default); }
+.ds-setup-main { min-width: 0; }
+.ds-setup-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ds-space-6) var(--ds-space-12); min-width: 0; }
+.ds-setup-label { font-size: var(--ds-font-size-md); }
+.ds-setup-state { display: flex; flex-direction: column; align-items: flex-end; gap: var(--ds-space-8); }
+.ds-setup-step .ds-help { margin: 0; overflow-wrap: anywhere; }
+.ds-setup-step a, .ds-setup-group a { color: var(--ds-interactive); text-underline-offset: 2px; }
+.ds-setup-group, .ds-setup-card { padding: var(--ds-space-16); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); }
+.ds-setup-card { display: block; }
+.ds-setup-card > .ds-setup-group-header { margin-bottom: 0; }
+button.ds-setup-install { display: inline-grid; place-items: center; min-width: 0; height: auto; padding: calc(var(--ds-space-4) - 1px) calc(var(--ds-space-10) - 1px); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); line-height: var(--ds-line-height-normal); white-space: nowrap; }
+/* Reserve the Missing tag's text width without adding it to the visible/accessibility label. */
+button.ds-setup-install::before { content: attr(data-desktop-size-label); visibility: hidden; }
+button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 / 1; }
+.ds-setup-group-header { display: grid; gap: var(--ds-space-8); margin-bottom: var(--ds-space-8); }
+.ds-setup-group-header h4, .ds-setup-card .ds-setup-heading > .ds-setup-label { margin: 0; color: var(--ds-text-primary); font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-semibold); }
+.ds-setup-checks { display: grid; margin: 0; padding: 0; list-style: none; }
+.ds-setup-checks .ds-setup-step { padding-block: var(--ds-space-8); align-items: center; }
+.ds-setup-checks .ds-setup-step:first-child { padding-top: 0; }
+.ds-setup-checks .ds-setup-label { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
+.ds-setup-checks .ds-setup-step:last-child { border-bottom: 0; padding-bottom: 0; }
+.ds-setup-even { grid-auto-rows: 1fr; }
+.ds-setup-even > .ds-setup-step, .ds-setup-status { min-block-size: calc(var(--ds-header-control-h) + 1px); padding-block: var(--ds-space-4); align-items: center; box-sizing: border-box; }
+.ds-setup-even > .ds-setup-step > :first-child { overflow-wrap: anywhere; }
+.ds-setup-even > .ds-setup-step > :nth-child(2) { justify-self: end; }
+.ds-setup-status { border-bottom: 0; align-items: center; }
+.ds-setup-status > :last-child { justify-self: end; }
+.ds-setup-even > .ds-setup-step:last-child { border-bottom: 1px solid transparent; padding-bottom: var(--ds-space-4); }
+.ds-setup-even > .ds-setup-step:first-child { padding-top: var(--ds-space-4); }
+.ds-setup-choices { gap: 0; }
+.ds-setup-choices > .ds-setup-step, .ds-setup-choices > .ds-setup-step:first-child, .ds-setup-choices > .ds-setup-step:last-child { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; padding-block: 0; }
+.ds-setup-choices > .ds-setup-step > button { min-width: 0; padding-block: calc(var(--ds-space-4) - 1px); }
+.ds-setup-choices > .ds-setup-step:has(> button:is([aria-pressed="true"], :hover, :focus-visible)),
+.ds-setup-choices > .ds-setup-step:has(+ .ds-setup-step > button:is([aria-pressed="true"], :hover, :focus-visible)) { border-bottom-color: transparent; }
+.ds-stack:has(> [role="tabpanel"] > .ds-setup-choices) { row-gap: var(--card-block); }
+:is(.ds-card, .card) > .ds-setup-even:last-child { margin-block-start: calc(var(--card-block) - var(--ds-space-stack)); }
+:is(.ds-card, .card) > .ds-card-heading:has(+ .ds-setup-even:last-child) { margin-block-end: 0; }
 /* ===== Tier 1: primitive tokens ===== */
 :root, :host {
   /* Colour palettes. Steps name a lightness position; the app's hues are neutral, blue, green, amber, red, purple, cyan, lime and teal. */
@@ -30,11 +66,9 @@
   --ds-alpha-black-12: rgb(0 0 0 / .12); --ds-alpha-black-25: rgb(0 0 0 / .25); --ds-alpha-black-30: rgb(0 0 0 / .3); --ds-alpha-black-35: rgb(0 0 0 / .35);
   --ds-alpha-black-45: rgb(0 0 0 / .45); --ds-alpha-black-55: rgb(0 0 0 / .55); --ds-alpha-ink-35: rgb(20 28 40 / .35);
   --ds-gradient-hue: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
-
   /* Spacing scale, named by pixels. */
   --ds-space-1: 1px; --ds-space-2: 2px; --ds-space-4: 4px; --ds-space-6: 6px; --ds-space-8: 8px; --ds-space-10: 10px; --ds-space-12: 12px;
   --ds-space-16: 16px; --ds-space-20: 20px; --ds-space-24: 24px; --ds-space-32: 32px; --ds-space-40: 40px; --ds-space-48: 48px;
-
   /* Type scale: families, sizes, weights, line heights. */
   --ds-font-family-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --ds-font-family-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
@@ -43,10 +77,8 @@
   --ds-font-size-code: .88em; --ds-font-size-body: 15px;
   --ds-font-weight-regular: 400; --ds-font-weight-medium: 500; --ds-font-weight-semibold: 600; --ds-font-weight-bold: 700;
   --ds-line-height-none: 1; --ds-line-height-tight: 1.25; --ds-line-height-snug: 1.4; --ds-line-height-normal: 1.5;
-
   /* Radii. */
   --ds-radius-xs: 2px; --ds-radius-sm: 4px; --ds-radius-md: 6px; --ds-radius-lg: 8px; --ds-radius-pill: 99px; --ds-radius-round: 50%;
-
   /* Elevation: black shadows that no theme recolours. */
   --ds-shadow-thumb: 0 1px 2px var(--ds-alpha-black-35);
   --ds-shadow-popover: 0 6px 18px var(--ds-alpha-black-30);
@@ -55,20 +87,16 @@
   --ds-shadow-inset: inset 0 1px 2px var(--ds-alpha-black-12);
   --ds-shadow-pressed: inset 0 2px 6px var(--ds-alpha-black-45);
   --ds-shadow-hairline: 0 0 0 1px var(--ds-alpha-black-45);
-
   /* Opacity. */
   --ds-opacity-faint: .3; --ds-opacity-disabled: .45; --ds-opacity-muted: .6; --ds-opacity-strong: .75;
-
   /* Motion: durations and easing. spin and pulse are the periods of looping animations. */
   --ds-duration-fast: .12s; --ds-duration-base: .18s; --ds-duration-medium: .22s; --ds-duration-slow: .32s; --ds-duration-slower: .45s;
   --ds-duration-spin: .8s; --ds-duration-pulse: 1.4s;
   --ds-ease-standard: ease; --ds-ease-linear: linear; --ds-ease-emphasized: cubic-bezier(.2, .7, .2, 1);
-
   /* Stacking layers, lowest to highest. */
   --ds-z-base: 0; --ds-z-raised: 1; --ds-z-overlap: 2; --ds-z-sticky: 3; --ds-z-chrome: 4; --ds-z-overlay: 20; --ds-z-drawer: 39; --ds-z-bar: 40; --ds-z-menu: 50;
   --ds-z-tooltip: 1000; --ds-z-toast: 1001; --ds-z-drag: 2147483647;
 }
-
 /* ===== Tier 2: semantic tokens ===== */
 /* Theme-independent semantics, built from primitives. */
 :root, :host {
@@ -165,7 +193,6 @@
   --c-blue: var(--ds-label-blue); --c-green: var(--ds-label-green); --c-amber: var(--ds-label-amber); --c-red: var(--ds-label-red);
   --c-purple: var(--ds-label-purple); --c-teal: var(--ds-label-teal); --c-grey: var(--ds-label-grey);
 }
-
 /* ===== Tier 3: component and layout tokens ===== */
 :root, :host {
   --top-h: 56px; --ds-header-control-h: 34px; --ds-header-control-icon-size: 24px;
@@ -229,7 +256,6 @@ small { font-weight: var(--ds-font-weight-regular); }
 .center { text-align: center; }
 .spacer { flex: 1; }
 .row, .ds-flex { display: flex; gap: var(--ds-space-8); align-items: center; flex-wrap: wrap; }
-
 /* Layout components (design-system/components/layout.tsx): Flex, Grid, Panel, ScrollArea, SplitPane, ResizeHandle and ResizablePanel. */
 .ds-flex[data-direction="column"] { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
 .ds-flex[data-wrap="false"] { flex-wrap: nowrap; }
@@ -249,7 +275,6 @@ small { font-weight: var(--ds-font-weight-regular); }
 .ds-resize-handle:focus-visible { background: var(--ds-interactive-subtle); }
 .ds-resizable { position: relative; display: flex; flex-direction: column; min-height: 0; }
 .ds-resizable[data-edge="top"] > .ds-resize-handle { position: absolute; left: 0; right: 0; top: calc(-1 * var(--ds-space-4)); height: var(--ds-space-8); z-index: var(--ds-z-overlap); }
-
 /* Application chrome */
 .ds-workspace-layout { padding: var(--ds-workspace-block-start) var(--ds-workspace-inline) var(--ds-workspace-block-end); gap: var(--ds-workspace-gap); }
 .ds-workspace-grid { display: grid; align-items: start; max-width: var(--ds-workspace-max); margin: 0 auto; }
@@ -448,9 +473,9 @@ body[data-app-run="active"]:not([data-test-run="active"]) #test-run-controls { d
 /* Compact inline navigation, without card/button chrome on every choice. A state badge ending a choice meets the list's
    right edge, in line with the badges of a setup checklist (Debug Tests' Running and Done beside Prerequisites' Ready). */
 .ds-choice-list { display: grid; gap: var(--ds-space-2); }
-.ds-choice-list > button { --fill: transparent; --edge: transparent; --ink: var(--ds-text-secondary); padding: var(--ds-space-6) var(--ds-space-8); text-align: left; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
-.ds-choice-list > button[aria-pressed="true"] { --fill: var(--ds-interactive-subtle); --ink: var(--ds-text-primary); font-weight: var(--ds-font-weight-semibold); }
-.ds-choice-list > button:has(> .ds-flex > .state:last-child) { padding-right: 0; }
+.ds-choice-list > button, .ds-choice-list > li > button { --fill: transparent; --edge: transparent; --ink: var(--ds-text-secondary); padding: var(--ds-space-6) var(--ds-space-8); text-align: left; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
+.ds-choice-list > button[aria-pressed="true"], .ds-choice-list > li > button[aria-pressed="true"] { --fill: var(--ds-interactive-subtle); --ink: var(--ds-text-primary); font-weight: var(--ds-font-weight-semibold); }
+.ds-choice-list > button:has(> .ds-flex > .state:last-child), .ds-choice-list > li > button:has(> .ds-flex > .state:last-child) { padding-right: 0; }
 
 /* Controls */
 button, .ds-button-link { --fill: var(--ds-surface-subtle); --edge: color-mix(in srgb, var(--ds-text-secondary) 45%, var(--ds-border-default)); --ink: var(--ds-text-primary); --tint: var(--ds-interactive); --tint-edge: var(--ds-interactive); font: inherit; font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); color: var(--ink); background: var(--fill); border: 1px solid var(--edge); border-radius: var(--ds-radius-md); padding: var(--ds-space-8) var(--ds-space-16); cursor: pointer; transition: background-color var(--ds-duration-fast), border-color var(--ds-duration-fast); }
@@ -1016,28 +1041,6 @@ button.ds-search-close[data-search-clear] { flex: none; width: 28px; padding: 0;
 .ds-overlay-empty[hidden] { display: none; }
 .ds-overlay-empty > span { padding: var(--ds-space-8) var(--ds-space-16); border-radius: var(--ds-radius-md); background: color-mix(in srgb, var(--ds-surface-inset) 88%, transparent); }
 .ds-empty-state { min-height: 52px; display: grid; place-items: center; padding: var(--ds-space-10); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-md); background: var(--ds-surface-inset); color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); line-height: var(--ds-line-height-normal); text-align: center; }
-.ds-setup-list { display: grid; gap: var(--ds-space-stack); margin: 0; padding: 0; list-style: none; }
-.ds-setup-step { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--ds-space-12); padding-block: var(--ds-space-10); border-bottom: 1px solid var(--ds-border-default); }
-.ds-setup-main { min-width: 0; }
-.ds-setup-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ds-space-6) var(--ds-space-12); min-width: 0; }
-.ds-setup-label { font-size: var(--ds-font-size-md); }
-.ds-setup-state { display: flex; flex-direction: column; align-items: flex-end; gap: var(--ds-space-8); }
-.ds-setup-step .ds-help { margin: 0; overflow-wrap: anywhere; }
-.ds-setup-step a, .ds-setup-group a { color: var(--ds-interactive); text-underline-offset: 2px; }
-.ds-setup-group, .ds-setup-card { padding: var(--ds-space-16); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); }
-.ds-setup-card { display: block; }
-.ds-setup-card > .ds-setup-group-header { margin-bottom: 0; }
-button.ds-setup-install { display: inline-grid; place-items: center; min-width: 0; height: auto; padding: calc(var(--ds-space-4) - 1px) calc(var(--ds-space-10) - 1px); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); line-height: var(--ds-line-height-normal); white-space: nowrap; }
-/* Reserve the Missing tag's text width without adding it to the visible/accessibility label. */
-button.ds-setup-install::before { content: attr(data-desktop-size-label); visibility: hidden; }
-button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 / 1; }
-.ds-setup-group-header { display: grid; gap: var(--ds-space-8); margin-bottom: var(--ds-space-8); }
-.ds-setup-group-header h4, .ds-setup-card .ds-setup-heading > .ds-setup-label { margin: 0; color: var(--ds-text-primary); font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-semibold); }
-.ds-setup-checks { display: grid; margin: 0; padding: 0; list-style: none; }
-.ds-setup-checks .ds-setup-step { padding-block: var(--ds-space-8); align-items: center; }
-.ds-setup-checks .ds-setup-step:first-child { padding-top: 0; }
-.ds-setup-checks .ds-setup-label { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
-.ds-setup-checks .ds-setup-step:last-child { border-bottom: 0; padding-bottom: 0; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ds-space-12) var(--ds-space-16); }
 .empty { color: var(--ds-text-secondary); padding: 28px; }
 .errors { color: var(--ds-error); margin: var(--ds-space-6) 0 0; padding-left: var(--card-inline); font-size: var(--ds-font-size-base); }
