@@ -88,11 +88,28 @@ test('the passive update hint reads the list Update opens, and it and local elig
 test('setup action descriptions use sentence capitalization without changing job metadata',()=>{
   for(const raw of ['install desktop build tools','install desktop build tools…']){
     const job={kind:'desktop-setup',title:raw,state:'running',id:1};
-    assert.equal(rebuildPresentation(job).message,'Install desktop build tools…');
+    assert.equal(rebuildPresentation(job).message,'Desktop build tools…');
     assert.equal(job.title,raw);
   }
-  assert.equal(rebuildPresentation({kind:'desktop-setup',title:'install core native libraries',state:'running'}).message,'Install core native libraries…');
-  assert.equal(rebuildPresentation({kind:'desktop-setup',state:'running'}).message,'Installing desktop prerequisites…');
+  assert.equal(rebuildPresentation({kind:'desktop-setup',title:'install core native libraries',state:'running'}).message,'Core native libraries…');
+  assert.equal(rebuildPresentation({kind:'desktop-setup',state:'running'}).message,'Desktop prerequisites…');
+});
+
+// Intent: every window that installs something is titled Installing while it runs, with its step count as Updating
+// shows it when the install reports steps, and the line below names only the item; then Installed, Install failed or
+// Install cancelled.
+test('an install window reads Installing with its counted step, then Installed, Install failed or Install cancelled',()=>{
+  const title='Install Packaging library (headset)';
+  const counted=rebuildPresentation({id:1,kind:'packager-setup',title,state:'running',lines:['Step 1 of 3: library','npm warn deprecated glob@10.5.0']});
+  assert.deepEqual([counted.title,counted.progress,counted.message],['Installing',{at:1,total:3},'Packaging library (headset)…']);
+  const plain=rebuildPresentation({id:1,kind:'packager-setup',title,state:'running',lines:['npm warn deprecated glob@10.5.0']});
+  assert.deepEqual([plain.title,plain.progress],['Installing',null],'an install without steps shows no count');
+  const kept=rebuildPresentation({id:1,kind:'packager-setup',title,state:'running',counted:'Step 2 of 3: gradle-cache',lines:Array.from({length:200},(_,i)=>`> Task :app:${i}`)});
+  assert.deepEqual(kept.progress,{at:2,total:3},'the count stays once long output pushes its line out of the last lines');
+  assert.deepEqual(['done','failed','cancelled'].map(state=>rebuildPresentation({id:1,kind:'packager-setup',title,state:state as 'done',error:state==='done'?null:'stopped',cancelled:state==='cancelled'}).title),['Installed','Install failed','Install cancelled']);
+  assert.equal(rebuildPresentation({id:1,kind:'packager-setup',title,state:'cancelled',cancelled:true,error:'Job cancelled'}).message,'Packaging library (headset)');
+  assert.deepEqual(['running','done','failed','cancelled'].map(state=>rebuildPresentation({id:2,kind:'desktop-setup',title:'install desktop build tools',state:state as 'done',error:state==='failed'?'broken':null,cancelled:state==='cancelled'}).title),['Installing','Installed','Install failed','Install cancelled']);
+  assert.equal(rebuildPresentation({id:2,kind:'desktop-setup',state:'done',result:{restartRequired:true}}).title,'Restart required','a result that asks for a restart keeps its own title');
 });
 
 test('all host rebuild entry points consume one full dialog component',async()=>{

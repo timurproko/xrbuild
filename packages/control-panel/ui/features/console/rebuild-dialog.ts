@@ -1,5 +1,5 @@
 // One framework-neutral host rebuild dialog for Control Panel, Plugins Manager and registered tools.
-import {easeDialogSize, sentenceText, setProgressTitle, stepProgress} from '../../design-system/design-system.js';
+import {easeDialogSize, setProgressTitle, stepProgress} from '../../design-system/design-system.js';
 import {requireConsoleViews} from './console-views.js';
 import {desktopSetupBeforeRebuild} from './desktop-setup.js';
 import {showErrorDialog} from '../../design-system/enhancers/error-dialog.js';
@@ -7,6 +7,7 @@ import {followLog, installJobLogCopy, readJobLog} from '../../design-system/enha
 import {toast} from '../../design-system/enhancers/toast.js';
 import {announceUpdateNotice, heldRefusal, repoLabel, updateDetails} from './update-notice.js';
 import {displayJobLines, failureSummary, jobFailureMessage, queuedJobText, stageProgress} from '../../shared/models/job-lines.ts';
+import {INSTALL_TITLES, installedItem} from '../../shared/models/install-window.ts';
 
 import type {RebuildRepoResult, RebuildJob, RebuildPresentation, RebuildRecovery, LogReader, ReviewHandlers, RebuildProgressController, JobProgressAction, ReservedJobProgress, JobInPlaceOptions, UpdateRepoStatus, IncomingChangeRecord, IncomingRepoRecord, IncomingReadRecord, ReviewView} from './rebuild-dialog-types.ts';
 export type {RebuildRepoResult, RebuildJob, RebuildPresentation, RebuildRecovery, ReviewHandlers, RebuildProgressController, JobProgressAction, ReservedJobProgress, JobInPlaceOptions, UpdateRepoStatus, IncomingChangeRecord, IncomingRepoRecord, IncomingReadRecord, ReviewView} from './rebuild-dialog-types.ts';
@@ -257,10 +258,11 @@ function runningStepText(lines: string[] = []) {
 const PIPELINE_STAGES = ['resolve', 'stage', 'verify', 'target'];
 /**
  * The step a running job reports, as {at, total} for the dialog title: the package pipeline stage the job keeps (beyond its
- * trimmed lines), else one among its recent lines, or the latest counted install step (`Step X of Y: name`). Percentages and times are log output only,
- * never title progress. Null when the job reports no step of a known total.
+ * trimmed lines), else one among its recent lines, or the latest counted install step (`Step X of Y: name`), which the job
+ * also keeps as `counted` once long output pushes it out of the lines. Percentages and times are log output only, never
+ * title progress. Null when the job reports no step of a known total.
  */
-export function jobLineProgress(lines: string[] = [], stage: string | null = null): {at: number; total: number} | null {
+export function jobLineProgress(lines: string[] = [], stage: string | null = null, counted: string | null = null): {at: number; total: number} | null {
   const kept = stageProgress(stage);
   if (kept) return kept;
   for (let i = lines.length - 1, seen = 0; i >= 0 && seen < 20; i--, seen++) {
@@ -268,15 +270,16 @@ export function jobLineProgress(lines: string[] = [], stage: string | null = nul
     if (entered) return { at: PIPELINE_STAGES.indexOf(entered[1]) + 1, total: PIPELINE_STAGES.length };
     if (/^Step \d+ of \d+: /.test(String(lines[i]))) break;
   }
-  const step = stepProgress(lines);
+  const step = stepProgress(lines) ?? (counted ? stepProgress([counted]) : null);
   return step ? { at: step.at, total: step.total } : null;
 }
 
 export function rebuildPresentation(job: RebuildJob | null, error = ''): RebuildPresentation {
-  const packageSetup = job?.kind === 'packager-setup';
+  const packageSetup = job?.kind === 'packager-setup', installs = packageSetup || job?.kind === 'desktop-setup';
   if (!error && (job?.cancelled || job?.state === 'cancelled')) return {
-    state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : packageSetup || job.kind === 'desktop-setup' ? 'Setup cancelled' : ['run', 'preview-run'].includes(job.kind ?? '') ? 'Run cancelled' : 'Rebuild cancelled',
-    message: job.error || 'Cancelled', output: displayJobLines(job.lines).join('\n') || 'Cancelled', running: false, succeeded: false, cancelled: true,
+    state: 'failed', title: job.kind === 'update' ? 'Update cancelled' : installs ? INSTALL_TITLES.cancelled : ['run', 'preview-run'].includes(job.kind ?? '') ? 'Run cancelled' : 'Rebuild cancelled',
+    // Under an install's title, the line names what was being installed.
+    message: (installs && installedItem(job.title)) || job.error || 'Cancelled', output: displayJobLines(job.lines).join('\n') || 'Cancelled', running: false, succeeded: false, cancelled: true,
   };
   const running = !error && (!job || job.state === 'running' || job.state === 'queued');
   const failed = !!error || job?.state === 'failed';
@@ -307,10 +310,11 @@ export function rebuildPresentation(job: RebuildJob | null, error = ''): Rebuild
   const appsRebuilt = job?.kind === 'host-rebuild' ? job?.result?.apps?.rebuilt?.length ?? 0 : 0;
   return {
     state: running ? 'running' : failed ? 'failed' : 'done',
-    title: packageSetup ? running ? 'Installing package tools' : failed ? 'Setup failed' : 'Setup complete'
-      : appsFailed.length && !panelRestart ? 'Rebuilt, apps need attention' : panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
-    message: error || (packageSetup ? running ? job.title || 'Installing prerequisite…' : failed ? failureSummary(job.error, 'See job output below.') : 'Package tool ready.'
-      : setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? failureSummary(job.error, 'Review setup output and retry explicitly.') : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
+    title: packageSetup ? INSTALL_TITLES[running ? 'running' : failed ? 'failed' : 'done']
+      : appsFailed.length && !panelRestart ? 'Rebuilt, apps need attention' : panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? restart && !running && !failed ? 'Restart required' : INSTALL_TITLES[running ? 'running' : failed ? 'failed' : 'done'] : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
+    // A running install's line names only what it installs: its title already says Installing.
+    message: error || (packageSetup ? running ? `${installedItem(job.title) || 'Package tools'}…` : failed ? failureSummary(job.error, 'See job output below.') : 'Package tool ready.'
+      : setup ? running ? `${installedItem(job.title) || 'Desktop prerequisites'}…` : failed ? failureSummary(job.error, 'Review setup output and retry explicitly.') : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
       ? runningStepText(job?.lines)
       : failed ? failureSummary(job?.error, 'See build output below.')
       : appsFailed.length ? `The host is ready; ${appsFailed.join(', ')} could not be rebuilt. See the output below.`
@@ -318,7 +322,7 @@ export function rebuildPresentation(job: RebuildJob | null, error = ''): Rebuild
       : !panelRestart && job?.result?.pluginsReloaded?.length ? `The host and workspace plugins are ready${appsRebuilt ? `, and ${appsRebuilt === 1 ? 'one app was' : `${appsRebuilt} apps were`} rebuilt` : ''}. Plugin code loaded without a restart.` : `The host and workspace plugins are ready${appsRebuilt ? `, and ${appsRebuilt === 1 ? 'one app was' : `${appsRebuilt} apps were`} rebuilt` : ''}.`),
     output: job?.lines?.length ? displayJobLines(job.lines).join('\n')
       : error ? error : 'Waiting for build output…',
-    progress: running ? jobLineProgress(job?.lines, job?.stage) : null,
+    progress: running ? jobLineProgress(job?.lines, job?.stage, job?.counted) : null,
     running,
     succeeded: !running && !failed && !restart && !panelRestart && !appsFailed.length,
   };

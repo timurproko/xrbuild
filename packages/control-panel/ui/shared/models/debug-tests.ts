@@ -28,8 +28,9 @@ export interface CheckRun extends CheckSelection {
   files: RunFile[];
 }
 /**
- * One thing a test needs installed before Play, listed under Prerequisites with its own Install and license. A test's window
- * never installs or asks for a license: Play waits until every item is ready.
+ * One thing a test needs installed or built before Play, listed under Prerequisites with its own Install and license, or
+ * Rebuild or Update. A test's window never installs, rebuilds, updates or asks for a license: Play waits until every item
+ * is ready.
  */
 export interface TestPrerequisite {
   id: string; label: string; state: 'ready' | 'missing' | 'blocked';
@@ -39,6 +40,8 @@ export interface TestPrerequisite {
   installable?: boolean; termsUrl?: string; update?: boolean;
   /** The last install's reason when it failed, until the next install or until the item reads ready. */
   failed?: string;
+  /** What makes a missing build ready: the panel menu's Rebuild or Update, run from the row. */
+  fix?: 'rebuild' | 'update';
 }
 export interface TestPrerequisites { items: TestPrerequisite[]; ready: boolean; installing: string | null }
 export interface TestState { busy: boolean; catalog: CheckItem[]; active: CheckRun | null; history: CheckRun[]; error: string | null; exe: { id: string; name: string } | null }

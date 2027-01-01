@@ -72,7 +72,7 @@ test('real shared view matches panel geometry and supports local picker, Done, C
       await evaluate(`document.querySelector('[data-setup-install]').click();await waitFor(()=>document.querySelector('.ds-progress-status-icon').dataset.state==='running')`);
       assert.equal(await evaluate(`document.querySelector('[data-setup-cancel]').hidden&&document.querySelector('[data-setup-install]').disabled&&!document.querySelector('[data-setup-install]').hidden`), true, 'first-run keeps disabled Install, with no Cancel');
       assert.equal(await evaluate(`document.activeElement.hasAttribute('data-setup-x')`), true, 'focus moves from disabled Install to X');
-      assert.equal(await evaluate(`document.querySelector('h3').textContent`), 'Install prerequisites (2/3)', 'converting is the second of the three stages; the percentage stays out of the title');
+      assert.equal(await evaluate(`document.querySelector('h3').textContent`), 'Installing (2/3)', 'converting is the second of the three stages; the percentage stays out of the title');
       await evaluate(`finishInstall({state:'available'});await waitFor(()=>document.querySelector('.ds-progress-status-icon').dataset.state==='done')`);
       assert.equal(await evaluate(`document.querySelector('[data-setup-file]').hidden`), true);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog button.action-button')].filter(b=>b.checkVisibility()).map(b=>({text:b.textContent,primary:b.classList.contains('primary')}))`), [{ text: 'Close', primary: true }], 'success ends with one primary Close');
@@ -80,7 +80,7 @@ test('real shared view matches panel geometry and supports local picker, Done, C
       await evaluate(`document.querySelector('[data-setup-copy]').click();await waitFor(()=>!!window.copied)`);
       assert.match(await evaluate('window.copied'), /Installing prerequisites/);
       assert.equal(await evaluate(`document.querySelector('.ds-copy-pill').textContent`), 'Copied');
-      await evaluate(`document.querySelector('[data-setup-x]').click();await hostResult;await openHost();document.querySelector('[data-setup-choose]').click();await waitFor(()=>!document.querySelector('[data-setup-install]').disabled);document.querySelector('[data-setup-install]').click();finishInstall({state:'cancelled'});await waitFor(()=>document.querySelector('[data-setup-message]').textContent==='Install cancelled.')`);
+      await evaluate(`document.querySelector('[data-setup-x]').click();await hostResult;await openHost();document.querySelector('[data-setup-choose]').click();await waitFor(()=>!document.querySelector('[data-setup-install]').disabled);document.querySelector('[data-setup-install]').click();finishInstall({state:'cancelled'});await waitFor(()=>document.querySelector('h3').textContent==='Install cancelled')`);
       assert.equal((await evaluate('calls')).some((c: any[]) => c[0] === 'cancel'), false, 'first-run has no cancellation control');
       await evaluate(`document.querySelector('[data-setup-x]').click();await hostResult;await openHost();document.querySelector('[data-setup-choose]').click();await waitFor(()=>!document.querySelector('[data-setup-install]').disabled);document.querySelector('[data-setup-install]').click();document.querySelector('[data-setup-x]').click();await hostResult;finishInstall({state:'available'});await new Promise(r=>setTimeout(r,30))`);
       assert.equal(await evaluate(`!!document.querySelector('dialog')`), false);
@@ -88,7 +88,7 @@ test('real shared view matches panel geometry and supports local picker, Done, C
       assert.ok(calls.some((c: any[]) => c[0] === 'hide' && c[1].running), 'host sees running dismissal to suppress attachment');
       await evaluate(`await openHost();document.querySelector('dialog').dispatchEvent(new Event('cancel',{cancelable:true}));await hostResult`);
       assert.equal(await evaluate(`!!document.querySelector('dialog')`), false);
-      await evaluate(`await openHost();document.querySelector('[data-setup-choose]').click();await waitFor(()=>!document.querySelector('[data-setup-install]').disabled);document.querySelector('[data-setup-install]').click();finishInstall({state:'failed'});await waitFor(()=>document.querySelector('[data-setup-message]').textContent.startsWith('Install failed.'))`);
+      await evaluate(`await openHost();document.querySelector('[data-setup-choose]').click();await waitFor(()=>!document.querySelector('[data-setup-install]').disabled);document.querySelector('[data-setup-install]').click();finishInstall({state:'failed'});await waitFor(()=>document.querySelector('h3').textContent==='Install failed')`);
       assert.equal(await evaluate(`document.querySelector('[data-setup-install]').hidden||document.querySelector('[data-setup-install]').disabled||document.querySelector('[data-setup-choose]').disabled`), false, 'failed installs retry inside the same dialog');
       assert.equal(await evaluate(`document.querySelector('.ds-progress-status-icon').dataset.state`), 'failed');
       assert.equal(await evaluate(`getComputedStyle(document.querySelector('.ds-progress-error')).display`), 'block', 'failure keeps the standard visible error-circle');

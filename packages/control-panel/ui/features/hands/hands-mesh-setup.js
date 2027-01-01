@@ -32,7 +32,8 @@ export function panelSetupAdapter({ owner, label: name }) {
   const label = handMeshDisplayName(name);
   let plan, cancelling = false;
   return {
-    cancelling: `Cancelling ${label}…`, installing: `Installing ${label}…`, canCancel: true,
+    // The title says Installing (shared by every install window); this line names only the item and its step.
+    cancelling: `Cancelling ${label}…`, installing: `${label}…`, canCancel: true,
     async plan() {
       plan = await post('/api/hands/postprocessing/setup-plan', { owner });
       const what = plan.label ? `${label} ${plan.label}` : label;
@@ -55,7 +56,7 @@ export function panelSetupAdapter({ owner, label: name }) {
     async install(chosen, update) {
       cancelling = false;
       // Copying the chosen file comes before the counted install steps: the title shows no counter, time or percentage meanwhile.
-      const input = chosen ? await upload(owner, chosen, () => update({ message: `Installing ${label}: copy…`, progress: null })) : undefined;
+      const input = chosen ? await upload(owner, chosen, () => update({ message: `${label}: copy…`, progress: null })) : undefined;
       let job = await post('/api/hands/postprocessing/setup', { owner, consent: plan.consent, ...(input ? { input } : {}) });
       while (job.state === 'running' || job.state === 'queued') {
         await new Promise(r => setTimeout(r, 500));
@@ -67,11 +68,11 @@ export function panelSetupAdapter({ owner, label: name }) {
         // The title counts the install's declared steps, (2/3), as builds do; the subtitle names the current step.
         const counted = stepProgress(job.lines ?? []), last = job.lines?.at(-1) ?? '';
         const step = /^([a-z][a-z0-9-]*)(?::|…)/.exec(last)?.[1] ?? counted?.step;
-        if (!cancelling) update({ message: step ? `Installing ${label}: ${step}…` : `Installing ${label}…`, progress: counted ? { at: counted.at, total: counted.total } : null });
+        if (!cancelling) update({ message: step ? `${label}: ${step}…` : `${label}…`, progress: counted ? { at: counted.at, total: counted.total } : null });
       }
       const done = job.state === 'done';
-      return cancelling && !done ? { done: false, retry: true, cancelled: true, message: 'Install cancelled. Install again to continue where it stopped.' }
-        : { done, retry: !done, cancelled: job.cancelled === true || job.state === 'cancelled', message: done ? `${label} is ready.` : failureSummary(job.error, 'Install failed; review the output and try again.') };
+      return cancelling && !done ? { done: false, retry: true, cancelled: true, message: 'Install again to continue where it stopped.' }
+        : { done, retry: !done, cancelled: job.cancelled === true || job.state === 'cancelled', message: done ? `${label} is ready.` : failureSummary(job.error, 'Review the output and try again.') };
     },
     error(error, phase) {
       if (phase === 'plan') return { message: 'Could not read the setup plan.', output: error.message };

@@ -1,9 +1,22 @@
 export interface CheckPart { id: string; name: string; seconds?: number }
 export interface CheckItem { id: string; title: string; number: number; parts: CheckPart[]; platforms: string[] }
 export function preparationFor(check: string, part: string): string[];
-/** What a test needs installed before Play, as the groups the panel lists under Prerequisites (parts.mjs). */
-export type PrerequisiteGroup = 'headset-setup' | 'adb' | 'xr-build-dev';
+/** What a test needs built, or brought by Update, before Play (build-needs.mjs). */
+export type BuildNeed = 'host' | 'hand-tracker' | 'camera-recorder' | 'bench-hands' | 'ascendis' | 'smoothing';
+/** What a test needs installed, built or brought by Update before Play, as the groups the panel lists under Prerequisites (parts.mjs). */
+export type PrerequisiteGroup = 'headset-setup' | 'adb' | 'xr-build-dev' | BuildNeed;
 export function prerequisitesFor(check: string, platform: string, part?: string): PrerequisiteGroup[];
+/** The bench:hands commands, and sweep's option, as benchCommands names them. */
+export type BenchCommand = 'turn' | 'fresh' | 'sweep' | 'latencyVariants';
+export function benchCommands(lines: string[]): Record<BenchCommand, boolean>;
+/** The bench:hands commands a part uses: every one in `all`, or at least one of `any`. */
+export function benchCommandsFor(check: string, part?: string): { all: BenchCommand[]; any: BenchCommand[] };
+export function readBenchUsage(workspace: string, timeoutMs?: number): Promise<{ code: number; lines: string[] }>;
+export function hasBench(workspace: string): boolean;
+export function findBenchExe(workspace: string): string | null;
+export function ascendisBuild(workspace: string): string;
+export function trackerBuilds<T extends { dir: string }>(host: { plugins?: T[] }): T[];
+export function smoothingAvailable(plugins: { owner: string; id: string; available: boolean }[]): boolean;
 export const ADB_MISSING: string;
 /** The Embedded Headset package test's app, whose signing identity Headset setup checks. */
 export const headsetPackageIdentity: Readonly<{ id: string; title: string; version: string }>;

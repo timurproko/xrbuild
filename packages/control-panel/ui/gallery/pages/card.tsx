@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Card, CardHeading, CollapseButton, FoldingTabControls, Text } from '/design-system/components/index.ts';
+import { Badge, Card, CardHeading, CollapseButton, Flex, FoldingTabControls, Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 function Folding() {
@@ -19,12 +19,13 @@ function Folding() {
 function Foldable() {
   const [collapsed, setCollapsed] = useState(false);
   return (
-    <Card style={{ width: '100%' }} collapsible collapsed={collapsed} aria-labelledby="card-fold-title">
+    <Card style={{ width: '100%' }} className="ds-card-fold" collapsible collapsed={collapsed} aria-labelledby="card-fold-title">
       <CardHeading>
         <h2 id="card-fold-title">Card</h2>
+        {collapsed ? <Flex as="span" className="ds-card-heading-summary" wrap={false} style={{ gap: 'var(--ds-space-chip)' }}><Badge tone="warn">2 of 3 Ready</Badge><Badge tone="warn">Disconnected</Badge></Flex> : null}
         <CollapseButton name="card-fold" controls="card-fold-body" collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} label="card" />
       </CardHeading>
-      <Text variant="help" as="p" id="card-fold-body" hidden={collapsed}>Only the chevron folds the card.</Text>
+      <Text variant="help" as="p" id="card-fold-body" hidden={collapsed}>Only the chevron folds the card; folded, its heading can sum up what it hides.</Text>
     </Card>
   );
 }

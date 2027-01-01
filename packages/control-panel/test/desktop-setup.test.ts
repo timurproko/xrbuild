@@ -213,7 +213,7 @@ test('checklist shows shared toolchain diagnostics once and setup progress prese
   const restart = rebuildPresentation({kind:'desktop-setup',state:'done',id:1,result:{restartRequired:true},lines:['restart']});
   assert.equal(restart.message, 'Restart Windows when convenient, then refresh Desktop setup.');
   assert.equal(restart.title, 'Restart required'); assert.equal(restart.succeeded, false);
-  assert.equal(rebuildPresentation({kind:'desktop-setup',state:'failed',error:'failed',id:1}).title, 'Setup failed');
+  assert.equal(rebuildPresentation({kind:'desktop-setup',state:'failed',error:'failed',id:1}).title, 'Install failed');
 });
 
 test('checklist keeps fixed workflow positions regardless of readiness without mutating status', async t => {
@@ -281,7 +281,7 @@ for (const droppedReads of [2, 3]) test(`browser recovers ${droppedReads} interr
     assert.equal(await evaluate(`document.querySelector('.ds-setup-step strong').textContent`), 'Core native libraries');
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-output]')`), false);
     assert.match(f.server.panel.jobs.list()[0].lines.join('\n'), /synthetic pinned download/);
-    assert.equal(rebuildPresentation(f.server.panel.jobs.list()[0]).title, 'Setup complete');
+    assert.equal(rebuildPresentation(f.server.panel.jobs.list()[0]).title, 'Installed');
   });
 });
 
@@ -323,7 +323,7 @@ test('browser never repeats an installation POST after its accepted response is 
     await evaluate(`document.querySelector('[data-desktop-refresh]').click()`);
     await until(evaluate, `!document.querySelector('[data-desktop-refresh]').disabled && document.querySelector('[data-desktop-error]').hidden`);
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-output]')`), false);
-    assert.equal(rebuildPresentation(f.server.panel.jobs.list()[0]).title, 'Setup complete');
+    assert.equal(rebuildPresentation(f.server.panel.jobs.list()[0]).title, 'Installed');
     await evaluate(`document.querySelector('[data-desktop-setup]').dispatchEvent(new Event('close'))`);
     assert.equal(await evaluate(`document.querySelector('[data-desktop-setup]')?.open`), true, 'a delayed close event must not dismiss the reopened checklist');
     assert.equal(await evaluate(`window.__setupNetwork.posts`), 1);
@@ -349,7 +349,7 @@ test('browser checklist uses install-click consent without a checkbox, shows pro
     assert.equal(f.state.calls, 0, 'opening the checklist does not consent or install');
     try {
       await evaluate(`document.querySelector('[data-desktop-install="toolchain"]').click()`);
-      await until(evaluate, `document.querySelector('[data-ds-rebuild-title]')?.textContent === 'Installing desktop prerequisites'`);
+      await until(evaluate, `document.querySelector('[data-ds-rebuild-title]')?.textContent === 'Installing'`);
       await f.waitForInstaller(t.signal);
       assert.equal(f.state.calls, 1);
     } finally { release(); }
@@ -566,7 +566,7 @@ test('browser setup failure retains output and retry guidance without automatic 
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-manual]')`), false, 'failure preserves the same command-backed retry route');
     assert.equal(await evaluate(`document.querySelector('[data-desktop-install="toolchain"]').disabled`), false);
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-output]')`), false);
-    assert.equal(rebuildPresentation(f.server.panel.jobs.list()[0]).title, 'Setup failed');
+    assert.equal(rebuildPresentation(f.server.panel.jobs.list()[0]).title, 'Install failed');
     assert.match((await f.request('GET','/api/jobs')).data.jobs[0].lines.join('\n'), /synthetic installer progress/);
     await evaluate(`document.querySelector('[data-desktop-refresh]').click()`);
     await sleep(100); assert.equal(f.state.calls, 1);
@@ -586,13 +586,13 @@ test('reload leaves installation running and explicit Rebuild resumes its existi
     const open = () => evaluate(`${neededRebuild}.click()`);
     await open(); await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
     await evaluate(`document.querySelector('[data-desktop-install="toolchain"]').click()`);
-    await until(evaluate, `document.querySelector('[data-ds-rebuild-title]')?.textContent === 'Installing desktop prerequisites'`);
+    await until(evaluate, `document.querySelector('[data-ds-rebuild-title]')?.textContent === 'Installing'`);
     // The progress dialog can open before the server enters the installer stub.
     await f.waitForInstaller(t.signal);
     assert.equal(f.state.calls, 1);
     await navigate(f.server.url, `!!${neededRebuild}`);
     assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);
-    await open(); await until(evaluate, `document.querySelector('[data-ds-rebuild-title]')?.textContent === 'Installing desktop prerequisites'`);
+    await open(); await until(evaluate, `document.querySelector('[data-ds-rebuild-title]')?.textContent === 'Installing'`);
     assert.equal(f.state.calls, 1); release();
     await until(evaluate, `document.querySelector('[data-desktop-setup]').open && !document.querySelector('[data-desktop-build]').disabled`);
     assert.equal(f.state.calls, 1);

@@ -2,6 +2,7 @@
 import { iconSvg, setProgressTitle } from '../../design-system/design-system.js';
 import { followLog, installJobLogCopy } from '../../design-system/enhancers/job-log.js';
 import { setupHelpLink } from '../../shared/models/setup-help.ts';
+import { INSTALL_TITLES } from '../../shared/models/install-window.ts';
 const size = bytes => bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GB` : `${(bytes / 2 ** 20).toFixed(1)} MB`;
 
 /**
@@ -42,8 +43,13 @@ export function openSetupView({ adapter, start = false, document: doc = globalTh
     help.addEventListener('click', openHelp);
     help.addEventListener('keydown', event => { if (event.key === 'Enter') void openHelp(event); });
     let plan = null, selected = null, running = false, done = false, hidden = false, cancelling = false, lead = '';
-    const progress = value => setProgressTitle(heading, title, value);
-    const state = value => { status.dataset.state = value; if (value !== 'running') progress(null); };
+    // The window's own title until Install runs, then every install window's: Installing (with its step count),
+    // Installed, Install failed or Install cancelled. `words` keeps the own title for a failure before any install.
+    let shown = title;
+    const progress = value => setProgressTitle(heading, shown, value);
+    const state = (value, words = { running: INSTALL_TITLES.running, done: INSTALL_TITLES.done, failed: INSTALL_TITLES.failed }[value] ?? title) => {
+      status.dataset.state = value; shown = words; progress(null);
+    };
     const update = value => {
       if (hidden) return;
       if (value.message !== undefined) message.textContent = value.message;
@@ -60,7 +66,7 @@ export function openSetupView({ adapter, start = false, document: doc = globalTh
     choose.addEventListener('click', async () => {
       if (!adapter.choose) { fileInput.click(); return; }
       try { const file = await adapter.choose(); if (!hidden && !running && file) { selected = file; fileReady(true); } }
-      catch (error) { if (!hidden) { state('failed'); update(adapter.error(error, 'choose')); } }
+      catch (error) { if (!hidden) { state('failed', title); update(adapter.error(error, 'choose')); } }
     });
     fileInput.addEventListener('change', () => { selected = fileInput.files?.[0] ?? null; fileReady(true); });
     const removeCopy = installJobLogCopy(dialog.querySelector('[data-setup-copy]'), async () => output.textContent);
@@ -106,7 +112,7 @@ export function openSetupView({ adapter, start = false, document: doc = globalTh
         if (plan.installText) install.textContent = plan.installText;
         fileReady();
         if (start && !plan.input && !hidden) { lead = value.output ? `${value.output}\n\n` : ''; void run(); }
-      } catch (error) { if (!hidden) { state('failed'); update(adapter.error(error, 'plan')); } }
+      } catch (error) { if (!hidden) { state('failed', start ? undefined : title); update(adapter.error(error, 'plan')); } }
     })();
     const run = async () => {
       if (!plan || running || hidden) return;
@@ -120,7 +126,8 @@ export function openSetupView({ adapter, start = false, document: doc = globalTh
         const result = await adapter.install(plan.input ? selected : null, value => show(cancelling ? value.output === undefined ? {} : { output: value.output } : value));
         done = result.done === true;
         if (!hidden) {
-          state(done ? 'done' : result.cancelled ? 'idle' : 'failed'); update(result);
+          if (result.cancelled && !done) state('idle', INSTALL_TITLES.cancelled); else state(done ? 'done' : 'failed');
+          update(result);
           if (done && adapter.hideFileOnDone) fileRow.hidden = true;
           if (result.retry) { install.hidden = false; install.textContent = 'Install'; fileInput.disabled = choose.disabled = false; }
         }
