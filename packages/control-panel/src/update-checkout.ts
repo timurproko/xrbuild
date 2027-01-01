@@ -69,6 +69,17 @@ async function gitPaths(dir: string, read: (args: string[]) => Promise<string>, 
   const lines = (await read(['rev-parse', ...names.flatMap(name => ['--git-path', name])])).trimEnd().split('\n');
   return lines.length === names.length ? lines.map(line => path.resolve(dir, line.trim())) : null;
 }
+/**
+ * Where Git keeps each of `names` in the checkout at `dir`: one Git start when Git names one path per name, else one start
+ * per name, so an unexpected answer never shifts a path onto the wrong name.
+ */
+export async function operationPaths(dir: string, read: (args: string[]) => Promise<string>, names: readonly string[]): Promise<string[]> {
+  const batched = await gitPaths(dir, read, names);
+  if (batched) return batched;
+  const paths: string[] = [];
+  for (const name of names) paths.push(path.resolve(dir, (await read(['rev-parse', '--git-path', name])).trim()));
+  return paths;
+}
 /** What Git keeps under its folder while a merge, cherry-pick, revert, rebase, sequence or bisect is unfinished. */
 const OPERATION_FILES = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_START'];
 /**

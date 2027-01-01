@@ -51,3 +51,17 @@ test('the requested Update refuses a newer remote before backup or checkout', as
   assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'Local shared work\n');
   assert.equal(git(dir, 'for-each-ref', '--format=%(refname)', 'refs/xrb-update/backup/'), '');
 });
+
+// Each name is a file Git keeps while that operation is unfinished; the held check must see every one, not just the first
+// and last that one batched lookup returns.
+test('the requested Update refuses while any unfinished Git operation file is present', async t => {
+  const { f, dir, before, token } = await heldFixture(t);
+  for (const name of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_START', 'xrb-update-checkout']) {
+    const file = path.resolve(dir, git(dir, 'rev-parse', '--git-path', name));
+    await fs.writeFile(file, '');
+    await assert.rejects(applyHeldUpdate(dir, f.ctx, f.runner, token), /Another Git operation is in progress/, name);
+    await fs.rm(file);
+    assert.equal(f.workspace.head(), before, name);
+  }
+  assert.equal(await fs.readFile(path.join(dir, 'shared.txt'), 'utf8'), 'Local shared work\n');
+});
