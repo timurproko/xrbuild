@@ -133,66 +133,91 @@ export class LineSplitter {
   }
 }
 
-/** Ends only this owned process tree, and waits for Windows taskkill to finish with descendants. */
-export async function killTree(pid: number | undefined): Promise<void> {
-  if (!pid) return;
-  if (process.platform === 'win32') await new Promise<void>((resolve) => {
-    spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
-      .once('error', () => resolve()).once('close', () => resolve());
+/**
+ * Ends only this owned process tree, and waits for Windows taskkill to finish with descendants. On Windows it answers each
+ * process id taskkill named: every process it ended or failed to end, and that process's parent.
+ */
+export async function killTree(pid: number | undefined): Promise<number[]> {
+  if (!pid) return [];
+  if (process.platform === 'win32') return new Promise<number[]>((resolve) => {
+    let said = '';
+    const kill = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    for (const stream of [kill.stdout, kill.stderr]) stream.setEncoding('latin1').on('data', (text: string) => { said += text; });
+    // Each line names a process and its parent by number, in words of the system's language.
+    kill.once('error', () => resolve([])).once('close', () => resolve((said.match(/\d+/g) ?? []).map(Number)));
   });
-  else { try { process.kill(-pid, 'SIGKILL'); } catch { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } } }
+  try { process.kill(-pid, 'SIGKILL'); } catch { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } }
+  return [];
 }
 
 /**
  * Ends an owned child's process tree and resolves once nothing of it can hold the caller: the child has exited, a process
- * left suspended has been ended, and the child's output pipes are closed. `startedMs` is Date.now() read before the spawn.
+ * its tree left suspended has been ended, and the child's output pipes are closed. `startedMs` is Date.now() read before
+ * the spawn.
  */
 export async function endOwnedProcess(child: ChildProcess, startedMs: number): Promise<void> {
   // A child that did not start reports 'error' and never 'exit'.
   if (child.pid === undefined) return;
   const exited = child.exitCode !== null || child.signalCode !== null ? Promise.resolve()
     : new Promise<void>(resolve => child.once('exit', () => resolve()));
-  await killTree(child.pid);
+  const tree = new Set([child.pid, ...await killTree(child.pid)]);
   if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
   await exited;
-  await releaseLeftovers(child, startedMs);
+  await releaseLeftovers(child, { tree: [...tree], fromMs: startedMs, toMs: Date.now() });
 }
 
+/** A command's processes, and the span from its start until every one of them had been ended. */
+export interface OwnedTree { tree: number[]; fromMs: number; toMs: number }
+
 /**
- * Closes an exited child's output pipes, first ending any process left suspended that still holds them.
+ * Closes an exited child's output pipes, first ending any process its tree left suspended that still holds them.
  *
- * taskkill /T ends the processes it finds as it starts, so a child the tree creates meanwhile is missed, and one created
- * suspended never runs if its parent is ended before resuming it (measured: a Git fetch ended mid-run left its
+ * taskkill /T ends the processes it finds as it starts, so a child the tree creates meanwhile is missed, and one being
+ * created when its parent is ended stays suspended (measured: a Git fetch ended mid-run left its
  * `git maintenance run --auto` suspended, with no CPU time, for as long as it was watched). It holds the pipes it inherited,
  * so they never reach end of file and Node's 'close' never comes; it would also keep its working folder in use. Processes
  * outside Node's job object, as every grandchild is, outlive the panel.
  */
-async function releaseLeftovers(child: ChildProcess, startedMs: number): Promise<void> {
+async function releaseLeftovers(child: ChildProcess, owned: OwnedTree): Promise<void> {
   // A pipe whose last writer has exited reaches end of file in the turn that reports the exit.
   await new Promise(resolve => setImmediate(resolve));
   const held = [child.stdout, child.stderr].some(stream => stream && !stream.readableEnded && !stream.destroyed);
-  if (held && process.platform === 'win32') await endSuspendedOrphans(startedMs);
+  if (held && process.platform === 'win32') await endSuspendedLeftovers(owned);
   child.stdout?.destroy(); child.stderr?.destroy();
 }
 
 // A suspended process whose parent has exited can never be resumed by it, so ending one takes nothing that would run.
-// CreationDate has the system clock's coarse tick, hence the margin before `startedMs`. A parent PID now held by a process
-// created later belongs to another process, so that parent has exited too.
-const SUSPENDED_ORPHANS = (fromMs: number) => `$ErrorActionPreference = 'Stop'
-$all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate | Where-Object { $_.CreationDate })
+// CreationDate has the system clock's coarse tick, hence the margins. A parent id now held by a process created later
+// belongs to another process, so that parent has exited too. A process counts as the tree's only when its parent's id is
+// one of the tree's and it was created within the tree's span: Windows reuses an id only once its process has exited, and
+// the tree's processes were alive until they were ended within that span. Any other suspended orphan, such as a program
+// of the person's own started meanwhile, is only named.
+const SUSPENDED_LEFTOVERS = ({ tree, fromMs, toMs }: OwnedTree) => `$ErrorActionPreference = 'Stop'
+$tree = @{}; foreach ($id in @(${tree.join(',')})) { $tree[$id] = $true }
+$all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate, Name | Where-Object { $_.CreationDate })
 $born = @{}; foreach ($p in $all) { $born[[int]$p.ProcessId] = ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds() }
 foreach ($p in $all) {
   $id = [int]$p.ProcessId; $parent = [int]$p.ParentProcessId; $at = $born[$id]
   if ($at -lt ${fromMs - 100} -or ($born.ContainsKey($parent) -and $born[$parent] -le $at)) { continue }
   $threads = @((Get-Process -Id $id -ErrorAction SilentlyContinue).Threads)
   if (-not $threads.Count -or @($threads | Where-Object { $_.ThreadState -ne 'Wait' -or $_.WaitReason -ne 'Suspended' }).Count) { continue }
-  Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
+  if ($tree.ContainsKey($parent) -and $at -le ${toMs + 100}) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue; "ENDED $($p.Name) $id" }
+  else { "LEFT $($p.Name) $id, started by $parent" }
 }`;
 
-/** Ends every suspended process created since `startedMs` whose parent has exited. A failed search ends nothing. */
-function endSuspendedOrphans(startedMs: number): Promise<void> {
-  return new Promise(resolve => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', SUSPENDED_ORPHANS(startedMs)],
-    { windowsHide: true, timeout: 30_000 }, () => resolve()));
+/**
+ * Ends each suspended process the owned tree created and left without its parent, and names in one log line every other
+ * suspended orphan created since the tree started, which it leaves alone. A search that fails ends nothing it had not found.
+ */
+export function endSuspendedLeftovers(owned: OwnedTree): Promise<void> {
+  return new Promise(resolve => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', SUSPENDED_LEFTOVERS(owned)],
+    { windowsHide: true, timeout: 30_000 }, (_error, stdout) => {
+      const found = String(stdout).split(/\r?\n/);
+      const named = (kind: string) => found.filter(line => line.startsWith(kind)).map(line => line.slice(kind.length)).join('; ');
+      if (named('ENDED ')) console.warn(`Ended what the cancelled command's processes left suspended: ${named('ENDED ')}`);
+      if (named('LEFT ')) console.warn(`Left alone, as no process of the cancelled command started them: suspended ${named('LEFT ')}`);
+      resolve();
+    }));
 }
 
 /**
