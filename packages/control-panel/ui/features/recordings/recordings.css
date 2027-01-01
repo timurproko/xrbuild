@@ -101,8 +101,6 @@ button.ds-run-button.shot-camera[data-glyph="hand"] svg { width: calc(var(--ds-h
 
 .rec-capture-menu button[aria-checked="true"]::after { content: '✓'; color: var(--ds-interactive); margin-left: var(--ds-space-12); }
 .rec-menu-note { margin: 0; padding: var(--ds-space-6) var(--ds-space-12); max-width: 260px; color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); }
-/* The run control is as wide as its status (the elapsed "00:03" beside the button): in a bar too narrow to centre it, it wraps under the name instead of covering it. */
-@media (max-width: 620px) { .ds-app-bar--wrap:has(.shot-camera) .ds-run-control { position: static; transform: none; } }
 
 /* The one-time note about the headset keeping a copy: title, text and Got it stacked above the grid. */
 .rec-sync-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ds-space-6); margin-block-end: var(--ds-space-10); }

@@ -35,7 +35,6 @@ test('the capture button takes a photo, offers Video, records with the same glyp
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   await assertOwnRecordingsOnly(panel);
-
   const runner = panel.panel.runner as unknown as { set(patch: Record<string, unknown>): void };
   const running = (startedMs: number, platform = 'station') => runner.set({ projectId: 'bundled:cube', projectName: 'Cube', platform, phase: 'running', startedMs, channelUrl: `ws://fixture/${startedMs}` });
   const host = {} as object;
@@ -65,12 +64,13 @@ test('the capture button takes a photo, offers Video, records with the same glyp
   const store = (video as unknown as { store: { finish(...args: unknown[]): Promise<unknown> } }).store, finishNow = store.finish.bind(store);
   store.finish = async (...args) => { await holdSave; return finishNow(...args); };
   running(1000);
-
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 300; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(message); };
-    const shoot = async (name: string, alsoNarrow = false) => {
+    const shoot = async (name: string, alsoNarrow = false, hover = '') => {
       if (!process.env.XRB_EVIDENCE_DIR) return;
+      const over = async () => { if (!hover) return; const c = await evaluate(`(() => { const r = document.querySelector('${hover}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number }; await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: c.x, y: c.y }); };
       const take = async (suffix: string) => {
+        await over();
         const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
         await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR!, `${name}${suffix}.png`), Buffer.from(data, 'base64'));
       };
@@ -95,16 +95,13 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     const post = (route: string) => evaluate(`fetch('/api/screenshots/${route}', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(r => r.status)`);
     const seconds = async () => Number(/^00:(\d\d)$/.exec(await evaluate(drawnIn(STATUS)) as string)?.[1] ?? NaN);
     const size = (button: string) => evaluate(`(() => { const r = document.querySelector('${button} svg').getBoundingClientRect(); return [r.width, r.height]; })()`);
-
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/hands/', panel.url).href, `!!document.querySelector('${CAMERA}')`);
     await ready('Take photo');
     await shoot('slot-ready-photo', true);
-
     await evaluate(`document.querySelector('${CAMERA}').click()`);
     for (let i = 0; i < 100 && (await service.store.list()).length < 1; i++) await sleep(40);
     assert.equal((await service.store.list()).length, 1, 'a left click takes one photo');
-
     const openMenu = async (items: string) => { for (let i = 0; i < 300; i++) { if (await evaluate(`${menuItems}.map(i => i.textContent).join() === '${items}'`)) return; if (!(await evaluate(`!!document.querySelector('[role=menu]:not([hidden])')`))) await rightClick(); await sleep(40); } assert.fail(`the menu lists ${items}, not ${await evaluate(`JSON.stringify([...document.querySelectorAll('[role=menu]')].map(m => [m.hidden, m.textContent]))`)}`); };
     await openMenu('Photo,Video,Hands');
     await sleep(300);
@@ -115,7 +112,6 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await ready('Record video');
     const idle = await glyph(), idleSize = await size(CAMERA);
     await shoot('slot-ready-video', true);
-
     let release!: () => void;
     holdOpen = new Promise<void>(resolve => { release = resolve; });
     await evaluate(`document.querySelector('${CAMERA}').click()`);
@@ -123,6 +119,10 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     // Intent: XR2-1065 finding show-video-pressed-only-after-admission: until the owned host is recording, the same glyph stays unpressed.
     assert.deepEqual(await evaluate(`(() => { const b = document.querySelector('${CAMERA}'); return [b.getAttribute('aria-pressed'), b.getAttribute('aria-label'), b.classList.contains('recorder-record'), b.disabled]; })()`), ['false', 'Record video', false, true], 'a held Video Start shows Starting on the unpressed button');
     assert.equal(await glyph(), idle, 'the held Start keeps the same glyph');
+    // Intent: XR2-1065 finding show-video-pressed-only-after-admission: a new run named while the Start is held resets the mode to Photo, and the held request still never paints the button red or Stop.
+    running(1500);
+    await until(`document.querySelector('${CAMERA}').getAttribute('aria-label') === 'Take photo'`, 'the new run resets the mode to Photo while the Start is held');
+    assert.deepEqual(await evaluate(`(() => { const b = document.querySelector('${CAMERA}'); return [b.getAttribute('aria-pressed'), b.classList.contains('recorder-record')]; })()`), ['false', false], 'the held Video Start is not Stop after the run changed');
     holdOpen = null; release();
     await until(`document.querySelector('${CAMERA}').getAttribute('aria-pressed') === 'true'`);
     assert.equal(await label(), 'Stop recording');
@@ -136,8 +136,17 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await sleep(2300);
     const later = await seconds();
     assert.ok(later > first, `the elapsed time moves (${first} then ${later})`);
+    // Intent: XR2-1065 finding keep-counter-on-current-video: a header that polls a new recording without seeing idle counts that recording from its own first reading, neither from the old clip's floor nor from zero when the two first readings are equal. The clip status the page polls is replaced here.
+    await evaluate(`(() => { const now = window.fetch; window.fakeVideo = null; window.fetch = (...args) => now(...args).then(async r => !window.fakeVideo || !String(args[0]).includes('screenshots/list') ? r : new Response(JSON.stringify({ ...await r.json(), video: window.fakeVideo }), { status: 200, headers: { 'content-type': 'application/json' } })); })()`);
+    const clipAt = (id: string, ms: number) => evaluate(`window.fakeVideo = { phase: 'recording', id: '${id}', elapsedMs: ${ms}, available: true, reason: null, stereo: true }`);
+    const untilSecond = async (ok: (n: number) => boolean, what: string) => { for (let i = 0; i < 300 && !ok(await seconds()); i++) await sleep(40); assert.ok(ok(await seconds()), `${what}, shows ${await seconds()}`); };
+    await clipAt('A', 9000); await untilSecond(n => n >= 9, 'the counter follows a clip at 9 s');
+    await clipAt('B', 1000); await untilSecond(n => n === 1 || n === 2, 'a new clip counts from its own reading, not the old clip floor');
+    await clipAt('C', 1000); await sleep(1200);
+    assert.ok(await seconds() >= 1, 'an equal first reading under a new id counts on from it, not from zero');
+    await evaluate(`window.fakeVideo = null`);
+    await untilSecond(n => n < 9, 'the counter follows the real clip again');
     assert.equal(await evaluate(`document.querySelector('${CAMERA}').disabled`), false, 'the pressed button stays usable as Stop while recording');
-    // Under the pointer the button is still red: the run button's shared hover must not win over the pressed state.
     const redUnderPointer = async (page: string, button = CAMERA) => {
       const centre = await evaluate(`(() => { const r = document.querySelector('${button}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number };
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: centre.x, y: centre.y });
@@ -152,16 +161,17 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal(await evaluate(`document.querySelector('${APPS_CAMERA} svg').outerHTML`), idle, 'the Apps page shows the same glyph');
     await redUnderPointer('Apps', APPS_CAMERA);
     // Intent: XR2-1065 finding keep-video-glyph-size-and-test-narrow-hover: at a phone-sized window the pointer on the pressed Apps button
-    // keeps its glyph size and red treatment, and the elapsed time is drawn beside it. Its being fully on screen in the Apps dock waits for the shared narrow Apps layout.
+    // keeps its glyph size and red treatment, and the whole elapsed time is on screen in the shared narrow Apps layout.
     const DOCK_STATUS = '#run-dock .ds-run-status';
     await send('Emulation.setDeviceMetricsOverride', { width: 420, height: 760, deviceScaleFactor: 1, mobile: false });
     await sleep(300);
     await redUnderPointer('Apps at 420 px', APPS_CAMERA);
     assert.deepEqual(await size(APPS_CAMERA), idleSize, 'the glyph keeps its size at 420 px under the pointer');
     assert.match(await evaluate(drawnIn(DOCK_STATUS)) as string, /^00:\d\d$/);
+    assert.equal(await evaluate(`(() => { const v = document.querySelector('${DOCK_STATUS} .ds-run-status-value'), r = v.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.width > 1 && r.left >= 0 && r.right <= innerWidth && v.scrollWidth <= v.clientWidth && !!at && v.contains(at); })()`), true, 'the elapsed time is fully on screen at 420 px');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await sleep(300);
-    await shoot('slot-pressed-video-apps', true);
+    await shoot('slot-pressed-video-apps', true, APPS_CAMERA);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
     await navigate(new URL('/hands/', panel.url).href, `document.querySelector('${CAMERA}')?.getAttribute('aria-pressed') === 'true'`);
     assert.equal(await post('capture'), 200, 'a photo may be taken while a clip records');
@@ -176,7 +186,6 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await sleep(300);
 
-    // The run ends under the recording: the host's one outcome saves exactly one clip and the button is ready again.
     runner.set({ projectId: null, phase: 'idle' });
     closeClip({ ok: false, reason: 'The app ended before the recording was stopped.' });
     await until(`document.querySelector('${CAMERA}').getAttribute('aria-pressed') === 'false'`, 'the button is released when the run ends');
@@ -211,7 +220,6 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await until(`document.querySelector('${CAMERA}').getAttribute('aria-pressed') === 'false'`);
     await ready('Take photo');
     assert.equal((await video.list()).length, 2);
-
     running(4000, 'browser');
     await ready('Take photo');
     await openMenu('Photo,Video,Hands');
