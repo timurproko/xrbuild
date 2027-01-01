@@ -21,8 +21,8 @@ export interface MouseModel {
   cursor: SelectModel;
   preview: { shown: string; title: string; image: { src: string; ratio: string } | null };
   scale: { value: number; min: number; max: number; step: number };
-  /** Ring's Dot switch; null while the chosen cursor has no options of its own. */
-  dot: { on: boolean } | null;
+  /** Ring's style, Ring (off) or Ring with dot (on), chosen from its preview; null while the chosen cursor has no options of its own. */
+  ring: (SelectModel & { label: string }) | null;
 }
 
 /** A colour without a label: it sits after its Mode, which names it, and is disabled while the Mode is None. */
@@ -124,11 +124,13 @@ export interface SettingsActions {
   afterRender(card: HTMLElement): void;
   /** Shows the Plugins page with the Agents plugin selected. */
   restartPanel(): void;
-  /** Opens the Domain's package data folder in Explorer, or the nearest folder above it that exists, saying so. */
-  openDomainFolder(folder: DomainFolder): void;
+  /** Whether the Domain field's folder exists: the Domain's own folder, or the app's under Apps without a Domain; null when unread. */
+  checkDomainFolder(folder: DomainFolder): Promise<boolean | null>;
+  /** Opens the Domain field's folder in Explorer when it exists, and answers whether it does. */
+  openDomainFolder(folder: DomainFolder): Promise<boolean | null>;
 }
 
-/** What names a Windows package's data folder: its Domain (empty for none) and its package ID. */
+/** What names the Domain field's folder: its Domain (empty for none) and its package ID. */
 export interface DomainFolder { domain: string; packageId: string }
 
 export interface SettingsModel {

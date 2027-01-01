@@ -22,11 +22,14 @@ function QuestBadge() {
   </Badge>;
 }
 
-/** After a Headset platform choice: whether the Quest a run starts on is connected, and whether XR Build Dev is on it. */
+/**
+ * After a Headset platform choice: whether the Quest a run starts on is connected, and whether XR Build Dev is on it. While
+ * its status is read, nothing shows here (the Quest connection's spinner does) and screen readers hear Refreshing.
+ */
 export function HeadsetStatus() {
   const { status } = useQuest();
   return <Flex as="span" role="status" aria-live="polite" style={{ gap: 'var(--ds-space-chip)' }}>
-    <QuestBadge />
+    {status ? <QuestBadge /> : <span className="ds-visually-hidden">Refreshing</span>}
     {status?.quest && status.runtime ? <Badge tone={status.runtime.installed ? 'ok' : 'neutral'} data-headset-runtime=""
       {...tip(status.runtime.installed ? 'XR Build Dev installed on this Quest' : status.runtime.reason ?? 'XR Build Dev is not installed on this Quest')}>Runtime</Badge> : null}
   </Flex>;

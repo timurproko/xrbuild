@@ -30,7 +30,7 @@ test('every page offers Update for new remote commits and sends one Update reque
         if (route === '/api/host') return Promise.resolve(Response.json({ exists: true, outdated: false, componentsNeedRebuild: false, appsNeedRebuild: [] }));
         if (route === '/api/update/available') return Promise.resolve(Response.json({ available: true, core: { available: true, branch: 'main', checkedMs: Date.now() } }));
         if (route === '/api/host/setup') return Promise.resolve(Response.json({ canBuild: true }));
-        if (route === '/api/update/incoming') return Promise.resolve(Response.json({ checkedMs: Date.now(), repositories: [{ role: 'core', roles: ['core', 'workspace'], state: 'ok', error: null, defaultBranch: 'main',
+        if (route === '/api/update/incoming') return Promise.resolve(Response.json({ ready: true, checkedMs: Date.now(), repositories: [{ role: 'core', roles: ['core', 'workspace'], state: 'ok', error: null, defaultBranch: 'main',
           tip: 'a'.repeat(40), unfinished: false, changes: [{ sha: 'a'.repeat(40), name: 'Fix the panel header', body: '', at: new Date().toISOString(), pull: 12 }] }] }));
         if (route === '/api/update' && method === 'POST') {
           window.updateCalls.push(method + ' ' + route);
@@ -43,9 +43,10 @@ test('every page offers Update for new remote commits and sends one Update reque
     const update = `document.querySelector('.ds-status-bar [data-status-item="update"]')`;
     for (const route of ['', 'plugins/', 'settings/', 'hands/', 'calibration/', 'design']) {
       const page = route || 'Apps';
-      await navigate(panel.url + route, `${update}?.dataset.needed === 'true' && ${update}.checkVisibility() && ${update}.getAttribute('aria-disabled') === 'false'`, { loading: true });
+      // Update's tooltip is its dialog's header, once the list that dialog opens with is read.
+      await navigate(panel.url + route, `${update}?.dataset.needed === 'true' && ${update}.checkVisibility() && ${update}.getAttribute('aria-disabled') === 'false' && ${update}.dataset.tooltip !== 'Checking for updates'`, { loading: true });
       const actual = await evaluate(`(() => { const c = ${update}; return { text: c.textContent, tag: c.tagName, reason: c.dataset.tooltip, order: [...c.parentElement.querySelectorAll('[data-status-item]')].map(item => item.dataset.statusItem) }; })()`);
-      assert.deepEqual(actual, { text: 'Update', tag: 'BUTTON', reason: 'New commits on core', order: ['update'] }, page);
+      assert.deepEqual(actual, { text: 'Update', tag: 'BUTTON', reason: '1 new change', order: ['update'] }, page);
       assert.equal(await evaluate(`!!document.querySelector('[data-maintenance], #panel-update, #panel-update-dot, [role=menu] [data-navigation="update"]')`), false, `${page}: no header or menu Update`);
       assert.deepEqual(await evaluate('window.updateCalls'), [], `${page}: Update does not start on load`);
       await evaluate(`${update}.click()`);
@@ -58,7 +59,7 @@ test('every page offers Update for new remote commits and sends one Update reque
       assert.deepEqual(requests, ['POST /api/update'], `${page}: clicking Update requests one update`);
       await evaluate(`document.querySelector('[data-ds-rebuild-dialog]')?.close()`);
       await evaluate(`import('/features/shell/navigation.js').then(({ renderRemoteUpdate }) => renderRemoteUpdate(document.querySelector('#panel-menu') || document.querySelector('[role=menu]'), { available: true, workspace: { available: true, branch: 'release', checkedMs: Date.now() } }))`);
-      assert.equal(await evaluate(`${update}.dataset.tooltip`), 'New commits on workspace', page);
+      assert.equal(await evaluate(`new Promise(resolve => { const started = Date.now(), look = () => ${update}.dataset.tooltip !== 'Checking for updates' || Date.now() - started > 3000 ? resolve(${update}.dataset.tooltip) : setTimeout(look, 50); look(); })`), '1 new change', page);
       await evaluate(`import('/features/shell/navigation.js').then(({ renderRemoteUpdate }) => renderRemoteUpdate(document.querySelector('#panel-menu') || document.querySelector('[role=menu]'), { available: false }))`);
       assert.equal(await evaluate(`${update}.hidden`), true, `${page}: no notice hides Update`);
     }

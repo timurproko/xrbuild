@@ -30,13 +30,19 @@ export const packaging = defineFeature<PackagingRoutePort>('packaging', (service
       sendJson(res, 200, { opened });
       return { handled: true };
     }),
+    route('GET', 'packages/data-folder', 'independent', false, async ({ url, res }) => {
+      sendJson(res, 200, await service.dataFolder(storageOf(url.searchParams.get('domain') ?? '', url.searchParams.get('packageId'))));
+      return { handled: true };
+    }),
     route('POST', 'packages/open-data-folder', 'independent', false, async ({ req, res }) => {
       const { domain, packageId } = await readJson<{ domain?: unknown; packageId?: unknown }>(req);
-      let storage: PackageStorage;
-      try { storage = checkedPackageStorage(domain, packageId); } catch (e) { throw new HttpError(400, (e as Error).message); }
-      sendJson(res, 200, await service.openDataFolder(storage));
+      sendJson(res, 200, await service.openDataFolder(storageOf(domain, packageId)));
       return { handled: true };
     }),
 ]);
+
+function storageOf(domain: unknown, packageId: unknown): PackageStorage {
+  try { return checkedPackageStorage(domain, packageId); } catch (e) { throw new HttpError(400, (e as Error).message); }
+}
 
 export function packagingRoutes(service: PackagingRoutePort): Route[] { return packaging.routes(service); }

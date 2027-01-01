@@ -94,6 +94,13 @@ export function reviewPresentation({ phase, read = null, cached = null, error = 
     groups, ...none, retry: unread.length ? 'plain' : null, update: 'ready' };
 }
 
+/**
+ * The header Update opens on for the list the panel holds: its count of new changes once the list its badge waited for is
+ * read (`ready`), else the words it shows while it checks. The status bar's Update tooltip shows these same words.
+ */
+export const reviewTitle = (listed: (IncomingReadRecord & {ready?: boolean}) | null | undefined): string =>
+  reviewPresentation(listed?.ready ? {phase: 'result', read: listed, cached: listed} : {phase: 'checking'}).title;
+
 /** The commit of each checkout a review listed: the one Update is pinned to. A checkout that could not be read has none. */
 export function reviewedCommits(read: IncomingReadRecord | null | undefined): {core?: string; workspace?: string} {
   return Object.fromEntries((read?.repositories ?? []).filter(repo => repo.state === 'ok' && repo.tip).map(repo => [repo.role, repo.tip]));

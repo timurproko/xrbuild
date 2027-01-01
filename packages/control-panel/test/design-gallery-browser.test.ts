@@ -547,6 +547,28 @@ test('single-choice checks keep their inset: below chevrons on short lists and b
       assert.equal(shape.group, mode==='grouped', mode);
       assert.equal(shape.textInset, 12, mode);
     }
+    // Intent: a menu row that picks a value (Capture, Sort, a preset, a display, the page in the navigation menu) shows its
+    // choice as a dropdown does: the same check, inset and colour. A disabled choice keeps its disabled colour, and a row of
+    // several choices (the status bar's Panels) ticks the multiple dropdown's box.
+    const menus = await evaluate(`(async () => {
+      const open = async multi => { document.querySelector('#align-test')?.remove(); const owner=document.createElement('div'); owner.className='dropdown'; owner.id='align-test'; owner.style.width='235px';
+        owner.dataset.options='o0|o1'; owner.dataset.labels=JSON.stringify({o0:'Chosen',o1:'Other'}); if(multi)owner.dataset.multi='1';
+        owner.innerHTML='<input type="hidden"><button type="button" class="dropdown-btn">Choose</button>'; owner.firstElementChild.value=multi?JSON.stringify(['o0']):'o0'; document.body.prepend(owner);
+        owner.lastElementChild.click(); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); return document.querySelector('.dropdown-list [aria-selected=true]'); };
+      const look=row=>{const s=getComputedStyle(row),a=getComputedStyle(row,'::after');return {color:s.color,check:[a.content,a.width,a.height,a.borderLeftWidth,a.borderBottomWidth,a.borderLeftColor,a.transform].join(' '),inset:(parseFloat(s.borderRightWidth)||0)+parseFloat(a.right)};};
+      const box=row=>{const b=getComputedStyle(row,'::before'),a=getComputedStyle(row,'::after');return [b.width,b.height,b.borderTopWidth,b.borderTopColor,b.backgroundColor,b.borderRadius,a.width,a.height,a.borderLeftColor,a.transform,getComputedStyle(row).color].join(' ');};
+      const chosen=look(await open(false)); document.body.click();
+      const several=box(await open(true)); document.body.click(); document.querySelector('#align-test').remove();
+      const menu=document.createElement('div'); menu.className='menu ds-menu'; menu.setAttribute('role','menu'); menu.style.cssText='position:fixed;left:400px;top:40px';
+      menu.innerHTML='<button type="button" role="menuitemradio" aria-checked="true">Photo</button><button type="button" role="menuitemcheckbox" aria-checked="true">Studio</button><a role="menuitem" aria-current="page" href="#">Apps</a>'
+        +'<button type="button" role="menuitemradio" aria-checked="true" disabled>Hands</button><button type="button" role="menuitemcheckbox" class="ds-status-show" aria-checked="true">Jobs</button>';
+      document.body.append(menu);
+      const rows=[...menu.children], result={chosen, several, rows:rows.slice(0,3).map(look), disabled:getComputedStyle(rows[3]).color, panels:box(rows[4])};
+      menu.remove(); return result;
+    })()`);
+    for (const row of menus.rows) assert.deepEqual(row, menus.chosen, `a menu choice is checked as a dropdown's is (${JSON.stringify(menus)})`);
+    assert.notEqual(menus.disabled, menus.chosen.color, 'a disabled choice keeps its disabled colour');
+    assert.equal(menus.panels, menus.several, 'a row of several choices ticks the multiple dropdown\'s box');
   });
 });
 

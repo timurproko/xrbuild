@@ -76,7 +76,7 @@ function DestinationRow({ plugin, setting, on, divided, ctx }: { plugin: Plugin;
       <div className="settings-destination-head">
         <div className="settings-destination-title"><h2 className="settings-section">{setting.label}</h2>{setting.hint ? <Help>{setting.hint}</Help> : null}</div>
         {chip}
-        <Switch bare name={setting.key} aria-label={setting.label} defaultChecked={on} disabled={!plugin.enabled} />
+        <Switch name={setting.key} aria-label={setting.label} defaultChecked={on} disabled={!plugin.enabled} />
       </div>
       {on ? <div className="settings-destination-body">
         <PublisherAccess status={status} disabled={!plugin.enabled} busy={ctx.busy(status?.publisher)} />

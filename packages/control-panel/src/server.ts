@@ -27,7 +27,6 @@ import { publisherUnconfigured } from './publishers.ts';
 import { withEmbeddedProjectLock } from './embedded-project-state.ts';
 import { discoverProjectCatalog, resolvePluginCatalog, scopedProjectFolder } from './extension-catalog.ts';
 import { readAppAiBody } from './app-ai.ts';
-import { packageDataFolder } from './package-data-folder.ts';
 import { assertUserRoot, assertWritablePath } from './project-access.ts';
 import { ManagedTools } from './managed-tools.ts';
 import { createStaticFiles } from './platform/static.ts';
@@ -529,9 +528,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await fs.mkdir(out, { recursive: true });
       panel.openInShell(out);
       return out;
-    }, openDataFolder: async storage => {
-      const found = await packageDataFolder(storage);
-      panel.openInShell(found.opened);
+    }, dataFolder: storage => panel.packageDataFolder(storage), openDataFolder: async storage => {
+      const found = await panel.packageDataFolder(storage);
+      if (found.exists) panel.openInShell(found.folder);
       return found;
     } },
   };

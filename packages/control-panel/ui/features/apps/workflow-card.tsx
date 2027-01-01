@@ -66,11 +66,14 @@ function PackageModeSelect({ mode, actions }: { mode: NonNullable<WorkflowModel[
 
 const HEADSET_CONNECTION_LABELS = { cable: 'Cable', wifi: 'WiFi' };
 
-/** A browser-local choice, before Dev server so it keeps its place at the row's end. */
+/**
+ * A browser-local choice, before Dev server so it keeps its place at the row's end. While the Quest's status is read (a
+ * connection change, or Headset chosen), a spinner stands in its chevron's place and no status shows beside Platform.
+ */
 function HeadsetConnectionSelect() {
-  const { connection } = useHeadset();
+  const { connection, status } = useHeadset();
   return (
-    <Select pill fitOptions name="" attributes={{ id: 'act-wifi' }} title="How to reach the Quest"
+    <Select pill fitOptions busy={!status} name="" attributes={{ id: 'act-wifi' }} title="How to reach the Quest"
       buttonAttributes={{ 'aria-label': `Quest connection: ${HEADSET_CONNECTION_LABELS[connection]}` }}
       value={connection} options={Object.keys(HEADSET_CONNECTION_LABELS)} labels={HEADSET_CONNECTION_LABELS}
       onChange={choice => { if (choice === 'wifi' || choice === 'cable') setHeadsetConnection(choice); }} />

@@ -9,7 +9,7 @@ import { GOVERNOR_TUNING } from '../../../shared/models/frame-governor-tuning.ts
 import { renderDetail } from '../workflow.js';
 import { runSettingsFeatures } from '../../../shared/models/run-page-model.ts';
 import { platformCapabilities } from '../../../shared/models/platform-declarations.ts';
-import { cursorChoices, loadCursorChoices, cursorScaleRange, autoCursorFor, cursorPreviewImage, rememberedCursorDot } from './cursor.js';
+import { cursorChoices, loadCursorChoices, cursorScaleRange, autoCursorFor, cursorPreviewImage, cursorInk, rememberedCursorDot } from './cursor.js';
 import { selectModel, projectRunView, runParameterFields, runDropdownModel, runSwitchModel, pendingGovernorFor, holdGovernorRequest, releaseGovernorRequest, governorRequestHeld } from './run-fields.js';
 import { hasAppSettingSlider } from './number-sliders.js';
 import { settingsView, settingsActions } from '../run-params.js';
@@ -51,13 +51,16 @@ export function mouseModel(p) {
   // A scale stored below the minimum (from before it was 1) shows, and is used, as the minimum.
   const range = cursorScaleRange(), scale = typeof m.cursorScale === 'number' ? Math.min(range.max, Math.max(range.min, m.cursorScale)) : range.default;
   const shown = stored === 'auto' ? autoCursorFor(p) : stored, image = cursorChoices ? cursorPreviewImage(shown) : null;
-  // Ring's Dot switch: an option of that cursor only. Cursor, Dot and Scale stay live while the app runs: a change is saved and reaches the running app at once.
-  const dotOn = stored === 'ring-dot' || stored !== 'ring' && rememberedCursorDot(p);
+  // Ring's style, Ring or Ring with dot (the cursorDot field, off or on): an option of that cursor only, chosen from its
+  // preview as the Pointer tab's dot style is. Cursor, its style and Scale stay live while the app runs: a change is saved
+  // and reaches the running app at once.
+  const dotOn = stored === 'ring-dot' || stored !== 'ring' && rememberedCursorDot(p), ringName = dotOn ? 'Ring with dot' : 'Ring';
   return {
     cursor: selectModel('cursor', style, { options: styles.map((entry) => entry.value), optionLabels: Object.fromEntries(styles.map((entry) => [entry.value, entry.label])), raw: true, busyLabel: cursorChoices ? null : 'Loading' }),
     preview: { shown, title: label(shown), image: image ? { src: image.src, ratio: image.ratio.toFixed(4) } : null },
     scale: { value: scale, min: range.min, max: range.max, step: range.step },
-    dot: style === 'ring' ? { on: dotOn } : null,
+    ring: style === 'ring' ? { ...selectModel('cursorDot', dotOn ? 'on' : 'off', { options: ['off', 'on'], optionLabels: { off: 'Ring', on: 'Ring with dot' }, raw: true, title: `Style: ${ringName}` }),
+      icons: { off: dotStylePicture('ring', cursorInk()), on: dotStylePicture('ring-dot', cursorInk()) }, label: `Ring style, ${ringName}` } : null,
   };
 }
 
@@ -139,7 +142,8 @@ export function appOwnSections(rp) {
 /**
  * The Other tab's Domain (section key `main`): where a built Windows package keeps its data. It is a Desktop Run value, so a
  * preset saves it and Station, which builds from Desktop's values, shares it. The hint is the folder alone, written as it is,
- * and `folder` is what the Open folder button asks the panel to open.
+ * and `folder` is what the Open folder button asks the panel to check and open: the Domain's own folder, or the app's
+ * folder under Apps where it has no Domain.
  */
 export function mainModel(p, rp) {
   if (rp.manifest?.kind !== 'app' || rp.runSettingsPlatform !== 'desktop') return null;
