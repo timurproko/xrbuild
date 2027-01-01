@@ -113,6 +113,8 @@ export function execAdb(exe: string, prefix: readonly string[] = []): AdbRun {
 }
 
 /** Meta's capture service and the folder it writes to; both are Meta's, not a documented interface. */
+/** The Quest 3's own screenshot size since v68; the service's default for a request with no size is 1440. */
+export const HEADSET_PHOTO_SIZE = 2160;
 const QUEST_CAPTURE_SERVICE = 'com.oculus.metacam/.capture.CaptureService';
 const QUEST_SCREENSHOTS = '/sdcard/Oculus/Screenshots';
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
@@ -414,9 +416,9 @@ export class HeadsetLink {
 
   /**
    * Has the Quest save what the wearer sees through its own capture service, pulls that file to `destination` and removes
-   * the headset's copy. Only the one new file is touched: the wearer's other captures stay on the headset.
+   * the headset's copy. The size rides on this one request, so no headset setting changes. Only the one new file is touched: the wearer's other captures stay on the headset.
    */
-  async captureScreenshot(serial: string, destination: string, { timeoutMs = 12_000, pollMs = 400 } = {}): Promise<void> {
+  async captureScreenshot(serial: string, destination: string, { timeoutMs = 12_000, pollMs = 400, size: photoSize = HEADSET_PHOTO_SIZE } = {}): Promise<void> {
     const list = async () => {
       const reply = await this.run(['-s', serial, 'shell', 'ls', '-1', QUEST_SCREENSHOTS], { timeoutMs: 4_000 });
       // A headset that never took a screenshot has no folder yet.
@@ -428,7 +430,7 @@ export class HeadsetLink {
       return reply.code === 0 ? Number(withoutDaemonNotices(reply.stdout)) : 0;
     };
     const before = new Set(await list());
-    const start = await this.run(['-s', serial, 'shell', 'am', 'startservice', '-n', QUEST_CAPTURE_SERVICE, '-a', 'TAKE_SCREENSHOT'], { timeoutMs: 6_000 });
+    const start = await this.run(['-s', serial, 'shell', 'am', 'startservice', '-n', QUEST_CAPTURE_SERVICE, '-a', 'TAKE_SCREENSHOT', '--ei', 'screenshot_width', String(photoSize), '--ei', 'screenshot_height', String(photoSize)], { timeoutMs: 6_000 });
     if (start.code !== 0 || /Error:|Unable to|not found/i.test(start.stdout + start.stderr)) throw new HeadsetError('The Quest did not accept the screenshot request. Put the headset on and try again.');
     const until = Date.now() + timeoutMs;
     let seen = null as { name: string; size: number } | null;

@@ -13,6 +13,7 @@ export interface EyeStillContext {
   /** the page's background lets the room show through */
   passthroughBackground: boolean;
   clipping: THREE.Plane[];
+  renderScale: number;
 }
 
 /**
@@ -46,7 +47,7 @@ export class EyeStill {
     this.pending = null; this.answered = requestId;
     const c = this.context();
     if (c.mixed && c.passthroughBackground && !c.opaque) { void sayRoomShows(href(), requestId); return; }
-    answerEyeRequest({ renderer: c.renderer, scene, href: href(), requestId, clipping: c.clipping,
+    answerEyeRequest({ renderer: c.renderer, scene, href: href(), requestId, clipping: c.clipping, renderScale: c.renderScale,
       markers: typeof document !== 'undefined' && !!document.querySelector('meta[name="app-xr-eye-markers"]') });
   }
 }

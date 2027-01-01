@@ -4,7 +4,7 @@ export interface ScreenshotCaptureState { available: boolean; platform: Screensh
 
 export interface ScreenshotRoutePort {
   readonly store: ScreenshotStore;
-  capture(): Promise<ScreenshotRecord>;
+  capture(headsetSize?: number): Promise<ScreenshotRecord>;
   captureState(): ScreenshotCaptureState;
   list(): Promise<{ screenshots: ScreenshotRecord[]; capture: ScreenshotCaptureState }>;
   openFolder(record: ScreenshotRecord | null): Promise<void>;

@@ -88,15 +88,34 @@ function drawEye(renderer: THREE.WebGLRenderer, scene: THREE.Scene, view: EyeVie
  * The scene of this frame through both eyes. XR rendering is switched off for the two offscreen draws and restored. The
  * caller sets the clipping planes as for the frame it just drew.
  */
-export function drawEyes(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: { left: EyeView; right: EyeView }, markers = false): EyePixels {
-  const { width, height } = views.left.viewport;
-  const target = new THREE.WebGLRenderTarget(width, height, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: true });
+export function drawEyes(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: { left: EyeView; right: EyeView }, markers = false, renderScale = 1): EyePixels {
+  // Each eye is drawn at 2x the recommended eye size (the viewport at Render scale 1), and never below the viewport the
+  // wearer sees. When that frame cannot be drawn, the next size down is tried, ending at the viewport itself.
+  const scales = [...new Set([Math.max(EYE_PHOTO_SCALE, renderScale), Math.max(1.5, renderScale), renderScale])];
+  for (let i = 0; ; i++) {
+    try { return drawEyesAt(renderer, scene, views, markers, scales[i]! / renderScale); }
+    catch (error) { if (i === scales.length - 1) throw error; }
+  }
+}
+
+/** How much of the recommended eye size a photo draws, with 4x anti-aliasing. */
+export const EYE_PHOTO_SCALE = 2;
+
+function drawEyesAt(renderer: THREE.WebGLRenderer, scene: THREE.Scene, views: { left: EyeView; right: EyeView }, markers: boolean, grow: number): EyePixels {
+  const width = Math.round(views.left.viewport.width * grow), height = Math.round(views.left.viewport.height * grow);
+  const gl = renderer.getContext();
+  gl.getError();
+  const target = new THREE.WebGLRenderTarget(width, height, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: true, samples: 4 });
   target.texture.colorSpace = THREE.SRGBColorSpace;
   const xr = renderer.xr.enabled, previousTarget = renderer.getRenderTarget();
   renderer.xr.enabled = false;
   const removeMarkers = markers ? addEyeMarkers(scene, views) : null;
-  try { return packEyes(drawEye(renderer, scene, views.left, target), drawEye(renderer, scene, views.right, target)); }
-  finally { removeMarkers?.(); renderer.xr.enabled = xr; renderer.setRenderTarget(previousTarget); target.dispose(); }
+  try {
+    const packed = packEyes(drawEye(renderer, scene, views.left, target), drawEye(renderer, scene, views.right, target));
+    // A frame too large for the GPU shows as a GL error, not an exception.
+    if (gl.getError() !== gl.NO_ERROR) throw new Error('The headset could not draw the eyes at this size');
+    return packed;
+  } finally { removeMarkers?.(); renderer.xr.enabled = xr; renderer.setRenderTarget(previousTarget); target.dispose(); }
 }
 
 export interface EyeUpload { requestId: string; mode: 'mr' | 'vr'; separationMm: number; width: number; height: number }
@@ -143,12 +162,13 @@ export async function sendEyeCapture(href: string, upload: EyeUpload, png: Blob,
   const endpoint = eyeCaptureEndpoint(href);
   if (!endpoint || typeof send !== 'function') return false;
   // text/plain keeps the cross-origin POST a simple request: the panel answers no preflight on this route.
-  try { return (await send(eyeUploadUrl(endpoint, upload), { method: 'POST', credentials: 'omit', body: new Blob([png], { type: 'text/plain' }), signal: AbortSignal.timeout(15_000) })).ok; } catch { return false; }
+  try { return (await send(eyeUploadUrl(endpoint, upload), { method: 'POST', credentials: 'omit', body: new Blob([png], { type: 'text/plain' }), signal: AbortSignal.timeout(20_000) })).ok; } catch { return false; }
 }
 
 export interface EyeRequestInput {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; href: string; requestId: string;
   clipping: THREE.Plane[];
+  /** the run's Render scale: a photo is never smaller than the frame it gives */ renderScale?: number;
   /** test-only: draw one box per eye, each in that eye's own layer */
   markers?: boolean;
 }
@@ -169,7 +189,7 @@ export function answerEyeRequest(input: EyeRequestInput): void {
   let pixels: EyePixels;
   try {
     renderer.clippingPlanes = input.clipping;
-    pixels = drawEyes(renderer, scene, views, input.markers);
+    pixels = drawEyes(renderer, scene, views, input.markers, input.renderScale);
   } catch { void refuseEyeCapture(href, requestId, 'failed'); return; }
   finally { renderer.clippingPlanes = clipping; }
   const upload = { requestId, mode: 'vr' as const, separationMm: views.separationMm, width: pixels.width, height: pixels.height };
