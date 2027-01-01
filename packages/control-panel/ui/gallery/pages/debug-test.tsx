@@ -5,7 +5,7 @@ export default definePage({
   description: 'Shows what to do next in a running Debug test, including when preparation needs attention: the step\'s name across the full width, the step count under it, the running dot on the window\'s top-right corner as on a running app\'s row, the current step\'s substeps as dots, a timed wait\'s countdown, and the answers and Other in the answers\' large button. Stop and Next step sit in the header\'s run control, which stays in reach while the dialog hides the page below the header; the dialog moves by its darker header band and drag handle.',
   usedIn: 'Debug Tests',
   variants: [
-    { label: 'Blocked preparation', frame: { src: '/gallery/fixtures/dialogs.html?state=test-layout-conflict', height: 480 } },
+    { label: 'Blocked before step 1', frame: { src: '/gallery/fixtures/dialogs.html?state=test-layout-conflict', height: 480 } },
     { label: 'Waiting', frame: { src: '/gallery/fixtures/dialogs.html?state=test-waiting', height: 320 } },
     { label: 'Timed wait', frame: { src: '/gallery/fixtures/dialogs.html?state=test-wait', height: 320 } },
     { label: 'Setting change', frame: { src: '/gallery/fixtures/dialogs.html?state=test-layout-render-scale', height: 320 } },

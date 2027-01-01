@@ -58,14 +58,9 @@ const cueCopy: [RegExp, string][] = [
   [/dot on the tip of the ray/i, 'Lean back: does the dot stay on the ray tip?'],
   [/when did it change/i, 'When did it change?'],
   [/did it change within a second/i, 'Did it change within a second?'],
-  [/preparing an embedded UI Kit copy/i, 'Preparing the test app'],
-  [/building the embedded test package/i, 'Building the test app'],
-  [/transferring and installing/i, 'Installing the test app'],
-  [/verifying the installed package/i, 'Checking the installed app'],
-  [/restoring the Quest.s Wi-Fi/i, 'Restoring Wi-Fi and removing the test app'],
-  [/reading its page through adb/i, 'Leave the app open for ten minutes'],
+  [/restoring the Quest.s Wi-Fi/i, 'Restoring Wi-Fi'],
+  [/Checking the embedded server after 3 minutes/i, 'Leave the headset off for 3 minutes'],
   [/what you saw.*stays at Panel/i, 'Compare edges, text and your hand'],
-  [/verifying the installed Windows package/i, 'Checking the installed app'],
   [/finding the XR Build control panel/i, 'Connecting to the control panel'],
   [/checking immersive entry|starting Dev server on the Wi-Fi link/i, 'Keep the headset plugged in'],
   [/hold your hand still/i, 'Hold one hand still in view'],
@@ -78,6 +73,7 @@ const cueCopy: [RegExp, string][] = [
   [/switching.*Wear the headset/i, 'Wear the headset'],
   [/checking .*reload/i, 'Waiting for the app to reload'],
   [/checking that .* builds are current|checking that this PC has/i, 'Checking what the test needs'],
+  [/checking prerequisites|starting the test|preparing a fresh launch/i, 'Starting the test'],
   [/first start after an update|^starting |opening the app in the Browser/i, 'Opening the app'],
   [/Answer saved/i, 'Getting the next step ready'],
   [/reading (?:its logs|the logs|the Hands recording)/i, 'Reading the results'],
@@ -88,38 +84,14 @@ const cueCopy: [RegExp, string][] = [
   [/stopping the app|closing any app/i, 'Closing the app'],
   [/copying UI Kit|copying the selected app|preparing an owned launch/i, 'Preparing the app'],
   [/reopening the embedded app/i, 'Reopening without Wi-Fi'],
-  [/checking prerequisites|preparing the selected check|preparing a fresh launch/i, 'Preparing the test'],
   [/^measurements recorded|^results$/i, 'Measurements recorded'],
   [/^required observations are missing/i, 'Some observations are missing'],
 ];
 
-const headsetPreparationCopy: [RegExp, string][] = [
-  [/Android Browser Helper.*(?:missing|pin)/i, 'The Android Browser Helper is missing or changed'],
-  [/toolchain is not configured|Headset builds need a reviewed Android toolchain/i, 'The Headset toolchain is unavailable'],
-  [/signing (?:is not set up|operation is active|identity (?:changed|is invalid))/i, 'The app signing identity is not ready'],
-  [/Android tools record/i, 'Could not open Android platform-tools'],
-  [/test package is already installed/i, 'The test app is already installed'],
-  [/package result is outside/i, 'The package was written to an unexpected folder'],
-  [/could not identify the installed test package/i, 'Could not verify the installed test app'],
-];
-const headsetPreparationFailure = ['Could not prepare the test app', 'Could not build the headset package', 'Could not install the test app', 'Could not verify the installed test app'];
-
-export function testDialogMessage(text: string, error: boolean, question: boolean, headsetPreparation?: number) {
+export function testDialogMessage(text: string, error: boolean, question: boolean) {
   const failed = error || /\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/|\b(?:Error|Exception):|\banswered \d{3}\b/i.test(text);
-  if (failed && headsetPreparation !== undefined) {
-    const reason = headsetPreparationCopy.find(([pattern]) => pattern.test(text))?.[1];
-    if (reason) return reason;
-  }
   const copy = (failed ? errorCopy : cueCopy).find(([pattern]) => pattern.test(text))?.[1];
   if (copy) return copy;
-  if (failed && headsetPreparation !== undefined) {
-    const label = ['Test app preparation failed', 'Package build failed', 'Test app install failed', 'Package verification failed'][headsetPreparation];
-    const reason = text.trim().replace(/^(?:Headset package did not finish:|(?:GET|POST|PUT|PATCH|DELETE)\s+\S+\s+answered\s+\d+:)\s*/i, '')
-      .replace(/(?:[a-z]:[\\/]|\\\\|\/(?!api\/))[\w.\\/ -]+/gi, '[path]')
-      .split(/(?<=[.!?])\s|[\r\n]/, 1)[0].replace(/[.!?]+$/, '').trim();
-    if (label && reason) return `${label}: ${reason.slice(0, Math.max(0, 80 - label.length))}. See log`;
-    return headsetPreparationFailure[headsetPreparation] ?? 'See the log for details';
-  }
   if (failed) return 'See the log for details';
   // A question is always shown in its own words, so the person knows what each answer means. Free-form tool progress can
   // contain identifiers and local details, so it is never shown.

@@ -8,7 +8,8 @@ import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { debugRunValues, headsetCheckSource } from '@xr-build/pc-checks/headset-test-settings';
-import { headsetPackageIdentity, packageJob } from '@xr-build/pc-checks/headset-package';
+import { headsetPackageIdentity } from '@xr-build/pc-checks/headset-package';
+import { packageJob } from '@xr-build/pc-checks/preparation';
 
 test('real panel packages Debug Test and personal Headset Run values after a library install', { timeout: 600000, skip: process.platform !== 'win32' }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'headset-panel-package' });

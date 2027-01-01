@@ -51,6 +51,9 @@ import { within } from './plugin-reload.ts';
 import { isRetiredHandsPath } from '../ui/shared/models/hands-routes.ts';
 import { HandsTools } from './hands-tools.ts';
 import { DebugTests } from './debug-tests.ts';
+import { testPreparationPorts } from './debug-test-preparation-ports.ts';
+import { setupReads } from './debug-test-setup-reads.ts';
+import { readHandPresetsState } from './hands-presets-state.ts';
 import { panelBuildPorts, type BuildPorts } from './debug-test-builds.ts';
 import { requestingProgram } from './preview-browser.ts';
 import { TestArchive } from './debug-test-archive.ts';
@@ -393,6 +396,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const calibrationRoutePort = createCalibrationPort(calibrationTools);
   const extensionRoutePort = createPanelExtensionsPort(panel);
   const browserPolicyRoutePort = createBrowserPolicyPort(panel, port);
+  const headsetSetup = setupReads({ read: identity => panel.headsetPackageSetupStatus(identity), folder: path.join(workspace, 'config', 'plugins', 'platform-headset'), jobs: panel.jobs });
   const debugTests = new DebugTests({ core, port, archive: new TestArchive(opts.diagnosticsDir ?? path.join(userProfileRoot(), 'diagnostics'), {projects, recycle: async (id,dir) => {
       const p=await findProject(id).catch(e=>{if(e instanceof HttpError && e.status===404)return null;throw e;});
       if (p) {
@@ -412,26 +416,24 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // What a test needs built is read where GET /api/host, the checks' bench:hands and the Hands page read it.
     ...(opts.debugTestPrerequisites === null ? {} : { builds: { ...panelBuildPorts(core, workspace), ...opts.debugTestBuilds } }),
     ...(opts.debugTestPrerequisites === null ? {} : { prerequisites: {
-      setup: identity => panel.headsetPackageSetupStatus(identity),
+      setup: headsetSetup,
+      presets: async () => (await readHandPresetsState(core, workspace)).presets.filter(preset => preset.id !== 'default').length,
       install: (identity, step, acceptTerms) => panel.installHeadsetPackageTool(identity, step, acceptTerms),
-      headset: async () => {
-        const status = await panel.headsetStatus('cable'), runtime = status.runtime;
-        return { tools: status.tools && !status.setup, runtime: !status.quest || status.quest.transport !== 'usb' || status.problem ? null
+      headset: async (connection = 'cable') => {
+        const status = await panel.headsetStatus(connection), runtime = status.runtime;
+        return { tools: status.tools && !status.setup, runtime: !status.quest || status.quest.transport !== (connection === 'wifi' ? 'wifi' : 'usb') || status.problem ? null
           : runtime ? { installed: runtime.installed, termsUrl: runtime.termsUrl, ...(runtime.outdated ? { outdated: true } : {}),
             ...(runtime.reason ? { reason: runtime.reason } : {}), ...(runtime.unverified ? { unverified: true as const } : {}) } : 'checking' };
       },
-      installRuntime: async (acceptTerms, update) => {
-        if (update) await panel.headsetRuntimeRemove('cable');
-        return panel.headsetRuntimeSetup('cable', acceptTerms);
+      installRuntime: async (acceptTerms, update, connection = 'cable') => {
+        if (update) await panel.headsetRuntimeRemove(connection);
+        return panel.headsetRuntimeSetup(connection, acceptTerms);
       },
       wait: async job => { const current = panel.jobs.get(job.id); return current ? panel.jobs.wait(current) : job; },
     } }),
+    // What a test copies, builds, installs or verifies before Play, each from its own Prerequisites row.
+    ...(opts.debugTestPrerequisites === null ? {} : { preparation: testPreparationPorts({ panel, core, port, workspace, projects, findProject }) }),
     outputLines: since => panel.headsetOutputLines(since),
-    watchPackage: (projectId, line) => {
-      const listener = (job: Job, text: string) => { if (job.kind === 'package' && job.projectId === projectId) line(text); };
-      panel.jobs.on('line', listener);
-      return () => { panel.jobs.off('line', listener); };
-    },
     endCaptures: async () => {
       const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { phase?: string; take?: { id: string } | null } } | undefined;
       // The Recorder keeps its last take after saving it; only a take still arming or recording needs stopping.

@@ -12,7 +12,7 @@ import { REPO } from '../src/env.ts';
 import type { CheckRun, TestState } from '../ui/shared/models/debug-tests.ts';
 import { resolveReport } from '@xr-build/pc-checks/reports';
 
-test('Debug Test: an offline package part without Android tools can stop and publish only its own failed preparation', async t => {
+test('Debug Test: an offline package part without its test app package stops before its first step and publishes only its own run', async t => {
   const workspace = await temporaryDirectory(t,{prefix:'test-preparation'}), diagnosticsDir = path.join(workspace,'diagnostics');
   const app = createServer({ repo:REPO, workspace, diagnosticsDir, port:await freePort(), debugTestPrerequisites:null });
   await new Promise<void>(resolve=>app.server.listen(app.port,'127.0.0.1',resolve));
@@ -28,9 +28,10 @@ test('Debug Test: an offline package part without Android tools can stop and pub
   const started=await post('start',selection); assert.equal(started.status,202);
   const {id}=await started.json() as CheckRun;
   const failed=(await until(s=>s.active?.prompt?.recovery===true)).active!;
-  assert.match(failed.instruction,/Android tools record is missing/); assert.equal(failed.current,null); assert.deepEqual(failed.completed,[]);
-  // A test still preparing holds the host as a running app does: Restart and Rebuild wait and Update queues.
-  assert.equal(app.panel.debugTestHeld,true,'a preparing test holds the host');
+  // The package is built under Prerequisites before Play, so a run started without it names that row and starts no step.
+  assert.match(failed.instruction,/Test app package is not ready\. See Prerequisites\./); assert.equal(failed.current,null); assert.deepEqual(failed.completed,[]);
+  // A test waiting on its first step holds the host as a running app does: Restart and Rebuild wait and Update queues.
+  assert.equal(app.panel.debugTestHeld,true,'a waiting test holds the host');
   assert.equal((await post('stop',{run:'another-run'})).status,409);
   assert.equal((await post('start',selection)).status,409);
   // The approved Results rows offer Delete only for finished runs; the server refuses the running one too.

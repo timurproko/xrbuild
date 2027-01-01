@@ -49,6 +49,13 @@ const safeSegment = value => typeof value === 'string' && value.length > 0 && Bu
   !/[\\/:*?"<>|\x00-\x1f]/.test(value) && !/^\.+$/.test(value) && !/[. ]$/.test(value) &&
   !/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(value);
 
+/**
+ * The installed package an executable belongs to: its app.json, data folder, packaged host log and SHA-256. Debug Tests
+ * reads it under Prerequisites (Verify) and hands it to the check, which then only starts the executable.
+ */
+export function verifyInstalledPackage(selected, { env = process.env, signal, knownFolder = windowsKnownFolder } = {}) {
+  return identifyPackage(selected, standaloneEnvironment(env), signal, knownFolder);
+}
 async function identifyPackage(selected, env, signal, knownFolder) {
   const exe = path.resolve(selected);
   if (path.extname(exe).toLowerCase() !== '.exe' || !fs.statSync(exe, { throwIfNoEntry: false })?.isFile()) {
@@ -118,10 +125,10 @@ async function until(ms, ...events) {
   finally { timer.abort(); }
 }
 
-export async function captureInstalledPackage(selected, { seconds, waitSeconds, signal, log, step, move, prepared, reading, includeTranscript = true },
+export async function captureInstalledPackage(selected, { seconds, waitSeconds, signal, log, step, move, prepared, reading, includeTranscript = true, identified },
     { env = process.env, launch = spawn, close = requestClose, knownFolder = windowsKnownFolder } = {}) {
   const childEnv = standaloneEnvironment(env);
-  const pkg = await identifyPackage(selected, childEnv, signal, knownFolder);
+  const pkg = identified ?? await identifyPackage(selected, childEnv, signal, knownFolder);
   prepared?.();
   log.record(`Installed executable: ${pkg.exe}\nExecutable SHA-256: ${pkg.sha256}`);
   if (typeof pkg.version === 'string') log.record(`Package manifest version: ${JSON.stringify(pkg.version)}`);
