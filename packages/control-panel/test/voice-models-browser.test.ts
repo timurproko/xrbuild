@@ -81,6 +81,8 @@ test('approved Models dialog requires acceptance and keeps settings available wh
       await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
       await until(`${models}?.textContent.includes('Prerequisite')`);
       assert.equal(await evaluate(`${models}.querySelector('a').href`), 'https://ai.google.dev/gemma/terms');
+      assert.equal(await evaluate(`${models}.querySelector('a').classList.contains('ds-button-link')`), false);
+      assert.equal(await evaluate(`${models}.querySelector('a').getClientRects().length`), 1);
       await evaluate(`${models}.querySelector('button').click()`);
       await until(`${models}.textContent.includes('On this PC')`);
       assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);

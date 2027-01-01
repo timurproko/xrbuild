@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { GEMMA_TERMS_VERSION } from '../ui/shared/models/voice-terms.ts';
 import { test } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { voiceFiles } from '../src/voice-model-store.ts';
@@ -47,4 +50,11 @@ test('approved managed model loading does not cache another browser copy', () =>
   const publicEnv = { backends: { onnx: {} }, useBrowserCache: true };
   configureGemmaEnvironment(publicEnv, {}, wasm);
   assert.equal(publicEnv.useBrowserCache, true);
+});
+
+test('the accepted Gemma terms version matches the packaged terms', async () => {
+  const text = await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/licenses/GEMMA-TERMS.md'), 'utf8');
+  const match = text.match(/^Last modified: ([A-Za-z]+ \d{1,2}, \d{4})$/m);
+  assert.ok(match, 'Packaged terms must name their revision');
+  assert.equal(new Date(`${match[1]} UTC`).toISOString().slice(0, 10), GEMMA_TERMS_VERSION);
 });

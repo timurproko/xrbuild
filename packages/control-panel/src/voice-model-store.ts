@@ -105,15 +105,21 @@ export async function downloadVoiceFiles(core: string, workspace: string, files:
     assertWritablePath(core, workspace, target); assertWritablePath(core, workspace, part);
     await fs.mkdir(path.dirname(target), { recursive: true });
     try {
-      const response = await (options.fetcher ?? fetch)(entry.url, { signal: options.signal, redirect: 'follow' });
-      if (!response.ok || !response.body) throw new Error(`Could not download ${entry.id} (${response.status})`);
-      let loaded = 0;
-      await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), new Transform({ transform(chunk: Buffer, _encoding, callback) {
-        loaded += chunk.length;
-        if (loaded > entry.size) return callback(new Error(`${entry.id} exceeds its pinned size`));
-        options.progress?.({ file: entry.id, loaded: done + loaded, total });
-        callback(null, chunk);
-      } }), createWriteStream(part, { flags: 'wx' }), { signal: options.signal });
+      try {
+        const response = await (options.fetcher ?? fetch)(entry.url, { signal: options.signal, redirect: 'follow' });
+        if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+        let loaded = 0;
+        await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), new Transform({ transform(chunk: Buffer, _encoding, callback) {
+          loaded += chunk.length;
+          if (loaded > entry.size) return callback(new Error(`${entry.id} exceeds its pinned size`));
+          options.progress?.({ file: entry.id, loaded: done + loaded, total });
+          callback(null, chunk);
+        } }), createWriteStream(part, { flags: 'wx' }), { signal: options.signal });
+      } catch (error) {
+        options.signal?.throwIfAborted();
+        const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : error instanceof Error ? error.message : String(error);
+        throw new Error(`Could not download ${entry.path}: ${cause}. Check the connection and press Download again; finished files are kept.`, { cause: error });
+      }
       if (!await validFile(part, entry)) throw new Error(`${entry.id} does not match its pinned size and SHA-256`);
       assertWritablePath(core, workspace, target);
       await fs.rename(part, target);

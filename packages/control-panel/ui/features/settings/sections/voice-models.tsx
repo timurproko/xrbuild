@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Badge, Button, ButtonLink, IconButton, Notice } from '../../../design-system/components/index.ts';
+import { Alert, Badge, Button, IconButton, Notice } from '../../../design-system/components/index.ts';
 import { GEMMA_TERMS_URL } from '../../../shared/models/voice-terms.ts';
 import { projectUrl } from '../../apps/app-icon.ts';
 import { askIn } from '../../apps/ask-dialog-controller.js';
@@ -112,7 +112,7 @@ export function VoiceModels({ projectId, onAttention }: { projectId: string; onA
     <h3 className="ds-section-label">Models</h3>
     <Notice tone={status?.job ? 'info' : status && !status.missing.length ? 'ok' : 'warn'}
       message={status?.job ? `Downloading voice models: ${percent}% of ${bytes(progress?.total ?? status.missingSize)}`
-        : status ? <><Badge tone={status.missing.length ? 'warn' : 'ok'}>{status.missing.length ? 'Prerequisite' : 'On this PC'}</Badge> {status.missing.length ? 'Voice models for this app are not on this PC: ' : ''}{bytes(status.missing.length ? status.missingSize : status.size)}{detail ? ` · ${detail}` : ''}{status.missing.length > 0 ? <> <ButtonLink size="sm" href={GEMMA_TERMS_URL} target="_blank" rel="noreferrer">Read the terms</ButtonLink></> : null}</>
+        : status ? <><Badge tone={status.missing.length ? 'warn' : 'ok'}>{status.missing.length ? 'Prerequisite' : 'On this PC'}</Badge> {status.missing.length ? 'Voice models for this app are not on this PC: ' : ''}{bytes(status.missing.length ? status.missingSize : status.size)}{detail ? ` · ${detail}` : ''}{status.missing.length > 0 ? <><br /><a style={{ whiteSpace: 'nowrap' }} href={GEMMA_TERMS_URL} target="_blank" rel="noopener noreferrer">Read the terms</a></> : null}</>
           : 'Voice models'}
       value={status?.job ? <Button size="sm" onClick={() => void cancel()}>Cancel</Button>
         : status && !status.missing.length ? <IconButton size="sm" icon="folder" label="Open models folder" tooltip="Open models folder" onClick={() => void openFolder()} />

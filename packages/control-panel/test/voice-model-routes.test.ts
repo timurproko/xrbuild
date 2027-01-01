@@ -83,6 +83,42 @@ test('approved download requires acceptance before the loopback fixture is store
   assert.equal((await another.request('POST', `${another.route}/voice-models`, {})).status, 400);
 });
 
+for (const failure of ['fetch', 'stream'] as const) test(`voice download explains a ${failure} failure and preserves finished files`, async t => {
+  const f = await voiceFixture(t);
+  const data = await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/test/speech/clips/en-color-blue.wav'));
+  const file = { id: 'recorded-english', url: 'https://huggingface.co/test/recorded-english', path: 'speech-models/en-color-blue.wav', size: data.length,
+    sha256: '5bc09bf170d94138bb20cefd6b2bef8da91d24085ba4f7e789f0d38a62c41086', license: 'fixture' };
+  const present = { ...file, id: 'finished-recording', path: 'speech-models/finished.wav' };
+  await fs.writeFile(path.join(f.core, 'embedded/projects/core/voice-assistant/voice-files.json'), JSON.stringify({ version: 1, files: [present, file] }));
+  const folder = path.join(f.workspace, 'models/voice-assistant/speech-models');
+  await fs.mkdir(folder, { recursive: true });
+  await fs.writeFile(path.join(folder, 'finished.wav'), data);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    if (input !== file.url) return originalFetch(input, init);
+    if (failure === 'fetch') throw new TypeError('fetch failed', { cause: new Error('DNS unavailable') });
+    let sent = false;
+    return new Response(new ReadableStream({ pull(controller) {
+      if (!sent) { sent = true; controller.enqueue(data.subarray(0, 100)); }
+      else controller.error(new Error('connection reset'));
+    } }, { highWaterMark: 0 }));
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const started = await f.request('POST', `${f.route}/voice-models`, { acceptTerms: true });
+  assert.equal(started.status, 202);
+  const job = f.server.panel.jobs.get(started.json.id); assert.ok(job);
+  const result = await f.server.panel.jobs.wait(job);
+  assert.equal(result.state, 'failed');
+  assert.equal(result.error, `Could not download speech-models/en-color-blue.wav: ${failure === 'fetch' ? 'DNS unavailable' : 'connection reset'}. Check the connection and press Download again; finished files are kept.`);
+  assert.deepEqual(await fs.readdir(folder), ['finished.wav']);
+  assert.deepEqual(await fs.readFile(path.join(folder, 'finished.wav')), data);
+  globalThis.fetch = (input, init) => input === file.url ? Promise.resolve(new Response(data)) : originalFetch(input, init);
+  const retried = await f.request('POST', `${f.route}/voice-models`, {});
+  const retryJob = f.server.panel.jobs.get(retried.json.id); assert.ok(retryJob);
+  assert.equal((await f.server.panel.jobs.wait(retryJob)).state, 'done');
+  assert.deepEqual(await fs.readFile(path.join(folder, 'en-color-blue.wav')), data);
+});
+
 for (const action of ['preview', 'package'] as const) test(`review choice shows the first-download message for ${action}`, async t => {
   const f = await voiceFixture(t);
   let body: object = {};
