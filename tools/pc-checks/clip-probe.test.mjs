@@ -24,7 +24,9 @@ test('one picture and eyes of one colour are not called proven', () => {
 });
 
 test('swapped eyes, one colour twice, a stalled cadence and a lost seek are each named', () => {
-  assert.match(describeProbe('t', clip, decoded(), decoded({ first: [18, 22, 200] }), decoded(), photo).join(' '), /eyes are swapped/);
+  const faults = [];
+  assert.match(describeProbe('t', clip, decoded(), decoded({ first: [18, 22, 200] }), decoded(), photo, faults).join(' '), /eyes are swapped/);
+  assert.deepEqual(faults, ['t: the eyes are swapped against a photo taken just before.']);
   assert.match(describeProbe('t', clip, decoded(), decoded(), decoded(), photo).join(' '), /decode to the same colour/);
   assert.match(describeProbe('t', clip, decoded({ widestGapMs: 900 }), null, null, null).join(' '), /uneven, the widest gap is 900 ms/);
   assert.match(describeProbe('t', clip, decoded({ seekedMs: -1 }), null, null, null).join(' '), /showed no picture/);
@@ -55,12 +57,15 @@ test('a real clip reads back with its pictures, its seek and its first colour; b
 test('a stored clip is read against its format, and each saved eye against half of it', () => {
   const source = { codec: 'h264', width: 320, height: 120, pictures: 60, first: [252, 0, 0], second: [0, 0, 252] };
   const eye = over => ({ codec: 'h264', width: 160, height: 120, pictures: 60, first: [250, 0, 0], ...over });
-  const good = describeSource('v', { format: 'h264', dropped: 0 }, source, { left: eye(), right: eye({ first: [0, 0, 250] }) }).join(' ');
+  const goodFaults = [], badFaults = [];
+  const good = describeSource('v', { format: 'h264', dropped: 0 }, source, { left: eye(), right: eye({ first: [0, 0, 250] }) }, goodFaults).join(' ');
+  assert.deepEqual(goodFaults, [], 'a clip that reads as asked is no fault');
   assert.match(good, /stored as h264, 320x120, 60 pictures decode with none dropped/);
   assert.match(good, /left file: h264, half the width, 160x120; its colour is the left half/);
   assert.match(good, /right file: h264, half the width, 160x120; its colour is the right half/);
   assert.doesNotMatch(good, / by /, 'no encoder is named: the clip says what it is, not what a fresh probe would pick');
-  const bad = describeSource('v', { format: 'hevc', dropped: 3 }, source, { left: eye({ width: 320 }), right: eye() }).join(' ');
+  const bad = describeSource('v', { format: 'hevc', dropped: 3 }, source, { left: eye({ width: 320 }), right: eye() }, badFaults).join(' ');
+  assert.deepEqual(badFaults, ['v: stored as h264, not the hevc that was asked for.', "v left file: not the stored clip's codec at half its width.", 'v right file: its colour is not the right half of the stored clip.']);
   assert.match(bad, /stored as h264, not the hevc that was asked for/);
   assert.match(bad, /3 were dropped while recording/);
   assert.match(bad, /left file: h264, 320x120, not half of 320x120/);

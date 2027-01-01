@@ -85,6 +85,22 @@ test('the selected Video part saves a failed outcome with its teardown reason, a
   outcome = { missing:['Video teardown: the library could not be read.'] };
   const gap = await finish(body);
   assert.deepEqual([gap.saved.outcome, gap.report.outcome, gap.report.reason], ['incomplete', 'incomplete', 'Video teardown: the library could not be read.']);
+
+  // Each Video result the check could not observe leaves the run incomplete; each it observed wrong fails it; a run with neither stays recorded.
+  for (const [result, saved, reason] of [
+    [{ missing:['Video: this PC records no video format.'] }, 'incomplete', 'Video: this PC records no video format.'],
+    [{ missing:['Video 2D: the display cannot switch to 2D.', 'Video 3D: the display cannot switch to 3D.'] }, 'incomplete', 'Video 2D: the display cannot switch to 2D. Video 3D: the display cannot switch to 3D.'],
+    [{ missing:['Video H.264 3D: the panel did not name the host program to decode with.'] }, 'incomplete', 'Video H.264 3D: the panel did not name the host program to decode with.'],
+    [{ missing:['Video resize: the display kept its mode and size, so the clip was not resized.'] }, 'incomplete', 'Video resize: the display kept its mode and size, so the clip was not resized.'],
+    [{ faults:['Video H.264 2D: not listed in Recordings after it stopped.'] }, 'failed', 'Video H.264 2D: not listed in Recordings after it stopped.'],
+    [{ faults:['Video app end: the clip was not saved after the app closed.'] }, 'failed', 'Video app end: the clip was not saved after the app closed.'],
+    [{ faults:['Video HEVC 3D: stored as h264, not the hevc that was asked for.'] }, 'failed', 'Video HEVC 3D: stored as h264, not the hevc that was asked for.'],
+    [{}, 'recorded', undefined],
+  ] as const) {
+    outcome = { ...result };
+    const finished = await finish(body);
+    assert.deepEqual([finished.saved.outcome, finished.report.reason], [saved, reason], saved);
+  }
 });
 
 // The ask (XR2-1238): a run that took no valid reading reads incomplete, with what was not valid as its reason, and a broken

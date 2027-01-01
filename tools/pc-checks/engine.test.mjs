@@ -661,7 +661,7 @@ test('a Debug Tests log names its files from the person\'s folder, never by the 
 // XR2-979 pc-capture (comparison design, captain's run XR2-983): the Video part records through the Recordings library, in every format the
 // GPU offers, in 2D and then in 3D of one Station display, reads each clip back by byte range and exports each eye of the stereo one; a display that cannot
 // switch says so for that view instead of failing the check.
-for (const mode of ['reads', 'unswitchable', 'broken', 'lingering', 'settling', 'slow']) test(`the recordings Video part ${mode === 'reads' ? 'records every offered format in 2D then 3D, reads each clip back and exports each eye of the 3D ones' : mode === 'broken' ? 'fails the saved report with its reason when a stored clip cannot be read back' : mode === 'lingering' ? 'names a recorder the library still reports recording at teardown as a fault' : mode === 'settling' ? 'does not fail a clip that is still saving at teardown once it settles' : mode === 'slow' ? 'ends its teardown read within the settlement budget and does not call an unread library a live recorder' : 'says a display that cannot switch views was not tested'}`, async t => {
+for (const mode of ['reads', 'unswitchable', 'broken', 'unlisted', 'lingering', 'settling', 'slow', 'unread']) test(`the recordings Video part ${mode === 'reads' ? 'records every offered format in 2D then 3D, reads each clip back and exports each eye of the 3D ones, and leaves a run that could not decode incomplete' : mode === 'unlisted' ? 'fails when a stopped clip is missing from a readable library' : mode === 'unread' ? 'leaves a library that went unread after a saving reply incomplete, not failed as a live recorder' : mode === 'broken' ? 'fails the saved report with its reason when a stored clip cannot be read back' : mode === 'lingering' ? 'names a recorder the library still reports recording at teardown as a fault' : mode === 'settling' ? 'does not fail a clip that is still saving at teardown once it settles' : mode === 'slow' ? 'ends its teardown read within the settlement budget and does not call an unread library a live recorder' : 'leaves a display that cannot switch views incomplete'}`, async t => {
   const switchable = mode !== 'unswitchable';
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-video' });
   const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' });
@@ -672,7 +672,7 @@ for (const mode of ['reads', 'unswitchable', 'broken', 'lingering', 'settling', 
   const clips = { flat: { id: '20261231-100000-station-ab12', width: 1920, height: 1080, layout: 'single', platform: 'station', durationMs: 6100, state: 'complete' }, deep: { id: '20261231-100100-station-cd34', width: 3840, height: 1080, layout: 'sbs', platform: 'station', durationMs: 6100, state: 'complete' } };
   const clip = () => flat ? clips.flat : clips.deep, taken = [];
   // Each start is a clip of its own, as the panel's are; one still recording is listed only once it has ended.
-  let recording = false, pending = null, starts = 0, saving = 0, hung = 0, appEnded = false, shownAfterEnd = false;
+  let recording = false, pending = null, starts = 0, saving = 0, hung = 0, appEnded = false, shownAfterEnd = false, afterEnd = 0;
   const ftyp = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(12)]);
   const server = http.createServer((req, res) => {
     let body = '';
@@ -692,8 +692,9 @@ for (const mode of ['reads', 'unswitchable', 'broken', 'lingering', 'settling', 
       if (url.pathname === '/api/run/view' && req.method === 'POST') { if (!switchable) return send({ error: 'its display has no switchable session' }, 409); flat = JSON.parse(body).flat === true; views.push(flat ? '2D' : '3D'); return send({}); }
       if (url.pathname === '/api/screenshots/video-formats') return send({ formats: ['h264', 'hevc'] });
       if (url.pathname === '/api/screenshots/video-start') { asked.push(JSON.parse(body || '{}').format); recording = true; pending = { ...clip(), id: `${clip().id.slice(0, -4)}${String(++starts).padStart(4, '0')}` }; return send({ id: pending.id }); }
-      if (url.pathname === '/api/screenshots/video-stop') { recording = false; const stopped = pending; taken.push(pending); pending = null; return send(stopped); }
+      if (url.pathname === '/api/screenshots/video-stop') { recording = false; const stopped = pending; if (mode !== 'unlisted') taken.push(pending); pending = null; return send(stopped); }
       if (url.pathname === '/api/screenshots/list' && mode === 'slow' && appEnded) { if (shownAfterEnd) { hung ||= Date.now(); return; } shownAfterEnd = true; }
+      if (url.pathname === '/api/screenshots/list' && mode === 'unread' && appEnded && ++afterEnd > 1) return afterEnd === 2 ? send({ screenshots: [], videos: taken, video: { phase: 'saving' }, capture: { available: true, platform: 'desktop', busy: false } }) : send({ error: 'unreadable' }, 500);
       if (url.pathname === '/api/screenshots/list') return send({ screenshots: [], videos: taken, video: { phase: pending || mode === 'lingering' ? 'recording' : saving-- > 0 ? 'saving' : 'idle' }, capture: { available: true, platform: 'desktop', busy: false } });
       if (url.pathname === '/api/screenshots/video' && mode === 'broken') return send({ error: 'gone' }, 404);
       if (url.pathname === '/api/screenshots/video') { res.writeHead(206, { 'content-type': 'video/mp4' }); return res.end(ftyp); }
@@ -714,17 +715,22 @@ for (const mode of ['reads', 'unswitchable', 'broken', 'lingering', 'settling', 
     assert.deepEqual(faults.slice(0, 2), ['Video H.264 2D: the stored clip could not be fetched.', 'Video H.264 3D: the stored clip could not be fetched.']);
     return;
   }
+  if (mode === 'unlisted') return assert.deepEqual(faults.slice(0, 2), ['Video H.264 2D: not listed in Recordings after it stopped.', 'Video H.264 3D: not listed in Recordings after it stopped.']);
   if (mode === 'lingering') return assert.deepEqual(faults, ['Video teardown: the recorder is still recording.']);
-  if (mode === 'slow') { assert.ok(hung, 'the teardown read reached the stand-in'); assert.ok(Date.now() - hung < 7000, `the teardown read outlasted its budget by ${Date.now() - hung} ms`); assert.deepEqual(faults, []); assert.deepEqual(missing, ['Video teardown: the library could not be read.']); return assert.match(text, /Video teardown: not checked, the library could not be read\./); }
+  if (mode === 'unread') { assert.deepEqual(faults, [], 'an unread final poll after a saving reply is no live recorder'); assert.equal(missing.at(-1), 'Video teardown: the library could not be read.'); return assert.match(text, /Video teardown: not checked, the library could not be read\./); }
+  if (mode === 'slow') { assert.ok(hung, 'the teardown read reached the stand-in'); assert.ok(Date.now() - hung < 7000, `the teardown read outlasted its budget by ${Date.now() - hung} ms`); assert.deepEqual(faults, []); assert.equal(missing.at(-1), 'Video teardown: the library could not be read.'); return assert.match(text, /Video teardown: not checked, the library could not be read\./); }
   if (mode === 'settling') { assert.deepEqual(faults, []); return assert.match(text, /Video teardown: no recording is left running\./); }
   assert.deepEqual(faults, [], 'a clip whose decoding was not observed is not a failure');
   assert.ok(!calls.some(call => call.includes('hand-recorder')), 'the Video part leaves photos and Hands alone');
   if (!switchable) {
+    assert.deepEqual(missing, ['Video 2D: the display cannot switch to 2D.', 'Video 3D: the display cannot switch to 3D.'], 'a view that cannot be reached leaves the run incomplete');
     assert.match(text, /Video 2D: not tested, this display cannot switch to 2D \(POST \/api\/run\/view answered 409: its display has no switchable session\)\./);
     assert.match(text, /Video 3D: not tested, this display cannot switch to 3D/);
     assert.ok(!calls.some(call => call.includes('video-start')), 'nothing is recorded in a view that was not reached');
     return;
   }
+  assert.equal(missing.length, 6, 'no decoder was named: each of four clips, the resized clip and the app-end clip leaves the run incomplete');
+  assert.ok(missing.every(line => /did not name the host program to decode with\.$/.test(line)));
   assert.deepEqual(views, ['2D', '3D', '2D', '3D', '2D'], 'each format is recorded in both views, and the last view change is the resize while recording');
   assert.deepEqual(asked.slice(0, 4), ['h264', 'h264', 'hevc', 'hevc'], 'each clip is started in the format being compared');
   assert.match(text, /Video formats: this PC records H\.264, HEVC\./);
