@@ -75,6 +75,20 @@ for (const state of ['unstaged', 'staged', 'untracked', 'deleted', 'detached', '
   });
 }
 
+// One rev-parse names every file of an unfinished Git operation: a merge's is the first it names and a bisect's the last, so
+// both pin how its answer is read.
+for (const operation of ['merge', 'bisect']) {
+  test(`an unfinished ${operation} refuses Update without changing HEAD, branch, index or files`, async t => {
+    const f = await fixture(t);
+    await f.core.publish('other.txt');
+    if (operation === 'merge') { git(f.core.checkout, 'fetch', '-q', 'origin'); git(f.core.checkout, 'merge', '-q', '--no-ff', '--no-commit', 'origin/main'); }
+    else git(f.core.checkout, 'bisect', 'start');
+    const before = await snapshot(f.core.checkout);
+    await assert.rejects(fastForward(f.core.checkout, f.ctx, { ...options, git: f.runner }), /Another Git operation is in progress/);
+    assert.deepEqual(await snapshot(f.core.checkout), before);
+  });
+}
+
 test('ahead-only with no incoming commits needs neither LFS nor a checkout', async t => {
   const f = await fixture(t), dir = f.workspace.checkout;
   await fs.writeFile(path.join(dir, 'shared.txt'), 'local commit\n');

@@ -2,7 +2,7 @@ import { Field, Switch } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 export default definePage({
-  description: 'An on and off switch that says which side it is on.',
+  description: 'An on and off switch that says which side it is on. Only its track takes a hover or a click; the words beside it and its field\'s name do not.',
   usedIn: 'Settings, Plugins, Debug, Mouse',
   variants: [
     { label: 'On', node: <Field as="div" label="Switch (On and Off)"><Switch name="sample-switch" aria-label="Switch" defaultChecked /></Field> },
