@@ -67,9 +67,11 @@ export function LibraryShell({ initial, onSelect }: { initial: string; onSelect(
           {visible.length ? null : <SidebarEmpty>No component matches.</SidebarEmpty>}
         </SidebarList>
       </nav>
-      <main id="design-view" className="design-view" data-page={selected}>
-        <LoadedPage page={entry} />
-      </main>
+      <div className="ds-workspace-flow">
+        <main id="design-view" className="design-view" data-page={selected}>
+          <LoadedPage page={entry} />
+        </main>
+      </div>
     </>
   );
 }
