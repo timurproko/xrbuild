@@ -208,7 +208,7 @@ test('a Hands take shows its saved still on the canvas at once and keeps that ca
     await ui.press(tile('Pinch'));
     const CANVAS = `${VIEWER}.querySelector('.shot-stage > canvas.rec-skeleton')`;
     await ui.until(`!!${CANVAS}?.dataset.pose`, 'the still is drawn');
-    assert.notEqual(await evaluate('window.framesSent === true'), true, 'the frames have not arrived, so the canvas still holds the saved still');
+    assert.notEqual(await evaluate(PLAY), 'Pause', 'the frames are held back, so nothing plays yet');
     // The box the joints and bones are painted in, read from the canvas pixels; the fixture's take holds one still pose.
     const painted = `(() => { const c = ${CANVAS}, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
       for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 0) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
