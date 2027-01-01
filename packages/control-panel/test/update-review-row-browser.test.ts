@@ -117,3 +117,30 @@ test('the Update review heads with the circled arrow, drawn and placed as the do
     assert.equal(arrow.color, arrow.interactive, 'the arrow is in the panel\'s blue');
   });
 });
+
+// The captain's asks for the Update review: "fix scrol placement it need to be moved to right" and "make modal not expands to
+// full height it should stay normal size", the size of the Updating view. A long list scrolls in the log's place at the log's
+// size, so pressing Update keeps the dialog's size, and its bar runs in the dialog's side padding, right of the rows.
+test('a long Update review keeps the Updating size and draws its bar right of the rows', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const base = await panelUrl(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await navigate(fixture(base, 'update-review'), fixtureReady);
+    const show = (call: string) => evaluate(`(async () => { const m = await import('/features/console/rebuild-dialog.ts'), c = m.rebuildProgressDialog({ storage: null, idPrefix: 'ds-example' }); ${call}; return true; })()`);
+    const until = async (expr: string, message: string) => { for (let i = 0; i < 100 && !await evaluate(expr); i++) await sleep(20); assert.ok(await evaluate(expr), message); };
+    const size = `(() => { const r = document.querySelector('dialog[open]').getBoundingClientRect(); return [r.width, r.height]; })()`;
+    const changes = `Array.from({ length: 15 }, (_, i) => ({ sha: String(i % 10).repeat(40), name: 'fix(example): sample change ' + (i + 1), pull: 100 + i, body: 'Sample body.', at: new Date(Date.now() - (i + 1) * 3600000).toISOString() }))`;
+    await show(`c.showReview(m.reviewPresentation({ phase: 'result', read: { checkedMs: Date.now(), repositories: [{ role: 'core', state: 'ok', error: null, defaultBranch: 'main', tip: 'a'.repeat(40), changes: ${changes} }] } }), {})`);
+    const bar = `[...document.querySelectorAll('dialog[open] .ds-scrollbar-y')].find(b => !b.hidden)`;
+    await until(`document.querySelectorAll('dialog[open] .ds-update-changes .item').length === 15 && !!${bar}`, 'the long list scrolls');
+    const review = await evaluate(`(() => { const d = document.querySelector('dialog[open]'), rows = [...d.querySelectorAll('.ds-update-changes .item')].map(r => r.getBoundingClientRect().right);
+      const update = d.querySelector('[data-ds-rebuild-update]').getBoundingClientRect(), track = ${bar}.getBoundingClientRect();
+      return { size: ${size}, rowsEnd: Math.max(...rows), updateEnd: update.right, barStart: track.left, barEnd: track.right, dialogEnd: d.getBoundingClientRect().right }; })()`);
+    assert.equal(review.rowsEnd, review.updateEnd, 'the rows end in line with the Update button');
+    assert.ok(review.barStart >= review.rowsEnd && review.barEnd <= review.dialogEnd, `the bar runs in the dialog's side padding (${review.barStart}-${review.barEnd}, rows end at ${review.rowsEnd}, dialog at ${review.dialogEnd})`);
+    await show(`c.show({ id: 1, kind: 'update', title: 'Update', state: 'running', lines: [], step: 'check', error: null })`);
+    await until(`!!document.querySelector('dialog[open] .ds-copy-block:not([hidden]) .log') && document.querySelector('dialog[open] .ds-update-changes').hidden`, 'Update shows its log');
+    assert.deepEqual(await evaluate(size), review.size, 'the review and the Updating view share one size');
+  });
+});

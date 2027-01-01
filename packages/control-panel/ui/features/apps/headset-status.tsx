@@ -3,20 +3,21 @@ import { refreshCableConnection, useHeadset } from './headset-link.ts';
 
 function useQuest() {
   const headset = useHeadset(), quest = headset.status?.quest;
-  const label = headset.cableRefreshing || !headset.status ? 'Refreshing' : quest?.asleep ? 'Asleep' : quest ? 'Connected' : 'Disconnected';
+  const label = !headset.status ? 'Refreshing' : quest?.asleep ? 'Asleep' : quest ? 'Connected' : 'Disconnected';
   return { ...headset, quest, label, tone: quest?.asleep ? 'warn' as const : quest ? 'ok' as const : 'neutral' as const };
 }
 
 /**
  * The Quest's connection as one badge: Connected, Asleep, Disconnected or Refreshing. Over USB with no Quest found it is
- * a button that refreshes the USB connection; otherwise its name, or why it is not connected, shows on hover.
+ * a button that refreshes the USB connection: only its icon spins meanwhile, so its words and width stay. Otherwise its
+ * name, or why it is not connected, shows on hover.
  */
 function QuestBadge() {
   const { status, connection, cableRefreshing, quest, label, tone } = useQuest();
   const retry = connection === 'cable' && !!status && !quest;
   return <Badge tone={tone} data-headset-status="" data-connected={quest ? '' : undefined}
     action={retry ? { run: () => void refreshCableConnection(), busy: cableRefreshing } : undefined}
-    aria-label={retry ? `${label}. Refresh USB connection` : undefined} {...tip(retry ? 'Refresh USB connection' : quest?.name ?? status?.reason ?? undefined)}>
+    aria-label={retry ? `${label}. ${cableRefreshing ? 'Refreshing' : 'Refresh'} USB connection` : undefined} {...tip(retry ? 'Refresh USB connection' : quest?.name ?? status?.reason ?? undefined)}>
     {label}{retry ? <Icon name="refresh" size="sm" /> : null}
   </Badge>;
 }
