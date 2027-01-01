@@ -6,6 +6,7 @@ export interface ConsoleDebug {
   render(): void;
   setRun(run: unknown): void;
   settingsChanged(projectId?: string | null): void;
+  pluginsChanged(): void;
   [member: string]: any;
 }
 export function composeLayouts(layouts: unknown): unknown;
