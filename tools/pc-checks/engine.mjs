@@ -17,7 +17,7 @@ import { gpuTraceLine, openGpuProfiler } from './gpu-profiler.mjs';
 import { liveSwitchUnavailableReason, renderChosen, renderDrawn, renderFaults, renderGaps, renderPatch, renderResults, renderSetting } from './render-results.mjs';
 import { dialogSettings } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
-import { HEADSET_LAUNCH_PARTS, PREPARATION, partsFor, platformsFor, questReason, selectedParts, stepAt, underSteps } from './parts.mjs';
+import { HEADSET_LAUNCH_PARTS, PREPARATION, partsFor, platformsFor, questReason, selectedParts, stepAt, stepsOf, underSteps } from './parts.mjs';
 import { launchCheck } from './launch-steps.mjs';
 import { familyOf, runsStep, withSplits } from './splits.mjs';
 export { familyOf } from './splits.mjs';
@@ -1090,12 +1090,13 @@ const RUNNERS = {
   async render(run, options, step) {
     const seconds = Math.min(2, secondsOf('render', options)), variants = [];
     // Meta's GPU profiler reads the Quest over the cable during each Foveation lane; without one the lanes still run on the readback.
-    const { profiler, reason } = RENDER_VARIANTS.some(v => v.lane && wants(options, partsFor('render')[RENDER_VARIANTS.indexOf(v)].id)) ? await openGpuProfiler(await panelAdb(run.workspace)) : {};
+    const stepOf = variant => stepsOf('render')[RENDER_VARIANTS.indexOf(variant)].id;
+    const { profiler, reason } = RENDER_VARIANTS.some(v => v.lane && wants(options, stepOf(v))) ? await openGpuProfiler(await panelAdb(run.workspace)) : {};
     if (reason) run.note(`GPU profiler unavailable: ${reason}.`);
     const original = fs.readFileSync(run.headsetSource, 'utf8');
     try {
       for (const variant of RENDER_VARIANTS) {
-        if (!begin(options, partsFor('render')[RENDER_VARIANTS.indexOf(variant)].id)) continue;
+        if (!begin(options, stepOf(variant))) continue;
         step(`${variant.name}: starting ${run.label} on the Quest over the cable.`);
         // Test-only page marker: the runtime makes the projection layer without a depth format (three.js keeps its own depth).
         if (variant.noDepth) fs.appendFileSync(run.headsetSource, '<meta name="app-xr-no-depth" content="on">');
@@ -1892,7 +1893,7 @@ function folderSize(folder) {
 
 // A full run's numbered steps: finding the panel, closing the app and the results, and the check's own. Mode: its lane's start, three worn holds and two live switches; Embedded package: checking the prepared package, restoring Wi-Fi and the forward, one put-on for its library and Wi-Fi off steps, the Wi-Fi off step's own and, for the 3-minute step, its wait (with a put-on, a launch and a second instruction when it runs alone); Microphone: its start and the headset's Stop;
 // Input choices: each start, and when the person answers, what collectInputs numbers; App launch: Open, Relaunch and, on Browser and Desktop, Stop while launching, a second press and each monitor (one step for all monitors), which with finding the panel, closing and the results make 8 on Browser and Desktop and 5 on Headset; Recorder photo and Hands: its five; Headset stereo photos: on each link, its start and four live switches; WebXR Hands: the Browser's start, App launch's Open, its take and its ending, and on each link its start, two live switches and two takes. A relaunch repeats steps, so the total grows rather than being passed.
-const STEP_COUNTS = { wake: 5, connection: (_, options) => 3 + selectedParts(options.check, options.part).length, 'headset-package': (_, options) => { const ids = selectedParts('headset-package', options.part).map(part => part.id), worn = ids.includes('library') || ids.includes('offline'); return 3 + (worn ? 1 : 0) + (ids.includes('offline') ? 1 : 0) + (ids.includes('three-min') ? (worn ? 1 : 3) : 0) + (ids.some(id => id !== 'library') ? 1 : 0); }, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 9, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: (_, options) => 3 + selectedParts('handlook', options.part).reduce((n, part) => n + (part.id === 'vr' ? 4 : 1), 0), 'pointer-input': (_, options) => 3 + 2 * selectedParts(options.check, options.part).length, launch: (_, options) => options.platform === 'headset' ? 5 : 8, recordings: 8, eyes: (_, options) => 3 + 5 * selectedParts('eyes', options.part).length, 'webxr-hands': (_, options) => 3 + selectedParts('webxr-hands', options.part).reduce((n, part) => n + (part.id === 'browser' ? 4 : 5), 0), 'voice-microphone': 5 };
+const STEP_COUNTS = { wake: 5, connection: (_, options) => 3 + selectedParts(options.check, options.part).length, 'headset-package': (_, options) => { const ids = selectedParts('headset-package', options.part).map(part => part.id), worn = ids.includes('library') || ids.includes('offline'); return 3 + (worn ? 1 : 0) + (ids.includes('offline') ? 1 : 0) + (ids.includes('three-min') ? (worn ? 1 : 3) : 0) + (ids.some(id => id !== 'library') ? 1 : 0); }, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: (_, options) => 3 + RENDER_VARIANTS.filter((v, i) => wants(options, stepsOf('render')[i].id)).reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 9, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: (_, options) => 3 + selectedParts('handlook', options.part).reduce((n, part) => n + (part.id === 'vr' ? 4 : 1), 0), 'pointer-input': (_, options) => 3 + 2 * selectedParts(options.check, options.part).length, launch: (_, options) => options.platform === 'headset' ? 5 : 8, recordings: 8, eyes: (_, options) => 3 + 5 * selectedParts('eyes', options.part).length, 'webxr-hands': (_, options) => 3 + selectedParts('webxr-hands', options.part).reduce((n, part) => n + (part.id === 'browser' ? 4 : 5), 0), 'voice-microphone': 5 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */

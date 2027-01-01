@@ -6,6 +6,7 @@ import { SERVING_S } from './headset-package.mjs';
 import { TIMES } from './connection.mjs';
 import { RENDER_VARIANTS } from './summaries.mjs';
 import { TAKE_S } from './webxr-hands-check.mjs';
+import { partsFor, stepsOf } from './parts.mjs';
 
 /** The most a test's All steps may take from Play to its result, and the most its declared waits may add up to. */
 export const LIMIT_S = 300;
@@ -16,6 +17,8 @@ export const LIMIT_S = 300;
  * failure is not one. Read from the constants the checks run with, so a longer wait shows here.
  */
 const hold = id => catalog().find(check => check.id === id).parts[0].seconds;
+/** The live changes of the Render variants test `id` runs, each its own step in the family's order. */
+const liveChanges = id => partsFor(id).reduce((n, part) => n + (RENDER_VARIANTS[stepsOf('render').findIndex(step => step.id === part.id)].live?.length ?? 0), 0);
 const EXTRA = {
   // Delay, Present and Shake hold each step's timeline 62 s, 2 s past the 60 s the catalog shows for it.
   delay: [['Delay timeline margin', 2]],
@@ -24,7 +27,8 @@ const EXTRA = {
   // Mode holds MR at the start, then VR and MR again; the catalog lists the first.
   mode: [['VR and MR again', 2 * hold('mode')]],
   // Render also holds after each live change, beyond each variant's own hold.
-  render: [['After each live change', RENDER_VARIANTS.reduce((n, v) => n + (v.live?.length ?? 0), 0) * hold('render')]],
+  render: [['After each live change', liveChanges('render') * hold('render')]],
+  'render-foveation': [['After each live change', liveChanges('render-foveation') * hold('render-foveation')]],
   'webxr-hands': [['Browser takes', TAKE_S.browser + TAKE_S.ending], ['Quest takes, VR and MR on each link', 4 * TAKE_S.quest]],
   // The wait with the app open ends a minute after adb reads the Quest asleep; an unattended run waits it all.
   wake: [['Falls asleep, up to', WAKE_WAIT_S.asleep], ['Off the head with the app open, up to', WAKE_WAIT_S.again]],
@@ -48,7 +52,7 @@ export function declaredWaits(id) {
  */
 export const EXPECTED_S = {
   hands: 85, delay: 89, sync: 127, record: 40, eyewidth: 140, turn: 640, tune: 5440, scene: 203, cameraview: 175, present: 177,
-  headset: 95, shake: 445, handpresets: 133, render: 339, wake: 258, 'headset-package': 250, mode: 79, inputs: 235,
+  headset: 95, shake: 445, handpresets: 133, render: 176, 'render-foveation': 168, wake: 258, 'headset-package': 250, mode: 79, inputs: 235,
   'installed-package': 85, recordings: 38, eyes: 95, 'webxr-hands': 144, handlook: 177, launch: 138, connection: 178, 'connection-wifi': 227,
   'voice-microphone': 63, 'pointer-input': 234, 'pointer-models': 161,
 };
@@ -61,5 +65,4 @@ export const OVER_LIMIT = {
   tune: 'Split by engine and setting: each TensorRT or CUDA comparison runs on its own, from one kept recording.',
   turn: 'Split into Record (0:40), TensorRT (5:00) and CUDA (5:00), the replays reading a kept recording.',
   shake: 'Split into Sync (3:01) and Smoothing (4:29).',
-  render: 'Split into Anti-aliasing with Render scale (2:56) and Foveation (2:48).',
 };

@@ -34,8 +34,8 @@ const STATES: { what: string; run: CheckRun; title: string; next: boolean }[] = 
   { what: 'a Headset test question', title: part('handlook', 0).name, next: false,
     run: running('handlook', 'headset', { current: part('handlook', 0).id, canAdvance: true, instruction: 'Can you see the app and your hands?',
       prompt: { id: 'look', question: 'Can you see the app and your hands?', choices: ['Yes', 'No', 'Could not tell'] } }) },
-  { what: 'a Headset test waiting for its frame', title: part('render', 7).name, next: true,
-    run: running('render', 'headset', { current: part('render', 7).id, completed: checks.find(item => item.id === 'render')!.parts.slice(0, 7).map(p => p.id), canAdvance: true,
+  { what: 'a Headset test waiting for its frame', title: part('render-foveation', 3).name, next: true,
+    run: running('render-foveation', 'headset', { current: part('render-foveation', 3).id, completed: checks.find(item => item.id === 'render-foveation')!.parts.slice(0, 3).map(p => p.id), canAdvance: true,
       instruction: 'The app is open on the headset but has not drawn an immersive frame yet. Put on the headset and wait for it to track you.' }) },
 ];
 

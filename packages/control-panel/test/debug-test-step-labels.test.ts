@@ -30,17 +30,17 @@ test('Debug Tests labels each step of an All steps run with its own result, not 
 test('Debug Tests labels each step with the newest saved result that reached it', () => {
   const all = run('all', 'failed', 'aa-off', ['auto', 'aa-on'], { auto: 'recorded', 'aa-on': 'recorded', 'aa-off': 'failed' });
   const stopped = run('scale-150', 'stopped', 'scale-150', [], { 'scale-150': 'stopped' });
-  const foveation = run('foveation-live', 'recorded', 'foveation-live', ['foveation-live'], { 'foveation-live': 'recorded' });
-  assert.deepEqual(words(stepLabels(render, [foveation, stopped, all], null)),
-    { all: 'Failed', auto: 'Done', 'aa-on': 'Done', 'aa-off': 'Failed', 'scale-150': 'Stopped', 'foveation-live': 'Done' });
+  const live = run('live-layer', 'recorded', 'live-layer', ['live-layer'], { 'live-layer': 'recorded' });
+  assert.deepEqual(words(stepLabels(render, [live, stopped, all], null)),
+    { all: 'Failed', auto: 'Done', 'aa-on': 'Done', 'aa-off': 'Failed', 'scale-150': 'Stopped', 'live-layer': 'Done' });
   // Anti-aliasing Off run again on its own, and done this time.
   const again = run('aa-off', 'recorded', 'aa-off', ['aa-off'], { 'aa-off': 'recorded' });
-  assert.equal(stepLabels(render, [again, foveation, stopped, all], null).get('aa-off')?.word, 'Done');
+  assert.equal(stepLabels(render, [again, live, stopped, all], null).get('aa-off')?.word, 'Done');
   // A newer All steps run stopped on Defaults, its first step: that step and All steps take its outcome, and the steps it
   // never reached keep their older labels.
   const newer = run('all', 'stopped', 'auto', [], { auto: 'stopped' });
-  assert.deepEqual(words(stepLabels(render, [newer, again, foveation, stopped, all], null)),
-    { all: 'Stopped', auto: 'Stopped', 'aa-on': 'Done', 'aa-off': 'Done', 'scale-150': 'Stopped', 'foveation-live': 'Done' });
+  assert.deepEqual(words(stepLabels(render, [newer, again, live, stopped, all], null)),
+    { all: 'Stopped', auto: 'Stopped', 'aa-on': 'Done', 'aa-off': 'Done', 'scale-150': 'Stopped', 'live-layer': 'Done' });
   assert.deepEqual(words(stepLabels(render, [], null)), {}, 'a test with no results has no labels');
 });
 
@@ -48,8 +48,8 @@ test('Debug Tests keeps Done on each step that did its part when the run is inco
   const ids = render.parts.map(part => part.id), done = Object.fromEntries(ids.map(id => [id, 'recorded' as const]));
   assert.deepEqual(words(stepLabels(render, [run('all', 'incomplete', ids.at(-1)!, ids, done)], null)), { all: 'Incomplete', ...Object.fromEntries(ids.map(id => [id, 'Done'])) });
   assert.deepEqual(words(stepLabels(render, [run('auto', 'incomplete', 'auto', ['auto'], { auto: 'recorded' })], null)), { auto: 'Done' }, 'a step run alone');
-  const labels = stepLabels(render, [run('foveation-one', 'incomplete', 'foveation-one', ['foveation-one'], { 'foveation-one': 'incomplete' }), run('all', 'interrupted', 'aa-on', ['auto'], { auto: 'recorded', 'aa-on': 'interrupted' })], null);
-  assert.deepEqual([...labels], [['all', { word: 'Interrupted', tone: 'err' }], ['auto', { word: 'Done', tone: 'ok' }], ['aa-on', { word: 'Interrupted', tone: 'err' }], ['foveation-one', { word: 'Incomplete', tone: 'warn' }]]);
+  const labels = stepLabels(render, [run('live-layer', 'incomplete', 'live-layer', ['live-layer'], { 'live-layer': 'incomplete' }), run('all', 'interrupted', 'aa-on', ['auto'], { auto: 'recorded', 'aa-on': 'interrupted' })], null);
+  assert.deepEqual([...labels], [['all', { word: 'Interrupted', tone: 'err' }], ['auto', { word: 'Done', tone: 'ok' }], ['aa-on', { word: 'Interrupted', tone: 'err' }], ['live-layer', { word: 'Incomplete', tone: 'warn' }]]);
 });
 
 test('Debug Tests shows a result saved before steps kept their own only on All steps and on a step run alone', () => {

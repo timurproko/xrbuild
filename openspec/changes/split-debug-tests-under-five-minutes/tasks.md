@@ -16,8 +16,8 @@
 
 ## 4. Headset Render variants
 
-- [ ] 4.1 Headset Render variants is two tests, Anti-aliasing with Render scale, and Foveation, each with its own waits, and leaves the list
-- [ ] 4.2 Test: each Render test runs and counts only its own variants
+- [x] 4.1 Headset Render variants is two tests, Anti-aliasing with Render scale, and Foveation, each with its own waits, and leaves the list
+- [x] 4.2 Test: each Render test runs and counts only its own variants
 
 ## 5. Hand shake by speed
 

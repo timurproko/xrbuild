@@ -2283,6 +2283,21 @@ test('Next in Render before a frame goes on with the readback missing and the re
   assert.match(log, /Start stages over cable \(moved on before the first drawn frame\): preparing the copy [\d.]+ s/);
 });
 
+// Each Render test runs only its own variants, in the family's order, and counts only their steps: three, one per variant
+// and one per live change. Next, pressed here so the test need not wait for readbacks, skips the live changes.
+test('All steps of each Headset Render test starts only its own variants and counts only their steps', async t => {
+  for (const [check, total, names] of [['render', 3 + 5 + 4, ['Defaults', 'Anti-aliasing On', 'Anti-aliasing Off', 'Render scale 150%', 'Anti-aliasing and Render scale while running']],
+    ['render-foveation', 3 + 4 + 4, ['Foveation 0 at startup', 'Foveation 1 at fresh startup', 'Foveation, Anti-aliasing Off', 'Foveation, Anti-aliasing On, layer without depth']]]) {
+    const panel = await questPanel(t, { launch: 'open-until-frame', states: WAITING, check, part: 'all' });
+    const press = new AbortController();
+    const [file] = await panel.run({ instruction: pressOn(press, /^Put on the headset$/), advance: holdOf(press), reading: () => {} });
+    const log = fs.readFileSync(file, 'utf8'), started = [...log.matchAll(/Step \d+ of \d+: (.+?): starting /g)].map(match => match[1]);
+    assert.deepEqual(started.map(name => names.find(start => name.startsWith(start))), names, `${check}: ${started.join(' | ')}`);
+    assert.match(log, new RegExp(`Step 1 of ${total}: `), check);
+    assert.equal(/jagged edges/.test(log), check === 'render', `${check}: only Defaults says what Auto does`);
+  }
+});
+
 test('Next in Mode after the first frame skips the hold but still reads the session and marks it moved on', async t => {
   const panel = await questPanel(t, { launch: 'immediate', states: [QUEST_DRAWN], check: 'mode', part: 'cable-xr-dev' });
   const press = new AbortController(), readings = [], started = Date.now();

@@ -111,3 +111,15 @@ The Headset tests Live Pointer and Realistic models and Live Input SHALL run eac
 #### Scenario: All steps of Realistic models and Live Input
 - **WHEN** All steps of Realistic models and Live Input runs
 - **THEN** it runs Realistic models, then Live Input, each on its own run, and asks none of Live Pointer's questions
+
+### Requirement: The headset Render check runs three Foveation lanes
+
+Headset Render: Foveation, `render-foveation`, the Foveation part of check 14, SHALL run three Foveation lanes, each starting at Foveation 0 and changing to 1 while running: Anti-aliasing Auto, Anti-aliasing Off, and Anti-aliasing On with the test-only no-depth marker. It SHALL log the draw path, layer depth and multisample extension the page reports. Check 14, `render`, SHALL keep Anti-aliasing and Render scale, with their own waits.
+
+#### Scenario: The marker lane
+- **WHEN** the Anti-aliasing On lane runs
+- **THEN** the page carries the no-depth marker for that lane only and the disposable copy is restored afterwards
+
+#### Scenario: Each Render test runs its own variants
+- **WHEN** All steps of either Headset Render test runs
+- **THEN** it starts only its own variants in the family's order, counts only their steps, and only the Anti-aliasing and Render scale test says what Auto does
