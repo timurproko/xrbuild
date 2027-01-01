@@ -7,7 +7,7 @@ import type { LidReply, LidRequest } from './lid-worker.ts';
 import { voiceAssetHosts } from '../asset-hosts.ts';
 
 export interface WorkerEngineOptions {
-  /** Servers holding the WebAssembly build and the model files; without them the public hosts. A test serves its own. */
+  /** Overrides the managed or packaged WebAssembly and model hosts; public pages use public hosts by default. */
   hosts?: { runtime?: string; models?: string };
   /** The workers to talk to; a test passes its own. */
   workers?: { asr: Worker; lid: Worker };

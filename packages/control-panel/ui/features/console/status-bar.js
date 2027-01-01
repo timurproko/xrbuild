@@ -197,6 +197,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     // Running maintenance takes the bar's item place, so the bar never offers a greyed Rebuild or Update beside it. An
     // app's own build is maintenance only while Rebuild is needed: a Run builds its app too.
     let label = closed || away ? '' : workingLabel(activeKinds) || (updateQueued ? UPDATE_WAITING_LABEL : '');
+    const tooltipLabel = label;
     if (label === PROGRESS_LABELS['voice-model-download']) {
       const job = [...(doc.xrbConsole?.jobs.values() ?? [])].find(item => item.kind === 'voice-model-download' && item.state === 'running');
       if (job?.progress?.total) label += ` ${Math.min(100, Math.floor(job.progress.at * 100 / job.progress.total))}%`;
@@ -204,7 +205,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const hidesChips = chipsHiddenWhileWorking(activeKinds, label);
     for (const [id, entry] of items) entry.view.hidden = !entry.inMenu && (away || hidesChips || !visible.includes(id));
     working.hidden = !label;
-    if (label) Object.assign(working, { label, tooltip: label === UPDATE_WAITING_LABEL ? 'Update starts by itself when the running app stops' : `${label} is running: Jobs shows its progress` });
+    if (label) Object.assign(working, { label, tooltip: tooltipLabel === UPDATE_WAITING_LABEL ? 'Update starts by itself when the running app stops' : `${tooltipLabel} is running: Jobs shows its progress` });
     reloading.hidden = !away || closed;
     if (away) reloading.tooltip = doc.xrbPanelAwayDetail || 'The page stays as it is and the panel returns in a moment';
   };

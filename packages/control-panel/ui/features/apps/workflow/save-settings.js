@@ -177,7 +177,11 @@ export async function saveSettings(p, form, changedName, field = null) {
     }
     const componentSettings = { ...m.componentSettings, [group.id]: { ...m.componentSettings?.[group.id], [name]: chosen } };
     // A conflicting library edit must remain available for Retry, unlike invalid app-defined input.
-    return queueAppManifest(p, previousManifest, { ...m, componentSettings }, { rollbackOnError: false });
+    const saving = queueAppManifest(p, previousManifest, { ...m, componentSettings }, { rollbackOnError: false });
+    if (group.id === 'bundled:voice-assistant' && name === 'languages') return saving.then(() => {
+      if (!settingsWriter.entry(p.id)?.error) document.dispatchEvent(new CustomEvent('voice-languages-saved', { detail: { id: p.id } }));
+    });
+    return saving;
   }
   if (changedName === 'platform-choice') m = selectPlatform(m, get('platform-choice'));
   // Live version is a deployment decision handled by its own confirmed flow, never a manifest save.

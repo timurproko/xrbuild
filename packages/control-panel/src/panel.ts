@@ -2862,7 +2862,7 @@ export class Panel {
       if (method === 'GET') {
         const missing = await missingVoiceFiles(this.repo, this.workspace, files);
         const job = this.jobs.list().findLast(item => item.kind === 'voice-model-download' && item.projectId === p.id && ['queued', 'running'].includes(item.state));
-        sendJson(res, 200, { size: files.reduce((sum, file) => sum + file.size, 0), files: files.map(({ id, size, languages }) => ({ id, size, languages })), missing: missing.map(file => file.id), job: job ? jobSummary(job) : null });
+        sendJson(res, 200, { size: files.reduce((sum, file) => sum + file.size, 0), missingSize: missing.reduce((sum, file) => sum + file.size, 0), files: files.map(({ id, size, languages }) => ({ id, size, languages })), missing: missing.map(file => file.id), job: job ? jobSummary(job) : null });
       } else {
         const body = await readJson<{ acceptTerms?: unknown }>(req);
         if (body.acceptTerms !== true) throw new HttpError(400, 'Accept the Gemma Terms of Use before downloading');
@@ -2877,7 +2877,6 @@ export class Panel {
       }
       return true;
     }
-    if (method === 'POST' && rest.length === 1 && ['build-web', 'rebuild-app'].includes(rest[0])) await this.refuseMissingVoiceFiles(this.manifestOf(p));
     if (await packagingProjectRoute(packagingProjectPort(this), method, p, rest, req, res)) return true;
     if (await publishingProjectRoute(this.publishing, method, p, rest, req, res)) return true;
     if (rebuildProjectRoute(this.rebuild, method, p, rest, req, res)) return true;

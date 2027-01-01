@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, Badge, Button, Flex, IconButton } from '../../../design-system/components/index.ts';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Badge, Button, IconButton, Notice } from '../../../design-system/components/index.ts';
 import { projectUrl } from '../../apps/app-icon.ts';
 import { askIn } from '../../apps/ask-dialog-controller.js';
 
@@ -10,7 +10,7 @@ interface Job {
   error?: string | null;
 }
 interface ModelFile { id: string; size: number; languages?: string[] }
-interface ModelStatus { size: number; files: ModelFile[]; missing: string[]; job: Job | null }
+interface ModelStatus { size: number; missingSize: number; files: ModelFile[]; missing: string[]; job: Job | null }
 const saved = new Map<string, ModelStatus>();
 const bytes = (size: number) => `${(size / 1_000_000).toFixed(1)} MB`;
 const packNames: Record<string, string> = { 'speech-en-ru-uk': 'en-ru-uk', 'speech-pl-cs-sk': 'pl-cs-sk', 'speech-fr-de': 'fr-de' };
@@ -38,14 +38,21 @@ async function json<T>(url: string, init?: RequestInit): Promise<T> {
 export function VoiceModels({ projectId, onAttention }: { projectId: string; onAttention: (value: boolean) => void }) {
   const [status, setStatus] = useState<ModelStatus | null>(() => saved.get(projectId) ?? null);
   const [problem, setProblem] = useState('');
+  const request = useRef(0);
   const url = `${projectUrl(projectId)}/voice-models`;
   const refresh = useCallback(async () => {
+    const version = ++request.current;
     try {
       const next = await json<ModelStatus>(url, { cache: 'no-store' });
-      saved.set(projectId, next); setStatus(next); setProblem('');
-    } catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
+      if (version === request.current) { saved.set(projectId, next); setStatus(next); setProblem(''); }
+    } catch (error) { if (version === request.current) setProblem(error instanceof Error ? error.message : String(error)); }
   }, [projectId, url]);
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    const onSaved = (event: Event) => { if ((event as CustomEvent<{ id: string }>).detail.id === projectId) void refresh(); };
+    document.addEventListener('voice-languages-saved', onSaved);
+    return () => { request.current++; document.removeEventListener('voice-languages-saved', onSaved); };
+  }, [projectId, refresh]);
   useEffect(() => { onAttention(!!status && (status.missing.length > 0 || !!status.job)); }, [status, onAttention]);
   const jobId = status?.job?.id;
   useEffect(() => {
@@ -72,7 +79,7 @@ export function VoiceModels({ projectId, onAttention }: { projectId: string; onA
     if (!status) return;
     const accepted = await askIn(selector => document.querySelector<HTMLElement>(selector), {
       title: 'Download voice models?',
-      message: `${bytes(status.size)} for this app's settings.\n\nSpeech packs: ${packList(status.files).join('; ') || 'none selected'}. Voice and language detection and the FunctionGemma 270M commands model are included.\n\nThe files are shared by voice apps on this PC. TinyASR is Apache-2.0; FunctionGemma is provided under the Gemma Terms of Use. Accept the terms to download the commands model.`,
+      message: `${bytes(status.missingSize)} to download for this app's settings.\n\nSelected speech packs: ${packList(status.files).join('; ') || 'none selected'}. This app also uses voice and language detection and the FunctionGemma 270M commands model.\n\nThe files are shared by voice apps on this PC. TinyASR is Apache-2.0; FunctionGemma is provided under the Gemma Terms of Use. Accept the terms to download the commands model.`,
       link: 'https://ai.google.dev/gemma/terms', ok: 'Accept and download', cancel: 'Cancel',
     });
     if (!accepted) return;
@@ -96,19 +103,16 @@ export function VoiceModels({ projectId, onAttention }: { projectId: string; onA
   };
   const progress = status?.job?.progress;
   const percent = progress?.total ? Math.min(100, Math.floor(progress.at * 100 / progress.total)) : 0;
+  const detail = status ? breakdown(status.missing.length ? status.files.filter(file => status.missing.includes(file.id)) : status.files) : '';
   return <section className="ds-stack settings-subgroup ds-section-divider" aria-label="Models">
     <h3 className="ds-section-label">Models</h3>
-    <Alert role="status" style={status && (status.job || !status.missing.length) ? {
-      color: 'var(--ds-text-secondary)', background: 'var(--ds-surface-subtle)',
-      borderInlineStart: `3px solid ${status.job ? 'var(--ds-interactive)' : 'var(--ds-success)'}`,
-    } : undefined}><Flex align="center" justify="between" gap={12}>
-      {status?.job ? <span>Downloading voice models: {percent}% of {bytes(status.size)}</span>
-        : status ? <span><Badge tone={status.missing.length ? 'warn' : 'ok'}>{status.missing.length ? 'Prerequisite' : 'On this PC'}</Badge> {status.missing.length ? 'Voice models for this app are not on this PC: ' : ''}{bytes(status.size)}{breakdown(status.files) ? ` · ${breakdown(status.files)}` : ''}</span>
-          : <span>Voice models</span>}
-      {status?.job ? <Button size="sm" onClick={() => void cancel()}>Cancel</Button>
+    <Notice tone={status?.job ? 'info' : status && !status.missing.length ? 'ok' : 'warn'}
+      message={status?.job ? `Downloading voice models: ${percent}% of ${bytes(progress?.total ?? status.missingSize)}`
+        : status ? <><Badge tone={status.missing.length ? 'warn' : 'ok'}>{status.missing.length ? 'Prerequisite' : 'On this PC'}</Badge> {status.missing.length ? 'Voice models for this app are not on this PC: ' : ''}{bytes(status.missing.length ? status.missingSize : status.size)}{detail ? ` · ${detail}` : ''}</>
+          : 'Voice models'}
+      value={status?.job ? <Button size="sm" onClick={() => void cancel()}>Cancel</Button>
         : status && !status.missing.length ? <IconButton size="sm" icon="folder" label="Open models folder" tooltip="Open models folder" onClick={() => void openFolder()} />
-          : <Button size="sm" disabled={!status} onClick={() => void download()}>{status ? 'Download' : 'Refreshing'}</Button>}
-    </Flex></Alert>
+          : <Button size="sm" disabled={!status} onClick={() => void download()}>{status ? 'Download' : 'Refreshing'}</Button>} />
     {problem ? <Alert tone="error" role="alert">{problem}</Alert> : null}
   </section>;
 }

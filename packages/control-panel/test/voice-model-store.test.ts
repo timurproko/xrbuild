@@ -32,7 +32,7 @@ test('approved model store refuses a changed file and keeps verified downloads',
   const changed = Buffer.from(data); changed[changed.length - 1] ^= 0xff;
   await fs.writeFile(stored, changed);
   assert.deepEqual((await missingVoiceFiles(core, workspace, [recording])).map(file => file.id), ['recorded-english']);
-  await assert.rejects(requireVoiceFiles(core, workspace, [recording]), /Download voice models before continuing: speech-models\/en-color-blue\.wav/);
+  await assert.rejects(requireVoiceFiles(core, workspace, [recording]), /Download voice models in the App card's Models row before continuing: speech-models\/en-color-blue\.wav/);
 });
 
 test('approved download cancellation never publishes partial files', async t => {

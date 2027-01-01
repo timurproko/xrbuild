@@ -8,7 +8,7 @@ import { componentSettingsFixture } from './component-settings.fixture.ts';
 
 async function voiceFixture(t: TestContext) {
   const voice = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/app.json'), 'utf8'));
-  const f = await componentSettingsFixture(t, { launcher: { inputs: ['mouse', 'keyboard'], componentLibraries: voice.componentLibraries }, libraries: { 'voice-assistant': voice.componentLibrary } });
+  const f = await componentSettingsFixture(t, { launcher: { inputs: ['mouse', 'keyboard'], scripts: { build: 'build' }, componentLibraries: voice.componentLibraries }, libraries: { 'voice-assistant': voice.componentLibrary } });
   const catalogue = path.join(f.core, 'embedded/projects/core/voice-assistant/voice-files.json');
   await fs.mkdir(path.dirname(catalogue), { recursive: true });
   await fs.copyFile(path.join(REPO, 'embedded/projects/core/voice-assistant/voice-files.json'), catalogue);
@@ -35,7 +35,15 @@ test('approved download requires acceptance before the loopback fixture is store
   const url = 'https://huggingface.co/test/recorded-english';
   const file = { id: 'recorded-english', url, path: 'speech-models/en-color-blue.wav', size: 61518,
     sha256: '5bc09bf170d94138bb20cefd6b2bef8da91d24085ba4f7e789f0d38a62c41086', license: 'fixture' };
-  await fs.writeFile(path.join(f.core, 'embedded/projects/core/voice-assistant/voice-files.json'), JSON.stringify({ version: 1, files: [file] }));
+  const present = { ...file, id: 'existing-recording', path: 'speech-models/existing.wav' };
+  await fs.writeFile(path.join(f.core, 'embedded/projects/core/voice-assistant/voice-files.json'), JSON.stringify({ version: 1, files: [present, file] }));
+  const existing = path.join(f.workspace, 'models/voice-assistant', present.path);
+  await fs.mkdir(path.dirname(existing), { recursive: true });
+  await fs.writeFile(existing, data);
+  const status = await f.request('GET', `${f.route}/voice-models`);
+  assert.equal(status.json.size, 123036);
+  assert.equal(status.json.missingSize, 61518);
+  assert.deepEqual(status.json.missing, ['recorded-english']);
   const host = createServer((_req, res) => res.end(data));
   await new Promise<void>(resolve => host.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise<void>((resolve, reject) => host.close(error => error ? reject(error) : resolve())));
@@ -56,7 +64,7 @@ test('approved download requires acceptance before the loopback fixture is store
   assert.deepEqual(await fs.readFile(path.join(f.workspace, 'models/voice-assistant', file.path)), data);
 });
 
-for (const action of ['preview', 'build-web', 'package'] as const) test(`approved ${action} names missing voice files`, async t => {
+for (const action of ['preview', 'package'] as const) test(`approved ${action} names missing voice files`, async t => {
   const f = await voiceFixture(t);
   let body: object = {};
   if (action === 'preview') {
@@ -79,7 +87,22 @@ for (const action of ['preview', 'build-web', 'package'] as const) test(`approve
   try {
     const result = await f.request('POST', `${f.route}/${action}`, body);
     assert.equal(result.status, 409);
-    assert.match(result.json.error, /Download voice models before continuing:.*commands\/config\.json/);
+    assert.match(result.json.error, /Download voice models in the App card's Models row before continuing:.*commands\/config\.json/);
+  } finally {
+    for (const job of f.server.panel.jobs.active()) f.server.panel.jobs.cancel(job.id);
+    release();
+  }
+});
+
+for (const action of ['build-web', 'rebuild-app'] as const) test(`approved missing-model guard does not block ${action}`, async t => {
+  const f = await voiceFixture(t);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  f.server.panel.jobs.beforeStart = () => gate;
+  try {
+    const result = await f.request('POST', `${f.route}/${action}`, {});
+    assert.equal(result.status, 202);
+    assert.equal(result.json.kind, 'web-build');
   } finally {
     for (const job of f.server.panel.jobs.active()) f.server.panel.jobs.cancel(job.id);
     release();

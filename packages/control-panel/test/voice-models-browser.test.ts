@@ -20,7 +20,7 @@ test('approved Models dialog requires acceptance and keeps settings available wh
   await fs.writeFile(catalogue, JSON.stringify({ version: 1, files: [file] }));
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  const host = createServer((_req, res) => { void gate.then(() => res.end(data)); });
+  const host = createServer((_req, res) => { res.write(data.subarray(0, 1024)); void gate.then(() => res.end(data.subarray(1024))); });
   await new Promise<void>(resolve => host.listen(0, '127.0.0.1', resolve));
   t.after(() => { release(); return new Promise<void>((resolve, reject) => host.close(error => error ? reject(error) : resolve())); });
   const address = host.address(); assert.ok(address && typeof address !== 'string');
@@ -58,6 +58,8 @@ test('approved Models dialog requires acceptance and keeps settings available wh
       await until(`!!document.querySelector('dialog[open]')`);
       await evaluate(`Array.from(document.querySelectorAll('dialog[open] button')).find(b => b.textContent.trim() === 'Accept and download').click()`);
       await until(`${models}.textContent.includes('Downloading voice models')`);
+      await until(`document.querySelector('[data-status-working]')?.textContent.includes('%')`);
+      assert.equal(await evaluate(`document.querySelector('[data-status-working]').dataset.tooltip`), 'Downloading voice models is running: Jobs shows its progress');
       await capture('voice-models-fixture-downloading.png');
       const listening = `document.querySelector('.app-settings-card [name="componentSettings.bundled:voice-assistant.listening"]')`;
       await evaluate(`${listening}.parentElement.querySelector('.dropdown-btn').click()`);
@@ -75,5 +77,34 @@ test('approved Models dialog requires acceptance and keeps settings available wh
       assert.equal(await evaluate('window.folderPosts'), 1);
       assert.deepEqual(await fs.readFile(path.join(f.workspace, 'models/voice-assistant', file.path)), data);
     } finally { release(); }
+  });
+});
+
+test('approved Models row follows saved language selection and shows the real catalogue sizes', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const voice = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/app.json'), 'utf8'));
+  const f = await componentSettingsFixture(t, { launcher: { inputs: ['mouse', 'keyboard'], componentLibraries: voice.componentLibraries }, libraries: { 'voice-assistant': voice.componentLibrary } });
+  const catalogue = path.join(f.core, 'embedded/projects/core/voice-assistant/voice-files.json');
+  await fs.mkdir(path.dirname(catalogue), { recursive: true });
+  await fs.copyFile(path.join(REPO, 'embedded/projects/core/voice-assistant/voice-files.json'), catalogue);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 1000, deviceScaleFactor: 1, mobile: false });
+    const until = async (expr: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
+    const models = `document.querySelector('[aria-label="Models"]')`;
+    await until(`${models}?.textContent.includes('725.3 MB')`);
+    const text = await evaluate(`${models}.textContent`);
+    for (const part of ['Speech packs 97.5 MB', 'Language detection 3.9 MB', 'Voice detection 1.9 MB', 'Commands model and tokenizer 590.8 MB', 'Commands runtime 29.5 MB', 'Speech runtime 1.8 MB']) assert.ok(text.includes(part), part);
+    await evaluate(`${models}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+    if (process.env.XRB_PROOF_DIR) {
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, 'voice-models-real-catalogue-missing.png'), Buffer.from(image.data, 'base64'));
+    }
+    const languages = `document.querySelector('.app-settings-card [name="componentSettings.bundled:voice-assistant.languages"]')`;
+    await evaluate(`${languages}.parentElement.querySelector('.dropdown-btn').click()`);
+    await until(`!!Array.from(document.querySelectorAll('[role="option"]')).find(o => o.textContent.trim() === 'Polish')`);
+    await evaluate(`Array.from(document.querySelectorAll('[role="option"]')).find(o => o.textContent.trim() === 'Polish').click()`);
+    await until(`${models}?.textContent.includes('693.5 MB')`);
+    assert.match(await evaluate(`${models}.textContent`), /Speech packs 65\.7 MB/);
   });
 });

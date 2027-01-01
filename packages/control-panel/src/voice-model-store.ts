@@ -78,7 +78,7 @@ export async function missingVoiceFiles(core: string, workspace: string, files: 
 /** Run and Build name every missing or damaged file so it can be downloaded again. */
 export async function requireVoiceFiles(core: string, workspace: string, files: readonly VoiceFile[]): Promise<void> {
   const missing = await missingVoiceFiles(core, workspace, files);
-  if (missing.length) throw new HttpError(409, `Download voice models before continuing: ${missing.map(file => file.path).join(', ')}`);
+  if (missing.length) throw new HttpError(409, `Download voice models in the App card's Models row before continuing: ${missing.map(file => file.path).join(', ')}`);
 }
 
 export interface VoiceDownloadOptions {
