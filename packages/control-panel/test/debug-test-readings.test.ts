@@ -60,9 +60,21 @@ test('a Rendering reading keeps the layer kind and its multisampling before and 
     chosen:{ antialias:'auto', renderScale, foveation:0.5 }, ...extra });
   const shared = shareReading({ label:'Rendering', document:'doc-4', lane:'XR Build Dev', before:readback(true, 1),
     after:[readback(false, 1), readback(false, 1.5), null, readback(undefined, 1, { layer:'base' }), readback(true, 1, { layer:'quad', layerAntialias:'yes' })] });
-  assert.deepEqual(shared.renderBefore, { width:3360, height:1760, scale:1, antialias:true, foveation:0.5, layer:'projection', layerAntialias:true });
+  assert.deepEqual(shared.renderBefore, { width:3360, height:1760, scale:1, antialias:true, foveation:0.5, layer:'projection', layerAntialias:true, ignoreDepthValues:null, multisampledRenderToTexture:null, drawPath:null });
   assert.deepEqual(shared.renderAfter?.map(r => r && [r.layer, r.layerAntialias, r.scale]),
     [['projection', false, 1], ['projection', false, 1.5], null, ['base', null, 1], [null, null, 1]]);
+});
+
+// XR2-1151 part foveation-readings: whether Foveation reaches the Quest's drawing is in report.json: the layer's ignoreDepthValues,
+// the multisample extension, how three.js draws into the layer, and the GPU profiler's eye surface per Foveation step.
+test('a Rendering reading keeps the draw path and the GPU profiler traces, and drops anything else', () => {
+  const readback = { contextAntialias:true, layer:'projection', width:3360, height:1760, foveation:0, foveationSupported:true, framebufferScale:1, ignoreDepthValues:false,
+    multisampledRenderToTexture:true, drawPath:'copy', chosen:{ antialias:'auto', renderScale:1, foveation:0 } };
+  const shared = shareReading({ label:'Rendering', before:readback, after:[{ ...readback, ignoreDepthValues:'no', drawPath:'blit' }],
+    gpu:[{ step:'Foveation 0', surface:{ width:3360, height:1760, msaa:4, bins:60, ms:6.12, stages:[{ name:'Render', ms:5.1 }] }, tracedBins:60, foveatedBins:0, device:'private' }, null] });
+  assert.deepEqual([shared.renderBefore?.ignoreDepthValues, shared.renderBefore?.multisampledRenderToTexture, shared.renderBefore?.drawPath], [false, true, 'copy']);
+  assert.deepEqual([shared.renderAfter?.[0]?.ignoreDepthValues, shared.renderAfter?.[0]?.drawPath], [null, null]);
+  assert.deepEqual(shared.gpuTraces, [{ step:'Foveation 0', width:3360, height:1760, msaa:4, bins:60, ms:6.12, stages:[{ name:'Render', ms:5.1 }], foveatedBins:0, tracedBins:60 }, null]);
 });
 
 // The ask: Desktop > Recorder photo and Hands writes its results into report.json, not only its log: whether the photo and

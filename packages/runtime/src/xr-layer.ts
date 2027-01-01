@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { getHostInfo } from './host.ts';
 import type { RenderingSettings } from './rendering-settings.ts';
 
+/** How three.js draws into the projection layer: into it, into it multisampled by the browser, or into its own buffer then copied in. */
+export type DrawPath = 'direct' | 'direct-multisampled' | 'copy';
+
 /** What a headset session's drawing layer is made with: pixels per pixel of each eye, and 4 samples per pixel or none. */
 export interface XrLayerValues { scale: number; antialias: boolean }
 
@@ -57,9 +60,13 @@ export class XrLayerBinding {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly rendering: () => Pick<RenderingSettings, 'renderScale' | 'antialias'>;
 
-  constructor(renderer: THREE.WebGLRenderer, rendering: () => Pick<RenderingSettings, 'renderScale' | 'antialias'>) {
+  private readonly withoutDepth: () => boolean;
+
+  /** `withoutDepth`: the test-only page marker that asks for a projection layer made with no depth format. */
+  constructor(renderer: THREE.WebGLRenderer, rendering: () => Pick<RenderingSettings, 'renderScale' | 'antialias'>, withoutDepth: () => boolean = () => false) {
     this.renderer = renderer;
     this.rendering = rendering;
+    this.withoutDepth = withoutDepth;
   }
 
   private wanted(): XrLayerValues {
@@ -75,9 +82,17 @@ export class XrLayerBinding {
    * multisampling as the browser reports it, an XRWebGLLayer's own `antialias` or the samples of the target three.js
    * draws a projection layer through. Each is left out until known.
    */
-  reading(layer: XRWebGLLayer | XRProjectionLayer): { framebufferScale?: number; layerAntialias?: boolean } {
-    const layerAntialias = 'textureWidth' in layer ? this.current && this.current.samples > 0 : layer.antialias;
-    return { ...(this.built ? { framebufferScale: this.built.scale } : {}), ...(typeof layerAntialias === 'boolean' ? { layerAntialias } : {}) };
+  reading(layer: XRWebGLLayer | XRProjectionLayer): { framebufferScale?: number; layerAntialias?: boolean; ignoreDepthValues?: boolean; multisampledRenderToTexture: boolean; drawPath?: DrawPath } {
+    const projection = 'textureWidth' in layer;
+    const layerAntialias = projection ? this.current && this.current.samples > 0 : layer.antialias;
+    const ignoreDepthValues = typeof layer.ignoreDepthValues === 'boolean' ? layer.ignoreDepthValues : undefined;
+    const multisampledRenderToTexture = this.renderer.extensions?.has?.('WEBGL_multisampled_render_to_texture') === true;
+    // three.js 0.188 draws into its own 4-sample buffer and blits into the layer when its target multisamples and the layer
+    // keeps depth (resolveDepthBuffer) or the extension is missing; otherwise it draws into the layer itself.
+    const drawPath: DrawPath | undefined = !projection ? 'direct' : !this.current ? undefined
+      : this.current.samples === 0 ? 'direct' : ignoreDepthValues !== false && multisampledRenderToTexture ? 'direct-multisampled' : 'copy';
+    return { ...(this.built ? { framebufferScale: this.built.scale } : {}), ...(typeof layerAntialias === 'boolean' ? { layerAntialias } : {}),
+      ...(ignoreDepthValues === undefined ? {} : { ignoreDepthValues }), multisampledRenderToTexture, ...(drawPath ? { drawPath } : {}) };
   }
 
   /** Starts `session` with a layer made from the current values. */
@@ -141,6 +156,15 @@ export class XrLayerBinding {
       const antialias = values.antialias;
       undo.push(shadow(globalThis, 'XRWebGLLayer', class extends Layer {
         constructor(s: XRSession, gl: WebGLRenderingContext | WebGL2RenderingContext, init?: XRWebGLLayerInit) { super(s, gl, { ...init, antialias }); }
+      }));
+    }
+    // A projection layer made with no depth format reports ignoreDepthValues true, so three.js keeps its own depth.
+    if (this.withoutDepth() && projectionLayers()) {
+      const binding = (globalThis as unknown as { XRWebGLBinding: { prototype: { createProjectionLayer(init: { depthFormat?: unknown }): unknown } } }).XRWebGLBinding.prototype;
+      const make = binding.createProjectionLayer;
+      undo.push(shadow(binding, 'createProjectionLayer', function (this: unknown, init: { depthFormat?: unknown }) {
+        const { depthFormat: _depth, ...rest } = init;
+        return make.call(this, rest);
       }));
     }
     try {

@@ -1634,6 +1634,70 @@ test('headset Render check changes Anti-aliasing and Render scale in one run and
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
+// XR2-1151 part foveation-readings: the readback names the draw path, and each Foveation lane ends with whether Foveation reached the drawing.
+test('Foveation lanes start at 0, change to 1, and each ends with whether the drawing got coarser bins', () => {
+  assert.deepEqual(RENDER_VARIANTS.filter(v => v.lane).map(v => [v.lane, v.render, v.live[0], !!v.noDepth]), [
+    ['Anti-aliasing Auto', { foveation: 0 }, 1, false],
+    ['Anti-aliasing Off', { antialias: 'off', foveation: 0 }, 1, false],
+    ['Anti-aliasing On with the marker', { antialias: 'on', foveation: 0 }, 1, true],
+  ]);
+  const [, , , , auto, , off, marked] = RENDER_VARIANTS;
+  const trace = (ms, foveatedBins) => ({ surface: { width: 3360, height: 1760, msaa: 4, bins: 60, ms, stages: [] }, tracedBins: 60, foveatedBins });
+  const copied = { drawPath: 'copy', ignoreDepthValues: false, multisampledRenderToTexture: true };
+  const direct = { drawPath: 'direct-multisampled', ignoreDepthValues: true, multisampledRenderToTexture: true };
+  const text = renderResults([
+    { ...auto, before: headsetRenderReadback(0, 0, copied), after: [headsetRenderReadback(1, 1, copied), headsetRenderReadback(0, 0, copied)], gpu: [trace(6.1, 0), trace(6.1, 0), trace(6.1, 0)] },
+    { ...off, before: headsetRenderReadback(0, 0, { contextAntialias: false, drawPath: 'direct' }), after: [headsetRenderReadback(1, 1, { drawPath: 'direct' })], gpu: [trace(6.2, 0), trace(5.1, 40)] },
+    { ...marked, before: headsetRenderReadback(0, 0, direct), after: [headsetRenderReadback(1, 1, direct)], gpu: [trace(6.3, 0), null] },
+  ]).join('\n');
+  assert.match(text, /layer keeps depth, multisampled render-to-texture available, drawing into three\.js's own 4-sample buffer, then copied into the layer/);
+  assert.match(text, /layer ignores depth, multisampled render-to-texture available, drawing straight into the layer, multisampled/);
+  assert.match(text, /GPU profiler at Foveation 1: eye surface 3360x1760, MSAA 4, 60 bins, 5\.1 ms; 40 of 60 bins with Fov above 1/);
+  assert.match(text, /^ {2}Anti-aliasing Auto: Foveation did not reach the drawing \(0 coarser bins at 1, 0 at 0\); eye 6\.1 ms at 0, 6\.1 ms at 1\.$/m);
+  assert.match(text, /^ {2}Anti-aliasing Off: Foveation reached the drawing \(40 coarser bins at 1, 0 at 0\); eye 6\.2 ms at 0, 5\.1 ms at 1\.$/m);
+  assert.match(text, /^ {2}Anti-aliasing On with the marker: Foveation not judged, no trace at 1; eye 6\.3 ms at 0, not traced at 1\.$/m);
+});
+
+// XR2-1238: a lane with no trace is not judged, which is a missing reading: the run reads incomplete, never done.
+test('a Foveation lane without a GPU trace is a missing reading, and a traced or moved-on lane is not', () => {
+  const [, , , , auto, , off] = RENDER_VARIANTS;
+  const trace = foveatedBins => ({ surface: { width: 3360, height: 1760, msaa: 4, bins: 60, ms: 6, stages: [] }, tracedBins: 60, foveatedBins });
+  const read = { before: headsetRenderReadback(0, 0), after: [headsetRenderReadback(1, 1), headsetRenderReadback(0, 0)] };
+  assert.deepEqual(renderGaps([{ ...auto, ...read }, { ...off, ...read, after: read.after.slice(0, 1), gpu: [trace(0), null] }]), ['Anti-aliasing Auto: Foveation not judged, no GPU trace.', 'Anti-aliasing Off: Foveation not judged, no GPU trace.']);
+  assert.deepEqual(renderGaps([{ ...off, ...read, after: read.after.slice(0, 1), gpu: [trace(0), trace(30)] }, { ...auto, ...read, movedOn: true }]), []);
+});
+
+test('a Foveation lane traces the GPU after each readback and keeps the traces with the report', async () => {
+  let phase = 'idle', startedMs = 0, chosen = 0;
+  const events = [];
+  const server = http.createServer(async (req, res) => {
+    const send = value => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+    const body = async () => { const chunks = []; for await (const chunk of req) chunks.push(chunk); return JSON.parse(Buffer.concat(chunks).toString()); };
+    switch (`${req.method} ${req.url}`) {
+      case 'GET /api/run/state': return send({ phase, projectId: 'ui-kit', startedMs });
+      case 'GET /api/run': return send({ state: { phase, projectId: 'ui-kit', startedMs, headset: { frameReady: true, frameDocument: `document-${startedMs}` } } });
+      case 'GET /api/projects/ui-kit/portable-run': return send({ platform: 'headset', workingRevision: 'render-variant', receipt: {} });
+      case 'PUT /api/projects/ui-kit/portable-run': await body(); return send({});
+      case 'GET /api/headset/device?connection=cable': return send({ quest: { transport: 'usb' } });
+      case 'POST /api/projects/ui-kit/headset-run': phase = 'running'; startedMs++; chosen = 0; return send({});
+      case 'POST /api/run/stop': phase = 'idle'; return send({});
+      case 'PUT /api/projects/ui-kit/runtime-settings': chosen = (await body()).rendering.foveation; events.push(`set ${chosen}`); return send({});
+      case 'GET /api/projects/ui-kit/runtime-settings': return send({ renderingBaseline: { foveation: { readback: headsetRenderReadback(chosen, chosen, { drawPath: 'direct' }) } } });
+      default: res.writeHead(404).end();
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const run = new AppRun({ port: server.address().port, project: { id: 'ui-kit' }, label: 'UI Kit' }, { say() {}, record() {} });
+    const lane = RENDER_VARIANTS.find(v => v.lane === 'Anti-aliasing Off');
+    const profiler = { reason: 'none', trace: async () => { events.push(`trace at ${chosen}`); return { surface: { width: 3360, height: 1760, msaa: 0, bins: 60, ms: chosen ? 5 : 6, stages: [] }, tracedBins: 60, foveatedBins: chosen ? 30 : 0 }; } };
+    const { gpu } = await run.runHeadsetRender(lane.render, lane.live, 0, () => {}, { profiler });
+    assert.deepEqual(events, ['trace at 0', 'set 1', 'trace at 1'], 'each trace follows its readback, before the hold');
+    assert.deepEqual(gpu.map(t => [t.step, t.surface.ms, t.foveatedBins]), [['Foveation 0', 6, 0], ['Foveation 1', 5, 30]]);
+    assert.equal(phase, 'idle');
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
 // XR2-763 part c-hands-and-controllers: the inputs check says what each tick combination really reported and flags an input that works while unticked.
 test('inputs results judge each choice against its ticks and say whether hand and controller were seen together', () => {
   const read = (seen, over = {}) => ({ lane: 'XR Build Dev', seen, stillRunning: true, ...over });
