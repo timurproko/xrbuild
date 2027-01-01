@@ -138,11 +138,15 @@ export class RecordingLibrary {
       } else if (action === 'range') { value.in = input.in; value.out = input.out; checked(value, value.id); }
       else if (action === 'delete') {
         const suffix = `.deleting-${randomUUID()}`, raw = files.raw + suffix, meta = files.meta + suffix;
-        // The journal and the saved still go with the take. The journal first: a failure leaves the take whole, to retry.
-        await fs.rm(path.join(this.root, `.partial-${current.id}`), { recursive: true, force: true });
+        // The saved still and a journal that is provably redundant go with the take. They go first, so a failure leaves the
+        // take whole to retry, and the still's publication takes this same lock, so none can appear after. A journal that is
+        // live, under recovery, recovered or unverified is left as it is: it may be the only evidence of a take.
+        await fs.rm(files.raw.replace(/\.json$/, '.still.json'), { force: true });
+        const { removeVerifiedJournal, fileHash } = await import('./take-still.mjs');
+        await removeVerifiedJournal(this.root, current.id, () => fileHash(files.raw));
         await fs.rename(files.raw, raw);
         try { await fs.rename(files.meta, meta); } catch (error) { await fs.rename(raw, files.raw); throw error; }
-        await fs.unlink(raw); await fs.unlink(meta); await fs.rm(files.raw.replace(/\.json$/, '.still.json'), { force: true });
+        await fs.unlink(raw); await fs.unlink(meta);
         return { deleted: current.id };
       } else throw new LibraryError('Unknown recording operation');
       await this.writeMeta(value.id, value, true);

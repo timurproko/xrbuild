@@ -92,7 +92,7 @@ const handsStandIn = (takenAt: number) => `
   window.fetch = async (...args) => {
     const route = new URL(args[0], location.href).pathname;
     if (route.endsWith('hand-recorder/state')) return json({ entries: [take], capture: { busy: false, phase: 'idle', targets: [], take: null }, playback: { busy: false, phase: 'idle', revision: 1, selected: null }, playbackAvailable: false });
-    if (route.endsWith('hand-recorder/skeleton')) return json({ durationMs: 2000, bones: [[0, 1]], slots: ['right'], count: 1, view: { x0: -0.1, y0: -0.1, size: 0.3 }, times: base64(new Float64Array([0])), joints: base64(joints) });
+    if (route.endsWith('hand-recorder/skeleton')) return json({ durationMs: 2000, bones: [[0, 1]], count: 1, entries: 1, view: { x0: -0.1, y0: -0.1, size: 0.3 }, times: base64(new Float64Array([0])), offsets: base64(new Uint32Array([0, 1])), ids: base64(new Uint32Array([0])), joints: base64(joints) });
     if (route.endsWith('hand-recorder/still')) return json({ id: 'take-1', bones: [[0, 1]], frames: [{ t: 0, hands: [{ handedness: 'right', k: [[0, 0, 0], [0.05, 0.05, 0]] }] }], poster: 0, view: { x0: -0.1, y0: -0.1, size: 0.3 } });
     if (route.endsWith('hand-recorder/range')) {
       const body = JSON.parse(args[1].body); (window.ranges ??= []).push(body);

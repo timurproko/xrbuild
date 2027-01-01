@@ -2,35 +2,79 @@
 
 ### Requirement: One-pass reading of a saved take
 
-Opening a saved take SHALL read its raw file once, in blocks, to index it, run every check and compute its content hash, with the same interface and the same refusals as reading it in separate passes. A skeleton read SHALL keep every recorded frame, and its result SHALL be reused for the same file content, including after the take's name or range changes, and shared by requests made while it is being built.
-
-#### Scenario: Range edit after opening
-- **WHEN** a take is opened and its In or Out point or name is then changed
-- **THEN** its frames are served again without reading the raw file
+Opening a saved take SHALL read its raw file once, in blocks, to index it, run every check and compute its content hash, with the same interface and the same refusals as reading it in separate passes. A consumer MAY ask to see each checked event during that pass, so it need not read the file again.
 
 #### Scenario: Header after the tracks
 - **WHEN** a valid file stores its header or a track descriptor after the events
 - **THEN** it opens with the same hash and events as any other valid file
 
+#### Scenario: First Play
+- **WHEN** a take is played for the first time on a target
+- **THEN** its events are judged during the pass that opens it, and a later Play of the same file does not judge them again
+
+### Requirement: Reading stays pinned to the opened file
+
+Events of an opened take SHALL only be yielded while the file is the one that was opened, and a consumer that stops early SHALL still be told of a change.
+
+#### Scenario: Edit between events
+- **WHEN** the file is changed in place after its first event was yielded
+- **THEN** the next event is refused as changed while pinned
+
+### Requirement: Every frame of every hand for the viewer
+
+A skeleton read SHALL keep every recorded frame and every hand of each, each under its provider's own hand identity, and SHALL frame the take by its valid joints only.
+
+#### Scenario: Hands listed in another order
+- **WHEN** a provider lists the same hands in a different order in a later frame
+- **THEN** each hand keeps its identity and is never mixed with another
+
+#### Scenario: More than two hands
+- **WHEN** a frame holds more than two hands
+- **THEN** none of them is dropped
+
+### Requirement: Frames are reused for the same file
+
+The result of a skeleton read SHALL be reused for the same file, identified by its size, modification time and change time, including after the take's name or range changes. Requests made while it is being built SHALL share it, and the memory it holds SHALL be bounded.
+
+#### Scenario: Range edit after opening
+- **WHEN** a take is opened and its In or Out point or name is then changed
+- **THEN** its frames are served again without reading the raw file
+
+#### Scenario: Same size, different bytes
+- **WHEN** a take's file is replaced by one of the same size with its modification time restored
+- **THEN** its frames are built again from the new file
+
 ### Requirement: Tile stills beside the take
 
-A take SHALL have a small still, holding its clearest pose and the framing of the whole take, stored beside its raw file, written when it is saved and, for an older take, once on first request. A still SHALL be used only while it matches the raw file's size and SHALL be rebuilt when missing or damaged. Serving a still SHALL NOT read the whole raw file.
+A take SHALL have a small still, holding its clearest pose and the framing of the whole take, stored beside its raw file and collected during the read that verifies the take. For an older take it SHALL be built once on first request. Serving a still SHALL NOT read the whole raw file.
 
 #### Scenario: Older take without a still
 - **WHEN** a tile asks for a take saved before stills existed
 - **THEN** the still is built once, saved, and served from disk afterwards
 
+### Requirement: A still is used only while it is true
+
+A still SHALL be used only while its recorded size, modification time and change time equal the raw file's and its framing is a finite box of positive size. Otherwise it SHALL be rebuilt, and it SHALL be published only if the raw file is still the one it was read from.
+
+#### Scenario: Damaged or stale still
+- **WHEN** a still is missing, damaged, framed with no size or from other bytes
+- **THEN** it is rebuilt once and later tiles read only the new one
+
 ### Requirement: Verified journals are removed
 
-The journal folder of a take SHALL be removed once the take's raw file and metadata are published and verified, and with the take when it is deleted. Only a journal whose manifest is released at its published phase and whose recorded hash equals the raw file's SHALL be removed; a live, unreleased or unverified journal SHALL be kept for recovery. Saved takes are never converted or deleted by this.
+The journal folder of a take SHALL be removed once the take's raw file and metadata are published and verified, and with the take when it is deleted. Only a journal whose manifest is released at its published phase, not marked recovered or under recovery, with no owner or recovery lock and whose recorded hash equals the raw file's SHALL be removed. Saved takes are never converted or deleted by this.
 
 #### Scenario: Verified journal after save
 - **WHEN** a take has published and verified
 - **THEN** its journal folder is removed
 
 #### Scenario: Journal that is not proven
-- **WHEN** a journal is live, unreleased or its hash differs from the file's
+- **WHEN** a journal is live, unreleased, recovered, owned, locked or its hash differs from the file's
 - **THEN** it is left for recovery
+
+#### Scenario: Delete that cannot finish
+- **WHEN** a take's still cannot be removed during Delete
+- **THEN** the take is left whole so Delete can be retried
 
 ## MODIFIED Requirements
 

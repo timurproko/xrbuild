@@ -209,10 +209,31 @@ test('a Hands take shows its saved still on the canvas at once and keeps that ca
     const CANVAS = `${VIEWER}.querySelector('.shot-stage > canvas.rec-skeleton')`;
     await ui.until(`!!${CANVAS}?.dataset.pose`, 'the still is drawn');
     assert.notEqual(await evaluate(PLAY), 'Pause', 'the frames have not arrived, so nothing plays yet');
+    // The box the joints and bones are painted in, read from the canvas pixels; the fixture's take holds one still pose.
+    const painted = `(() => { const c = ${CANVAS}, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+      for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 0) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      return [x0, y0, x1, y1]; })()`;
     const before = await evaluate(`(() => { const c = ${CANVAS}; c.dataset.same = '1'; return [c.width, c.height, c.dataset.pose]; })()`) as [number, number, string];
+    const box = await evaluate(painted) as number[];
     assert.ok(before[0] > 1 && before[1] > 1, 'the canvas has its size');
+    assert.ok(box[2] - box[0] > 10 && box[3] - box[1] > 10, `the still paints a hand: ${JSON.stringify(box)}`);
     await ui.until(`${PLAY} === 'Pause'`, 'the frames arrive and the take plays');
     assert.deepEqual(await evaluate(`[${CANVAS}.dataset.same, ${CANVAS}.width, ${CANVAS}.height]`), ['1', before[0], before[1]], 'the same canvas, at the same size');
+    const after = await evaluate(painted) as number[];
+    assert.ok(after.every((edge, i) => Math.abs(edge - box[i]) <= 1), `the hand is painted in the same place once the frames arrive: ${JSON.stringify(box)} then ${JSON.stringify(after)}`);
+  });
+});
+
+// Intent: a take whose frames cannot be used says so, whatever way they fail (captain's ask: the viewer plays every recorded frame or states it cannot).
+test('a take whose frames arrive malformed says it cannot be played instead of showing its still for ever', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120000 }, async t => {
+  const { panel } = await fixture(t, { user: ['Pinch'] });
+  await withBrowser(async session => {
+    const { send } = session;
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `const nativeFetch = window.fetch;
+      window.fetch = async (...args) => { const route = new URL(args[0], location.href).pathname; if (route.endsWith('hand-recorder/skeleton')) return new Response(JSON.stringify({ durationMs: 1000, bones: [], count: 3, entries: 0, view: null, times: '', offsets: '', ids: '', joints: '' }), { status: 200, headers: { 'content-type': 'application/json' } }); return nativeFetch(...args); };` });
+    const ui = await drawer(session, panel.url, 1);
+    await ui.press(tile('Pinch'));
+    await ui.until(`${VIEWER}?.textContent.includes('Cannot be played')`, 'the take says it cannot be played');
   });
 });
 

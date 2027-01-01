@@ -5,7 +5,12 @@ import { validateHeader, validateSample } from './format.mjs';
 import { INPUT_LIMITS, demand, owned, progress, validateInputHeader, validateTrack, validateEvent, v2Track } from './input-format.mjs';
 import { createHash } from 'node:crypto';
 import { JSONCursor, regular, same } from './input-json.mjs';
-export async function openRecording(file) {
+/**
+ * `observe(track)`, when given, is called once per track and may return a function that then receives each of that
+ * track's checked events (the same records `events()` yields) during this one pass, so a consumer can judge every event
+ * without reading the file again. An error it throws is the consumer's to keep; the reader does not see it.
+ */
+export async function openRecording(file, { observe } = {}) {
   const absolute = path.resolve(file), stat = await regular(absolute), handle = await fs.open(absolute, 'r');
   try {
     demand(same(stat, await handle.stat()), 'Recording changed during open');
@@ -25,6 +30,7 @@ export async function openRecording(file) {
         event = { trackId: stream.track.trackId, trackSequence: stream.number + 1, clipSequence: stream.number + 1, offsetMs: event.captureTimeMs - firstCapture, sourceSequence: event.sequence, clocks: { captureMs: event.captureTimeMs, publishMs: event.publishTimeMs, arrivalMs: null }, uncertaintyMs: null, origin: 'physical', data: { type: 'publication', sample: event } };
       }
       validateEvent(stream.track, event, stream.p, legacy ? Infinity : header.durationMs);
+      if (observe) { if (stream.watch === undefined) stream.watch = observe(stream.track) ?? null; stream.watch?.(event); }
       demand(++total <= INPUT_LIMITS.events, 'Aggregate event count exceeds bound');
       if (stream.number % 128 === 0 || event.data.type === 'checkpoint') { demand(++indexCount <= INPUT_LIMITS.indexEntries, 'Sparse index exceeds bound'); stream.index.push({ at, offsetMs: event.offsetMs, clipSequence: event.clipSequence, ordinal: stream.number }); }
       if (event.data.type === 'checkpoint') stream.checkpoints.push({ at, offsetMs: event.offsetMs });
@@ -37,7 +43,7 @@ export async function openRecording(file) {
       await cursor.array(async () => { demand(++n <= INPUT_LIMITS.events, limit); const item = await cursor.value(); if (stream.inline) visitEvent(stream, item); });
       return { start, end: cursor.at };
     };
-    const make = track => ({ track, start: 0, end: 0, checkpoints: [], index: [], p: progress(), number: 0, order: [], held: null, inline: false });
+    const make = track => ({ track, watch: undefined, start: 0, end: 0, checkpoints: [], index: [], p: progress(), number: 0, order: [], held: null, inline: false });
     await cursor.object(async key => {
       if (key === 'tracks') {
         await cursor.array(async () => {
@@ -50,7 +56,8 @@ export async function openRecording(file) {
             else { demand(Object.keys(descriptor).length < 10, 'Unknown track field'); descriptor[k] = (await cursor.value(INPUT_LIMITS.descriptorBytes)).value; }
           });
           demand(stream); validateTrack(descriptor); demand(!streams.some(s => s.track?.trackId === descriptor.trackId), 'Duplicate track ID');
-          stream.track = owned(descriptor); streams.push(stream);
+          if (!stream.inline) stream.track = owned(descriptor);
+          streams.push(stream);
         });
       } else if (key === 'samples') {
         samplesStream = make(null);
@@ -61,7 +68,8 @@ export async function openRecording(file) {
     });
     await cursor.space(); demand(cursor.at === stat.size, 'Trailing recording bytes');
     const legacy = legacyFile();
-    if (legacy) { demand(samples && streams.length === 0); validateHeader(header); samplesStream.track = owned(v2Track(header)); streams.push(samplesStream); }
+    // An inline pass already set this track's clock origin from the first capture; only a deferred pass starts from the header's track.
+    if (legacy) { demand(samples && streams.length === 0); validateHeader(header); if (!samplesStream.inline) samplesStream.track = owned(v2Track(header)); streams.push(samplesStream); }
     else { demand(!samples); validateInputHeader(header); demand(streams.length > 0, 'No typed tracks'); }
     const readStream = async function* (stream) {
       const c = new JSONCursor(handle, stream.start, stream.end);
@@ -74,7 +82,7 @@ export async function openRecording(file) {
     };
     for (const stream of streams) {
       if (stream.held) throw stream.held;
-      if (!stream.inline) { stream.p = progress(); stream.number = 0; stream.index = []; stream.checkpoints = []; stream.order = []; for await (const item of readStream(stream)) consume(stream, item); }
+      if (!stream.inline) { stream.p = progress(); stream.number = 0; stream.watch = undefined; stream.index = []; stream.checkpoints = []; stream.order = []; for await (const item of readStream(stream)) consume(stream, item); }
     }
     if (legacy) {
       demand(total > 0, 'Recording has no usable samples'); const durationMs = Math.max(0.001, lastCapture - firstCapture + 0.001); demand(durationMs <= 600000);
@@ -95,15 +103,18 @@ export async function openRecording(file) {
         demand(order[at] >= lastOffset && order[at + 1] > lastClip, 'Invalid global clip order'); lastOffset = order[at]; lastClip = order[at + 1];
       }
     }
+    for (const stream of streams) stream.order = null;
     demand(cursor.hashed === stat.size, 'Recording changed during hash'); const hash = hasher.digest('hex');
-    const assertPinned = async () => { demand(same(stat, await handle.stat()) && same(stat, await regular(absolute)), 'Recording changed while pinned'); };
-    // The handle check is one cheap call, but the path check walks every parent directory; between events it runs at most
-    // every 50 ms, and each iteration still begins and ends with the full check.
+    const assertOpen = async () => demand(same(stat, await handle.stat()), 'Recording changed while pinned');
+    const assertPinned = async () => { await assertOpen(); demand(same(stat, await regular(absolute)), 'Recording changed while pinned'); };
+    // Between events the handle is checked every time, so bytes are never yielded from a file edited in place. The path
+    // check walks every parent directory and guards only against replacement, which leaves the open handle's bytes
+    // untouched, so it runs at most every 50 ms; each iteration still begins and ends with the full check.
     let closed = false, iterating = false, timing = Object.freeze({}), pinnedAt = 0;
-    const assertPinnedSoon = async () => { const now = performance.now(); if (now - pinnedAt < 50) return; await assertPinned(); pinnedAt = performance.now(); };
+    const assertPinnedSoon = async () => { await assertOpen(); const now = performance.now(); if (now - pinnedAt < 50) return; demand(same(stat, await regular(absolute)), 'Recording changed while pinned'); pinnedAt = performance.now(); };
     const merged = async function* ({ trackIds = streams.map(s => s.track.trackId), fromMs = 0, toMs = legacy ? header.normalizedDurationMs : header.durationMs } = {}) {
       demand(!closed && !iterating, 'Reader is closed or already iterating'); demand(Array.isArray(trackIds) && new Set(trackIds).size === trackIds.length && trackIds.every(id => streams.some(s => s.track.trackId === id))); demand(Number.isFinite(fromMs) && Number.isFinite(toMs) && fromMs >= 0 && toMs >= fromMs);
-      iterating = true;
+      iterating = true; let finished = false;
       try {
         await assertPinned();
         // Frontiers retain only timing and disk spans, never a payload per track.
@@ -121,15 +132,13 @@ export async function openRecording(file) {
           const item = await s.cursor.value(s.stream.track.bounds.eventBytes); const e = item.value;
           const offsetMs = legacy ? e.captureTimeMs - firstCapture : e.offsetMs;
           const clipSequence = legacy ? ++s.number : e.clipSequence;
-          s.head = { start: item.start, end: item.end, offsetMs, clipSequence, value: e };
+          s.head = { start: item.start, end: item.end, offsetMs, clipSequence, value: cursors.length === 1 ? e : null };
         };
         for (const s of cursors) await advance(s);
         let lastOffset = -1, lastClip = 0;
         for (;;) {
           cursors.sort((a,b) => !a.head ? 1 : !b.head ? -1 : a.head.offsetMs - b.head.offsetMs || a.head.clipSequence - b.head.clipSequence);
           const s = cursors[0]; if (!s?.head) break; const front = s.head;
-          // Only the track about to yield keeps its decoded head; the others are decoded again when their turn comes.
-          for (const other of cursors) if (other !== s && other.head) other.head.value = null;
           demand(front.offsetMs >= lastOffset && front.clipSequence > lastClip, 'Invalid global clip order'); lastOffset = front.offsetMs; lastClip = front.clipSequence;
           if (front.offsetMs >= toMs) break;
           if (front.offsetMs >= fromMs) {
@@ -142,13 +151,18 @@ export async function openRecording(file) {
           }
           await advance(s);
         }
-        await assertPinned();
-      } finally { iterating = false; timing = Object.freeze({}); }
+        await assertPinned(); finished = true;
+      } catch (error) { finished = true; throw error; }
+      finally {
+        iterating = false; timing = Object.freeze({});
+        // A consumer that stops early (playback's first-event peek) must still learn that the file changed under it.
+        if (!finished) await assertPinned();
+      }
     };
     await assertPinned();
     return {
       header: owned(legacy ? { kind: 'xrbuild-input-session', version: 3, id: header.id, createdUtc: header.createdUtc ?? null, durationMs: header.normalizedDurationMs, complete: header.complete !== false, stopReason: header.stopReason ?? 'legacy-v2', integrity: { endMs: header.normalizedDurationMs, reason: header.complete === false ? 'legacy-partial' : null }, timeline: { clock: 'active-monotonic', pausedTime: 'excluded', latenessMs: 0 } } : header),
-      tracks: Object.freeze(streams.map(s => s.track)), hash, stats: Object.freeze({ events: total, indexEntries: indexCount, maxDecodedPayloads: 2, frontierCount: streams.length }), events: merged,
+      tracks: Object.freeze(streams.map(s => s.track)), hash, identity: Object.freeze({ dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs }), stats: Object.freeze({ events: total, indexEntries: indexCount, maxDecodedPayloads: 2, frontierCount: streams.length }), events: merged,
       // Additive metadata for the sole active iterator; never payloads or another index.
       frontiers: () => timing,
       async checkpoint(trackId, positionMs) {

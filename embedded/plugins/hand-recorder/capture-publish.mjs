@@ -5,6 +5,7 @@ import { rawJSON } from './format.mjs';
 import { demand, validateInputHeader, validateTrack } from './input-format.mjs';
 import { openRecording } from './input-reader.mjs';
 import { regular, same, writeAll } from './input-json.mjs';
+import { identityOf, stillCollector, writeStill } from './take-still.mjs';
 import { atomicJSON, journalPath, journalRecord, syncDirectory, JOURNAL_MAX } from './capture-journal.mjs';
 export const persistManifest = (dir,m) => atomicJSON(path.join(dir,'manifest.json'),m);
 export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity}={}) {
@@ -31,7 +32,9 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity}={
     } finally { await output.close(); }
     const reader=await openRecording(staging); final.hash=reader.hash; await reader.close(); final.stage='assembled'; await persistManifest(dir,m);
   }
-  const verify=async file=>{ const r=await openRecording(file); try { demand(r.header.id===m.id&&r.hash===final.hash&&rawJSON(r.header)===rawJSON(final.header),'Published recording hash conflict'); } finally { await r.close(); } };
+  // The verifying read also collects the tile's still, so saving a take costs no further pass over its file.
+  const collected=stillCollector(); let still=null;
+  const verify=async file=>{ const r=await openRecording(file,{observe:collected.observe}); try { demand(r.header.id===m.id&&r.hash===final.hash&&rawJSON(r.header)===rawJSON(final.header),'Published recording hash conflict'); still=collected.result(r.header.durationMs); } finally { await r.close(); } };
   if(!rawStat) await verify(staging); else { demand(final.hash,'Unowned raw file conflict'); await verify(files.raw); }
   const verifiedRaw = rawStat ? await regular(files.raw) : null;
   const verifiedStaging = !rawStat ? await regular(staging) : null;
@@ -49,5 +52,7 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity}={
     if(!meta) await library.writeMeta(m.id,{version:1,id:m.id,name:final.name,duration:final.header.durationMs/1000,in:0,out:final.header.durationMs/1000,createdUtc:m.createdUtc,kinds:[...new Set(m.tracks.map(t=>t.kind))],...(m.platform?{platform:m.platform}:{})},false);
     const result=await library.entry(m.id); final.stage='metadata-published'; await persistManifest(dir,m); return result;
   },true);
+  // A still that cannot be saved never fails the save; the tile makes it the first time it is shown.
+  if(still) await fs.lstat(files.raw).then(stat=>writeStill(files.raw,still,identityOf(stat))).catch(()=>{});
   return entry;
 }

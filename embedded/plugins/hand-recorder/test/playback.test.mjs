@@ -76,6 +76,38 @@ for (const boundary of ['open', 'scan', 'adopt']) for (const action of ['seek', 
     await player.dispatch('stop'); assert.equal(player.state().busy, false); assert.equal(closes, 2);
   });
 }
+// Intent: XR2-1121 part player-reader, the captain's "Play starts replay within 0.5 s": the first Play judges its events during the
+// one pass that opens the take, and a take already judged for the same file and target is not judged again.
+test('the first Play of a take judges its events in the open\'s own pass, and a repeat Play on the same file does not judge them again', { skip: !apiFile }, async t => {
+  const api = await import(pathToFileURL(apiFile).href), home = await scratch(t), h = rawTrack();
+  const writer = await createCaptureWriter(home, { tracks: [h] });
+  for (let i = 0; i < 20; i++) writer.enqueue(candidate(event(h, i * 5, i + 1, i + 1)), i + 1);
+  await writer.finish(100);
+  let state, player, adopts = 0, passes = 0, observed = 0;
+  const library = new RecordingLibrary(home, { active: () => player?.activeId ?? null }), entry = (await library.list())[0];
+  const capability = {
+    async adopt(request) { state = { ...request, leaseId: `lease-${++adopts}`, timelineEpoch: 1, revision: 1, phase: 'reconstructing', paused: true, consumedSequence: 0, commandId: 0 }; return state; },
+    state() { return state; },
+    async send(request) { state = { ...state, revision: state.revision + 1, consumedSequence: request.deliverySequence }; return state; },
+    async control(request) { state = { ...state, revision: state.revision + 1, commandId: request.commandId, phase: request.action === 'release' ? 'realtime' : 'paused' }; return state; },
+  };
+  player = new RecordingPlayback({ api, library, capability, currentTarget: () => ({ ...target, paused: true }),
+    async openRecording(file, options) {
+      const reader = await openRecording(file, options && { observe: track => { const watch = options.observe?.(track); return watch && (record => { observed++; watch(record); }); } });
+      return { ...reader, events(...args) { passes++; return reader.events(...args); }, close: () => reader.close() };
+    } });
+  t.after(() => player.close());
+  await player.dispatch('select', entry);
+  await player.dispatch('play', entry);
+  assert.equal(observed, 20, 'every event was judged while the take was opened');
+  const firstPlayPasses = passes;
+  await player.dispatch('stop');
+  const again = observed;
+  await player.dispatch('play', player.state().selected ?? entry);
+  assert.equal(observed, again, 'a repeat Play of the same file judges nothing again');
+  assert.ok(passes > firstPlayPasses, 'playback still reads the events it sends');
+  assert.equal(adopts, 2);
+});
 test('actual capture writer and sole reader bridge full 255-hand signed-zero publication and ordered state without rewriting', { skip: !apiFile }, async t => {
   const api = await import(pathToFileURL(apiFile).href), home = await scratch(t), h = rawTrack(), writer = await createCaptureWriter(home, { tracks: [h] });
   const first = event(h), vector = [-0,.125,-.25];

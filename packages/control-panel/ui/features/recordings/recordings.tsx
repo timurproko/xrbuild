@@ -7,7 +7,7 @@ import { Alert, Badge, Button, Grid, Icon, IconButton, Media, MediaCard, ResizeH
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
-import { JOINT_FLOATS, decodeTable, drawPose, poseAt, stillTable, type Framing, type FrameTable, type TableAnswer } from './hand-canvas.ts';
+import { decodeTable, drawPose, newPose, poseAt, stillTable, type Framing, type FrameTable, type TableAnswer } from './hand-canvas.ts';
 import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, liveTake, tileHint, useStore, MEDIA_SYNC_NOTE, type HandsCapture, type Item, type Photo, type PhotoCapture, type RecordingsState, type Store, type Take } from './model.ts';
 
 type Eye = 'left' | 'right';
@@ -118,7 +118,7 @@ function useFrameTable(host: Host | null, take: Take): FrameTable | null | undef
   useEffect(() => {
     let live = true;
     if (!host) return;
-    host.request('skeleton', { method: 'POST', body: { id: take.id } }).then((answer: TableAnswer) => { if (live) setValue({ id: take.id, table: decodeTable(answer) }); }, () => { if (live) setValue({ id: take.id, table: null }); });
+    host.request('skeleton', { method: 'POST', body: { id: take.id } }).then((answer: TableAnswer) => decodeTable(answer)).then((table: FrameTable) => { if (live) setValue({ id: take.id, table }); }, () => { if (live) setValue({ id: take.id, table: null }); });
     return () => { live = false; };
   }, [host, take.id]);
   return value?.id === take.id ? value.table : undefined;
@@ -349,12 +349,15 @@ function HandsViewer({ ctx, item, place, onStep, onClose, onReveal, onDelete }: 
   useEffect(() => {
     const element = canvas.current;
     if (!element || !scene?.count) return;
-    const table = scene, context = element.getContext('2d')!, framing = table.view, pose = new Float32Array(table.slots.length * JOINT_FLOATS);
+    const table = scene, context = element.getContext('2d')!, framing = table.view, pose = newPose(table);
     let hint = 0, width = 0, height = 0;
     const style = getComputedStyle(element), colors = { line: style.getPropertyValue('--ds-interactive').trim() || '#3b82f6', joint: style.getPropertyValue('--ds-text-primary').trim() || '#e5e7eb' };
     const draw = (ms: number) => {
       hint = poseAt(table, ms, pose, hint);
-      if (framing && width) element.dataset.pose = drawPose(context, table, pose, framing, width, height, colors).toFixed(2);
+      if (!framing || !width) return;
+      const { joints, checksum } = drawPose(context, table, pose, framing, width, height, colors), label = joints ? 'Hand skeleton' : 'No hand visible';
+      element.dataset.pose = checksum.toFixed(2);
+      if (element.ariaLabel !== label) element.ariaLabel = label;
     };
     const fit = new ResizeObserver(([entry]) => {
       const box = entry.contentBoxSize[0], scale = window.devicePixelRatio || 1;

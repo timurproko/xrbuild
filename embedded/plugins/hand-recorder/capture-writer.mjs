@@ -9,8 +9,7 @@ import { boundedJSONSize } from './input-bounds.mjs';
 import { ordinaryDirectory } from './input-json.mjs';
 import { atomicJSON, appendRecord, journalPath } from './capture-journal.mjs';
 import { assembleAndPublish, persistManifest } from './capture-publish.mjs';
-import { openRecording } from './input-reader.mjs';
-import { readStill, removeVerifiedJournal, writeStill } from './take-still.mjs';
+import { removeVerifiedJournal } from './take-still.mjs';
 export async function createCaptureWriter(home,options) {
   const {tracks: suppliedTracks, id=randomUUID(),createdUtc=new Date().toISOString(),maxDurationSeconds=120,latenessMs=100,limits={}}=options;
   demand(Array.isArray(suppliedTracks)&&suppliedTracks.length>0&&suppliedTracks.length<=INPUT_LIMITS.tracks);
@@ -35,7 +34,6 @@ export async function createCaptureWriter(home,options) {
     while(pending.length&&pending[0].event.offsetMs<=watermark){ const item=pending.shift(); queuedBytes-=item.bytes; const event={...item.event,clipSequence:++sequence}; sizes[item.index]+=await appendRecord(handles[item.index],event); }
   }).catch(e=>{fail('storage-write-failed');throw e;}); chain.catch(()=>{}); return chain; };
   const release=async()=>{if(closed)return;closed=true;admitting=false; await Promise.all(handles.map(h=>h.close()));cleanupVerified=true;manifest.released=true;await persistManifest(dir,manifest);await fs.unlink(path.join(dir,'owner.json'));};
-  const settle=async raw=>{ if(await readStill(raw))return; const reader=await openRecording(raw); try { await writeStill(raw,reader); } finally { await reader.close(); } };
   const api={ id,generation,dir,
     get status(){return owned({admitting,terminal,watermark,committedEvents:sequence,admittedEvents:count,queuedBytes,peakBytes,peakRecords,reservedBytes:bytes,closed,cleanupVerified});},
     enqueue(candidate,ingressOrdinal){
@@ -77,8 +75,7 @@ export async function createCaptureWriter(home,options) {
         const entry=await assembleAndPublish(home,dir,manifest);await release();
         // The journal is redundant once the take is published and verified. A failure here never fails the save: the leftover
         // folder is removed, and the tile still made, the next time the take's tile is opened.
-        await removeVerifiedJournal(root,id,manifest.final.hash).catch(()=>{});
-        await settle(path.join(root,id+'.json')).catch(()=>{});return entry;
+        await removeVerifiedJournal(root,id,manifest.final.hash).catch(()=>{});return entry;
       })().catch(async e=>{fail('finalization-failed');await release().catch(()=>{});throw e;});return finishPromise;
     },
     async abandon(){demand(!finishPromise,'Finalization already owns the take');admitting=false;if(checkpointPromise)await checkpointPromise.catch(()=>{});await chain.catch(()=>{});await release();},

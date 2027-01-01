@@ -1,62 +1,65 @@
-// Every hand frame of one take as two flat tables the viewer draws from directly: the frame times, and the 21 joints of
-// each hand slot per frame. Both are sent little-endian as base64 inside the route's JSON.
+// Every hand frame of one take as flat tables the viewer draws from directly, sent little-endian as base64 inside the
+// route's JSON. Only hands that are present are stored: frame `i` owns entries `offsets[i]` up to `offsets[i + 1]`, each
+// entry one hand's 21 joints (x, y, z) and the number of the hand it is (`ids`), so a take that is mostly empty costs no more
+// than its hands, and a frame with any number of hands keeps them all.
 import { HAND_BONES } from './skeleton.mjs';
+import { PointSampler } from './framing.mjs';
 
-const JOINTS = 21, FLOATS = JOINTS * 3, MAX_SLOTS = 4;
-const handedness = value => typeof value === 'string' ? value : value === -1 ? 'left' : value === 1 ? 'right' : 'unknown';
+export const JOINTS = 21, FLOATS = JOINTS * 3;
+const side = value => typeof value === 'string' ? value : value === -1 ? 'left' : value === 1 ? 'right' : 'unknown';
+const round = v => Math.round(v * 10000) / 10000;
 
 /**
- * Reads the hand events of an open take once. A slot is one hand identity (its handedness, then its place among equal
- * ones in the frame); a joint that is invalid, or a hand that is absent from a frame, is NaN. Joints are float32, whose
- * error (0.00003 mm) is far below tracker noise, and times stay float64 so the clock is exact.
+ * The hands one stored event holds: their side, the provider's own id for the hand when it has one, each joint's position
+ * (null when invalid), and the score a tile's picture is chosen by. A WebXR joint carries no confidence, so its score is the
+ * share of joints the page reported as valid. Events that are not hand frames hold none.
+ */
+export function handsOf(event) {
+  const data = event.data, sample = data?.sample;
+  if (data?.type === 'webxr-hands' && sample) return sample.hands.map(hand => ({ side: side(hand.handedness), id: null, joints: hand.joints.map(joint => joint.valid ? joint.position : null), score: hand.joints.filter(joint => joint.valid).length / hand.joints.length }));
+  if (data?.type === 'publication' && sample?.frame) return sample.frame.hands.map(hand => ({ side: side(hand.handedness), id: hand.id, joints: hand.keypoints, score: hand.scores.reduce((a, b) => a + b, 0) / hand.scores.length }));
+  return null;
+}
+export { round };
+/** The hands of an event that show at least one valid joint, each once, with the key that names the hand across frames: its track, side and provider id. Null for an event that is not a hand frame. */
+export function presentHands(event) {
+  const hands = handsOf(event); if (!hands) return null;
+  const present = [], seen = new Set();
+  for (const hand of hands) {
+    if (!hand.joints.some(point => point)) continue;
+    const key = `${event.trackId}|${hand.side}|${hand.id ?? ''}`;
+    if (seen.has(key)) continue; seen.add(key); present.push({ ...hand, key });
+  }
+  return present;
+}
+
+/**
+ * Reads the hand events of an open take once. Joints are float32, whose error (0.00003 mm) is far below tracker noise, and
+ * times stay float64 so the clock is exact. A hand's number comes from its track, side and provider id, so a change in the
+ * order a provider lists its hands never turns one hand into another.
  */
 export async function readFrameTable(reader) {
   const trackIds = reader.tracks.filter(track => track.kind === 'hands' || track.kind === 'webxr-hands').map(track => track.trackId);
-  const slots = [], frames = [];
+  const numbers = new Map(), sampler = new PointSampler(), times = [], offsets = [0], ids = [];
+  let joints = new Float32Array(FLOATS * 64), entries = 0;
   if (trackIds.length) {
     for await (const event of reader.events({ trackIds })) {
-      const data = event.data, sample = data?.sample;
-      let hands;
-      if (data?.type === 'webxr-hands' && sample) hands = sample.hands.map(hand => ({ side: handedness(hand.handedness), joints: hand.joints.map(joint => joint.valid ? joint.position : null) }));
-      else if (data?.type === 'publication' && sample?.frame) hands = sample.frame.hands.map(hand => ({ side: handedness(hand.handedness), joints: hand.keypoints }));
-      else continue;
-      const seen = new Map(), parts = [];
+      const hands = presentHands(event); if (!hands) continue;
       for (const hand of hands) {
-        const nth = seen.get(hand.side) ?? 0; seen.set(hand.side, nth + 1);
-        const key = `${hand.side}#${nth}`; let slot = slots.indexOf(key);
-        if (slot < 0) { if (slots.length >= MAX_SLOTS) continue; slot = slots.push(key) - 1; }
-        const joints = new Float32Array(FLOATS).fill(NaN);
-        hand.joints.forEach((point, index) => { if (point && index < JOINTS) joints.set(point, index * 3); });
-        parts.push([slot, joints]);
+        let number = numbers.get(hand.key); if (number === undefined) numbers.set(hand.key, number = numbers.size);
+        if ((entries + 1) * FLOATS > joints.length) { const bigger = new Float32Array(joints.length * 2); bigger.set(joints); joints = bigger; }
+        const at = entries * FLOATS; joints.fill(NaN, at, at + FLOATS);
+        hand.joints.forEach((point, index) => { if (point && index < JOINTS) { joints.set(point, at + index * 3); sampler.push(point[0], point[1]); } });
+        ids.push(number); entries++;
       }
-      frames.push({ t: event.offsetMs, parts });
+      times.push(event.offsetMs); offsets.push(entries);
     }
   }
-  const times = new Float64Array(frames.length), joints = new Float32Array(frames.length * slots.length * FLOATS).fill(NaN);
-  frames.forEach((frame, index) => {
-    times[index] = frame.t;
-    for (const [slot, values] of frame.parts) joints.set(values, (index * slots.length + slot) * FLOATS);
-  });
-  return { durationMs: reader.header.durationMs, bones: HAND_BONES, slots: slots.map(key => key.split('#')[0]), count: frames.length, times, joints };
-}
-
-const BOUND_SAMPLES = 60000;
-/**
- * The box of panel metres the whole take is drawn in, fixed for the take so the hand moves inside a still frame. It spans
- * all but the most extreme 0.2% of joint positions on each side, so one tracker glitch does not shrink every other pose.
- * Null when no joint was ever valid.
- */
-export function framingOf(table) {
-  const stride = Math.max(1, Math.ceil(table.joints.length / 3 / BOUND_SAMPLES)), xs = [], ys = [];
-  for (let at = 0; at < table.joints.length; at += 3 * stride) { const x = table.joints[at], y = table.joints[at + 1]; if (x === x && y === y) { xs.push(x); ys.push(y); } }
-  if (!xs.length) return null;
-  const span = values => { const sorted = Float32Array.from(values).sort(), cut = Math.floor(sorted.length * 0.002); return [sorted[cut], sorted[sorted.length - 1 - cut]]; };
-  const [xa, xb] = span(xs), [ya, yb] = span(ys), size = Math.max(xb - xa, yb - ya, 0.05), pad = size * 0.12;
-  return { x0: (xa + xb) / 2 - size / 2 - pad, y0: (ya + yb) / 2 - size / 2 - pad, size: size + pad * 2 };
+  return { durationMs: reader.header.durationMs, bones: HAND_BONES, count: times.length, entries, view: sampler.framing(), times: Float64Array.from(times), offsets: Uint32Array.from(offsets), ids: Uint32Array.from(ids), joints: joints.slice(0, entries * FLOATS) };
 }
 
 const base64 = array => Buffer.from(array.buffer, array.byteOffset, array.byteLength).toString('base64');
-/** The route's answer: the table's two arrays as base64 of their little-endian bytes. */
+/** The route's answer: the table's four arrays as base64 of their little-endian bytes. */
 export function encodeFrameTable(table) {
-  return { durationMs: table.durationMs, bones: table.bones, slots: table.slots, count: table.count, view: framingOf(table), times: base64(table.times), joints: base64(table.joints) };
+  return { durationMs: table.durationMs, bones: table.bones, count: table.count, entries: table.entries, view: table.view, times: base64(table.times), offsets: base64(table.offsets), ids: base64(table.ids), joints: base64(table.joints) };
 }
