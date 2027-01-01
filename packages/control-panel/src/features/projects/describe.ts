@@ -5,7 +5,7 @@ import { readProjectRunSettings, projectRunSettingsFile, withRunSettings } from 
 import { effectiveProjectOutput } from '../../embedded-project-output.ts';
 import { bundledBuildPlan, resolveProjectOutput, projectPreviewRoute, projectBuildRoot } from '../../project-build.ts';
 import { projectFile } from '../../embedded-projects.ts';
-import { projectIconSource } from '../../project-icons.ts';
+import { defaultProjectIcon, projectIconSource } from '../../project-icons.ts';
 import { embeddedProjectRoot, embeddedManifestRevision } from '../../embedded-project-state.ts';
 import { readHandPresetsState, appHandPresetsList } from '../../hands-presets-state.ts';
 import { projectComponentGroups } from '../../component-settings.ts';
@@ -92,6 +92,7 @@ export async function describeProject(projects: string, p: Project, panel: Proje
       generated: iconSource.generated,
       authored: iconSource.authored,
       custom: iconMs !== null, mtimeMs: iconMs, changedSincePackage: iconMs !== null && zipMs !== null && iconMs > zipMs,
+      drawing: iconMs === null ? defaultProjectIcon(m?.iconColor, m?.iconShape).drawing : null,
       model: iconModelMs !== null ? `${projectPreviewRoute(p, output ?? undefined)}icon.js` : null,
     },
     running: panel.runner.projectId === p.id,

@@ -31,9 +31,13 @@ interface BrowserSession {
  * unanswered because its page left the tab, goes to the page that replaced it. That mode has no Network trace, which
  * attaches to the page directly.
  */
-export async function withBrowser(run: (browser: BrowserSession) => Promise<void>, { deviceScaleFactor, tab = false, headed = false, fakeMicrophone = false }: { deviceScaleFactor?: number; tab?: boolean; headed?: boolean; fakeMicrophone?: boolean } = {}) {
-  // No test context here: the run boundary owns the profile; the file still removes it once the browser has exited.
-  const profile = await temporaryDirectory(undefined, { prefix: 'shell-browser' });
+export async function withBrowser(run: (browser: BrowserSession) => Promise<void>, { deviceScaleFactor, tab = false, headed = false, fakeMicrophone = false, profile: keptProfile }: { deviceScaleFactor?: number; tab?: boolean; headed?: boolean; fakeMicrophone?: boolean; profile?: string } = {}) {
+  // No test context here: the run boundary owns the profile; the file still removes it once the browser has exited. A
+  // profile the test passes is the test's own: it stays, and the browser has exited when this returns, so a second
+  // session can start on it as the browser does when it is opened again.
+  const profile = keptProfile ?? await temporaryDirectory(undefined, { prefix: 'shell-browser' });
+  // The previous session's port: read before this browser writes its own, it names a browser that has exited.
+  if (keptProfile) await rm(path.join(profile, 'DevToolsActivePort'), { force: true });
   const startup = browserStartupBudget();
   const diagnosticsRoot = process.env.XRB_TEST_BROWSER_FAILURE_DIR;
   const firstPage = await serveFirstPage();
@@ -51,7 +55,7 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
   const endBrowser = endingBrowsers.launched(processHandle, exited, {
     profile,
     release() { trace?.close(); chromeEvents?.close(); webFonts?.close(); socket?.close(); firstPage.close(); },
-    removeProfile: () => rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }),
+    removeProfile: () => keptProfile ? Promise.resolve() : rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }),
   });
   try {
     const port = await waitForBrowserPort({
@@ -244,7 +248,8 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
       closing = true;
       try { socket.send(JSON.stringify({ id: 0, method: 'Browser.close' })); } catch { /* the ending below ends it */ }
     }
-    endBrowser();
+    const ending = endBrowser();
+    if (keptProfile) await ending;
   }
 }
 

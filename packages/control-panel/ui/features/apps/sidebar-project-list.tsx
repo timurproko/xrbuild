@@ -21,7 +21,7 @@ function Project({ row, actions }: { row: ProjectRow; actions: ProjectActions })
   const mark = useRowMark(row.id);
   return <SidebarItem details className={`proj ${row.kind} ${row.selected ? 'selected' : ''}${mark}`} data-id={row.id} aria-current={row.selected} draggable={row.draggable || undefined} onClick={() => actions.onSelect(row.id)} onContextMenu={event => actions.onMenu(row.id, event)} onDragStart={row.draggable ? event => actions.onDragStart(row.id, event) : undefined} onDragEnd={row.draggable ? actions.onDragEnd : undefined}>
     <span className="stripe" />
-    <img data-icon-src={row.icon} alt="" draggable={false} decoding="async" />
+    <img data-icon-src={row.icon} alt="" draggable={false} decoding="sync" />
     <div className="text"><div className="name">{row.nameEdit ? <SidebarNameEditor edit={row.nameEdit} /> : row.name}</div>{row.meta ? <div className="meta">{row.meta}</div> : null}</div>
     {pill?.kind === 'running' ? <SidebarStatusDot phase={pill.phase} label={pill.phase} /> : pill ? <div className="pill">{pill.kind === 'error' ? <Badge tone="err">Error</Badge> : <Badge tone="warn">Archived</Badge>}</div> : null}
     {publication ? <SidebarStatusBadge tone={publication.tone} tooltip={publication.tooltip} activity={publication.activity}>{publication.label}</SidebarStatusBadge> : null}

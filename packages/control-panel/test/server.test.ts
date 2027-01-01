@@ -16,6 +16,8 @@ import { CURSOR_STYLES, DEFAULT_CURSOR_STYLE } from '@app/runtime';
 import { chromiumInstall } from './fixtures/chromium-install.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { withReceipt } from './run-settings.client.ts';
+import { appIconSrc } from '../ui/features/apps/app-icon.ts';
+import { createHash } from 'node:crypto';
 
 // The panel's own background rebuild, which the test runner turns off, runs the boot preparation a preview request answers 409 to while it is
 // active; started outside the runner it would race the favicon test.
@@ -856,6 +858,34 @@ test('icon upload: PNG only, written to the project and recorded in the manifest
   assert.equal(removed.json.icon.custom, false);
   assert.equal(removed.json.manifest.icon, undefined);
   await assert.rejects(fs.access(path.join(repo, 'projects/Apps/demo/icon.png')));
+});
+
+// The browser keeps an icon for the address the app list draws it from, so a page after another section or a browser
+// restart draws it without asking the panel; an address naming another version is never kept: a colour changed back
+// would name it again.
+test('an app icon is kept by the browser only for the address that names its current version', async () => {
+  const kept = 'private, max-age=31536000, immutable';
+  const icon = async () => appIconSrc((await request('GET', '/api/projects/demo')).json);
+  const sphere = await icon();
+  // The address names the sphere's drawing by a digest of the image served: a panel that draws it differently names another.
+  const drawn = Buffer.from(await (await fetch(`http://127.0.0.1:${port}${sphere}`)).arrayBuffer());
+  const drawing = createHash('sha256').update(drawn).digest('hex').slice(0, 12);
+  assert.equal(sphere, `/api/projects/demo/icon?t=${drawing}-blue-sphere`);
+  assert.equal((await request('GET', sphere)).headers['cache-control'], kept);
+  assert.equal((await request('GET', `/api/projects/demo/icon?t=${drawing}-red-sphere`)).headers['cache-control'], 'no-store', 'another colour');
+  assert.equal((await request('GET', '/api/projects/demo/icon?t=0-blue-sphere')).headers['cache-control'], 'no-store', 'another drawing');
+  assert.equal((await request('GET', '/api/projects/demo/icon')).headers['cache-control'], 'no-store', 'no version');
+  assert.equal((await request('PUT', '/api/projects/demo/icon', { body: PNG, type: 'image/png' })).status, 200);
+  try {
+    const painted = await icon();
+    assert.notEqual(painted, sphere);
+    const answer = await request('GET', painted);
+    assert.equal(answer.headers['cache-control'], kept);
+    assert.equal(answer.body, PNG.toString('utf8'));
+    assert.equal((await request('GET', sphere)).headers['cache-control'], 'no-store', 'the sphere it replaced');
+  } finally { assert.equal((await request('DELETE', '/api/projects/demo/icon')).status, 200); }
+  assert.equal(await icon(), sphere);
+  assert.equal((await request('GET', sphere)).headers['cache-control'], kept);
 });
 
 test('delete moves the project folder to the Recycle Bin; node_modules links never reach their target', { skip: process.platform !== 'win32' }, async t => {

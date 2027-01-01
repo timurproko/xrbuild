@@ -31,7 +31,7 @@ export interface ProjectRoutePort {
   copyProject(project: Project, folder: string, name?: string): Promise<string>;
   duplicateProject(project: Project, folder: string, name: string, taken: string[], fieldsOf: IdentityFieldsOf, takenIds: TakenIdsOf, req: IncomingMessage): Promise<string>;
   saveManifest(project: Project, body: ProjectManifestWriteBody): Promise<ProjectRouteResult>;
-  readIcon(project: Project): Promise<Buffer>;
+  readIcon(project: Project): Promise<{ png: Buffer; version: string }>;
   saveIcon(project: Project, readPng: () => Promise<Buffer>): Promise<ProjectRouteResult>;
   deleteIcon(project: Project): Promise<ProjectRouteResult>;
   projectsChanged(): void;
