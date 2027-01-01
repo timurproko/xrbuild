@@ -7,7 +7,8 @@ import { activity, buildSettings, knownProjectIcons, runSettings, seedProjectIco
 import { state as panelState } from './core.js';
 import { knownProjectsAnswer, showKnownProjects } from './loading.js';
 
-const state: any = panelState;
+// core.js assigns its state in init(), after this module loads: each call reads the binding then, never a copy taken here.
+const panel = (): any => panelState;
 const KEY = 'panel.lastKnownApps';
 // As long as a restart handoff is honoured (page-loading.js): an older one belongs to another restart.
 const MAX_AGE_MS = 120000;
@@ -21,7 +22,7 @@ export function keepLastKnown(view: Window = window) {
   if (!projects) return;
   // Without the values (a full quota, an icon the canvas refuses) the new page waits for its reads, as before.
   try {
-    const selected = state.selected;
+    const state = panel(), selected = state.selected;
     const known = { at: Date.now(), repo: state.repo, workspace: state.workspace, projects, run: state.run, packages: state.packages, selected,
       views: selected ? { run: runSettings.view(selected) ?? null, build: buildSettings.view(selected) ?? null } : null,
       debug: activity?.debug?.known?.() ?? null, icons: knownProjectIcons(),
@@ -47,6 +48,7 @@ export function dropLastKnown(view: Window = window) {
 
 /** Draws the page from the values the page before it knew. False when they cannot be drawn: the page then waits for its reads. */
 export async function showLastKnown(known: any) {
+  const state = panel();
   try {
     state.repo = known.repo ?? state.repo;
     state.workspace = known.workspace ?? state.workspace;
