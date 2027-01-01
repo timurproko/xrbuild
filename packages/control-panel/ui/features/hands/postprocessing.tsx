@@ -95,6 +95,8 @@ export function PostprocessingForm({ correction, swatchId = 'hands-correction-co
   useEffect(() => { on.card(cardRef.current); return () => on.card(null); }, [on]);
   const axes = useNativeControl(useMemo(() => ({ change: (reading: ControlReading) => model.host.axes(reading.checked) }), [model.host]));
   const { badge, recovery } = model;
+  // What the layer receives, drawn in the Hands preview only (saved with the Display choices, never in a preset).
+  const input = model.input.shown ? model.input : null;
   return (
     <Stack as="form" className="hands-postprocessing" aria-label={correction ? 'Hand correction' : 'Hand post-processing'} onSubmit={event => event.preventDefault()}>
       <Stack as="section" ref={cardRef} className={`hands-mesh-layer${model.prerequisite ? ' is-prerequisite' : ''}${model.off ? ' is-off' : ''}`} {...a('layer')} hidden={!model.shown}
@@ -108,17 +110,18 @@ export function PostprocessingForm({ correction, swatchId = 'hands-correction-co
           <Button className="ds-setup-install" {...a('install')} hidden={model.install.hidden} disabled={model.install.disabled} onClick={on.install}><span>Install</span></Button>
           <Button className="ds-setup-install" {...a('delivery-retry')} hidden={model.deliveryRetry.hidden} disabled={model.deliveryRetry.disabled} onClick={on.deliveryRetry}><span>Retry</span></Button>
           {correction ? <Swatch id={swatchId} data-corrective-swatch="" label="Choose this layer's skeleton color" color={model.swatch.color} onClick={event => model.host.swatch(event.currentTarget)} /> : null}
-          <Switch bare wrapperClassName={`hands-mesh-layer-switch${model.layerSwitch.pending ? ' is-pending' : ''}`} aria-label="Layer on" {...a('layer-enabled')} ref={switchRef} checked={model.layerSwitch.on}
+          <Switch wrapperClassName={`hands-mesh-layer-switch${model.layerSwitch.pending ? ' is-pending' : ''}`} aria-label="Layer on" {...a('layer-enabled')} ref={switchRef} checked={model.layerSwitch.on}
             disabled={model.layerSwitch.disabled || model.layerSwitch.pending} aria-busy={model.layerSwitch.pending || undefined} onChange={event => on.toggle(event.currentTarget.checked)} />
-          <IconButton icon="close" tone="danger" label="Remove layer" data-no-tooltip="" {...a('layer-remove')} onClick={on.remove} />
+          <IconButton icon="trash" tone="danger" label="Remove layer" data-no-tooltip="" {...a('layer-remove')} onClick={on.remove} />
         </Flex>
         <Stack id={bodyId} data-layer-body="" hidden={model.collapsed}>
           <SettingFields model={model} kind={kind} />
-          {model.jointAxes
+          {model.jointAxes || input
             ? (
               <Field as="div" label="Show">
                 <div className="hands-display-toggles" role="group" aria-label="Show">
-                  <Checkbox label="Joint axes" data-joint-axes="" ref={axes} checked={model.axes.checked} disabled={model.axes.disabled} hint={model.axes.tooltip || undefined} onChange={event => model.host.axes(event.currentTarget.checked)} labelAttributes={{ 'data-joint-axes-choice': '' }} />
+                  {input ? <Checkbox label="Input skeleton" data-layer-input="" checked={input.checked} disabled={input.disabled} hint={input.tooltip || undefined} onChange={event => model.host.input(event.currentTarget.checked)} /> : null}
+                  {model.jointAxes ? <Checkbox label="Joint axes" data-joint-axes="" ref={axes} checked={model.axes.checked} disabled={model.axes.disabled} hint={model.axes.tooltip || undefined} onChange={event => model.host.axes(event.currentTarget.checked)} labelAttributes={{ 'data-joint-axes-choice': '' }} /> : null}
                 </div>
               </Field>
             )

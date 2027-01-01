@@ -9,7 +9,6 @@ import { logicalInputNames } from '../../../shared/models/provider-choice.ts';
 import { handPresetBadge, handPresetReadiness } from '../../../shared/models/hand-preset-status.ts';
 import { refreshSettings } from '../run-params.js';
 import { inReactRoot } from '../../../shared/react-root.js';
-import { handMeshDisplayName } from '../../../shared/models/hand-mesh-name.ts';
 import { renderDetail } from '../workflow.js';
 import { pluginsView } from '../loading.js';
 import { selected, field } from './project-basics.js';
@@ -142,7 +141,8 @@ export async function openHandsAdjust(presetId, presetName) {
   // fields never fill in piece by piece.
   const done = () => body.classList.remove('is-loading');
   const meshLoad = id => id ? send('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands/postprocessing') : send('GET', null, `/api/hands/postprocessing?presetId=${encodeURIComponent(presetId)}`);
-  const firstMeshRequest = meshLoad(), firstMesh = firstMeshRequest.catch(() => null);
+  const firstMeshRequest = meshLoad();
+  firstMeshRequest.catch(() => {});
   let meshFirstUsed = false;
   let appearance = {}, first = null;
   try { const data = first = await load(); appearance = { ...data.appearanceDefaults, ...data.profile?.appearance }; editor.refresh(data, { discard: true }); }
@@ -150,7 +150,6 @@ export async function openHandsAdjust(presetId, presetName) {
   // Filters read and write like hand meshes: the app's preset, or the running copy while the app runs.
   const correctionLoad = id => id ? send('GET', null, `/api/hands/correction?presetId=${encodeURIComponent(id)}`) : projectRunning(selected()) ? request('GET', null, '/api/hands/correction') : send('GET', null, `/api/hands/correction?presetId=${encodeURIComponent(presetId)}`);
   const serialize = operation => (queue = queue.then(operation, operation));
-  let displayLayer = () => {};
   mesh = mountHandLayers(panel.firstElementChild, {
     // The Layers tab carries an amber dot while a layer waits for its prerequisites, seen from every other tab too.
     onNeedsSetup: needs => meshTab.setDot(needs ? 'warning' : null, 'Needs setup'),
@@ -161,7 +160,6 @@ export async function openHandsAdjust(presetId, presetName) {
       retry: body => send('POST', body, '/api/hands/postprocessing/retry'),
       serialize,
       // A layer added or removed here shows in the Display tab's row at once.
-      onLayer: layer => displayLayer(layer),
     },
     correction: {
       load: correctionLoad,
@@ -225,17 +223,15 @@ export async function openHandsAdjust(presetId, presetName) {
     },
   });
   show();
-  // Display tab: the same Display row as the Hands page (skeleton by provider name, mesh by layer name). While the app
-  // runs it switches what the app draws; otherwise it is the Hands view preference shared with the Hands page.
+  // Display tab: the Skeleton heading's switch, the same choice as the Hands page's. While the app runs it switches what
+  // the app draws; otherwise it is the Hands view preference shared with the Hands page. A mesh layer has no row here.
   {
-    let hands = null, layer = null;
+    let hands = null;
     const stored = () => { try { const v = JSON.parse(localStorage.getItem('xrb.hands.display') ?? 'null'); return Array.isArray(v) ? v : ['skeleton', 'mesh']; } catch { return ['skeleton', 'mesh']; } };
     const current = () => hands?.runtime && hands.drawing ? ['skeleton', 'mesh'].filter(k => hands.drawing[k]) : stored();
     const render = () => {
-      const value = current(), providerKey = hands?.selected ? `${hands.selected.owner}/${hands.selected.id}` : '';
-      const skeleton = hands?.providers?.find(p => `${p.owner}/${p.id}` === providerKey)?.label ?? 'Skeleton';
-      const choices = [['skeleton', skeleton, true, skeleton], ...(layer ? [['mesh', layer.label, layer.ready, layer.label]] : [])];
-      editor.setDisplay(choices.map(([choice, label, ready, full]) => ({ key: choice, label, ready, checked: ready && value.includes(choice), hint: ready ? undefined : `Install ${full}'s prerequisites in the Layers tab first` })), action(async (choice, checked) => {
+      const value = current();
+      editor.setDisplay([{ key: 'skeleton', label: 'Skeleton', ready: true, checked: value.includes('skeleton') }], action(async (choice, checked) => {
         const next = current().filter(item => item !== choice); if (checked) next.push(choice);
         const drawing = { skeleton: next.includes('skeleton'), mesh: next.includes('mesh') };
         if (hands?.runtime) { const result = await send('POST', { presetId: hands.presetId, drawing }, '/api/hands/drawing'); hands = { ...hands, ...result, drawing: result.drawing ?? drawing }; }
@@ -245,19 +241,8 @@ export async function openHandsAdjust(presetId, presetName) {
       // The skeleton's options apply only while it is displayed.
       editor.setSkeletonOptionsEnabled(value.includes('skeleton'));
     };
-    try {
-      [hands, layer] = await Promise.all([first, firstMesh.then(snapshot => {
-        const selected = snapshot?.choice?.enabled === false ? null : snapshot?.choice?.selected;
-        const plugin = selected && snapshot.plugins?.find(p => p.owner === selected.owner && p.id === selected.id);
-        return plugin ? { label: handMeshDisplayName(plugin.label), ready: !(plugin.setup && (plugin.needsSetup || plugin.setupNeeded)) } : null;
-      })]);
-    } catch { /* the row still offers the skeleton */ }
+    try { hands = await first; } catch { /* the switch still works */ }
     render();
-    displayLayer = next => {
-      const shown = next ? { label: handMeshDisplayName(next.label), ready: next.ready } : null;
-      if (JSON.stringify(shown) === JSON.stringify(layer)) return;
-      layer = shown; render();
-    };
   }
   done();
 }

@@ -127,7 +127,7 @@ test('checked correction drives the same app/Hands pose and the existing raw che
         observer.disconnect(); reject(Error('Correction choice did not settle with a raw comparison control'));
       }, 3000);
       const settle = () => {
-        if (root.dataset.saving !== 'false' || root.dataset.dirty !== 'false' || !document.querySelector('[data-show-choice="raw"]')) return;
+        if (root.dataset.saving !== 'false' || root.dataset.dirty !== 'false' || !document.querySelector('#hands-correction-root [data-layer-input]')) return;
         observer.disconnect(); clearTimeout(timer); resolve();
       };
       const observer = new MutationObserver(settle);
@@ -151,7 +151,7 @@ test('checked correction drives the same app/Hands pose and the existing raw che
       const view = handsPage.view, epoch = 'comparison', provider = 'core/test';
       if (!await view.setProfile(profile, { correction: descriptor })) throw Error('Hands did not apply the comparison profile');
       if (!view.beginSession({ epoch, source: { owner: 'core', id: 'test' } })) throw Error('Hands did not start the comparison session');
-      const toggleRaw = () => document.querySelector('[data-show-choice="raw"]').click();
+      const toggleRaw = () => document.querySelector('#hands-correction-root [data-layer-input]').click();
       toggleRaw();
       const frame = ${JSON.stringify(raw)};
       let samplePageMs;
@@ -212,7 +212,7 @@ test('checked correction drives the same app/Hands pose and the existing raw che
 
 // Intent: Smoothing and Constraints run together from the Layers tab; Display lists both layers, each in its own colour, and the
 // Constraints card's Show row offers Joint axes (owner's ask: Joint axes belongs to Constraints, not Display).
-test('Smoothing and Constraints are added side by side, both listed in Display, and Joint axes is in the Constraints card', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('Smoothing and Constraints are added side by side, neither adds a Display row, and Input skeleton and Joint axes are in the cards', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'layer-stack-browser' }), core = path.resolve(import.meta.dirname, '../../..');
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
@@ -228,10 +228,20 @@ test('Smoothing and Constraints are added side by side, both listed in Display, 
     await pick('#hands-constraints-root', 'core/constraints'); await settle('#hands-constraints-root');
     const state = await readHandsState(core, workspace);
     assert.deepEqual((state.raw.correction as any).layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints'], 'both layers are saved in the order added');
-    for (let i = 0; i < 100 && !(await rows()).includes('Constraints'); i++) await sleep(30);
-    const both = await rows();
-    assert.deepEqual(both.slice(0, 3), ['Skeleton', 'Smoothing', 'Constraints'], 'Display lists the provider skeleton, then each layer in run order');
-    assert.ok(!both.includes('Joint axes'), `Display no longer offers Joint axes: ${both}`);
+    for (let i = 0; i < 100 && !(await jointAxes())?.enabled; i++) await sleep(30);
+    assert.deepEqual(await rows(), ['Skeleton'], 'Display keeps its one Skeleton row when layers are added');
+    assert.deepEqual(await evaluate(`['#hands-correction-root', '#hands-constraints-root'].map(root => document.querySelector(root + ' [data-layer-input]')?.closest('label').textContent.trim())`), ['Input skeleton', 'Input skeleton'], 'each skeleton card offers Input skeleton');
+    // Display box: no headings. Display tab: the Skeleton heading's switch and the Skeleton box stay in step. Cards: On/Off words and a bin.
+    assert.equal(await evaluate(`document.querySelectorAll('#hands-display .hands-display-group').length`), 0, 'the Display box has no group headings');
+    const skeletonOn = () => evaluate(`[document.querySelector('[data-skeleton-shown]').checked, document.querySelector('#hands-display input[type=checkbox]').checked]`) as Promise<boolean[]>;
+    assert.deepEqual(await skeletonOn(), [true, true]);
+    await evaluate(`document.querySelector('[data-skeleton-shown]').click()`);
+    for (let i = 0; i < 100 && (await skeletonOn())[1]; i++) await sleep(30);
+    assert.deepEqual(await skeletonOn(), [false, false], 'the header switch turns the Skeleton box off');
+    await evaluate(`document.querySelector('#hands-display input[type=checkbox]').click()`);
+    for (let i = 0; i < 100 && !(await skeletonOn())[0]; i++) await sleep(30);
+    assert.deepEqual(await skeletonOn(), [true, true], 'the Skeleton box turns the header switch on');
+    assert.deepEqual(await evaluate(`['#hands-correction-root', '#hands-constraints-root'].map(root => { const card = document.querySelector(root + ' [data-correction-layer]'); return [getComputedStyle(card.querySelector('.ds-switch-state[data-state="on"]')).display !== 'none', !!card.querySelector('[data-correction-layer-remove] svg path[d^="M3 4h10"]')]; })`), [[true, true], [true, true]], 'each card shows On and a bin');
     assert.deepEqual(await jointAxes(), { enabled: true, label: 'Joint axes' }, 'the Constraints card offers Joint axes while Constraints is last');
     assert.equal(await evaluate(`!!document.querySelector('#hands-correction-root [data-joint-axes]')`), false, 'the Smoothing card has no Joint axes');
     const swatchColors = await evaluate(`['#hands-correction-root', '#hands-constraints-root'].map(root => getComputedStyle(document.querySelector(root + ' [data-corrective-swatch]')).backgroundColor)`) as string[];
@@ -240,9 +250,7 @@ test('Smoothing and Constraints are added side by side, both listed in Display, 
     assert.deepEqual(picker.groups.slice(0, 2), ['Skeleton', 'Skeleton']);
     assert.equal(picker.disabled, 'core/experimental-refiner|core/constraints', 'an added layer is greyed in the picker');
     await evaluate(`document.querySelector('#hands-constraints-root [data-correction-layer-remove]').click()`); await settle('#hands-constraints-root');
-    for (let i = 0; i < 100 && (await rows()).includes('Constraints'); i++) await sleep(30);
-    const after = await rows();
-    assert.ok(after.includes('Smoothing') && !after.includes('Constraints'), `Display falls back to Smoothing: ${after}`);
+    assert.deepEqual(await rows(), ['Skeleton'], 'removing a layer leaves the one Skeleton row');
     const saved = async () => ((await readHandsState(core, workspace)).raw.correction as any).layers.map((l: any) => l.key.id);
     for (let i = 0; i < 100 && (await saved()).length !== 1; i++) await sleep(30);
     assert.deepEqual(await saved(), ['experimental-refiner']);
@@ -271,8 +279,19 @@ test('a skeleton card dragged on the Hands page saves the run order, and the ord
     const cards = () => evaluate(`[...document.querySelectorAll('[data-layer-group="skeleton"] [data-correction-layer]')].filter(c => !c.hidden).map(c => [c.querySelector('strong').textContent, c.hasAttribute('data-collapsed'), !c.querySelector('[data-layer-body]').hidden])`) as Promise<[string, boolean, boolean][]>;
     await pick('#hands-correction-root', 'core/experimental-refiner'); await settle('#hands-correction-root');
     await pick('#hands-constraints-root', 'core/constraints'); await settle('#hands-constraints-root');
-    for (let i = 0; i < 100 && !(await rows()).includes('Constraints'); i++) await sleep(30);
-    assert.deepEqual((await rows()).slice(1, 3), ['Smoothing', 'Constraints'], 'Display lists both layers in run order');
+    for (let i = 0; i < 100 && !(await axesEnabled()); i++) await sleep(30);
+    assert.deepEqual(await rows(), ['Skeleton'], 'Display has no row per layer');
+    // The first layer in run order receives the tracker's skeleton ('raw'); the next receives the first layer's ('layer').
+    const inputChoice = async (root: string) => {
+      await evaluate(`document.querySelector('${root} [data-layer-input]').click()`);
+      for (let i = 0; i < 100; i++) {
+        const value = await evaluate(`document.querySelector('#hands-display-options').value`) as string, choice = ['raw', 'layer'].find(key => value.includes(key));
+        if (choice) { await evaluate(`document.querySelector('${root} [data-layer-input]').click()`); return choice; }
+        await sleep(30);
+      }
+      return null;
+    };
+    assert.deepEqual([await inputChoice('#hands-correction-root'), await inputChoice('#hands-constraints-root')], ['raw', 'layer'], 'the cards draw their input skeletons in run order');
     assert.equal(await axesEnabled(), true, 'with Constraints last, its joint frames are offered');
     await evaluate(`document.querySelector('[data-tab="post"]').click()`);
     await evaluate(`document.querySelector('#hands-correction-root [data-layer-collapse]').click()`);
@@ -310,10 +329,9 @@ test('a skeleton card dragged on the Hands page saves the run order, and the ord
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', clickCount: 1 });
     for (let i = 0; i < 100 && (await saved())[0] !== 'constraints'; i++) await sleep(30);
     assert.deepEqual(await saved(), ['constraints', 'experimental-refiner'], 'the preset keeps the dragged order');
-    for (let i = 0; i < 100 && (await rows())[1] !== 'Constraints'; i++) await sleep(30);
     assert.deepEqual(await evaluate('reorderProbe.heldOrder'), ['experimental-refiner', 'constraints'], 'a read begun before the save answered with the old order');
     await evaluate('reorderProbe.release()'); await evaluate('reorderProbe.delivered');
-    assert.deepEqual((await rows()).slice(1, 3), ['Constraints', 'Smoothing'], 'the Display rows follow the new run order');
+    assert.deepEqual(await rows(), ['Skeleton'], 'Display still has the one Skeleton row');
     assert.deepEqual((await cards()).map(([title]) => title), ['Constraints', 'Smoothing'], 'the dragged card stays first');
     assert.equal(await axesEnabled(), false, 'with Smoothing last, Joint axes is not offered');
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
@@ -380,5 +398,36 @@ test('picking Constraints while Smoothing is still saving keeps both layers', { 
     assert.deepEqual((state.raw.correction as { layers: { key: { id: string } }[] }).layers.map(layer => layer.key.id),
       ['experimental-refiner', 'constraints'], 'both layers persist in the order picked');
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
+  });
+});
+
+// Intent: a browser that saved the old Display choices (`raw`: the tracker's own skeleton beside the corrected one, `layer`: the first
+// layer's output) opens to the same picture as before. The first skeleton card's Input skeleton is `raw`, the second's is `layer`, and
+// the header switch is `skeleton`; any other old value is ignored, so no box shows a different layer's skeleton.
+test('an old saved raw or layer Display choice shows as the matching card\'s Input skeleton and the header switch', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'old-display-values' }), core = path.resolve(import.meta.dirname, '../../..');
+  const port = await freePort(), app = createServer({ repo: core, workspace, port });
+  app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
+  onTeardown(t, () => app.close());
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const url = `http://127.0.0.1:${port}/hands/`, ready = `document.body?.dataset.handsView==='ready' && (document.querySelector('#hands-layer-picker')?.dataset.options ?? '').split('|').includes('core/constraints')`;
+    const settle = async (root: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('${root}').dataset.dirty==='false' && document.querySelector('${root}').dataset.saving==='false'`)) return; await sleep(30); } };
+    const pick = (key: string) => evaluate(`{const select=document.querySelector('#hands-layer-value');select.value='${key}';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    await navigate(url, ready);
+    await pick('core/experimental-refiner'); await settle('#hands-correction-root');
+    await pick('core/constraints'); await settle('#hands-constraints-root');
+    await evaluate(`dispatchEvent(new Event('pagehide'))`);
+    // [stored value, header switch, Smoothing (first) Input skeleton, Constraints (second) Input skeleton]
+    const cases: Array<[string | null, boolean, boolean, boolean]> = [
+      [null, true, false, false], ['["skeleton","mesh"]', true, false, false], ['["skeleton","raw","mesh"]', true, true, false],
+      ['["skeleton","raw","layer","mesh"]', true, true, true], ['["raw","layer"]', false, true, true], ['["layer"]', false, false, true], ['["raw"]', false, true, false],
+    ];
+    for (const [stored, ...expected] of cases) {
+      await evaluate(`${stored === null ? `localStorage.removeItem('xrb.hands.display')` : `localStorage.setItem('xrb.hands.display', ${JSON.stringify(stored)})`}`);
+      await navigate(url, `${ready} && !!document.querySelector('#hands-constraints-root [data-layer-input]') && !document.querySelector('#hands-constraints-root [data-layer-input]').disabled`);
+      assert.deepEqual(await evaluate(`[document.querySelector('[data-skeleton-shown]').checked, ...['#hands-correction-root', '#hands-constraints-root'].map(root => document.querySelector(root + ' [data-layer-input]').checked)]`), expected, `saved ${stored}`);
+      await evaluate(`dispatchEvent(new Event('pagehide'))`);
+    }
   });
 });

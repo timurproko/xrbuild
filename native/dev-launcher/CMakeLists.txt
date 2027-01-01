@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.21)
+project(xrb_dev_launcher LANGUAGES CXX)
+if(NOT WIN32)
+  message(FATAL_ERROR "The Dev launcher contains processes with a Windows Job Object and supports Windows only")
+endif()
+add_executable(xrb-dev-launcher main.cpp)
+target_compile_features(xrb-dev-launcher PRIVATE cxx_std_20)
+target_compile_definitions(xrb-dev-launcher PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
+# Static runtime: no DLL beside the executable. The default manifest requests no elevation.
+set_target_properties(xrb-dev-launcher PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}" MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/PortableArtifacts.cmake")
+xrb_portable_artifact(xrb-dev-launcher ALWAYS)
