@@ -68,8 +68,8 @@ export async function createCaptureWriter(home,options) {
   const writeFrontier=async()=>{ let exhausted=false; chain=chain.then(async()=>{
     const ms=open?open.block*BLOCK_MS:watermark; if(!(ms>Math.max(frontierMs,chunks.at(-1)?.lastMs??0)))return;
     // A frontier frame is part of the take's bytes and is counted like an index entry, so a quiet take stays within both budgets.
-    // Either limit ends the take at its last verified checkpoint, and the checkpoint is refused so the coordinator stops the capture even when no input follows.
-    if(timeFrames>=INPUT_LIMITS.indexEntries||bytes+TIME_BYTES>=cap.bytes){fail('capture-overflow');exhausted=true;return;}
+    // Either limit ends the take at its last verified checkpoint (the cutoff is latched, so a later stop cannot move it), and the checkpoint is refused so the coordinator stops the capture even when no input follows.
+    if(timeFrames>=INPUT_LIMITS.indexEntries||bytes+TIME_BYTES>=cap.bytes){fail('capture-overflow',checkpointMs);exhausted=true;return;}
     const frame=timeFrame(ms); await writeAll(handle,frame,position); position+=frame.length; frontierMs=ms; bytes+=TIME_BYTES; timeFrames++;
   }).catch(e=>{fail('storage-write-failed');throw e;}); chain.catch(()=>{}); await chain; if(exhausted)throw new Error('The take\'s timeline budget is exhausted'); };
   // Closing is verified: the activity slot is released only once the file is really closed (closing a closed handle is a no-op).
@@ -185,10 +185,10 @@ export async function publishTake(library,files,{id,name,platform,expected=null,
     const bound=boundIdentity(verified,await fs.lstat(files.take)); demand(bound,'Recording changed after it was verified');
     // The bytes that were verified are made durable before any metadata names them; a sync that fails publishes nothing.
     const durable=await fs.open(files.take,'r+'); try { demand(boundIdentity(bound,await durable.stat()),'Recording changed after it was verified'); await durable.sync(); } finally { await durable.close(); }
-    // Whoever may write the file is judged again now, as the metadata is about to name it.
-    await recheck?.(seen);
     const standing=async()=>demand(boundIdentity(bound,await fs.lstat(files.take)),'Published recording changed before it was completed');
-    await library.writeMeta(id,{version:1,id,name,duration:header.durationMs/1000,in:0,out:header.durationMs/1000,createdUtc:header.createdUtc,kinds,format:TAKE_FORMAT,sha256:verifiedHash,...(platform?{platform}:{})},false,standing);
+    await library.writeMeta(id,{version:1,id,name,duration:header.durationMs/1000,in:0,out:header.durationMs/1000,createdUtc:header.createdUtc,kinds,format:TAKE_FORMAT,sha256:verifiedHash,...(platform?{platform}:{})},false,async()=>{await standing();
+      // Whoever may write the file is judged again at the last step before the metadata is linked, after it was staged and synced.
+      await recheck?.(seen);});
     let result; try { result=await library.entry(id); await standing(); } catch(error) { await fs.rm(files.meta,{force:true}); throw error; }
     // The still is published under this lock from the identity found above, so it never describes a replaced file or outlives a Delete; one that cannot be saved never fails the save.
     if(still)await writeStill(files.take,still,bound).catch(()=>{});

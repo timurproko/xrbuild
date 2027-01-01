@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createCaptureWriter } from '../capture-writer.mjs';
 import { recoverCapture } from '../capture-recovery.mjs';
+import { createInputCapture } from '../input-capture.mjs';
 import { openRecording } from '../input-reader.mjs';
 import { openBinaryTake } from '../take-reader.mjs';
 import { regular } from '../input-json.mjs';
@@ -514,4 +515,55 @@ test('recovery judges the owner again when the metadata is about to name the tak
     try { await assert.rejects(recoverCapture(home, id), expected, mode); } finally { opened.mock.restore(); }
     assert.deepEqual(await new RecordingLibrary(home).list(), [], mode); assert.equal(await exists(files.meta), false, mode);
   }
+});
+
+test('recovery judges the owner again after the metadata is staged and before it is linked: a note that appears or changes then leaves no metadata and the note as it is', async t => {
+  const open = fs.open;
+  for (const mode of ['sealed', 'sync']) {
+    const home = await scratch(t), exited = await run('./take-save-exit.fixture.mjs', [home, mode]); assert.equal(exited.code, 0, exited.err);
+    const id = await fs.readFile(path.join(home, 'take-id'), 'utf8'), files = new RecordingLibrary(home).paths(id), marker = files.take + '.owner', written = [];
+    const opened = mock.method(fs, 'open', async (...args) => {
+      const h = await open(...args);
+      if (String(args[0]).includes('.meta.json.partial-')) {
+        const sync = h.sync.bind(h);
+        h.sync = async () => { await sync(); const note = mode === 'sync' ? JSON.parse(await fs.readFile(marker, 'utf8')) : { id, owner: { pid: process.pid, startedAt: 'x', host: 'h' } }; const text = JSON.stringify({ ...note, changedWhileStaging: true }); await fs.writeFile(marker, text); written.push(text); };
+      }
+      return h;
+    });
+    try { await assert.rejects(recoverCapture(home, id), /owner changed/, mode); } finally { opened.mock.restore(); }
+    assert.equal(written.length, 1, mode); assert.equal(await fs.readFile(marker, 'utf8'), written[0], mode + ': the note is left as it is');
+    assert.deepEqual(await new RecordingLibrary(home).list(), [], mode); assert.equal(await exists(files.meta), false, mode);
+    assert.deepEqual((await fs.readdir(path.dirname(files.take))).filter(n => n.includes('.meta.json')), [], mode + ': no staged metadata is left');
+  }
+});
+
+test('the coordinator ends a quiet take whose timeline budget is spent at its last verified checkpoint, saves it once and frees the workspace', async t => {
+  let now = 1000, releases = 0, ticker = null;
+  const home = await scratch(t), mouse = track('mouse');
+  const target = { targetId: 'app', targetEpoch: 'run', sessionId: 'session', headerId: 'header', kind: 'app', running: true, paused: false, changedAtMs: 1000, enabledKinds: ['mouse'], streams: [{ kind: 'mouse', id: 'm', epoch: 'one', lastSequence: 1, clockMapping: { offsetMs: 900, uncertaintyMs: 0 } }] };
+  const snapshot = () => structuredClone({ targets: [target] });
+  const adapter = {
+    kind: 'mouse', supported: true, sources: s => s.streams.filter(x => x.kind === 'mouse'), sourceKey: s => s.id + ':' + s.epoch, unavailable: () => '', eligible: () => true, descriptor: () => mouse,
+    observe(source) { let pending, closed = false; return { startAfterSequence: source.lastSequence, read: () => closed ? Promise.resolve(null) : new Promise(resolve => { pending = resolve; }), close() { closed = true; pending?.(null); pending = null; } }; },
+    record: () => null,
+  };
+  const capture = createInputCapture({ workspace: home, capabilities: {
+    inputCaptureTargetsV1: { version: 1, snapshot, subscribe(fn) { fn(snapshot()); return () => {}; } },
+    inputActivityV1: { version: 1, available: () => true, reserveCapture() { return { release() { releases++; } }; } },
+  } }, { adapters: [adapter], capabilityReason: 'missing', unsupportedReason: 'unsupported' }, {
+    now: () => now, setInterval: fn => { ticker = fn; return null; }, clearInterval() {}, setTimeout: () => null, clearTimeout() {},
+    createWriter: (root, options) => createCaptureWriter(root, { ...options, limits: { bytes: 12000 } }),
+  });
+  t.after(() => capture.close());
+  await capture.start({ commandId: 'start', headerId: 'header', targetEpoch: 'run' });
+  for (let i = 0; i < 8000 && capture.status().phase === 'recording'; i++) { now += 25; ticker(); await new Promise(resolve => setImmediate(resolve)); }
+  for (let i = 0; i < 300 && capture.status().phase === 'recording' || capture.status().phase === 'saving'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  const status = capture.status();
+  assert.equal(status.phase, 'saved', JSON.stringify(status.error)); assert.equal(status.latestSavedPartialReason, 'capture-overflow'); assert.equal(releases, 1, 'the workspace is released once, after the writer is verifiably closed');
+  const library = new RecordingLibrary(home), entries = await library.list(); assert.equal(entries.length, 1, 'one save');
+  const file = library.paths(entries[0].id).take, bytes = await fs.readFile(file);
+  const lasts = []; for (let i = 0; i + 16 <= bytes.length; i++) if (bytes.toString('latin1', i, i + 4) === 'TIME' && crc32(bytes.subarray(i + 4, i + 12)) === bytes.readUInt32LE(i + 12)) lasts.push(bytes.readDoubleLE(i + 4));
+  assert.ok(lasts.length > 0); const reader = await openRecording(file);
+  assert.equal(reader.header.complete, false); assert.equal(reader.header.stopReason, 'capture-overflow');
+  assert.equal(reader.header.durationMs, Math.max(...lasts), 'the take ends at its last verified checkpoint, not at the later stop'); await reader.close();
 });
