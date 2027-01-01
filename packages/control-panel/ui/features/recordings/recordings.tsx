@@ -3,7 +3,7 @@
 // Recorder's own route, each through an extension host.
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
 import { createPortal } from 'react-dom';
-import { Badge, Grid, Icon, IconButton, Media, MediaCard, ResizeHandle, SecondaryTabs, Select, Slider, Timeline, type TimelineRange, type XrbIconName } from '../../design-system/components/index.ts';
+import { Grid, Icon, IconButton, Media, MediaCard, ResizeHandle, SecondaryTabs, Select, Slider, Timeline, type TimelineRange, type XrbIconName } from '../../design-system/components/index.ts';
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
@@ -263,7 +263,7 @@ function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu = [], transpo
   return (
     <dialog className="ds-dialog shot-viewer" tabIndex={-1} aria-label={`${item.title} ${KIND_WORD[item.type]}`} ref={element => { dialog.current = element; if (element && !element.open) element.showModal(); }} onCancel={event => { event.preventDefault(); onClose(); }}>
       <div className="shot-bar">
-        <div className="shot-title"><strong className="ds-brand" title={item.title}>{item.title}</strong><Badge>{PLATFORM_LABELS[item.platform]}</Badge></div>
+        <div className="shot-title ds-brand"><strong className="ds-brand" title={item.title}>{item.title}</strong> <span className="shot-platform">{PLATFORM_LABELS[item.platform]}</span></div>
         <div className="shot-eyes">{eyes ? <SecondaryTabs label="Eye" selected={eyes.view} onSelect={key => eyes.onView(key as View)} tabs={[{ key: 'left', label: 'Left' }, { key: 'right', label: 'Right' }, { key: 'compare', label: 'Compare' }]} /> : null}</div>
         <div className="shot-actions">
           {onCopy ? <IconButton icon="copy" label="Copy image" onClick={event => onCopy(event.currentTarget)} /> : null}

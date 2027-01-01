@@ -27,3 +27,13 @@
 
 - [x] 6.1 Each row of the capture menu starts with its kind's icon, the capture button's own, in the row's colour, the check kept at the right and the menu's width unchanged
 - [x] 6.2 Test: the capture menu's rows show the camera and the hand at the row's start in its colour, the check on the chosen row, and the menu at its minimum width with no name cut
+
+## 7. Archived in grey
+
+- [x] 7.1 The Apps list's search results and an archived project's card mark it archived with the neutral grey badge; the changed-icon tag stays amber
+- [x] 7.2 Test: searching for an archived project shows its Archived badge in the neutral badge's colours, and its card's archived tag too
+
+## 8. The viewer header in the main header's look
+
+- [x] 8.1 The full-screen viewer's header takes the main header's background with no line, the platform as its grey second word, and Copy, More actions and Close at the main header's icon size and grey, for every format
+- [x] 8.2 Test: on a Hands take, a stereo photo and two photos at a wide and a phone window, the header's background, line, platform word, its distance from the name and the icons match the main header

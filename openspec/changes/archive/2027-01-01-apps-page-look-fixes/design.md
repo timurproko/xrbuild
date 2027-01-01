@@ -42,6 +42,17 @@ description while it is open; the widget's text, its value and fps, is what a sc
 - The capture button and its menu read each kind's icon from one table (`CAPTURE_ICONS` in `recordings.tsx`), so a further
   kind gives its icon in one line there. The menu's rows lay out icon then name with the dropdown icon's 10px gap; the
   icon is drawn in `currentColor`, so it takes the row's accent or disabled look.
+- The Archived badge in the search results is the `Badge` default, neutral. The card's tags each carry their tone in the
+  model (`archived` neutral, `icon changed` warn) instead of the card drawing every tag amber.
+- The viewer header keeps its own layout, which already takes the main header's measured height, inset and brand line,
+  and takes the main header's background token. It does not take `.ds-app-bar`, whose sticky place, minimum width, flex
+  row and fade are the page's. The main header's line is covered by the fade that starts on it, so it shows the page
+  there; the viewer leaves that row transparent over its own page-coloured background, which gives the same look.
+- The name and platform sit in one `.ds-brand` element, the name bold and the platform the page menu's grey medium word
+  after a space and its inline padding, with the browser's normal letter spacing as the page menu's button has, so the
+  pair sets like XR Build Apps. It is one inline row, so a platform that does not fit wraps out of view as before.
+- The header's buttons keep their size and place and draw their icons at `--ds-header-control-icon-size` in
+  `--ds-text-secondary`, the grey of the main header's idle icons. The run buttons' accent is not taken: it marks Start.
 
 ## Risks
 

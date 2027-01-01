@@ -39,3 +39,15 @@ The run bar's capture menu SHALL start each kind's row with the icon the capture
 #### Scenario: The menu's width
 - **WHEN** the capture menu opens
 - **THEN** it is as wide as before the icons, and every name shows whole
+
+### Requirement: An archived project is marked in grey
+
+An archived project SHALL be marked with the neutral grey badge: its Archived badge in the Apps list's search results and the archived tag on its card. Amber SHALL stay for states that need attention, such as an icon changed since the last package.
+
+#### Scenario: Searching the Apps list
+- **WHEN** a person searches the Apps list and an archived project matches
+- **THEN** its row shows Archived in the grey badge, not amber
+
+#### Scenario: An archived project's card
+- **WHEN** a person opens an archived project
+- **THEN** its card's archived tag is the same grey badge

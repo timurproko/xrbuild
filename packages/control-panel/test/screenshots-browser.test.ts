@@ -285,7 +285,7 @@ test('the viewer bar holds previous and next arrows beside the count that step a
     // The count, whether Previous and Next are on, the open recording's platform or Hands, and what holds focus.
     const where = `(() => { const v = ${viewer}; if (!v) return null;
       return [v.querySelector('.shot-count').textContent, !v.querySelector('[aria-label="Previous recording"]').disabled, !v.querySelector('[aria-label="Next recording"]').disabled,
-        v.querySelector('.shot-stage > .rec-skeleton') ? 'hands' : v.querySelector('.shot-title .state').textContent, document.activeElement === v ? 'viewer' : document.activeElement?.getAttribute('aria-label') ?? null]; })()`;
+        v.querySelector('.shot-stage > .rec-skeleton') ? 'hands' : v.querySelector('.shot-title .shot-platform').textContent, document.activeElement === v ? 'viewer' : document.activeElement?.getAttribute('aria-label') ?? null]; })()`;
     // The bar sits inside the stage within 16 px of its lower edge; both arrows are the element drawn at their own centre,
     // inside the bar and the window, within 16 px of the count on its own side, and clear of the compare handle and the timeline.
     const clear = `(() => { const v = ${viewer}, stage = v.querySelector('.shot-stage').getBoundingClientRect(), bar = v.querySelector('.shot-overlay').getBoundingClientRect();
@@ -475,7 +475,17 @@ test('the viewer header has the main header\'s height, its name the style, left 
       const overlay = v.querySelector('.shot-overlay').getBoundingClientRect(), parts = [...v.querySelectorAll('.shot-overlay-row > *')].map(p => p.getBoundingClientRect());
       const inside = r => r.left >= overlay.left && r.right <= overlay.right && r.top >= overlay.top && r.bottom <= overlay.bottom;
       const apart = parts.every((a, i) => parts.every((b, j) => i === j || a.right <= b.left || b.right <= a.left));
-      return { label: v.getAttribute('aria-label'), words: v.querySelector('.shot-title').textContent,
+      // Asked too: "make header style in preview same as normal so it consistent": the main header's background and no line
+      // of its own; the platform is the grey second word at the distance "Apps" keeps from "XR Build"; and the buttons draw
+      // their icons at the main header's icon size in its grey.
+      const barStyle = getComputedStyle(v.querySelector('.shot-bar')), platform = v.querySelector('.shot-platform'), menu = main.querySelector('.ds-product-menu');
+      const span = text => { const range = document.createRange(); range.setStart(text, 0); range.setEnd(text, text.textContent.trimEnd().length); return range.getBoundingClientRect(); };
+      const gap = (first, second) => Math.round((span(second).left - span(first).right) * 2) / 2, firstLine = span(platform.firstChild).top === span(name.firstChild).top;
+      const icon = getComputedStyle(main.querySelector('button.ds-run-button svg')).width, grey = getComputedStyle(main.querySelector('button.ds-run-pause')).color;
+      const look = { background: barStyle.backgroundColor === getComputedStyle(main).backgroundColor, line: barStyle.borderBottomColor === 'rgba(0, 0, 0, 0)' && barStyle.backgroundClip === 'padding-box',
+        word: [style(platform), style(menu)], gap: firstLine ? [gap(name.firstChild, platform.firstChild), gap(brand.firstChild, menu.firstChild)] : null,
+        icons: [...v.querySelectorAll('.shot-actions button.ds-icon-button')].map(b => [getComputedStyle(b.querySelector('svg')).width === icon, getComputedStyle(b).color === grey]) };
+      return { label: v.getAttribute('aria-label'), words: v.querySelector('.shot-title').textContent, look,
         height: [bar.height, main.getBoundingClientRect().height], edge: [words(name), words(brand)], style: [style(name), style(brand)],
         right: [innerWidth - end, parseFloat(getComputedStyle(main).paddingRight)],
         stage: near(stage.top, bar.bottom) && near(stage.left, left) && near(stage.right, left + v.clientWidth) && near(stage.bottom, top + v.clientHeight),
@@ -507,8 +517,12 @@ test('the viewer header has the main header\'s height, its name the style, left 
         seen.push(await evaluate(header));
         await shot(`viewer-header-${count + 1}-${width}`);
       }
-      assert.deepEqual(seen.map(s => [s.label, s.words]), [['Pinch Hands take', 'PinchDesktop'], [`${LONG} photo`, `${LONG}Headset`], ['Sample photo', 'SampleHeadset'], ['Sample photo', 'SampleBrowser']]);
+      assert.deepEqual(seen.map(s => [s.label, s.words]), [['Pinch Hands take', 'Pinch Desktop'], [`${LONG} photo`, `${LONG} Headset`], ['Sample photo', 'Sample Headset'], ['Sample photo', 'Sample Browser']]);
       for (const s of seen) {
+        assert.ok(s.look.background && s.look.line, `the ${s.label} header has the main header's background and no line: ${JSON.stringify(s.look)}`);
+        assert.deepEqual(s.look.word[0], s.look.word[1], `the ${s.label} platform is set as "Apps" is: ${JSON.stringify(s.look)}`);
+        if (s.look.gap) assert.equal(s.look.gap[0], s.look.gap[1], `at ${width} px the ${s.label} platform follows the name as "Apps" follows "XR Build": ${JSON.stringify(s.look)}`);
+        assert.ok(s.look.icons.length >= 2 && s.look.icons.every(([size, ink]) => size && ink), `the ${s.label} header's icons have the main header's size and grey: ${JSON.stringify(s.look)}`);
         assert.equal(s.height[0], s.height[1], `at ${width} px the ${s.label} header has the main header's height: ${JSON.stringify(s)}`);
         assert.deepEqual(s.edge[0], s.edge[1], `at ${width} px the ${s.label} name starts at the left edge and on the line of XR Build: ${JSON.stringify(s)}`);
         assert.deepEqual(s.style[0], s.style[1], `the ${s.label} name has the text style of XR Build: ${JSON.stringify(s)}`);

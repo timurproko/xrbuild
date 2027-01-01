@@ -117,6 +117,17 @@ test('left list sidebars share Apps geometry without sharing selection or search
     const search = (value: string) => evaluate(`{const input=document.querySelector('.ds-search-input');input.value=${JSON.stringify(value)};input.dispatchEvent(new Event('input',{bubbles:true}));}`);
     await search('no such project');
     assert.equal(await evaluate(`document.querySelector('#projects .ds-sidebar-list-empty').textContent`), 'Nothing matches.');
+    // Intent (captain): "when i search highlight archived with grey label not yellow". An archived hit's badge, and the
+    // archived tag on its card, draw as the neutral grey badge does; amber stays for states that need attention.
+    const tone = (badge: string) => evaluate(`(() => { const b = ${badge}, ink = e => JSON.stringify([getComputedStyle(e).backgroundColor, getComputedStyle(e).color]);
+      const chip = tone => { const c = document.createElement('span'); c.className = 'state ' + tone; b.after(c); const drawn = ink(c); c.remove(); return drawn; };
+      return [b.textContent, ink(b) === chip('neutral'), ink(b) === chip('busy')]; })()`);
+    await search('old');
+    await until(`!!document.querySelector('#projects .pill .state')`);
+    assert.deepEqual(await tone(`document.querySelector('#projects .pill .state')`), ['Archived', true, false], 'an archived hit is marked with the grey badge');
+    await evaluate(`document.querySelector('.ds-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`);
+    await until(`!!document.querySelector('.hero-tag .state')`);
+    assert.deepEqual(await tone(`document.querySelector('.hero-tag .state')`), ['archived', true, false], 'its card marks it archived in the same grey');
     await search('beta');
     assert.equal(await evaluate(`${projectRow}.draggable`), false, 'search results are not draggable');
     await evaluate(`document.querySelector('.ds-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`);
