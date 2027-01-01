@@ -5,11 +5,16 @@ export const viewport = (eye: string) => ({ x: eye === 'left' ? 0 : width / 2, y
 
 // Stand-in WebXR view and layer only; Three draws and clips into a real WebGL2 framebuffer.
 export class PixelLayer {
-  framebufferWidth = width;
-  framebufferHeight = height;
+  /** A subclass may draw into a larger layer; both eyes always share it side by side. */
+  static size = { width, height };
+  framebufferWidth: number;
+  framebufferHeight: number;
   ignoreDepthValues = true;
   framebuffer: WebGLFramebuffer;
   constructor(_session: unknown, gl: WebGL2RenderingContext) {
+    const { width, height } = (new.target as typeof PixelLayer).size;
+    this.framebufferWidth = width;
+    this.framebufferHeight = height;
     this.framebuffer = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
     for (const [format, attachment] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) {
@@ -21,11 +26,17 @@ export class PixelLayer {
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('XR test framebuffer incomplete');
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
-  getViewport(view: { eye: string }) { return viewport(view.eye); }
+  getViewport(view: { eye: string }) {
+    return { x: view.eye === 'left' ? 0 : this.framebufferWidth / 2, y: 0, width: this.framebufferWidth / 2, height: this.framebufferHeight };
+  }
 }
 
+type Pose = { transform: { position: { x: number; y: number; z: number }; orientation: { x: number; y: number; z: number; w: number } } };
+
 export class PixelSession extends EventTarget {
-  inputSources = [];
+  inputSources: object[] = [];
+  /** This frame's poses of input sources' spaces and hand joints, in the reference space. */
+  poses = new Map<unknown, Pose>();
   visibilityState = 'visible';
   renderState = { depthNear: .1, depthFar: 100, baseLayer: undefined as PixelLayer | undefined };
   space = new EventTarget();
@@ -44,6 +55,7 @@ export class PixelSession extends EventTarget {
     ] });
     const callbacks = [...this.callbacks.values()];
     this.callbacks.clear();
-    for (const draw of callbacks) draw(performance.now(), { session:this, getViewerPose });
+    const getPose = (space: unknown) => this.poses.get(space) ?? null;
+    for (const draw of callbacks) draw(performance.now(), { session:this, getViewerPose, getPose, getJointPose: getPose });
   }
 }
