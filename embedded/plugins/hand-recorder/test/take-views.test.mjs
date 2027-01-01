@@ -897,10 +897,23 @@ test('a take waiting for the served one is stopped after about one batch of its 
   const userHome = await scratch(t), one = (await save(userHome, 120)).entry, two = (await save(userHome, 130)).entry;
   let reached, stopped = 0; const waiting = new Promise(resolve => { reached = resolve; });
   const extension = await service(t, userHome, { batchBytes: 8192, batchWaiting: () => reached(), batchStopped: bytes => { stopped = bytes; } }), ask = (entry, body = {}) => extension.request('skeleton', 'POST', { id: entry.id, ...body });
-  const first = await ask(one); let next; next = ask(two); await waiting;
+  const first = await ask(one), size = (await fs.stat(rawOf(userHome, two.id))).size; let next;
+  const staged = await reading(rawOf(userHome, two.id), async () => { next = ask(two); await waiting; });
   assert.ok(stopped > 8192 && stopped < 2 * 8192, 'its table was stopped after about one batch');
-  const during = await reading(rawOf(userHome, two.id), async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
-  assert.equal(during.opens, 0, 'and it is not read while it waits');
-  for (let part = 0; part < first.batched.parts; part++) await ask(one, { build: first.batched.build, part });
+  assert.ok(staged.bytes < size / 2, 'and its file was not read on to the end after the stop');
+  const during = await reading(rawOf(userHome, two.id), async () => { for (let part = 0; part < first.batched.parts - 1; part++) await ask(one, { build: first.batched.build, part }); });
+  assert.equal(during.opens, 0, 'and it is not read at all until the served one is let go');
+  await ask(one, { build: first.batched.build, part: first.batched.parts - 1 });
   const second = await next; assert.ok(second.batched); assert.equal(second.count, 130);
+});
+
+test('a served table that has gone idle is let go before another take grows past one batch, so two never grow together', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), one = (await save(userHome, 120)).entry, two = (await save(userHome, 130)).entry;
+  let clock = 0, holdsPast = -1, waited = false;
+  const extension = await service(t, userHome, { batchBytes: 8192, batchIdleMs: 100, now: () => clock, batchPast: count => { holdsPast = count; }, batchWaiting: () => { waited = true; } }), ask = (entry, body = {}) => extension.request('skeleton', 'POST', { id: entry.id, ...body });
+  const first = await ask(one); clock += 100;
+  const second = await ask(two);
+  assert.equal(holdsPast, 0, 'the idle table was gone when the second passed one batch');
+  assert.equal(waited, false); assert.equal(second.count, 130);
+  await assert.rejects(ask(one, { build: first.batched.build, part: 0 }), /Recording changed/, 'it cannot resume beside the new one');
 });

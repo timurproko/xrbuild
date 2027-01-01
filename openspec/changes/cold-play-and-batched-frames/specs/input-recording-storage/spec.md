@@ -18,6 +18,10 @@ Opening a saved take SHALL read its raw file once, in blocks, to index it, run e
 - **WHEN** a header or track descriptor follows its events, a table is asked for after a tile-only read has begun, or a take has just been linked into the library
 - **THEN** the file is read again for that case only, the last through one pinned handle before anything else is published
 
+#### Scenario: A large table built while another is served
+- **WHEN** another large table is being served and a second take's build passes one batch of array bytes
+- **THEN** that attempt is abandoned at once, its pass ends without reading the rest of the file, and the take is built again, once, when the served table is idle or finished; the abandoned attempt holds no table and is the only extra read, and the one verified build that is finally made serves its manifest and all its parts with no part read again
+
 #### Scenario: Background journal clean-up
 - **WHEN** a verified journal is cleared in the background
 - **THEN** the clean-up may hash the raw file; a saved still's response does not wait for it, and a cold viewer still hashes the take as part of its own verified read
