@@ -688,6 +688,21 @@ The Recorder keeps its last take after saving it; a take SHALL count as running 
 - **WHEN** Debug Tests ends its captures while the Recorder holds an already saved take
 - **THEN** no stop request is sent for that take
 
+### Requirement: A Hands take is named after its app
+
+A take the Recorder saves from a running app SHALL be named after that app, the same name the app's photos take, on
+Browser, Desktop, Station and Headset. A take recorded without an app SHALL keep the name Untitled take. A take saved
+before this SHALL keep the name it was saved with, since it does not record its app. A name the person types SHALL
+replace it as any rename does.
+
+#### Scenario: Take in a running app
+- **WHEN** a person records Hands while the app Sample runs in Browser
+- **THEN** the saved take is named Sample on its card and in the viewer's title
+
+#### Scenario: Take saved before
+- **WHEN** the drawer lists a take saved as Untitled take before takes were named after their app
+- **THEN** it still shows Untitled take, and its file is not rewritten
+
 ### Requirement: Video from the capture slot
 
 The capture slot's context menu SHALL offer Video beside Photo and Hands. While a video records, the slot SHALL show the same video-camera glyph pressed red with the elapsed time, and the next press SHALL stop it. Video SHALL be recorded on Desktop and Station from the app's own picture, never the monitor. Browser and Headset SHALL list Video disabled with the reason until a verified route exists.
@@ -723,18 +738,3 @@ The Recorder's settings SHALL offer a Video format choice (MP4 · H.264 by defau
 #### Scenario: Format the GPU cannot record
 - **WHEN** a GPU has no hardware AV1 encoder
 - **THEN** AV1 is not listed, and a video started in a format that no longer opens is refused with the reason
-
-### Requirement: A Hands take is named after its app
-
-A take the Recorder saves from a running app SHALL be named after that app, the same name the app's photos take, on
-Browser, Desktop, Station and Headset. A take recorded without an app SHALL keep the name Untitled take. A take saved
-before this SHALL keep the name it was saved with, since it does not record its app. A name the person types SHALL
-replace it as any rename does.
-
-#### Scenario: Take in a running app
-- **WHEN** a person records Hands while the app Sample runs in Browser
-- **THEN** the saved take is named Sample on its card and in the viewer's title
-
-#### Scenario: Take saved before
-- **WHEN** the drawer lists a take saved as Untitled take before takes were named after their app
-- **THEN** it still shows Untitled take, and its file is not rewritten

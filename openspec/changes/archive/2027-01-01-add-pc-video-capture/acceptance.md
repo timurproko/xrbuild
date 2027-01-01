@@ -4,7 +4,7 @@ Verdict: accepted only when an authorized human directly merges the containing e
 
 The maintainer integration decision accepts these scenarios:
 - The capture button records a video of an eligible Desktop or Station app run and saves one playable clip.
-- A stereo clip opens in the viewer with Left, Right and Compare, and either eye exports as a standard file.
+- A stereo run records one eye, and its clip opens in the viewer with one Save… command and no eye switch or Compare.
 - An interrupted recording keeps a playable part instead of being lost.
 
 ```openspec-delivery
@@ -16,15 +16,15 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-01-add-pc-video-capture/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-01-add-pc-video-capture/acceptance.md",
   "finalizedDate": "2027-01-01",
-  "specBaseSha": "5a64e57ebf0cddb1d27ac5a37c4360a60b3f53cf",
+  "specBaseSha": "3dfd6146ff95ba545c366b7fdcb7514daec45a06",
   "acceptanceScenarios": [
     "The capture button records a video of an eligible Desktop or Station app run and saves one playable clip.",
-    "A stereo clip opens in the viewer with Left, Right and Compare, and either eye exports as a standard file.",
+    "A stereo run records one eye, and its clip opens in the viewer with one Save… command and no eye switch or Compare.",
     "An interrupted recording keeps a playable part instead of being lost."
   ],
-  "archiveDigest": "f565e8d2b7a67c0520b073215b3003b413ef38bbb402f1d9551d285621096f31",
-  "specDigest": "7ce7884cf436523a58a14b9153f8162b086fcf183e0abd773d6f8640c5a7b552",
-  "tasksDigest": "19cab9f7e06c23358ea6c9a37085f587919adc13331aa39acc842b7bb3973687",
+  "archiveDigest": "e6c007a336a75b09ae5d7260beae7674cff30f4418c9bf3b2aead46bdd5fe7b9",
+  "specDigest": "e625e6a7ba83bd4ad8a3c84c807758d23b3e6b928531798c13f9327ba4a5745f",
+  "tasksDigest": "93f8ee6376bb1323f89536e19cb22e056fcef3907e60b5f9e5eff94ba7240508",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
