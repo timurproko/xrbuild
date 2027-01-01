@@ -10,7 +10,6 @@ import { test } from 'node:test';
 import { classifyMiss, connectionVerdicts, describeInventory, readInventory, readPnp, transportSteps } from './connection-evidence.mjs';
 import { connectionCheck } from './connection.mjs';
 import { catalog } from './engine.mjs';
-import { parseCommand } from './pc-checks.mjs';
 import { watchSubsteps } from './fixtures/substeps-watch.mjs';
 
 const SERIAL = '2G0YC1ZF8K03EY', ADDRESS = '192.168.1.42:5555';
@@ -189,9 +188,7 @@ test('each answer in the Cable step is followed on screen by the Cable observati
   ]);
 });
 
-test('Debug Tests offers the Quest connection check with its three steps, and the console script does not', () => {
+test('Debug Tests offers the Quest connection check with its three steps', () => {
   const check = catalog().find(item => item.id === 'connection');
   assert.deepEqual([check.number, check.platforms, check.parts.map(part => part.id)], [22, ['headset'], ['cable', 'wifi', 'recovery']]);
-  assert.throws(() => parseCommand(['connection']), /There is no check connection\./);
-  assert.throws(() => parseCommand(['22']), /There is no check 22\./);
 });

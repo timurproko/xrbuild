@@ -1,5 +1,5 @@
 // The tune check's reading of what `bench:hands turn`, `fresh` and `sweep --latency-variants` print: one verdict line per
-// tracker setting, kept apart from pc-checks.mjs because it only reads tables and result files (docs/pc-checks.md).
+// tracker setting, kept apart from engine.mjs because it only reads tables and result files (docs/pc-checks.md).
 
 export const ENGINE_NAMES = { tensorrt: 'TensorRT', cuda: 'CUDA' };
 /** Each result file bench:hands listed that did not open again: the replay made it and lost it, so the run fails, not reads incomplete. */
