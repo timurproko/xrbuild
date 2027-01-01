@@ -174,7 +174,7 @@ test('late reservation cancellation cannot overwrite a replacement launch', { ti
     reserving.resolve(); await release.promise;
     return { ticket: 'cancelled-ticket', handoff: async () => { assert.fail('must not hand off'); }, close: async () => { closes++; } };
   };
-  const rejected = assert.rejects(runner.start(req), /Native launch was cancelled/);
+  const rejected = assert.rejects(runner.start(req), /The launch was stopped/);
   await reserving.promise;
   await runner.stop();
   await runner.start({ ...req, projectId: 'replacement', handPolicy: 'off' });

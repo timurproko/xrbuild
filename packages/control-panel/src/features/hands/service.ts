@@ -122,10 +122,12 @@ export class HandsService {
     } catch { run.unavailable(state.revision); return false; }
   }
 
-  async stopMesh(): Promise<void> {
+  /** Resolves with whether the mesh child's cleanup was confirmed; a failed one also sets the mesh notice. */
+  async stopMesh(): Promise<boolean> {
     const run = this.ports.meshRun(); this.ports.setMeshRun(null);
     const drained = await (run ? this.ports.meshRetirement.retire(run) : this.ports.meshRetirement.drain());
     if (!drained) this.ports.meshStatus('Skeleton fallback: mesh child cleanup failed; retry cleanup before using mesh');
+    return !!drained;
   }
 
   async handsPreset(id?: unknown) {

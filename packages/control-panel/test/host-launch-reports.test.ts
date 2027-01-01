@@ -118,7 +118,7 @@ test('Stop while the host has not reported ends the launch and leaves nothing ru
   const began = Date.now();
   await runner.stop(2000);
   assert.ok(Date.now() - began < 5000);
-  assert.match(String(await starting), /cancelled/);
+  assert.match(String(await starting), /launch was stopped/);
   const [pid] = await host.spawned(); assert.ok(!alive(pid)); assert.equal(runner.state().phase, 'idle');
 });
 

@@ -88,6 +88,6 @@ test('Hand-off does not reserve native acquisition and cancellation cannot launc
   runner.reserveAcquisition = () => new Promise(resolve => { release = () => resolve({ ticket: 'never-spawn', handoff: async () => { assert.fail('cancelled launch must not hand off'); }, close: async () => { closed++; } }); });
   const starting = runner.start({ projectId: 'cancel', mode: 'built', hostExe: process.execPath, entryDir: root, projectDir: root, hostArgs: [script], handPolicy: 'native', acquisitionHelper: 'helper.exe' });
   await Promise.resolve(); // The metadata-only capability check precedes reservation.
-  await runner.stop(); release(); await assert.rejects(starting, /cancelled/);
+  await runner.stop(); release(); await assert.rejects(starting, /launch was stopped/);
   assert.equal(closed, 1); assert.equal(runner.state().pid, null);
 });

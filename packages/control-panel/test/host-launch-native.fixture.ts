@@ -14,8 +14,10 @@ import { runOperationFixture } from './run-operation.fixture.ts';
 const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
 const enabled = process.platform === 'win32' && !!workspace;
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-const powershell = (script: string) => new Promise<string>(resolve => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 60_000 }, (_error, out) => resolve(String(out ?? '').trim())));
-const visibleWindows = async (pid: number) => Number(await powershell(`Add-Type @'
+// A query that fails is not a count of zero: it rejects, so a failed PowerShell run can never read as "no process left".
+const powershell = (script: string) => new Promise<string>((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 60_000 }, (error, out) => error ? reject(error) : resolve(String(out ?? '').trim())));
+const counted = async (script: string) => { const text = await powershell(script), n = Number(text); assert.ok(text !== '' && Number.isInteger(n) && n >= 0, `the query answered a count, not ${JSON.stringify(text)}`); return n; };
+const visibleWindows = async (pid: number) => counted(`Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class Visible {
   private delegate bool Callback(IntPtr window, IntPtr parameter);
@@ -25,8 +27,8 @@ public static class Visible {
   public static int Count(int pid) { int n = 0; EnumWindows((w, p) => { uint owner; GetWindowThreadProcessId(w, out owner); if (owner == (uint)pid && IsWindowVisible(w)) n++; return true; }, IntPtr.Zero); return n; }
 }
 '@
-[Visible]::Count(${pid})`));
-const hostsLeft = async (exe: string) => Number(await powershell(`@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq '${exe.replaceAll('/', '\\').replaceAll("'", "''")}' }).Count`));
+[Visible]::Count(${pid})`);
+const hostsLeft = async (exe: string) => counted(`$ErrorActionPreference = 'Stop'; @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq '${exe.replaceAll('/', '\\').replaceAll("'", "''")}' }).Count`);
 
 async function realHostRun(t: test.TestContext, chooseMonitor: boolean) {
   const f = await runOperationFixture(t), host = (await resolvedHostPaths(REPO, workspace!)).exe;

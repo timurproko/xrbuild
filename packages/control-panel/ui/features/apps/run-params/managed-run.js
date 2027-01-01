@@ -23,7 +23,20 @@ export function signalPreviewProjection(p, flat) {
   if (token) void api('POST', '/api/preview/projection', { route, token, projection }).catch(report);
 }
 
-export async function startManagedRun(p, mode, flat, request, { headset = false } = {}) {
+/** The Play press still in flight; Stop retires it, so a request Stop already ended is never sent and its late answer changes nothing. */
+export const press = { current: null };
+export function assertPressLive(attempt) {
+  if (attempt?.retired) throw Object.assign(new Error('Run stopped'), { retired: true });
+}
+
+/** Runs one press as the live attempt: a fresh one for each Play and each Retry. */
+export async function withAttempt(run) {
+  const attempt = { retired: false };
+  press.current = attempt;
+  try { return await run(attempt); } finally { if (press.current === attempt) press.current = null; }
+}
+
+export async function startManagedRun(p, mode, flat, request, { headset = false, attempt = null } = {}) {
   const progress = reserveJobProgress();
   while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
   if (settingsWriter.entry(p.id)?.error) { renderSettingsStatus(); return; }
@@ -36,12 +49,14 @@ export async function startManagedRun(p, mode, flat, request, { headset = false 
   renderDetail(true);
   renderRun();
   try {
-    const started = await request();
+    const started = await request(attempt);
+    if (attempt?.retired) return;
     if (started?.kind === 'run' || started?.kind === 'preview-run') {
       const done = await followStartedJobInPlace(location.origin, started, {
         progress,
         quiet: true,
-        onRetry: () => startManagedRun(p, mode, flat, request, { headset }),
+        retired: () => attempt?.retired === true,
+        onRetry: () => press.current && !press.current.retired ? undefined : withAttempt(next => startManagedRun(p, mode, flat, request, { headset, attempt: next })),
         onJob(job) {
           state.jobs.set(job.id, job); renderJobsSoon();
           const run = state.run;
@@ -50,19 +65,28 @@ export async function startManagedRun(p, mode, flat, request, { headset = false 
           if (run.step !== step) { state.run = { ...run, step }; renderRun(); }
         },
       });
+      if (attempt?.retired) return;
       if (done?.state !== 'done') {
-        state.run = previousRun; renderRun(); renderDetail(); return;
+        if (state.run?.startedMs === startedMs) state.run = previousRun;
+        renderRun(); renderDetail(); return;
       }
     }
+    if (attempt?.retired) return;
     await loadRun();
     renderDetail();
   } catch (error) {
-    if (error?.message === 'Headset Run stopped') {
+    // A retired attempt was ended by Stop, which reloads the run itself: its late answer changes nothing.
+    if (error?.retired || attempt?.retired) return;
+    const reason = error?.data?.details?.reason;
+    // A second press is refused by the launch that is already going, and Stop ends the launch it stops: neither is a failure to show.
+    if (error?.message === 'Headset Run stopped' || reason === 'launch-stopped') {
       await loadRun(); renderDetail(); return;
     }
-    state.run = previousRun;
+    // Only this request's own run state is undone: another request may have written its own since.
+    if (state.run?.startedMs === startedMs) state.run = previousRun;
     renderRun();
     renderDetail();
+    if (reason === 'launch-in-progress') return;
     if (progress.hasOtherProgress && !isRestartingResponse(error) && !isPanelNetworkError(error)) {
       toast({ id: 'run-start-failed', title: 'Run could not start', message: error?.message ?? String(error), tone: 'warn' });
       return;
@@ -74,6 +98,8 @@ export async function startManagedRun(p, mode, flat, request, { headset = false 
 export async function stopManagedRun() {
   const previousRun = state.run;
   if (!previousRun || previousRun.phase === 'idle' || previousRun.phase === 'stopping') return;
+  if (press.current) press.current.retired = true;
+  press.current = null;
   state.run = { ...previousRun, phase: 'stopping' };
   renderDetail(true);
   renderRun();

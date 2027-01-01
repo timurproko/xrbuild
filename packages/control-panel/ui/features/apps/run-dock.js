@@ -3,7 +3,7 @@ import { platformChoiceOf } from '../../shared/models/platform-choice.ts';
 import { $, state } from './core.js';
 import { renderStatsDock } from './debug.js';
 import { choicesForSurface, headsetChoice, isHeadset, isPackagedHeadset, platformFlow, projectRunning, projectSurface, selected, slotChoice, startProjectRun } from './detail.js';
-import { devMode, headsetRunBlocker, runBlocker, stopManagedRun } from './run-params.js';
+import { devMode, headsetRunBlocker, runBlocker, press, stopManagedRun, withAttempt } from './run-params.js';
 import { api, updateRunDock } from './api.js';
 import { headsetBlocker, headsetConnection, watchHeadset } from './headset-link.ts';
 import { runHasFrames } from './app-run-header.js';
@@ -88,12 +88,27 @@ export async function pressPauseDock() {
   show();
 }
 
-export async function pressRunDock() {
+// A Play press is answered once. Its attempt (`press.current`) is set before the first await and lasts until its request ends or
+// Stop retires it. The second click of a double click lands just after the run state turns Play into Stop; the browser marks it
+// as the second of one gesture (`detail` above 1), and only that click after a Play is ignored. Any other click, a deliberate
+// Stop or a Play after a refusal, acts, whatever the time since the last one.
+let playGesture = false;
+
+export async function pressRunDock(event) {
   const clickedAt = Date.now();
   const p = selected();
   if (!p || $('#run-dock button').disabled) return;
+  const secondOfGesture = event?.detail > 1 && playGesture;
+  if (!(event?.detail > 1)) playGesture = false;
+  // The second click of the Play gesture is ignored whichever label the bar shows by then, a fast refusal included.
+  if (secondOfGesture) return;
   if (projectRunning(p)) return stopManagedRun();
-  if (p.manifest?.kind !== 'app') return;
+  if (press.current || p.manifest?.kind !== 'app') return;
+  playGesture = true;
+  await withAttempt(attempt => startFromDock(p, clickedAt, attempt));
+}
+
+function startFromDock(p, clickedAt, attempt) {
   // From Build or Publish the app runs what Run selects (its platform and preset), and the tab stays where it is: a pin
   // holds the tab while Run's platform saves and the run starts (platform-state.js decides whether one is needed). A
   // platform save still in progress (a choice just made) queues this one: the run reads the saved platform, so it starts
@@ -101,6 +116,6 @@ export async function pressRunDock() {
   return platformFlow.runPress(p, () => {
     const current = selected();
     if (current?.id !== p.id || current.manifest?.kind !== 'app') return;
-    return startProjectRun(current, clickedAt);
+    return startProjectRun(current, clickedAt, attempt);
   });
 }

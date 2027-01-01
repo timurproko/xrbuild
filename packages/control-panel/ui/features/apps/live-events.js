@@ -12,7 +12,7 @@ import { dropLastKnown, keepLastKnown, showLastKnown, takeLastKnown } from './la
 import { renderProjects } from './projects-list.js';
 import { loadManagedPlugins, renderSettingsViews, showPage } from '../plugins/plugin-manager.ts';
 import { finishPackageSetup, showProgressDialog, loadNavigation, openJobInActivity, rebuildHost, restartPanel, updateBoth } from './header.js';
-import { redrawSettingsCard, settleRunValues } from './run-params.js';
+import { press, redrawSettingsCard, settleRunValues } from './run-params.js';
 import { observeLiveMode } from './detail/live-mode.ts';
 import { loadDebug, renderJobsSoon } from './debug.js';
 import { clearStudioUpload, showStudioUpload, studio, studioMessage } from './icon-studio.js';
@@ -47,6 +47,9 @@ function connect() {
     renderDetail();
   });
   on('run', (r) => {
+    // This page's own Play is in flight and shows Launching. The panel reports idle until its runner starts, but a runner that
+    // already began the app is not idle, so an idle snapshot during that window is the time before the start, not the launch's end.
+    if (r.phase === 'idle' && press.current && state.run?.phase === 'starting') return;
     // A new run starts from blank meters: nothing from the previous run, and no warm-up values (see statsSettled).
     if (r.phase === 'starting' && r.startedMs !== state.run?.startedMs) { state.status = null; state.statsSince = null; }
     // Starting or stopping changes which settings are editable and drops a stopped run's temporary values.

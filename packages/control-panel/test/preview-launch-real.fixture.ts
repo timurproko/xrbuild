@@ -119,11 +119,11 @@ for (const [name, which] of [['the primary monitor', 'primary'], ['the runner\'s
     await asRequestingBrowser(t, async (clientPort, appUrl) => {
       const { placement: where, label } = await placement(which);
       const none = recording();
-      await assert.rejects(launchPreviewBrowser(appUrl, clientPort, where, false, { started() { assert.fail('nothing was started'); }, current: () => false, monitors: listMonitors, label, start: none.start }), /The preview was stopped/);
+      await assert.rejects(launchPreviewBrowser(appUrl, clientPort, where, false, { started() { assert.fail('nothing was started'); }, current: () => false, monitors: listMonitors, label, start: none.start }), /The launch was stopped/);
       assert.equal(none.starts.length, 0, 'no browser was started');
       // Stopped just as the browser exists: its owner refuses it, and the launch must end it.
       const late = recording();
-      await assert.rejects(launchPreviewBrowser(appUrl, clientPort, where, false, { started() { throw new Error('The preview was stopped'); }, monitors: listMonitors, label, start: late.start }), /The preview was stopped/);
+      await assert.rejects(launchPreviewBrowser(appUrl, clientPort, where, false, { started() { throw new Error('The launch was stopped'); }, monitors: listMonitors, label, start: late.start }), /The launch was stopped/);
       assert.equal(late.starts.length, 1);
       await sleep(3000);
       assert.deepEqual(await leftWith(profileOf(late.starts[0].args)), []);

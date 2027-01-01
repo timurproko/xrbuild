@@ -3,7 +3,7 @@ import { LiveComponentEdits } from '../../../shared/models/live-component-edits.
 import { api, runSettings, withRunReceipt, shownSettings } from '../api.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { renderDetail } from '../workflow.js';
-import { restoreNumberSlider, renderSettingsRollback, flatMode, devMode, startManagedRun, previewTokenKey, saveRunChoice, redrawSettingsCard } from '../run-params.js';
+import { restoreNumberSlider, renderSettingsRollback, flatMode, devMode, startManagedRun, assertPressLive, previewTokenKey, saveRunChoice, redrawSettingsCard } from '../run-params.js';
 import { renderIntent, patchRenderIntent } from '../../../shared/models/render-settings.ts';
 import { GOVERNOR_TUNING } from '../../../shared/models/frame-governor-tuning.ts';
 import { runGroupValues } from '../../../shared/models/run-settings-state.ts';
@@ -205,7 +205,7 @@ export function lockSavedSettingsWhileRunning(p) {
   for (const button of document.querySelectorAll('#detail [data-choice]')) lock(button, null);
 }
 
-export async function startProjectRun(p, clickedAt = Date.now()) {
+export async function startProjectRun(p, clickedAt = Date.now(), attempt = null) {
   const clientSteps = [Date.now() - clickedAt]; // Run press and any platform save before this callback
   const startedAt = performance.now();
   await platformFlow.settled(p.id);
@@ -217,22 +217,22 @@ export async function startProjectRun(p, clickedAt = Date.now()) {
   const run = presentProject(p.served ?? p, 'display'), flat = flatMode(run);
   const mode = p.canDev && (!p.entryExists || devMode(run)) ? 'dev' : 'built';
   if (platform === 'browser' || platform === 'headset') {
-    const token = crypto.randomUUID();
     const launchAt = performance.now();
-    return startManagedRun(p, mode, flat, async () => {
+    return startManagedRun(p, mode, flat, async (current) => {
+      const token = crypto.randomUUID();
       const headset = platform === 'headset';
       const steps = [...clientSteps, Math.round(performance.now() - launchAt)];
-      const started = await withRunReceipt(p.id, receipt => api('POST', `${projectUrl(p.id)}/${headset ? 'headset-run' : 'preview'}`, { receipt, mode, token,
+      const started = await withRunReceipt(p.id, receipt => assertPressLive(current) ?? api('POST', `${projectUrl(p.id)}/${headset ? 'headset-run' : 'preview'}`, { receipt, mode, token,
         ...(headset ? { connection: headsetConnection(), clickedAt, sentAt: Date.now(), clientSteps: steps } : {}) }), runSettings, headset ? steps : undefined);
-      sessionStorage.setItem(previewTokenKey(p), token);
+      if (!current?.retired) sessionStorage.setItem(previewTokenKey(p), token);
       return started;
-    }, { headset: platform === 'headset' });
+    }, { headset: platform === 'headset', attempt });
   }
-  return startManagedRun(p, mode, flat, () => withRunReceipt(p.id, (receipt) => api('POST', `${projectUrl(p.id)}/run`, {
+  return startManagedRun(p, mode, flat, (current) => withRunReceipt(p.id, (receipt) => assertPressLive(current) ?? api('POST', `${projectUrl(p.id)}/run`, {
     receipt, mode,
     // From Build, the app shows the version Build shows for its own platform.
     ...(runPin(p.id)?.surface === 'build' ? { versionFrom: runPin(p.id).choice } : {}),
-  })));
+  })), { attempt });
 }
 
 /** Whether a project is built for a WebXR headset (manifest `target`; unset = the host). */

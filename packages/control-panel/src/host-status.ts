@@ -83,7 +83,11 @@ export interface RunState {
   foreign: ForeignHost[];
 }
 
+/** What the launch sequence lends a runner start: its Stop, and the step it is in (for the launch's failure line). */
+export interface LaunchProgress { stopped(): boolean; enter(step: string): void }
+
 export interface PreviewRequest {
+  launch?: LaunchProgress;
   /** Browser, or Headset when the preview runs on a headset. */
   screenshotPlatform?: ScreenshotPlatform;
   /** Keep the preview in Stopping until the owned page and transport have had bounded cleanup. */
@@ -123,6 +127,7 @@ export function hostLaunchArgs(launch: HostLaunchOptions | undefined): string[] 
 }
 
 export interface RunRequest {
+  launch?: LaunchProgress;
   /** Where the host writes host.log and cef.log (APP_HOST_LOG_DIR); its caches stay in the panel's data folder. */
   logDir?: string;
   /** Panel notices shown first in this run's log (for example Hand input left out on this platform). */
