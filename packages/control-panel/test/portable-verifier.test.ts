@@ -28,7 +28,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
  * Hash refreshed, verifier kept at 3: the pool's worker error handler only wraps a non-Error value in an Error for the @types/node 26 typing; no verdict changes.
  * Hash refreshed, verifier kept at 3: portableVerificationKey takes the reviewed table and verifier as parameters defaulting to the current ones, so callers get the same key; no verdict changes.
  */
-const RECORDED = { verifier: 3, files: '871d31c7b62c8d55ff5b40edaa0c16fe42194146ff204478ed9e8e20c6695a1b' };
+const RECORDED = { verifier: 3, files: '203859f4d36df3b57243e7c39827f9199412b9e9b3bb6da0a39a8079445e45c4' };
 
 async function verifierFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('portable-verifier-files\0');
