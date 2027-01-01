@@ -77,11 +77,13 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     for (let i = 0; i < 100 && (await service.store.list()).length < 1; i++) await sleep(40);
     assert.equal((await service.store.list()).length, 1, 'a left click takes one photo');
     const openMenu = async (items: string) => { for (let i = 0; i < 300; i++) { if (await evaluate(`${menuItems}.map(i => i.textContent).join() === '${items}'`)) return; if (!(await evaluate(`!!document.querySelector('[role=menu]:not([hidden])')`))) await rightClick(); await sleep(40); } assert.fail(`the menu lists ${items}, not ${await evaluate(`JSON.stringify([...document.querySelectorAll('[role=menu]')].map(m => [m.hidden, m.textContent]))`)}`); };
+    const narrowMenu = async (name: string, items: string) => { const view = (width: number) => send('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false }); const reopen = async () => { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(300); await openMenu(items); await sleep(300); }; await view(420); await reopen(); await shoot(`${name}-420`); await view(1280); await reopen(); };
     await openMenu('Photo,Video,Hands');
     await sleep(300);
     assert.equal((await service.store.list()).length, 1, 'a right click takes no photo');
     assert.equal(starts, 0, 'a right click starts no clip');
     await shoot('slot-menu');
+    await narrowMenu('slot-menu', 'Photo,Video,Hands');
     await choose('Video');
     await ready('Record video');
     const idle = await glyph(), idleSize = await size(CAMERA);
@@ -217,6 +219,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal(await evaluate(`${menuItems}.find(i => i.textContent === 'Photo').disabled`), false, 'Photo stays selectable');
     assert.match(await evaluate(`document.querySelector('[role=menu]:not([hidden]) [role=note]')?.textContent ?? ''`) as string, /Browser video is off until/);
     await shoot('slot-menu-browser-off');
+    await narrowMenu('slot-menu-browser-off', 'Photo,Video,Hands');
     running(5000, 'headset');
     await ready('Take photo');
     await openMenu('Photo,Video,Hands');
