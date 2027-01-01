@@ -56,16 +56,13 @@ async function componentInputs(core: string) {
 /**
  * Readiness is asked many times a minute (plugin discovery, the host notice, the keeper pass), and each ask used to hash
  * every component input. The answers are shared instead: the source fingerprint is hashed again only when a walk of file
- * sizes and modification times (embeddedInputsStamp) moved, and a generation's installed fingerprint is kept until the
- * components are rebuilt, since a generation is written once. Concurrent callers share one run; a failure is not kept.
+ * sizes and modification times (embeddedInputsStamp) moved. Concurrent callers share one run; a failure is not kept. The
+ * installed output is walked on every ask: it has no cheaper check, and an edit to it must fail closed.
  */
 const sourceReads = new Map<string, { stamp: string; value: Promise<string> }>();
-const installedReads = new Map<string, Promise<string>>();
 const readKey = (core: string) => canonicalFuturePath(core);
 export function dropServiceReadiness(core: string): void {
   sourceReads.delete(readKey(core));
-  const prefix = `${readKey(core)}\0`;
-  for (const key of installedReads.keys()) if (key.startsWith(prefix)) installedReads.delete(key);
 }
 async function sourceFingerprint(core: string): Promise<string> {
   const key = readKey(core), stamp = await embeddedInputsStamp(core), held = sourceReads.get(key);
@@ -74,14 +71,6 @@ async function sourceFingerprint(core: string): Promise<string> {
   const entry = { stamp, value };
   sourceReads.set(key, entry);
   value.catch(() => { if (sourceReads.get(key) === entry) sourceReads.delete(key); });
-  return value;
-}
-function installedOutput(core: string, runtime: string): Promise<string> {
-  const key = `${readKey(core)}\0${runtime}`, held = installedReads.get(key);
-  if (held) return held;
-  const value = installedFingerprint(runtime);
-  installedReads.set(key, value);
-  value.catch(() => { if (installedReads.get(key) === value) installedReads.delete(key); });
   return value;
 }
 /** Whether a receipt holds the one fingerprint of before per-package fingerprints, so this rebuild happens once. */
@@ -155,7 +144,7 @@ export async function embeddedServiceReadiness(core: string, workspace: string, 
   const unsafe = () => new Error('Installed application component output changed or is unsafe; inspect preserved files before retrying Rebuild');
   if (!withinRoot(expected, runtime)) throw unsafe();
   const [output, inputs] = await Promise.allSettled([
-    measure('installed component inventory', () => installedOutput(core, runtime)),
+    measure('installed component inventory', () => installedFingerprint(runtime)),
     measure('component inputs and plan', () => sourceFingerprint(core)),
   ]);
   if (output.status === 'rejected') throw output.reason;
