@@ -74,12 +74,14 @@ test('a pick drawn on time that the host did not confirm gives way to the last c
   assert.equal(env.shown, '#111111', 'the receipt was refused after the deadline: the confirmed color is back');
   env.reply({ environment: ask('again', '#333333', 5000), confirmed: { requestId: 'kept', color: '#111111' }, session: 1, polledAt: 1600 });
   env.beforeFrame(true); env.afterFrame(() => {}, true);
+  env.endSession(); inSession(env);
+  env.beforeFrame(true);
+  assert.equal(env.shown, '#111111', 'an unanswered draw of the ended session is not painted into the new one');
+  env.settle('again', true);
+  assert.equal(env.shown, '#333333', 'it takes the color once the host says it counted');
   env.endSession();
-  assert.equal(env.shown, '#333333', 'an Exit before any poll does not decide it: the pick keeps showing, as an accepted one must on re-entry');
-  now = 6700; env.beforeFrame(true);
-  assert.equal(env.shown, '#333333', 'the report may still be waiting its turn, so the deadline alone does not end it');
   now = 12000; env.beforeFrame(true);
-  assert.equal(env.shown, '#111111', 'with no answer at all, the deadline plus the time a report can wait retires it');
+  assert.equal(env.shown, '#333333', 'and an answered pick depends on no deadline');
 });
 
 test('a pick the host accepted survives an Exit before the next poll, and a refused one is undone by the first answer even with a newer pick waiting', (t) => {
@@ -90,7 +92,7 @@ test('a pick the host accepted survives an Exit before the next poll, and a refu
   env.beforeFrame(true); env.afterFrame(() => {}, true);
   env.endSession(); inSession(env);
   env.beforeFrame(true);
-  assert.equal(env.shown, '#111111', 'the first frame of the next session still shows the drawn pick');
+  assert.equal(env.shown, '#000000', 'the first frame of the next session starts from the last confirmed color, not the unanswered draw');
   env.reply({ confirmed: { requestId: 'a', color: '#111111' }, session: 3, polledAt: 100 });
   now = 6000; env.beforeFrame(true);
   assert.equal(env.shown, '#111111', 'once confirmed it no longer depends on any deadline');
@@ -112,13 +114,15 @@ test('the host answer to the drawn report decides at once, also on the first fra
   const refused = new XrEnvironment();
   refused.enter({ color: '#000000' }); inSession(refused); draw(refused, 'a', '#111111');
   refused.endSession(); inSession(refused);
-  refused.settle('a', false);
   refused.beforeFrame(true);
-  assert.equal(refused.shown, '#000000', 'a refused draw is gone on the first new frame, with no poll answered');
+  assert.equal(refused.shown, '#000000', 'the first new frame, with the report answer held, does not draw the old pick');
+  refused.settle('a', false);
+  assert.equal(refused.shown, '#000000', 'a refused draw stays gone, with no poll answered');
   const accepted = new XrEnvironment();
   accepted.enter({ color: '#000000' }); inSession(accepted); draw(accepted, 'a', '#111111');
   accepted.endSession(); inSession(accepted);
   now = 3000; accepted.beforeFrame(true);
+  assert.equal(accepted.shown, '#000000', 'held past the deadline it is still not painted unanswered');
   accepted.settle('a', true);
   assert.equal(accepted.shown, '#111111', 'an accepted draw answered after its deadline stays');
   now = 20000; accepted.beforeFrame(true);
@@ -127,4 +131,21 @@ test('the host answer to the drawn report decides at once, also on the first fra
   order.enter({ color: '#000000' }); inSession(order); draw(order, 'a', '#111111'); draw(order, 'b', '#222222');
   order.settle('b', false);
   assert.equal(order.shown, '#000000', 'the answer to a later report settles the older draw before it too');
+});
+
+test('a poll read before a counted report cannot set back what that report settled', (t) => {
+  let now = 0; t.mock.method(performance, 'now', () => now);
+  const env = new XrEnvironment();
+  env.enter({ color: '#000000' }); inSession(env);
+  env.reply({ environment: ask('a', '#111111', 9000), session: 1, polledAt: 0 });
+  env.beforeFrame(true); env.afterFrame(() => {}, true); env.settle('a', true);
+  now = 100; env.reply({ environment: ask('b', '#222222', 9000), confirmed: { requestId: 'a', color: '#111111' }, session: 1, polledAt: 100 });
+  env.beforeFrame(true); env.afterFrame(() => {}, true);
+  now = 200; env.settle('b', true);
+  // A snapshot started at 150, still confirming a, arrives after b's report was answered.
+  now = 300; env.reply({ confirmed: { requestId: 'a', color: '#111111' }, session: 1, polledAt: 150 });
+  env.beforeFrame(true);
+  assert.equal(env.shown, '#222222', 'the next frame keeps the counted color, before any corrective poll');
+  env.reply({ confirmed: { requestId: 'b', color: '#222222' }, session: 1, polledAt: 250 });
+  assert.equal(env.shown, '#222222');
 });

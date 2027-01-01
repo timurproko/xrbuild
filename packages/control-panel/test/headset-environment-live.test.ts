@@ -63,7 +63,10 @@ test('the live Environment: bound to its Output, session and lifetime; refused f
     assert.equal(held().confirmedEnvironment.color, '#aabbcc', 'the owning live request is confirmed by its frame');
     await foreignReply(); // a receipt now exists, and still another page is given none of it
     assert.deepEqual((await reply()).environmentConfirmed, { requestId: id(6), color: '#aabbcc' }, 'and every reply says so, so the page can tell a refused receipt from a counted one');
-    assert.equal((await put(await ask(7, '#010203'))).status, 200); receipt(6);
+    assert.equal((await put(await ask(7, '#010203'))).status, 200);
+    assert.equal(receipt(6), 204, 'a retry of a counted report keeps its answer although a newer pick was admitted since');
+    skew = 9000; assert.equal(receipt(6), 204, 'and after its deadline'); skew = 0;
+    assert.equal(receipt(99), 205, 'while a report that did not count stays refused');
     assert.equal(held().confirmedEnvironment.color, '#aabbcc', 'another request id confirms nothing');
 
     // Output MR confirmed: exactly the MR refusal, with the confirmed color kept.
