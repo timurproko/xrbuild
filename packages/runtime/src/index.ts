@@ -918,7 +918,7 @@ export class Runtime {
   }
 
   private xrEnded(): void {
-    this.xrEnvironment.retire();
+    this.xrEnvironment.endSession();
     this.xrOutput.resetReport();
     this.xrReadbackPending = false;
     this.drawnXrRendering = null;
@@ -969,7 +969,7 @@ export class Runtime {
   applyHeadsetPointer(choice: HeadsetPointerChoice): void {
     if (this.disposed) return;
     this.xrOutput.apply(choice);
-    this.xrEnvironment.request(choice.environment);
+    this.xrEnvironment.request(choice.environment, choice.environmentSession ?? 0, choice.polledAt ?? performance.now());
     this.eyeStill.ask(choice.capture);
     const hands = this.xrInputs.live && choice.hands !== undefined ? choice.hands : this.xrInputs.hands;
     const controllers = this.xrInputs.live && choice.controllers !== undefined ? choice.controllers : this.xrInputs.controllers;

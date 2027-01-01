@@ -15,8 +15,8 @@ The runtime SHALL draw the chosen Color behind content only when VR is selected,
 
 #### Scenario: Output or session changes
 
-- **WHEN** a pick is still unconfirmed when Output changes, the immersive session ends or about ten seconds pass
-- **THEN** it is not served, drawn or confirmed, and the last confirmed color stays
+- **WHEN** a pick is still unconfirmed when Output changes, the immersive session ends or eight seconds have passed since it was picked
+- **THEN** it is not admitted, served, drawn or confirmed, a reply read before the last session ended changes nothing (neither a pick it carries nor its omission), and the last confirmed color stays
 
 #### Scenario: App background
 

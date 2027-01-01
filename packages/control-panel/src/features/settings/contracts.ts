@@ -23,12 +23,10 @@ export interface HeadsetModeProbe {
 }
 
 export interface HeadsetEnvironmentRequest extends HeadsetModeProbe {
-  /** the panel's send order: a request older than the one held is refused */
+  /** when the person picked it: the send order (an older one is refused) and the start of the one deadline it serves, draws and confirms within */
   sent?: number;
   /** the Output and immersive session the pick was made in (see `environmentOutput`) */
   output?: string;
-  /** when the panel admitted it: an unconfirmed request serves, draws and confirms only for a short while */
-  admitted?: number;
   color: string;
 }
 

@@ -9,7 +9,9 @@ export interface HeadsetPointerChoice { controllerModels: 'off' | 'simple' | 're
   /** Input, live in a Run from the panel; absent keeps what the page started with */
   hands?: boolean; controllers?: boolean; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string };
   /** A temporary Environment color of this Run, confirmed back after a frame drew it; absent keeps the saved one */
-  environment?: { requestId: string; color: string };
+  environment?: { requestId: string; color: string; remainingMs: number };
+  /** the host's count of immersive sessions, and when this read began: a reply from before the last session ended does not count */
+  environmentSession?: number; polledAt?: number;
   /** A still of both eyes the panel waits for (Recordings, Headset photo) */ capture?: { requestId: string } }
 
 /** Where a run started from the panel reads these while it runs: the same managed launch scope as its cursor. */
@@ -26,7 +28,7 @@ function validChoice(value: unknown): value is HeadsetPointerChoice {
   const mode = c.mode as Record<string, unknown> | undefined, probe = c.modeProbe as Record<string, unknown> | undefined, capture = c.capture as Record<string, unknown> | undefined;
   const validId = (id: unknown) => typeof id === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id);
   const environment = c.environment as Record<string, unknown> | undefined;
-  const validEnvironment = environment === undefined || !!environment && typeof environment === 'object' && validId(environment.requestId) && isEnvironmentColor(environment.color);
+  const validEnvironment = environment === undefined || !!environment && typeof environment === 'object' && validId(environment.requestId) && isEnvironmentColor(environment.color) && typeof environment.remainingMs === 'number' && Number.isFinite(environment.remainingMs) && (c.environmentSession === undefined || Number.isSafeInteger(c.environmentSession));
   return validEnvironment && (capture === undefined || !!capture && typeof capture === 'object' && validId(capture.requestId)) && (probe === undefined || !!probe && typeof probe === 'object' && validId(probe.requestId)) && (mode === undefined || !!mode && typeof mode === 'object' && (mode.mode === 'mr' || mode.mode === 'vr') && validId(mode.requestId)) && ['off', 'simple', 'realistic'].includes(c.controllerModels as string) && typeof c.handRay === 'boolean' && optional(c.hands, c.controllers, c.controllerRay) && !!p && typeof p === 'object'
     && isPointerColor(p.rayColor) && typeof p.rayDot === 'boolean' && isPointerDotStyle(p.dotStyle) && isCursorScale(p.dotScale) && isPointerColor(p.dotColor) && optional(p.handDot, p.controllerDot);
 }
@@ -46,7 +48,7 @@ export function watchHeadsetPointer(options: { href: string; apply(choice: Heads
       if (status.frameAgeMs !== null) endpoint.searchParams.set('frameAge', String(Math.round(status.frameAgeMs))); else endpoint.searchParams.delete('frameAge');
       endpoint.searchParams.set('hidden', status.hidden ? '1' : '0');
     }
-    const timeout = setTimeout(() => controller?.abort(), 2000);
+    const timeout = setTimeout(() => controller?.abort(), 2000), polledAt = performance.now();
     try {
       const response = await request(endpoint, { signal: controller.signal, cache: 'no-store' });
       if (response.status === 404) { stopped = true; return; }
@@ -57,7 +59,7 @@ export function watchHeadsetPointer(options: { href: string; apply(choice: Heads
       if (!validChoice(value) || text === last) return;
       last = text;
       options.apply({ controllerModels: value.controllerModels, handRay: value.handRay, pointer: resolvePointerLook(value.pointer), ...(value.controllerRay !== undefined ? { controllerRay: value.controllerRay } : {}),
-        ...(value.hands !== undefined ? { hands: value.hands } : {}), ...(value.controllers !== undefined ? { controllers: value.controllers } : {}), ...(value.mode ? { mode: value.mode } : {}), ...(value.modeProbe ? { modeProbe: value.modeProbe } : {}), ...(value.capture ? { capture: value.capture } : {}), ...(value.environment ? { environment: value.environment } : {}) });
+        ...(value.hands !== undefined ? { hands: value.hands } : {}), ...(value.controllers !== undefined ? { controllers: value.controllers } : {}), ...(value.mode ? { mode: value.mode } : {}), ...(value.modeProbe ? { modeProbe: value.modeProbe } : {}), ...(value.capture ? { capture: value.capture } : {}), ...(value.environment ? { environment: value.environment } : {}), ...(value.environmentSession !== undefined ? { environmentSession: value.environmentSession, polledAt } : {}) });
     } catch { /* keep the current look while the panel is unavailable */ }
     finally { clearTimeout(timeout); controller = undefined; }
   };

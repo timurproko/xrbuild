@@ -7,7 +7,7 @@ import { DEFAULT_POINTER_LOOK } from '@app/runtime';
 // for a short while; MR, a stale order, another page and a late receipt never draw or confirm it, and nothing is saved.
 test('the live Environment: bound to its Output, session and lifetime; refused for MR, stale order and another page; confirmed only by a live receipt; never saved', async t => {
   const f = await componentSettingsFixture(t), panel = f.server.panel as any;
-  const idle = panel.runner.state(), document = '11111111-1111-4111-8111-111111111111', id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+  const idle = panel.runner.state(), document = '11111111-1111-4111-8111-111111111111', id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   panel.runner.s = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now(), headset: { frameReady: true, frameDocument: document } };
   panel.previewProjection = { route: '/preview/launcher/', token: 'token', session: 'session', projectId: 'launcher', headset: { inputs: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic', pointer: { ...DEFAULT_POINTER_LOOK } } } };
   panel.headsetStartup = { receive: () => 204 };
@@ -17,28 +17,39 @@ test('the live Environment: bound to its Output, session and lifetime; refused f
   const ask = async (n: number, color: string, extra: object = {}) => ({ environment: { requestId: id(n), document, sent: Date.now() + n, output: await output(), color, ...extra } });
   const held = () => panel.runtimeSettings('launcher').headset;
   const receipt = (n: number) => panel.headsetFrame('', { stage: `environment:${id(n)}:ok` });
+  // The one deadline runs on a clock the test moves: Date.now() is read by the service and the panel alike.
+  let skew = 0; const real = Date.now; t.mock.method(Date, 'now', () => real() + skew);
+  const reply = async () => (await f.request('GET', scope)).json;
   try {
     assert.equal((await put(await ask(1, '#336699'))).status, 200);
-    assert.deepEqual((await f.request('GET', scope)).json.environment, { requestId: id(1), color: '#336699' });
+    const served = await reply(), session = served.environmentSession;
+    assert.deepEqual({ ...served.environment, remainingMs: undefined }, { requestId: id(1), color: '#336699', remainingMs: undefined });
+    assert.ok(served.environment.remainingMs > 0 && served.environment.remainingMs <= 8000, 'it serves the time left of its one deadline');
     assert.equal(held().confirmedEnvironment, undefined, 'nothing is confirmed before a frame drew it');
-    assert.equal((await put(await ask(0, '#112233', { sent: 1 }))).status, 409, 'an older choice than the one held');
+    const older = await put(await ask(0, '#112233', { sent: Date.now() - 1000 }));
+    assert.equal(older.status, 409, 'an older but still live choice than the one held'); assert.match(older.json.error, /newer Environment choice is already held/);
     assert.equal((await put(await ask(2, '#112233', { document: '22222222-2222-4222-8222-222222222222' }))).status, 409, 'another page');
-    assert.equal((await put(await ask(2, '#112233', { sent: Date.now() - 60_000 }))).status, 409, 'a pick that waited past its lifetime');
+    const late = await put(await ask(2, '#112233', { sent: Date.now() - 9000 }));
+    assert.equal(late.status, 409, 'a pick that waited past its deadline'); assert.match(late.json.error, /waited too long/);
     for (const bad of [await ask(3, 'blue'), await ask(3, '#112233', { view: 'hdr' }), await ask(3, '#112233', { output: undefined })]) assert.equal((await put(bad)).status, 400);
 
     // A later immersive session of the same page: the earlier request is no longer served, confirmed or admitted.
     const before = await ask(4, '#445566');
     assert.equal((await put(before)).status, 200);
     panel.headsetFrame('', { stage: 'exited' });
-    assert.equal((await f.request('GET', scope)).json.environment, undefined, 'a request of an ended session is not served');
-    assert.equal(receipt(4), 204); assert.equal(held().confirmedEnvironment, undefined, 'and not confirmed');
+    const after = await reply();
+    assert.equal(after.environment, undefined, 'a request of an ended session is not served'); assert.ok(after.environmentSession > session, 'and every reply says which session it serves');
+    receipt(4); assert.equal(held().confirmedEnvironment, undefined, 'and not confirmed');
     assert.equal((await put(before)).status, 409, 'nor admitted late');
+    assert.equal((await f.request('GET', '/api/projects/launcher/runtime-settings')).json.headset.environment, undefined, 'a panel opened now never adopts it');
 
-    // The lifetime also ends an admitted request: no service, no receipt.
+    // One deadline from the pick also ends an admitted request, whichever step comes late: no service, no receipt, no adoption.
     assert.equal((await put(await ask(5, '#778899'))).status, 200);
-    panel.setRuntimeSettings('launcher', { headset: { ...held(), environment: { ...held().environment, admitted: Date.now() - 60_000 } } });
-    assert.equal((await f.request('GET', scope)).json.environment, undefined); receipt(5);
+    skew = 8001;
+    assert.equal((await reply()).environment, undefined); receipt(5);
     assert.equal(held().confirmedEnvironment, undefined);
+    assert.equal((await f.request('GET', '/api/projects/launcher/runtime-settings')).json.headset.environment, undefined);
+    skew = 0;
 
     assert.equal((await put(await ask(6, '#aabbcc'))).status, 200); receipt(6);
     assert.equal(held().confirmedEnvironment.color, '#aabbcc', 'the owning live request is confirmed by its frame');
@@ -51,5 +62,12 @@ test('the live Environment: bound to its Output, session and lifetime; refused f
     assert.equal(mr.status, 409); assert.equal(mr.json.error, 'Environment is hidden while Output is MR; it was not applied');
     assert.equal(held().confirmedEnvironment.color, '#aabbcc');
     assert.equal((await f.get('launcher')).manifest.headset, undefined, 'nothing is saved');
+
+    // Native VR recovered on the same page after an unacknowledged temporary Mode request: a fresh pick is taken, not refused as "changing".
+    panel.setRuntimeSettings('launcher', { headset: { ...held(), mode: { requestId: id(10), document, mode: 'mr', generation: '33333333-3333-4333-8333-333333333333' } } });
+    assert.equal((await put(await ask(11, '#0a0b0c'))).status, 409, 'while the Mode request is pending, Output is changing');
+    panel.runner.s = { ...panel.runner.s, headset: { frameReady: true, frameDocument: document, modeAvailable: false, modeUnavailableReason: 'recovery' } };
+    panel.setRuntimeSettings('launcher', { headset: { ...held(), confirmedMode: undefined } });
+    assert.equal((await put(await ask(12, '#0a0b0c'))).status, 200, 'a native session owns the frame; the ended Mode request no longer blocks it');
   } finally { panel.previewProjection = null; panel.headsetStartup = undefined; panel.runner.s = idle; }
 });

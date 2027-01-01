@@ -20,6 +20,7 @@ export function createSettingsPort(core: string, workspace: string, projects: st
     componentSettingsScope: query => panel.componentSettingsScope(query),
     runtimeSettings: projectId => panel.runtimeSettings(projectId),
     environmentOutput: projectId => panel.environmentOutput(projectId),
+    environmentLive: (projectId, request) => panel.environmentLive(projectId, request),
     appCursor: project => panel.appCursor(project),
     appRendering: project => panel.appRendering(project),
   }, findProject, {

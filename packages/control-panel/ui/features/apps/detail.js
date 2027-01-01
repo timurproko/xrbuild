@@ -113,6 +113,8 @@ document.addEventListener('click', (event) => {
     value: input.value || '#000000', onInput: (color) => { edited = true; if (!drag) show(color); live(color); drag?.send(color); },
     onClose: (color) => {
       if (input.name === 'environmentColor' && (runAtOpen ? !drag?.stillHere() : projectRunning(selected()))) { show(input.value); return; }
+      // A live pick already went through its own channel: closing sends nothing through the saved form.
+      if (drag) { drag.send(color); return; }
       if (color === input.value || (input.value === '' && !edited)) return; input.value = color; if (!drag) show(color); input.dispatchEvent(new Event('change', { bubbles: true })); },
   });
 });

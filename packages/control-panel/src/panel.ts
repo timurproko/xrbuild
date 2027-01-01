@@ -12,7 +12,7 @@ import { HandSessions } from './hand-session.ts';
 import { prepareHandSession } from './hand-session-selection.ts';
 import path from 'node:path';
 import type { RuntimeSettings } from './features/settings/contracts.ts';
-import { ENVIRONMENT_LIFETIME_MS, SettingsService, type AppCursor } from './features/settings/service.ts';
+import { SettingsService, type AppCursor } from './features/settings/service.ts';
 export type { RuntimeSettings } from './features/settings/contracts.ts';
 import { fileURLToPath } from 'node:url';
 import { packageIdentityOf } from './package-identity.ts';
@@ -1896,7 +1896,7 @@ export class Panel {
     this.settingsFeature.outputLog.pageStatus(age, hidden === '1');
   }
   /** What a running headset page reads live (GET /api/headset-pointer): this run's temporary choices over what it was admitted with. */
-  headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; controllerRay: boolean; handRay: boolean; pointer: PointerLook; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string }; capture?: { requestId: string }; environment?: { requestId: string; color: string } } | null {
+  headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; controllerRay: boolean; handRay: boolean; pointer: PointerLook; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string }; capture?: { requestId: string }; environmentSession: number; environment?: { requestId: string; color: string; remainingMs: number } } | null {
     const admitted = this.previewProjection?.headset?.inputs;
     if (!admitted || this.previewProjection?.projectId !== p.id) return null;
     const live = this.runtimeSettings(p.id)?.headset ?? {}, look = resolvePointerLook({ ...admitted.pointer, ...live.pointer });
@@ -1904,7 +1904,7 @@ export class Panel {
     this.settingsFeature.outputLog.observeDocument(document);
     if (live.mode && live.mode.document === document) this.settingsFeature.outputLog.read(live.mode.requestId, document);
     return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels,
-      controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}), ...(live.environment && document && live.environment.document === document && this.environmentLive(p.id, live.environment) ? { environment: { requestId: live.environment.requestId, color: live.environment.color } } : {}) };
+      controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}), ...(live.environment && document && live.environment.document === document && this.environmentLive(p.id, live.environment) ? { environment: { requestId: live.environment.requestId, color: live.environment.color, remainingMs: this.settingsFeature.environmentRemaining(live.environment) } } : {}), environmentSession: live.environmentSession ?? 0 };
   }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings { return this.settingsFeature.setRuntimeSettings(projectId, values); }
 
@@ -2240,9 +2240,7 @@ export class Panel {
   private retryHeadsetTab: (() => Promise<unknown>) | null = null;
 
   /** An unconfirmed Environment request is served, drawn and confirmed only in the Output and session it was made in, and only for its lifetime. */
-  private environmentLive(projectId: string, request: { output?: string; admitted?: number }): boolean {
-    return request.output === this.settingsFeature.environmentOutput(projectId) && Date.now() - (request.admitted ?? 0) <= ENVIRONMENT_LIFETIME_MS;
-  }
+  environmentLive(projectId: string, request: { output?: string; sent?: number }): boolean { return this.settingsFeature.environmentLive(projectId, request); }
 
   headsetFrame(origin: string, input: HeadsetReport | null): number {
     const result = this.headsetStartup?.receive(origin, input) ?? 404;

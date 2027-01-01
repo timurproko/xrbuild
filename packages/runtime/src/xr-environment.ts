@@ -2,9 +2,6 @@
 // The panel stamps the saved choice into the page (`environment` of `__APP_XR_INPUTS__`) and, during a Run, changes it live.
 import { isPointerColor } from './pointer-look.ts';
 
-/** A live request that has not drawn within this long is dropped here, before the panel's own limit. */
-const LIVE_MS = 8000;
-
 export type EnvironmentChoice = { color: string };
 export const isEnvironmentColor = isPointerColor;
 
@@ -20,28 +17,43 @@ export function resolveEnvironment(value: unknown): EnvironmentChoice | undefine
  */
 export class XrEnvironment {
   private color: string | undefined;
-  private wanted: { requestId: string; color: string; at: number } | undefined;
+  private wanted: { requestId: string; color: string; until: number } | undefined;
   private reported: string | undefined;
   private readonly retired = new Set<string>();
+  /** the newest immersive-session count a reply carried, and the lowest a reply may carry to count after the last session ended */
+  private seen = 0;
+  private need = 0;
 
   enter(choice: EnvironmentChoice | undefined): void { this.color = choice?.color; }
   get shown(): string | undefined { return this.color; }
 
-  /** What the host serves now: nothing means it holds no live request, so an unconfirmed one here is gone. */
-  request(asked: { requestId: string; color: string } | undefined): void {
+  /**
+   * What the host serves now. `session` counts the immersive sessions the host has seen; a reply read before the last session
+   * ended (held across exit and re-entry) is ignored whole, for its pick and for its absence alike. `polledAt` is when that
+   * read began, so the pick's remaining time can only run out earlier here than on the host. Nothing served means the host
+   * holds no live request: an unconfirmed one here is gone, the shown color stays.
+   */
+  request(asked: { requestId: string; color: string; remainingMs: number } | undefined, session: number, polledAt: number): void {
+    if (session < this.need) return;
+    this.seen = Math.max(this.seen, session);
     if (!asked) { this.wanted = undefined; return; }
     if (asked.requestId === this.reported || this.retired.has(asked.requestId)) return;
-    if (this.wanted?.requestId !== asked.requestId) this.wanted = { ...asked, at: performance.now() };
+    if (this.wanted?.requestId !== asked.requestId) this.wanted = { requestId: asked.requestId, color: asked.color, until: polledAt + asked.remainingMs };
   }
 
-  /** An immersive session ended: its unconfirmed request never draws, even if a late poll serves it again. */
-  retire(): void {
+  /** An immersive session ended: its unconfirmed request never draws. The host counts this exit and the next entry, so only a reply from after both counts. */
+  endSession(): void {
+    this.drop();
+    this.need = this.seen + 2;
+  }
+
+  private drop(): void {
     if (this.wanted) this.retired.add(this.wanted.requestId);
     this.wanted = undefined;
   }
 
   beforeFrame(owned: boolean): void {
-    if (this.wanted && performance.now() - this.wanted.at > LIVE_MS) this.retire();
+    if (this.wanted && performance.now() > this.wanted.until) this.drop();
     if (owned && this.wanted) this.color = this.wanted.color;
   }
 

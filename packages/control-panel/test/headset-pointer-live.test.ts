@@ -15,7 +15,7 @@ test('the live headset pointer route: run-scoped, a change during the run reache
   const put = (body: object) => f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, ...body });
   try {
     assert.equal((await f.request('GET', '/api/headset-pointer?project=launcher')).status, 404, 'a bare project id gets nothing');
-    assert.deepEqual((await f.request('GET', scope)).json, { hands: true, controllers: true, controllerModels: 'realistic', controllerRay: true, handRay: false, pointer: DEFAULT_POINTER_LOOK }, 'unset: what the run was admitted with');
+    assert.deepEqual((await f.request('GET', scope)).json, { hands: true, controllers: true, controllerModels: 'realistic', controllerRay: true, handRay: false, pointer: DEFAULT_POINTER_LOOK, environmentSession: 0 }, 'unset: what the run was admitted with');
     assert.equal((await put({ headset: { controllerModels: 'off', pointer: { dotStyle: 'ring', dotScale: 2.5 } } })).status, 200);
     assert.equal((await put({ headset: { handRay: true, pointer: { rayColor: '#ff8800' } } })).status, 200, 'a later change keeps the earlier ones');
     assert.equal((await put({ headset: { hands: false } })).status, 200, 'Input is one of the live values');
@@ -23,7 +23,7 @@ test('the live headset pointer route: run-scoped, a change during the run reache
     assert.equal((await put({ headset: { controllerRay: false, pointer: { handDot: true, controllerDot: false } } })).status, 200, 'the controller ray and each dot are live values');
     assert.deepEqual((await f.request('GET', scope)).json, {
       hands: false, controllers: false, controllerModels: 'off', controllerRay: false, handRay: true,
-      pointer: { ...DEFAULT_POINTER_LOOK, dotStyle: 'ring', dotScale: 2.5, rayColor: '#ff8800', handDot: true, controllerDot: false },
+      pointer: { ...DEFAULT_POINTER_LOOK, dotStyle: 'ring', dotScale: 2.5, rayColor: '#ff8800', handDot: true, controllerDot: false }, environmentSession: 0,
     });
     for (const headset of [{ controllerModels: 'cdn' }, { hands: 'yes' }, { controllers: 1 }, { handRay: 'yes' }, { controllerRay: 'no' }, { pointer: { dotScale: 9 } }, { pointer: { rayColor: 'red' } }, { pointer: { dotStyle: 'star' } }, { pointer: { handDot: 1 } }, { bogus: 1 }])
       assert.equal((await put({ headset })).status, 400, JSON.stringify(headset));
