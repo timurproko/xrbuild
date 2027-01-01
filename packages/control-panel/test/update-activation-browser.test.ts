@@ -501,7 +501,7 @@ test('after an Update the new page shows the app it knew while the new panel rea
     await writeDemoApp(f.workspace.checkout);
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'demo');` });
-      const ready = `${demoCaption}?.value === 'Example' && !${startControl}.disabled && ${startControl}.title === 'Start'`;
+      const ready = `${demoCaption}?.value === 'Example' && !${startControl}.disabled && ${startControl}.dataset.tooltip === 'Start'`;
       await navigate(f.url, `document.body.hasAttribute('data-panel-loaded') && ${ready}`);
       await evaluate(`window.__beforeUpdate = true; ${olderFiles}`);
       await until(() => f.original.hub.size > 0, 'Apps connected before Update');
@@ -509,8 +509,8 @@ test('after an Update the new page shows the app it knew while the new panel rea
       await until(() => projectsAsked, 'the new page asked the new panel for its apps');
       await until(() => evaluate(`!window.__beforeUpdate && !document.body.hasAttribute('data-page-shell-pending') && ${demoCaption}?.value === 'Example'`),
         'the new page shows the app and its settings while the read runs');
-      assert.deepEqual(await evaluate(`({ restarting: ${labelShown}, disabled: ${startControl}.disabled, title: ${startControl}.title })`),
-        { restarting: true, disabled: true, title: 'Refreshing' }, 'Start waits for the new panel under Restarting');
+      assert.deepEqual(await evaluate(`({ restarting: ${labelShown}, disabled: ${startControl}.disabled, tooltip: ${startControl}.dataset.tooltip })`),
+        { restarting: true, disabled: true, tooltip: 'Refreshing' }, 'Start waits for the new panel under Restarting');
       projectsRead.resolve();
       await until(() => evaluate(`${label}?.hidden && ${ready}`), 'Start is ready once the restart is over');
     });
