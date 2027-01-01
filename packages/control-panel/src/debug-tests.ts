@@ -124,10 +124,10 @@ export class DebugTests {
         return { signal: press.signal, end: () => { if (this.next === press) this.next = null; run.canAdvance = false; update('advance-ended'); } };
       },
       completed: id=>{complete(id);update('completed:'+id);},
-      // The question, instruction or step that follows saves it.
-      substeps: state => { run.substeps = state ?? undefined; },
-      part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; run.displayInstruction = undefined; update('part:'+id); },
-      instruction: (text, preparation, displayInstruction, stage) => {
+      // The question, instruction or step that follows saves it.
+      substeps: state => { run.substeps = state ?? undefined; },
+      part: id => { if (!startedParts.includes(id)) startedParts.push(id); if (!bench && run.current && run.current !== id) complete(run.current); run.current = id; run.displayInstruction = undefined; update('part:'+id); },
+      instruction: (text, preparation, displayInstruction, stage) => {
         if (signal.aborted) return;
         if (!run.current && preparation && run.preparation) {
           const stage = run.preparation.steps.indexOf(preparation);
