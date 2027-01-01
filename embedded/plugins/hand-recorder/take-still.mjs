@@ -143,14 +143,17 @@ async function removeOnce(root, id, { raw, hash = null, identity = null }) {
   try { await ordinaryDirectory(dir); first = await eligible(); } catch { return false; }
   if (!first) return false;
   try { lock = await fs.open(lockFile, 'wx'); } catch { return false; }
-  let redundant = false, digest = null, claimed = null;
+  // The folder that holds the claim is the one everything below is verified about; a folder put at the name later is another one.
+  let claimed = null;
+  try { claimed = await fs.lstat(dir); } catch { await lock.close(); await fs.rm(lockFile, { force: true }); return false; }
+  let redundant = false, digest = null, verifiedRaw = null;
   try {
     const again = await eligible().catch(() => null);
     if (!again || again.snapshot !== first.snapshot) return false;
     const stat = await fs.lstat(raw).catch(missing);
     if (!stat) return false;
     const known = hash !== null && sameIdentity(identity, stat) ? hash : await fileHash(raw);
-    claimed = await fs.lstat(dir); digest = known; redundant = again.manifest.final.hash === known && sameIdentity(identityOf(stat), await fs.lstat(raw).catch(() => ({})));
+    digest = known; verifiedRaw = identityOf(stat); redundant = again.manifest.final.hash === known && sameIdentity(verifiedRaw, await fs.lstat(raw).catch(() => ({})));
   } finally { await lock.close(); if (!redundant) await fs.rm(lockFile, { force: true }); }
   if (!redundant) return false;
   // The claim file stays in the folder, so it is held until the folder leaves its recoverable name in one step; only the
@@ -158,11 +161,12 @@ async function removeOnce(root, id, { raw, hash = null, identity = null }) {
   const retired = path.join(retiredRoot(root), `${id}-${randomUUID()}`);
   // The proof that this copy was retired as redundant is written first and kept beside it, never inside it, where a partial removal could take it.
   try {
-    // The proof names the directory verified under the claim; a folder put at the name since is not renamed away.
-    const now = await fs.lstat(dir);
-    demand(now.isDirectory() && !now.isSymbolicLink() && now.dev === claimed.dev && now.ino === claimed.ino, 'Journal folder changed after it was verified');
     await ordinaryDirectory(retiredRoot(root), true);
     await fs.writeFile(proofOf(retired), JSON.stringify({ version: 1, id, hash: digest, dev: claimed.dev, ino: claimed.ino }), { flag: 'wx' });
+    // Checked last, after the slow steps: the folder is still the claimed one and the raw file is still the one that was hashed.
+    const now = await fs.lstat(dir), rawNow = await fs.lstat(raw);
+    demand(claimed.isDirectory() && !claimed.isSymbolicLink() && now.isDirectory() && !now.isSymbolicLink() && now.dev === claimed.dev && now.ino === claimed.ino, 'Journal folder changed after it was verified');
+    demand(sameIdentity(verifiedRaw, rawNow), 'Recording changed after it was verified');
     await fs.rename(dir, retired);
   } catch (error) { await fs.rm(proofOf(retired), { force: true }); await fs.rm(lockFile, { force: true }); throw error; }
   // A removal that fails leaves the copy where only this code looks, and the next clean-up of the take finishes it.
@@ -179,7 +183,7 @@ const PROOF = '.retired.json', proofOf = copy => `${copy}${PROOF}`;
 async function removeOwned(copy, id) {
   const proofFile = proofOf(copy), proof = await fs.lstat(proofFile).catch(missing);
   if (!proof?.isFile() || proof.size > 1024) return;
-  let value; try { value = JSON.parse(await fs.readFile(proofFile, 'utf8')); } catch { return; }
+  let value; try { value = (await boundedJSON(proofFile, 1024)).value; } catch { return; }
   // The directory is looked at only after the proof is read, and removed with nothing awaited in between.
   const stat = await fs.lstat(copy).catch(missing);
   if (!stat) { await fs.rm(proofFile, { force: true }); return; }

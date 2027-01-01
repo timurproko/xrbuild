@@ -59,7 +59,7 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,pu
     // The file at the path must still be the one that was verified at each step that publishes it.
     const standing=async()=>demand(boundIdentity(bound,await fs.lstat(files.raw)),'Published recording changed before it was completed');
     await standing(); await regular(files.raw); final.stage='raw-published'; await persistManifest(dir,m);
-    if(!meta) await library.writeMeta(m.id,{version:1,id:m.id,name:final.name,duration:final.header.durationMs/1000,in:0,out:final.header.durationMs/1000,createdUtc:m.createdUtc,kinds:[...new Set(m.tracks.map(t=>t.kind))],...(m.platform?{platform:m.platform}:{})},false);
+    if(!meta) await library.writeMeta(m.id,{version:1,id:m.id,name:final.name,duration:final.header.durationMs/1000,in:0,out:final.header.durationMs/1000,createdUtc:m.createdUtc,kinds:[...new Set(m.tracks.map(t=>t.kind))],...(m.platform?{platform:m.platform}:{})},false,standing);
     // Metadata makes the take visible, so when the file is no longer the verified one, or cannot be read as a take at all, only the metadata this attempt published is taken back.
     let result;
     try { result=await library.entry(m.id); await standing(); } catch(error) { if(!meta) await fs.rm(files.meta,{force:true}); throw error; }

@@ -103,7 +103,8 @@ export class RecordingLibrary {
     const handle = await fs.open(file, 'wx').catch(e => { if (e.code === 'EEXIST') throw new LibraryError('Recording library is busy; retry', 409); throw e; });
     try { return await work(); } finally { await handle.close(); await fs.unlink(file); }
   }
-  async writeMeta(id, value, replace) {
+  /** `beforeLink`, when given, runs after the metadata is staged and synced and right before a new one is linked into place; a throw there leaves no metadata. */
+  async writeMeta(id, value, replace, beforeLink) {
     checked(value,id);
     const { meta } = this.paths(id), temp = `${meta}.partial-${randomUUID()}`;
     const handle = await fs.open(temp, 'wx');
@@ -111,7 +112,7 @@ export class RecordingLibrary {
     finally { await handle.close(); }
     try {
       if (replace) await this.#withSidecar(meta, () => fs.rename(temp, meta));
-      else { await fs.link(temp, meta); await fs.unlink(temp); }
+      else { await beforeLink?.(); await fs.link(temp, meta); await fs.unlink(temp); }
     } catch (error) { await fs.rm(temp, { force: true }); throw error; }
   }
   /** Only the capture writer calls this after publishing a validated raw file. */

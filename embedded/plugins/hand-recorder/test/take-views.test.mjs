@@ -535,6 +535,47 @@ test('a take edited after its digest was checked, while its metadata is being wr
   assert.equal((await new RecordingLibrary(handsPlace(userHome)).list()).length, 0, 'the metadata this attempt published is taken back, so the failed save is not listed');
 });
 
+test('a take edited after the retirement proof was written but before the journal folder is renamed is not retired, and its journal stays whole', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), { entry, writer } = await save(userHome, 20, { keepJournal: true }), raw = rawOf(userHome, entry.id), root = path.dirname(raw);
+  const writeFile = fs.writeFile; let edited = false;
+  fs.writeFile = async (target, ...rest) => {
+    const done = await writeFile(target, ...rest);
+    if (String(target).endsWith('.retired.json') && !edited) { edited = true; const before = await fs.stat(raw), bytes = await fs.readFile(raw); bytes[bytes.length >> 1] ^= 1; await writeFile(raw, bytes); await fs.utimes(raw, before.atime, before.mtime); }
+    return done;
+  };
+  try { await assert.rejects(removeVerifiedJournal(root, entry.id, { raw }), /changed after it was verified/); } finally { fs.writeFile = writeFile; }
+  assert.ok(edited); await fs.access(writer.dir);
+  await assert.rejects(fs.stat(path.join(writer.dir, '.recovery.lock')), { code: 'ENOENT' }, 'the claim this clean-up took is released');
+  assert.deepEqual((await fs.readdir(path.join(root, '.retired'))).filter(name => name.startsWith(entry.id)), [], 'no copy and no proof are left behind');
+});
+
+// A folder cannot be renamed away on Windows while the claim file inside it is open, so the swap itself can only be staged elsewhere.
+test('a journal folder swapped for another while its take is being hashed is not retired, and the swapped-in folder is left alone', { skip: !apiFile || process.platform === 'win32' }, async t => {
+  const userHome = await scratch(t), { entry, writer } = await save(userHome, 20, { keepJournal: true }), raw = rawOf(userHome, entry.id), root = path.dirname(raw);
+  const aside = `${writer.dir}-aside`, open = fs.open; let swapped = false;
+  fs.open = async (target, ...rest) => { const handle = await open(target, ...rest); if (path.resolve(String(target)) === path.resolve(raw) && !swapped) { swapped = true; await fs.rename(writer.dir, aside); await fs.mkdir(writer.dir); await fs.writeFile(path.join(writer.dir, 'other.txt'), 'x'); } return handle; };
+  try { await assert.rejects(removeVerifiedJournal(root, entry.id, { raw }), /changed after it was verified/); } finally { fs.open = open; }
+  assert.ok(swapped); await fs.access(path.join(writer.dir, 'other.txt')); await fs.access(aside);
+  await assert.rejects(fs.readdir(path.join(root, '.retired')), { code: 'ENOENT' }, 'nothing was retired');
+});
+
+test('a save whose metadata is staged for a file that then changes never makes the take visible', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), open = fs.open, link = fs.link, edited = [], linked = [];
+  // The raw file is edited right after the metadata was staged and synced, before it would be linked; the final name must never exist.
+  fs.open = async (target, ...rest) => {
+    const handle = await open(target, ...rest);
+    if (/\.meta\.json\.partial-/.test(String(target))) {
+      const sync = handle.sync.bind(handle), file = String(target).replace(/\.meta\.json\.partial-.*$/, '.json');
+      handle.sync = async () => { await sync(); const before = await fs.stat(file), bytes = await fs.readFile(file); bytes[bytes.length >> 1] ^= 1; await fs.writeFile(file, bytes); await fs.utimes(file, before.atime, before.mtime); edited.push(file); };
+    }
+    return handle;
+  };
+  fs.link = async (from, to, ...rest) => { if (String(to).endsWith('.meta.json')) linked.push(String(to)); return link(from, to, ...rest); };
+  try { await assert.rejects(save(userHome, 20), /changed before it was completed/); } finally { fs.open = open; fs.link = link; }
+  assert.equal(edited.length, 1); assert.deepEqual(linked, [], 'the metadata name was never linked');
+  assert.equal((await new RecordingLibrary(handsPlace(userHome)).list()).length, 0);
+});
+
 test('a save whose file disappears while its metadata is written is refused, leaves the other takes listable and keeps its journal', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), { entry: kept } = await save(userHome, 20), write = RecordingLibrary.prototype.writeMeta; let gone = null;
   RecordingLibrary.prototype.writeMeta = async function (id, ...rest) {
@@ -573,10 +614,10 @@ test('a journal copy whose removal failed is removed by the next clean-up of the
   await removeVerifiedJournal(root, entry.id, { raw });
   await fs.access(path.join(place, 'other.txt')); await fs.access(aside);
   await fs.rm(place, { recursive: true }); await fs.rename(aside, place);
-  // The same swap landing while the proof is being read, which is after the directory was first looked at.
-  const proofFile = `${place}.retired.json`, readFile = fs.readFile; let swapped = false;
-  fs.readFile = async (target, ...rest) => { const value = await readFile(target, ...rest); if (path.resolve(String(target)) === path.resolve(proofFile) && !swapped) { swapped = true; await fs.rename(place, aside); await fs.mkdir(place); await fs.writeFile(path.join(place, 'other.txt'), 'x'); } return value; };
-  try { await removeVerifiedJournal(root, entry.id, { raw }); } finally { fs.readFile = readFile; }
+  // The same swap landing while the proof is being read: the proof is opened first and the folder is looked at only after it is read.
+  const proofFile = `${place}.retired.json`, open = fs.open; let swapped = false;
+  fs.open = async (target, ...rest) => { const handle = await open(target, ...rest); if (path.resolve(String(target)) === path.resolve(proofFile) && !swapped) { swapped = true; await fs.rename(place, aside); await fs.mkdir(place); await fs.writeFile(path.join(place, 'other.txt'), 'x'); } return handle; };
+  try { await removeVerifiedJournal(root, entry.id, { raw }); } finally { fs.open = open; }
   assert.ok(swapped); await fs.access(path.join(place, 'other.txt')); await fs.access(aside);
   await fs.rm(place, { recursive: true }); await fs.rename(aside, place);
   // A proof whose directory is already gone is cleaned up by the next clean-up.
