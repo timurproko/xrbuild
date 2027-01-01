@@ -76,7 +76,15 @@ export async function recordRunProcess(run, token, pid) {
   const next = { ...marker, children: [...new Set([...(Array.isArray(marker.children) ? marker.children : []), pid])] };
   const staged = path.join(run, `${RUN_MARKER}.${randomUUID()}.tmp`);
   await fs.writeFile(staged, JSON.stringify(next), { flag: 'wx' });
-  try { await fs.rename(staged, path.join(run, RUN_MARKER)); } catch (error) { await fs.rm(staged, { force: true }); throw error; }
+  try { await replaceFile(staged, path.join(run, RUN_MARKER)); } catch (error) { await fs.rm(staged, { force: true }); throw error; }
+}
+
+/** Renames `from` over `to`. Windows refuses while another process has `to` open, as another run's sweep reading markers. */
+async function replaceFile(from, to, { within = 2000 } = {}) {
+  for (const end = Date.now() + within; ;) {
+    try { return await fs.rename(from, to); } catch (error) { if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || Date.now() >= end) throw error; }
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
 }
 
 /** Environment for disposable test/native children only; the parent process and global temp settings stay unchanged. */

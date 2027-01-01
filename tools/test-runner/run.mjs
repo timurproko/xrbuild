@@ -106,6 +106,13 @@ export function recordFailedTests(output, env = process.env) {
   fs.appendFileSync(file, blocks.map(block => `${JSON.stringify({ block: `✖ failing tests:${block}` })}\n`).join(''));
 }
 
+/** What a file whose process had exited left at its deadline: Node still waited for its output. */
+function timeoutLeftover(left) {
+  if (!left.length) return 'its process exited; its output stayed open and no process it left was found';
+  const named = left.slice(0, 5).map(({ name, pid }) => `${name} ${pid}`).join(', ');
+  return `its process exited; ended ${named}${left.length > 5 ? ` and ${left.length - 5} more` : ''}, left running with its output open`;
+}
+
 export async function runFocusedTests(args = process.argv.slice(2), options = {}) {
   const parsed = parseFocusArgs(args);
   if (parsed.help) { console.log(USAGE); return 0; }
@@ -124,13 +131,13 @@ export async function runFocusedTests(args = process.argv.slice(2), options = {}
   if (!env.XRB_TEST_FILE_LIMIT_MS) return launch([], env);
   if (parsed.forwarded.some(arg => arg.endsWith('isolation=none'))) throw new Error('The file deadline requires Node test process isolation');
   return withFileWatchdog(Number(env.XRB_TEST_FILE_LIMIT_MS), {
-    cwd, env,
-    onTimeout(file, active, limit) {
-      const message = `Test file exceeded ${limit} ms: ${file}${active.length ? ` (active: ${active.join(', ')})` : ' (no active test reported)'}`;
+    cwd, env, testArgs: parsed.forwarded,
+    onTimeout(file, { active, left, limit }) {
+      const message = `Test file exceeded ${limit} ms: ${file} (${left ? timeoutLeftover(left) : active.length ? `active: ${active.join(', ')}` : 'no active test reported'})`;
       console.error(`[test-runner] ${message}`);
       recordFailedTests(`✖ failing tests:\n\ntest at ${file}:1:1\n✖ ${message}\n`, env);
     },
-  }, (preload, childEnv, onSpawn) => launch([`--import=${preload}`], childEnv, onSpawn));
+  }, launch);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

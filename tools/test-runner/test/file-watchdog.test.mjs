@@ -61,3 +61,47 @@ test('a blocked worker and a leaked listener fail by file; a queued file still r
     `✖ failing tests:\n\ntest at 02-panel.test.mjs:1:1\n✖ ${leaked}\n`,
   ]);
 });
+
+test('a file whose process exited while a process it left holds its output fails by file, naming and ending that process', { skip: process.platform !== 'win32' && 'leftover processes are found on Windows only', timeout: 20000 }, async t => {
+  // Intent: Node waits for a file's output to close, not only for its process; a detached child holding that output
+  // held a control-panel group until its job limit, unseen by a deadline that ended with the file's process.
+  let dir;
+  // Registered first so it runs before the folder's removal, which the held process would block.
+  t.after(async () => { try { process.kill(Number(await fs.readFile(path.join(dir, 'held.pid'), 'utf8'))); } catch {} });
+  dir = await temporaryDirectory(t, { prefix: 'watchdog' });
+  const files = ['01-done.test.mjs', '02-held.test.mjs', '03-after.test.mjs'];
+  await fs.writeFile(path.join(dir, files[0]), `
+    import { test } from 'node:test';
+    test('ends before the deadline', () => {});`);
+  await fs.writeFile(path.join(dir, files[1]), `
+    import { test } from 'node:test';
+    import { once } from 'node:events';
+    import { spawn } from 'node:child_process';
+    import { writeFileSync } from 'node:fs';
+    test('starts a server that outlives the test', async () => {
+      const server = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'], windowsHide: true });
+      await once(server, 'spawn');
+      writeFileSync('held.pid', String(server.pid));
+      server.unref();
+    });`);
+  await fs.writeFile(path.join(dir, files[2]), `
+    import { test } from 'node:test';
+    test('the queued file runs', () => {});`);
+  const artifact = path.join(dir, 'records.ndjson');
+  const env = { ...process.env, XRB_TEST_ROOT: dir, XRB_TEST_RUN: '', XRB_TEST_FILE_LIMIT_MS: '1800', XRB_FAILED_TESTS_FILE: artifact };
+  delete env.NODE_TEST_CONTEXT;
+  delete env.NODE_TEST_WORKER_ID;
+  const result = spawnSync(process.execPath, [runner, '--path-tail=0', '--', '--test-concurrency=1', '--test-reporter=spec', ...files], {
+    cwd: dir, env, encoding: 'utf8', windowsHide: true, timeout: 15000,
+  });
+  const log = `${result.stdout}\n${result.stderr}`;
+  assert.ifError(result.error);
+  assert.equal(result.status, 1, 'the held file fails the run');
+  const pid = Number(await fs.readFile(path.join(dir, 'held.pid'), 'utf8'));
+  const held = `Test file exceeded 1800 ms: 02-held.test.mjs (its process exited; ended node.exe ${pid}, left running with its output open)`;
+  assert.ok(log.includes(held), `${held}\n${log}`);
+  assert.ok(log.includes('✔ the queued file runs'), 'the file queued behind the held one completes');
+  const records = (await fs.readFile(artifact, 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line).block);
+  // The file that ended first is finished, not timed out, although the held file outlasts its deadline.
+  assert.deepEqual(records, [`✖ failing tests:\n\ntest at 02-held.test.mjs:1:1\n✖ ${held}\n`]);
+});
