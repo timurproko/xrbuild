@@ -41,9 +41,10 @@ async function write(rel: string, data: string | Buffer) {
   await fs.writeFile(path.join(repo, rel), data);
 }
 
-// An app from the app template pins its pnpm, and the panel builds it with `corepack pnpm run`. Without the pin,
+// The panel builds an app with `corepack pnpm run`, and real apps pin their pnpm as the repository does. Without a pin,
 // Corepack asks the npm registry for the newest pnpm on every build, so a registry refusal (HTTP 429) failed the build.
-const { packageManager } = JSON.parse(await fs.readFile(new URL('../../../templates/app/package.json', import.meta.url), 'utf8')) as { packageManager: string };
+// The repository's own pin is the pnpm `corepack install` has already fetched, so these builds make no registry request.
+const { packageManager } = JSON.parse(await fs.readFile(new URL('../../../package.json', import.meta.url), 'utf8')) as { packageManager: string };
 const appPackage = (pkg: Record<string, unknown>) => JSON.stringify({ packageManager, ...pkg });
 
 /** Raw request with explicit headers (fetch would set Host and Origin itself). */
