@@ -34,7 +34,7 @@ try {
     main: null, mouse: null, hands: null, pointer: null, debug: null, ai: null, render: null,
     general: {
       dropdowns: [
-        { label: 'Output', name: 'headsetMode', value: 'mr', options: ['vr', 'mr'], labels: { vr: 'VR', mr: 'MR' }, raw: true, attributes: { 'data-run-param': 'mode' } },
+        { label: 'Output', name: 'headsetMode', value: 'mr', options: ['mr', 'vr'], labels: { mr: 'MR', vr: 'VR' }, raw: true, attributes: { 'data-run-param': 'mode' } },
         { label: 'Input', name: 'headsetInputs', value: ['hand', 'controller'], options: ['hand', 'controller'], labels: { hand: 'Hands', controller: 'Controllers' }, raw: true, multiple: true, attributes: { 'data-run-param': 'inputs' } },
       ],
       switches: [],

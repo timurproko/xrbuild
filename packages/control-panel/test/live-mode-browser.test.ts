@@ -74,6 +74,7 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       const previousReport = await evaluateRuntime(`window.__connectedMode.reports().find(body => JSON.parse(body).stage === 'mode:mr:${held.confirmedMode.requestId}')`);
       assert.ok(previousReport, 'the previous MR confirmation came from the runtime');
       await capture('mode-ready.png');
+      const readySize = await evaluate(`(r=>[r.width,r.height])(${button}.getBoundingClientRect())`);
       await until(`document.body.hasAttribute('data-panel-loaded')`);
       await evaluate(`window.__modeButton=${button}; window.__modeStatus=document.querySelector('.runtime-settings > [role="status"]'); window.__otherField=document.querySelector('[name="headsetInputs"]'); window.__modeButton.focus(); true`);
       await withBrowser(async ({ navigate: navigateSecond, evaluate: evaluateSecond, send: sendSecond, on: onSecond }) => {
@@ -86,6 +87,9 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       assert.equal(await evaluate('window.__heldModeTimerCount'), 1, 'the pending-switch timeout is held only for the two-window step');
       held = await untilSettings(value => value?.mode?.mode === 'vr');
       await until(`${field}.value==='mr' && ${button}.disabled && ${button}.textContent.includes('Refreshing') && ${button}.getAttribute('aria-busy')==='true'`);
+      // Output reads only Refreshing, as Desktop's does, at the size it had while ready.
+      assert.deepEqual(await evaluate(`[[...${button}.children].map(e=>e.className+' '+e.textContent), (r=>[r.width,r.height])(${button}.getBoundingClientRect())]`),
+        [['ds-option-label Refreshing'], readySize]);
       f.server.hub.send('project', {});
       await until(`window.__otherField!==document.querySelector('[name="headsetInputs"]')`);
       assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]')`), true, 'project reload keeps the pending Mode control and status');

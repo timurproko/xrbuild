@@ -32,7 +32,7 @@ export interface SelectModel {
   title?: string;
   /** A list still loading keeps its value but shows this one label and cannot open. */
   busyLabel?: string | null;
-  /** A list read again over one known before shows its value with this beside it, and cannot open. */
+  /** A list read again over one known before keeps its button but shows this one label in place of its value, as `busyLabel` does, and cannot open. */
   busyDetail?: string | null;
   attributes?: Attrs;
   /** Attributes of the dropdown's button, beside those of the hidden input in `attributes`. */

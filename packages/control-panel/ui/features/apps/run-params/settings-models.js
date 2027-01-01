@@ -259,8 +259,7 @@ export function generalModel(rp, { renderShown = true } = {}) {
     if (f.id !== 'mode') return field;
     if (!mode) return { ...field, controlled: true };
     return { ...field, controlled: true, disabled: field.disabled || mode.disabled, ...(mode.hint ? { title: mode.hint } : {}), modeStatus: mode.refreshing ? 'Refreshing' : '', modeAnnouncement: mode.announcement ?? '',
-      details: mode.refreshing ? { [field.value]: 'Refreshing' } : undefined,
-      buttonAttributes: { 'aria-busy': mode.refreshing ? 'true' : undefined },
+      busyDetail: mode.refreshing ? 'Refreshing' : null,
       attributes: { ...field.attributes, 'data-mode-run': String(mode.startedMs), 'data-mode-document': mode.document ?? '' } };
   });
   // A platform preview can paint projection, but only the active view admits an idle edit.
