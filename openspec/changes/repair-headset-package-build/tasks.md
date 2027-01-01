@@ -1,6 +1,15 @@
-## 1. Package build and diagnostics
+## 1. Browser build settings
 
-- [x] Compare saved browser build settings before and after the build without confusing Run overrides with edits.
-- [x] Exclude headset toolchain installs from the workspace package graph.
-- [x] Show concise preparation failures and retain redacted package job output.
-- [x] Cover Run overrides, real edits, toolchain installs, failure output and real-panel package requests.
+- [x] 1.1 Compare saved settings independently of admitted Run settings and reject actual edits.
+
+## 2. Workspace package readiness
+
+- [x] 2.1 Exclude headset toolchain installation files from the workspace package graph.
+
+## 3. Preparation diagnostics
+
+- [x] 3.1 Show concise preparation failures and retain complete redacted package job output.
+
+## 4. Regression coverage
+
+- [x] 4.1 Cover saved edits, Run settings, toolchain installs, failure output and real-panel package requests.
