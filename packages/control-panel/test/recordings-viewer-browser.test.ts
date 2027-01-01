@@ -201,14 +201,14 @@ test('a Hands take shows its saved still on the canvas at once and keeps that ca
   const { panel } = await fixture(t, { user: ['Pinch'] });
   await withBrowser(async session => {
     const { send, evaluate } = session;
-    // The frames come a second and a half late, as they do for a long take, so the still has to stand in.
+    // The frames are held back until the test lets them through, as they are late for a long take, so the still has to stand in.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `const nativeFetch = window.fetch;
-      window.fetch = async (...args) => { const route = new URL(args[0], location.href).pathname; if (route.endsWith('hand-recorder/skeleton')) await new Promise(done => setTimeout(done, 1500)); return nativeFetch(...args); };` });
+      window.fetch = async (...args) => { const route = new URL(args[0], location.href).pathname; if (route.endsWith('hand-recorder/skeleton')) { await new Promise(done => { (window.held ??= []).push(done); }); window.framesSent = true; } return nativeFetch(...args); };` });
     const ui = await drawer(session, panel.url, 1);
     await ui.press(tile('Pinch'));
     const CANVAS = `${VIEWER}.querySelector('.shot-stage > canvas.rec-skeleton')`;
     await ui.until(`!!${CANVAS}?.dataset.pose`, 'the still is drawn');
-    assert.notEqual(await evaluate(PLAY), 'Pause', 'the frames have not arrived, so nothing plays yet');
+    assert.notEqual(await evaluate('window.framesSent === true'), true, 'the frames have not arrived, so the canvas still holds the saved still');
     // The box the joints and bones are painted in, read from the canvas pixels; the fixture's take holds one still pose.
     const painted = `(() => { const c = ${CANVAS}, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
       for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 0) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
@@ -217,7 +217,8 @@ test('a Hands take shows its saved still on the canvas at once and keeps that ca
     const box = await evaluate(painted) as number[];
     assert.ok(before[0] > 1 && before[1] > 1, 'the canvas has its size');
     assert.ok(box[2] - box[0] > 10 && box[3] - box[1] > 10, `the still paints a hand: ${JSON.stringify(box)}`);
-    await ui.until(`${PLAY} === 'Pause'`, 'the frames arrive and the take plays');
+    await evaluate('window.held.forEach(done => done())');
+    await ui.until(`window.framesSent === true && ${PLAY} === 'Pause'`, 'the frames arrive and the take plays');
     assert.deepEqual(await evaluate(`[${CANVAS}.dataset.same, ${CANVAS}.width, ${CANVAS}.height]`), ['1', before[0], before[1]], 'the same canvas, at the same size');
     const after = await evaluate(painted) as number[];
     assert.ok(after.every((edge, i) => Math.abs(edge - box[i]) <= 1), `the hand is painted in the same place once the frames arrive: ${JSON.stringify(box)} then ${JSON.stringify(after)}`);
@@ -248,7 +249,7 @@ test('a take whose frames hold no hand plays and names its stage No hand visible
     const ui = await drawer(session, panel.url, 1);
     await ui.press(tile('Pinch'));
     await ui.until(`${PLAY} === 'Pause'`, 'the take plays');
-    assert.equal(await evaluate(`${VIEWER}.querySelector('.shot-stage > canvas.rec-skeleton')?.getAttribute('aria-label')`), 'No hand visible');
+    await ui.until(`${VIEWER}.querySelector('.shot-stage > canvas.rec-skeleton')?.getAttribute('aria-label') === 'No hand visible'`, 'the stage is named No hand visible');
   });
 });
 
