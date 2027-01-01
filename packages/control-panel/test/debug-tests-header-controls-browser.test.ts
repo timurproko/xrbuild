@@ -55,7 +55,7 @@ const CONTROL = `(() => {
 type Control = { title: string | null; order: string[]; buttons: { label: string; tooltip: string; shown: boolean; disabled: boolean; left: number; top: number; onTop: boolean; inert: boolean; tabIndex: number }[] };
 
 test('Debug Tests: Stop and Next step sit in the header\'s run control in every test state, and a keyboard presses both', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'debug-tests-header-controls' });
+  const workspace = await temporaryDirectory(t, { prefix: 'dt-header-controls' });
   const panel = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port: await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve)); t.after(() => panel.close());
   panel.panel.headsetStatus = async () => ({ tools: true, quest: null, reason: 'No Quest is connected over USB.', problem: false });
@@ -83,13 +83,15 @@ test('Debug Tests: Stop and Next step sit in the header\'s run control in every 
       for (const end = Date.now() + 10000; !await evaluate(expression); await sleep(50)) assert.ok(Date.now() < end, what);
     };
     const key = async (name: 'Tab' | 'Enter', code: number) => {
-      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code });
+      // A key press a button acts on carries its text, as a real keyboard's does.
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code, ...(type === 'keyDown' && name === 'Enter' ? { text: '\r' } : {}) });
     };
     try {
       for (const width of [1280, 390]) {
         await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
         tests.active = STATES[0].run;
-        await navigate(`${panel.url}debug/#test`, `!!document.querySelector('dialog[aria-labelledby="test-run-title"][open]')`);
+        // Each width loads its own page: the same address with only its #fragment would stay on the page already shown.
+        await navigate(`${panel.url}debug/?width=${width}#test`, `!!document.querySelector('dialog[aria-labelledby="test-run-title"][open]')`);
         let place: { left: number; top: number } | null = null;
         for (const state of STATES) {
           tests.active = state.run; changed();
@@ -111,6 +113,8 @@ test('Debug Tests: Stop and Next step sit in the header\'s run control in every 
         assert.equal(await evaluate(`document.activeElement?.getAttribute('aria-label')`), 'Next step', `${width} px: Tab moves from Stop to Next step`);
         await key('Enter', 13);
         for (const end = Date.now() + 5000; tests.posts.length < 1; await sleep(20)) assert.ok(Date.now() < end, `${width} px: Next step sends`);
+        // The group waits while Next step's request is answered, so Stop takes focus once it can be pressed again.
+        await until(`document.querySelector('#test-run-controls button[aria-label="Stop"]').disabled === false`, `${width} px: Stop is pressable after Next step`);
         await evaluate(`document.querySelector('#test-run-controls button[aria-label="Stop"]').focus()`);
         await key('Enter', 13);
         for (const end = Date.now() + 5000; tests.posts.length < 2; await sleep(20)) assert.ok(Date.now() < end, `${width} px: Stop sends`);

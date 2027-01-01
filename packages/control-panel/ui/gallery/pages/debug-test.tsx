@@ -12,8 +12,8 @@ export default definePage({
     { label: 'Substeps', frame: { src: '/gallery/fixtures/dialogs.html?state=test-substeps', height: 380 } },
     { label: 'Longest step name', frame: { src: '/gallery/fixtures/dialogs.html?state=test-long-title', height: 360 } },
     { label: 'App launch', frame: { src: '/gallery/fixtures/dialogs.html?state=test-app-launch', height: 320 } },
-    { label: 'Header run control, Next step ready', wide: true, frame: { src: '/gallery/fixtures/run-dock.html?state=test-next', height: 72 } },
-    { label: 'Header run control, a question open', wide: true, frame: { src: '/gallery/fixtures/run-dock.html?state=test-question', height: 72 } },
+    { label: 'Run control, Next ready', wide: true, frame: { src: '/gallery/fixtures/run-dock.html?state=test-next', height: 72 } },
+    { label: 'Run control, question', wide: true, frame: { src: '/gallery/fixtures/run-dock.html?state=test-question', height: 72 } },
   ],
   usage: {
     import: "import { RunModal } from '/features/debug/run-modal.tsx';",
