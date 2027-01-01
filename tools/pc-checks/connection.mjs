@@ -122,7 +122,7 @@ const onCable = sample => sample.connection === 'cable' && sample.quest === 'usb
  * Presses Play on the headset and reads only whether the panel reached the Quest over `connection` ("Running on ... over
  * ...") or ended the run with its reason. An admitted run is kept `holdS` seconds, then stopped.
  */
-async function tryPlay({ run, api, readings, times }, connection, holdS = 0) {
+async function tryPlay({ run, api, readings, times, ask }, connection, holdS = 0, whileRunning = null) {
   await run.stopAny();
   let view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
   if (view.platform !== 'headset') view = await run.runOnDesktop(view, 'headset');
@@ -148,6 +148,7 @@ async function tryPlay({ run, api, readings, times }, connection, holdS = 0) {
       outcome.lines = ours(state) ? log : outcome.lines;
       if (!ours(state) || state.phase === 'idle') { outcome.ended = state.warning ?? 'ended'; break; }
     }
+    if (outcome.admitted && !outcome.ended && whileRunning && !readings.next?.moved()) outcome.during = await whileRunning({ run, api, readings, times, ask });
   } catch (error) {
     if (readings.signal?.aborted) throw error;
     outcome.reason = error.message;
@@ -159,6 +160,28 @@ async function tryPlay({ run, api, readings, times }, connection, holdS = 0) {
   for (const line of outcome.lines.filter(line => line.startsWith('[panel]'))) run.log.record(`${connection} Play: ${line}`);
   readings.record(`${connection === 'cable' ? 'Cable' : 'WiFi'} Play: ${outcome.admitted ? `the panel reached the Quest over ${connection === 'cable' ? 'the cable' : 'Wi-Fi'}${outcome.ended ? `, then the run ended (${outcome.ended})` : ''}` : `refused: ${outcome.reason}`}.`);
   return outcome;
+}
+
+/**
+ * A headset that sleeps with the app running can cut its page off from the panel for longer than the page's 4 s lease. Reads
+ * whether the app draws again after the wearer takes the headset off for 10 s, and whether the panel then asked for Enter in
+ * the headset because the browser would not put the page back by itself.
+ */
+async function appAfterHeadsetOff({ run, api, readings, times, ask }) {
+  readings.set('app asleep');
+  await ask('Keep the cable in. Take the headset off for 10 seconds, then put it back on. Continue once it is on your head.', ['Back on']);
+  readings.set('app awake');
+  const asked = Date.now(), seen = { drew: false, enterNeeded: false, ended: false, drewAfterS: null };
+  for (;;) {
+    const { state } = await api(run.port, 'GET', '/api/run');
+    if (state.headset?.enterBlocked) seen.enterNeeded = true;
+    if (state.phase === 'idle') { seen.ended = true; break; }
+    if (state.headset?.frameReady && state.headset.stage === 'immersive') { seen.drew = true; seen.drewAfterS = Math.round((Date.now() - asked) / 100) / 10; break; }
+    if (Date.now() > asked + times.legS * 1000 || readings.next?.moved()) break;
+    await readings.pause(500);
+  }
+  readings.record(`Cable Play, headset off 10 s and on: the app ${seen.drew ? `drew ${seen.drewAfterS} s after the answer` : seen.ended ? 'ended' : `did not draw within ${times.legS} s`}${seen.enterNeeded ? '; the panel asked for Enter in the headset' : ''}.`);
+  return seen;
 }
 
 /** The facts the cable recovery plan asks for at a point in time, read without changing anything. */
@@ -186,7 +209,7 @@ async function cableStep(ctx, plays) {
   readings.set('cable play');
   readings.show('Cable: Play with the cable in');
   run.note('Pressing Play over the cable with the cable in. Keep the headset on.');
-  plays.plugged = await tryPlay(ctx, 'cable', times.legS);
+  plays.plugged = await tryPlay(ctx, 'cable', times.legS, appAfterHeadsetOff);
   readings.set('unplugging');
   await ask('Unplug the USB cable from the Quest. Continue once it is out.', ['Unplugged']);
   readings.set('unplugged');
@@ -208,7 +231,7 @@ async function cableStep(ctx, plays) {
     drops: drops(cable), failed: plugged.filter(sample => sample.badge === 'Read failed').length,
     asleepWorn: cable.filter(sample => WORN_LEGS.includes(sample.leg) && sample.badge === 'Asleep').length,
     asleepDark: cable.filter(sample => sample.leg === 'asleep' && sample.badge === 'Asleep').length, darkReads: cable.filter(sample => sample.leg === 'asleep').length,
-    playPlugged: plays.plugged.admitted, playUnplugged: plays.unplugged.admitted, replugged: !!back });
+    playPlugged: plays.plugged.admitted, appDrewAfterOff: plays.plugged.during?.drew ?? null, enterNeeded: plays.plugged.during?.enterNeeded ?? null, playUnplugged: plays.unplugged.admitted, replugged: !!back });
 }
 
 /** Watches one Wi-Fi Play's run log for the wait and the answer, and asks for the power button after a long wait. */

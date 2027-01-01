@@ -1,6 +1,6 @@
 // The running app's status and Stop in the header of every page other than Apps, so an app can be stopped from anywhere.
 import { setRunButtonLabel, setPauseButton, lifecycleStatusLabel } from '../../design-system/design-system.js';
-import { setHeaderRunStatus as setRunStatus } from '../shell/run-status.js';
+import { setHeaderRunStatus as setRunStatus, ENTER_IN_HEADSET } from '../shell/run-status.js';
 import { setRunControlTarget } from '../../design-system/run-control-target.ts';
 
 /** Debug's background scene uses the same runner but belongs to the Debug page, which stops it on leave. */
@@ -16,6 +16,8 @@ const reportsPageFrames = run => run?.platform === 'desktop' || run?.platform ==
  * loads, separately from XR.
  */
 export function appRunStatusLabel(run, status = run?.status) {
+  // The page lost its link, left immersive mode and the browser will not return it without a person: Running would say more than is true.
+  if (run?.phase === 'running' && run.headset?.enterBlocked) return ENTER_IN_HEADSET;
   const launching = run?.phase === 'starting' || run?.phase === 'running' && reportsPageFrames(run);
   if (launching && status?.pageFps == null && !run.paused) return run.step || 'Launching';
   return lifecycleStatusLabel(run?.phase, { startedMs: run?.startedMs, pageFps: status?.pageFps, paused: run?.paused });

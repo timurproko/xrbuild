@@ -5,7 +5,7 @@ import { headsetStatus, watchHeadset } from '../headset-link.ts';
 
 type Mode = 'mr' | 'vr';
 type ModeReport = { mode: Mode; requestId: string; document: string };
-type LiveRun = { projectId: string; startedMs: number; phase: string; platform: string; headsetStart?: boolean; headset?: { stage?: string; pageLoaded?: boolean; frameReady?: boolean; frameDocument?: string; modeAvailable?: boolean; modeUnavailableReason?: 'no-ar' | 'opt-out' | 'recovery'; vrRecovery?: boolean; mrFallback?: boolean; mode?: ModeReport } };
+type LiveRun = { projectId: string; startedMs: number; phase: string; platform: string; headsetStart?: boolean; headset?: { stage?: string; pageLoaded?: boolean; frameReady?: boolean; frameDocument?: string; modeAvailable?: boolean; modeUnavailableReason?: 'no-ar' | 'opt-out' | 'recovery'; vrRecovery?: boolean; enterBlocked?: boolean; mrFallback?: boolean; mode?: ModeReport } };
 type RuntimeSettings = { headset?: { confirmedMode?: ModeReport; mode?: ModeReport; modeGeneration?: string } };
 type Pending = { kind: 'reading' | 'probe' | 'observe' | 'request'; requestId?: string; mode?: Mode };
 type Entry = { projectId: string; startedMs: number; document: string | null; confirmed: Mode | null; pending: Pending | null; warning: string | null; timer?: ReturnType<typeof setTimeout>; generation?: string; restoreMode?: Mode | null; wanted?: Mode | null; confirmedRequest?: string; lastDocument?: string; announcement?: string; readingRequest?: string | null };
@@ -137,6 +137,7 @@ export function observeLiveMode(run: LiveRun | null) {
 function unavailableHint(run: LiveRun | null, pending: boolean): string | null {
   const headset = run?.headset;
   if (headset?.vrRecovery) return 'Press Enter VR in the headset.';
+  if (headset?.enterBlocked) return 'Press Enter in the headset.';
   if (headset?.modeUnavailableReason === 'no-ar') return headset.mrFallback ? null : 'Mixed reality is not available in this browser.';
   if (headset?.modeUnavailableReason === 'opt-out') return 'This app does not allow passthrough background switching.';
   if (headset?.modeUnavailableReason === 'recovery') return 'Output cannot be changed in this VR session. Stop and start again to use MR.';

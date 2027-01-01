@@ -1,6 +1,6 @@
 import { showHeadsetEnded } from './headset-ended.ts';
 
-type Report = 'unsupported' | 'rejected' | 'renderer' | 'xr-requested' | 'session' | 'frame' | 'exited' | 'mr-fallback' | 'mr-active' | 'vr-recovery' | 'mode-available' | 'mode-opt-out' | 'mode-no-ar' | `diagnostic:${string}` | `inputs:${number}:${number}:${number}` | `mode:${'mr' | 'vr'}:${string}` | `frames:${string}`;
+type Report = 'unsupported' | 'rejected' | 'reenter-blocked' | 'renderer' | 'xr-requested' | 'session' | 'frame' | 'exited' | 'mr-fallback' | 'mr-active' | 'vr-recovery' | 'mode-available' | 'mode-opt-out' | 'mode-no-ar' | `diagnostic:${string}` | `inputs:${number}:${number}:${number}` | `mode:${'mr' | 'vr'}:${string}` | `frames:${string}`;
 
 const loopback = (url: URL) => url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) && !!url.port && !url.username && !url.password;
 
@@ -20,6 +20,8 @@ export function immersivePreview(): ManualImmersivePreview | null {
 
 const LEASE_MS = 4_000; // Shorter than the panel's lease, measured from when the request left this document.
 const CLOSE_GRACE_MS = 4_000;
+/** Between polls while the panel cannot be reached after the page once held the lease: slower than a healthy poll, never giving up. */
+const OFFLINE_POLL_MS = 3_000;
 const TAB_OWNER = 'app.headset.owner';
 
 class ManualImmersivePreview {
@@ -38,6 +40,7 @@ class ManualImmersivePreview {
   private changed = () => {};
   private endSession: () => Promise<void> = async () => {};
   private onEnded = () => {};
+  private onLapse = () => {};
   private leave = () => { void this.end(true, true, CLOSE_GRACE_MS); };
 
   private readonly endpoint: URL | null;
@@ -51,10 +54,12 @@ class ManualImmersivePreview {
     this.id = endpoint ? crypto.randomUUID() : '';
   }
 
-  start(changed: () => void, endSession: () => Promise<void>, onEnded = () => {}): void {
+  /** `onLapse` runs once the lease ran out and the session is ended; the lease renews if the panel answers again. */
+  start(changed: () => void, endSession: () => Promise<void>, onEnded = () => {}, onLapse = () => {}): void {
     this.changed = changed;
     this.endSession = endSession;
     this.onEnded = onEnded;
+    this.onLapse = onLapse;
     if (!this.endpoint) { void this.end(true); return; }
     try {
       const [run, id] = (sessionStorage.getItem(TAB_OWNER) ?? '').split(':');
@@ -113,21 +118,27 @@ class ManualImmersivePreview {
         }
         this.until = sent + LEASE_MS;
         clearTimeout(this.expiry);
-        this.expiry = setTimeout(() => { this.changed(); void this.endSession().catch(() => {}); }, Math.max(0, this.until - Date.now()));
+        this.expiry = setTimeout(() => {
+          this.changed();
+          void this.endSession().catch(() => {}).then(() => { if (!this.stopped) this.onLapse(); });
+        }, Math.max(0, this.until - Date.now()));
         this.changed();
         while (this.reports.length && this.usable()) {
           const report = await this.send(this.reports[0]!);
           if (report.status !== 204) { void this.end(true, false, CLOSE_GRACE_MS); return; }
           this.reports.shift();
         }
-      } else if (response.status !== 409) {
+      } else if (response.status !== 409 && !(this.claimed && response.status >= 500)) {
+        // A refusal (the run ended or the page was replaced) ends the page. A gateway that cannot reach the panel answers 5xx, as a dropped link does.
         void this.end(true, false, this.claimed ? CLOSE_GRACE_MS : 0); return;
       }
     } catch {
-      if (!this.usable()) { void this.end(true); return; }
+      // Once the page held the lease, a lost link is not the end of the run: the session is retired when the lease runs out, and the
+      // panel's answer after the link returns (a refusal when the run ended meanwhile) decides. Before the first answer there is nothing to resume.
+      if (!this.claimed && !this.usable()) { void this.end(true); return; }
     } finally {
       this.busy = false;
-      if (!this.stopped) this.timer = setTimeout(() => void this.poll(), 750);
+      if (!this.stopped) this.timer = setTimeout(() => void this.poll(), this.claimed && !this.usable() ? OFFLINE_POLL_MS : 750);
     }
   }
 
