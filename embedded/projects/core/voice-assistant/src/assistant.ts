@@ -16,6 +16,9 @@ const NO = new Set(['no', 'n', 'nope', 'cancel', 'нет', 'не', 'ні', 'nie'
 /** Words that end dictation into a text field and give the voice back to commands. */
 const DONE = new Set(['done', 'finished', 'готово', 'все', 'всё', 'готов', 'zrobione', 'gotowe', 'fertig', 'готово.']);
 
+/** How long a changed control stays marked. */
+export const HIGHLIGHT_MS = 1500;
+
 export type Outcome =
   | { status: 'ran'; descriptions: string[]; refused: string[] }
   | { status: 'clarify'; question: string; candidates: Array<{ id: string; label: string }> }
@@ -61,6 +64,18 @@ export class VoiceAssistant {
     if (event.type === 'heard' && this.settings.keepText) console.debug('[voice] heard', event.text);
   }
 
+  private highlighted = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Marks the controls a command just changed, then takes the mark off again. A control may be changed again meanwhile. */
+  private highlight(ids: string[]) {
+    for (const id of ids) {
+      const control = this.registry.control(id);
+      if (!control?.highlight) continue;
+      clearTimeout(this.highlighted.get(id));
+      control.highlight(true);
+      this.highlighted.set(id, setTimeout(() => { this.highlighted.delete(id); this.registry.control(id)?.highlight?.(false); }, HIGHLIGHT_MS));
+    }
+  }
+
   get awaiting(): 'clarify' | 'proposal' | null { return this.pending?.kind ?? null; }
 
   setModel(model: CommandsModel) { this.model = model; }
@@ -101,7 +116,9 @@ export class VoiceAssistant {
     // Words said into a focused text field are the field's text, not a command; "done" gives the voice back to commands.
     if (context.dictation) {
       if (DONE.has(word)) { this.registry.setFocus(undefined); return this.decline('Finished writing'); }
-      return this.checkAndRun([{ name: 'fill', args: { control: context.dictation, text: sentence } }]);
+      // Each sentence adds to what the field holds, so a pause in the middle of dictation does not erase the first half.
+      const held = this.registry.control(context.dictation)?.read().value;
+      return this.checkAndRun([{ name: 'fill', args: { control: context.dictation, text: typeof held === 'string' && held ? `${held} ${sentence}` : sentence } }]);
     }
     const matched = this.fixed ? matchFixedPhrase(sentence, this.registry) : undefined;
     if (matched) {
@@ -152,7 +169,9 @@ export class VoiceAssistant {
       return { status: 'undone', description: undone.description };
     }
     const descriptions = this.executor.run(actions);
-    this.emit({ type: 'ran', descriptions });
+    const controls = [...new Set(actions.flatMap(action => action.kind === 'control' ? [action.control.id] : []))];
+    this.emit({ type: 'ran', descriptions, controls });
+    if (this.settings.feedback) this.highlight(controls);
     for (const reason of refused) this.emit({ type: 'declined', reason });
     return { status: 'ran', descriptions, refused };
   }

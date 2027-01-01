@@ -927,7 +927,11 @@ test('real CEF hands writer round trip: ordered cancellation state clears holds 
 });
 for (const ending of ['Out', 'lane-loss'] as const) test(`real CEF hands writer round trip: ${ending} cancels pinch/grab and later live interaction re-arms`, { skip: !enabled, timeout: 40000 }, async t => {
   const f = await setup(t, false, false, false, {});
-  const r = await recorder(t, f, handsClip([[0, {}], [16, { pinch: true, grabbing: true }]], ending === 'Out' ? 100 : 1000, false), true);
+  // While the test holds the broker clock after the pinch, the page's own playback clock keeps running in real time up
+  // to the next recorded event, or to Out when none is left. The held observation at 32 is that next event. Without it,
+  // lane-loss's Out at 1000 lets the pinch frame age past the pointer's 250 ms freshness and the 400 ms grace: the pinch
+  // never presses when the page renders late, and the hold drops out on its own before the lane is lost.
+  const r = await recorder(t, f, handsClip([[0, {}], [16, { pinch: true, grabbing: true }], [32, { pinch: true, grabbing: true }]], ending === 'Out' ? 100 : 1000, false), true);
   const state = await r.command('play'); assert.equal(state.integrity.complete, false);
   await firstRecordedHandHold(f); await f.command('hands-clear-events');
   if (ending === 'lane-loss') f.run.close();

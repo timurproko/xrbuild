@@ -149,7 +149,7 @@ test('checkboxes look like small fields: the dropdown fill, and its hover border
   assert.match(system,/--ds-check-idle-line: color-mix\(in srgb, var\(--ds-text-secondary\) 45%, transparent\);/,'an empty box has a visible outline');
   assert.match(system,/:not\(\.ds-switch, \.ds-toggle-pill\) > input\[type="checkbox"\]:hover:not\(:disabled\):not\(:checked\), label:not\(\.ds-switch, \.ds-toggle-pill\):hover > input\[type="checkbox"\]:not\(:disabled\):not\(:checked\) \{ border-color: var\(--ds-hover-line\); \}/);
   assert.match(system,/input:hover, select:hover[^{]*\{ border-color: var\(--ds-hover-line\); \}/,'the same hover border as fields and dropdowns');
-  assert.match(system,/\.ds-switch:hover input\[type="checkbox"\]:not\(:disabled\), \.ds-switch input\[type="checkbox"\]:hover:not\(:disabled\) \{ border-color: var\(--ds-hover-line\); \}/,'switches share the hover border');
+  assert.match(system,/\n\.ds-switch input\[type="checkbox"\]:hover:not\(:disabled\) \{ border-color: var\(--ds-hover-line\); \}/,'switches share the hover border, on the track alone');
 });
 test('colour pickers ring their colour with the dropdown fill and add its hover line',async()=>{
   const fs=await import('node:fs/promises'),style=await fs.readFile(new URL('../ui/pages/style.css',import.meta.url),'utf8'),hands=await fs.readFile(new URL('../ui/features/hands/hands.css',import.meta.url),'utf8');

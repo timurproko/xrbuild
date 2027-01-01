@@ -2,12 +2,17 @@ import React from 'react';
 import * as THREE from 'three';
 import { mountApp } from '@app/runtime/react';
 import { Label } from '@app/runtime/ui';
-import { VoiceAssistant, VoiceAssistantProvider, VoiceRegistry } from '../src/index.ts';
+import { VoiceAssistant, VoiceAssistantProvider, VoiceRegistry, VoiceSpeechProvider, type SpeechController, type SpeechSnapshot } from '../src/index.ts';
 import { TestScene } from '../src/test-app/scene.tsx';
 
 // The test app mounted as main.tsx mounts it, without a commands model: the test measures where its parts land on screen.
+// Speech is a stand-in that shows the snapshot the test sets, since the lines it draws are what the test measures.
+const QUIET: SpeechSnapshot = { state: 'listening', mic: 'open', micFallback: false, models: { state: 'ready' }, language: 'en', languageSource: 'detected', partial: '', final: '', result: null, timing: null };
+let snapshot = QUIET;
+const listeners = new Set<(event: { type: 'state'; snapshot: SpeechSnapshot }) => void>();
+const speech = { get snapshot() { return snapshot; }, subscribe(listener: (event: { type: 'state'; snapshot: SpeechSnapshot }) => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }, async press() {}, async release() {} } as unknown as SpeechController;
 const assistant = new VoiceAssistant({ registry: new VoiceRegistry(), model: { async infer() { return { output: '', ms: 1 }; } }, fixedPhrases: false });
-const mount = mountApp(document.body, <VoiceAssistantProvider assistant={assistant}><TestScene theme="accent" /></VoiceAssistantProvider>, {
+const mount = mountApp(document.body, <VoiceAssistantProvider assistant={assistant}><VoiceSpeechProvider controller={speech}><TestScene theme="accent" /></VoiceSpeechProvider></VoiceAssistantProvider>, {
   camera: { position: [0, 0, 0.6], near: 0.01, far: 5, perspectiveFov: 38, orthographicHeight: 0.336 },
   runtime: { mapping: { mode: 'world', center: new THREE.Vector3(), scale: 1 }, pointer: false },
 });
@@ -60,6 +65,13 @@ Object.assign(window, { layout: {
   frames: () => frames,
   scene: () => assistant.registry.scene,
   measure,
+  /** Sets what the speech lines show: the longest words, status and a question with three answers, or nothing. */
+  speak: (busy: boolean) => {
+    snapshot = busy
+      ? { ...QUIET, micFallback: true, state: 'listening', language: 'uk', partial: 'please make the ribbon silk and the glow seventy five percent and then turn the gift to the left side of the table', final: '', result: { kind: 'clarify', text: 'Which one did you mean, the first ribbon or the second ribbon or the third ribbon of the gift?', candidates: [{ id: 'a', label: 'Ribbon silk' }, { id: 'b', label: 'Ribbon satin' }, { id: 'c', label: 'Ribbon paper twist' }] } }
+      : QUIET;
+    for (const listener of listeners) listener({ type: 'state', snapshot });
+  },
   /** Presses Next the way a typed or spoken command does: through the button's own click handler. */
   next: () => assistant.registry.control('next')?.perform({ type: 'activate' }),
 } });
