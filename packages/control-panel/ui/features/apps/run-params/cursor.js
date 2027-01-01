@@ -25,16 +25,19 @@ export const autoCursorFor = (p) => {
   return run && !run.flat && run.display.display !== 'desktop' ? 'arrow' : 'system';
 };
 
+/** The colour the ring is drawn in: the panel's text colour. */
+export const cursorInk = () => getComputedStyle(document.documentElement).getPropertyValue('--fg').trim() || '#ffffff';
+
 export function cursorPreviewImage(style) {
   if (!cursorDrawing) { void loadCursorDrawing(); return null; }
-  const key = style === 'ring' || style === 'ring-dot' ? `${style}:${getComputedStyle(document.documentElement).getPropertyValue('--fg').trim()}` : style;
+  const key = style === 'ring' || style === 'ring-dot' ? `${style}:${cursorInk()}` : style;
   if (cursorPreviewImages.has(key)) return cursorPreviewImages.get(key);
   const art = document.createElement('canvas'), ctx = art.getContext('2d');
   if (!ctx) return null;
   art.width = art.height = cursorDrawing.ARROW_TEXTURE_SIZE;
   let crop = [0, 0, art.width, art.height];
   if (style === 'ring' || style === 'ring-dot') {
-    cursorDrawing.drawRing(ctx, art.width, style === 'ring-dot', getComputedStyle(document.documentElement).getPropertyValue('--fg').trim() || '#ffffff');
+    cursorDrawing.drawRing(ctx, art.width, style === 'ring-dot', cursorInk());
   } else {
     const arrow = style === 'arrow', points = arrow ? cursorDrawing.ARROW_POINTS : cursorDrawing.POINTER_POINTS;
     (arrow ? cursorDrawing.drawArrow : cursorDrawing.drawPointer)(ctx);
@@ -62,7 +65,7 @@ export const cursorPreviewCss = (share, ratio) => `height: calc(var(--ds-select-
 
 /** Draws the preview at a scale, in place, while the slider moves. */
 export function showCursorPreviewScale(scale) {
-  const img = document.querySelector('.cursor-preview img'), ratio = Number(img?.dataset.ratio);
+  const img = document.querySelector('.cursor-preview-mark img'), ratio = Number(img?.dataset.ratio);
   if (img && Number.isFinite(scale) && ratio > 0) img.style.cssText = cursorPreviewCss(cursorPreviewShare(scale, cursorScaleRange()), ratio);
 }
 
@@ -70,8 +73,8 @@ export const cursorScaleRange = () => cursorChoices?.scale ?? { min: 1, max: 5, 
 
 /**
  * Settings' MOUSE section: the app's own cursor style (the Cursor field), shown while Mouse is among the RUN section's inputs. Cursor lists
- * the runtime's styles with one Ring entry. Right after it, the cursor the run shows; then Ring's Dot switch (ring /
- * ring-dot underneath), and any later option after that. Unset, it shows the runtime default.
+ * the runtime's styles with one Ring entry. Right after it, the cursor the run shows; for Ring that preview is the button
+ * of its style menu, Ring or Ring with dot (ring / ring-dot underneath). Unset, it shows the runtime default.
  */
 export const cursorDotKey = (p) => `panel.cursorDot.${p.id}`;
 

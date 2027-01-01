@@ -6,6 +6,7 @@ import './memory-storage.ts';
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system/design-system.js';
 import { showSettingsCard } from '/features/settings/settings-card.tsx';
 import { GOVERNOR_TUNING } from '/shared/models/frame-governor-tuning.ts';
+import { dotStylePicture } from '/design-system/components/dot-style-picture.ts';
 
 const select = (name: string, value: string, options: string[], labels: Record<string, string> = {}, extra: object = {}) => ({ name, value, options, labels, raw: true, ...extra });
 const state = new URLSearchParams(location.search).get('state') ?? 'full';
@@ -26,7 +27,8 @@ const actions = {
   afterRender: () => {},
   openAgentsPlugin: () => {},
   restartPanel: () => {},
-  openDomainFolder: () => {},
+  checkDomainFolder: async () => true,
+  openDomainFolder: async () => true,
 };
 const full = state !== 'minimal';
 const model = {
@@ -44,7 +46,8 @@ const model = {
   },
   mouse: full ? {
     cursor: select('cursor', 'ring', ['auto', 'arrow', 'ring'], { auto: 'Auto', arrow: 'Arrow', ring: 'Ring' }),
-    preview: { shown: 'ring', title: 'Ring', image: null }, scale: { value: 1, min: 1, max: 5, step: 0.1 }, dot: { on: true },
+    preview: { shown: 'ring', title: 'Ring', image: null }, scale: { value: 1, min: 1, max: 5, step: 0.1 },
+    ring: { ...select('cursorDot', 'on', ['off', 'on'], { off: 'Ring', on: 'Ring with dot' }), icons: { off: dotStylePicture('ring', '#e3e8ef'), on: dotStylePicture('ring-dot', '#e3e8ef') }, label: 'Ring style, Ring with dot', title: 'Style: Ring with dot' },
   } : null,
   hands: full ? {
     select: select('handPreset', 'studio', ['studio', 'lab'], { studio: 'Studio', lab: 'Lab' }), presetId: 'studio',

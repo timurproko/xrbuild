@@ -125,15 +125,20 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
       if(route==='/api/panel')return Promise.resolve(Response.json({outdated:false}));
       if(route==='/api/host')return Promise.resolve(Response.json({exists:true,outdated:true,newestSource:'native/host/src/main.cpp'}));
       if(route==='/api/update/available')return Promise.resolve(Response.json({available:true,core:{available:true,branch:'main'}}));
+      if(route==='/api/update/incoming')return Promise.resolve(Response.json({ready:true,checkedMs:Date.now(),repositories:[
+        {role:'core',roles:['core'],state:'ok',error:null,defaultBranch:'main',changes:[{sha:'a'.repeat(40),name:'One',body:'',at:new Date().toISOString(),pull:null},{sha:'b'.repeat(40),name:'Two',body:'',at:new Date().toISOString(),pull:null}]},
+        {role:'workspace',roles:['workspace'],state:'ok',error:null,defaultBranch:'main',changes:[{sha:'c'.repeat(40),name:'Three',body:'',at:new Date().toISOString(),pull:null}]}]}));
       return original(url,init);};}`});
     // A page without its own maintenance logic (Apps pushes its own states too), so only the bar's reads decide.
     await navigate(new URL('/calibration/',panel.url).href,`document.querySelectorAll('[data-status-item]').length===2 && !!document.xrbConsole`,{loading:true});
     await until(`${items}.join()==='restart:false,update:true'`);
-    assert.equal(await evaluate(`document.querySelector('[data-status-item="update"]').dataset.tooltip`),'New commits on core','a short reason shows on hover');
+    // Asked for: Update's tooltip says what its dialog's header does, the new changes on Core and Workspace together.
+    await until(`document.querySelector('[data-status-item="update"]').dataset.tooltip!=='Checking for updates'`);
+    assert.equal(await evaluate(`document.querySelector('[data-status-item="update"]').dataset.tooltip`),'3 new changes','the dialog header shows on hover');
     const state = `[...document.querySelectorAll('[data-status-item]')].map(b=>[b.dataset.statusItem,b.hidden?'hidden':b.getAttribute('aria-disabled')==='true'?'disabled':'enabled',b.dataset.tooltip])`;
     const shown = async () => (await evaluate(state)).map((item: string[]) => item[1]);
     // With no stale panel code, Update shows; a stale host source asks for nothing, the keeper rebuilds it.
-    assert.deepEqual(await evaluate(state), [['restart', 'enabled', ''], ['update', 'enabled', 'New commits on core']]);
+    assert.deepEqual(await evaluate(state), [['restart', 'enabled', ''], ['update', 'enabled', '3 new changes']]);
     const colour=(id:string)=>evaluate(`getComputedStyle(document.querySelector('[data-status-item="${id}"]')).color`);
     // Only the shown, runnable item can be clicked.
     await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{restart:()=>ran.push('restart'),update:()=>ran.push('update')}});for(const b of document.querySelectorAll('[data-status-item]'))b.click();`);

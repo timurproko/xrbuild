@@ -104,5 +104,4 @@ button.ds-run-button.shot-camera[data-glyph="hand"] svg { width: calc(var(--ds-h
 /* The console header uses max-content sides, which would push the middle slot off center; equal sides keep the filters centered on the header. */
 .ds-console > .ds-tab-toolbar:has(> .ds-tab-toolbar-center > [id$="-recordings-center"]:not([hidden]):not(:empty)) { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
 
-.rec-capture-menu button[aria-checked="true"]::after { content: '✓'; color: var(--ds-interactive); margin-left: var(--ds-space-12); }
 .rec-menu-note { margin: 0; padding: var(--ds-space-6) var(--ds-space-12); max-width: 260px; color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); }

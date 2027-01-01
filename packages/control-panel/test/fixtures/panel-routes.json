@@ -1309,6 +1309,12 @@
     "discovery": "independent"
   },
   {
+    "method": "GET",
+    "path": "packages/data-folder",
+    "feature": "packaging",
+    "discovery": "independent"
+  },
+  {
     "method": "POST",
     "path": "packages/open-data-folder",
     "feature": "packaging",

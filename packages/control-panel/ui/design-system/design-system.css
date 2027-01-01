@@ -484,8 +484,6 @@ body[data-app-run="active"]:not([data-test-run="active"]) #test-run-controls { d
 .ds-product-menu::after, .panel-menu-button::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
 .ds-product-menu:hover:not(:disabled), .ds-product-menu[aria-expanded="true"], .panel-menu-button:hover:not(:disabled), .panel-menu-button[aria-expanded="true"] { background: var(--ds-surface-subtle); border-color: transparent; color: var(--ds-text-primary); }
 .panel-menu { min-width: 210px; }
-.menu.panel-menu a[role="menuitem"] { position: relative; padding-left: 28px; }
-.menu.panel-menu a[role="menuitem"][aria-current="page"]::before { content: "✓"; position: absolute; left: var(--ds-space-12); top: 50%; transform: translateY(-52%); color: var(--ds-interactive); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-bold); }
 .panel-menu #host-rebuild, .panel-menu #panel-restart, .panel-menu #panel-update { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-16); }
 .menu-dot { width: 8px; height: 8px; flex: none; border-radius: var(--ds-radius-round); background: var(--ds-warning); }
 .menu-dot.rebuild { background: var(--ds-rebuild); }
@@ -526,6 +524,7 @@ button.small, .ds-button-link.small, :is(.ds-controls-small, .ds-controls-compac
 button.ds-icon-button, a.ds-icon-button, button.app-debug-widget-settings-button { align-self: center; flex: none; margin-left: auto; width: var(--ds-icon-button-size); height: var(--ds-icon-button-size); min-width: var(--ds-icon-button-size); padding: 0; display: grid; place-items: center; box-sizing: border-box; border: 0; border-radius: var(--ds-radius-md); background: transparent; color: color-mix(in srgb, var(--ds-text-secondary) 78%, transparent); text-decoration: none; }
 .ds-inline-icons > .ds-icon-button { margin-left: 0; }
 button.ds-icon-button:hover:not(:disabled), a.ds-icon-button:hover, button.app-debug-widget-settings-button:hover:not(:disabled) { background: var(--ds-surface-subtle); border-color: transparent; color: var(--ds-text-primary); }
+button.ds-icon-button[aria-disabled="true"], button.ds-icon-button[aria-disabled="true"]:is(:hover, :active) { opacity: var(--ds-opacity-disabled); cursor: default; background: transparent; color: color-mix(in srgb, var(--ds-text-secondary) 78%, transparent); }
 .ds-icon-button:focus-visible, .app-debug-widget-settings-button:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
 /* A toggle that is on (IconButton pressed) takes the segmented control's chosen fill and ink. */
 button.ds-icon-button[aria-pressed="true"] { background: var(--ds-interactive-subtle); color: var(--ds-interactive); }
@@ -655,6 +654,12 @@ button.ds-drag-handle:active, [data-dragging] button.ds-drag-handle { cursor: gr
 /* The state label (a switch with no side labels of its own): On or Off on its right, the word for the position it is in
    now, in the side labels' style. */
 .ds-switch-on-off > input:checked ~ .ds-switch-state[data-state="off"], .ds-switch-on-off > input:not(:checked) ~ .ds-switch-state[data-state="on"] { display: none; }
+/* The word takes the width of the wider of On and Off, so the track keeps its place when the word changes, also at the
+   right end of a section heading. */
+.ds-switch-on-off > .ds-switch-state { display: inline-flex; flex-direction: column; }
+.ds-switch-on-off > .ds-switch-state::before { content: "On"; }
+.ds-switch-on-off > .ds-switch-state::after { content: "Off"; }
+.ds-switch-on-off > .ds-switch-state::before, .ds-switch-on-off > .ds-switch-state::after { height: 0; overflow: hidden; visibility: hidden; }
 /* A reversed switch is mirrored (its on position sits left) yet looks exactly like a standard one in every state: the
    thumb on the right shows the accent track, on the left the grey one, with the same sizes, hover and disabled fade. */
 .ds-switch.ds-switch-reversed input[type="checkbox"] { transform: scaleX(-1); }
@@ -818,8 +823,6 @@ button.state[aria-busy="true"] .ds-icon svg { animation: ds-spin var(--ds-durati
 .ds-preset-menu { min-width: 220px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; }
 .ds-preset-menu [data-preset-name] { display: flex; align-items: center; gap: var(--ds-space-8); }
 .ds-preset-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ds-preset-check { display: inline-grid; place-items: center; margin-left: auto; width: 16px; height: 16px; flex: none; color: var(--ds-interactive); }
-.ds-preset-menu [aria-checked="true"] { color: var(--ds-interactive); }
 .ds-preset-edit { position: relative; display: flex; align-items: center; min-width: 0; box-sizing: border-box; padding: var(--ds-space-4) var(--ds-space-6); }
 .ds-preset-grip { display: inline-flex; flex: none; color: var(--ds-text-secondary); opacity: var(--ds-opacity-disabled); }
 .ds-preset-menu [data-preset-id] { cursor: grab; }
@@ -859,7 +862,6 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .menu hr { flex: none; width: 100%; height: 1px; border: 0; background: var(--ds-border-default); margin: var(--ds-space-6) 0; }
 /* A group title inside a dropdown list (data-groups): the same small caps as the Display box headings. */
 .dropdown-list .ds-option-group { padding: var(--ds-space-6) var(--ds-space-12) var(--ds-space-2); font-size: var(--ds-font-size-2xs); font-weight: var(--ds-font-weight-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--ds-text-secondary); cursor: default; }
-.menu [aria-current="page"] { color: var(--ds-interactive); background: var(--ds-interactive-subtle); }
 .menu button:not(.ds-swatch):focus-visible, .menu a[role="menuitem"]:focus-visible { background: var(--ds-interactive-subtle); color: var(--ds-interactive); outline: none; }
 .menu button:not(.ds-swatch):hover:not(:disabled), .menu a[role="menuitem"]:hover { background: var(--ds-surface-subtle); box-shadow: var(--ds-shadow-hover-ring); outline: none; }
 .menu button.danger-item { color: var(--ds-error); }
@@ -879,6 +881,7 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
    keeps its width instead of growing for the spinner. */
 .dropdown:has(select[aria-busy="true"]) .dropdown-btn::after, .dropdown[aria-busy="true"] .dropdown-btn::after { visibility: hidden; }
 .dropdown:has(select[aria-busy="true"]) .dropdown-btn::before, .dropdown[aria-busy="true"] .dropdown-btn::before { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-end: calc(var(--ds-dropdown-mark-inset) + (var(--ds-dropdown-chevron-size) + var(--ds-dropdown-mark-stroke)) / 2 - 14px / 2); margin: auto 0; box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--ds-text-secondary) 45%, transparent); border-top-color: var(--ds-interactive); border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
+@media (prefers-reduced-motion: reduce) { .dropdown:has(select[aria-busy="true"]) .dropdown-btn::before, .dropdown[aria-busy="true"] .dropdown-btn::before { animation: none; } }
 @keyframes ds-spin { to { transform: rotate(360deg); } }
 /* An icon button whose action is running (Refresh while checking) spins its icon. */
 /* Spinning is its own state, apart from busy (aria-busy, for assistive technology) and disabled: an icon button sets
@@ -915,21 +918,25 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
    their height, and nothing moves while it loads. */
 .ds-option-icon { flex: none; width: 1lh; height: 1lh; object-fit: contain; }
 .dropdown-btn .ds-option-icon { margin-right: var(--ds-space-10); vertical-align: top; }
-.dropdown-list [role="option"][aria-selected="true"] { color: var(--ds-interactive); }
-.dropdown-list [role="option"][aria-selected="true"]::after { content: ""; width: 7px; height: 4px; border: solid currentColor; border-width: 0 0 var(--ds-dropdown-mark-stroke) var(--ds-dropdown-mark-stroke); }
+/* A chosen value has one look wherever it is picked: in a dropdown list, and in a menu whose rows pick a value (a radio or
+   checkbox row, such as Sort, Capture, a preset or a display, and the page in the navigation menu). One choice takes the
+   accent colour and a check at the row's end, centred under the dropdown's chevron; several choices tick a box at the
+   row's start (below). A disabled row keeps its disabled colour. */
+.dropdown-list [role="option"][aria-selected="true"], .menu :is([role="menuitemradio"], [role="menuitemcheckbox"])[aria-checked="true"]:not(:disabled), .menu [role="menuitem"][aria-current="page"] { color: var(--ds-interactive); }
+.dropdown-list [role="option"][aria-selected="true"]::after, .menu :is([role="menuitemradio"], [role="menuitemcheckbox"])[aria-checked="true"]::after, .menu [role="menuitem"][aria-current="page"]::after { content: ""; width: 7px; height: 4px; border: solid currentColor; border-width: 0 0 var(--ds-dropdown-mark-stroke) var(--ds-dropdown-mark-stroke); }
 /* Keep the check inset from the row edge, aligned with the chevron in lists without a gutter. */
-.dropdown-list:not(.multi) [role="option"][aria-selected="true"] { position: relative; padding-inline-end: calc(var(--ds-space-12) + var(--ds-space-16) + 7px + var(--ds-dropdown-mark-stroke)); }
-.dropdown-list:not(.multi) [role="option"][aria-selected="true"]::after { position: absolute; top: 50%; inset-inline-end: calc(var(--ds-dropdown-mark-inset) + (var(--ds-dropdown-chevron-size) + var(--ds-dropdown-mark-stroke)) / 2 - var(--ds-dropdown-list-pad)); transform: translate(50%, calc(-50% - 1px)) rotate(-45deg); }
-.dropdown-list:not(.multi) [role="option"][aria-selected="true"]:dir(rtl)::after { transform: translate(-50%, calc(-50% - 1px)) rotate(-45deg); }
+.dropdown-list:not(.multi) [role="option"][aria-selected="true"], .menu :is([role="menuitemradio"], [role="menuitemcheckbox"]:not(.ds-status-show))[aria-checked="true"], .menu [role="menuitem"][aria-current="page"] { position: relative; padding-inline-end: calc(var(--ds-space-12) + var(--ds-space-16) + 7px + var(--ds-dropdown-mark-stroke)); }
+.dropdown-list:not(.multi) [role="option"][aria-selected="true"]::after, .menu :is([role="menuitemradio"], [role="menuitemcheckbox"]:not(.ds-status-show))[aria-checked="true"]::after, .menu [role="menuitem"][aria-current="page"]::after { position: absolute; top: 50%; inset-inline-end: calc(var(--ds-dropdown-mark-inset) + (var(--ds-dropdown-chevron-size) + var(--ds-dropdown-mark-stroke)) / 2 - var(--ds-dropdown-list-pad, var(--ds-space-4))); transform: translate(50%, calc(-50% - 1px)) rotate(-45deg); }
+.dropdown-list:not(.multi) [role="option"][aria-selected="true"]:dir(rtl)::after, .menu :is([role="menuitemradio"], [role="menuitemcheckbox"]:not(.ds-status-show))[aria-checked="true"]:dir(rtl)::after, .menu [role="menuitem"][aria-current="page"]:dir(rtl)::after { transform: translate(-50%, calc(-50% - 1px)) rotate(-45deg); }
 .dropdown-list [role="option"]:is(:focus-visible,[data-search-active]) { background: var(--ds-interactive-subtle); color: var(--ds-interactive); outline: none; }
 /* Unavailable options (label ending in "(unavailable)" or listed as disabled) keep their state but cannot change. */
 .dropdown-list [role="option"]:disabled, .dropdown-list [role="option"]:disabled:hover { background: transparent; color: var(--ds-text-secondary); opacity: var(--ds-opacity-muted); cursor: default; }
 .dropdown-list:not(.multi) [role="option"][data-already-chosen]:disabled { color: var(--ds-interactive); opacity: 1; }
 .dropdown-list.multi [role="option"]:disabled[aria-selected="true"]::before { background: var(--ds-text-secondary); border-color: var(--ds-text-secondary); }
-.dropdown-list.multi [role="option"] { position: relative; justify-content: flex-start; gap: var(--ds-space-10); }
-.dropdown-list.multi [role="option"]::before { content: ""; box-sizing: border-box; flex: none; width: 16px; height: 16px; border: 1px solid color-mix(in srgb, var(--ds-text-secondary) 45%, var(--ds-border-default)); border-radius: var(--ds-radius-sm); background: var(--ds-surface-raised); }
-.dropdown-list.multi [role="option"][aria-selected="true"]::before { background: var(--ds-interactive); border-color: var(--ds-interactive); }
-.dropdown-list.multi [role="option"][aria-selected="true"]::after { position: absolute; top: 50%; left: var(--ds-space-20); width: var(--ds-check-width); height: var(--ds-check-height); border-color: var(--ds-text-on-interactive); border-width: 0 0 var(--ds-check-stroke) var(--ds-check-stroke); transform: translate(-50%, calc(-50% + var(--ds-check-shift-y))) rotate(-45deg); }
+.dropdown-list.multi [role="option"], .menu .ds-status-show { position: relative; justify-content: flex-start; gap: var(--ds-space-10); }
+.dropdown-list.multi [role="option"]::before, .menu .ds-status-show::before { content: ""; box-sizing: border-box; flex: none; width: 16px; height: 16px; border: 1px solid color-mix(in srgb, var(--ds-text-secondary) 45%, var(--ds-border-default)); border-radius: var(--ds-radius-sm); background: var(--ds-surface-raised); }
+.dropdown-list.multi [role="option"][aria-selected="true"]::before, .menu .ds-status-show[aria-checked="true"]::before { background: var(--ds-interactive); border-color: var(--ds-interactive); }
+.dropdown-list.multi [role="option"][aria-selected="true"]::after, .menu .ds-status-show[aria-checked="true"]::after { position: absolute; top: 50%; left: var(--ds-space-20); width: var(--ds-check-width); height: var(--ds-check-height); border-color: var(--ds-text-on-interactive); border-width: 0 0 var(--ds-check-stroke) var(--ds-check-stroke); transform: translate(-50%, calc(-50% + var(--ds-check-shift-y))) rotate(-45deg); }
 .ds-select-compact > .dropdown-btn { min-width: 0; max-width: 100%; min-height: 28px; padding: var(--ds-space-2) 28px var(--ds-space-2) var(--ds-space-8); font-size: var(--ds-font-size-sm); }
 :is(.ds-select-compact, .ds-select-pill, .dropdown-list.ds-dropdown-list-tight) { --ds-dropdown-mark-inset: var(--ds-space-10); }
 .ds-select-pill { width: max-content; max-width: 100%; align-self: center; }
@@ -1361,13 +1368,9 @@ body.ds-has-status-bar { --ds-bottom-reserve: 30px; padding-bottom: var(--ds-bot
 .ds-status-more { padding: 0 var(--ds-space-4); }
 .ds-status-more svg { display: block; }
 .ds-status-more-menu [role="menuitem"][aria-disabled="true"] { opacity: var(--ds-opacity-disabled); cursor: default; }
-/* Below More's actions, one checkbox per console tab: a ticked box keeps the tab in the bar. The box wears the shared checkbox's face. */
-.ds-status-more-menu .ds-status-show { display: flex; align-items: center; gap: var(--ds-space-10); }
-.ds-status-show-box { flex: none; width: 16px; height: 16px; display: grid; place-content: center; border-radius: var(--ds-radius-sm); border: 1.5px solid var(--ds-check-idle-line); background: var(--ds-surface-subtle); }
-.ds-status-show-box::before { content: ""; width: var(--ds-check-width); height: var(--ds-check-height); border: solid var(--ds-text-on-interactive); border-width: 0 0 var(--ds-check-stroke) var(--ds-check-stroke); transform: translateY(var(--ds-check-shift-y)) rotate(-45deg); opacity: 0; }
-.ds-status-show:is(:hover, :focus-visible)[aria-checked="false"] .ds-status-show-box { border-color: var(--ds-border-hover); }
-.ds-status-show[aria-checked="true"] .ds-status-show-box { background: var(--ds-interactive); border-color: var(--ds-interactive); }
-.ds-status-show[aria-checked="true"] .ds-status-show-box::before { opacity: 1; }
+/* Below More's actions, one checkbox row per console tab: a ticked box keeps the tab in the bar. The box is the multiple
+   dropdown's (the chosen-value rules). */
+.ds-status-more-menu .ds-status-show { display: flex; align-items: center; }
 /* Reload feedback is not a control, so it has no hover or pointer. */
 .ds-status-reloading { cursor: default; color: var(--ds-text-secondary); }
 .ds-status-reloading:hover { background: transparent; color: var(--ds-text-secondary); }
@@ -1383,7 +1386,7 @@ html[data-panel-away] [data-away-disabled] { opacity: var(--ds-opacity-disabled)
 .settings-card-disabled > * { opacity: var(--ds-opacity-disabled); }
 .ds-status-item-dot { width: var(--ds-status-dot); height: var(--ds-status-dot); border-radius: var(--ds-radius-round); background: currentColor; opacity: var(--ds-opacity-disabled); }
 .ds-status-item[data-needed="true"] .ds-status-item-dot { opacity: 1; }
-.ds-status-item[data-needed="true"][data-status-item="update"] { color: var(--ds-info); background: var(--ds-info-subtle); }
+.ds-status-item[data-needed="true"][data-status-item="update"] { color: var(--ds-interactive); background: var(--ds-interactive-subtle); }
 /* Hover and keyboard focus are a soft fill, never a ring: idle and open items use the neutral fill, a coloured item a
    stronger tint of its own colour. */
 .ds-status-item:is(:hover, :focus-visible) { outline: none; box-shadow: none; }
@@ -1446,14 +1449,11 @@ button[aria-expanded="false"] > .card-chevron::after { transform: translateY(1px
 @media (prefers-reduced-motion: reduce) { .card-chevron::after { transition: none; } }
 /* Progress after a dialog title: (42%) or (4/6). The description never repeats it. */
 .ds-title-progress { font-weight: var(--ds-font-weight-medium); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
-/* Fullscreen display menu: one item per display, its size muted under the name, the chosen one ticked on the right like a dropdown option. */
+/* Fullscreen display menu: one item per display, its size muted under the name, the chosen one ticked as a dropdown option is. */
 .menu.ds-fullscreen-screens { width: max-content; max-width: calc(100vw - 16px); }
 :is(.ds-choice-menu, .ds-fullscreen-screens) :is([role="menuitemradio"], [role="menuitemcheckbox"]) { display: flex; align-items: center; gap: var(--ds-space-10); padding-right: var(--ds-space-8); font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); white-space: nowrap; }
 .ds-fullscreen-screens .ds-screen-text { display: flex; flex-direction: column; gap: var(--ds-space-2); margin-right: var(--ds-space-10); }
 .ds-fullscreen-screens .ds-screen-size { font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); font-weight: var(--ds-font-weight-regular); font-variant-numeric: tabular-nums; }
-:is(.ds-choice-menu, .ds-fullscreen-screens) :is([role="menuitemradio"], [role="menuitemcheckbox"])::after { content: ""; flex: none; width: 7px; height: 4px; margin-left: auto; padding-left: 0; border: solid transparent; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
-:is(.ds-choice-menu, .ds-fullscreen-screens) :is([role="menuitemradio"], [role="menuitemcheckbox"])[aria-checked="true"] { color: var(--ds-interactive); }
-:is(.ds-choice-menu, .ds-fullscreen-screens) :is([role="menuitemradio"], [role="menuitemcheckbox"])[aria-checked="true"]::after { border-color: currentColor; }
 
 /* Controller map: both controllers drawn with one colour-coded callout per input slot (controller-map.js). The input
    colours reference the theme tokens; strokes use currentColor, so both themes work. */

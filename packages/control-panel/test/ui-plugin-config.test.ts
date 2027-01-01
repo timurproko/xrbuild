@@ -60,7 +60,7 @@ test('each destination is one row with its name, description, status and switch'
   assert.match(html, /<h2 class="settings-section">Localhost<\/h2><span class="ds-help">Test on this computer\.<\/span>/);
   assert.match(html, /<span class="state ok">Ready<\/span>/);
   assert.match(html, /<span class="state busy" data-ds-tooltip-title="Configure production in Settings">Not configured<\/span>/);
-  assert.match(html, /<span class="ds-switch"><input type="checkbox" role="switch" aria-label="Production" name="production" checked=""/);
+  assert.match(html, /<span class="ds-switch ds-switch-on-off"><input type="checkbox" role="switch" aria-label="Production" name="production" checked=""\/><span class="ds-switch-state" data-state="on" aria-hidden="true">On<\/span>/);
   assert.match(html, /<p class="ds-help settings-destination-problem">Configure production in Settings\.<\/p>/);
   assert.doesNotMatch(html, /ds-tabs/, 'no tabs');
   assert.equal(html.match(/name="production"/g)?.length, 1, 'no second control for the destination setting');

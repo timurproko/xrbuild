@@ -6,11 +6,11 @@ export default definePage({
   usedIn: 'Workflow card, Apps AI settings',
   variants: [
     { label: 'Titled', node: <Section title="Section" style={{ width: '100%' }}><Badge tone="ok">content</Badge></Section> },
-    { label: 'With an action', node: <Section title="AI" headingClass="label" headingAction={<Switch bare aria-label="AI" hint="Enable AI" />} style={{ width: '100%' }}><Badge tone="ok">content</Badge></Section> },
+    { label: 'With an action', node: <Section title="AI" headingClass="label" headingAction={<Switch aria-label="AI" hint="Enable AI" />} style={{ width: '100%' }}><Badge tone="ok">content</Badge></Section> },
     { label: 'Untitled', node: <Section style={{ width: '100%' }}><Badge tone="ok">content</Badge></Section> },
   ],
   usage: {
     import: "import { Section, Switch } from '/design-system/components/index.ts';",
-    code: '<Section title="AI" headingClass="label" headingAction={<Switch bare aria-label="AI" hint="Enable AI" />}>…</Section>',
+    code: '<Section title="AI" headingClass="label" headingAction={<Switch aria-label="AI" hint="Enable AI" />}>…</Section>',
   },
 });

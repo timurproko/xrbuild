@@ -6,24 +6,25 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { checkedPackageStorage } from '../src/package-storage.ts';
 import { packageDataFolder } from '../src/package-data-folder.ts';
 
-// Asked for with the Domain field's Open folder button: it opens the folder under the field, and a folder the package has
-// not made yet opens its nearest existing parent instead of nothing. The temporary folders stand in for the two Windows
-// known folders, LocalAppDataLow for a package with a Domain and LocalAppData for one without.
-test('Open folder shows the Domain data folder, or the nearest folder above it that exists, and creates nothing', async t => {
+// Asked for with the Domain field's Open folder button: with a Domain it shows the Domain's own folder, which holds its
+// apps' folders, and without one the app's folder under Apps; a folder not made yet is reported missing, never swapped
+// for a folder above it. The temporary folders stand in for the two Windows known folders, LocalAppDataLow for a package
+// with a Domain and LocalAppData for one without.
+test('Open folder shows the Domain folder, or the app folder without a Domain, says whether it exists and creates nothing', async t => {
   const root = await temporaryDirectory(t, { prefix: 'data-folder' });
   const low = path.join(root, 'LocalLow'), local = path.join(root, 'Local');
   await Promise.all([fs.mkdir(low), fs.mkdir(local)]);
   const asked: boolean[] = [];
   const knownFolder = async (isLow: boolean) => { asked.push(isLow); return isLow ? low : local; };
   const open = (domain: string, packageId: string) => packageDataFolder(checkedPackageStorage(domain, packageId), knownFolder);
-  const showroom = path.join(low, 'Example Company', 'Showroom');
+  const company = path.join(low, 'Example Company'), apps = path.join(local, 'Apps', 'Showroom');
 
-  assert.deepEqual(await open('Example Company', 'Showroom'), { folder: showroom, opened: low }, 'neither the Domain nor the app folder exists yet');
-  await fs.mkdir(path.join(low, 'Example Company'));
-  assert.deepEqual(await open('Example Company', 'Showroom'), { folder: showroom, opened: path.join(low, 'Example Company') }, 'another app made the Domain folder');
-  await fs.mkdir(showroom);
-  assert.deepEqual(await open('Example Company', 'Showroom'), { folder: showroom, opened: showroom }, 'the app has started once');
-  assert.deepEqual(await open('', 'Showroom'), { folder: path.join(local, 'Apps', 'Showroom'), opened: local }, 'no Domain is Local AppData\'s Apps folder');
-  assert.deepEqual(asked, [true, true, true, false]);
-  assert.deepEqual(await fs.readdir(local), [], 'nothing is created');
+  assert.deepEqual(await open('Example Company', 'Showroom'), { folder: company, exists: false }, 'the Domain folder does not exist yet');
+  await fs.mkdir(company);
+  assert.deepEqual(await open('Example Company', 'Showroom'), { folder: company, exists: true }, 'another app made the Domain folder; Showroom\'s inside it need not exist');
+  assert.deepEqual(await open('', 'Showroom'), { folder: apps, exists: false }, 'no Domain is Local AppData\'s Apps folder');
+  await fs.mkdir(apps, { recursive: true });
+  assert.deepEqual(await open('', 'Showroom'), { folder: apps, exists: true }, 'the app has started once');
+  assert.deepEqual(asked, [true, true, false, false]);
+  assert.deepEqual(await fs.readdir(company), [], 'nothing is created');
 });

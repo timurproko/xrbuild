@@ -853,7 +853,8 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
           'New project hover matches regular sidebar items');
       }
       if(route.startsWith('design')){
-        assert.equal(await evaluate(`document.querySelector('.ds-status-bar [data-status-item="update"]').dataset.tooltip`), 'New commits on core', 'Design shows the server’s Update reason in the status bar');
+        // This offer has no list read yet, so Update's tooltip is what its dialog's header says meanwhile.
+        assert.equal(await evaluate(`document.querySelector('.ds-status-bar [data-status-item="update"]').dataset.tooltip`), 'Checking for updates', 'Design shows the Update dialog’s header in the status bar');
         assert.equal(await evaluate(`!!document.querySelector('.ds-app-bar [data-maintenance], .ds-app-bar [data-status-item]')`),false,'the Design header carries no maintenance label');
         assert.ok(await evaluate(`(()=>{const b=document.querySelector('.ds-status-bar').getBoundingClientRect(),p=document.querySelector('#design-nav').getBoundingClientRect();return Math.abs(b.bottom-innerHeight)<1&&b.left===0&&Math.abs(b.right-document.documentElement.clientWidth)<1&&p.bottom<=b.top})()`),'the status bar spans the bottom of the viewport, clear of the library sidebar');
       }

@@ -37,7 +37,9 @@ export interface Packaging {
 export interface PackagingRoutePort {
   packages: Pick<PackageList, 'list' | 'delete'>;
   openFolder(channel: string): Promise<string>;
-  /** Opens a new package's data folder, or the nearest folder above it that exists, in the shell. */
+  /** The folder the Domain field's Open folder button shows, and whether it exists. */
+  dataFolder(storage: PackageStorage): Promise<PackageDataFolder>;
+  /** Opens that folder in the shell when it exists; a missing one opens nothing. */
   openDataFolder(storage: PackageStorage): Promise<PackageDataFolder>;
 }
 

@@ -53,12 +53,12 @@ const shown = `(() => { const d = ${dialog}, visible = element => !!element && !
   return { title: d.querySelector('[data-ds-rebuild-title]').textContent.trim(), message: d.querySelector('[data-ds-rebuild-message]').textContent,
     spinning: d.querySelector('[data-ds-rebuild-status]').dataset.state === 'running',
     headings: [...d.querySelectorAll('.ds-update-changes h2')].map(h => h.textContent),
-    rows: [...d.querySelectorAll('.ds-update-changes .item')].map(row => [row.querySelector('.title').textContent, row.querySelector('.value').textContent]),
+    rows: [...d.querySelectorAll('.ds-update-changes .item')].map(row => [row.querySelector('.title').textContent, !!row.querySelector('.value')]),
     primary: [...d.querySelectorAll('.ds-dialog-actions button.primary')].filter(visible).map(button => button.textContent) }; })()`;
-const CORE_LIST = { title: '1 new change', message: 'Checked origin just now.', spinning: false, headings: ['Core · 1 new'],
-  rows: [['feat(core): list the incoming changes', '#41']], primary: ['Update'] };
-const WORKSPACE_LIST = { ...CORE_LIST, headings: ['Workspace · 1 new'],
-  rows: [['chore(gitignore): drop rules for recordings kept outside the repo', '#139']] };
+const CORE_LIST = { title: '1 new change', message: 'Checked origin just now.', spinning: false, headings: ['Core 1 new change'],
+  rows: [['#41 feat(core): list the incoming changes', false]], primary: ['Update'] };
+const WORKSPACE_LIST = { ...CORE_LIST, headings: ['Workspace 1 new change'],
+  rows: [['#139 chore(gitignore): drop rules for recordings kept outside the repo', false]] };
 
 /**
  * The page stubs the host reads every Update test stubs, counts the dialog's reads of origin (POST /api/update/incoming)
@@ -178,7 +178,7 @@ test('a newer update after the badge is read in the background while the badge o
     await found;
     assert.equal(s.panel.remoteUpdates.status.workspace?.tip, workspaceTip, 'the newer offer is published once its list is read');
     await until(titled('2 new changes'), 'the open list takes the newer read in place');
-    assert.deepEqual(await evaluate(`(${shown}).headings`), ['Core · 1 new', 'Workspace · 1 new']);
+    assert.deepEqual(await evaluate(`(${shown}).headings`), ['Core 1 new change', 'Workspace 1 new change']);
     await evaluate(`${dialog}.querySelector('[data-ds-rebuild-x]').click()`);
     await until(`!${dialog}.open`, 'the corner X closes the list');
     await evaluate(`${update}.click()`);

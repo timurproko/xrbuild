@@ -7,7 +7,7 @@ import {freePort} from '../src/host-runner.ts';
 import {createServer} from '../src/server.ts';
 import {fixture,git,snapshot} from './helpers/update-fixture.ts';
 import {restartPanelWhenIdle} from '../ui/features/shell/navigation.js';
-import {UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter,reviewPresentation,reviewedCommits,updateTooltip} from '../ui/features/console/rebuild-dialog.ts';
+import {UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter,reviewPresentation,reviewTitle,reviewedCommits,updateTooltip} from '../ui/features/console/rebuild-dialog.ts';
 import { appSource } from './app-source.ts';
 
 test('rebuild presentation has stable running, success and failure states',()=>{
@@ -327,6 +327,16 @@ test('a checkout with nothing new is left out, heading included',()=>{
 // list was read before the dialog opened: the line under the title says when, until the quiet refresh replaces it.
 test('a list read before the dialog opened says how long ago origin was checked',()=>{
   assert.equal(reviewPresentation({phase:'result',read:{...read,checkedMs:NOW-3*60_000}},NOW).message,'Checked origin 3m ago.');
+});
+
+// Source: the captain's ask that Update's tooltip say "X new change" as the header of its dialog does, in place of
+// "New commits on core": the same words from the same list, over every checkout, and the header's own words before it is read.
+test('the Update tooltip reads the header its dialog opens on',()=>{
+  assert.equal(reviewTitle({...read,ready:true,repositories:[{...core,changes:[core.changes[0]!]}]}),'1 new change');
+  assert.equal(reviewTitle({...read,ready:true}),'3 new changes','Core and Workspace count together');
+  assert.equal(reviewTitle({...read,ready:true,repositories:[{...core,changes:[]},workspace]}),'1 new change','a change on Workspace alone');
+  assert.equal(reviewTitle({...read,ready:false}),'Checking for updates','a list the badge did not wait for is not counted');
+  assert.equal(reviewTitle(null),'Checking for updates');
 });
 
 test('while checking, only the header shows: no list and no buttons',()=>{
