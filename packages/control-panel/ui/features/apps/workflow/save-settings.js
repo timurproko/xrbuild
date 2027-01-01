@@ -16,7 +16,6 @@ import { renderDetail, invalidDraft, setInvalidDraft, setWorkflowGeneralError, r
 import { rebasePublicationSettings } from './platform-package.js';
 import { POINTER_FIELDS, POINTER_DOT_SCALE, controllerStored, dotModePatch } from '../../../shared/models/headset-pointer.ts';
 import { withPointerSave } from '../run-params/run-edit.js';
-import { SHOW_DEVICE_NAMES, allowAudioInputNames } from '../run-params/audio-inputs.ts';
 import { revisionedPatches } from '../../../services/revisioned-patches.ts';
 
 const bundledDebugWrites = revisionedPatches({
@@ -183,7 +182,6 @@ export async function saveSettings(p, form, changedName, field = null) {
     // A switch that is off is absent from the form; a choice of several is a JSON list, saved as its values joined by `|`.
     const chosen = parameter.type === 'toggle' ? (form.has(changedName) ? 'on' : 'off') : parameter.type === 'several' ? JSON.parse(get(changedName) || '[]').join('|') : get(changedName);
     if (parameter.type === 'heading' || parameter.lock === 'next-start' && projectRunning(p) || !chosen) return;
-    if (chosen === SHOW_DEVICE_NAMES) return void allowAudioInputNames();
     if (projectRunning(p)) {
       // Play-mode style: while the app runs, a change reaches that run only and is never saved.
       const current = runOverrides(p)?.componentSettings ?? {};

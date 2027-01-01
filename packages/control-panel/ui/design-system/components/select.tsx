@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode } from 'react';
-import { drawDropdown } from '../design-system.js';
+import { drawDropdown, redrawOpenDropdown } from '../design-system.js';
 import { drawInto } from './draw.tsx';
 import { SearchField } from './search-field.tsx';
 import { Field } from './field.tsx';
@@ -91,6 +91,8 @@ export function Select(model: SelectModel) {
       mount(row: HTMLElement, listId: string, filter: (query: string) => void, clear: () => void) {
         return drawInto(row, <SearchField label={search.label ?? 'Search options'} value="" listId={listId} onSearch={filter} onClose={clear} />);
       } } : null);
+    // A list open while its options change shows the new ones at once.
+    redrawOpenDropdown(owner.current);
   });
   // The dropdown script writes the hidden input and fires a native change; React's onChange does not hear a hidden input.
   useEffect(() => {

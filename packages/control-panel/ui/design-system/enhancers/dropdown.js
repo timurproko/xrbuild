@@ -78,7 +78,20 @@ export function renderList(state){
   if(!options.length){const empty=document.createElement('p');empty.className='ds-dropdown-empty';empty.textContent=search.empty;items.push(empty);}
   search.status.textContent=options.length?`${options.length} ${options.length===1?'result':'results'}`:search.empty;
  }
- (search?.results??state.list).replaceChildren(...items);positionDropdown(state);
+ (search?.results??state.list).replaceChildren(...items);state.drawn=listSignature(state.owner);state.values=state.a.options().map(o=>o.value);positionDropdown(state);
+}
+
+const listSignature=owner=>`${owner.dataset.options}\0${owner.dataset.labels}\0${owner.dataset.disabled??''}`;
+
+/** Draw an open list again when its options changed while it was open (names a browser showed once the person allowed it), keeping focus on the same option. */
+export function redrawOpenDropdown(owner){
+ if(open?.owner!==owner||open.drawn===listSignature(owner))return;
+ const state=open,enabled=()=>[...state.list.querySelectorAll('[role="option"]:not(:disabled)')];
+ const focused=state.values?.[Number(enabled()[state.index]?.dataset.i)];
+ renderList(state);
+ const index=enabled().findIndex(b=>state.values[Number(b.dataset.i)]===focused);
+ if(index>=0)state.index=index;
+ focusOption(state,true);
 }
 
 export function focusOption(state,preventScroll=false){

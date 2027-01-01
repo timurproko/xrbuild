@@ -10,7 +10,7 @@ export function mountPositionPicker(slot, value, onChange) { installControlStyle
 
 export { enhanceRange, refreshRange, installRanges } from './enhancers/range-control.js';
 
-export { drawDropdown, refreshDropdown, closeDropdown, openDropdown, enhanceSelect, enhanceSelects, installDropdowns } from './enhancers/dropdown.js';
+export { drawDropdown, redrawOpenDropdown, refreshDropdown, closeDropdown, openDropdown, enhanceSelect, enhanceSelects, installDropdowns } from './enhancers/dropdown.js';
 export { iconSvg, installIcons } from './enhancers/icons.js';
 export { raiseFloating, positionFloating, openFloating, resumeAnimations, floatingHost, ownsFloatingScroll } from './enhancers/floating.js';
 export { installTooltips } from './enhancers/tooltips.js';
