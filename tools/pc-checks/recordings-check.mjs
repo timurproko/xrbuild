@@ -59,7 +59,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     }
     if (reached) await lossAndEnd();  // a display that never reached a view records nothing
     // Saving ends by itself once the clip settles; one 5 s budget covers every read and sleep, and the last poll decides: a poll that missed the budget is 'not read', never a live recorder.
-    const settleBy = Date.now() + within(waits.teardown * 1000, deadline), budget = () => within(settleBy - Date.now(), deadline);
+    const settleBy = Date.now() + within(waits.teardown * 1000, deadline), budget = () => within(Math.max(1000, settleBy - Date.now()), deadline);
     let left = phaseOf(await listed(budget(), deadline));
     while (left !== 'idle' && Date.now() < settleBy) { await sleep(Math.min(500, Math.max(1, settleBy - Date.now()))); left = phaseOf(await listed(budget(), deadline)); }
     if (left === 'not read') missing.push('Video teardown: the library could not be read.'); else if (left !== 'idle') faults.push(`Video teardown: the recorder is still ${left}.`);
@@ -283,7 +283,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     await sleep(WAIT_S.end * 1000);
     // The owned clip must be recording when the app closes: a clip already finished is no save on close.
     const live = await recordingNow(second.id);
-    const closed = await Promise.race([run.stopRun().catch(() => null), sleep(within(waits.close * 1000)).then(() => null)]);
+    let cutOff; const closed = await Promise.race([run.stopRun().catch(() => null), new Promise(resolve => { cutOff = setTimeout(resolve, within(waits.close * 1000), null); })]).finally(() => clearTimeout(cutOff));
     const { library: after, clip: found, unread, active, phase } = await settle(second.id, WAIT_S.settle * 1000);
     const ended = found ?? null;
     if (!live) { results.push('Video app end: not checked, the library could not be read before the app closed.'); missing.push('Video app end: the library could not be read before the app closed.'); return; }
