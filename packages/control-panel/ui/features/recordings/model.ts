@@ -1,6 +1,7 @@
 // What the Recordings drawer knows: the photos and the takes it lists, the run's capture state, and the filters. One store
 // feeds the drawer, its viewer and each run bar's capture slot, so they never disagree.
 import { useSyncExternalStore } from 'react';
+import { dateTime } from '../../shared/date-time.ts';
 
 export const PLATFORMS = ['browser', 'desktop', 'station', 'headset'] as const;
 export const PLATFORM_LABELS: Record<string, string> = { all: 'All platforms', browser: 'Browser', desktop: 'Desktop', station: 'Station', headset: 'Headset', unknown: 'Unknown' };
@@ -12,12 +13,15 @@ export function photoFact(photo: Photo): string | undefined {
   if (photo.mono) return `Mono · ${photo.mono}`;
   return photo.scene === 'app' ? 'App scene only' : undefined;
 }
-/** What a photo is, for its tile's tooltip: the stereo mark is never shown for a mono photo, which says why it is mono. */
-export function photoDetail(photo: Photo): string {
-  const fact = photoFact(photo);
-  return fact ? `Photo · ${fact}` : 'Photo';
+/**
+ * A tile's tooltip: when the recording was made, then the one fact a photo adds. The kind is already in the tile's badge
+ * and accessible name; a recording with no time at all names its kind, so the tooltip is never empty.
+ */
+export function tileHint(item: Item): string {
+  return [item.at ? dateTime(item.at) : FORMAT_LABELS[item.type], item.photo && photoFact(item.photo)].filter(Boolean).join(' · ');
 }
-export interface Take { id: string; name: string; duration: number; in: number; out: number; revision: string; createdUtc?: string; kinds?: string[]; platform?: string; origin?: 'user' | 'workspace' }
+/** `fileUtc` is when the take's file was last written, sent for an older take saved without `createdUtc`. */
+export interface Take { id: string; name: string; duration: number; in: number; out: number; revision: string; createdUtc?: string; fileUtc?: string; kinds?: string[]; platform?: string; origin?: 'user' | 'workspace' }
 /** The note a headset capture owes the person once, when the headset says it keeps a copy in their Meta account. */
 export const MEDIA_SYNC_NOTE = {
   title: 'Your headset keeps a copy in your Meta account',
@@ -65,7 +69,7 @@ const knownPlatform = (value: string | undefined) => PLATFORMS.includes(value as
 export function itemsOf(state: Pick<RecordingsState, 'photos' | 'takes'> & Partial<Pick<RecordingsState, 'deleted'>>): Item[] {
   const items: Item[] = state.photos.map(photo => ({ key: `photo:${photo.id}`, type: 'photo', title: photo.appName, platform: knownPlatform(photo.platform), at: photo.takenAt, stereo: photo.layout === 'sbs', photo }));
   for (const take of state.takes) {
-    items.push({ key: `take:${take.id}`, type: take.kinds && !take.kinds.includes('hands') && !take.kinds.includes('webxr-hands') ? 'input' : 'hands', title: take.name, platform: knownPlatform(take.platform), at: Date.parse(take.createdUtc ?? '') || 0, stereo: false, take });
+    items.push({ key: `take:${take.id}`, type: take.kinds && !take.kinds.includes('hands') && !take.kinds.includes('webxr-hands') ? 'input' : 'hands', title: take.name, platform: knownPlatform(take.platform), at: Date.parse(take.createdUtc ?? '') || Date.parse(take.fileUtc ?? '') || 0, stereo: false, take });
   }
   const deleted = new Set(state.deleted);
   return items.filter(item => !deleted.has(item.key)).sort((a, b) => b.at - a.at || (a.key < b.key ? 1 : -1));
@@ -75,4 +79,12 @@ export function itemsOf(state: Pick<RecordingsState, 'photos' | 'takes'> & Parti
 export const filtered = (items: Item[], platform: string, format: string) =>
   items.filter(item => (platform === 'all' || item.platform === platform) && (format === 'all' || item.type === format));
 
-export const clock = (ms: number) => { const seconds = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; };
+/**
+ * A playback time as m:ss. Against a length under 10 s it adds tenths, since whole seconds would show a 1.5 s take's
+ * playhead at mid-take as its full length.
+ */
+export const clock = (ms: number, length = Infinity) => {
+  const tenths = Math.max(0, Math.floor(ms / 100)), seconds = Math.floor(tenths / 10);
+  const text = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  return length < 10000 ? `${text}.${tenths % 10}` : text;
+};

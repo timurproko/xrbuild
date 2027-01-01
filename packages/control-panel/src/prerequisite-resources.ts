@@ -269,7 +269,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // No imports, URLs or visible text change; the marker inventory stays empty.
   // Re-pinned (both of the above together): the bundle holds the size easing and the two chevron paths, 34,247 bytes; no
   // marker, visible text, import or URL changes.
-  'setup.mjs': ['0e1e45fa10510b0e36adf1a9c182d59f5c2e16ad41396e8f6c9b7f71d3edc91c', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Repeat glyph): one icon path is added to the shared icon table the setup view carries; no marker, visible text,
+  // import or URL changes.
+  'setup.mjs': ['4700757ba711721512e05b47fcea9359191b26d84fdffbfd3d28ae2411586e71', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -387,7 +389,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (opaque floating dialog backdrop): the floating dialog's backdrop also ends above the status bar or open drawer
   // and is painted in the page surface token instead of the scrim. Setup draws no floating dialog. Only that rule changes:
   // no markers (still none), visible text, imports or URLs.
-  'design-system.css': ['ef4c7c9e07c4753fe955caadd0ee7e280b0a8b81335ac70f0516bdae9ad1bcf3', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (recording cards and toggled icon buttons): the media card takes the sidebar row's selected rule and a pressed
+  // icon button gets the chosen fill. Setup draws neither; no markers (still none), visible text, imports or URLs change.
+  'design-system.css': ['4b522173e36b46555ea37bcc706a3e67c3a60e619658d573d314371936635c1a', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

@@ -375,7 +375,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // A display that leaves the page size to the window: main.cpp resizes the page to the window's client area after the
 // window is resized (host_channel.h followWindowEye), as a view switch resizes it. No change to prerequisite admission,
 // resources, dependencies or the host build recipe.
-export const REVIEWED_PREREQUISITE_PRODUCER = '2adb7c3a4d19b9312623870253869ed1c112a1b097c6f5862ac043653dacd43f';
+
+// Reviewed for the held window: presenter.cpp shows a window the panel started hidden with a second ShowWindow when the
+// first leaves it invisible. Prerequisite admission, setup resources, dependency pins and the host build recipe are unchanged.
+export const REVIEWED_PREREQUISITE_PRODUCER = '3214b6351ae02835e251bdcfa2f99e3bf166f373d349c91d70079e751c4e192c';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
