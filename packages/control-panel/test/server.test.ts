@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
@@ -1214,7 +1215,7 @@ test('a Firefox-based preview of any name stays owned by the panel and opens a B
   }) as any;
   const child = Object.assign(new EventEmitter(), { pid: 43211, exitCode: null as number | null, signalCode: null });
   const start = ((executable: string, args: string[], options: unknown) => { launched = { executable, args, options: options as any }; return child; }) as any;
-  const launch = { started() {}, monitors: async () => [], execute, start };
+  const launch = { started() {}, monitors: async () => [], execute, start, profileRoot: await temporaryDirectory(t, { prefix: 'gecko-profiles' }) };
   await launchPreviewBrowser('http://127.0.0.1:5181/', 54321, { kind: 'primary' }, false, launch);
   child.exitCode = 0;
   assert.equal(launched!.executable, executable);
@@ -1226,6 +1227,31 @@ test('a Firefox-based preview of any name stays owned by the panel and opens a B
   assert.equal(launched!.options.stdio, 'ignore');
   // This preview's browser has already exited, so its capture fails at once with a message instead of waiting for a port.
   await assert.rejects(previewPageCapture(child as any)!(), { message: 'The browser did not open its screenshot connection: it closed first. Stop the preview and start it again.' });
+});
+
+// Source: a Firefox that a test started with a fresh profile added itself to the Windows sign-in programs (HKCU Run,
+// Mozilla-Firefox-<hash> with -os-autostart) on a developer PC; a preview must never do that to a person's account.
+test('a Firefox-based preview starts with launch on login turned off in its profile', async t => {
+  const folder = await temporaryDirectory(t, { prefix: 'gecko-browser' });
+  const executable = path.join(folder, 'firefox.exe');
+  await fs.writeFile(executable, '');
+  await fs.writeFile(path.join(folder, 'xul.dll'), '');
+  const execute = ((_file: string, _args: string[], _options: unknown, done: (error: Error | null, stdout: string) => void) => {
+    done(null, JSON.stringify({ executable, screens: [{ device: '\\\\.\\DISPLAY1', primary: true, x: 0, y: 0, width: 1920, height: 1080 }] }));
+  }) as any;
+  const child = Object.assign(new EventEmitter(), { pid: 43212, exitCode: null as number | null, signalCode: null });
+  let userJs: string | undefined;
+  // Read the moment the browser is started: Firefox runs with what its profile holds then.
+  const start = ((_executable: string, args: string[]) => { userJs = readFileSync(path.join(args[args.indexOf('--profile') + 1], 'user.js'), 'utf8'); return child; }) as any;
+  await launchPreviewBrowser('http://127.0.0.1:5181/', 54321, { kind: 'primary' }, false,
+    { started() {}, monitors: async () => [], execute, start, profileRoot: await temporaryDirectory(t, { prefix: 'gecko-profiles' }) });
+  child.exitCode = 0;
+  const prefs = Object.fromEntries([...(userJs ?? '').matchAll(/^user_pref\("([^"]+)", (true|false)\);$/gm)].map(([, name, value]) => [name, value === 'true']));
+  assert.deepEqual(prefs, {
+    'browser.startup.windowsLaunchOnLogin.defaultEnabled': false,
+    'browser.startup.windowsLaunchOnLogin.alreadyApplied': true,
+    'browser.startup.windowsLaunchOnLogin.enabled': false,
+  });
 });
 
 test('native Run reaches the host runner, while a WebXR Run must open the browser preview', async () => {
