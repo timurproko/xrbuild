@@ -217,9 +217,11 @@ jobs:
         run: cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64
       - if: steps.mesh-cache.outputs.cache-hit != 'true'
         run: cmake --build .artifacts/mesh-supervisor --config Release
-      # The Dev launcher is small and has no cache: compiling it is the proof that its source builds on the hosted runner.
-      - run: cmake -S native/dev-launcher -B .artifacts/dev-launcher -A x64
-      - run: cmake --build .artifacts/dev-launcher --config Release
+      # Only the group that runs dev-launcher.test.ts compiles the launcher. It is one source file, so it has no cache.
+      - if: contains(join(matrix.files, ' '), 'dev-launcher.test.ts')
+        run: cmake -S native/dev-launcher -B .artifacts/dev-launcher -A x64
+      - if: contains(join(matrix.files, ' '), 'dev-launcher.test.ts')
+        run: cmake --build .artifacts/dev-launcher --config Release
       - run: corepack install
       - run: mkdir -p .artifacts
         shell: bash

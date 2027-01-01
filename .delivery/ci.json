@@ -92,6 +92,6 @@
       "nightly_only": true
     }
   },
-  "bisect_setup_command": "corepack enable && pnpm install --frozen-lockfile --ignore-scripts && cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64 && cmake --build .artifacts/mesh-supervisor --config Release",
-  "bisect_command": "XRB_TEST_BROWSER=\"C:/Program Files/Google/Chrome/Application/chrome.exe\" XRB_TEST_MESH_SUPERVISOR=\"$PWD/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe\" node tools/test-runner/run.mjs -- --test {file}"
+  "bisect_setup_command": "corepack enable && pnpm install --frozen-lockfile --ignore-scripts && cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64 && cmake --build .artifacts/mesh-supervisor --config Release && if [ -d native/dev-launcher ]; then cmake -S native/dev-launcher -B .artifacts/dev-launcher -A x64 && cmake --build .artifacts/dev-launcher --config Release; fi",
+  "bisect_command": "XRB_TEST_BROWSER=\"C:/Program Files/Google/Chrome/Application/chrome.exe\" XRB_TEST_MESH_SUPERVISOR=\"$PWD/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe\" XRB_TEST_DEV_LAUNCHER=\"$PWD/.artifacts/dev-launcher/Release/xrb-dev-launcher.exe\" node tools/test-runner/run.mjs -- --test {file}"
 }

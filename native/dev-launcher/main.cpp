@@ -1,34 +1,45 @@
-// Dev launcher: starts one command inside its own Job Object before the command runs its first instruction, and exits
-// only once that job is empty.
+// Dev launcher: starts one command inside its own Job Object before the command runs its first instruction. A run that
+// ends in success exits only once that job is empty; every other ending says on the final stderr line what it could not
+// confirm.
 //
 //   xrb-dev-launcher --version
 //   xrb-dev-launcher [--control-pipe <name>] -- <command line>
 //
+// The owner's own command line must name this executable quoted when its path has spaces (Node: argv0 set to the quoted
+// path, with windowsVerbatimArguments), as the first word is read the way the C runtime reads it.
 // Command line: everything after the first standalone "--" reaches CreateProcessW byte for byte as the child's command
 // line (never re-quoted), so a cmd.exe wrapper keeps its quoting and %VAR% expansion. The child inherits this process's
 // environment and working directory unchanged.
 // Streams: stdin is NUL. stdout and stderr are the launcher's own handles, inherited, so nothing is buffered or re-encoded.
+// A launcher whose stdout or stderr is a console keeps that console for the child; redirected streams (the panel's pipes)
+// start the child with no window.
 // Node IPC: libuv describes extra stdio (the IPC pipe, with NODE_CHANNEL_FD in the environment) in STARTUPINFO's
 // lpReserved2. It is passed on with every handle it names, so the child's channel is the owner's channel.
 // Containment: KILL_ON_JOB_CLOSE, no breakaway. The child is created suspended and already in the job (job list
 // attribute, which also nests inside a job this process is in), checked, then resumed. If any step fails, nothing runs.
-// Stop: --control-pipe <name> makes the launcher own \\.\pipe\<name> (first instance, local clients only). Once the child
-// runs it accepts one client and writes "ready\n". Any byte, or the client closing the pipe, is a Stop request: the job
-// is terminated. Killing the launcher itself also kills the tree (job closes) but no report can follow.
+// Stop: --control-pipe <name> makes the launcher own \\.\pipe\<name> (first instance, local clients only, and only
+// this logon session through an explicit DACL). Once the child runs it accepts one client and writes "ready\n". Any byte,
+// or the client closing the pipe, is a Stop request: the job is terminated. A pipe that cannot be served is not a Stop:
+// the job is still terminated, but the report says the control failed. Killing the launcher itself also kills the tree
+// (job closes) but no report can follow.
 // Exit: after the root exits on its own or on Stop, leftovers are terminated and the launcher waits for zero active
 // processes. The final stderr line is the authoritative result:
 //   [launcher] job empty, root exit <code>[, stopped]
 //   [launcher] job not empty: <n> processes
+//   [launcher] control pipe failed (error <n>); job empty, root exit <code>
+//   [launcher] root exit unknown (error <n>)
 //   [launcher] <reason> (error <n>)   (codes 120 and 121) or the usage text (code 123)
-// Exit code: 0 or the root's code when the job is empty. The launcher's own failures use 120-123. A root code in
-// 120-124 is returned as 124, so those codes cannot be mistaken for the root's; the final line has its exact value.
+// Exit code: 0 or the root's code when the job is empty. The launcher's own failures use 120-124 (120 job setup, 121
+// child could not start, 122 job not empty, 123 usage, 124 control or exit could not be confirmed). A root code in
+// 120-125 is returned as 125, so those codes cannot be mistaken for the root's; the final line has its exact value.
 #include <windows.h>
+#include <sddl.h>
 #include <cstring>
 #include <string>
 #include <vector>
 namespace {
 constexpr auto versionText = "xrb-dev-launcher 1\n";
-constexpr DWORD codeJobSetup = 120, codeStart = 121, codeNotEmpty = 122, codeUsage = 123, codeRootCollision = 124;
+constexpr DWORD codeJobSetup = 120, codeStart = 121, codeNotEmpty = 122, codeUsage = 123, codeReport = 124, codeRootCollision = 125;
 constexpr DWORD emptyWaitMs = 10000;
 void say(const std::string& text) {
   HANDLE h = GetStdHandle(STD_ERROR_HANDLE); DWORD n = 0;
@@ -63,19 +74,42 @@ bool parse(const wchar_t* p, Request& out) {
     if (!validPipe(out.pipe)) return false;
   }
 }
+bool isConsole(HANDLE h) { DWORD mode = 0; return h && h != INVALID_HANDLE_VALUE && GetConsoleMode(h, &mode); }
+// The pipe is open to this logon session only: its logon SID is the only principal in the DACL.
+bool logonOnly(SECURITY_ATTRIBUTES& attributes) {
+  HANDLE token = nullptr; DWORD size = 0; bool ok = false;
+  if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+  GetTokenInformation(token, TokenGroups, nullptr, 0, &size);
+  std::vector<unsigned char> groups(size);
+  if (size && GetTokenInformation(token, TokenGroups, groups.data(), size, &size)) {
+    auto list = reinterpret_cast<TOKEN_GROUPS*>(groups.data());
+    for (DWORD i = 0; i < list->GroupCount && !ok; ++i) {
+      if ((list->Groups[i].Attributes & SE_GROUP_LOGON_ID) != SE_GROUP_LOGON_ID) continue;
+      LPWSTR sid = nullptr;
+      if (ConvertSidToStringSidW(list->Groups[i].Sid, &sid)) {
+        ok = ConvertStringSecurityDescriptorToSecurityDescriptorW((L"D:P(A;;GA;;;" + std::wstring(sid) + L")").c_str(), SDDL_REVISION_1,
+          &attributes.lpSecurityDescriptor, nullptr) != 0;
+        LocalFree(sid);
+      }
+    }
+  }
+  CloseHandle(token); return ok;
+}
 bool usable(HANDLE h) { return h && h != INVALID_HANDLE_VALUE && (GetFileType(h) != FILE_TYPE_UNKNOWN || GetLastError() == NO_ERROR); }
 DWORD activeProcesses(HANDLE job) {
   JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{};
   return QueryInformationJobObject(job, JobObjectBasicAccountingInformation, &info, sizeof(info), nullptr) ? info.ActiveProcesses : DWORD(-1);
 }
-struct Control { HANDLE pipe; HANDLE stop; };
+struct Control { HANDLE pipe; HANDLE stop; bool failed; DWORD error; };
+bool ownerGone(DWORD error) { return error == ERROR_BROKEN_PIPE || error == ERROR_NO_DATA || error == ERROR_PIPE_NOT_CONNECTED; }
 DWORD WINAPI control(void* arg) {
   auto c = static_cast<Control*>(arg);
-  if (ConnectNamedPipe(c->pipe, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED) {
-    DWORD n = 0; char byte = 0;
-    if (WriteFile(c->pipe, "ready\n", 6, &n, nullptr)) ReadFile(c->pipe, &byte, 1, &n, nullptr);
-  }
-  // A request, a closed pipe and a pipe that cannot be served all stop the run: the owner can no longer stop it otherwise.
+  DWORD n = 0; char byte = 0;
+  if (!ConnectNamedPipe(c->pipe, nullptr) && GetLastError() != ERROR_PIPE_CONNECTED) { c->failed = true; c->error = GetLastError(); }
+  else if (!WriteFile(c->pipe, "ready\n", 6, &n, nullptr) || n != 6) { if (!ownerGone(GetLastError())) { c->failed = true; c->error = GetLastError(); } }
+  else if (!ReadFile(c->pipe, &byte, 1, &n, nullptr) && !ownerGone(GetLastError())) { c->failed = true; c->error = GetLastError(); }
+  // A request or a closed pipe is a Stop. A pipe that cannot be served ends the run too, since it can no longer be
+  // stopped, but it is reported as a failure.
   SetEvent(c->stop);
   return 0;
 }
@@ -90,10 +124,14 @@ int wmain() {
   if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) fail(codeJobSetup, "job setup failed");
   HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
   HANDLE pipe = INVALID_HANDLE_VALUE;
+  static Control ctl{};
   if (!stop) fail(codeJobSetup, "job setup failed: stop event");
   if (!request.pipe.empty()) {
+    SECURITY_ATTRIBUTES access{sizeof(access), nullptr, FALSE};
+    if (!logonOnly(access)) fail(codeJobSetup, "job setup failed: control pipe access");
     pipe = CreateNamedPipeW((L"\\\\.\\pipe\\" + request.pipe).c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
-      PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 256, 256, 0, nullptr);
+      PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 256, 256, 0, &access);
+    LocalFree(access.lpSecurityDescriptor);
     if (pipe == INVALID_HANDLE_VALUE) fail(codeJobSetup, "job setup failed: control pipe");
   }
 
@@ -138,7 +176,7 @@ int wmain() {
     fail(codeStart, "child could not start: handle list");
 
   PROCESS_INFORMATION child{};
-  if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT,
+  if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | (isConsole(out) || isConsole(err) ? 0 : CREATE_NO_WINDOW) | EXTENDED_STARTUPINFO_PRESENT,
       nullptr, nullptr, &startup.StartupInfo, &child)) fail(codeStart, "child could not start");
   BOOL inJob = FALSE;
   if (!IsProcessInJob(child.hProcess, job, &inJob) || !inJob) { TerminateProcess(child.hProcess, codeJobSetup); fail(codeJobSetup, "job setup failed: child is not in the job"); }
@@ -146,12 +184,14 @@ int wmain() {
   CloseHandle(child.hThread);
   CloseHandle(nul);
   if (pipe != INVALID_HANDLE_VALUE) {
-    static Control ctl; ctl = {pipe, stop};
-    if (!CreateThread(nullptr, 0, control, &ctl, 0, nullptr)) SetEvent(stop);
+    ctl = {pipe, stop, false, 0};
+    if (!CreateThread(nullptr, 0, control, &ctl, 0, nullptr)) { ctl.failed = true; ctl.error = GetLastError(); SetEvent(stop); }
   }
 
   HANDLE waits[] = {child.hProcess, stop};
-  const bool stopped = WaitForMultipleObjects(2, waits, FALSE, INFINITE) == WAIT_OBJECT_0 + 1;
+  const DWORD waited = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
+  const bool stopped = waited == WAIT_OBJECT_0 + 1 && !ctl.failed;
+  const DWORD waitError = waited == WAIT_FAILED ? GetLastError() : 0;
   // Every way out ends the whole job: leftovers of a root that exited on its own are killed like a Stop.
   TerminateJobObject(job, 1);
   const auto end = GetTickCount64() + emptyWaitMs;
@@ -161,8 +201,15 @@ int wmain() {
     say("[launcher] job not empty: " + (active == DWORD(-1) ? std::string("unknown number of") : std::to_string(active)) + " processes\n");
     ExitProcess(codeNotEmpty);
   }
-  WaitForSingleObject(child.hProcess, emptyWaitMs);
-  DWORD root = 0; GetExitCodeProcess(child.hProcess, &root);
+  DWORD root = 0;
+  if (waitError || WaitForSingleObject(child.hProcess, emptyWaitMs) != WAIT_OBJECT_0 || !GetExitCodeProcess(child.hProcess, &root)) {
+    say("[launcher] root exit unknown (error " + std::to_string(waitError ? waitError : GetLastError()) + ")\n");
+    ExitProcess(codeReport);
+  }
+  if (ctl.failed) {
+    say("[launcher] control pipe failed (error " + std::to_string(ctl.error) + "); job empty, root exit " + std::to_string(root) + "\n");
+    ExitProcess(codeReport);
+  }
   say("[launcher] job empty, root exit " + std::to_string(root) + (stopped ? ", stopped" : "") + "\n");
   ExitProcess(root >= codeJobSetup && root <= codeRootCollision ? codeRootCollision : root);
 }

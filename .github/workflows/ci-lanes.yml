@@ -219,9 +219,9 @@ jobs:
         run: cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64
       - if: inputs.lane == 'files'
         run: cmake --build .artifacts/mesh-supervisor --config Release
-      - if: inputs.lane == 'files'
+      - if: inputs.lane == 'files' && contains(inputs.files, 'dev-launcher.test.ts')
         run: cmake -S native/dev-launcher -B .artifacts/dev-launcher -A x64
-      - if: inputs.lane == 'files'
+      - if: inputs.lane == 'files' && contains(inputs.files, 'dev-launcher.test.ts')
         run: cmake --build .artifacts/dev-launcher --config Release
       - if: inputs.lane == 'files'
         run: corepack install

@@ -13,7 +13,8 @@ const child = (childMode, ...args) => {
   return c;
 };
 const until = async (count) => { while (recorded() < count) await new Promise(r => setTimeout(r, 10)); };
-const idle = () => setInterval(() => {}, 1000);
+// A finite backstop: a containment failure must not leave a detached process running after the test.
+const idle = () => { setInterval(() => {}, 1000); setTimeout(() => process.exit(0), 120000); };
 
 if (mode === 'idle') idle();
 // Forks at once, before anything else runs; each child forks again at once.
@@ -31,7 +32,12 @@ else if (mode === 'tree') {
   if (mid.exitCode === null) await new Promise(resolve => mid.once('exit', resolve));
   process.exit(0);
 } else if (mode === 'spawner') { child('idle'); process.exit(0); }
-else if (mode === 'exit') process.exit(Number(rest[0] ?? 0));
+else if (mode === 'probe') {
+  // What the launcher gave this process: its folder and how much input it can read from the caller (none, when stdin is NUL).
+  let bytes = 0; const report = (extra = {}) => { console.log(JSON.stringify({ cwd: process.cwd(), stdin: bytes, ...extra })); process.exit(0); };
+  process.stdin.on('data', d => { bytes += d.length; }); process.stdin.on('end', () => report());
+  setTimeout(() => report({ hung: true }), 3000);
+} else if (mode === 'exit') process.exit(Number(rest[0] ?? 0));
 else if (mode === 'ipc') {
   // The prepared worker's shape: ready to the owner, then an activate message back.
   process.on('message', message => { if (message === 'activate') process.send('activated', () => process.exit(0)); });
