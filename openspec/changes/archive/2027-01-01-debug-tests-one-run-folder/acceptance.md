@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-01-debug-tests-one-run-folder/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-01-debug-tests-one-run-folder/acceptance.md",
   "finalizedDate": "2027-01-01",
-  "specBaseSha": "5a7c71adf645719ee5359e8e37561270269c7898",
+  "specBaseSha": "d359c1aa906247d34f441420d542ff11a528a7ec",
   "acceptanceScenarios": [
     "A finalized run keeps report.json, its logs and exports in one folder named for its test and run, with no journal, evidence or copy receipt left.",
     "Runs saved in the earlier two-folder layout list, open, zip and delete as before after the first start, and the emptied earlier folders are gone.",
@@ -27,7 +27,7 @@ The maintainer integration decision accepts these scenarios:
     "The Quest connection dialog names each Cable wait, such as Cable: asleep, 20 s, instead of the last answer."
   ],
   "archiveDigest": "5dc442a6a5ff299d6c532e3fdbc97c729059de39d6c7a567883b3f4008394ee3",
-  "specDigest": "eb6f9b3b77d87a0ed2ba6214e578965dc95c39202f7f5967adc8a2fa4be98139",
+  "specDigest": "8b2d8bb01b0af2f68447ba0eec14043808bbef4e86f586dbb1b173d810fde255",
   "tasksDigest": "a6ce4830e1d1cb3e1f8e7a1f3723be29083b9124e2429dab741bcc3ffa1af28b",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
