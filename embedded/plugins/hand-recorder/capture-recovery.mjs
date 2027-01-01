@@ -7,7 +7,7 @@ import { ordinaryDirectory, regular } from './input-json.mjs';
 import { boundedJSON, validateManifest, journalPath, journalRecord, JOURNAL_MAX } from './capture-journal.mjs';
 import { assembleAndPublish, persistManifest } from './capture-publish.mjs';
 import { openRecording } from './input-reader.mjs';
-import { RecordingLibrary, handsPlace } from './library.mjs';
+import { RecordingLibrary, handsPlace, LIBRARY_LOCK } from './library.mjs';
 import { publishTake } from './capture-writer.mjs';
 function alive(pid) { try { process.kill(pid,0); return true; } catch(e) { if(e.code==='ESRCH') return false; throw new Error('Owner liveness is unknown'); } }
 async function prefix(dir,m) {
@@ -73,6 +73,28 @@ async function recoverTake(library,files,id,offlineGeneration) {
   await dropNote(read);
   return entry;
 }
+/**
+ * A process that ends inside an operation under the library lock leaves the lock behind, and every Save, edit and Play then refuses.
+ * Explicit recovery of the take the lock names releases it, but only a lock held on this computer by a process that has ended: a
+ * live lock, one held from another computer and one whose holder cannot be named or checked stay exactly as they are. Before the
+ * lock goes, a metadata copy its holder staged for this take is removed: one already linked as the take's metadata, which completes
+ * that link, and one never linked, which was never visible. Nothing else can be in that stage while the lock is held.
+ */
+async function releaseEndedLock(library,id) {
+  const file=path.join(library.root,LIBRARY_LOCK),unknown='The recording library lock has an owner that cannot be checked; it is left for investigation';
+  let read; try{read=await boundedJSON(file,4096);}catch(e){if(e.code==='ENOENT')return false;throw new Error(unknown);}
+  const v=read.value,o=v?.owner;
+  demand(v&&typeof v==='object'&&!Array.isArray(v)&&v.version===1&&typeof v.id==='string'&&UUID.test(v.id)&&o&&typeof o==='object'&&Number.isSafeInteger(o.pid)&&o.pid>0&&typeof o.startedAt==='string'&&o.host===os.hostname(),unknown);
+  let live; try{live=alive(o.pid);}catch{throw new Error(unknown);}
+  demand(!live,'Recording library is busy; retry');
+  demand(v.id===id,`The recording library lock was left by an operation on recording ${v.id}; recover that recording to release it`);
+  const staged=path.basename(library.paths(id).meta)+'.partial-';
+  for(const name of await fs.readdir(library.root))if(name.startsWith(staged)){const copy=path.join(library.root,name),s=await fs.lstat(copy);demand(s.isFile()&&!s.isSymbolicLink(),'Staged recording metadata is not a file');await fs.unlink(copy);}
+  // Only the lock that was read and judged is released, and only while it is still that lock.
+  const now=await boundedJSON(file,4096).catch(()=>null);demand(now?.hash===read.hash,'The recording library lock changed during recovery');
+  await fs.unlink(file).catch(e=>{if(e.code!=='ENOENT')throw e;});
+  return true;
+}
 /** The library that holds `id`: the folder the panel saves Hands takes in, or else the flat one older versions used. */
 async function locate(home,id) {
   const places=typeof home==='string'?[handsPlace(home),home]:[home];
@@ -84,9 +106,12 @@ async function locate(home,id) {
 }
 export async function recoverCapture(home,id,{offlineGeneration=null}={}) {
   demand(typeof id==='string'&&UUID.test(id),'Recovery requires a UUID');home=await locate(home,id);const library=new RecordingLibrary(home),dir=path.join(library.root,'.partial-'+id);
+  const released=await releaseEndedLock(library,id);
   // The committed metadata names the file a take is in; without it a binary take is the one with no legacy journal beside it.
   const binary=library.paths(id),committed=await boundedJSON(binary.meta).then(r=>r.value,()=>null),exists=file=>fs.lstat(file).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;});
   if(committed?committed.format==='xrtake':await exists(binary.take)&&!await exists(dir))return recoverTake(library,binary,id,offlineGeneration);
+  // An older saved take whose journal is gone has nothing left to publish once the lock its edit or Play left is released.
+  if(released&&committed&&!await exists(dir))return library.entry(id);
   await ordinaryDirectory(dir);
   const manifestFile=path.join(dir,'manifest.json'),snapshot=await boundedJSON(manifestFile),m=validateManifest(snapshot.value,id);m.tracks.forEach(validateTrack);
   // Returning an already visible matching item is read-only, not owner takeover.
