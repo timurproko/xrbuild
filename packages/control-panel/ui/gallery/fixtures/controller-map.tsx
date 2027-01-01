@@ -40,7 +40,7 @@ try {
       switches: [],
     },
     app: { own: [], libraries: [], controllers: sample.controllers },
-    actions: { animateHeights: render => render(), presetsSlot: () => document.createElement('span'), syncRunPresets: () => {}, mountControllers: sample.mountControllers, afterRender: () => {}, openAgentsPlugin: () => {}, restartPanel: () => {}, openDomainFolder: () => {} },
+    actions: { animateHeights: render => render(), presetsSlot: () => document.createElement('span'), syncRunPresets: () => {}, mountControllers: sample.mountControllers, afterRender: () => {}, restartPanel: () => {}, openDomainFolder: () => {} },
   };
   installIcons(document); installDropdowns(document); installTooltips(document); installTabs(document);
   draw();

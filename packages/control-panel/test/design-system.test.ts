@@ -82,6 +82,8 @@ test('the shared floating host follows the dropdown into a modal', chrome, async
 test('run buttons and slider variants preserve their geometry, and only the loading icon spins', chrome, async t => {
   const { server } = await componentSettingsFixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
+    const motion = (value: 'no-preference' | 'reduce') => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+    await motion('no-preference');
     await navigate(`${server.url}gallery/fixtures/run-dock.html?state=idle`, `document.documentElement.dataset.fixtureReady === 'true'`);
     const button = `document.querySelector('button[aria-label="Start"]')`;
     const size = () => evaluate(`(() => { const b = ${button}, r = b.getBoundingClientRect(); return [r.width, r.height]; })()`);
@@ -115,6 +117,8 @@ test('run buttons and slider variants preserve their geometry, and only the load
     assert.ok(icons[0].offset < 1, 'the small icon is centered');
     assert.deepEqual(icons.map((icon: {spin: string}) => icon.spin !== 'none'), [false, false, false, true, false]);
     assert.ok(icons[1].path && icons[2].path && icons[1].path !== icons[2].path, 'Refresh and Reset are distinct glyphs');
+    await motion('reduce');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('button[aria-label="Loading"] svg')).animationName`), 'none', 'the loading icon respects reduced motion');
   });
 });
 
