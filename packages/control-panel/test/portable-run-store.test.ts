@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -394,19 +394,18 @@ test('a scope stops working once its folder is replaced, also between rename att
   assert.deepEqual(await fs.readFile(file), bytes);
 });
 // A one-off refusal of a folder nothing moved was once reported as a moved folder, leaving no trace of its cause.
-test('a folder the system refuses to read is named with the system\'s error code, and the same scope works once it can be read', { skip: process.platform !== 'win32' && 'Windows ACLs' }, async t => {
-  const f = await apps(t), dir = await f.app('First/demo'), { all, selected } = await f.entry('workspace:demo'), demo = await f.scope();
-  const system32 = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
-  const run = (tool: string, args: string[]) => { const done = spawnSync(path.join(system32, tool), args, { encoding: 'utf8', windowsHide: true }); assert.equal(done.status, 0, done.stdout + done.stderr); return done.stdout; };
-  const me = `*${run('whoami.exe', ['/user', '/fo', 'csv', '/nh']).trim().split(',').at(-1)!.replaceAll('"', '')}`;
-  const allow = () => { run('icacls.exe', [path.dirname(dir), '/remove:d', me]); run('icacls.exe', [dir, '/remove:d', me]); };
-  onTeardown(t, allow);
-  // Listing the parent also grants a folder's attributes, so both are denied.
-  run('icacls.exe', [dir, '/deny', `${me}:(RA)`]); run('icacls.exe', [path.dirname(dir), '/deny', `${me}:(RD)`]);
+test('a folder the system refuses to read is named with the system\'s error code, and the same scope works once it can be read', async t => {
+  const f = await apps(t); await f.app('First/demo');
+  const { all, selected } = await f.entry('workspace:demo'), demo = await f.scope(), source = path.resolve(selected.project.dir), lstat = fs.lstat.bind(fs);
+  // Node's error for a Windows access refusal. A deny rule cannot stand in: CI runner accounts read past it.
+  const refusing = t.mock.method(fs, 'lstat', async (...args: Parameters<typeof fs.lstat>) => {
+    if (path.resolve(String(args[0])) === source) throw Object.assign(new Error(`EPERM: operation not permitted, lstat '${source}'`), { code: 'EPERM', syscall: 'lstat', path: source });
+    return lstat(...args);
+  });
   const refused = status(409, /^The app folder could not be read \(EPERM\); try again$/);
   await assert.rejects(checkPortableRunAppScope(f.core, f.projects, selected, all), refused, 'a new scope, as Play and the Run settings view check');
   await assert.rejects(f.working(demo), refused, 'a scope checked before the refusal');
-  allow();
+  refusing.mock.restore();
   assert.deepEqual((await f.working(demo)).entries, {});
 });
 test('corrupt, unsupported, oversized and obstructed working copies are refused and kept', async t => {
