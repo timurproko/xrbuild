@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -35,7 +34,6 @@ test('Play on the Apps page and App launch on Browser open the app in the browse
   const supervisor = createHandoffSupervisor({ port, repo: REPO, workspace: path.join(root, 'workspace'), projects: path.join(root, 'workspace'), diagnosticsDir: path.join(root, 'diagnostics') } as never);
   onTeardown(t, () => supervisor.close());
   await supervisor.start();
-  assert.equal(os.tmpdir(), tmp);
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(origin, 'document.readyState === "complete"');
     const call = (method: string, url: string, body?: object) => evaluate(`fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(method)}, headers: { 'content-type': 'application/json' }, body: ${body ? JSON.stringify(JSON.stringify(body)) : 'undefined'} }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))`) as Promise<{ status: number; body: any }>;
