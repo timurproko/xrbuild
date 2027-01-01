@@ -34,7 +34,7 @@ export async function openRecording(file, { observe } = {}) {
         lastCapture = event.captureTimeMs;
         event = { trackId: stream.track.trackId, trackSequence: stream.number + 1, clipSequence: stream.number + 1, offsetMs: event.captureTimeMs - firstCapture, sourceSequence: event.sequence, clocks: { captureMs: event.captureTimeMs, publishMs: event.publishTimeMs, arrivalMs: null }, uncertaintyMs: null, origin: 'physical', data: { type: 'publication', sample: event } };
       }
-      validateEvent(stream.track, event, stream.p, legacy ? Infinity : header.durationMs);
+      validateEvent(stream.track, event, stream.p, legacy ? Infinity : header.durationMs, true);
       if (observe) { if (stream.watch === undefined) stream.watch = observe(stream.track) ?? null; stream.watch?.(event); }
       demand(++total <= INPUT_LIMITS.events, 'Aggregate event count exceeds bound');
       if (stream.number % 128 === 0 || event.data.type === 'checkpoint') { demand(++indexCount <= INPUT_LIMITS.indexEntries, 'Sparse index exceeds bound'); stream.index.push({ at, offsetMs: event.offsetMs, clipSequence: event.clipSequence, ordinal: stream.number }); }
