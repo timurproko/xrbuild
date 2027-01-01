@@ -6,3 +6,4 @@
 - A second press is a 409 carrying the reason `launch-in-progress`, and a stopped launch is a 409 with `launch-stopped`; the page stays silent for both. Other refusals still show their dialog.
 - The failure line is written by the owner of the launch when it fails, once, and not for a stopped launch.
 - The page sets its own press flag before the first await of a press, because the run state that greys Play is written only after the platform save and the settings read.
+- Dev server processes are still followed by the polling tracker in the host runner, with the limits named in tasks.md section 2; replacing it with the standalone launcher's job is a separate change.
