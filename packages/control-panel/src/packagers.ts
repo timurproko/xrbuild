@@ -7,6 +7,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { PackagerSetupStatus, PackagerSetupStep } from '../ui/shared/models/package-setup.ts';
 import { containedModule, containedPath, pluginPackageDirs, resolvePluginCatalog, type PluginCatalog, type ResolvedPlugin } from './extension-catalog.ts';
 import { resolvePluginModule } from './component-resolver.ts';
 import { pluginServiceContext, type PluginServiceContext } from './plugin-service.ts';
@@ -172,26 +173,6 @@ export interface PackagerBuildOptions {
   /** Staging folder for this package channel, for example `build/cx`. */
   workDir: string;
   log(msg: string): void;
-}
-
-export interface PackagerSetupStatus {
-  state: 'ready' | 'setup-required' | 'unavailable';
-  reason?: string;
-  /** HTTPS terms to acknowledge explicitly before installing third-party tools. */
-  termsUrl?: string;
-  /** Optional per-prerequisite checklist shown in the setup dialog, in display order. */
-  steps?: PackagerSetupStep[];
-}
-
-export interface PackagerSetupStep {
-  id: string;
-  label: string;
-  state: 'ready' | 'missing' | 'blocked';
-  detail?: string;
-  /** A missing step the packager can install on its own through `setup({ step })`. */
-  installable?: boolean;
-  /** HTTPS license to acknowledge before installing this step. */
-  termsUrl?: string;
 }
 
 const httpsUrl = (value: unknown) => { if (typeof value !== 'string') return false; try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password; } catch { return false; } };

@@ -1,4 +1,4 @@
-import type { PackagerSetupStatus, PackagerSetupStep } from '../../../src/packagers.ts';
+import type { PackagerSetupStatus, PackagerSetupStep } from '../../shared/models/package-setup.ts';
 
 export function packageChecklistHtml(status: PackagerSetupStatus, accepted?: Set<string>): string;
 export function openPackageSetupChecklist(options: {
