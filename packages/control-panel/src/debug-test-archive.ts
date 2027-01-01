@@ -190,7 +190,12 @@ export class TestArchive {
       (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return '-'; throw error; })))).join('|');
   }
   /** The saved results, read again only after an index changed: a state read during a run opens no saved file. */
-  async history(): Promise<CheckRun[]> {
+  history() {
+    // A read waits for index writes: on Windows a read holding an index open makes its replacement fail with EPERM, which
+    // saved a finishing run as interrupted, and a read during the replacement failed the panel's state read.
+    return this.serial(() => this.savedRuns());
+  }
+  private async savedRuns(): Promise<CheckRun[]> {
     const stamp = await this.stamp();
     if (this.cached?.stamp !== stamp) {
       const [rows, locals] = await Promise.all([this.index(), this.locals()]);
@@ -369,7 +374,7 @@ export class TestArchive {
   }
   async file(runId: string, artifact: string, content: boolean, share = false): Promise<{ full: string; name: string; text?: string }> {
     return this.serial(async () => {
-      const run = (await this.history()).find(run => run.id === runId);
+      const run = (await this.savedRuns()).find(run => run.id === runId);
       const file = run?.files.find(file => file.id === artifact);
       if (!file || !run || (artifact !== 'archive' && !isSharedResult(file) && !captureName.test(file.name))) throw new HttpError(404, 'The saved diagnostic file was not found.');
       if (artifact === 'archive' && !content) return this.zip(run, file.name);
