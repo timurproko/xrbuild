@@ -90,9 +90,10 @@ test('older takes in the workspace folder delete the first time, and a removed f
     assert.deepEqual([await exists(takes[0].file), await exists(takes[1].file)], [false, false], 'the newer take and the older Untitled take are both removed');
     await ui.nextRefresh();
     assert.deepEqual([await ui.evaluate(NAMES), await ui.evaluate(NOTICE)], [['Wave', 'Point'], ''], 'neither comes back and nothing is refused');
-    // The person removes the older folder while the panel runs, then deletes a tile still drawn from it.
-    await fs.rm(path.dirname(takes[2].file), { recursive: true, maxRetries: 5 });
-    await ui.remove('Wave');
+    // The person removes the older folder while the panel runs, then confirms the Delete they chose on a tile drawn from it.
+    // The folder goes while the confirmation is open: removed before the menu opened, the drawer's next reading, every
+    // 2 seconds, could take Wave away first and leave nothing to delete.
+    await ui.remove('Wave', () => fs.rm(path.dirname(takes[2].file), { recursive: true, maxRetries: 5 }));
     await ui.until(`!${tile('Wave')}`);
     await ui.nextRefresh();
     assert.deepEqual([await ui.evaluate(NAMES), await ui.evaluate(NOTICE)], [[], ''], 'the folder\'s tiles go with no error');

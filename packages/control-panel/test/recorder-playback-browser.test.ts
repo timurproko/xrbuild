@@ -42,10 +42,8 @@ for (const order of [null, ['experimental-refiner', 'constraints'], ['constraint
   const nonidentity = structuredClone(selectedPreset.profile); nonidentity.sizeFactor = .8; nonidentity.offsetMm.x = 10;
   const adjusted = await saveHandAdjustments(REPO, home, nonidentity, selectedPreset.revision);
   if (order) await writeHandsState(REPO, home, adjusted.revision, () => ({ correction: { version: 2, layers: order.map(id => ({ key: { owner: 'core', id }, enabled: true, settings: null })) } }));
-  // The drawer lists the photos of the profile the panel starts with; an empty one leaves it the two takes above.
-  const profile = process.env.USERPROFILE; process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'recorded-browser-profile' });
-  const app = createServer({ repo: REPO, workspace: home, port: await freePort() });
-  process.env.USERPROFILE = profile; // The panel read the temporary profile above; Chrome cannot start without the real one.
+  // The drawer lists the photos and Hands takes of the panel's recordings root; an empty one leaves it the two takes above.
+  const app = createServer({ repo: REPO, workspace: home, port: await freePort(), recordingsRoot: await temporaryDirectory(t, { prefix: 'recorded-browser-profile' }) });
   app.panel.nativeProviders = async () => ({ providers: [{ role: 'input' as const, name: 'simulated', builtin: true, version: '1', description: 'Synthetic fixture', path: null }], rejected: [], error: null });
   let acquired = 0, released = 0; const children: any[] = [], deps = (app.panel.handSessions as any).deps;
   deps.acquire = () => { acquired++; return () => released++; }; deps.mesh = undefined;

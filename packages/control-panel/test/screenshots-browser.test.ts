@@ -37,9 +37,7 @@ async function fixture(t: TestContext, manifest: object = { name: 'Sample', kind
   const root = await temporaryDirectory(t, { prefix: 'shots-ui' }), repo = REPO, workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify(manifest));
-  const profile = process.env.USERPROFILE; process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'shots-profile' }); t.after(() => { process.env.USERPROFILE = profile; });
-  const port = await freePort(), panel = createServer({ repo, workspace, port });
-  process.env.USERPROFILE = profile; // The panel read the temporary profile above; Chrome cannot start without the real one.
+  const port = await freePort(), panel = createServer({ repo, workspace, port, recordingsRoot: await temporaryDirectory(t, { prefix: 'shots-profile' }) });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
