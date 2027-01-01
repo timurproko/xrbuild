@@ -987,9 +987,11 @@ Live core runtime: while an embedded app (UI Kit, Launcher) runs with **Dev serv
 edits to `packages/runtime` (its `package.json`, `README.md` and `src/`) into that run's working-generation runtime
 copy, so the dev server hot-reloads UI kit, theme and SDK changes without a rebuild. The run log names the link and
 each mirrored file. Each replacement is staged beside its destination and published by rename, so readers see a
-complete old or new file, never a temporarily empty manifest or partial module. Failed replacements retain the old
-file and remove their staging file. The copy stays equal to the core runtime, so the next Run or Build accepts it; built runs,
-packaging and custom projects' own `runtime/` copies are never mirrored.
+complete old or new file, never a temporarily empty manifest or partial module. On Windows the panel retries briefly
+when a reader blocks the rename. If replacement still fails, the panel keeps the old file, removes the staging file and
+rechecks that path on a later pass while the run is active, even if it is not saved again. The copy catches up to the
+core runtime, so the next Run or Build accepts it. Built runs, packaging and custom projects' own `runtime/` copies
+are never mirrored.
 
 Workspace apps' core copies: an app made by Copy or Duplicate carries its own `runtime/` (`"@app/runtime":
 "file:./runtime"`) and `libraries/<name>/` copies of the component libraries it uses. **Rebuild** always brings
