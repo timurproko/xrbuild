@@ -67,6 +67,7 @@ test('approved Models dialog requires acceptance and keeps settings available wh
       await evaluate(`Array.from(document.querySelectorAll('[role="option"]')).find(o => o.textContent.trim() === 'Push to talk').click()`);
       await until(`${listening}?.value === 'push'`);
       assert.ok(await evaluate(`${models}.textContent.includes('Downloading voice models')`));
+      await evaluate(`(() => { const original = window.fetch; window.fetch = (...args) => { const result = original(...args); if (String(args[0]).endsWith('/voice-models') && !args[1]?.method) return result.then(async response => { const status = await response.clone().json(); if (!status.job && !status.missing.length) await new Promise(resolve => setTimeout(resolve, 2200)); return response; }); return result; }; })()`);
       release();
       await until(`${models}.textContent.includes('On this PC')`);
       assert.match(await evaluate(`${models}.textContent`), /Speech packs 0\.1 MB/);

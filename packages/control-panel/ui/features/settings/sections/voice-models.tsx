@@ -59,7 +59,10 @@ export function VoiceModels({ projectId, onAttention }: { projectId: string; onA
   useEffect(() => {
     if (!jobId) return;
     let stopped = false;
+    let polling = false;
     const poll = async () => {
+      if (polling) return;
+      polling = true;
       try {
         const job = await json<Job>(`/api/jobs/${jobId}`, { cache: 'no-store' });
         if (stopped) return;
@@ -72,6 +75,7 @@ export function VoiceModels({ projectId, onAttention }: { projectId: string; onA
           const next = { ...current, job }; saved.set(projectId, next); return next;
         });
       } catch (error) { if (!stopped) setProblem(error instanceof Error ? error.message : String(error)); }
+      finally { polling = false; }
     };
     const timer = window.setInterval(() => void poll(), 1000);
     return () => { stopped = true; window.clearInterval(timer); };
