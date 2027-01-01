@@ -41,6 +41,11 @@ async function write(rel: string, data: string | Buffer) {
   await fs.writeFile(path.join(repo, rel), data);
 }
 
+// An app from the app template pins its pnpm, and the panel builds it with `corepack pnpm run`. Without the pin,
+// Corepack asks the npm registry for the newest pnpm on every build, so a registry refusal (HTTP 429) failed the build.
+const { packageManager } = JSON.parse(await fs.readFile(new URL('../../../templates/app/package.json', import.meta.url), 'utf8')) as { packageManager: string };
+const appPackage = (pkg: Record<string, unknown>) => JSON.stringify({ packageManager, ...pkg });
+
 /** Raw request with explicit headers (fetch would set Host and Origin itself). */
 async function request(method: string, urlPath: string, opts: { host?: string; origin?: string | null; body?: string | Buffer; type?: string } = {}) {
   if (opts.body === '{}') opts = { ...opts, body: JSON.stringify(await withReceipt(`http://127.0.0.1:${port}`, method, urlPath, {})) };
@@ -68,7 +73,7 @@ before(async () => {
   await write('projects/Apps/demo/xrb-project.json', JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist', platform: 'station', plugins: { station: { id: 'Demo', title: 'Demo', version: '0.1.0' } } }));
   await write('projects/Apps/demo/dist/index.html', '<h1>demo</h1>');
   await write('projects/Apps/demo/secret.txt', 'outside the entry folder');
-  await write('projects/unsorted/plain/package.json', JSON.stringify({ scripts: { build: 'vite build' } }));
+  await write('projects/unsorted/plain/package.json', appPackage({ scripts: { build: 'vite build' } }));
   await write('projects/Tests/rig-check/xrb-project.json', JSON.stringify({ name: 'Rig check', kind: 'test', entry: '.' }));
   await write('projects/Tests/rig-check/index.html', 'rig');
   port = await freePort();
@@ -192,7 +197,7 @@ test('deletes a package from its version folder, which goes once empty; unsafe v
 test('publication API delegates verified WebXR builds and confirms removal', async () => {
   const manifest = { name: 'Published', kind: 'app', target: 'webxr', entry: 'dist', scripts: { build: 'build' }, publication: { enabled: true, publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111', slug: 'published' } };
   await write('projects/Apps/published/xrb-project.json', JSON.stringify(manifest));
-  await write('projects/Apps/published/package.json', JSON.stringify({ scripts: { build: 'node build.mjs' } }));
+  await write('projects/Apps/published/package.json', appPackage({ scripts: { build: 'node build.mjs' } }));
   await write('projects/Apps/published/build.mjs', `import fs from 'node:fs/promises'; await fs.mkdir('dist',{recursive:true}); await fs.writeFile('dist/index.html','<h1>built automatically</h1>');`);
   await fs.mkdir(path.join(repo, 'node_modules'));
   await write('projects/Apps/published/dist/index.html', '<h1>stale</h1>');
@@ -310,7 +315,7 @@ test('simultaneous publication requests queue and each publishes its finalized p
     publication: { enabled: true, publisher: 'queue-fixture', id: '22222222-2222-4222-8222-222222222222', slug: 'queue-second' } };
   for (const [folder, manifest, marker] of [['queue-first', firstManifest, 'first'], ['queue-second', secondManifest, 'second']] as const) {
     await write(`projects/Apps/${folder}/xrb-project.json`, JSON.stringify(manifest));
-    await write(`projects/Apps/${folder}/package.json`, JSON.stringify({ scripts: { build: 'node build.mjs' } }));
+    await write(`projects/Apps/${folder}/package.json`, appPackage({ scripts: { build: 'node build.mjs' } }));
     await write(`projects/Apps/${folder}/build.mjs`, `import fs from 'node:fs/promises'; await fs.mkdir('dist',{recursive:true}); await fs.writeFile('dist/index.html','<title>${marker}</title>');`);
     await write(`projects/Apps/${folder}/icon.png`, Buffer.concat([PNG, Buffer.from(marker)]));
   }
@@ -374,7 +379,7 @@ test('a failed forced publication build never calls the publisher', async () => 
   const manifest = { name: 'Publish failure', kind: 'app', target: 'webxr', entry: 'dist', scripts: { build: 'build' },
     publication: { enabled: true, publisher: 'failure-fixture', id: '33333333-3333-4333-8333-333333333333', slug: 'publish-failure' } };
   await write(`projects/Apps/${folder}/xrb-project.json`, JSON.stringify(manifest));
-  await write(`projects/Apps/${folder}/package.json`, JSON.stringify({ scripts: { build: 'node build.mjs' } }));
+  await write(`projects/Apps/${folder}/package.json`, appPackage({ scripts: { build: 'node build.mjs' } }));
   await write(`projects/Apps/${folder}/build.mjs`, 'process.exit(3);');
   const original = panel.panel.publishers;
   let calls = 0;
@@ -1027,7 +1032,7 @@ test('separate project and integration roots keep project discovery out of the p
 
 test('app scripts run with the core source environment only', async () => {
   await write('projects/Apps/envcheck/xrb-project.json', JSON.stringify({ name: 'Env', kind: 'app', entry: 'dist', scripts: { build: 'build' } }));
-  await write('projects/Apps/envcheck/package.json', JSON.stringify({ name: 'envcheck', scripts: { build: `node -e "const f=require('fs');f.mkdirSync('dist',{recursive:true});f.writeFileSync('dist/index.html','ok');f.writeFileSync('env.json',JSON.stringify({core:process.env.XRB_CORE,channel:process.env.XRB_DISTRIBUTION_CHANNEL,projection:process.env.XRB_CAMERA_PROJECTION}))"` } }));
+  await write('projects/Apps/envcheck/package.json', appPackage({ name: 'envcheck', scripts: { build: `node -e "const f=require('fs');f.mkdirSync('dist',{recursive:true});f.writeFileSync('dist/index.html','ok');f.writeFileSync('env.json',JSON.stringify({core:process.env.XRB_CORE,channel:process.env.XRB_DISTRIBUTION_CHANNEL,projection:process.env.XRB_CAMERA_PROJECTION}))"` } }));
   await fs.mkdir(path.join(repo, 'node_modules'), { recursive: true });  // installed: no pnpm install in the test
   const r = await request('POST', '/api/projects/envcheck/build-web', { body: '{}' });
   assert.equal(r.status, 202, r.body);
@@ -1042,7 +1047,7 @@ test('explicit app rebuild always runs current source and keeps the last success
     publication: { enabled: true, publisher: 'fixture', id: '22222222-2222-4222-8222-222222222222', slug: 'force-rebuild' } };
   await write('projects/Apps/force-rebuild/xrb-project.json', JSON.stringify(manifest));
   const script = `node -e "const fs=require('fs');const n=+(fs.existsSync('count.txt')?fs.readFileSync('count.txt'):0)+1;fs.writeFileSync('count.txt',String(n));fs.mkdirSync('dist',{recursive:true});fs.writeFileSync('dist/index.html','build '+n)"`;
-  await write('projects/Apps/force-rebuild/package.json', JSON.stringify({ scripts: { build: script } }));
+  await write('projects/Apps/force-rebuild/package.json', appPackage({ scripts: { build: script } }));
   await fs.mkdir(path.join(repo, 'node_modules'), { recursive: true });
   for (const expected of ['1', '2']) {
     const started = await request('POST', '/api/projects/force-rebuild/rebuild-app', { body: '{}' });
@@ -1055,7 +1060,7 @@ test('explicit app rebuild always runs current source and keeps the last success
   }
   const receiptFile = path.join(repo, '.xrb/state/builds/force-rebuild.json');
   const successfulReceipt = await fs.readFile(receiptFile, 'utf8');
-  await write('projects/Apps/force-rebuild/package.json', JSON.stringify({ scripts: { build: `node -e "process.exit(7)"` } }));
+  await write('projects/Apps/force-rebuild/package.json', appPackage({ scripts: { build: `node -e "process.exit(7)"` } }));
   const failedStart = await request('POST', '/api/projects/force-rebuild/rebuild-app', { body: '{}' });
   assert.equal(failedStart.status, 202, failedStart.body);
   const failed = await panel.panel.jobs.wait(panel.panel.jobs.get(failedStart.json.id)!);
