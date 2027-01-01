@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { saveRunLocalSettings } from '../src/run-local-settings.ts';
 
 const key = (letter: string) => letter.repeat(64), screen = (index: number, targetKey: string | null) => ({ index, device: `\\\\.\\DISPLAY${index + 1}`, name: `Screen ${index + 1}`, primary: index === 0, width: 100, height: 100, targetKey });
 async function fixture(t: TestContext) {
@@ -11,7 +12,9 @@ async function fixture(t: TestContext) {
   const world = { monitors: [screen(0, key('a')), screen(1, key('b'))] as any[] }; panel.monitors = async () => world.monitors;
   const base = '/api/projects/launcher/', ok = async (method: string, route: string, body?: unknown) => { const r = await f.request(method, route.startsWith('/') ? route : base + route, body); assert.equal(r.status, 200, JSON.stringify(r.json)); return r.json; };
   const refused = async (status: number, method: string, route: string, body?: unknown) => { const r = await f.request(method, route.startsWith('/') ? route : base + route, body); assert.equal(r.status, status, JSON.stringify(r.json)); return r.json; };
-  return { ...f, panel, sent, world, ok, refused };
+  /** The Debug overlay switch as earlier versions kept it on this computer (run-local.json), before it was a Run value. */
+  const legacyOverlay = async (enabled: boolean) => saveRunLocalSettings(f.workspace, (await (panel.runSettings as any).app('launcher')).scope, enabled, (await ok('GET', 'portable-run')).localRevision);
+  return { ...f, panel, sent, world, ok, refused, legacyOverlay };
 }
 
 test('the Run platform is one server value for every client, saved only over the revision it was shown with', async t => {
@@ -61,19 +64,21 @@ test('a picked screen becomes a slot of this machine; a stale, foreign or doubtf
   f.world.monitors = [screen(0, key('a')), { ...screen(1, key('b')), mirrored: true }]; assert.equal((await f.ok('GET', '/api/monitors')).monitors[1].handle, null);
   assert.equal((await f.ok('PUT', 'portable-run', pick('primary'))).values.general.monitor, 'primary');
 });
-test('the Debug overlay switch is saved only while the app is stopped', async t => {
+test('the Debug overlay switch is a Run value, saved over the shown values only while the app is stopped', async t => {
   const f = await fixture(t), view = await f.ok('GET', 'portable-run'); assert.equal(view.debugOverlayEnabled, false);
-  const on = await f.ok('PUT', 'portable-run/overlay', { enabled: true, revision: view.localRevision }); assert.equal(on.debugOverlayEnabled, true); assert.notEqual(on.receipt.revision, view.receipt.revision);
-  await f.refused(409, 'PUT', 'portable-run/overlay', { enabled: false, revision: view.localRevision });
+  const on = await f.ok('PUT', 'portable-run/overlay', { enabled: true, revision: view.workingRevision }); assert.equal(on.debugOverlayEnabled, true); assert.notEqual(on.receipt.revision, view.receipt.revision);
+  assert.deepEqual(on.values, { debug: { overlay: true } }, 'stored with the values a preset saves');
+  await f.refused(409, 'PUT', 'portable-run/overlay', { enabled: false, revision: view.workingRevision });
+  await f.refused(400, 'PUT', 'portable-run/overlay', { enabled: 'off', revision: on.workingRevision });
   const runner = f.panel.runner, busy = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(runner), 'busy')!, id = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(runner), 'projectId')!;
   Object.defineProperties(runner, { busy: { configurable: true, get: () => true }, projectId: { configurable: true, get: () => 'launcher' } });
-  try { await f.refused(409, 'PUT', 'portable-run/overlay', { enabled: false, revision: on.localRevision }); } finally { Object.defineProperties(runner, { busy: { ...busy, configurable: true }, projectId: { ...id, configurable: true } }); }
+  try { await f.refused(409, 'PUT', 'portable-run/overlay', { enabled: false, revision: on.workingRevision }); } finally { Object.defineProperties(runner, { busy: { ...busy, configurable: true }, projectId: { ...id, configurable: true } }); }
   assert.equal((await f.ok('GET', 'portable-run')).debugOverlayEnabled, true);
 });
 test('Reset after a replaced folder needs its confirmation and a stopped app, and never touches this folder\'s own documents', async t => {
   const f = await fixture(t), view = await f.ok('GET', 'portable-run');
   await f.ok('PUT', 'portable-run', { action: 'write', platform: 'desktop', revision: view.workingRevision, values: { general: { fullscreen: true } } });
-  await f.ok('PUT', 'portable-run/overlay', { enabled: true, revision: (await f.ok('GET', 'portable-run')).localRevision });
+  await f.legacyOverlay(true);
   const folder = path.join(f.workspace, 'config/projects'), snapshot = async () => {
     const names = (await fs.readdir(folder, { recursive: true })).filter(name => name.endsWith('.json')).sort();
     return Promise.all(names.map(async name => [name, await fs.readFile(path.join(folder, name), 'utf8')]));
@@ -98,8 +103,8 @@ for (const [description, damage] of [
 ] as const) {
   test(`Reset after replacing the app folder: ${description}`, async t => {
     const f = await fixture(t), view = await f.ok('GET', 'portable-run');
-    const saved = await f.ok('PUT', 'portable-run', { action: 'write', platform: 'desktop', revision: view.workingRevision, values: { general: { fullscreen: true } } });
-    await f.ok('PUT', 'portable-run/overlay', { enabled: true, revision: saved.localRevision });
+    await f.ok('PUT', 'portable-run', { action: 'write', platform: 'desktop', revision: view.workingRevision, values: { general: { fullscreen: true } } });
+    await f.legacyOverlay(true);
     const folder = path.join(f.workspace, 'config/projects');
     const localName = (await fs.readdir(folder, { recursive: true })).find(name => path.basename(name) === 'run-local.json')!;
     const local = path.join(folder, localName), relative = `config/projects/${localName.split(path.sep).join('/')}`;

@@ -172,7 +172,7 @@ export function createRunSettings({ request, route, changed, surface = 'run', pr
   const settled = async (id: string): Promise<View | null> => { const app = of(id); return app.reading ? app.reading : ensure(id); };
   /**
    * One write after those before it. `show` is how the page shows it meanwhile. `values` marks a write that changes which values the
-   * app has (an edit, Apply, reset, screen or platform), as opposed to its overlay switch or the preset library.
+   * app has (an edit, the overlay switch, Apply, reset, screen or platform), as opposed to the preset library.
    */
   function write(id: string, perform: (view: View) => Promise<any> | any, show?: ((view: View) => View) | undefined, values = false, slotOnly = false): Promise<any> {
     const app = of(id), edit = show ? { show } : null;
@@ -224,7 +224,7 @@ export function createRunSettings({ request, route, changed, surface = 'run', pr
     problem: id => apps.get(id)?.problem ?? null,
     resetKept: id => apps.get(id)?.resetKept ?? [],
     saving: id => !!apps.get(id)?.writing,
-    /** A write of the app's values is queued or under way (not its overlay switch or the preset library). */
+    /** A write of the app's values is queued or under way (not the preset library). */
     changing: id => !!apps.get(id)?.changing,
     /** Active unless a platform is asked for explicitly. Pending edits belong to the active view only. */
     view(id, platform) {
@@ -267,7 +267,9 @@ export function createRunSettings({ request, route, changed, surface = 'run', pr
     /** `pendingMonitor` is the picked screen until the panel names its slot. */
     monitor: (id, handle) => act(id, 'monitor', () => ({ handle }), view => ({ ...view, pendingMonitor: handle,
       values: view.platform === 'desktop' ? withGroup(view.values, 'general', { display: 'desktop' }) : view.values })),
-    overlay: (id, enabled) => write(id, view => request('PUT', `${route(id)}/portable-run/overlay`, on({ enabled, revision: view.localRevision })), view => ({ ...view, debugOverlayEnabled: enabled })),
+    /** Desktop's Debug overlay switch, a Run value: the panel refuses it On while no layout is shown. */
+    overlay: (id, enabled) => write(id, view => request('PUT', `${route(id)}/portable-run/overlay`, on({ enabled, revision: view.workingRevision })),
+      view => view.platform === 'desktop' ? { ...view, values: withGroup(view.values, 'debug', { overlay: enabled }), debugOverlayEnabled: enabled } : view, true),
     platform: (id, platform) => write(id, view => request('PUT', `${route(id)}/active-run-slot`, { platform, revision: view.slotRevision }), undefined, true, true),
     /** `revision` is the library the menu showed. A snapshot edit reads the acknowledged values after earlier writes. */
     async library(id, edit, revision, expected) {

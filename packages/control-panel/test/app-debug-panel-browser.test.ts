@@ -1006,7 +1006,7 @@ async function debugCall(server: { url: string }, method: string, route: string,
 }
 /** Deletes layouts from the Debug library, as its own page does. */
 const deleteLayouts = async (server: { url: string }, ids: string[]) => { const library = await debugLibrary(server); return debugCall(server, 'PUT', '', { revision: library.revision, document: { ...library.document, presets: library.document.presets.filter((p: any) => !ids.includes(p.id)) } }); };
-const localRevision = async (server: { url: string }) => (await runSettingsClient(server.url).view('sample')).localRevision;
+const workingRevision = async (server: { url: string }) => (await runSettingsClient(server.url).view('sample')).workingRevision;
 
 test('Settings Debug layouts: an ordered multi-select by keyboard and an Overlay switch of each app, with widgets only in the console', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
@@ -1101,10 +1101,10 @@ test('Settings Debug layouts: final deselection saves Off, reselection waits for
     await evaluate(chooseLayouts(['cameras'])); await wait(`!${overlaySwitch}.disabled`);
     await evaluate(`${overlaySwitch}.click()`); await savedDebug(server, true, ['cameras'], 'On with a layout');
     // The last layout unchosen: Off is saved, under a new revision, and shows after a reload.
-    const on = await localRevision(server);
+    const on = await workingRevision(server);
     await evaluate(chooseLayouts([]));
     await savedDebug(server, false, [], 'emptying the set turns the overlay Off');
-    assert.notEqual(await localRevision(server), on);
+    assert.notEqual(await workingRevision(server), on);
     await navigate(server.url, `${ready} && ${overlaySwitch}.disabled`);
     assert.deepEqual(await evaluate(switchState), { checked: false, disabled: true });
     // Choosing another layout enables the switch but leaves it Off until it is switched on.
@@ -1115,7 +1115,7 @@ test('Settings Debug layouts: final deselection saves Off, reselection waits for
     // Another client empties the set while this page still shows it: the page's toggle refreshes and cannot turn it On.
     await evaluate(`${overlaySwitch}.click()`); await savedDebug(server, false, ['performance'], 'switched off here');
     await runSettingsClient(server.url).choose('sample', { debug: { layoutIds: [] } });
-    const stale = await fetch(server.url + 'api/projects/sample/portable-run/overlay', { method: 'PUT', headers: { Origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true, revision: await localRevision(server) }) });
+    const stale = await fetch(server.url + 'api/projects/sample/portable-run/overlay', { method: 'PUT', headers: { Origin: new URL(server.url).origin, 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true, revision: await workingRevision(server) }) });
     assert.equal(stale.status, 409, 'On is refused while nothing is chosen');
     await wait(`${overlaySwitch}.disabled && !${overlaySwitch}.checked`);
     await savedDebug(server, false, [], 'nothing resurrected On');

@@ -27,6 +27,7 @@ export interface PortableManifest extends PlatformManifest, RenderManifest {
   cursorScale?: number;
   domain?: string;
   display?: string;
+  closeButton?: boolean;
   plugins?: Record<string, Record<string, unknown>>;
 }
 /** The general fields a headset payload reads: the input set, the ray and controller look, and the mode. */
@@ -90,7 +91,8 @@ const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(sta
 export function effectivePortableValues<T extends PortableRunValues | undefined>(values: T, known: readonly string[] | null = null): T {
   const ids = (values as PortableRunValues<'desktop'> | undefined)?.debug?.layoutIds;
   if (!known || !ids || ids.every(id => known.includes(id))) return values;
-  return { ...values, debug: { layoutIds: ids.filter(id => known.includes(id)) } } as T;
+  const { debug } = values as PortableRunValues<'desktop'>;
+  return { ...values, debug: { ...debug, layoutIds: ids.filter(id => known.includes(id)) } } as T;
 }
 /** Save preset stores the Domain shown even when empty, so for matching an empty Domain is none. */
 function withoutEmptyDomain<T extends PortableRunValues>(values: T): T {
@@ -134,7 +136,7 @@ export function headsetValues(manifest: Pick<PortableManifest, 'headset'> | null
  */
 export function projectPortableValues<M extends PortableManifest>(platform: RunPlatform, manifest: M, values: PortableRunValues = {}, { displayNames = [] }: { displayNames?: readonly string[] } = {}): { manifest: M; flat: boolean | undefined; fullscreen: boolean | undefined } {
   let next: M = { ...manifest };
-  const { main, general = {}, mouse = {}, hands, render } = values as PortableRunValues<'desktop'>;
+  const { main, general = {}, mouse = {}, hands, debug, render } = values as PortableRunValues<'desktop'>;
   const { pointer } = values as PortableRunValues<'headset'>;
   if (platform === 'headset') {
     const headset = headsetValues(next, general as HeadsetGeneral, pointer);
@@ -147,6 +149,7 @@ export function projectPortableValues<M extends PortableManifest>(platform: RunP
   if (general.inputs) { next.inputs = [...general.inputs]; delete next.input; }
   if (platform === 'desktop' && general.display) next.display = displayNameOf(general.display, displayNames);
   if (platform === 'desktop' && main?.domain !== undefined) { if (main.domain) next.domain = main.domain; else delete next.domain; }
+  if (platform === 'desktop' && debug?.closeButton !== undefined) next.closeButton = debug.closeButton;
   if (mouse.cursor !== undefined) next.cursor = mouse.cursor;
   if (mouse.cursorScale !== undefined) next.cursorScale = mouse.cursorScale;
   if (hands) next.handPreset = hands.presetId; else delete next.handPreset;

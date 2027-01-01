@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
+import { saveRunLocalSettings } from '../src/run-local-settings.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
@@ -18,7 +19,8 @@ test('Settings shows both kept Reset paths and reasons despite a failed settings
   const view = await ok('GET', 'portable-run');
   await ok('PUT', 'active-run-slot', { platform: 'desktop', revision: view.slotRevision });
   await ok('PUT', 'portable-run', { action: 'write', platform: 'desktop', revision: view.workingRevision, values: { general: { fullscreen: true } } });
-  await ok('PUT', 'portable-run/overlay', { enabled: false, revision: view.localRevision });
+  // The Debug overlay switch as earlier versions kept it on this computer.
+  await saveRunLocalSettings(f.workspace, (await (f.server.panel.runSettings as any).app('launcher')).scope, false, view.localRevision);
   const folder = path.join(f.workspace, 'config/projects');
   const names = await fs.readdir(folder, { recursive: true });
   const document = (name: string) => {
