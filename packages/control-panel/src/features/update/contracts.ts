@@ -3,6 +3,7 @@ import type { Job, JobContext, JobRunner } from '../../jobs.ts';
 import type { IncomingRead } from '../../update-incoming.ts';
 import type { RemoteUpdateStatus } from '../../remote-updates.ts';
 import type { ReviewedCommits } from './service.ts';
+import type { HeldReview, HeldDiffLine } from '../../update-held-review.ts';
 
 export interface UpdateRoutePort {
   available(): unknown;
@@ -10,6 +11,11 @@ export interface UpdateRoutePort {
   start(reviewed?: ReviewedCommits): Promise<{ status: number; body: unknown }>;
   incoming(): (IncomingRead & { ready?: true }) | null;
   readIncoming(leave: (stop: () => void) => void): Promise<IncomingRead>;
+  heldReview(): Promise<HeldReview>;
+  replanHeldReview(): Promise<{ review: HeldReview | null; lines: string[] }>;
+  heldDiff(token: string, file: string): Promise<HeldDiffLine[]>;
+  backupDiff(ref: string, file: string): Promise<HeldDiffLine[]>;
+  startReviewed(token: unknown): Promise<{ status: number; body: unknown }>;
 }
 
 export interface UpdateFeaturePorts {
@@ -37,6 +43,8 @@ export interface UpdateFeaturePorts {
   appHoldsHost(): boolean;
   quitPending(): boolean;
   desktopSetupBusy(): Promise<boolean>;
+  pauseRemoteChecks(): Promise<void> | undefined;
+  resumeRemoteChecks(): Promise<unknown> | void;
   /** Settles once the fetch's Git has exited, also after `signal` stopped it. */
   fetchSources(signal: AbortSignal): Promise<void>;
 }

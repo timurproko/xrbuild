@@ -259,14 +259,20 @@ export function shakeResults(variants) {
   return lines;
 }
 
-/** A variant's `live` entries: a Foveation number, or the Render values to change while the app runs. */
+/**
+ * A variant's `live` entries: a Foveation number, or the Render values to change while the app runs. A variant with a `lane` is
+ * a Foveation lane: it starts at Foveation 0, changes to 1 while running, and is traced with Meta's GPU profiler at each value;
+ * `noDepth` adds the test-only page marker that makes the projection layer without a depth format.
+ */
 export const RENDER_VARIANTS = [
   { name: 'Defaults (Anti-aliasing Auto, Render scale 100%, Foveation 0.5)', render: {} },
   { name: 'Anti-aliasing On', render: { antialias: 'on' } },
   { name: 'Anti-aliasing Off', render: { antialias: 'off' } },
   { name: 'Render scale 150%', render: { renderScale: 1.5 } },
-  { name: 'Foveation 0 at startup', render: { foveation: 0 }, live: [1, 0] },
+  { name: 'Foveation 0 at startup', render: { foveation: 0 }, live: [1, 0], lane: 'Anti-aliasing Auto' },
   { name: 'Foveation 1 at fresh startup', render: { foveation: 1 } },
+  { name: 'Foveation, Anti-aliasing Off', render: { antialias: 'off', foveation: 0 }, live: [1], lane: 'Anti-aliasing Off' },
+  { name: 'Foveation, Anti-aliasing On, layer without depth', render: { antialias: 'on', foveation: 0 }, live: [1], lane: 'Anti-aliasing On with the marker', noDepth: true },
   { name: 'Anti-aliasing and Render scale while running', render: {}, live: [{ antialias: 'off' }, { renderScale: 1.5 }, { antialias: 'on' }, { renderScale: 1 }] },
 ];
 

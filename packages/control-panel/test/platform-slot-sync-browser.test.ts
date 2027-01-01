@@ -25,7 +25,9 @@ test('Run and Build keep separate platforms, survive reload, fall back without f
     const open = async () => {
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
       await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
-      await until(`!!document.querySelector('#settings .platform-options [aria-pressed="true"]') && ${runSettingsRead('launcher')}`, 'the saved platform is drawn');
+      // Until the startup reads end with the live plugin list, each tab offers the platforms this browser last knew. After a
+      // packager leaves, those still hold it, so Build would show the saved platform and fall back only once the list lands.
+      await until(`!!document.querySelector('#settings .platform-options [aria-pressed="true"]') && ${runSettingsRead('launcher')} && document.body.hasAttribute('data-panel-loaded')`, 'the saved platform is drawn from the live plugin list');
       await sleep(100);
     };
     /** Switch surface and read the selection in the same task as the click: no frame shows the old one. */

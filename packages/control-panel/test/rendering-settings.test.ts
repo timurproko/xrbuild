@@ -38,11 +38,11 @@ test('the panel choices and complete recipes agree with the runtime', () => {
 });
 
 test('runs and deliveries project the preset into existing runtime inputs', () => {
-  const panel = read('../src/panel.ts'), packaging = read('../src/features/packaging/service.ts'), runner = read('../src/host-runner.ts'), staging = read('../src/package-staging.ts'), previewFile = read('../src/features/run/preview-file.ts');
-  assert.equal(panel.match(/renderingLaunchParameters\(renderForRuntime\(m\)\)/g)?.length, 2);
+  const panel = read('../src/panel.ts'), launch = read('../src/features/run/launch-core.ts'), packaging = read('../src/features/packaging/service.ts'), runner = read('../src/host-runner.ts'), staging = read('../src/package-staging.ts'), previewFile = read('../src/features/run/preview-file.ts');
+  assert.equal(launch.match(/renderingLaunchParameters\(renderForRuntime\(m\)\)/g)?.length, 2);
   // Publish stays on Panel; Build and Export are owned by the packaging feature.
   assert.equal((panel.match(/\.\.\.renderDeliveryOptions\(m\)/g)?.length ?? 0) + (packaging.match(/\.\.\.renderDeliveryOptions\(m\)/g)?.length ?? 0), 3);
-  assert.match(panel, /rendering: renderForRuntime\(m\)/);
+  assert.match(launch, /rendering: renderForRuntime\(m\)/);
   assert.match(runner, /renderingLaunchParameters\(req\.rendering\)/);
   assert.match(staging, /renderingDocument\(document, options\.rendering\)/);
   // The preview page takes Render from the run's admitted settings.

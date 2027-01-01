@@ -38,7 +38,7 @@ import { sendSetView, sendSetCameras, sendSetProjection, sendSetPause, SET_APPLI
 import type { HostClip } from './features/screenshots/video-service.ts';
 import { HostVideoClips } from './host-video.ts';
 import type { VideoFormat } from './video-formats.ts';
-import { devProcessEnvironment, rawObservationLaunch, freePort, httpReady, sleep, taskkill, findHosts } from './host-process.ts';
+import { devProcessEnvironment, rawObservationLaunch, freePort, closeUntilGone, httpReady, sleep, taskkill, findHosts } from './host-process.ts';
 export * from './host-status.ts';
 export * from './host-channel.ts';
 export * from './host-process.ts';
@@ -626,20 +626,14 @@ export class HostRunner extends EventEmitter {
     if (this.host !== host) { await closed; return; }
     this.set({ phase: 'stopping' });
     if (!host.pid || host.exitCode !== null || host.signalCode !== null) { await closed; return; }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const hidden = host.spawnargs.includes('--background=on') || host.spawnargs.includes('--background=1');
-      await this.kill(host.pid, false, hidden);
-      const done = await Promise.race([closed.then(() => true), new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), graceMs); })]);
-      if (!done && this.host === host) {
-        this.forced = true;
-        this.addLog(`[panel] the host did not exit within ${graceMs / 1000} s: ending it by force`);
-        await this.kill(host.pid, true);
-      }
-      await closed;
-    } finally {
-      clearTimeout(timer);
+    const hidden = host.spawnargs.includes('--background=on') || host.spawnargs.includes('--background=1');
+    const done = await closeUntilGone(this.kill, host.pid, hidden, graceMs, closed, () => host.exitCode === null && host.signalCode === null);
+    if (!done && this.host === host) {
+      this.forced = true;
+      this.addLog(`[panel] the host did not exit within ${graceMs / 1000} s: ending it by force`);
+      await this.kill(host.pid, true);
     }
+    await closed;
   }
 
   /** Bounded app-shell closure cannot stop a native host or a stale/stopping preview. */
@@ -861,11 +855,9 @@ export class HostRunner extends EventEmitter {
 
   /** Stops a host the panel did not start, the clean way. */
   async stopForeign(pid: number, graceMs = STOP_GRACE_MS): Promise<void> {
-    await this.kill(pid, false, true);
-    // The same gentle-then-forced order as the panel's own host: a hidden or busy host may ignore the first request.
-    const until = Date.now() + graceMs;
-    while (this.processAlive(pid) && Date.now() < until) await sleep(100);
-    if (this.processAlive(pid)) {
+    // The same retry-then-forced order as the panel's own host: a hidden or busy host may ignore a close request.
+    const exited = (async () => { while (this.processAlive(pid)) await sleep(100); })();
+    if (!await closeUntilGone(this.kill, pid, true, graceMs, exited)) {
       this.addLog(`[panel] the other host (pid ${pid}) did not exit within ${graceMs / 1000} s: ending it by force`);
       await this.kill(pid, true);
     }

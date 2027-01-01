@@ -11,6 +11,7 @@ import { movable } from './next.mjs';
 import { switchHeadsetModes as switchModes } from './mode-check.mjs';
 import { runHeadsetLane as runLane } from './mode-lane.mjs';
 import { MODE_LANES, NATIVE_STEP, matrixResults } from './mode-matrix.mjs';
+import { gpuTraceLine, openGpuProfiler } from './gpu-profiler.mjs';
 import { liveSwitchUnavailableReason, renderChosen, renderDrawn, renderFaults, renderGaps, renderPatch, renderResults, renderSetting } from './render-results.mjs';
 import { dialogSettings } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
@@ -31,7 +32,7 @@ import { analyseTimeline, fmt, median, pct, timelineReading, timelineReport } fr
 import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
 import { wakeCheck } from './wake.mjs';
-import { connectionCheck } from './connection.mjs';
+import { connectionCheck, panelAdb } from './connection.mjs';
 import { recordingsCheck } from './recordings-check.mjs';
 import { eyesCheck } from './eyes-check.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
@@ -77,7 +78,7 @@ export const CHECKS = [
   { id: 'headset', title: 'Headset by cable and Wi-Fi', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest over cable and Wi-Fi, checking a reload and holding each run for ${s} s`, minutes: 5 },
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
   { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
-  { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s, then changes Anti-aliasing and Render scale while one copy runs`, minutes: 10 },
+  { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s, then changes Anti-aliasing and Render scale while one copy runs`, minutes: 13 },
   { id: 'wake', title: 'Play on a sleeping headset', seconds: 20, about: s => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off for a timed wait with the app open and reports whether the run is still going; holds the run for ${s} s`, minutes: 15 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'builds a UI Kit copy, opens it on Quest, checks the server after ten minutes and reopens with Wi-Fi off', minutes: 15 },
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable copy on the Quest in every lane (Cable and Wi-Fi, XR Build Dev and Meta Browser by hand, Dev server and Built), switches VR to MR and back by itself in each, holds each appearance for ${s} s and compares with a native VR session; a lane this Quest cannot run is skipped and named`, minutes: 30 },
@@ -488,7 +489,8 @@ export class AppRun {
     }
   }
 
-  async runHeadsetRender(render, live = [], seconds, step) {
+  /** `profiler`: a GpuProfiler (gpu-profiler.mjs) traced once per Foveation step, after its readback and before its hold. */
+  async runHeadsetRender(render, live = [], seconds, step, { profiler = null } = {}) {
     await this.stopAny();
     let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
@@ -514,6 +516,14 @@ export class AppRun {
       let before;
       for (let i=0;i<20 && !(before=await read()) && !next.moved();i++) await next.pause(500);
       if (!before && !next.moved()) throw new Error('No active-layer readback from the fresh immersive session.');
+      const gpu = [];
+      const trace = async label => {
+        if (!profiler || next.moved()) return;
+        const traced = await profiler.trace();
+        gpu.push(traced ? { step: label, ...traced } : null);
+        this.note(`${label}: ${traced ? gpuTraceLine(traced) : `no GPU trace (${profiler.reason})`}`);
+      };
+      if (before && typeof render.foveation === 'number') await trace(`Foveation ${render.foveation}`);
       const after = [];
       let previous = before;
       for (const change of live) {
@@ -534,12 +544,13 @@ export class AppRun {
             if (await next.pause(500)) break;
           }
         }
+        if (observed && typeof patch.foveation === 'number') await trace(`Foveation ${patch.foveation}`);
         await next.pause(seconds * 1000);
         after.push(observed);
         previous = observed;
       }
-      context().reading?.({label:'Rendering',document:head.frameDocument,lane:head.automatic ? 'XR Build Dev':'Meta Browser',before,after,...(next.moved() ? { movedOn: true } : {})});
-      return { before, after, ...(next.moved() ? { movedOn: true } : {}) };
+      context().reading?.({label:'Rendering',document:head.frameDocument,lane:head.automatic ? 'XR Build Dev':'Meta Browser',before,after,...(gpu.length ? { gpu } : {}),...(next.moved() ? { movedOn: true } : {})});
+      return { before, after, ...(gpu.length ? { gpu } : {}), ...(next.moved() ? { movedOn: true } : {}) };
     } finally {
       next.end();
       const active = await this.state();
@@ -1058,11 +1069,20 @@ const RUNNERS = {
 
   async render(run, options, step) {
     const seconds = secondsOf('render', options), variants = [];
-    for (const variant of RENDER_VARIANTS) {
-      if (!begin(options, partsFor('render')[RENDER_VARIANTS.indexOf(variant)].id)) continue;
-      step(`${variant.name}: starting ${run.label} on the Quest over the cable. Put on the headset and look at edges, then at the whole view.`);
-      variants.push({ ...variant, ...await withRelaunch(run, () => run.runHeadsetRender(variant.render, variant.live, seconds, step)) });
-    }
+    // Meta's GPU profiler reads the Quest over the cable during each Foveation lane; without one the lanes still run on the readback.
+    const { profiler, reason } = RENDER_VARIANTS.some(v => v.lane && wants(options, partsFor('render')[RENDER_VARIANTS.indexOf(v)].id)) ? await openGpuProfiler(await panelAdb(run.workspace)) : {};
+    if (reason) run.note(`GPU profiler unavailable: ${reason}.`);
+    const original = fs.readFileSync(run.headsetSource, 'utf8');
+    try {
+      for (const variant of RENDER_VARIANTS) {
+        if (!begin(options, partsFor('render')[RENDER_VARIANTS.indexOf(variant)].id)) continue;
+        step(`${variant.name}: starting ${run.label} on the Quest over the cable. Put on the headset and look at edges, then at the whole view.`);
+        // Test-only page marker: the runtime makes the projection layer without a depth format (three.js keeps its own depth).
+        if (variant.noDepth) fs.appendFileSync(run.headsetSource, '<meta name="app-xr-no-depth" content="on">');
+        try { variants.push({ ...variant, ...await withRelaunch(run, () => run.runHeadsetRender(variant.render, variant.live, seconds, step, { profiler: variant.lane ? profiler ?? null : null })) }); }
+        finally { fs.writeFileSync(run.headsetSource, original); }
+      }
+    } finally { await profiler?.finish(); }
     return { phases: [], results: renderResults(variants), faults: renderFaults(variants), missing: renderGaps(variants) };
   },
 

@@ -67,7 +67,7 @@ export const publisher={name:'legacy-fixture',origin:'https://legacy.example.tes
   const found = (name: string) => panel.panel.publishers.found.find(f => f.publisher.name === name)?.publisher as any;
   assert.ok(found('local-test') && found('legacy-fixture'), `both publishers load: ${panel.panel.publishers.problems.join('; ')}`);
   // The fixture's dist is the build; publication staging (where the stamp lands) runs for real.
-  (panel.panel as any).ensureBrowserBuild = async () => {}; (panel.panel as any).rebuildBrowserOutput = async () => {};
+  (panel.panel as any).ensureBrowserBuild = async () => {}; panel.panel.rebuild.browserBuild.rebuildBrowserOutput = async () => {};
   // Capture the actual core staging boundary without importing a provider implementation.
   const stagedPages: Array<{ version: string; html: string }> = [];
   const localReleases = found('local-test').releases, localPublish = localReleases.publish.bind(localReleases);

@@ -44,4 +44,29 @@ export const update = defineFeature<UpdateRoutePort>('update', (service, route) 
     sendJson(res, result.status, result.body);
     return { handled: true };
   }),
+  route('GET', 'update/conflict', 'independent', false, async ({ res }) => {
+    res.setHeader('cache-control', 'no-store');
+    sendJson(res, 200, await service.heldReview());
+    return { handled: true };
+  }),
+  route('POST', 'update/conflict/replan', 'independent', false, async ({ res }) => {
+    sendJson(res, 200, await service.replanHeldReview());
+    return { handled: true };
+  }),
+  route('GET', 'update/conflict/diff', 'independent', false, async ({ url, res }) => {
+    res.setHeader('cache-control', 'no-store');
+    sendJson(res, 200, { lines: await service.heldDiff(url.searchParams.get('token') ?? '', url.searchParams.get('file') ?? '') });
+    return { handled: true };
+  }),
+  route('GET', 'update/conflict/backup-diff', 'independent', false, async ({ url, res }) => {
+    res.setHeader('cache-control', 'no-store');
+    sendJson(res, 200, { lines: await service.backupDiff(url.searchParams.get('ref') ?? '', url.searchParams.get('file') ?? '') });
+    return { handled: true };
+  }),
+  route('POST', 'update/conflict', 'independent', false, async ({ req, res }) => {
+    const { token } = await readJson<{ token?: unknown }>(req);
+    const result = await service.startReviewed(token);
+    sendJson(res, result.status, result.body);
+    return { handled: true };
+  }),
 ]);

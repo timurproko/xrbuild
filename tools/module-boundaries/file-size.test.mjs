@@ -18,7 +18,7 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.artifacts', '.git'
  * needs a reason in the same pull request; the file moves into a feature instead when it can.
  */
 export const CEILINGS = {
-  'packages/control-panel/src/panel.ts': { ceiling: 6039, reason: 'The composition root; open branches add code here until the panel server is split into feature modules.' },
+  'packages/control-panel/src/panel.ts': { ceiling: 5485, reason: 'The composition root; open branches add code here until the panel server is split into feature modules.' },
   'packages/control-panel/src/server.ts': { ceiling: 1871, reason: 'Server start-up and routing; open branches add routes here until the feature modules take them.' },
   'tools/pc-checks/engine.mjs': { ceiling: 2072, reason: 'Shared execution of the PC and headset diagnostics; its summaries moved to summaries.mjs to leave room, the voice check lives in voice-check.mjs with two lines left here to register it, the headset first-frame wait shows the launching test\'s own text here, the App launch steps on Browser and Desktop live in launch-steps.mjs with three lines left here to call it, and the run log with its file names lives in run-log.mjs.' },
   'packages/runtime/src/index.ts': { ceiling: 2152, reason: 'The runtime entry; its public surface grows with each API.' },
