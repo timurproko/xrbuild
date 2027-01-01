@@ -703,6 +703,13 @@
   },
   {
     "method": "GET",
+    "path": "screenshots/capture-state",
+    "feature": "screenshots",
+    "discovery": "independent",
+    "passive": true
+  },
+  {
+    "method": "GET",
     "path": "screenshots/image",
     "feature": "screenshots",
     "discovery": "wait"

@@ -7,7 +7,7 @@ import { Alert, Badge, Button, Grid, Icon, IconButton, Media, MediaCard, ResizeH
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
-import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, tileHint, useStore, MEDIA_SYNC_NOTE, type Item, type Photo, type Store, type Take } from './model.ts';
+import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, tileHint, useStore, MEDIA_SYNC_NOTE, type HandsCapture, type Item, type Photo, type PhotoCapture, type RecordingsState, type Store, type Take } from './model.ts';
 
 type Eye = 'left' | 'right';
 type View = Eye | 'compare';
@@ -15,7 +15,23 @@ type View = Eye | 'compare';
 type Host = any;
 /** A joint a WebXR page reported as invalid is null; it is neither drawn nor given a position. */
 interface Skeleton { durationMs: number; bones: number[][]; frames: { t: number; hands: { handedness: string; k: (number[] | null)[]; s: number }[] }[]; poster: number | null }
-interface Context { photos: Host; hands: Host; store: Store; refresh(): Promise<void> }
+interface Context {
+  photos: Host; hands: Host; store: Store;
+  refreshPhotos(): Promise<void>; refreshHands(): Promise<void>; refreshCapture(): Promise<void>;
+  addPhoto(photo: Photo): void;
+}
+
+// A read may apply while a later request is still in flight, but never after a newer reading or a local save.
+function orderedReading<T>(read: () => Promise<T>, apply: (next: T) => void) {
+  let requested = 0, applied = 0;
+  return {
+    async refresh() {
+      const revision = ++requested, value = await read();
+      if (revision > applied) { applied = revision; apply(value); }
+    },
+    supersede() { applied = ++requested; },
+  };
+}
 
 const EYE_KEY = 'panel.screenshotEye';
 const storedEye = (): Eye => { try { return localStorage.getItem(EYE_KEY) === 'right' ? 'right' : 'left'; } catch { return 'left'; } };
@@ -412,7 +428,7 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
   const show = (key: string, arrow = 0) => { setArrived(arrow); setOpen(key); setCurrent(key); };
   const step = (by: number, arrow = false) => show(shown[Math.min(shown.length - 1, Math.max(0, index + by))].key, arrow ? by : 0);
   const place: Place = { index, total: shown.length, arrived };
-  const gotIt = async () => { ctx.store.set({ mediaSyncNote: false }); try { await ctx.photos.request('media-sync-note-ack', { method: 'POST', body: {} }); } catch (error) { fail((error as Error).message); void ctx.refresh(); } };
+  const gotIt = async () => { ctx.store.set({ mediaSyncNote: false }); try { await ctx.photos.request('media-sync-note-ack', { method: 'POST', body: {} }); } catch (error) { fail((error as Error).message); void ctx.refreshPhotos().catch(() => {}); } };
   return <>
     {createPortal(<>
       <Select compact name="recordings-platform" value={state.platform} options={['all', ...PLATFORMS, 'unknown']} labels={PLATFORM_LABELS} buttonAttributes={{ 'aria-label': 'Platform' }} onChange={value => ctx.store.set({ platform: value })} />
@@ -458,10 +474,13 @@ function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: str
     if (held.current) { held.current = false; return; }
     setTaking(true);
     try {
-      if (recording) { await ctx.hands.request('capture-stop', { method: 'POST', body: { takeId: capture!.take!.id } }); await ctx.refresh(); }
-      else if (mode === 'photo') { await ctx.photos.request('capture', { method: 'POST', body: {} }); void noteCapture('photo'); await ctx.refresh(); }
-      else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch, only: 'hands' } }); void noteCapture('hands'); await ctx.refresh(); }
-    } catch (error) { fail(error); } finally { setTaking(false); }
+      if (recording) { await ctx.hands.request('capture-stop', { method: 'POST', body: { takeId: capture!.take!.id } }); await ctx.refreshHands().catch(() => {}); }
+      else if (mode === 'photo') { ctx.addPhoto(await ctx.photos.request('capture', { method: 'POST', body: {} })); void noteCapture('photo'); }
+      else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch, only: 'hands' } }); void noteCapture('hands'); await ctx.refreshHands().catch(() => {}); }
+    } catch (error) { fail(error); } finally {
+      setTaking(false);
+      if (!recording && mode === 'photo') void ctx.refreshCapture().catch(() => {});
+    }
   };
   const openMenu = (x: number, y: number) => { if (!recording) setMenu({ x, y }); };
   const label = recording ? 'Stop recording' : mode === 'hands' ? 'Record hands' : 'Take photo';
@@ -492,15 +511,20 @@ export default {
     await loaded;
     const tab = hands.consoleTabs.register({ id: 'recordings', label: 'Recordings' });
     const base = createStore();
-    const ctx: Context = { photos, hands, store: base, refresh };
-    async function refresh() {
-      const [shots, state] = await Promise.all([photos.request('list').catch(() => null), hands.request('state').catch(() => null)]);
-      const patch: Record<string, unknown> = {};
-      if (shots) { patch.photos = shots.screenshots; patch.photoCapture = shots.capture; patch.mediaSyncNote = shots.mediaSyncNote === true; }
-      if (state) { patch.takes = state.entries; patch.handsCapture = state.capture; }
-      const next = { ...base.get(), ...patch };
-      if (JSON.stringify([next.photos, next.photoCapture, next.takes, next.handsCapture, next.mediaSyncNote]) !== JSON.stringify([base.get().photos, base.get().photoCapture, base.get().takes, base.get().handsCapture, base.get().mediaSyncNote])) base.set(patch);
-    }
+    const update = (patch: Partial<RecordingsState>) => {
+      if (Object.entries(patch).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(base.get()[key as keyof RecordingsState]))) base.set(patch);
+    };
+    const photoList = orderedReading<{ screenshots: Photo[]; mediaSyncNote: boolean }>(() => photos.request('list'), shots => update({ photos: shots.screenshots, mediaSyncNote: shots.mediaSyncNote === true }));
+    const handList = orderedReading<{ entries: Take[]; capture: HandsCapture }>(() => hands.request('state'), state => update({ takes: state.entries, handsCapture: state.capture }));
+    const capture = orderedReading<PhotoCapture>(() => photos.request('capture-state'), photoCapture => update({ photoCapture }));
+    const ctx: Context = {
+      photos, hands, store: base,
+      refreshPhotos: photoList.refresh, refreshHands: handList.refresh, refreshCapture: capture.refresh,
+      addPhoto(photo) {
+        photoList.supersede();
+        base.set({ photos: [photo, ...base.get().photos.filter(entry => entry.id !== photo.id)] });
+      },
+    };
     const stopPanel = drawInto(tab.body, <Panel ctx={ctx} center={tab.center} />);
     // Each run bar gets a slot of its own; both the Apps bar and the header's control are live at once.
     hands.runControls.register((slot: { element: HTMLElement; setStatus?(status: unknown): void }) => {
@@ -508,8 +532,11 @@ export default {
       const stop = drawInto(mountPoint, <Slot ctx={ctx} setStatus={slot.setStatus as never} />);
       return () => { stop(); mountPoint.remove(); };
     });
-    await refresh();
-    hands.session.poll(refresh, { interval: 2000 });
+    // A launch or stop can change capture eligibility before either library can be read.
+    document.addEventListener('ds-run-target-changed', () => void capture.refresh().catch(() => {}), { signal: photos.signal });
+    photos.session.poll(capture.refresh, { interval: 2000 });
+    photos.session.poll(photoList.refresh, { interval: 2000 });
+    hands.session.poll(handList.refresh, { interval: 2000 });
     return () => { stopPanel(); sheet.remove(); };
   },
 };

@@ -4,7 +4,7 @@ import { HttpError } from '../../http.ts';
 import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord, type ScreenshotPlatform } from '../../screenshots.ts';
 import { EYE_FALLBACKS, type HeadsetPhoto } from '../../headset-eye-capture.ts';
 import type { MediaSyncReading } from '../../headset-adb.ts';
-import type { ScreenshotRoutePort } from './contracts.ts';
+import type { ScreenshotCaptureState, ScreenshotRoutePort } from './contracts.ts';
 
 export interface ScreenshotRun { phase: string; projectId: string | null; projectName?: string; platform?: ScreenshotPlatform; }
 export interface ScreenshotPorts {
@@ -70,9 +70,15 @@ export class ScreenshotService implements ScreenshotRoutePort {
     } finally { this.busy = false; }
   }
 
-  async list(): Promise<{ screenshots: ScreenshotRecord[]; capture: { available: boolean; platform: ScreenshotPlatform | null; busy: boolean }; mediaSyncNote: boolean }> {
+  captureState(): ScreenshotCaptureState {
     const run = this.ports.run();
-    return { screenshots: await this.store.list(), capture: { available: run.phase === 'running' && !!run.platform, platform: run.phase === 'running' ? run.platform ?? null : null, busy: this.busy }, mediaSyncNote: await this.mediaSyncNote() };
+    const platform = run.phase === 'running' && run.projectId ? run.platform ?? null : null;
+    return { available: platform !== null, platform, busy: this.busy };
+  }
+
+  async list(): ReturnType<ScreenshotRoutePort['list']> {
+    const [screenshots, mediaSyncNote] = await Promise.all([this.store.list(), this.mediaSyncNote()]);
+    return { screenshots, mediaSyncNote, capture: this.captureState() };
   }
 
   openFolder(record: ScreenshotRecord | null): Promise<void> { return this.ports.openFolder(this.store.photoRoot, record ? this.store.imagePath(record) : undefined); }
