@@ -42,7 +42,9 @@ async function activationFixture(t: TestContext, { coreAdvances = true, prepareR
       rebuild: async (_pluginsOnly, _ctx, scope) => {
         if (scope === 'workspace') await finishWorkspace;
         builds.push(scope!); return [];
-      } };
+      },
+      // A core with embedded plugins (debug) has Update run the core's component preparation script, which this core lacks.
+      setupServices: async () => {} };
     server.server.on('request', req => { if (req.method === 'POST' && req.url === '/api/restart') posts.push(server.panel.instanceId); });
     return server;
   };
