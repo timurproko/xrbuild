@@ -283,30 +283,104 @@ export const INPUT_VARIANTS = [
   { name: 'Both', inputs: null, hands: true, controllers: true, cue: 'put the controllers down and touch a button with a hand, pick one up, then hold one controller and touch with the other hand.' },
 ];
 
-/** What the session reported although its Input tick was off. */
-function inputsWrong(v) {
-  const seen = v.reading?.seen ?? [];
-  if (!seen.length) return [];
-  const most = key => Math.max(...seen.map(r => r[key]));
-  return [!v.hands && most('hands') > 0 ? 'a hand was drawn although Hands is off' : '', !v.controllers && most('controllers') + most('tracked') > 0 ? 'a controller was read although Controllers is off' : ''].filter(Boolean);
-}
-/** The Hands and Controllers check's own failures, for the run's outcome. */
-export const inputsFaults = variants => variants.flatMap(v => inputsWrong(v).map(wrong => `${v.name}: ${wrong}.`));
+// The page's controller diagnostic (packages/runtime/src/index.ts): frame, then hands and controllers left and right as
+// active, tracked only or absent, the controller models it uses, the model's load state, whether the dot is on a control,
+// the dot's distance from the aim and, from newer pages, how far from its ray's tip it is drawn, in mm (-1: none).
+const DIAGNOSTIC = /^diagnostic:(\d+):([atx]{4}):(\w+):(\w+):([01]):(-?\d+)(?::(-?\d+))?$/;
+const SIDES = { a: 'active', t: 'tracked-only', x: 'absent' }, BEST = 'atx';
+const sameCount = (a, b) => a.hands === b.hands && a.controllers === b.controllers && a.tracked === b.tracked;
 
 /**
- * One line per Input choice: the distinct readings the page's session reported, in order, as hands drawn : active controllers :
- * controllers only tracked, and whether they match the ticks. Hand and controller at once is reported, never required: it depends
- * on Meta's browser, and a headset that only switches between them never shows a reading with both.
+ * What the page showed at any time in `heads`, its readings while a question was open: each distinct input count in order,
+ * each hand's and controller's best state (active over tracked only over absent), the controller models and model load states
+ * in the order seen, whether a dot was ever on a control, and the lowest and highest distance of the dot from the aim and from
+ * its ray's tip in mm. `before` is the diagnostic the page had reported when the question showed, which does not count.
+ */
+export function seenWhile(heads, before = null) {
+  const counts = [], frames = new Set(), models = [], loads = [];
+  let sides = null, hit = null, aim = null, tip = null;
+  const widen = (range, mm) => mm < 0 ? range : [Math.min(range?.[0] ?? mm, mm), Math.max(range?.[1] ?? mm, mm)];
+  for (const { inputs, diagnostic } of heads) {
+    if (inputs && !counts.some(seen => sameCount(seen, inputs))) counts.push({ hands: inputs.hands, controllers: inputs.controllers, tracked: inputs.tracked });
+    const d = diagnostic && diagnostic !== before ? DIAGNOSTIC.exec(diagnostic) : null;
+    if (!d || frames.has(d[1])) continue;
+    frames.add(d[1]);
+    sides = [...d[2]].map((state, i) => sides && BEST.indexOf(sides[i]) < BEST.indexOf(state) ? sides[i] : state);
+    if (!models.includes(d[3])) models.push(d[3]);
+    if (!loads.includes(d[4])) loads.push(d[4]);
+    hit = !!hit || d[5] === '1';
+    aim = widen(aim, Number(d[6]));
+    if (d[7] !== undefined) tip = widen(tip, Number(d[7]));
+  }
+  const side = i => ({ left: SIDES[sides[i]], right: SIDES[sides[i + 1]] });
+  return { reads: heads.length, diagnostics: frames.size, counts, sides: sides && { hands: side(0), controllers: side(2) }, models, loads, hit, dotToAimMm: aim, dotToTipMm: tip };
+}
+
+/** A reading's window, or for one without (an older run's, or the unattended check's), what its one reading showed. */
+export const windowOf = row => row.window ?? seenWhile([{ inputs: Number.isInteger(row.hands) ? row : null, diagnostic: row.diagnostic }]);
+
+/** The distinct input counts an Input choice's readings saw, in order. */
+function countsOf(v) {
+  const out = [];
+  for (const count of (v.reading?.seen ?? []).flatMap(row => windowOf(row).counts)) if (!out.some(seen => sameCount(seen, count))) out.push(count);
+  return out;
+}
+
+/** What the session reported although its Input tick was off, and a ticked input it never showed. */
+function inputsWrong(v) {
+  const seen = countsOf(v);
+  if (!seen.length) return [];
+  const most = key => Math.max(...seen.map(r => r[key]));
+  return [!v.hands && most('hands') > 0 ? 'a hand was drawn although Hands is off' : '', !v.controllers && most('controllers') + most('tracked') > 0 ? 'a controller was read although Controllers is off' : '',
+    v.hands && !most('hands') ? 'no hand was drawn although Hands is on' : '', v.controllers && !most('controllers') ? 'no controller was active although Controllers is on' : ''].filter(Boolean);
+}
+
+/** What each answer says the page showed at least once while its question was open. An answer not listed says nothing seen. */
+const ANSWER_SHOWS = { 'Hands only': ['hand'], 'Controller also worked': ['hand', 'controller'], 'Hands raised': ['hand'], 'Picked up': ['controller'],
+  'On target': ['controller', 'dot'], Offset: ['controller', 'dot'], Sharp: ['controller', 'dot'], Blurred: ['controller', 'dot'] };
+const NOT_SHOWN = { hand: 'no hand was drawn', controller: 'no controller was active', dot: 'no dot was on a control' };
+
+/**
+ * Each answer compared with what the page showed while its question was open: `wrong` names what it says was seen that the
+ * readings never showed, `missing` what they cannot say because the page did not report it. An answer that says nothing
+ * seen, such as No dot or Could not tell, has nothing to compare.
+ */
+function answerChecks(v) {
+  return (v.reading?.seen ?? []).filter(row => ANSWER_SHOWS[row.answer]).map(row => {
+    const w = windowOf(row), wrong = [], missing = [];
+    for (const shown of ANSWER_SHOWS[row.answer]) {
+      const known = shown === 'dot' ? w.diagnostics > 0 : w.counts.length > 0;
+      const seen = shown === 'dot' ? w.hit : w.counts.some(count => (shown === 'hand' ? count.hands : count.controllers) > 0);
+      if (!known) missing.push(shown); else if (!seen) wrong.push(NOT_SHOWN[shown]);
+    }
+    return { label: row.label, answer: row.answer, wrong, missing };
+  });
+}
+
+/** The Hands and Controllers check's own failures, for the run's outcome. */
+export const inputsFaults = variants => variants.flatMap(v => [...inputsWrong(v).map(wrong => `${v.name}: ${wrong}.`),
+  ...answerChecks(v).filter(c => c.wrong.length).map(c => `${c.label}: ${c.answer}, but ${c.wrong.join(' and ')}.`)]);
+/** The answers the check could not compare, a reading being missing, which leave the run incomplete, never failed. */
+export const inputsGaps = variants => variants.flatMap(v => answerChecks(v).filter(c => !c.wrong.length && c.missing.length).map(c => `${c.label}: ${c.answer} unconfirmed.`));
+
+/**
+ * One line per Input choice: the distinct readings the page's session reported while each question was open, in order, as
+ * hands drawn : active controllers : controllers only tracked, and whether they match the ticks, then each answer against
+ * what its question's readings showed. Hand and controller at once is reported, never required: it depends on Meta's
+ * browser, and a headset that only switches between them never shows a reading with both.
  */
 export function inputsResults(variants) {
-  const lines = ['Headset Hands and Controllers (what the session reported, not what was saved):'];
+  const lines = ['Headset Hands and Controllers (what the session reported while each question was open, not what was saved):'];
   for (const v of variants) {
-    const seen = v.reading?.seen;
-    if (!seen) { lines.push(`  ${v.name}: no reading`); continue; }
-    if (!seen.length) { lines.push(`  ${v.name}: the page reported no inputs`); continue; }
-    const wrong = inputsWrong(v);
-    lines.push(`  ${v.name}: ${seen.map(r => `${r.hands}:${r.controllers}:${r.tracked}`).join('  ')}  (hands:controllers:tracked)  ${wrong.length ? `WRONG: ${wrong.join('; ')}` : 'matches the ticks'}${v.reading.stillRunning ? '' : ', but the run had ended when it was read'}`);
-    if (v.hands && v.controllers) {
+    const seen = countsOf(v);
+    if (!v.reading?.seen) { lines.push(`  ${v.name}: unconfirmed, no reading`); continue; }
+    if (!seen.length) lines.push(`  ${v.name}: unconfirmed, the page reported no inputs`);
+    else {
+      const wrong = inputsWrong(v);
+      lines.push(`  ${v.name}: ${seen.map(r => `${r.hands}:${r.controllers}:${r.tracked}`).join('  ')}  (hands:controllers:tracked)  ${wrong.length ? `WRONG: ${wrong.join('; ')}` : 'matches the ticks'}${v.reading.stillRunning ? '' : ', but the run had ended when it was read'}`);
+    }
+    for (const c of answerChecks(v)) lines.push(`    ${c.label}: ${c.answer}${c.wrong.length ? `, but ${c.wrong.join(' and ')} (WRONG)` : c.missing.length ? ', unconfirmed: the page did not report it' : ', seen'}`);
+    if (v.hands && v.controllers && seen.length) {
       const together = seen.some(r => r.hands > 0 && r.controllers > 0);
       lines.push(`    hand and controller at the same time: ${together ? 'seen' : 'not seen (this headset or browser may only switch between them, or you did not hold both)'}`);
       lines.push(`    a controller tracked but not active: ${seen.some(r => r.tracked > 0) ? 'seen' : 'not seen'}`);

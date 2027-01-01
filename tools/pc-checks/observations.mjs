@@ -1,6 +1,7 @@
 import { observeHeadset } from './immersive.mjs';
 import { dialogSettings } from './dialog-copy.mjs';
 import { switchHeadsetModes } from './mode-check.mjs';
+import { seenWhile } from './summaries.mjs';
 
 export async function askObservation({ answer, signal, log, ownedOnly }, question, choices, display) {
   if (!answer) throw new Error(`Wearer observation required: ${question}`);
@@ -9,23 +10,38 @@ export async function askObservation({ answer, signal, log, ownedOnly }, questio
   return observation;
 }
 
+// The page reports its controller diagnostic about once a second, so reads four times as often miss none of them.
+const WINDOW_READ_MS = 250;
+
 /**
- * The page's reading after the wearer's answer: pickup, aim and a live change need a sample after it, not the last second's pose.
- * `moved()` true (the person pressed Next) ends the wait with what the page last reported.
+ * Asks with `question()` and reads the page from the moment it shows until its answer, the time the wearer does what it
+ * asks: they answer on the PC, by when a controller is often put down again. Resolves to the answer and the reading: the
+ * page's counts and its newest controller diagnostic at the answer, and `window`, what it showed at any time while the
+ * question was open (seenWhile). A read that finds the app away from its measured document, as with the Quest menu open,
+ * is passed over; it is thrown after the answer only when the read at the answer finds the same.
  */
-export async function nextReading(read, sleep, moved = () => false) {
-  const initial = await read(); let head = initial;
-  for (const until = Date.now()+3500; Date.now()<until && !moved(); ) {
-    await sleep(100); head = await read();
-    if (head.diagnostic && head.diagnostic !== initial.diagnostic) break;
-  }
-  return { hands: head.inputs?.hands ?? null, controllers: head.inputs?.controllers ?? null, tracked: head.inputs?.tracked ?? null, diagnostic: head.diagnostic !== initial.diagnostic ? head.diagnostic ?? null : null };
+export async function askWhileReading(question, read, sleep) {
+  const heads = [];
+  let answered = false, refused = null;
+  const take = async () => {
+    try { heads.push(await read()); refused = null; } catch (error) { refused = error; }
+  };
+  const reading = (async () => {
+    try { while (!answered) { await take(); if (!answered) await sleep(WINDOW_READ_MS); } } catch { /* The run's abort ends the question too. */ }
+  })();
+  let answer;
+  try { answer = await question(); } finally { answered = true; await reading; }
+  await take();
+  if (refused) throw refused;
+  const before = heads[0]?.diagnostic ?? null, last = heads.at(-1) ?? {};
+  const fresh = heads.findLast(head => head.diagnostic && head.diagnostic !== before)?.diagnostic ?? null;
+  return { answer, hands: last.inputs?.hands ?? null, controllers: last.inputs?.controllers ?? null, tracked: last.inputs?.tracked ?? null, diagnostic: fresh, window: seenWhile(heads, before) };
 }
 
 // Controllers alone are asked about once per Controller Style, each style on its own launch.
 export const stylesOf = variant => variant.controllers && !variant.hands ? ['realistic','simple','off'] : [undefined];
-/** The steps collectInputs numbers for one Input choice: on each launch, a measuring step after each answer, then its Stop. */
-export const inputSteps = variant => stylesOf(variant).length * ((variant.controllers && variant.hands ? 2 : 1) + 1);
+/** The steps collectInputs numbers for one Input choice: each launch's Stop. */
+export const inputSteps = variant => stylesOf(variant).length;
 
 export async function collectInputs(run, variant, io) {
   const { step, api, sleep, ask, reading, relaunch, advance } = io;
@@ -34,25 +50,21 @@ export async function collectInputs(run, variant, io) {
     const general = { inputs: variant.inputs ?? ['hand','controller'], ...(style ? { controllerModels: style } : {}) };
     const name = style && { realistic: 'Realistic', simple: 'Simple ray', off: 'Off' }[style];
     await relaunch(() => observeHeadset(run, { general }, api, sleep, step, async (read, settings, stop) => {
-      const sample = async (label) => {
-        if (!stop.moved()) step('Answer saved. Measuring for a few seconds: keep your hands and controllers as you answered.');
-        const row = { ...settings, label, ...await nextReading(read, sleep, stop.moved) };
+      // Each answer keeps what the page showed while its question was open; only an offered answer is kept with it.
+      const asked = async (label, question, choices, display) => {
+        const { answer, ...seen } = await askWhileReading(() => ask(question, choices, display), read, sleep);
         // A step the person moved on from is never a measured pass: the report names the readings it lacks.
-        if (stop.moved()) row.movedOn = true;
+        const row = { ...settings, label, ...(choices.includes(answer) ? { answer } : {}), ...seen, ...(stop.moved() ? { movedOn: true } : {}) };
         rows.push(row); reading(row);
       };
       if (style) {
-        await ask(`${name}: point at a button. Styles switch automatically. Where is the dot?`, ['On target','Offset','No dot','Could not tell'], {question:'Point at a button: where is the dot?'});
-        await sample(`${name}: aim`);
-        await ask(`${name}: how does the dot look?`, ['Sharp','Blurred','No dot','Could not tell'], {question:'How does the dot look?'});
+        await asked(`${name}: aim`, `${name}: point at a button. Styles switch automatically. Where is the dot?`, ['On target','Offset','No dot','Could not tell'], {question:'Point at a button: where is the dot?'});
+        await asked(`${name}: dot look`, `${name}: how does the dot look?`, ['Sharp','Blurred','No dot','Could not tell'], {question:'How does the dot look?'});
       } else if (variant.controllers) {
-        await ask('Put both controllers down and raise your hands.', ['Hands raised','Could not tell']);
-        await sample('Before pickup');
-        await ask('Pick up one controller and touch a button with your other hand.', ['Picked up','Could not tell']);
-        await sample('After pickup');
+        await asked('Before pickup', 'Put both controllers down and raise your hands.', ['Hands raised','Could not tell']);
+        await asked('After pickup', 'Pick up one controller and touch a button with your other hand.', ['Picked up','Could not tell']);
       } else {
-        await ask('Raise your hands, then press a controller trigger. What worked?', ['Hands only','Controller also worked','Neither','Could not tell']);
-        await sample('Hands only');
+        await asked('Hands only', 'Raise your hands, then press a controller trigger. What worked?', ['Hands only','Controller also worked','Neither','Could not tell']);
       }
     }, advance, style ? `Controller Style: ${name}` : `Input: ${variant.name}`));
   }

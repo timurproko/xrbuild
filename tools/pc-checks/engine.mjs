@@ -39,7 +39,7 @@ import { recordingsCheck } from './recordings-check.mjs';
 import { eyesCheck } from './eyes-check.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
 import { CAMERA_IMAGES, INPUT_VARIANTS, SETTLE_S, SHAKE_SYNC, SHAKE_VARIANTS, SMOOTHING, lowest, pacingSummary, phaseSummary, sampleTable, settledTimeline, signed,
-  eyeWidthFaults, eyeWidthGaps, eyeWidthResults, inputsFaults, inputsResults, presentGaps, presentResults, shakeResults, shakeSyncGap, RENDER_VARIANTS } from './summaries.mjs';
+  eyeWidthFaults, eyeWidthGaps, eyeWidthResults, inputsFaults, inputsGaps, inputsResults, presentGaps, presentResults, shakeResults, shakeSyncGap, RENDER_VARIANTS } from './summaries.mjs';
 export { INPUT_VARIANTS, RENDER_VARIANTS, SHAKE_VARIANTS, eyeWidthResults, inputsResults, pacingSummary, presentReadings, presentResults, sampleTable, settledTimeline, shakeReadings, shakeResults } from './summaries.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
 export { preparationFor } from './parts.mjs';
@@ -1124,12 +1124,12 @@ const RUNNERS = {
       step(`${variant.name}: starting ${run.label} on the Quest over the cable. ${variant.cue}`);
       if (context().answer) {
         const rows = await collectInputs(run, variant, observationIO(run, step));
-        variants.push({ ...variant, reading: { lane: rows[0]?.lane, stillRunning: true, seen: rows.filter(row => row.hands !== null) } });
+        variants.push({ ...variant, reading: { lane: rows[0]?.lane, stillRunning: true, seen: rows } });
         continue;
       }
       variants.push({ ...variant, reading: await run.runHeadsetInputs(variant.inputs, seconds) });
     }
-    return { phases: [], results: inputsResults(variants), faults: inputsFaults(variants) };
+    return { phases: [], results: inputsResults(variants), faults: inputsFaults(variants), missing: inputsGaps(variants) };
   },
 
   async shake(run, options, step) {

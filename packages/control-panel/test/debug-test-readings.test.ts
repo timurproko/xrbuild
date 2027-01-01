@@ -24,6 +24,19 @@ test('a measured reading is not marked moved on', () => {
   const shared = shareReading({ label: 'Hands only', document: 'doc-1', hands: 1, controllers: 0, tracked: 0, diagnostic: 'diagnostic:7:atxx:realistic:loaded:1:12' });
   assert.equal(shared.movedOn, false);
   assert.deepEqual(shared.missing, []);
+  // A reading from before the question's window (XR2-1282) has none, and reads as it always did.
+  assert.equal(shared.window, null);
+});
+
+// XR2-1282: the report keeps what the page showed while each question was open, beside its reading at the answer.
+test('a Hands and Controllers reading carries what the page showed while its question was open, in the report\'s words', () => {
+  const shared = shareReading({ label: 'Realistic: dot look', document: 'doc-1', answer: 'Sharp', hands: 0, controllers: 0, tracked: 1, diagnostic: 'diagnostic:14:aatx:realistic:none:0:-1:-1',
+    window: { reads: 31, diagnostics: 7, counts: [{ hands: 0, controllers: 1, tracked: 0 }, { hands: 0, controllers: 0, tracked: 1 }], sides: { hands: { left: 'active', right: 'active' }, controllers: { left: 'active', right: 'absent' } },
+      models: ['realistic'], loads: ['loaded', 'none', 'made-up'], hit: true, dotToAimMm: [0, 3], dotToTipMm: [1, 'far'] } });
+  assert.equal(shared.label, 'Realistic: dot look');
+  assert.deepEqual(shared.window, { reads: 31, diagnostics: 7, counts: [{ hands: 0, controllers: 1, trackedControllers: 0 }, { hands: 0, controllers: 0, trackedControllers: 1 }],
+    sides: { hands: { left: 'active', right: 'active' }, controllers: { left: 'active', right: 'absent' } }, effectiveControllerModels: ['realistic'], modelLoads: ['loaded', 'none'], hit: true, dotToAimMm: [0, 3], dotToTipMm: null });
+  assert.equal('answer' in shared, false, 'the answer stays in the report\'s own question and answer');
 });
 
 test('the waiting stage texts keep their report stages', () => {

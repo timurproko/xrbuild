@@ -13,7 +13,6 @@ const say = (start, flags = {}) => ({ start, ...flags });
 const skippable = start => say(start, { skip: true });
 const LINKS = { cable: 'Cable', wifi: 'Wi-Fi' };
 const STYLES = { realistic: 'Realistic', simple: 'Simple ray', off: 'Off' };
-const MEASURING = skippable('Answer saved. Measuring');
 const BROWSER_OPEN = 'Is the newly opened app visible and drawing?';
 
 const switchTo = mode => skippable(`switching live to ${mode}`);
@@ -24,9 +23,9 @@ const RECORDING = [say('recording the cameras for '), ...['Hold your hand still'
 const LISTS = {
   inputs(part) {
     const variant = INPUT_VARIANTS[partsFor('inputs').findIndex(p => p.id === part)], start = say(`${variant.name}: starting`);
-    if (variant.controllers && !variant.hands) return [start, ...stylesOf(variant).flatMap(style => [say(`${STYLES[style]}: point at a button.`), MEASURING, say(`${STYLES[style]}: how does the dot look?`)])];
-    if (variant.controllers) return [start, say('Put both controllers down and raise your hands.'), MEASURING, say('Pick up one controller and touch a button with your other hand.'), MEASURING];
-    return [start, say('Raise your hands, then press a controller trigger.'), MEASURING];
+    if (variant.controllers && !variant.hands) return [start, ...stylesOf(variant).flatMap(style => [say(`${STYLES[style]}: point at a button.`), say(`${STYLES[style]}: how does the dot look?`)])];
+    if (variant.controllers) return [start, say('Put both controllers down and raise your hands.'), say('Pick up one controller and touch a button with your other hand.')];
+    return [start, say('Raise your hands, then press a controller trigger.')];
   },
   // A hand mesh preset asks for the Meta hands, the wrist edge and the fingers; a skeleton preset starts at its own fingers
   // question, so its list drops the two it never asks. Without the Meta hands, the comparisons are passed over.
