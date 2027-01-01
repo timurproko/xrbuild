@@ -11,7 +11,7 @@ import { movable } from './next.mjs';
 import { switchHeadsetModes as switchModes } from './mode-check.mjs';
 import { runHeadsetLane as runLane } from './mode-lane.mjs';
 import { MODE_LANES, NATIVE_STEP, matrixResults } from './mode-matrix.mjs';
-import { liveRenderMessage, liveSwitchUnavailableReason, renderChosen, renderDrawn, renderPatch, renderResults } from './render-results.mjs';
+import { liveRenderMessage, liveSwitchUnavailableReason, renderChosen, renderDrawn, renderPatch, renderResults, renderSetting } from './render-results.mjs';
 import { dialogSettings } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
 import { partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
@@ -424,6 +424,8 @@ export class AppRun {
       && !(previous?.projectId === state.projectId && previous.startedMs === state.startedMs)
       && (runStartedMs === undefined || state.startedMs === runStartedMs);
     this.started = true;
+    // `options.drawn` replaces a waiting text the moment the app draws, as freshImmersion's `wait.drawn` does.
+    if (!options.drawn) throw new TypeError('A headset launch needs the text the dialog shows once its app draws.');
     // A caller that waits around this launch (Wake) passes its own, so one Next press cuts short every wait of the step.
     const next = options.next ?? movable(context().advance, context().signal);
     const result = { connection, quest: device.quest, lines: [], afterStop: [], lane: null, ended: null, movedOn: false };
@@ -461,6 +463,7 @@ export class AppRun {
               const { frameReady, frameDocument, automatic } = state.headset ?? {};
               if (state.phase === 'running' && frameReady && frameDocument && frameDocument !== previousDocument && (previousDocument === null || state.startedMs === runStartedMs)) {
                 if (previousDocument === null) this.startedMs = runStartedMs = state.startedMs;
+                if (shown) context().instruction?.(options.drawn);
                 outcome = 'drawn';
                 return { document: frameDocument, runtime: automatic === true };
               }
@@ -551,7 +554,7 @@ export class AppRun {
       return reading?.layer === 'projection' || reading?.layer === 'base' ? reading : null;
     };
     try {
-      const { head } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, undefined, { moved: next.moved });
+      const { head } = await launchHeadset(this, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, undefined, { moved: next.moved, drawn: renderSetting(render) });
       if (!head) { context().reading?.({ label: 'Rendering', movedOn: true }); return { before: null, after: [], movedOn: true }; }
       const read = async () => {
         const {state} = await api(this.port,'GET','/api/run');
@@ -948,7 +951,7 @@ const RUNNERS = {
       const request = { receipt: view.receipt, mode: run.project.manifest?.scripts?.dev ? 'dev' : 'built', ...(platform === 'headset' ? { connection: 'cable' } : {}), ...(platform !== 'desktop' ? { token: randomUUID() } : {}) };
       if (platform === 'headset') {
         run.started = true; run.startedMs = null;
-        const { head } = await launchHeadset(run, request, api, sleep, previous, { moved: next.moved });
+        const { head } = await launchHeadset(run, request, api, sleep, previous, { moved: next.moved, drawn: 'App open' });
         if (head) previous = head.frameDocument;
       } else {
         const job = await api(run.port, 'POST', `/api/projects/${run.id}/${route}`, request, 600000);
@@ -986,7 +989,7 @@ const RUNNERS = {
   async headset(run, options, step) {
     const seconds = secondsOf('headset', options), results = [];
     if (begin(options, 'cable')) {
-    const cable = await withRelaunch(run, () => run.runOnHeadset('cable', seconds, run.headsetSource, () => step('checking immersive entry and a full reload over the cable.')));
+    const cable = await withRelaunch(run, () => run.runOnHeadset('cable', seconds, run.headsetSource, () => step('checking immersive entry and a full reload over the cable.'), { drawn: 'Connection: Cable' }));
     results.push(cable.movedOn ? `Cable: ${cable.quest.name} moved on by the person before startup, reload and Stop were all confirmed.` : `Cable: ${cable.quest.name} confirmed startup, reload and Stop.`);
     }
     if (!begin(options, 'wifi')) return { results };
@@ -1004,7 +1007,7 @@ const RUNNERS = {
         if (await next.pause(2000)) return;
       }
       step('checking a full immersive reload over Wi-Fi with the cable unplugged.');
-    }));
+    }, { drawn: 'Connection: Wi-Fi' }));
     results.push(wifi.movedOn ? `Wi-Fi: ${wifi.quest.name} moved on by the person before startup, reload without the cable and Stop were all confirmed.` : `Wi-Fi: ${wifi.quest.name} confirmed startup, reload without the cable and Stop.`);
     return { phases: [], results };
   },

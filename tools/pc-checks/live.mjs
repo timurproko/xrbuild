@@ -82,7 +82,7 @@ export async function collectLive(run, part, io) {
       const moved = stop.moved();
       record({ lane, mode, document, label, ...(headset ? { live: headset } : {}), ...await nextReading(read, sleep, stop.moved), ...(moved || stop.moved() ? { movedOn: true } : {}) });
     }
-  }, advance));
+  }, advance, 'App open'));
   if (part !== 'pointer') return rows;
   // observeHeadset has stopped the run by now, so its temporary choices must be gone and the saved values as launched.
   const saved = (await api(run.port, 'GET', settings)).values, layer = await api(run.port, 'GET', `/api/projects/${run.id}/runtime-settings`);
