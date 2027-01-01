@@ -46,7 +46,12 @@ interface RunIntent {
   slotRevision: string; workingRevision: string; libraryRevision: string; localRevision: string; references: ReferenceRevisions;
   /** As stored, and without layouts that no longer exist. */
   values: PortableRunValues; effective: PortableRunValues; previousPresetId?: string;
-  presets: PortableRunPreset[]; presetMatchOrder: string[]; choice: RunChoice; overlayEnabled: boolean;
+  presets: PortableRunPreset[]; presetMatchOrder: string[]; choice: RunChoice;
+  /**
+   * Whether the Debug overlay shows: Desktop's stored `debug.overlay`, else the app's own choice, the switch earlier versions
+   * kept on this computer (`localOverlay`, run-local.json).
+   */
+  overlayEnabled: boolean; localOverlay: boolean;
   hands?: OperationHands | null; debug: DebugOperationState | null; binding?: MonitorBinding;
   /** The Run-only Hands dependency of a Headset with Hands saved off: its preset's revisions, or why it could not be read. */
   runHands?: { revision: string } | { error: unknown };
@@ -101,7 +106,8 @@ async function readOnce(sources: RunOperationSources, surface: RunSurface, previ
   const revision = digest(['run-settings-receipt/v1', key, surface, platform, surface === 'build' ? buildChoice(manifest) : slot.revision, working.revision, library.revision, local.revision, authoredDefaults({ project, manifest }), references, binding?.targetKey ?? null]);
   return { key, project, manifest, platform, revision, slotRevision: slot.revision, workingRevision: working.revision, libraryRevision: library.revision, localRevision: local.revision, references,
     values, effective: effectivePortableValues(values, known), ...(entry?.previousPresetId ? { previousPresetId: entry.previousPresetId } : {}),
-    presets, presetMatchOrder, choice: match ? { kind: 'preset', id: match.id, name: match.name } : { kind: 'custom' }, overlayEnabled: local.debugOverlayEnabled, hands, debug, ...(binding ? { binding } : {}), ...(runHands ? { runHands } : {}) };
+    presets, presetMatchOrder, choice: match ? { kind: 'preset', id: match.id, name: match.name } : { kind: 'custom' },
+    overlayEnabled: host.debug?.overlay ?? local.debugOverlayEnabled, localOverlay: local.debugOverlayEnabled, hands, debug, ...(binding ? { binding } : {}), ...(runHands ? { runHands } : {}) };
 }
 const handsStamp = (intent: RunIntent) => intent.runHands ? 'revision' in intent.runHands ? intent.runHands.revision : 'unreadable' : undefined;
 const stale = () => new HttpError(409, 'The app\'s Run settings changed since they were shown; reload them and try again', { stale: 'run-settings' });
@@ -238,8 +244,8 @@ export interface RunSettingsView {
   slotRevision: string; workingRevision: string; libraryRevision: string; localRevision: string;
   values: PortableRunValues; previousPresetId?: string; presets: PortableRunPreset[]; presetMatchOrder: string[]; choice: RunChoice;
   debugOverlayEnabled: boolean;
-  /** The app's own values where nothing is chosen. */
-  defaults: { inputs: string[]; display: string; flat: boolean; fullscreen: boolean; headset?: ReturnType<typeof headsetInputsOf> };
+  /** The app's own values where nothing is chosen; `overlay` is Desktop's Debug overlay without a stored choice. */
+  defaults: { inputs: string[]; display: string; flat: boolean; fullscreen: boolean; overlay?: boolean; headset?: ReturnType<typeof headsetInputsOf> };
   monitor?: { slot: string; label: string };
   /** Selected layouts that no longer exist, or null while the Debug library is unavailable. */
   missingLayouts: string[] | null;
@@ -256,7 +262,8 @@ export async function readRunIntentView(sources: RunOperationSources, surface: R
   const slot = host.general?.monitor, layouts = host.debug?.layoutIds ?? [], { debug } = intent;
   return { platform, receipt: { platform, revision: intent.revision, ...(handsStamp(intent) ? { hands: handsStamp(intent) } : {}) }, slotRevision: intent.slotRevision, workingRevision: intent.workingRevision, libraryRevision: intent.libraryRevision, localRevision: intent.localRevision,
     values, ...(intent.previousPresetId ? { previousPresetId: intent.previousPresetId } : {}), presets: intent.presets, presetMatchOrder: intent.presetMatchOrder, choice: intent.choice, debugOverlayEnabled: intent.overlayEnabled,
-    defaults: { inputs: [...selection.inputs ?? []], display: logicalDisplay(selection.display), flat: intent.project.runDefaults?.flat ?? false, fullscreen: own.plugins?.desktop?.fullscreen === true, ...(platform === 'headset' ? { headset: headsetInputsOf(own) } : {}) },
+    defaults: { inputs: [...selection.inputs ?? []], display: logicalDisplay(selection.display), flat: intent.project.runDefaults?.flat ?? false, fullscreen: own.plugins?.desktop?.fullscreen === true,
+      ...(platform === 'desktop' ? { overlay: intent.localOverlay } : {}), ...(platform === 'headset' ? { headset: headsetInputsOf(own) } : {}) },
     ...(slot?.startsWith('slot:') ? { monitor: { slot, label: intent.binding?.lastLabel ?? 'Selected monitor' } } : {}),
     missingLayouts: debug ? layouts.filter(id => !debug.layouts.some(layout => layout.id === id)) : null,
     plugins: admitPortablePluginBlocks(platform, values.plugins ?? [], sources.plugins?.() ?? portablePluginRegistry([])).unavailable, problems };

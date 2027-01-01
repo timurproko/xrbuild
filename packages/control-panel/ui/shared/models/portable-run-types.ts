@@ -25,7 +25,11 @@ export interface PortablePointer { rayColor?: string; rayDot?: boolean; dotStyle
 export interface PortableMain { domain?: string }
 export interface PortableMouse { cursor?: CursorStyle; cursorScale?: number }
 export interface PortableHands { presetId: string }
-export interface PortableDebug { layoutIds: string[] }
+/**
+ * Desktop's Debug tab: the chosen layouts, whether the overlay shows them in the app and whether the app draws its close X.
+ * An absent `overlay` or `closeButton` is the app's own choice.
+ */
+export interface PortableDebug { layoutIds?: string[]; overlay?: boolean; closeButton?: boolean }
 /** An absent field is Inherit; a saved `auto`, `off` or scale 1 is an explicit choice. */
 export interface PortableRender extends RenderingChoice { preset?: QualityPreset }
 

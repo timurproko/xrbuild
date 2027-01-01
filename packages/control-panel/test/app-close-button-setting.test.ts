@@ -35,7 +35,7 @@ test('the Debug section offers Close button, and runs and packages carry the cho
   assert.match(section, /registerSection\(\{ key: 'debug', title: 'Debug'/, 'in the Debug section');
   assert.match(section, /<SelectField [\s\S]*?id="settings-debug-overlay"[\s\S]*?name="closeButton" id="settings-close-button"[^>]*defaultChecked=\{closeButton\}/, 'on the Debug row, after Presets and Overlay');
   assert.match(ui, /closeButton: rp\.manifest\?\.closeButton === true/, 'off unless saved on');
-  assert.match(ui, /const on = form\.get\('closeButton'\) === 'on';[\s\S]*?queueAppManifest\(p, previousManifest, \{ \.\.\.m, closeButton: on \}\)/, 'switching it off saves an explicit false, never just removing the choice');
+  assert.match(ui, /runGroupValues\(values, 'debug', \{ closeButton: form\.get\('closeButton'\) === 'on' \}\)/, 'a Desktop Run value; switching it off saves an explicit false, never just removing the choice');
   assert.doesNotMatch(ui, /delete m\.closeButton/);
   assert.match(launch, /closeButtonLaunchParameters\(m\.closeButton\)/, 'a built desktop run passes app-close-button');
   assert.match(runner, /closeButtonLaunchParameters\(req\.closeButton\)/, 'a dev desktop run passes app-close-button');

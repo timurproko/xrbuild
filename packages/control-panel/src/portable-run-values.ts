@@ -50,10 +50,10 @@ const main = group({ domain: (value, field) => {
 const mouse = group({ cursor: when(isCursorStyle), cursorScale: (value, field) => isCursorScale(value) ? Number(value.toFixed(1)) : refuse(field) });
 const pointer = group({ rayColor: when(isPointerColor), rayDot: bool, dotStyle: when(isPointerDotStyle), dotScale: (value, field) => isCursorScale(value) ? Number(value.toFixed(1)) : refuse(field), dotColor: when(isPointerColor), handDot: bool, controllerDot: bool });
 const hands = required('presetId', when(value => validHandPresetId(value) && value !== 'default'));
-const debug = required('layoutIds', (value, field) => {
+const debug = group({ layoutIds: (value, field) => {
   const ids = plainList(value, field, MAX_LAYOUTS);
   return ids.every(id => typeof id === 'string' && LAYOUT.test(id) && id !== 'none') ? [...new Set(ids as string[])].sort() : refuse(field);
-});
+}, overlay: bool, closeButton: bool });
 const render = group({ antialias: rendering('antialias'), ambientOcclusion: rendering('ambientOcclusion'), renderScale: rendering('renderScale'), upscale: rendering('upscale'), upscaler: rendering('upscaler'), eyeWidth: rendering('eyeWidth'), foveation: rendering('foveation'), quality: rendering('quality'), preset: when(isQualityPreset) });
 const governorTuning = Object.fromEntries(GOVERNOR_TUNING.map(setting => [setting.key, when(value => isGovernorTuning(setting, value))]));
 const plugins: Field = value => { const blocks = parsePluginBlocks(value); return blocks.length ? blocks : undefined; };
