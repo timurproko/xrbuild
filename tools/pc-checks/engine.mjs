@@ -19,6 +19,8 @@ import { dialogSettings } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
 import { HEADSET_LAUNCH_PARTS, PREPARATION, partsFor, platformsFor, questReason, selectedParts, stepAt, underSteps } from './parts.mjs';
 import { launchCheck } from './launch-steps.mjs';
+import { familyOf, runsStep, withSplits } from './splits.mjs';
+export { familyOf } from './splits.mjs';
 import * as launchReadings from './launch-readings.mjs';
 import { clock, logFileFor, RunLog, shownPath } from './run-log.mjs';
 export { fileStamp, logFileFor, RunLog, shownPath } from './run-log.mjs';
@@ -71,8 +73,9 @@ export const HANDS_WAIT_S = 360;
 export const HANDS_LATE_S = 15;
 
 // `seconds` is the default of --seconds for the checks that take it; `about` names the length the run will use.
-// `debugOnly`: a check that needs a wearer's answers or a choice of steps, so only Debug Tests runs it.
-export const CHECKS = [
+// `debugOnly`: a check that needs a wearer's answers or a choice of steps, so only Debug Tests runs it. A family split into
+// tests of at most five minutes is listed here once and replaced by its tests (splits.mjs).
+export const CHECKS = withSplits([
   { id: 'hands', title: 'Hands', seconds: 60, about: s => `move a hand for ${s} s; records page and hand rates and the app logs`, minutes: 2 },
   { id: 'delay', title: 'Hand delay', about: () => '60-second hand timeline from camera to display', minutes: 2 },
   { id: 'sync', title: 'Sync render with tracking', about: () => 'on for 60 s, then off for 40 s, with the hand timeline', minutes: 3 },
@@ -100,10 +103,11 @@ export const CHECKS = [
   { id: 'connection', number: 22, debugOnly: true, title: 'Quest connection by cable and Wi-Fi', minutes: 15, about: () => 'sleeps, wakes and reads the Quest over adb itself, reads the Run badge, adb and the Quest\'s power every 3 s through idle, sleep, wake and Play on the cable, Cable after Wi-Fi with the cable left in, and the unplug, Play on a sleeping Quest, the unworn app and the replug over Wi-Fi' },
   { id: 'voice-microphone', number: 27, debugOnly: true, title: 'Voice microphone in the headset', minutes: 5, about: () => 'starts the test copy of a Voice Assistant app on the Quest over the cable and asks what its status line says once the microphone is allowed, whether a spoken command reached the app and whether Push to talk works' },
   { id: 'pointer-input', number: 23, debugOnly: true, title: 'Live Pointer and Input', minutes: 10, about: () => 'starts the test copy of the app on the Quest once per step (Realistic models, Live Pointer, Live Input), changes the Controller switch, Ray pointer\'s and Dot\'s Modes, the pointer\'s look and Input while it runs and asks what you see after each change' },
-];
+]);
 /** A check's number: its place in the list unless it names one, so a number another change holds is never reused. */
 export const numberOf = (c, i) => c.number ?? i + 1;
-function captureSeconds(check, part) {
+function captureSeconds(test, part) {
+  const check = { ...test, id: familyOf(test.id) };
   if (['turn','tune'].includes(check.id)) return part === 'capture' ? check.seconds : undefined;
   if (check.id === 'eyewidth') return part === 'visual' ? undefined : EYE_WIDTH_S;
   if (check.id === 'sync') return part === 'on' ? 60 : 40;
@@ -111,10 +115,10 @@ function captureSeconds(check, part) {
   if (['wake', 'inputs', 'connection', 'pointer-input', 'voice-microphone'].includes(check.id)) return undefined; // Panel observations advance on wearer answers, not the CLI hold timer.
   return {scene:SCENE_S, handpresets:HAND_PRESET_S, cameraview:CAMERA_VIEW_S, delay:60, present:60, shake:60}[check.id] ?? check.seconds;
 }
-export const catalog = () => CHECKS.map((check, index) => ({ id: check.id, title: check.title, number: numberOf(check, index), parts: partsFor(check.id).map(part => ({...part, seconds:captureSeconds(check, part.id)})), platforms: platformsFor(check.id) }));
+export const catalog = () => CHECKS.map((check, index) => ({ id: check.id, title: check.title, number: numberOf(check, index), ...(check.family ? { family: check.family } : {}), parts: partsFor(check.id).map(part => ({...part, seconds:captureSeconds(check, part.id)})), platforms: platformsFor(check.id) }));
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 
-const wants = (options, part) => !options.part || options.part === 'all' || options.part === part;
+const wants = (options, part) => !options.part || options.part === 'all' ? runsStep(options.check, part) : options.part === part;
 function begin(options, part) {
   if (!wants(options, part)) return false;
   context().signal?.throwIfAborted();
@@ -1888,7 +1892,7 @@ function folderSize(folder) {
 
 // A full run's numbered steps: finding the panel, closing the app and the results, and the check's own. Mode: its lane's start, three worn holds and two live switches; Embedded package: checking the prepared package, restoring Wi-Fi and the forward, one put-on for its library and Wi-Fi off steps, the Wi-Fi off step's own and, for the 3-minute step, its wait (with a put-on, a launch and a second instruction when it runs alone); Microphone: its start and the headset's Stop;
 // Input choices: each start, and when the person answers, what collectInputs numbers; App launch: Open, Relaunch and, on Browser and Desktop, Stop while launching, a second press and each monitor (one step for all monitors), which with finding the panel, closing and the results make 8 on Browser and Desktop and 5 on Headset; Recorder photo and Hands: its five; Headset stereo photos: on each link, its start and four live switches; WebXR Hands: the Browser's start, App launch's Open, its take and its ending, and on each link its start, two live switches and two takes. A relaunch repeats steps, so the total grows rather than being passed.
-const STEP_COUNTS = { wake: 5, connection: (_, options) => 3 + selectedParts('connection', options.part).length, 'headset-package': (_, options) => { const ids = selectedParts('headset-package', options.part).map(part => part.id), worn = ids.includes('library') || ids.includes('offline'); return 3 + (worn ? 1 : 0) + (ids.includes('offline') ? 1 : 0) + (ids.includes('three-min') ? (worn ? 1 : 3) : 0) + (ids.some(id => id !== 'library') ? 1 : 0); }, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 9, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: (_, options) => 3 + selectedParts('handlook', options.part).reduce((n, part) => n + (part.id === 'vr' ? 4 : 1), 0), 'pointer-input': 9, launch: (_, options) => options.platform === 'headset' ? 5 : 8, recordings: 8, eyes: (_, options) => 3 + 5 * selectedParts('eyes', options.part).length, 'webxr-hands': (_, options) => 3 + selectedParts('webxr-hands', options.part).reduce((n, part) => n + (part.id === 'browser' ? 4 : 5), 0), 'voice-microphone': 5 };
+const STEP_COUNTS = { wake: 5, connection: (_, options) => 3 + selectedParts(options.check, options.part).length, 'headset-package': (_, options) => { const ids = selectedParts('headset-package', options.part).map(part => part.id), worn = ids.includes('library') || ids.includes('offline'); return 3 + (worn ? 1 : 0) + (ids.includes('offline') ? 1 : 0) + (ids.includes('three-min') ? (worn ? 1 : 3) : 0) + (ids.some(id => id !== 'library') ? 1 : 0); }, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 9, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: (_, options) => 3 + selectedParts('handlook', options.part).reduce((n, part) => n + (part.id === 'vr' ? 4 : 1), 0), 'pointer-input': 9, launch: (_, options) => options.platform === 'headset' ? 5 : 8, recordings: 8, eyes: (_, options) => 3 + 5 * selectedParts('eyes', options.part).length, 'webxr-hands': (_, options) => 3 + selectedParts('webxr-hands', options.part).reduce((n, part) => n + (part.id === 'browser' ? 4 : 5), 0), 'voice-microphone': 5 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
@@ -1898,7 +1902,7 @@ export function executeCheck(options, interaction = {}) {
 
 
 async function captureCheck(options) {
-  const check = CHECKS.find(c => c.id === options.check);
+  const check = CHECKS.find(c => c.id === options.check), family = familyOf(options.check);
   if (!check) throw new Error('Unknown PC check');
   selectedParts(check.id, options.part);
   if (check.id === 'launch' && options.platform === 'headset' && options.part && options.part !== 'all' && !HEADSET_LAUNCH_PARTS.includes(options.part)) throw new Error('This App launch step is for Browser and Desktop; Headset has Open app and Relaunch app.');
@@ -1908,7 +1912,7 @@ async function captureCheck(options) {
   if (Number.isSafeInteger(options.attempt) && options.attempt > 1) options.logFile = options.logFile.replace(/\.txt$/, `-attempt-${options.attempt}.txt`);
   const log = context().createLog?.(options.logFile) ?? new RunLog(options.logFile);
   context().log = log;
-  const counted = STEP_COUNTS[check.id];
+  const counted = STEP_COUNTS[family];
   let n = 0, total = typeof counted === 'function' ? counted(!!context().answer, options) : counted ?? selectedParts(check.id, options.part).length;
   const step = (text, unused, displayInstruction) => { context().instruction?.(text, undefined, displayInstruction); total = Math.max(total, ++n); log.say(`\n[${clock()}] Step ${n} of ${total}: ${text}`); };
   const envPort = Number(process.env.XRB_PANEL_PORT) || null;
@@ -1934,7 +1938,7 @@ async function captureCheck(options) {
       return;
     }
     step('finding the XR Build control panel');
-    const needApp = !['record', 'turn', 'tune'].includes(check.id);
+    const needApp = !['record', 'turn', 'tune'].includes(family);
     // Only an app with a Scene detail App setting can be compared, and Ascendis is the one that has it.
     let panel = check.id === 'headset-package' ? await findHeadsetPackagePanel(options.port ?? envPort) : await findPanel(ports, options.app ?? (check.id === 'scene' ? 'Ascendis' : null), log, { open: !options.port, needApp });
     if (needApp && !panel.project) {
@@ -1968,7 +1972,7 @@ async function captureCheck(options) {
         run.headsetSource = headsetCheckSource(panel.projectsRoot, project.dir, prepared.copy.folder);
         // The copy is reused by the next test, so the page markers this run adds come off again when it ends.
         page = { file: run.headsetSource, text: fs.readFileSync(run.headsetSource, 'utf8') };
-        if (['inputs','pointer-input'].includes(check.id)) fs.appendFileSync(run.headsetSource, '<meta name="app-input-diagnostics" content="counts">');
+        if (['inputs','pointer-input'].includes(family)) fs.appendFileSync(run.headsetSource, '<meta name="app-input-diagnostics" content="counts">');
       }
     } else run = new AppRun(panel, log);
     if (run.copy) {
@@ -1981,12 +1985,12 @@ async function captureCheck(options) {
       }
     }
     run.wear = context().wear;
-    if (!['record', 'mode'].includes(check.id) && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
-    outcome = await RUNNERS[check.id](run, options, step);
+    if (!['record', 'mode'].includes(family) && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
+    outcome = await RUNNERS[family](run, options, step);
     context().signal?.throwIfAborted();
   };
   const io = context(), headset = (options.platform ?? platformsFor(check.id)[0]) === 'headset';
-  const wear = headset && io.ownedOnly ? headsetWear(check.id, text => io.instruction?.(text, undefined, text)) : null;
+  const wear = headset && io.ownedOnly ? headsetWear(family, text => io.instruction?.(text, undefined, text)) : null;
   if (wear) io.wear = wear;
   try { await execution.run(wear ? { ...io, signal: io.signal ? AbortSignal.any([io.signal, wear.signal]) : wear.signal } : io, capture); }
   catch (error) { failure = wear?.signal.aborted && !io.signal?.aborted ? wear.expired : error; }
@@ -2004,7 +2008,7 @@ async function captureCheck(options) {
       } catch (error) { log.record(error.message); throw new Error('Could not confirm cancellation of the owned preparation. The test copy was kept.'); }
     }
     const logs = run ? await run.close() : { panelLines: [], hostLines: null };
-    const putBack = !['headset', 'render', 'wake', 'mode', 'eyes', 'inputs', 'connection', 'pointer-input', 'voice-microphone'].includes(check.id) && run ? await run.restorePlatform() : null;
+    const putBack = !['headset', 'render', 'wake', 'mode', 'eyes', 'inputs', 'connection', 'pointer-input', 'voice-microphone'].includes(family) && run ? await run.restorePlatform() : null;
     if (page) { try { fs.writeFileSync(page.file, page.text); } catch (error) { failure ??= error; log.record(`Could not restore the test copy's page: ${error.message}`); } }
     step('results');
     log.say(LINE);

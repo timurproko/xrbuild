@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Job } from './jobs.ts';
 import type { PackagerSetupStatus, PackagerSetupStep } from '../ui/shared/models/package-setup.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { catalog, executeCheck, headsetPackageIdentity, prerequisitesFor, wifiOnly, type CheckIO, type Finding, type TestWait } from '@xr-build/pc-checks/engine';
+import { catalog, executeCheck, familyOf, headsetPackageIdentity, prerequisitesFor, wifiOnly, type CheckIO, type Finding, type TestWait } from '@xr-build/pc-checks/engine';
 import { HttpError, readJson, sendJson } from './http.ts';
 import { runtimeBlock } from '../ui/shared/models/runtime-block.ts';
 import { brokenResult, missingResult, shareReading, stageOf } from './debug-test-readings.ts';
@@ -119,7 +119,7 @@ export class DebugTests {
     if (!spec || typeof part !== 'string' || part !== 'all' && !spec.parts.some(p => p.id === part) || typeof platform !== 'string' || !spec.platforms.includes(platform) || typeof app !== 'string' || app.length > 200) throw new HttpError(400, 'Choose a compatible test, part and platform.');
     const exe = spec.id === 'installed-package' && body.exe === this.selectedExe?.id ? this.selectedExe : null;
     if (spec.id === 'installed-package' && !exe) throw new HttpError(400, 'Choose the installed Windows application first.');
-    if (spec.id !== 'installed-package' && !['record','turn','tune'].includes(spec.id) && !app) throw new HttpError(400, 'Choose a workspace app.');
+    if (spec.id !== 'installed-package' && !['record','turn','tune'].includes(familyOf(spec.id)) && !app) throw new HttpError(400, 'Choose a workspace app.');
     if (this.active || this.pending || this.closing || this.ports.busy()) throw new HttpError(409, 'Stop the existing run before starting a test.');
     if (this.installing) throw new HttpError(409, 'Wait for the install under Prerequisites to finish.');
     this.pending = true;
@@ -263,7 +263,7 @@ export class DebugTests {
     const faults: string[] = [], fault = (text: string | null) => { if (text && !faults.includes(text)) faults.push(text); };
     // What the check took that is not a valid reading, each as a short sentence: the run's reason when it reads incomplete.
     const gaps: string[] = [];
-    const startedParts: string[] = [], bench = ['turn','tune'].includes(run.check);
+    const startedParts: string[] = [], bench = ['turn','tune'].includes(familyOf(run.check));
     const parts = choices.find(c=>c.id === run.check)!.parts.filter(p=>run.part === 'all' || p.id === run.part);
     // Each step's own result: what the check found under a step marks that step alone. A finding no step can be given to
     // leaves out every step without one of its own, since any of them could be its step.
@@ -337,7 +337,7 @@ export class DebugTests {
         let short = false;
         if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) short = true;
         if ((run.check === 'mode' || run.check === 'eyes') && evidence.label === 'Output' && evidence.modeAvailable !== true) short = true;
-        if (run.check === 'pointer-input' && (evidence.saved ? evidence.saved.changed === null || evidence.saved.temporaryCleared === null : !evidence.diagnostic || evidence.hands === null)) short = true;
+        if (familyOf(run.check) === 'pointer-input' && (evidence.saved ? evidence.saved.changed === null || evidence.saved.temporaryCleared === null : !evidence.diagnostic || evidence.hands === null)) short = true;
         if (evidence.wake && (!evidence.wake.woke || !evidence.wake.handedBack || !evidence.wake.page || !evidence.wake.entry || !evidence.wake.drew || evidence.wake.lease === null || evidence.wake.wearer === null)) short = true;
         if (evidence.label === 'Rendering' && (!evidence.renderBefore || evidence.renderAfter?.some(v=>!v || v.foveation === null))) short = true;
         if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) short = true;

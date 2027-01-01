@@ -1,5 +1,8 @@
 export interface CheckPart { id: string; name: string; seconds?: number }
-export interface CheckItem { id: string; title: string; number: number; parts: CheckPart[]; platforms: string[] }
+/** `family`: the test a split test came from (splits.mjs), whose runner and Prerequisites it uses. */
+export interface CheckItem { id: string; title: string; number: number; family?: string; parts: CheckPart[]; platforms: string[] }
+/** The family whose runner, substeps and Prerequisites a test uses: its own id unless it is split (splits.mjs). */
+export function familyOf(id: string): string;
 /** What a test prepares before Play, each a Prerequisites row (parts.mjs); a check is handed it in CheckOptions.prepared. */
 export type PreparationId = 'app-copy' | 'test-package' | 'test-install' | 'exe' | 'quest-wifi';
 export const PREPARATION: Readonly<Record<string, string>>;

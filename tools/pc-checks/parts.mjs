@@ -1,5 +1,6 @@
 import { MODE_PARTS } from './mode-matrix.mjs';
 import { buildNeedsFor } from './build-needs.mjs';
+import { familyOf, runsStep } from './splits.mjs';
 const specs = {
   inputs: [['hands', 'Hands only'], ['controllers', 'Controllers only'], ['both', 'Both']],
   handlook: [['vr','Hands preset · VR'], ['mr','Hands preset · MR']],
@@ -27,12 +28,15 @@ const specs = {
 const headset = new Set(['inputs','handlook','mode','eyes','webxr-hands','render','headset','wake','headset-package','connection','pointer-input','voice-microphone']);
 /** The App launch steps a Headset run has: the readings and the three added steps are for Browser and Desktop. */
 export const HEADSET_LAUNCH_PARTS = ['open', 'reopen'];
-export const platformsFor = id => id === 'launch' ? ['desktop','browser','headset'] : [headset.has(id) ? 'headset' : 'desktop'];
-export function partsFor(id) { return specs[id].map(([id, name]) => ({ id, name })); }
+export const platformsFor = id => id === 'launch' ? ['desktop','browser','headset'] : [headset.has(familyOf(id)) ? 'headset' : 'desktop'];
+/** Every step of a family, in the order its runner takes them, whichever of its tests runs (splits.mjs). */
+export function stepsOf(family) { return specs[family].map(([id, name]) => ({ id, name })); }
+/** The steps of a test: its family's, less those a split leaves to the family's other tests. */
+export function partsFor(id) { return stepsOf(familyOf(id)).filter(part => runsStep(id, part.id)); }
 /** What `list` finds in each row, under the step `partOf` gives that row, so each step of a run shows its own result. */
 export const underSteps = (rows, partOf, list) => rows.flatMap(row => list([row]).map(text => ({ part: partOf(row), text })));
 /** The step of a check whose steps follow `table` in order, for a row copied from that table. */
-export const stepAt = (check, table, row) => partsFor(check)[table.findIndex(entry => entry.name === row.name)]?.id;
+export const stepAt = (check, table, row) => stepsOf(familyOf(check))[table.findIndex(entry => entry.name === row.name)]?.id;
 /**
  * The preparation rows a test declares, each a Prerequisites row the panel makes ready before Play with its own button and
  * progress (packages/control-panel/src/debug-test-preparation.ts). After Play a test only reads the rows again and starts
@@ -50,11 +54,12 @@ const WIFI_PARTS = { headset: ['wifi'], connection: ['recovery', 'wifi'], eyes: 
 /** A step that runs over Wi-Fi alone, with no cable: its last Prerequisites row is the Quest connected over Wi-Fi. */
 export const wifiOnly = (check, part = 'all') => part === 'wifi' && ['eyes', 'webxr-hands'].includes(check);
 export function preparationFor(check, platform, part = 'all') {
-  if (check === 'headset-package') return ['test-package', 'test-install'];
-  if (check === 'installed-package') return ['exe'];
+  const family = familyOf(check);
+  if (family === 'headset-package') return ['test-package', 'test-install'];
+  if (family === 'installed-package') return ['exe'];
   // The camera tests run no app: the person's recording is the test's first step, and the replays need only the builds.
-  if (['record', 'turn', 'tune'].includes(check)) return [];
-  const wifi = platform === 'headset' && (WIFI_PARTS[check] ?? []).some(id => part === 'all' || part === id);
+  if (['record', 'turn', 'tune'].includes(family)) return [];
+  const wifi = platform === 'headset' && (WIFI_PARTS[family] ?? []).some(id => runsStep(check, id) && (part === 'all' || part === id));
   return wifi ? ['app-copy', 'quest-wifi'] : ['app-copy'];
 }
 /**
@@ -65,11 +70,12 @@ export function preparationFor(check, platform, part = 'all') {
  * A test never installs, rebuilds, updates or accepts a license in its own window.
  */
 export function prerequisitesFor(check, platform, part = 'all') {
-  if (check === 'headset-package') return ['headset-setup'];
+  const family = familyOf(check);
+  if (family === 'headset-package') return ['headset-setup'];
   const builds = buildNeedsFor(check, part);
   if (builds.length) return builds;
-  if (platform !== 'headset' || check === 'webxr-hands' && part === 'browser') return [];
-  const runtime = check === 'mode' || check === 'eyes' || check === 'webxr-hands';
+  if (platform !== 'headset' || family === 'webxr-hands' && part === 'browser') return [];
+  const runtime = family === 'mode' || family === 'eyes' || family === 'webxr-hands';
   return runtime ? ['adb', 'xr-build-dev'] : ['adb'];
 }
 /** Why a headset check cannot use the Quest it read: without Android platform-tools it names them, never an install. */

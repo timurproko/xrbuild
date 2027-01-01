@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SHAKE_VARIANTS, SMOOTHING } from './summaries.mjs';
+import { familyOf, runsStep } from './splits.mjs';
 
 export const BENCH_EXE = 'input-tracker-bench.exe';
 export const benchExeFolder = workspace => path.join(workspace ?? '', 'plugins', 'input-tracker', 'bin');
@@ -71,9 +72,10 @@ export function benchCommandsFor(check, part = 'all') {
  * Ascendis) and 'smoothing' (the Smoothing layer, for the shake variants that run it).
  */
 export function buildNeedsFor(check, part = 'all') {
-  if (check === 'cameraview') return ['host', 'hand-tracker'];
-  if (check === 'record') return ['camera-recorder', 'bench-hands'];
-  if (check === 'turn' || check === 'tune') return ['host', 'hand-tracker', 'camera-recorder', 'bench-hands', 'ascendis'];
-  if (check === 'shake' && SHAKE_VARIANTS.some(v => v.layer && (part === 'all' || v.file === part))) return ['smoothing'];
+  const family = familyOf(check);
+  if (family === 'cameraview') return ['host', 'hand-tracker'];
+  if (family === 'record') return ['camera-recorder', 'bench-hands'];
+  if (family === 'turn' || family === 'tune') return ['host', 'hand-tracker', 'camera-recorder', 'bench-hands', 'ascendis'];
+  if (family === 'shake' && SHAKE_VARIANTS.some(v => v.layer && runsStep(check, v.file) && (part === 'all' || v.file === part))) return ['smoothing'];
   return [];
 }
