@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Local diagnostic history and exact report references
-Results SHALL present finalized runs by test with Jobs outcome colours and show the report, its exact reference, and the saved evidence for each step. Each run SHALL keep its files in one folder named for its test and run, and offer one ZIP of its shareable files before the individual file actions. Raw private captures SHALL stay local and the Logs drawer SHALL show events only. Finished runs SHALL be deletable after confirmation.
+Results SHALL present finalized runs by test with Jobs outcome colours and show one JSON report followed by the saved files. The report SHALL retain each accepted question and answer with private PC details removed. Each run SHALL keep its files in one folder named for its test and run, and offer one ZIP of its shareable files before the individual file actions. Raw private captures SHALL stay local and the Logs drawer SHALL show events only. Finished runs SHALL be deletable after confirmation.
 
 #### Scenario: Resolve evidence
 - **WHEN** an authorized reader resolves an exact reference or a matching finalized run newer than its baseline
@@ -13,7 +13,7 @@ Results SHALL present finalized runs by test with Jobs outcome colours and show 
 
 #### Scenario: Open a finalized result
 - **WHEN** a person expands a saved run
-- **THEN** they can read its end reason, step outcomes, observations and report text
+- **THEN** they can read its JSON report with its observations and copy its text
 - **AND** the first file row is a ZIP named for the check and run date and time
 
 #### Scenario: Copy one saved file
@@ -28,7 +28,7 @@ Results SHALL present finalized runs by test with Jobs outcome colours and show 
 
 #### Scenario: Keep private material local
 - **WHEN** a check log is written or a saved artifact is prepared for sharing
-- **THEN** private PC details, free-form private notes, private process transcripts and raw camera recordings do not enter the share
+- **THEN** private PC details, legacy private notes, private process transcripts and raw camera recordings do not enter the share
 - **AND** the original files from older runs remain unchanged
 
 #### Scenario: Delete a run
