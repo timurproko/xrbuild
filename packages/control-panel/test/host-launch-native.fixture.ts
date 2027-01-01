@@ -48,7 +48,7 @@ async function realHostRun(t: test.TestContext, chooseMonitor: boolean) {
   if (reply.status === 202) { const job = await f.done(reply.json.id); assert.equal(job.state, 'done', job.error); }
   else assert.equal(reply.status, 200, JSON.stringify(reply.json));
   const runner = f.panel.runner, { pid } = runner.state() as { pid: number };
-  const stop = async () => { await f.client.request('POST', '/api/run/stop', {}); };
+  const stop = async () => f.client.request('POST', '/api/run/stop', {});
   t.after(async () => { await stop().catch(() => {}); });
   return { f, runner, pid, host, stop, launched, readyMs: Date.now() - pressedAt };
 }
@@ -68,8 +68,11 @@ for (const chooseMonitor of [false, true]) test(`Run ${chooseMonitor ? 'on a cho
     console.log(`real host early exit: ${second.state().warning} (${Date.now() - began} ms)`);
     assert.equal(second.state().phase, 'idle');
   }
-  await stop();
+  const stopped = await stop();
+  assert.equal(stopped.status, 200, JSON.stringify(stopped.json));
   assert.equal(runner.state().phase, 'idle');
+  const last = runner.state().last;
+  assert.ok(last && last.exitCode === 0 && last.forced === false, `this host ended on its own, not by force: ${JSON.stringify(last && { exitCode: last.exitCode, forced: last.forced })}`);
   for (let i = 0; i < 100 && await hostsLeft(host) > 0; i++) await sleep(100);
   assert.equal(await hostsLeft(host), 0, 'no host process is left after Stop');
 });

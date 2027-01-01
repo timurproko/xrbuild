@@ -6,7 +6,7 @@ import { processSnapshot, findDescendants, fileTimeOf, endProcessByIdentity, UNB
 export interface DevTree { child: ChildProcess; since: bigint; deadline?: number; root: bigint | null; members: Map<number, bigint>; unknown: boolean; ending?: boolean; inflight: Promise<void> | null; next: Promise<void> | null; timer?: ReturnType<typeof setInterval>; look: (fresh?: boolean) => Promise<void> }
 
 /** What the tracker needs from its runner. */
-export interface DevTreeHost { log(line: string): void; alive(pid: number): boolean }
+export interface DevTreeHost { log(line: string): void }
 
 export class DevTrees {
   private readonly host: DevTreeHost;
@@ -31,7 +31,7 @@ export class DevTrees {
     if (other && !failures.length) throw other;
     if (failures.length) throw new Error(`${other ? `${other.message}; ` : ''}${STOP_UNCONFIRMED}${failures.join('; ')}`);
   }
-  /** Ends the Dev tree of `pid` in the background; Stop answers only once each has ended, and fails if a process survived. */
+  /** Ends the Dev tree of `pid` in the background; Stop answers once each has reported its result (or the bounded backstop passed), and fails when a process is reported or found still running; an unreported end is not verified. */
   retire(pid: number, rootGone = false): void {
     const kill = this.end(pid, rootGone).then(failure => { if (failure) this.devFailures.push(failure); }).finally(() => { this.devKills.delete(kill); });
     this.devKills.add(kill);
@@ -50,7 +50,7 @@ export class DevTrees {
     const until = Date.now() + this.confirmMs;
     if (tree) {
       tree.ending = true; tree.deadline = until; clearInterval(tree.timer);
-      // A last look while the root still stands sees the whole chain; one that does not answer in time leaves the membership uncertain.
+      // A last look while the root still stands sees the chain it can read; one that does not answer in time leaves the membership uncertain.
       const looked = await this.within(tree.look(true).then(() => true), until);
       if (!looked) tree.unknown = true;
     }
@@ -89,7 +89,7 @@ export class DevTrees {
    */
   async endMembers(tree: DevTree, until: number): Promise<number[] | null> {
     const ended = new Set<number>();
-    // A command that reaches the budget is ended with it (its own timeout), given a timeout no longer than the budget; no read starts once the budget is spent.
+    // A command that reaches the budget is ended with it (its own timeout), given a timeout no longer than the budget; a read or signal that was waiting is not started once the budget is spent.
     const read = () => Date.now() >= until ? Promise.resolve(null) : this.within(this.snapshot(this.budget(until)), until);
     let last: number[] | null = null;
     const failed = new Set<number>();
@@ -116,7 +116,7 @@ export class DevTrees {
     }
   }
   budget(until: number): number { return Math.max(1, until - Date.now()); }
-  /** Every command here carries the remaining budget as its own timeout, so it ends by the deadline and its end is what this waits for; the grace only backs up a command that never reports. */
+  /** Every command here carries the remaining budget as its own timeout, so it is expected to end by the deadline and this waits for its report; the grace only backs up a command that never reports, and one still running after it is not joined. */
   commandGraceMs = 1_000;
   readonly abandoned: Array<Promise<unknown>> = [];
   async within<T>(work: Promise<T>, until: number): Promise<T | null> {
@@ -138,7 +138,7 @@ export class DevTrees {
     const once = async () => {
       const heldBefore = this.handleHeld(tree);
       // The last look of a retirement runs inside its budget like every other command.
-      // Every look carries a timeout no longer than the retirement's, so one still running when Stop comes ends within that bound.
+      // Every look carries a timeout no longer than the retirement's, so one still running when Stop comes is expected to end within that bound.
       const rows = await this.snapshot(tree.deadline === undefined ? Math.min(15_000, this.confirmMs) : this.budget(tree.deadline));
       if (!rows) { tree.unknown = true; return; }
       const seen = findDescendants(rows, root, this.rootBinding(tree, heldBefore && this.handleHeld(tree)), tree.members, since);
@@ -168,7 +168,7 @@ export class DevTrees {
       this.retire(root, true);
     });
   }
-  /** Dev server kills started by `stopDev`; Stop answers only once each has ended, and fails if a process survived. */
+  /** Dev server retirements started in the background; Stop waits for each one's result and fails when a process was reported or found still running. */
   readonly devKills = new Set<Promise<void>>();
   /** What those kills could not confirm ended, kept after a kill finished until a Stop reported it. */
   readonly devFailures: string[] = [];

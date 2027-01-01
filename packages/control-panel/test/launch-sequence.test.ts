@@ -450,7 +450,7 @@ test('a request body that is refused after the lock was taken logs the time the 
 
 test('the whole failure line stays within its limit, keeping the app, each stage time, the cause and the last evidence, whatever the app label and output', () => {
   const { lines, clock, sequence } = sequenceWithClock();
-  const launch = sequence.begin(`${'long-path/'.repeat(100)}app`, 'Browser');
+  const launch = sequence.begin(`marker-one/${'long-path/'.repeat(100)}app`, 'Browser');
   for (const [step, at] of [['admission', 110], ['queue', 340], ['prerequisites', 1000], ['body', 1730]] as const) { clock.now = at; launch.enter(step); }
   clock.now = 2500;
   const output = Array.from({ length: 12 }, (_, i) => `output line ${i} ${'y'.repeat(300)}`); output.push('the last line of evidence');
@@ -458,7 +458,8 @@ test('the whole failure line stays within its limit, keeping the app, each stage
   launch.fail(new Error(`the cause ${'z'.repeat(1000)}`));
   const line = lines[0]!;
   assert.ok(line.length <= 2000, `${line.length} characters`);
-  assert.match(line, /^\[panel\] Browser launch of long-path\/long-path\//, 'the app stays identifiable');
+  assert.match(line, /^\[panel\] Browser launch of marker-one\/long-path\//, 'the app stays identifiable by its distinctive start');
+  assert.equal(lines.length, 1); assert.doesNotMatch(line, /[\r\n]/, 'one physical line');
   assert.match(line, /failed at body \(door 110 ms, admission 230 ms, queue 660 ms, prerequisites 730 ms, body 770 ms\): the cause z+/);
   assert.ok(line.endsWith('the last line of evidence'), line.slice(-120));
 });

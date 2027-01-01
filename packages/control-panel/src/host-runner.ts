@@ -556,7 +556,7 @@ export class HostRunner extends EventEmitter {
     if (this.dev?.pid && this.dev.exitCode === null) this.devTracker.retire(this.dev.pid);
     this.dev = null;
   }
-  readonly devTracker = new DevTrees({ log: line => this.addLog(line), alive: pid => this.processAlive(pid) });
+  readonly devTracker = new DevTrees({ log: line => this.addLog(line) });
 
   /** Clean stop; forced only if the host is still there after the grace period. */
   async stop(graceMs = STOP_GRACE_MS): Promise<void> {
