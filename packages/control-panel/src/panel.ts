@@ -39,7 +39,7 @@ import { type DiscoverySnapshot } from './plugin-discovery.ts';
 import { cleanWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput } from './project-build.ts';
 import { assertUserRoot, assertWritablePath } from './project-access.ts';
-import { downloadVoiceFiles, missingVoiceFiles, requireVoiceFiles, selectVoiceFiles, voiceFiles } from './voice-model-store.ts';
+import { downloadVoiceFiles, missingVoiceFiles, requireVoiceFiles, selectVoiceFiles, voiceFiles, voiceStoreRoot } from './voice-model-store.ts';
 import { acceptGemmaTerms, gemmaTermsAccepted } from './voice-terms.ts';
 import { projectComponentGroups } from './component-settings.ts';
 import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, editedCoreCopies, refreshCoreCopies } from './core-copies.ts';
