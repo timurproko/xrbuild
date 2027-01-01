@@ -382,7 +382,7 @@ async function stationRestart(t: TestContext, { freshDocument, removed = false, 
       plugins: { station: { id: 'com.example.viewer', title: 'Viewer Demo', version: '0.1.8' } } });
     await writeWorkspaceFile(f.workspace.checkout, 'projects/apps/viewer/dist/index.html', '<title>Viewer</title>');
     await f.original.panel.loadInitialServices();
-    let seen: { before: Shown; during: Shown[]; after: Shown; drawerBefore: string | null; drawerDuring: (string | null)[] } | undefined;
+    let seen: { before: Shown; during: Shown[]; after: Shown; drawerBefore: string | null; drawerDuring: (string | null)[]; underline: { selected: string; under: string | null } } | undefined;
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         addEventListener('pagereveal', event => event.viewTransition?.skipTransition(), { once: true });
@@ -433,7 +433,12 @@ async function stationRestart(t: TestContext, { freshDocument, removed = false, 
       for (let look = 0; look < 80 && JSON.stringify(withoutCards(await shown())) !== wanted; look++) await sleep(100);
       const final = await settled();
       await snap('after');
-      seen = { before, during, after: final, drawerBefore, drawerDuring };
+      // The tab the underline sits under: the strip's tab whose box holds the indicator's centre.
+      const underline = await evaluate(`(() => { const strip = document.querySelector('.project-workflow-tabs'), tabs = [...strip.querySelectorAll('[role=tab]')].filter(tab => !tab.hidden);
+        const mark = strip.querySelector('.ds-tab-indicator')?.getBoundingClientRect(), centre = mark ? mark.left + mark.width / 2 : null;
+        const under = tabs.find(tab => { const box = tab.getBoundingClientRect(); return centre !== null && centre >= box.left && centre <= box.right; });
+        return { selected: strip.querySelector('[role=tab][aria-selected=true]')?.textContent.trim(), under: under?.textContent.trim() ?? null }; })()`) as { selected: string; under: string | null };
+      seen = { before, during, after: final, drawerBefore, drawerDuring, underline };
     });
     return seen!;
   } finally { workspaceBuild.resolve(); reload.resolve(); extensionRead.resolve(); }
@@ -461,9 +466,10 @@ test('a reloaded page keeps the console drawer on a plugin tab while XR Build re
 test('a plugin an Update removed goes once the new panel has loaded', options, async t => {
   const gone = { tabs: ['Run', 'Publish', 'Build'], platforms: ['Desktop', 'Station (chosen) (unavailable)'], embedded: false, title: null, version: null, build: null,
     runControls: [], consoleTabs: ['Jobs', 'Logs', 'Debug'] };
-  const { before, after } = await stationRestart(t, { freshDocument: true, removed: true, after: gone });
+  const { before, after, underline } = await stationRestart(t, { freshDocument: true, removed: true, after: gone });
   assert.deepEqual(withoutCards(before), STATION_BUILD, 'the Build tab before the Update');
   assert.deepEqual(withoutCards(after), gone, 'the Build tab once the new panel has loaded');
+  assert.deepEqual(underline, { selected: 'Build', under: 'Build' }, 'the selected-tab underline sits under the selected tab');
 });
 
 // Found by an intermittent CI failure: a status bar read begun before the disconnect answered after it and closed the notice.
