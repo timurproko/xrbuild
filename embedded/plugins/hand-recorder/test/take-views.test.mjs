@@ -49,17 +49,17 @@ async function service(t, userHome, extra = {}) {
 }
 /** Counts how many times the take's own file is opened, and how many bytes are read from it, while `work` runs. */
 async function reading(file, work) {
-  const original = fs.open; let opens = 0, bytes = 0;
+  const original = fs.open; let opens = 0, bytes = 0, blocks = 0;
   fs.open = async (name, ...rest) => {
     const handle = await original(name, ...rest);
     if (path.resolve(String(name)) === path.resolve(file)) {
       opens++; const read = handle.read.bind(handle);
-      handle.read = async (...args) => { const result = await read(...args); bytes += result.bytesRead; return result; };
+      handle.read = async (...args) => { const result = await read(...args); bytes += result.bytesRead; blocks++; return result; };
     }
     return handle;
   };
   try { await work(); } finally { fs.open = original; }
-  return { opens, bytes };
+  return { opens, bytes, blocks };
 }
 const floats = base64 => new Float32Array(new Uint8Array(Buffer.from(base64, 'base64')).buffer);
 const doubles = base64 => new Float64Array(new Uint8Array(Buffer.from(base64, 'base64')).buffer);
@@ -112,8 +112,9 @@ test('a large version 2 take opens in one pass when its header comes first and r
   const size = (await fs.stat(first)).size;
   assert.ok(size > 1_000_000, `${size} bytes spans many blocks`);
   for (const [file, passes] of [[first, 1], [last, 2]]) {
-    let reader; const { bytes } = await reading(file, async () => { reader = await openRecording(file); }); t.after(() => reader.close());
+    let reader; const { bytes, blocks } = await reading(file, async () => { reader = await openRecording(file); }); t.after(() => reader.close());
     assert.equal(reader.stats.events, 6000);
+    assert.ok(blocks >= passes * Math.floor(size / 65536) && blocks <= passes * Math.ceil(size / 65536) + passes, `${path.basename(file)}: ${blocks} block reads of a ${size}-byte file for ${passes} pass(es)`);
     assert.ok(bytes <= passes * size && bytes > (passes - 0.5) * size, `${path.basename(file)}: ${bytes} bytes read of ${size}, expected ${passes} pass(es)`);
   }
 });
@@ -511,6 +512,13 @@ test('a take edited in place after it was linked into the library, with its size
   assert.equal((await new RecordingLibrary(handsPlace(userHome)).list()).length, 0, 'no metadata was published for it');
 });
 
+test('a take that grows between the look at its path and the open is refused before anything is hashed', { skip: !apiFile }, async t => {
+  const dir = await scratch(t), file = path.join(dir, 'take.json'), open = fs.open;
+  await fs.writeFile(file, 'a'.repeat(4096));
+  fs.open = async (target, ...rest) => { if (path.resolve(String(target)) === path.resolve(file)) await fs.appendFile(file, 'b'); return open(target, ...rest); };
+  try { await assert.rejects(pinnedRead(file), /not the expected file/); } finally { fs.open = open; }
+});
+
 test('a take edited after its digest was checked, while its metadata is being written, is not completed and keeps its journal', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), write = RecordingLibrary.prototype.writeMeta; let edited = null;
   // The digest was checked and the file bound; the edit lands during the next publication step, with size and modification time put back.
@@ -523,6 +531,7 @@ test('a take edited after its digest was checked, while its metadata is being wr
   const names = await fs.readdir(path.dirname(edited));
   assert.ok(names.some(name => name.startsWith('.partial-')), 'the journal is kept');
   assert.ok(!names.some(name => name.endsWith('.still.json')), 'no still for bytes nobody verified');
+  assert.equal((await new RecordingLibrary(handsPlace(userHome)).list()).length, 0, 'the metadata this attempt published is taken back, so the failed save is not listed');
 });
 
 test('a journal copy whose removal failed is removed by the next clean-up of the same take and frees its space, and no other folder is touched', { skip: !apiFile }, async t => {
@@ -532,18 +541,28 @@ test('a journal copy whose removal failed is removed by the next clean-up of the
   await fs.mkdir(lookalike); await fs.mkdir(other, { recursive: true });
   // An ordinary folder under this take's retired-copy name with no proof that it was retired as redundant may be something else: it stays.
   await fs.mkdir(unproven); await fs.writeFile(path.join(unproven, 'manifest.json'), '{}');
+  // Proof files that prove nothing: one that cannot be read, and one naming another directory.
+  const malformed = path.join(root, '.retired', `${entry.id}-${'3'.repeat(36)}`), foreign = path.join(root, '.retired', `${entry.id}-${'4'.repeat(36)}`);
+  await fs.mkdir(malformed); await fs.writeFile(`${malformed}.retired.json`, '{');
+  await fs.mkdir(foreign); await fs.writeFile(`${foreign}.retired.json`, JSON.stringify({ version: 1, id: entry.id, hash: 'x', dev: 0, ino: 1 }));
   // A link in the retired folder under this take's own name, standing for a folder that is not a retired copy: it is never followed or removed.
   const outside = path.join(root, 'outside-folder'), linked = path.join(root, '.retired', `${entry.id}-${'1'.repeat(36)}`);
   await fs.mkdir(outside); await fs.writeFile(path.join(outside, 'keep.txt'), 'x'); await fs.symlink(outside, linked, 'junction');
   const remove = fs.rm; let refused = 0;
   fs.rm = async (target, ...rest) => { if (path.dirname(String(target)) === path.join(root, '.retired') && String(target).includes(entry.id) && !refused++) throw new Error('the copy is held'); return remove(target, ...rest); };
   try { await assert.rejects(removeVerifiedJournal(root, entry.id, { raw }), /the copy is held/, 'a failed removal is reported, so it is tried again'); } finally { fs.rm = remove; }
-  const left = async () => (await fs.readdir(path.join(root, '.retired'))).filter(name => name.startsWith(entry.id) && !name.endsWith('.retired.json') && name !== path.basename(linked) && name !== path.basename(unproven));
+  const left = async () => (await fs.readdir(path.join(root, '.retired'))).filter(name => name.startsWith(entry.id) && !name.endsWith('.retired.json') && name !== path.basename(linked) && name !== path.basename(unproven) && name !== path.basename(malformed) && name !== path.basename(foreign) && !name.endsWith('-aside'));
   assert.equal((await left()).length, 1, 'the failed removal left one retired copy');
   await assert.rejects(fs.stat(writer.dir), { code: 'ENOENT' });
+  // A different ordinary folder moved into the retired copy's name, with the original proof still beside it, is not the copy that was retired.
+  const [copy] = await left(), place = path.join(root, '.retired', copy), aside = `${place}-aside`;
+  await fs.rename(place, aside); await fs.mkdir(place); await fs.writeFile(path.join(place, 'other.txt'), 'x');
+  await removeVerifiedJournal(root, entry.id, { raw });
+  await fs.access(path.join(place, 'other.txt')); await fs.access(aside);
+  await fs.rm(place, { recursive: true }); await fs.rename(aside, place);
   await removeVerifiedJournal(root, entry.id, { raw });
   assert.deepEqual(await left(), [], 'the copy is gone');
-  await fs.access(lookalike); await fs.access(other); await fs.access(path.join(outside, 'keep.txt')); await fs.access(path.join(unproven, 'manifest.json'));
+  await fs.access(lookalike); await fs.access(other); await fs.access(path.join(outside, 'keep.txt')); await fs.access(path.join(unproven, 'manifest.json')); await fs.access(malformed); await fs.access(foreign);
   assert.ok((await fs.lstat(linked)).isSymbolicLink(), 'the link itself is untouched');
 });
 

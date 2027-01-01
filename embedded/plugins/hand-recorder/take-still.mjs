@@ -157,24 +157,37 @@ async function removeOnce(root, id, { raw, hash = null, identity = null }) {
   // renamed folder is then deleted, which can fail or stop half way without recovery ever seeing it.
   const retired = path.join(retiredRoot(root), `${id}-${randomUUID()}`);
   // The proof that this copy was retired as redundant is written first and kept beside it, never inside it, where a partial removal could take it.
-  try { await ordinaryDirectory(retiredRoot(root), true); await fs.writeFile(proofOf(retired), JSON.stringify({ version: 1, id, hash: digest }), { flag: 'wx' }); await fs.rename(dir, retired); } catch (error) { await fs.rm(proofOf(retired), { force: true }); await fs.rm(lockFile, { force: true }); throw error; }
+  try {
+    const folder = await fs.lstat(dir);
+    await ordinaryDirectory(retiredRoot(root), true);
+    await fs.writeFile(proofOf(retired), JSON.stringify({ version: 1, id, hash: digest, dev: folder.dev, ino: folder.ino }), { flag: 'wx' });
+    await fs.rename(dir, retired);
+  } catch (error) { await fs.rm(proofOf(retired), { force: true }); await fs.rm(lockFile, { force: true }); throw error; }
   // A removal that fails leaves the copy where only this code looks, and the next clean-up of the take finishes it.
-  await removeOwned(retired);
+  await removeOwned(retired, id);
   return true;
 }
 const retiredRoot = root => path.join(root, '.retired');
 const proofOf = copy => `${copy}.retired.json`;
-/** Removes a retired copy only while it is an ordinary directory with its proof file beside it; anything else of that name is left alone. */
-async function removeOwned(copy) {
-  const stat = await fs.lstat(copy).catch(missing), proof = await fs.lstat(proofOf(copy)).catch(missing);
-  if (stat?.isDirectory() && !stat.isSymbolicLink() && proof?.isFile() && !proof.isSymbolicLink()) await fs.rm(copy, { recursive: true, force: true });
-  if (!await fs.lstat(copy).catch(missing) && proof?.isFile()) await fs.rm(proofOf(copy), { force: true });
+/**
+ * Removes a retired copy only while it is the very directory its proof file names: an ordinary directory whose device and inode are
+ * the ones recorded when it was retired, which survive a removal that stopped half way. A folder moved into the name later, or a
+ * proof that cannot be read, authorizes nothing.
+ */
+async function removeOwned(copy, id) {
+  const stat = await fs.lstat(copy).catch(missing), proofFile = proofOf(copy), proof = await fs.lstat(proofFile).catch(missing);
+  if (!proof?.isFile() || proof.size > 1024) return;
+  if (!stat) { await fs.rm(proofFile, { force: true }); return; }
+  let value; try { value = JSON.parse(await fs.readFile(proofFile, 'utf8')); } catch { return; }
+  const owned = value?.version === 1 && value.id === id && typeof value.hash === 'string' && stat.isDirectory() && !stat.isSymbolicLink() && value.dev === stat.dev && value.ino === stat.ino;
+  if (owned) { await fs.rm(copy, { recursive: true, force: true }); await fs.rm(proofFile, { force: true }); }
 }
 /** Finishes the removal of this take's own retired journal copies, which live only in the folder this code retires them into. */
 async function sweepRetired(root, id) {
-  const own = new RegExp(`^${id}-[0-9a-f-]{36}$`), folder = retiredRoot(root);
+  const own = new RegExp(`^${id}-[0-9a-f-]{36}(\\.retired\\.json)?$`), folder = retiredRoot(root);
   try { await ordinaryDirectory(folder); } catch { return; }
-  for (const name of await fs.readdir(folder).catch(missing) ?? []) if (own.test(name)) await removeOwned(path.join(folder, name));
+  const copies = new Set((await fs.readdir(folder).catch(missing) ?? []).filter(name => own.test(name)).map(name => name.replace(/\\.retired\\.json$/, '')));
+  for (const name of copies) await removeOwned(path.join(folder, name), id);
 }
 /**
  * The content hash of a take's file and the identity it had, read through one open handle: the file must be a regular file
