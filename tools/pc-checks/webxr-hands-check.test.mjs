@@ -78,7 +78,7 @@ test('a Quest lane records MR and VR but not the return to MR, and tells the wea
   lanes(f);
   const { results } = await webxrHandsCheck(f.run, parts('cable'), io(f));
   assert.equal(results.filter(line => /stored 5\.0 s/.test(line)).length, 2);
-  assert.match(results.join('\n'), /Cable VR: stored[^\n]*\n {2}Cable MR: stored/);
+  assert.match(results.join('\n'), /Cable MR: stored[^\n]*\n {2}Cable VR: stored/);
   assert.equal(f.steps.filter(text => /Move one hand in front of you now/.test(text)).length, 2);
   assert.deepEqual(f.readings.map(({ label, step, drawn }) => [label, step, drawn]), [['Hands recording', 'Cable MR', undefined], ['Hands recording', 'Cable VR', undefined], ['Hands lane', 'Cable', true]]);
 });

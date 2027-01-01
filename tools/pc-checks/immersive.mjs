@@ -157,7 +157,7 @@ export async function observeHeadset(run, values, api, sleep, step, observe, adv
       return state.headset;
     };
     const settings = { lane: drawn ? (drawn.automatic ? 'XR Build Dev' : 'Meta Browser') : null, mode: drawn?.mrFallback ? 'vr' : (view.values.general?.mode ?? 'mr'), document: drawn?.frameDocument ?? null, controllerModels: view.values.general?.controllerModels ?? 'realistic', preset: view.values.hands?.presetId ?? null };
-    const evidence = await observe(read, settings, { moved, noFrame: !drawn });
+    const evidence = await observe(read, settings, { moved, pause: next.pause, noFrame: !drawn });
     if (drawn && !moved()) await read();
     return evidence;
   } finally {

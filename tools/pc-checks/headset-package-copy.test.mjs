@@ -83,7 +83,7 @@ test('UI Kit export follow-up: the headset-package check keeps the original READ
   await fs.writeFile(path.join(config, 'installed.json'), JSON.stringify({ androidSdk: { path: sdk } }));
   let duplicate, readmeBeforeRemoval;
 
-  stubPanels(t, { 6022: { workspace: root } }, async (route, body) => {
+  stubPanels(t, { 6022: { workspace: root, projects: root } }, async (route, body) => {
     switch (route) {
       case 'GET /api/headset/device':
         return Response.json({ tools: true, quest: null, reason: cableNotice, problem: false });
@@ -92,8 +92,13 @@ test('UI Kit export follow-up: the headset-package check keeps the original READ
         duplicate = { id: folder, dir: `projects/core/${folder}` };
         await fs.mkdir(path.join(root, duplicate.dir), { recursive: true });
         await fs.copyFile(source, path.join(root, duplicate.dir, 'README.md'));
+        await fs.writeFile(path.join(root, duplicate.dir, 'index.html'), '<!doctype html><title>UI Kit</title>');
         return Response.json(duplicate, { status: 201 });
       }
+      case `GET /api/projects/${duplicate?.id}/portable-run`:
+        return Response.json({ platform: 'headset', workingRevision: 'w0', values: {} });
+      case `PUT /api/projects/${duplicate?.id}/portable-run`:
+        return Response.json({});
       case `POST /api/projects/${duplicate?.id}/delete`: {
         const copy = path.join(root, duplicate.dir);
         readmeBeforeRemoval = await fs.readFile(path.join(copy, 'README.md'));

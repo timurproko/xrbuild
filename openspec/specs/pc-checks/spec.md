@@ -553,7 +553,7 @@ Live Pointer SHALL ask, once for a hand ray and once for a controller ray, wheth
 
 ### Requirement: The headset VR and MR test measures every lane in one log
 
-Check 17, `mode`, SHALL run one Cable � XR Build Dev � Dev server comparison in MR, VR and MR again. The entire wearer block SHALL be at most two minutes, with eight-second holds per appearance. The test SHALL only report switch timings and frame times from confirmed, advancing XR frame reports in a worn session. It SHALL name the Wi-Fi, manual Meta Browser, Built, repeated saved-VR and native VR comparisons it does not measure.
+Check 17, `mode`, SHALL run one Cable · XR Build Dev · Dev server comparison in MR, VR and MR again. The entire wearer block SHALL be at most two minutes, with eight-second holds per appearance. The test SHALL only report switch timings and frame times from confirmed, advancing XR frame reports in a worn session. It SHALL name the Wi-Fi, manual Meta Browser, Built, repeated saved-VR and native VR comparisons it does not measure.
 
 #### Scenario: A short worn comparison
 - **WHEN** the wearer confirms they see the room and the session draws throughout the holds

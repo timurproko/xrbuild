@@ -2,7 +2,7 @@
 
 const LINKS = [['cable', 'Cable'], ['wifi', 'Wi-Fi']];
 
-export const MODE_LANES = LINKS.map(([connection, link]) => ({ id: `${connection}-xr-dev`, connection, entry: 'runtime', server: 'dev', name: `${link} · XR Build Dev · Dev server`, lane: 'XR Build Dev' }));
+export const MODE_LANES = LINKS.map(([connection, link]) => ({ id: `${connection}-xr-dev`, connection, entry: 'runtime', server: 'dev', name: `${link} Â· XR Build Dev Â· Dev server`, lane: 'XR Build Dev' }));
 export const MODE_PARTS = MODE_LANES.slice(0, 1);
 
 // Refresh rates a Quest offers; the page cannot read the session's own, so the closest one to the page's top rate stands for it.
@@ -65,7 +65,7 @@ const pooled = (row, mode) => {
  * native-VR reference's result when its step ran. A lane the Quest could not run is named with its reason, never counted as a pass.
  */
 export function matrixResults(rows, native = null) {
-  const lines = ['Headset VR and MR: one worn Cable · XR Build Dev · Dev server run, starting and ending in MR.',
+  const lines = ['Headset VR and MR: one worn Cable Â· XR Build Dev Â· Dev server run, starting and ending in MR.',
     'Wi-Fi, manual Meta Browser, Built, repeated saved-VR launches and native VR are not benchmarked. Off-head frame timing is unverified.'];
   for (const row of rows) {
     if (row.skipped) { lines.push(`  ${row.name}: skipped, ${row.skipped}`); continue; }

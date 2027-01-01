@@ -1376,7 +1376,7 @@ test('headset capture starts Wi-Fi before unplugging and edits and removes only 
       requests.push('duplicate launcher');
       return send({ ...project, id, dir, canDelete: true }, 201);
     }
-    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', receipt });
+    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', values: {}, receipt });
     if (route?.startsWith('/api/headset/device')) {
       if (connection === 'wifi' && route.endsWith('cable')) { unplugged = true; requests.push('read unplugged cable'); }
       return send({ quest: unplugged ? null : { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
@@ -1823,7 +1823,7 @@ async function wakeCheck(t, { log = WOKEN_RUN, lane = 'XR Build Dev', ends = nul
       return send({ ...project, id, dir: `projects/unsorted/${id}`, canDelete: true }, 201);
     }
     if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: {} });
-    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', workingRevision: receipt.revision, receipt });
+    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', values: {}, workingRevision: receipt.revision, receipt });
     if (route?.startsWith('/api/headset/device')) return send({ quest: route.endsWith('cable') ? { name: 'Meta Quest 3', transport: 'usb' } : null, reason: null });
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
       requests.push(`start ${body.connection}`); connection = body.connection; phase = 'running';
@@ -2074,7 +2074,7 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
   fs.mkdirSync(path.dirname(source), { recursive: true });
   fs.writeFileSync(source, '<!doctype html><title>Launcher</title>');
   const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
-  let id, copy, saved = { values: {}, revision: 'w0' }, polls = 0, stopped = false, launched = false, launches = 0, release = () => {};
+  let id, copy, saved = { values: {}, revision: 'w0' }, polls = 0, stopped = false, launched = false, launches = 0, release = () => {}, mode = null;
   let open = new Promise(resolve => { release = resolve; });
   const sockets = new Set();
   const server = http.createServer(async (req, res) => {
@@ -2098,13 +2098,16 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
       // A launch after Stop (the test's next part) goes through the same run states again.
       if (stopped) { stopped = false; polls = 0; open = new Promise(resolve => { release = resolve; }); }
-      launched = true; launches++;
+      launched = true; launches++; mode = null;
       if (launch === 'open-until-frame') { await open; return send({ url: 'http://127.0.0.1:5321/' }); }
       return send({ url: 'http://127.0.0.1:5321/' });
     }
     const shown = launches > 1 ? again : states;
     const snapshot = () => (stopped ? { phase: 'idle' } : shown[Math.min(polls, shown.length - 1)]);
-    if (route === '/api/run/state') return send({ projectId: id, startedMs: 1, ...(launched ? snapshot() : { phase: 'idle' }) });
+    if (route === '/api/run/state') {
+      const state = launched ? snapshot() : { phase: 'idle' };
+      return send({ projectId: id, startedMs: 1, ...state, ...(mode && state.headset ? { headset: { ...state.headset, mode } } : {}) });
+    }
     if (route === '/api/run') {
       const now = snapshot(); polls++;
       if (polls >= shown.length) release();
@@ -2112,7 +2115,12 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
       served(state, { project: { id } });
       return send({ state, log: [] });
     }
-    if (route === `/api/projects/${id}/runtime-settings`) return send({});
+    if (route === `/api/projects/${id}/runtime-settings`) {
+      const document = snapshot().headset?.frameDocument;
+      if (req.method === 'GET') return send({ headset: { modeGeneration: 'session-output', confirmedMode: { document, requestId: mode?.requestId } } });
+      mode = body.headset.mode;
+      return send({});
+    }
     if (route === '/api/run/stop-owned' && body.projectId === id) { stopped = true; release(); return send({ phase: 'idle' }); }
     if (route === `/api/projects/${id}/delete` && req.method === 'POST') { fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id }); }
     return send({ error: `Unexpected ${req.method} ${route}` }, 404);
@@ -2148,7 +2156,7 @@ test('while XR Build Dev has not drawn, the dialog names each stage, ending with
 test('a full headset test run logs every wait stage without a step number and ends on Step N of N: results', async t => {
   const stages = [/Preparing the app(?=\r?$)/, /Starting the app(?=\r?$)/, /Opening the app on the headset(?=\r?$)/, /Put on the headset(?=\r?$)/];
   for (const check of ['handlook', 'inputs']) {
-    const panel = await questPanel(t, { launch: 'open-until-frame', check, part: 'all', states: [{ phase: 'idle' }, { phase: 'starting' }, QUEST_OPENING, QUEST_LOADED, QUEST_DRAWN] });
+    const panel = await questPanel(t, { launch: 'open-until-frame', check, part: 'all', seconds: check === 'handlook' ? 0 : null, states: [{ phase: 'idle' }, { phase: 'starting' }, QUEST_OPENING, QUEST_LOADED, QUEST_DRAWN] });
     const [file] = await panel.run({ instruction: () => {}, answer: async (question, choices) => choices[0], reading: () => {} });
     const log = fs.readFileSync(file, 'utf8');
     const steps = log.match(/Step \d+ of \d+: .*/g) ?? [];
@@ -2217,23 +2225,23 @@ test('Next in Mode after the first frame skips the hold but still reads the sess
   const panel = await questPanel(t, { launch: 'immediate', states: [QUEST_DRAWN], check: 'mode', part: 'cable-xr-dev' });
   const press = new AbortController(), readings = [], started = Date.now();
   const [file] = await panel.run({ instruction: pressOn(press, /^Put on the headset$/), advance: holdOf(press), reading: row => readings.push(row) });
-  assert.ok(Date.now() - started < 10000, 'the 15 s Mode hold was cut short');
+  assert.ok(Date.now() - started < 8000, 'Next skipped the full hold');
   assert.deepEqual(readings, [{ label: 'Output', lane: 'XR Build Dev', mode: 'mr', document: 'document-1', modeAvailable: false, link: 'cable', server: 'dev', movedOn: true }]);
-  assert.match(fs.readFileSync(file, 'utf8'), /Cable · XR Build Dev · Dev server \(starts in VR\): moved on by the person, so this is not a measured result\.\r?\n\s+Cable · XR Build Dev · Dev server \(starts in VR\): XR Build Dev/);
+  assert.match(fs.readFileSync(file, 'utf8'), /Cable · XR Build Dev · Dev server: moved on by the person, so this is not a measured result\.\r?\n\s+Cable · XR Build Dev · Dev server: XR Build Dev/);
 });
 
 // XR2-963: a lane the Quest cannot run is skipped and named in the log, never counted as a pass, and no app is started for it.
-for (const [name, part, device, reason] of [
-  ['Wi-Fi with no Quest answering', 'wifi-xr-dev', { quest: null, reason: 'No Quest answered over Wi-Fi.' }, /Wi-Fi · XR Build Dev · Dev server: skipped, No Quest answered over Wi-Fi\./],
-  ['XR Build Dev removed from the Quest', 'cable-xr-dev', { quest: { name: 'Meta Quest 3', transport: 'usb' }, runtime: { installed: false } }, /Cable · XR Build Dev · Built: skipped, XR Build Dev is not installed on this Quest/],
+for (const [name, device, reason] of [
+  ['a cable with no Quest answering', { quest: null, reason: 'No Quest answered over the cable.' }, /Cable · XR Build Dev · Dev server: skipped, No Quest answered over the cable\./],
+  ['XR Build Dev removed from the Quest', { quest: { name: 'Meta Quest 3', transport: 'usb' }, runtime: { installed: false } }, /Cable · XR Build Dev · Dev server: skipped, XR Build Dev is not installed on this Quest/],
 ]) test(`Headset VR and MR skips ${name} and says why`, async t => {
-  const panel = await questPanel(t, { launch: 'immediate', states: [{ phase: 'idle' }], check: 'mode', part, device });
+  const panel = await questPanel(t, { launch: 'immediate', states: [{ phase: 'idle' }], check: 'mode', part: 'cable-xr-dev', device });
   const readings = [];
   const [file] = await panel.run({ instruction: () => {}, reading: row => readings.push(row) });
   const log = fs.readFileSync(file, 'utf8');
   assert.match(log, reason);
   assert.match(log, /Lanes measured: 0 of 1 begun\. Skipped, not passed: /);
-  assert.deepEqual(readings, [{ label: 'Output', skipped: true, link: part.startsWith('wifi') ? 'wifi' : 'cable', server: part.endsWith('built') ? 'built' : 'dev' }]);
+  assert.deepEqual(readings, [{ label: 'Output', skipped: true, link: 'cable', server: 'dev' }]);
 });
 
 // XR2-980: Headset stereo photos reuses the lane, so a Wi-Fi lane with no Quest is skipped and named, no photo is asked for and the marker meta is removed again.
@@ -2277,32 +2285,30 @@ test('Headset Hands and Controllers reaches each step\'s substeps in order: its 
   assert.deepEqual(watch.verify(), [{ part: 'hands', count: 3, reached: 3 }, { part: 'controllers', count: 10, reached: 10 }, { part: 'both', count: 5, reached: 5 }]);
 });
 
-test('Headset VR and MR reaches each start\'s substeps in order, and the native reference its start and hold', async t => {
-  const panel = await questPanel(t, { launch: 'immediate', check: 'mode', part: 'all', seconds: 1, states: [QUEST_DRAWN] });
+test('Headset VR and MR asks in MR, switches to VR and back, and reaches each substep in order', async t => {
+  const drawn = { ...QUEST_DRAWN, headset: { ...QUEST_DRAWN.headset, modeAvailable: true } };
+  const panel = await questPanel(t, { launch: 'immediate', check: 'mode', part: 'all', seconds: 0, states: [drawn] });
   const watch = watchSubsteps('mode', { platform: 'headset' }, { answer: answerFirst, reading: () => {} });
   await panel.run(watch.io);
-  const steps = watch.verify();
-  // This Quest offers no live switching, so each start holds and asks, passing over its two switches.
-  assert.deepEqual(steps.find(step => step.part === 'cable-xr-dev'), { part: 'cable-xr-dev', count: 10, reached: 10 });
-  assert.deepEqual(steps.find(step => step.part === 'cable-meta-built'), { part: 'cable-meta-built', count: 5, reached: 5 });
-  assert.deepEqual(steps.at(-1), { part: 'native', count: 2, reached: 2 });
+  assert.deepEqual(watch.verify(), [{ part: 'cable-xr-dev', count: 5, reached: 5 }]);
+  assert.deepEqual(watch.positions('cable-xr-dev'), [0, 1, 2, 3, 4]);
 });
 
 test('Hand appearance reaches each mode\'s substeps in order: the Quest\'s own hands, then the four questions about the app\'s', async t => {
   let watch;
   await handlookCheck(t, { presets: [{ id: 'default', name: 'Default' }], around: io => (watch = watchSubsteps('handlook', { platform: 'headset' }, io)).io });
-  assert.deepEqual(watch.verify(), [{ part: 'vr', count: 5, reached: 5 }, { part: 'mr', count: 5, reached: 5 }]);
+  assert.deepEqual(watch.verify(), [{ part: 'vr', count: 8, reached: 8 }, { part: 'mr', count: 5, reached: 5 }]);
 });
 
 test('a relaunch of Hand appearance keeps the question about the Quest\'s own hands done, since the relaunch does not ask it again', async t => {
   const reason = 'XR Build Dev could not start immersive mode (XR Build Dev stopped making startup progress). Quest is offline.';
-  const panel = await questPanel(t, { launch: 'immediate', check: 'handlook', part: 'vr', states: [QUEST_OPENING, { phase: 'idle', warning: reason }], again: [QUEST_DRAWN] });
+  const panel = await questPanel(t, { launch: 'immediate', check: 'handlook', part: 'vr', seconds: 0, states: [QUEST_OPENING, { phase: 'idle', warning: reason }], again: [QUEST_DRAWN] });
   const relaunches = [];
   const watch = watchSubsteps('handlook', { platform: 'headset' }, { answer: answerFirst, recover: async text => relaunches.push(text) > 0, reading: () => {} });
   await panel.run(watch.io);
   assert.deepEqual(relaunches, [reason]);
-  assert.deepEqual(watch.verify(), [{ part: 'vr', count: 5, reached: 5 }]);
-  assert.deepEqual(watch.positions('vr'), [0, 1, 2, 3, 4]);
+  assert.deepEqual(watch.verify(), [{ part: 'vr', count: 8, reached: 8 }]);
+  assert.deepEqual(watch.positions('vr'), [0, 1, 2, 3, 4, 5, 6, 7]);
 });
 
 test('Wake on a sleeping Quest reaches its substeps in order: taking the headset off, its dark screen, the draw, then putting it on', async t => {
@@ -2325,11 +2331,11 @@ test('Pointer and Input reaches each step\'s substeps in order: its start, then 
   assert.deepEqual(watch.verify(), [{ part: 'models', count: 6, reached: 6 }, { part: 'pointer', count: 21, reached: 21 }, { part: 'input', count: 6, reached: 6 }]);
 });
 
-test('Headset stereo photos reaches its substeps in order: the start and the hold, passing over the switches this Quest cannot make', async t => {
+test('Headset stereo photos starts in MR and skips captures that need switches this Quest cannot make', async t => {
   const panel = await questPanel(t, { launch: 'immediate', check: 'eyes', part: 'cable', seconds: 1, states: [QUEST_DRAWN] });
   const watch = watchSubsteps('eyes', { platform: 'headset' }, { answer: answerFirst, reading: () => {} });
   await panel.run(watch.io);
-  assert.deepEqual(watch.verify(), [{ part: 'cable', count: 4, reached: 2 }]);
+  assert.deepEqual(watch.verify(), [{ part: 'cable', count: 5, reached: 1 }]);
 });
 
 test('a camera recording reaches its substeps in order: its start, then the cue for each third the recorder lasts', windowsOnly, async t => {

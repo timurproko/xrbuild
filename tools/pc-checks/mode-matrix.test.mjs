@@ -4,8 +4,8 @@ import { framesBetween, MODE_LANES, matrixResults, summarize } from './mode-matr
 import { partsFor } from './parts.mjs';
 
 // The five-minute wearer request keeps one default comparison and no native or manual-entry repeat.
-test('Headset VR and MR offers a single Cable · XR Build Dev · Dev server step', () => {
-  assert.deepEqual(partsFor('mode'), [{ id: 'cable-xr-dev', name: 'Cable · XR Build Dev · Dev server' }]);
+test('Headset VR and MR offers a single Cable Â· XR Build Dev Â· Dev server step', () => {
+  assert.deepEqual(partsFor('mode'), [{ id: 'cable-xr-dev', name: 'Cable Â· XR Build Dev Â· Dev server' }]);
 });
 
 test('recording checks retain both links independently of the shorter Headset VR and MR run', () => {
