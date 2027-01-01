@@ -4,7 +4,7 @@ import { redrawSettingsCard } from '../run-params/settings-card.js';
 
 type EnvironmentRequest = { requestId: string; document: string; color: string };
 type LiveRun = { projectId: string; startedMs: number; phase: string; platform: string; headset?: { frameReady?: boolean; frameDocument?: string; mrFallback?: boolean; modeUnavailableReason?: string; modeAvailable?: boolean } };
-type RuntimeSettings = { headset?: { environment?: EnvironmentRequest; confirmedEnvironment?: EnvironmentRequest } };
+type RuntimeSettings = { headset?: { environmentOutput?: string; environment?: EnvironmentRequest; confirmedEnvironment?: EnvironmentRequest } };
 type Entry = { projectId: string; startedMs: number; document: string | null; page: string | null; confirmed: string | null; pending: { requestId: string; color: string } | null; warning: string | null; timer?: ReturnType<typeof setTimeout>; expiry?: ReturnType<typeof setTimeout> };
 
 const CONFIRM_MS = 8000, READ_MS = 400;
@@ -13,7 +13,7 @@ let current: Entry | null = null, lastSent = 0;
 const nextSent = () => (lastSent = Math.max(Date.now(), lastSent + 1));
 const liveRun = () => state.run as LiveRun | null;
 const active = (entry: Entry) => current === entry && liveRun()?.projectId === entry.projectId && liveRun()?.startedMs === entry.startedMs && liveRun()?.phase === 'running';
-const stop = (entry: Entry) => { clearTimeout(entry.timer); clearTimeout(entry.expiry); };
+const stop = (entry: Entry) => { clearTimeout(entry.timer); clearTimeout(entry.expiry); entry.timer = entry.expiry = undefined; };
 const isNative = (run: LiveRun | null) => run?.headset?.modeAvailable === false && (run.headset.modeUnavailableReason === 'recovery' || run.headset.modeUnavailableReason === 'no-ar');
 const readSettings = (entry: Entry) => api<RuntimeSettings>('GET', `${projectUrl(entry.projectId)}/runtime-settings`).then(settings => settings?.headset ?? {});
 
@@ -81,7 +81,7 @@ function watch(entry: Entry, requestId: string, document: string, color: string)
 }
 
 /** The run's temporary Environment color; a newer pick replaces the one in flight. Returns why it cannot reach the headset now, or null when it was taken. */
-export async function changeLiveEnvironment(p: { id: string }, color: string): Promise<string | null> {
+export async function changeLiveEnvironment(p: { id: string }, color: string, output?: string | null): Promise<string | null> {
   const entry = current, view = liveEnvironmentView(p);
   if (!entry || !view || !active(entry)) return 'The app is not running on the headset.';
   if (!view.eligible) return 'This session cannot show an Environment.';
@@ -94,7 +94,11 @@ export async function changeLiveEnvironment(p: { id: string }, color: string): P
   entry.expiry = setTimeout(() => finish(entry, requestId, 'Could not confirm Environment'), CONFIRM_MS);
   redrawSettingsCard();
   try {
-    await api('PUT', `${projectUrl(entry.projectId)}/runtime-settings`, { run: entry.startedMs, headset: { environment: { requestId, document, sent: nextSent(), color } } });
+    // The Output and session the pick was made in: the one read when its picker opened, else now.
+    const made = output !== undefined ? output : (await readSettings(entry)).environmentOutput ?? null;
+    if (!active(entry) || entry.pending?.requestId !== requestId) return null;
+    if (!made) return finish(entry, requestId, 'Environment changes when the headset draws again'), null;
+    await api('PUT', `${projectUrl(entry.projectId)}/runtime-settings`, { run: entry.startedMs, headset: { environment: { requestId, document, sent: nextSent(), output: made, color } } });
     if (active(entry) && entry.pending?.requestId === requestId) watch(entry, requestId, document, color);
   } catch (error) {
     finish(entry, requestId, (error as { status?: number }).status === 409 ? 'Environment changes when the headset draws again' : 'Environment could not be changed. Check the connection and try again.');
@@ -111,6 +115,8 @@ export function liveColorDrag(p: { id: string }) {
   const origin = liveEnvironmentView(p);
   if (!origin?.ready) return null;
   const stillHere = () => { const now = liveEnvironmentView(p); return !!now && now.startedMs === origin.startedMs && !!now.document && now.document === origin.document; };
+  const entry = current;
+  const opened = entry ? readSettings(entry).then(held => held.environmentOutput ?? null).catch(() => null) : Promise.resolve(null);
   let waiting: string | null = null, sending = false;
   const send = (color: string) => {
     if (!stillHere()) return;
@@ -118,7 +124,7 @@ export function liveColorDrag(p: { id: string }) {
     if (sending) return;
     sending = true;
     void (async () => {
-      while (waiting && stillHere()) { const next = waiting; waiting = null; await changeLiveEnvironment(p, next); }
+      while (waiting && stillHere()) { const next = waiting; waiting = null; await changeLiveEnvironment(p, next, await opened); }
       sending = false;
     })();
   };

@@ -271,7 +271,7 @@ export function environmentModel(p, rp, output) {
   if (live?.mrFallback || (live?.native && rp.manifest?.headset?.mode === 'mr')) return null;
   const waiting = !!live && (!!live.pending || !live.ready);
   return {
-    colour: { name: 'environmentColor', swatchLabel: 'Choose environment color', value: live?.pending ?? live?.confirmed ?? rp.manifest?.headset?.environment?.color ?? '', disabled: waiting || (!!live && !live.eligible) || pointerFieldSaving(p.id, 'environmentColor') },
+    colour: { name: 'environmentColor', swatchLabel: 'Choose environment color', value: live?.confirmed ?? rp.manifest?.headset?.environment?.color ?? '', disabled: waiting || (!!live && !live.eligible) || pointerFieldSaving(p.id, 'environmentColor') },
     status: waiting ? 'Refreshing' : '', warning: live?.warning ?? null,
   };
 }

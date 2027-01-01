@@ -13,6 +13,7 @@ import type { RuntimeSettings } from './contracts.ts';
 export interface SettingsServicePort {
   componentSettingsScope(query: URLSearchParams): boolean;
   runtimeSettings(projectId: string): RuntimeSettings | null;
+  environmentOutput(projectId: string): string | null;
   appCursor(project: Project): Promise<{ cursor?: string; cursorScale?: number }>;
   appRendering(project: Project): unknown;
 }
@@ -130,7 +131,8 @@ export async function projectSettingsRoute(port: SettingsRoutePort, method: stri
       if (values === undefined && body.rendering === undefined && body.cursor === undefined && body.appSettings === undefined && body.headset === undefined) throw new HttpError(400, 'No setting to change');
       await port.setRunSettings(project, body.run, body);
     }
-    sendJson(res, 200, port.service.runtimeSettings(project.id) ?? {});
+    const settings = port.service.runtimeSettings(project.id) ?? {}, output = port.service.environmentOutput(project.id);
+    sendJson(res, 200, output === null ? settings : { ...settings, headset: { ...settings.headset, environmentOutput: output } });
     return true;
   }
   return false;

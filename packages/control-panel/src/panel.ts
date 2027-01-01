@@ -12,7 +12,7 @@ import { HandSessions } from './hand-session.ts';
 import { prepareHandSession } from './hand-session-selection.ts';
 import path from 'node:path';
 import type { RuntimeSettings } from './features/settings/contracts.ts';
-import { SettingsService, type AppCursor } from './features/settings/service.ts';
+import { ENVIRONMENT_LIFETIME_MS, SettingsService, type AppCursor } from './features/settings/service.ts';
 export type { RuntimeSettings } from './features/settings/contracts.ts';
 import { fileURLToPath } from 'node:url';
 import { packageIdentityOf } from './package-identity.ts';
@@ -1879,6 +1879,7 @@ export class Panel {
    * starts (keyed by project and run start). Delivery of each kind reads its part through `runtimeSettings`.
    */
   runtimeSettings(projectId: string): RuntimeSettings | null { return this.settingsFeature.runtimeSettings(projectId); }
+  environmentOutput(projectId: string): string | null { return this.settingsFeature.environmentOutput(projectId); }
   /**
    * A temporary change for one run (PUT runtime-settings): `run` names the run it was made in (its start time). It
    * applies to that run only and is never saved; once that run has ended, or another has started, it is refused, so an
@@ -1903,7 +1904,7 @@ export class Panel {
     this.settingsFeature.outputLog.observeDocument(document);
     if (live.mode && live.mode.document === document) this.settingsFeature.outputLog.read(live.mode.requestId, document);
     return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels,
-      controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}), ...(live.environment && live.environment.document === document ? { environment: { requestId: live.environment.requestId, color: live.environment.color } } : {}) };
+      controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}), ...(live.environment && document && live.environment.document === document && this.environmentLive(p.id, live.environment) ? { environment: { requestId: live.environment.requestId, color: live.environment.color } } : {}) };
   }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings { return this.settingsFeature.setRuntimeSettings(projectId, values); }
 
@@ -2238,14 +2239,24 @@ export class Panel {
   private retireHeadset: (() => void) | null = null;
   private retryHeadsetTab: (() => Promise<unknown>) | null = null;
 
+  /** An unconfirmed Environment request is served, drawn and confirmed only in the Output and session it was made in, and only for its lifetime. */
+  private environmentLive(projectId: string, request: { output?: string; admitted?: number }): boolean {
+    return request.output === this.settingsFeature.environmentOutput(projectId) && Date.now() - (request.admitted ?? 0) <= ENVIRONMENT_LIFETIME_MS;
+  }
+
   headsetFrame(origin: string, input: HeadsetReport | null): number {
     const result = this.headsetStartup?.receive(origin, input) ?? 404;
     if (result !== 204 || typeof input?.stage !== 'string') return result;
+    if (input.stage === 'session' || input.stage === 'exited') {
+      const project = this.previewProjection?.projectId, held = project ? this.runtimeSettings(project)?.headset : undefined;
+      if (project) this.setRuntimeSettings(project, { headset: { ...held, environmentSession: (held?.environmentSession ?? 0) + 1 } });
+      return result;
+    }
     const environmentSeen = /^environment:([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}):ok$/i.exec(input.stage);
     if (environmentSeen) {
       const environmentProject = this.previewProjection?.projectId, current = environmentProject ? this.runtimeSettings(environmentProject)?.headset : undefined;
       const state = this.runner.state(), frame = state.phase === 'running' ? state.headset?.frameDocument : undefined;
-      if (environmentProject && current?.environment && frame && current.environment.document === frame && current.environment.requestId === environmentSeen[1]) this.setRuntimeSettings(environmentProject, { headset: { ...current, confirmedEnvironment: current.environment } });
+      if (environmentProject && current?.environment && frame && current.environment.document === frame && current.environment.requestId === environmentSeen[1] && this.environmentLive(environmentProject, current.environment)) this.setRuntimeSettings(environmentProject, { headset: { ...current, confirmedEnvironment: current.environment } });
       return result;
     }
     const seen = /^mode:(mr|vr):([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.exec(input.stage);

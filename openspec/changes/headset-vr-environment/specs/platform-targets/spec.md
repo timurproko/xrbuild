@@ -13,6 +13,11 @@ The saved Headset Environment SHALL be a Headset-only portable value (an sRGB co
 
 The runtime SHALL draw the chosen Color behind content only when VR is selected, the app sets no `scene.background` and the passthrough-background opt-out is not set; it SHALL NOT change app lighting or renderer values. A drawn frame SHALL confirm a live choice only when that frame drew it, and the headset photo SHALL include the Color in both eyes.
 
+#### Scenario: Output or session changes
+
+- **WHEN** a pick is still unconfirmed when Output changes, the immersive session ends or about ten seconds pass
+- **THEN** it is not served, drawn or confirmed, and the last confirmed color stays
+
 #### Scenario: App background
 
 - **WHEN** the app sets its own `scene.background`

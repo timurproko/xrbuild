@@ -2,6 +2,9 @@
 // The panel stamps the saved choice into the page (`environment` of `__APP_XR_INPUTS__`) and, during a Run, changes it live.
 import { isPointerColor } from './pointer-look.ts';
 
+/** A live request that has not drawn within this long is dropped here, before the panel's own limit. */
+const LIVE_MS = 8000;
+
 export type EnvironmentChoice = { color: string };
 export const isEnvironmentColor = isPointerColor;
 
@@ -17,17 +20,28 @@ export function resolveEnvironment(value: unknown): EnvironmentChoice | undefine
  */
 export class XrEnvironment {
   private color: string | undefined;
-  private wanted: { requestId: string; color: string } | undefined;
+  private wanted: { requestId: string; color: string; at: number } | undefined;
   private reported: string | undefined;
+  private readonly retired = new Set<string>();
 
   enter(choice: EnvironmentChoice | undefined): void { this.color = choice?.color; }
   get shown(): string | undefined { return this.color; }
 
-  request(requestId: string, color: string): void {
-    if (requestId !== this.reported) this.wanted = { requestId, color };
+  /** What the host serves now: nothing means it holds no live request, so an unconfirmed one here is gone. */
+  request(asked: { requestId: string; color: string } | undefined): void {
+    if (!asked) { this.wanted = undefined; return; }
+    if (asked.requestId === this.reported || this.retired.has(asked.requestId)) return;
+    if (this.wanted?.requestId !== asked.requestId) this.wanted = { ...asked, at: performance.now() };
+  }
+
+  /** An immersive session ended: its unconfirmed request never draws, even if a late poll serves it again. */
+  retire(): void {
+    if (this.wanted) this.retired.add(this.wanted.requestId);
+    this.wanted = undefined;
   }
 
   beforeFrame(owned: boolean): void {
+    if (this.wanted && performance.now() - this.wanted.at > LIVE_MS) this.retire();
     if (owned && this.wanted) this.color = this.wanted.color;
   }
 

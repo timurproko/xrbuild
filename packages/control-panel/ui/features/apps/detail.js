@@ -110,10 +110,10 @@ document.addEventListener('click', (event) => {
   const runAtOpen = projectRunning(selected());
   const drag = input.name === 'environmentColor' && runAtOpen ? liveColorDrag(selected()) : null;
   openColorPopover(swatch, {
-    value: input.value || '#000000', onInput: (color) => { edited = true; show(color); live(color); drag?.send(color); },
+    value: input.value || '#000000', onInput: (color) => { edited = true; if (!drag) show(color); live(color); drag?.send(color); },
     onClose: (color) => {
       if (input.name === 'environmentColor' && (runAtOpen ? !drag?.stillHere() : projectRunning(selected()))) { show(input.value); return; }
-      if (color === input.value || (input.value === '' && !edited)) return; input.value = color; show(color); input.dispatchEvent(new Event('change', { bubbles: true })); },
+      if (color === input.value || (input.value === '' && !edited)) return; input.value = color; if (!drag) show(color); input.dispatchEvent(new Event('change', { bubbles: true })); },
   });
 });
 
