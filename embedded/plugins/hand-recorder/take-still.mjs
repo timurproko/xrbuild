@@ -129,7 +129,7 @@ export function removeVerifiedJournal(root, id, args) {
   run.then(done, done);
   return run;
 }
-async function removeOnce(root, id, { raw, hash = null, identity = null }) {
+async function removeOnce(root, id, { raw, hash = null, identity = null, meta = null }) {
   const dir = journalDirectory(root, id), lockFile = path.join(dir, '.recovery.lock');
   await sweepRetired(root, id);
   if (!await fs.lstat(dir).catch(missing)) return false;
@@ -152,14 +152,16 @@ async function removeOnce(root, id, { raw, hash = null, identity = null }) {
   // The folder that holds the claim is the one everything below is verified about; a folder put at the name later is another one.
   let claimed = null;
   try { claimed = await fs.lstat(dir); } catch { await lock.close(); await release(); return false; }
-  let redundant = false, digest = null, verifiedRaw = null;
+  let redundant = false, digest = null, verifiedRaw = null, orphan = false;
   try {
     const again = await eligible().catch(() => null);
     if (!again || again.snapshot !== first.snapshot) return false;
     const stat = await fs.lstat(raw).catch(missing);
-    if (!stat) return false;
-    const known = hash !== null && sameIdentity(identity, stat) ? hash : await fileHash(raw);
-    digest = known; verifiedRaw = identityOf(stat); redundant = again.manifest.final.hash === known && sameIdentity(verifiedRaw, await fs.lstat(raw).catch(() => ({})));
+    // A take deleted by an older version leaves its released journal: with the take and its metadata both gone it is redundant. A lone missing file is not.
+    if (!stat) { orphan = redundant = meta !== null && !await fs.lstat(meta).catch(missing); digest = again.manifest.final.hash; if (!redundant) return false; }
+    else {
+      const known = hash !== null && sameIdentity(identity, stat) ? hash : await fileHash(raw);
+      digest = known; verifiedRaw = identityOf(stat); redundant = again.manifest.final.hash === known && sameIdentity(verifiedRaw, await fs.lstat(raw).catch(() => ({}))); }
   } finally { await lock.close(); if (!redundant) await release(); }
   if (!redundant) return false;
   // The claim file stays in the folder, so it is held until the folder leaves its recoverable name in one step; only the
@@ -170,9 +172,10 @@ async function removeOnce(root, id, { raw, hash = null, identity = null }) {
     await ordinaryDirectory(retiredRoot(root), true);
     await fs.writeFile(proofOf(retired), JSON.stringify({ version: 1, id, hash: digest, dev: claimed.dev, ino: claimed.ino }), { flag: 'wx' });
     // Checked last, after the slow steps: the folder is still the claimed one and the raw file is still the one that was hashed.
-    const rawNow = await fs.lstat(raw), now = await fs.lstat(dir);
+    const rawNow = orphan ? null : await fs.lstat(raw), now = await fs.lstat(dir);
     demand(claimed.isDirectory() && !claimed.isSymbolicLink() && now.isDirectory() && !now.isSymbolicLink() && now.dev === claimed.dev && now.ino === claimed.ino, 'Journal folder changed after it was verified');
-    demand(sameIdentity(verifiedRaw, rawNow), 'Recording changed after it was verified');
+    if (orphan) demand(!await fs.lstat(raw).catch(missing) && !await fs.lstat(meta).catch(missing), 'Recording appeared after it was verified');
+    else demand(sameIdentity(verifiedRaw, rawNow), 'Recording changed after it was verified');
     await fs.rename(dir, retired);
   } catch (error) { await fs.rm(proofOf(retired), { force: true }); await release(); throw error; }
   // A removal that fails leaves the copy where only this code looks, and the next clean-up of the take finishes it.

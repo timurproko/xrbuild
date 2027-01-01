@@ -713,3 +713,20 @@ test('a still is never answered for a take that changes while its sidecar is bei
   fs.open = async (file, ...rest) => { const handle = await open(file, ...rest); if (String(file) === stillPath(raw)) await fs.appendFile(raw, ' '); return handle; };
   try { assert.equal(await readStill(raw), null, 'the edit landed during the sidecar read'); } finally { fs.open = open; }
 });
+
+test('a released journal left by a deleted take goes at panel start; crash-cut, recovered and half-deleted ones stay', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), dirOf = id => path.join(userHome, 'recordings', 'hands', `.partial-${id}`);
+  const gone = async (keep, mark) => {
+    const made = await save(userHome, 20, { keepJournal: true }), { raw, meta } = new RecordingLibrary(handsPlace(userHome)).paths(made.entry.id);
+    if (mark) await mark(made.writer.dir, JSON.parse(await fs.readFile(path.join(made.writer.dir, 'manifest.json'), 'utf8')));
+    for (const file of [raw, meta, stillPath(raw)]) if (file !== keep) await fs.rm(file, { force: true });
+    return made.entry.id;
+  };
+  const leftover = await gone(null), recovered = await gone(null, (dir, m) => fs.writeFile(path.join(dir, 'manifest.json'), JSON.stringify({ ...m, final: { ...m.final, header: { ...m.final.header, stopReason: 'recovered-prefix' } } })));
+  const crashed = await gone(null, (dir, m) => fs.writeFile(path.join(dir, 'manifest.json'), JSON.stringify({ ...m, released: false })));
+  const oneFile = await save(userHome, 20, { keepJournal: true }); await fs.rm(new RecordingLibrary(handsPlace(userHome)).paths(oneFile.entry.id).raw);
+  await service(t, userHome);
+  for (let wait = 0; wait < 100 && await fs.stat(dirOf(leftover)).then(() => true, () => false); wait++) await new Promise(resolve => setTimeout(resolve, 50));
+  await assert.rejects(fs.stat(dirOf(leftover)), { code: 'ENOENT' }, 'the leftover is removed');
+  for (const id of [recovered, crashed, oneFile.entry.id]) await fs.stat(dirOf(id));
+});
