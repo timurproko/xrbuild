@@ -107,8 +107,9 @@ for(const paused of [true,false])test(`lost applied Hands ${paused?'Pause':'Resu
 });
 for(const paused of [true,false])test(`held lost ${paused?'Pause':'Resume'} reconciliation cannot advance the real recorder or trust the pending control`,async t=>{
   const broker=new RawHandPublicationBroker(()=>performance.now(),()=>({close(){}}));let producer!:RawProducer;const create=broker.createProducer.bind(broker);broker.createProducer=info=>(producer=create(info));
-  const f=await fixture(t,1000000,broker);let lose=false,held=false,release!:()=>void;
-  const {session,view}=f.client(async(url,next)=>{const response=await next();if(lose&&url.endsWith('/pause'))throw new Error('Synthetic lost control reply');if(lose&&url.endsWith('/status')){held=true;await new Promise<void>(resolve=>release=resolve);}return response;}, { Socket: ClockedViewportSocket });
+  // The page's once-a-second heartbeat also reads status, so more than one read can be held: release lets every one go.
+  const f=await fixture(t,1000000,broker);let lose=false,held=false;const holds:(()=>void)[]=[];const release=()=>holds.splice(0).forEach(resume=>resume());
+  const {session,view}=f.client(async(url,next)=>{const response=await next();if(lose&&url.endsWith('/pause'))throw new Error('Synthetic lost control reply');if(lose&&url.endsWith('/status')){held=true;await new Promise<void>(resolve=>holds.push(resolve));}return response;}, { Socket: ClockedViewportSocket });
   try{
     await session.start(selection);f.advance(100);producer.clock(100,100,100,100);producer.accept(rawPacket(producer,1,100));
     const recorder=await f.recorder(broker),target=f.service.captureState()!;await recorder('capture-start',{commandId:'held-control',headerId:target.headerId,targetEpoch:target.targetEpoch});
@@ -121,7 +122,7 @@ for(const paused of [true,false])test(`held lost ${paused?'Pause':'Resume'} reco
     const pending=(await recorder()).capture;assert.equal(pending.phase,'recording');assert.equal(pending.take.pauseKnown,false);assert.equal(pending.take.elapsedMs,before);assert.equal(view.frozen,!paused,'consumer still has the opposite state while reconciliation is held');
     lose=false;release();await work;assert.equal(f.service.captureState()!.pauseKnown,true);assert.equal(view.frozen,paused);assert.equal((await recorder()).capture.take.elapsedMs,before,'ACK cannot repair the interval by counting it retrospectively');
     if(paused)await session.setPaused(false);f.advance(50);await delay(30);assert.equal((await recorder()).capture.take.elapsedMs,before+50);
-  }finally{lose=false;release?.();session.dispose();await f.close();broker.close();}
+  }finally{lose=false;release();session.dispose();await f.close();broker.close();}
 });
 // The recorder's raw clock does not satisfy the viewport's separate socket handshake.
 class ClockedViewportSocket {
