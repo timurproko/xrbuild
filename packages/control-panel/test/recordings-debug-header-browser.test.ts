@@ -19,7 +19,8 @@ test('the Debug Tests header carries the capture slot after Start and the Record
     await navigate(`${server.url}debug/?visit=1#test`, `!!document.querySelector('#test-run-controls [aria-label="Start"], #test-run-controls [aria-label="Stop"]')`);
     const group = `document.querySelector('#test-run-controls .ds-run-control')`;
     await until(`!!${group}.querySelector('button[aria-label="Take photo"]')`);
-    assert.deepEqual(await evaluate(`[...${group}.querySelectorAll('button[aria-label]:not([hidden])')].map(b => b.getAttribute('aria-label'))`), ['Start', 'Take photo'], 'Start, then the capture button, in the group that is already there; Next step is hidden between tests');
+    assert.deepEqual(await evaluate(`[...${group}.querySelectorAll('button[aria-label]:not([hidden])')].map(b => b.getAttribute('aria-label'))`), ['Start', 'Next step', 'Take photo'], 'Start, Next step, then the capture button, in the group that is already there');
+    assert.equal(await evaluate(`${group}.querySelector('button[aria-label="Next step"]').disabled`), true, 'Next step keeps its place between tests, disabled');
     assert.equal(await evaluate(`${group}.querySelector('button[aria-label="Take photo"]').disabled`), true, 'it waits while no app runs');
     await until(`!!document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`);
     await evaluate(`document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]').click()`);
