@@ -50,5 +50,11 @@ export async function componentSettingsFixture(t: TestContext, options: { librar
   };
   const get = async (id = 'launcher') => (await request('GET', `/api/projects/${encodeURIComponent(id)}`)).json;
   const save = (p: any, value: string) => request('PUT', `/api/projects/${encodeURIComponent(p.id)}/manifest`, { manifest: { ...p.manifest, componentSettings: { 'bundled:ui-kit': { theme: value } } }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
-  return { server, core, workspace, source, local, plain, request, get, save };
+  const refreshWithPlainName = async (name: string) => {
+    const file = path.join(plain, 'xrb-project.json');
+    const manifest = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.writeFile(file, JSON.stringify({ ...manifest, name }));
+    server.hub.send('projects-changed', {});
+  };
+  return { server, core, workspace, source, local, plain, request, get, save, refreshWithPlainName };
 }

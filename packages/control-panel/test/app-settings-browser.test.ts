@@ -267,9 +267,8 @@ test('App slider number drafts survive project refresh and late rejection; a val
       await send('Input.insertText', { text });
     };
     await type('7');
-    await evaluate(`window.originalRow = document.querySelector('#projects [data-id="launcher"]'); void 0`);
-    f.server.hub.send('projects-changed', {});
-    await until('!window.originalRow.isConnected');
+    await f.refreshWithPlainName('Desktop preview');
+    await until(`document.querySelector('#projects [data-id="plain"] .name')?.textContent === 'Desktop preview'`);
     assert.deepEqual(await evaluate(`[document.activeElement === ${number}, ${number}.value, ${slider}.value, window.writes]`), [true, '7', '7', []]);
     await type('101');
     await evaluate(`${number}.blur()`);

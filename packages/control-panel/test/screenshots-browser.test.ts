@@ -774,9 +774,8 @@ test('each recording is one card: picture edge to edge, marks together top right
     // The look of a card and of a sidebar app row once its colour transitions end: the outline's colour and width, the
     // fill, the corner and any shadow, with the card's and its picture's boxes so a change of look is seen not to move them.
     const SIDEBAR = '#projects button.ds-sidebar-list-item', row = (current: boolean) => `[...document.querySelectorAll('${SIDEBAR}')].find(r => (r.getAttribute('aria-current') === 'true') === ${current})`;
-    // The sidebar is drawn anew every 30 s and on each list update, which replaces its rows: a row read across a redraw has
-    // left the page and has an empty computed style, and its replacement starts unhovered, then fades its hover in. So the
-    // look is read from the element still in the page, once it is under the pointer when it should be and its fade ended.
+    // Pointer moves start a style transition. Read the current element only once its transition finishes, since a
+    // recording update may also remove the original card while the test waits.
     const look = (expr: string, hovered = false) => evaluate(`(async () => { let e;
       for (;;) { e = ${expr}; if (${hovered} && !e.matches(':hover')) { await new Promise(requestAnimationFrame); continue; }
         await Promise.allSettled(e.getAnimations().map(a => a.finished)); if (e.isConnected && e === (${expr})) break; }

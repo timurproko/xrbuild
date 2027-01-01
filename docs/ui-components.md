@@ -45,6 +45,8 @@ scrolling for longer lists. Hands and Debug use the same content-fit behavior an
 Hands tabs prefer text, then switch together to Setup (gear), Transform (3D axes), Display (eye), Mesh (hand) and Log (console) icons. Only if the icons also cannot fit do tabs enter the more menu; the selected tab stays visible and all tabs retain accessible names.
 Shared add-action buttons retain a solid border in idle, hover and keyboard-focus states. Their hover uses the same surface, neutral border and foreground text as regular sidebar items; keyboard focus keeps the shared focus ring.
 
+The Apps sidebar keeps its list mounted through background redraws and project updates. Unchanged rows retain their hover and focus; new project data updates in place without resetting the list's scroll position or closing a project menu.
+
 Header Play/Stop buttons and FPS badges share `--ds-header-control-h` (34px). Run buttons stay square with unchanged accessible Start/Stop labels and keyboard focus treatment.
 
 ## Tabs and search underline
