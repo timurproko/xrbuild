@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsEndpoint, connectComponentSettings } from '../src/component-settings-client.ts';
-import type { ComponentMetadata } from '../src/component-settings.ts';
+import { componentMetadataErrors, componentSeveralValues, componentToggleOn, resolveComponentGroups, type ComponentMetadata } from '../src/component-settings.ts';
 const metadata: ComponentMetadata = { componentLibraries: { 'bundled:ui-kit': { props: { theme: 'theme' }, defaults: { theme: 'default' } } } };
 const href = 'https://app.local/index.html?app-panel=http://127.0.0.1:5486/&app-project=launcher&app-hand-profile-run=run-1';
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -70,4 +70,47 @@ test('disposal aborts pending reads and forbids callbacks from the retired conne
   connection.dispose(); assert.equal(signal?.aborted, true);
   respond!(Response.json({ 'bundled:ui-kit': { theme: 'accent' } }));
   await sleep(20); assert.deepEqual(connection.props, { theme: 'default' });
+});
+
+const kinds: ComponentMetadata = { componentLibrary: { parameters: {
+  understanding: { type: 'heading', label: 'Understanding' },
+  several: { type: 'toggle', label: 'Several actions', default: 'on' },
+  load: { type: 'several', label: 'Load', default: 'a|b', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }, { value: 'c', label: 'C' }] },
+  model: { type: 'choice', label: 'Model', default: 'gpu', lock: 'next-start', options: [{ value: 'gpu', label: 'GPU' }, { value: 'cpu', label: 'CPU' }] },
+} } };
+
+test('toggle, several-of, heading and next-start lock declarations are accepted', () => {
+  assert.deepEqual(componentMetadataErrors(kinds), []);
+});
+
+test('declarations that cannot be saved as strings are refused', () => {
+  const bad = (name: string, parameter: object) => componentMetadataErrors({ componentLibrary: { parameters: { [name]: parameter as never } } }).map(e => e.field);
+  assert.deepEqual(bad('t', { type: 'toggle', label: 'T', default: 'yes' }), ['componentLibrary.parameters.t']);
+  assert.deepEqual(bad('h', { type: 'heading', label: 'H', default: 'x' }), ['componentLibrary.parameters.h']);
+  assert.deepEqual(bad('s', { type: 'several', label: 'S', default: 'z', options: [{ value: 'a', label: 'A' }] }), ['componentLibrary.parameters.s']);
+  assert.deepEqual(bad('s', { type: 'several', label: 'S', default: 'a', options: [{ value: 'a|b', label: 'A' }] }), ['componentLibrary.parameters.s']);
+  assert.deepEqual(bad('c', { type: 'choice', label: 'C', default: 'a', lock: 'always', options: [{ value: 'a', label: 'A' }] }), ['componentLibrary.parameters.c']);
+});
+
+test('several-of values split on the bar and toggles read on or off', () => {
+  assert.deepEqual(componentSeveralValues('a|b'), ['a', 'b']);
+  assert.deepEqual(componentSeveralValues(''), []);
+  assert.equal(componentToggleOn('on'), true);
+  assert.equal(componentToggleOn('off'), false);
+});
+
+test('a consuming app gets settings for every kind with a value and none for headings', () => {
+  const consumer: ComponentMetadata = { componentLibraries: { 'bundled:voice-assistant': { props: {} } }, componentSettings: { 'bundled:voice-assistant': { several: 'off', load: 'zzz' } } };
+  const [group] = resolveComponentGroups(consumer, new Map([['bundled:voice-assistant', { name: 'Voice Assistant', componentLibrary: kinds.componentLibrary }]]));
+  assert.deepEqual(group.values, { several: 'off', load: 'a|b', model: 'gpu' });
+  assert.ok('understanding' in group.parameters);
+});
+
+test('a library\'s own label names its settings for a consuming app, and its app name does without one', () => {
+  const consumer: ComponentMetadata = { componentLibraries: { 'bundled:voice-assistant': { props: {} } } };
+  const groups = (componentLibrary: ComponentMetadata['componentLibrary']) => resolveComponentGroups(consumer, new Map([['bundled:voice-assistant', { name: 'Voice Assistant', componentLibrary }]]));
+  assert.equal(groups({ ...kinds.componentLibrary!, label: 'Voice' })[0].label, 'Voice');
+  assert.equal(groups(kinds.componentLibrary)[0].label, 'Voice Assistant');
+  assert.deepEqual(componentMetadataErrors({ componentLibrary: { ...kinds.componentLibrary!, label: ' ' } }).map(e => e.field), ['componentLibrary']);
+  assert.deepEqual(groups({ ...kinds.componentLibrary!, label: '' }), [], 'a library with a blank label exposes nothing rather than an unnamed tab');
 });

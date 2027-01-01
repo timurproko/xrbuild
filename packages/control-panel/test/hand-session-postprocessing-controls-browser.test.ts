@@ -21,7 +21,7 @@ test('merged post-processing controls apply, prepare, fail/retry, select None an
     await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: id, type: 'plugin', version: '1.0.0', handMesh: { version: 2, id: 'surface', label: id, program: 'worker.exe', args: [], capabilities: MESH_CAPABILITIES, settingsVersion: 1, settings: [
       { key: 'vertices', label: 'Quality', type: 'number', min: 3, max: 9, default: 3, changeMode: 'live' },
       { key: 'device', label: 'Device', type: 'select', default: 'primary', options: ['primary', 'secondary'].map(value => ({ value, label: value })), changeMode: 'reprepare' },
-      { key: 'ackDelay', label: 'Acknowledgement delay', type: 'number', min: 0, max: 1500, default: 1200, changeMode: 'live' },
+      { key: 'ackDelay', label: 'Acknowledgement delay', type: 'number', min: 0, max: 1500, default: 0, changeMode: 'live' },
       { key: 'progress', label: 'Progress', type: 'boolean', default: true, changeMode: 'live' },
     ] } }));
   }
@@ -72,7 +72,7 @@ test('merged post-processing controls apply, prepare, fail/retry, select None an
     phase = 'launching Chrome';
     await withBrowser(async ({ navigate, evaluate, send }) => {
       phase = 'opening Hands in Chrome';
-      await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.controlCalls=[];const realFetch=fetch;window.fetch=(url,options)=>{if(String(url).includes('/api/hands/postprocessing'))controlCalls.push({url:String(url),method:options?.method||'GET',body:options?.body?JSON.parse(options.body):null});return realFetch(url,options)};window.captureCalls=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden')};` });
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.controlCalls=[];window.readsHeld=false;let held=null,release=()=>{};window.releaseReads=()=>{readsHeld=false;held=null;release();};const realFetch=fetch;window.fetch=(url,options)=>{const method=options?.method||'GET';if(String(url).includes('/api/hands/postprocessing')){controlCalls.push({url:String(url),method,body:options?.body?JSON.parse(options.body):null});if(method==='PUT'&&readsHeld)held??=new Promise(resolve=>release=resolve);if(method==='GET'&&held)return held.then(()=>realFetch(url,options));}return realFetch(url,options)};window.captureCalls=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden')};` });
       await navigate(app.url + 'hands/', `(document.querySelector('#hands-layer-picker')?.dataset.options ?? '').split('|').includes('workspace:alternate/surface')`);
       const until = async (expression: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(25); } assert.fail(`Controls did not settle: ${expression}; ${await evaluate(`document.querySelector('[data-mesh-runtime]').textContent`)}`); };
       const choose = (value: string) => evaluate(`(()=>{if(!${JSON.stringify(value)}){document.querySelector('#hands-postprocessing-root [data-mesh-layer-remove]').click();return}const e=document.querySelector('#hands-layer-value');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
@@ -89,11 +89,20 @@ test('merged post-processing controls apply, prepare, fail/retry, select None an
       oldCleanupFails = false;
       await evaluate(`document.querySelector('[data-mesh-delivery-retry]').click()`); await state('applied');
       assert.equal(launches, 1); assert.equal(service.meshRun.state().runId, runId); assert.equal(await fs.readFile(path.join(workspace, 'config/hands/profile.json'), 'utf8'), beforeRetry);
-      await evaluate(`(()=>{const e=document.querySelector('[data-mesh-field="vertices"]');e.value='6';e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-      await state('preparing'); assert.equal(service.busy, true); await picture('controls-hands-preparing'); await state('applied');
+      // The processor confirms a change at once, and the page reads the saved state only once a second, so Preparing could
+      // pass between two reads. The page's reads after its settings write wait until the test has seen Preparing; let go,
+      // they read the outcome.
+      const change = async (field: string, value: string, preparing: () => Promise<void>) => {
+        await evaluate('readsHeld = true');
+        try {
+          await evaluate(`(()=>{const e=document.querySelector('[data-mesh-field="${field}"]');e.value='${value}';e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+          await state('preparing'); await preparing();
+        } finally { await evaluate('releaseReads()'); }
+        await state('applied');
+      };
+      await change('vertices', '6', async () => { assert.equal(service.busy, true); await picture('controls-hands-preparing'); });
       assert.equal(service.meshRun.stage.values.vertices, 6);
-      await evaluate(`(()=>{const e=document.querySelector('[data-mesh-field="device"]');e.value='secondary';e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-      await state('preparing'); await state('applied'); assert.equal(service.meshRun.stage.values.device, 'secondary');
+      await change('device', 'secondary', async () => {}); assert.equal(service.meshRun.stage.values.device, 'secondary');
       service.meshRun.stage.owned.child.kill(); await state('failed');
       const writes = await evaluate(`controlCalls.filter(c=>c.method==='PUT').length`);
       await evaluate(`document.querySelector('[data-mesh-delivery-retry]').click()`); await state('applied');

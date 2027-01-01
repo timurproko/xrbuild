@@ -10,10 +10,16 @@ import { APP_RUNTIME_SOURCE, copyAppRuntime } from '../src/app-runtime.ts';
 import { PANEL_DIR, REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { createHandoffSupervisor } from '../src/panel-handoff.ts';
+import { BACKGROUND_SETTLE_MS } from '../ui/features/shell/background-swap.js';
+import { BACKGROUND_SWAP_KEY } from '../ui/features/shell/page-loading.js';
 import { withBrowser, sleep } from './browser-fixture.ts';
 
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 };
 const label = `document.querySelector('[data-status-reloading]')`;
+// The hidden page stamps its reports with Date.now(), which follows the system clock, and Chrome stamps the switch on
+// the page's monotonic performance clock, so the two can disagree slightly. A switch on the drawn report would come a
+// whole settle wait early.
+const CLOCK_SLACK_MS = 1000;
 
 // The ask: a reload must not freeze the page; the old version keeps working until the updated one is ready, then the
 // page switches to it without a noticeable difference.
@@ -90,6 +96,8 @@ test('a restart with changed files keeps Apps working while the updated page loa
 
     // While the updated page loads, the first page is still the one in view, says Restarting and scrolls under the wheel.
     assert.deepEqual(await evaluate(`({ first: window.firstApps === true, label: ${label}?.hidden === false && ${label}.textContent.trim() })`), { first: true, label: 'Restarting' });
+    // Captain report: the first page kept reading the new panel with its old code and showed an error dialog for it.
+    assert.equal(await evaluate('document.xrbConsole.events.readyState'), 2, 'the first page no longer listens to the new panel while it waits');
     const box = await evaluate(`(() => { const r = document.querySelector('${pane}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box.x, y: box.y, deltaX: 0, deltaY: 240 });
     await waitFor(`window.firstApps === true && document.querySelector('${pane}').scrollTop > 0`, 'a scrolled settings column on the first page', 5000);
@@ -98,11 +106,14 @@ test('a restart with changed files keeps Apps working while the updated page loa
 
     releaseHidden();
     await waitFor(`!window.firstApps`, 'the updated page');
-    const shown = await evaluate(`(() => {
-      const root = document.documentElement, reloading = ${label};
+    const { told, waited, startupFinished, ...shown } = await evaluate(`(() => {
+      const root = document.documentElement, reloading = ${label}, activated = performance.getEntriesByType('navigation')[0].activationStart;
+      const told = JSON.parse(localStorage.getItem('${BACKGROUND_SWAP_KEY}') ?? 'null');
+      const toldAt = told && told.at - (Date.now() - performance.now());
       return {
-        fromBackground: performance.getEntriesByType('navigation')[0].activationStart > 0,
+        told: told?.nonce === document.xrbBackgroundSwap ? told.state : null, waited: told && activated - toldAt,
         startupFinished: document.body.hasAttribute('data-panel-loaded'),
+        fromBackground: activated > 0,
         heldFrame: root.hasAttribute('data-restart-handoff') || root.matches(':active-view-transition'),
         reloading: !!reloading && !reloading.hidden,
         projects: document.querySelector('#projects').ariaLabel,
@@ -110,8 +121,17 @@ test('a restart with changed files keeps Apps working while the updated page loa
         href: location.href, history: history.length,
       };
     })()`);
-    assert.deepEqual(shown, { fromBackground: true, startupFinished: true, heldFrame: false, reloading: false, projects: 'Available projects',
+    assert.deepEqual(shown, { fromBackground: true, heldFrame: false, reloading: false, projects: 'Available projects',
       scrollTop: scrolled, href: url, history: historySize });
-    t.diagnostic(`Apps kept scrolling while the updated page loaded, then showed it finished, scrolled to ${scrolled} px, at the same address.`);
+    // The hidden page tells ready once its startup reads have finished. One that drew but is still reading, as when the
+    // screen listing is slow on a busy machine, is shown as it is after the settle wait, with only the waiting control
+    // saying Refreshing, and finishes its reads in view.
+    if (told === 'ready') assert.equal(startupFinished, true, 'a page that told ready shows its startup reads finished');
+    else {
+      assert.equal(told, 'drawn', 'the updated page was shown only after it drew');
+      assert.ok(waited >= BACKGROUND_SETTLE_MS - CLOCK_SLACK_MS, `a page still reading was shown ${Math.round(waited)} ms after it drew, before the settle wait ended`);
+      await waitFor(`document.body.hasAttribute('data-panel-loaded')`, 'its startup reads after the switch');
+    }
+    t.diagnostic(`Apps kept scrolling while the updated page loaded, then showed it ${told === 'ready' ? 'finished' : `${Math.round(waited)} ms after it drew, finishing its startup reads in view`}, scrolled to ${scrolled} px, at the same address.`);
   }, { tab: true });
 });

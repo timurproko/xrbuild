@@ -1185,12 +1185,12 @@ test('preview browser uses the selected monitor and optional fullscreen startup'
   assert.equal(await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, { kind: 'primary' }, false, launch), child);
   assert.equal(launched?.executable, 'C:\\Browser\\browser.exe');
   assert.match(launched?.args[0] ?? '', /^--user-data-dir=.*xr-build-preview-/);
-  assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--remote-debugging-pipe', '--new-window', '--window-position=200,112', '--window-size=1520,856', 'http://127.0.0.1:5181/fullscreen-preview.html']);
+  assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--remote-debugging-pipe', '--do-not-de-elevate', '--enable-logging=stderr', '--log-level=2', '--new-window', '--window-position=200,112', '--window-size=1520,856', 'http://127.0.0.1:5181/fullscreen-preview.html']);
   assert.equal((launched?.options as any).windowsHide, false);
 
   launched = null;
   await launchPreviewBrowser('http://127.0.0.1:5181/fullscreen-preview.html', 54321, { kind: 'primary' }, true, launch);
-  assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--remote-debugging-pipe', '--new-window', '--window-position=0,0', '--window-size=1920,1080', '--kiosk', 'http://127.0.0.1:5181/fullscreen-preview.html']);
+  assert.deepEqual(launched?.args.slice(1), ['--no-first-run', '--remote-debugging-pipe', '--do-not-de-elevate', '--enable-logging=stderr', '--log-level=2', '--new-window', '--window-position=0,0', '--window-size=1920,1080', '--kiosk', 'http://127.0.0.1:5181/fullscreen-preview.html']);
 });
 
 // Source: the request that Screenshots work in any browser a preview runs in. The panel tells a Firefox-based browser by
@@ -1206,10 +1206,11 @@ test('a Firefox-based preview of any name stays owned by the panel and opens a B
   const execute = ((_file: string, _args: string[], _options: unknown, done: (error: Error | null, stdout: string) => void) => {
     done(null, JSON.stringify({ executable, screens: [{ device: '\\\\.\\DISPLAY1', primary: true, x: 0, y: 0, width: 1920, height: 1080 }] }));
   }) as any;
-  const child = Object.assign(new EventEmitter(), { pid: 43211, exitCode: 0, signalCode: null });
+  const child = Object.assign(new EventEmitter(), { pid: 43211, exitCode: null as number | null, signalCode: null });
   const start = ((executable: string, args: string[], options: unknown) => { launched = { executable, args, options: options as any }; return child; }) as any;
   const launch = { started() {}, monitors: async () => [], execute, start };
   await launchPreviewBrowser('http://127.0.0.1:5181/', 54321, { kind: 'primary' }, false, launch);
+  child.exitCode = 0;
   assert.equal(launched!.executable, executable);
   const args = launched!.args;
   assert.deepEqual(args.slice(0, 2), ['--new-instance', '--wait-for-browser']);

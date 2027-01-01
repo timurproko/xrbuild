@@ -199,6 +199,10 @@ void Presenter::showWindow() {
     return;
   }
   ShowWindow(hwnd_, SW_SHOW);
+  // The panel starts the host with its window hidden (STARTUPINFO SW_HIDE). Windows answers the process's first ShowWindow call
+  // with that state instead of the one asked for. A window created visible has used it up at creation; a held one (a chosen monitor,
+  // shown only after its screen is checked) has not, and would stay hidden.
+  if (!IsWindowVisible(hwnd_)) ShowWindow(hwnd_, SW_SHOW);
   UpdateWindow(hwnd_);
 
   // Windows can reject SetForegroundWindow when the panel was launched from a browser and is no

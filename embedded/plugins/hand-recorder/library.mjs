@@ -90,7 +90,10 @@ export class RecordingLibrary {
       const id = item.name.slice(0, -10);
       if (!UUID.test(id)) continue;
       if (result.length >= 1000) throw new LibraryError('Recording library exceeds 1000 items', 413);
-      result.push(await this.entry(id));
+      // An older take saved without createdUtc is listed with fileUtc, when its file was last written, so it can still be
+      // dated. Only the list adds it: an edit writes entry() back, and must not store a time that was never recorded.
+      const value = await this.entry(id);
+      result.push(value.createdUtc ? value : { ...value, fileUtc: (await fs.lstat(this.paths(id).raw)).mtime.toISOString() });
     }
     return result.sort((a, b) => String(b.createdUtc ?? '').localeCompare(String(a.createdUtc ?? '')) || a.id.localeCompare(b.id));
   }

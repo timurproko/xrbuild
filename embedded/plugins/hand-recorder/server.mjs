@@ -60,6 +60,8 @@ export async function createPanelExtension(context) {
             entries: entries.map(entry => state?.selected?.id === entry.id && playback?.rangeDraft ? { ...entry, in: state.selected.in, out: state.selected.out } : entry) };
         }
         if (action === 'skeleton' && method === 'POST') return await skeleton(body?.id);
+        // Only a listed take has a file to show: the library refuses an unknown ID, a linked file or one outside its folders.
+        if (action === 'file' && method === 'POST') { const entry = await library.entry(body?.id); return { id: entry.id, file: library.paths(entry.id).raw }; }
         if (action === 'capture-start' && method === 'POST') {
           await settings();
           if (playback?.busy) throw new api.PanelExtensionError('Finish playback before recording', 409);

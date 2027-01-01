@@ -15,9 +15,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 // XR2-933: the camera must save and list a screenshot while an embedded app runs on Headset.
 test('the camera saves and lists Headset screenshots for UI Kit and Launcher', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'bundled-shots' });
-  const profile = process.env.USERPROFILE; process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'shots-profile' }); t.after(() => { process.env.USERPROFILE = profile; });
-  const port = await freePort(), server = createServer({ repo: REPO, workspace, port });
-  process.env.USERPROFILE = profile; // The panel read the temporary profile above; Chrome cannot start without the real one.
+  const port = await freePort(), server = createServer({ repo: REPO, workspace, port, recordingsRoot: await temporaryDirectory(t, { prefix: 'shots-profile' }) });
   onTeardown(t, () => server.close());
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   server.server.listen(port, '127.0.0.1');
@@ -28,7 +26,7 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
   server.panel['headsetShot'] = { link, serial: 'fixture' };
   let png: Buffer;
   // Use Chrome to encode each bundled icon twice side by side as a real PNG, in place of the headset page's two eyes.
-  const twoEyes = async () => ({ bytes: png, mode: 'mr' as const, separationMm: 63, width: 0, height: 0 });
+  const twoEyes = async () => ({ bytes: png, mode: 'vr' as const, separationMm: 63, width: 0, height: 0 });
   const eyes = t.mock.method(server.panel.headsetEyes, 'request', twoEyes);
   let jpg: Buffer;
   // The system photo the panel took before two eyes existed, in place of the Quest's own capture over adb.
@@ -45,6 +43,10 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
     const camera = `document.querySelector('#run-dock button[aria-label="Take photo"]')`;
     const drawer = `document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`;
     const failure = `document.querySelector('[data-toast-id="screenshots-error"]')`;
+    const hover = async (element: string) => {
+      const { x, y } = await evaluate(`(() => { const r = (${element}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number };
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    };
     const until = async (condition: () => Promise<boolean>, message: string) => {
       for (let i = 0; i < 100; ++i) {
         if (await condition()) return;
@@ -80,7 +82,7 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         const shot = (await server.panel.screenshots.list()).find(shot => shot.appName === name);
         assert.ok(shot, `${name} screenshot was saved in the workspace`);
         assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(shot)), png);
-        assert.deepEqual([shot.layout, shot.scene, shot.mode], ['sbs', 'app', 'mr']);
+        assert.deepEqual([shot.layout, shot.scene, shot.mode], ['sbs', 'app', 'vr']);
         // Intent (captain, XR2-980): when the app cannot give two eyes the photo still works, as mono with the case and no Stereo mark.
         jpg = Buffer.from(await evaluate(`(async () => {
           const image = new Image(); image.src = 'data:image/png;base64,${icon}'; await image.decode();
@@ -93,11 +95,29 @@ test('the camera saves and lists Headset screenshots for UI Kit and Launcher', {
         const mono = (await server.panel.screenshots.list()).find(entry => entry.appName === name && entry.mono)!;
         assert.deepEqual([mono.layout, mono.scene, mono.mode, path.extname(mono.file), mono.mono], ['single', undefined, undefined, '.jpg', 'The app on the headset is older than this panel and cannot give two eyes']);
         assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(mono)), jpg);
-        const details = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card[data-ds-tooltip-title*="Mono"]')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}))`;
-        await until(() => evaluate(`${details}.length === 1`), `${name} mono tile says why it is mono: ${await evaluate("JSON.stringify([...document.querySelectorAll('.ds-media-card')].map(t => [t.dataset.dsTooltipTitle, t.getAttribute('aria-label')]))")}`);
-        assert.equal(await evaluate(`${details}[0].dataset.dsTooltipTitle`), 'Photo · Mono · The app on the headset is older than this panel and cannot give two eyes');
+        const details = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card[data-tooltip*="Mono"]')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}))`;
+        await until(() => evaluate(`${details}.length === 1`), `${name} mono tile says why it is mono: ${await evaluate("JSON.stringify([...document.querySelectorAll('.ds-media-card')].map(t => [t.dataset.tooltip, t.getAttribute('aria-label')]))")}`);
+        // The hint opens with when the photo was made, which screenshots-browser.test.ts owns; the rest says why it is mono.
+        const why = ' · Mono · The app on the headset is older than this panel and cannot give two eyes';
+        const hint: string = await evaluate(`${details}[0].dataset.tooltip.replace(/\\s/g, ' ')`);
+        assert.equal(hint.slice(hint.indexOf(' · ')), why);
+        await hover(`${details}[0]`);
+        await until(() => evaluate(`[...document.querySelectorAll('.ds-tooltip')].some(t => t.checkVisibility() && t.textContent.replace(/\\s/g, ' ').endsWith(${JSON.stringify(why)}))`), `${name} mono tile's tooltip shows why it is mono on hover`);
         assert.equal(await evaluate(`${details}[0].querySelector('[aria-label="Stereo"]')`), null);
         assert.equal(await evaluate(`[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}) && tile.querySelector('[aria-label="Stereo"]')).length`), 1);
+        // Intent (captain, XR2-1116): in MR the photo is the headset's own picture with the room: one picture, with no Stereo mark
+        // and no words that call it a fallback.
+        eyes.mock.mockImplementation(async () => 'room' as const);
+        await evaluate(`${camera}.click()`);
+        await until(async () => (await server.panel.screenshots.list()).some(entry => entry.appName === name && entry.mode === 'mr'), `${name} MR photo was saved`);
+        const room = (await server.panel.screenshots.list()).find(entry => entry.appName === name && entry.mode === 'mr')!;
+        assert.deepEqual([room.layout, room.scene, room.mono, path.extname(room.file)], ['single', undefined, undefined, '.jpg']);
+        assert.deepEqual(await fs.readFile(server.panel.screenshots.imagePath(room)), jpg);
+        const tiles = `[...document.querySelectorAll('#activity-plugin-bundled-hand-recorder-recordings .ds-media-card')].filter(tile => tile.getAttribute('aria-label').startsWith(${JSON.stringify(name + ',')}))`;
+        await until(() => evaluate(`${tiles}.length === 3`), `${name} MR photo tile is listed`);
+        // The MR tile's hint is only when it was made, with no fact after it, so no words call it a fallback.
+        assert.deepEqual(JSON.parse(await evaluate(`JSON.stringify(${tiles}.map(tile => [tile.dataset.tooltip, Boolean(tile.querySelector('[aria-label="Stereo"]'))]))`))
+          .filter(([hint]: [string]) => !/Mono|App scene/.test(hint)).map(([hint, stereo]: [string, boolean]) => [hint.split(' · ').slice(1), stereo]), [[[], false]]);
         eyes.mock.mockImplementation(twoEyes);
         if (proof) {
           await fs.mkdir(proof, { recursive: true });

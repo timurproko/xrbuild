@@ -32,7 +32,7 @@ import { GOVERNOR_TUNING, type GovernorTuning } from '../ui/shared/models/frame-
 import { HandTimelineStore, handTimelineEnvironment } from './hand-timeline.ts';
 import { appSettingsLaunchParameters, closeButtonLaunchParameters, renderingLaunchParameters } from '@app/runtime';
 import type { RunMode, HostStatusLine, ForeignHost, RunState, PreviewRequest, RunRequest } from './host-status.ts';
-import { hostLaunchArgs, SCREENSHOT_TIMEOUT_MS, PLACEMENT_TIMEOUT_MS, PLACEMENT_MARK, PlacementWait, EXIT_ALREADY_RUNNING, parseHostLine } from './host-status.ts';
+import { hostLaunchArgs, SCREENSHOT_TIMEOUT_MS, PLACEMENT_TIMEOUT_MS, PLACEMENT_MARK, PlacementWait, EXIT_ALREADY_RUNNING, parseHostLine, LaunchWait, FIRST_STATUS_TIMEOUT_MS, PAGE_LOAD_GRACE_MS, hostFailureNote, hostLaunchFailure, pageLoadError, type HostFailureNotes } from './host-status.ts';
 import type { AppliedPauseExchange, AppliedPauseRun } from './host-channel.ts';
 import { sendSetView, sendSetCameras, sendSetProjection, sendSetPause, SET_APPLIED_PAUSE, APPLIED_PAUSE_STATUS, appliedPauseAuthority, exchangeAppliedPause, confirmGovernorCommand } from './host-channel.ts';
 import type { HostClip } from './features/screenshots/video-service.ts';
@@ -64,6 +64,13 @@ export class HostRunner extends EventEmitter {
   reserveAcquisition = reserveHandAcquisition;
   placementTimeoutMs = PLACEMENT_TIMEOUT_MS;
   private placement: PlacementWait | null = null;
+  /** Running starts at the host's first status line; the launch ends earlier if the host exits, never reports, or Stop comes. */
+  firstStatusTimeoutMs = FIRST_STATUS_TIMEOUT_MS;
+  private launch: LaunchWait | null = null;
+  private notes: HostFailureNotes = {};
+  private runningSinceMs: number | null = null;
+  /** Why the panel itself ended a running host, shown once the host has exited. */
+  private endReason: string | null = null;
   checkAcquisitionHost = checkHandAcquisitionHost;
   private preview: ChildProcess | null = null;
   private previewStopping = false;
@@ -322,6 +329,8 @@ export class HostRunner extends EventEmitter {
     let closed: Promise<void> | null = null;
     let timelineTicket: string | undefined;
     const placement = this.placement = req.placement ? new PlacementWait(req.placement.label) : null;
+    const launch = this.launch = new LaunchWait();
+    this.notes = {}; this.runningSinceMs = null; this.endReason = null;
     this.log = [];
     this.set({ platform: req.screenshotPlatform, capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: req.debugLayoutIds, handPresetId: req.handPolicy === 'native' ? req.handPresetId : undefined, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     // After the new run's state: the page empties its log when a run starts, so a notice sent before it would vanish.
@@ -375,6 +384,7 @@ export class HostRunner extends EventEmitter {
       }
       // The host keeps its logs and cache in the panel's folder; a packaged app uses its own.
       if (req.handTimeline === true && req.projectId !== DEBUG_SESSION_ID) timelineTicket = this.handTimelines.start(req.projectId);
+      launch.begin(this.firstStatusTimeoutMs);
       host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...handTimelineEnvironment(hostEnvironment, timelineTicket), APP_HOST_DATA_DIR: dataDir(), ...(req.logDir ? { APP_HOST_LOG_DIR: req.logDir } : {}), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(placement ? { APP_MONITOR_PLACEMENT: placement.launch } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
       this.host = host;
       host.stdin!.on('error', error => this.addLog(`[panel] host control pipe: ${error.message}`));
@@ -423,15 +433,21 @@ export class HostRunner extends EventEmitter {
       }), err = new LineSplitter(onLine);
       host.stdout!.setEncoding('utf8').on('data', (d: string) => out.push(d));
       host.stderr!.setEncoding('utf8').on('data', (d: string) => err.push(d));
-      host.on('error', (e) => { this.addLog(`[panel] cannot start the host: ${e.message}`); placement?.settle(new Error(`cannot start the host: ${e.message}`)); });
+      host.on('error', (e) => {
+        this.addLog(`[panel] cannot start the host: ${e.message}`);
+        if (this.host === child) this.notes.spawn = e.message;
+        placement?.settle(new Error(`cannot start the host: ${e.message}`));
+        launch.settle(new Error(hostLaunchFailure(null, { spawn: e.message })));
+      });
       closed = this.hostClosed = new Promise<void>((resolve, reject) => {
         child.once('close', (code) => {
           this.handTimelines.stopped(timelineTicket);
           err.flush();
-          this.onHostExit(child, code, out).then(() => {
-            // Another running host is the better reason than a missing answer.
-            if (code === EXIT_ALREADY_RUNNING && epoch === this.startEpoch) placement?.settle(new Error(this.s.warning ?? 'another host is already running'));
+          this.onHostExit(child, code, out).then((reason) => {
+            // The host's own reason for ending the launch is a better one than a missing answer.
+            if (reason && epoch === this.startEpoch) { const failure = new Error(reason); placement?.settle(failure); launch.settle(failure); }
             placement?.unconfirmed();
+            launch.settle(new Error('the host ended before the app started'));
           }).then(resolve, reject);
         });
       });
@@ -440,12 +456,12 @@ export class HostRunner extends EventEmitter {
       // Reservation teardown is part of startup too: a failure must not orphan this child.
       await closeReservation();
       current();
-      if (placement) { await placement.done; current(); }
+      await Promise.all([launch.done, placement?.done]); current();
       if (this.host === host && host.exitCode === null) { this.set({ phase: 'running' }); this.rawObserver?.running(); }
     } catch (error) {
       // What the host said about its screen explains the end better than what its closing broke.
       const e = placement?.failure ?? error;
-      placement?.settle(e as Error);
+      placement?.settle(e as Error); launch.settle(e as Error);
       this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null; this.appliedPause = null;
       this.nativeInput?.close(); this.nativeInput = null;
       this.rawObserver?.close('source-retired'); this.rawObserver = null;
@@ -461,6 +477,7 @@ export class HostRunner extends EventEmitter {
       throw e;
     } finally {
       if (this.placement === placement) this.placement = null;
+      if (this.launch === launch) this.launch = null;
       if (this.handReservation === reservation) this.handReservation = null;
       await closeReservation();
     }
@@ -481,6 +498,7 @@ export class HostRunner extends EventEmitter {
       const status = this.handText ? { ...m.status, handText: this.handText } : m.status;
       this.s = { ...this.s, status };
       this.emit('status', status);
+      if (this.launch?.pending) { this.runningSinceMs = Date.now(); this.launch.ready(); }
       // A session makes the view switchable. The run's 2D / Perspective camera value stays what the run started with or
       // was switched to: the display's own stereo state (a 3D display may start mono) never changes that choice.
       const switchable = m.status.session === true;
@@ -493,33 +511,51 @@ export class HostRunner extends EventEmitter {
         if (this.s.status) { this.s = { ...this.s, status: { ...this.s.status, handText: text } }; this.emit('status', this.s.status); }
       }
       this.addLog(m.text);
+      hostFailureNote(m.text, this.notes);
+      const loadError = pageLoadError(m.text);
+      if (loadError) this.onPageLoadError(loadError);
     }
+  }
+
+  /** A main page that cannot load leaves a black window: the launch ends with that reason while the page is still being requested. */
+  private onPageLoadError(text: string): void {
+    const reason = `the app's page could not load: ${text}`;
+    if (this.launch?.pending) { this.launch.settle(new Error(reason)); return; }
+    if (this.s.phase !== 'running' || this.runningSinceMs === null || Date.now() - this.runningSinceMs > PAGE_LOAD_GRACE_MS) return;
+    this.endReason = reason;
+    this.addLog(`[panel] ${reason}: closing the host`);
+    void this.stop();
   }
 
   private handText: string | null = null;
 
   private forced = false;
 
-  private async onHostExit(host: ChildProcess, code: number | null, out: LineSplitter): Promise<void> {
+  /** Resolves with the reason the launch failed when the host ended before its first status line, else null. */
+  private async onHostExit(host: ChildProcess, code: number | null, out: LineSplitter): Promise<string | null> {
     out.flush();
-    if (this.host !== host) return;
+    if (this.host !== host) return null;
     this.host = null;
     this.deliveredObserver?.close('source-retired'); this.deliveredObserver = null; this.appliedPause = null;
     this.nativeInput?.close(); this.nativeInput = null;
     this.rawObserver?.close('source-retired'); this.rawObserver = null;
     this.stopDev();
     const projectId = this.s.projectId!;
-    const quick = this.s.startedMs !== null && Date.now() - this.s.startedMs < 5000;
-    let warning = this.forced ? 'the host did not exit within 20 s and was ended by force: if the display stays in 3D or does not start next time, replug its USB and power' : null;
+    const launching = this.launch?.pending === true;
+    let warning = this.forced ? 'the host did not exit within 20 s and was ended by force: if the display stays in 3D or does not start next time, replug its USB and power' : this.endReason;
+    this.endReason = null;
     let foreign: ForeignHost[] = [];
-    if (code === EXIT_ALREADY_RUNNING && quick) {
-      foreign = await this.findForeign();
-      warning = `another host is already running${foreign.length ? `: ${foreign.map((f) => `${path.basename(f.exe)} (pid ${f.pid})`).join(', ')}` : ''}`;
+    let reason: string | null = null;
+    if (code === EXIT_ALREADY_RUNNING) foreign = await this.findForeign();
+    if (launching) {
+      reason = hostLaunchFailure(code, this.notes, foreign.map((f) => `${path.basename(f.exe)} (pid ${f.pid})`).join(', '));
+      warning = reason;
     }
     this.addLog(`[panel] host exited with code ${code}`);
     this.set({ phase: 'idle', pid: null, channelUrl: null, devUrl: null, last: { projectId, exitCode: code, endedMs: Date.now(), lines: this.log.slice(-30), forced: this.forced }, warning, foreign });
     this.forced = false;
     this.emit('exit', code);
+    return reason;
   }
 
   private stopDev(): void {
@@ -534,6 +570,7 @@ export class HostRunner extends EventEmitter {
     const epoch = ++this.startEpoch;
     // A late answer from the host can no longer start this run.
     this.placement?.settle(new Error('Native launch was cancelled')); this.placement = null;
+    this.launch?.settle(new Error('Native launch was cancelled')); this.launch = null;
     // Snapshot the complete owned shutdown transaction before its first await. An old host
     // may exit and a replacement may start while applied lane cleanup is still pending.
     const input = this.nativeInput, observation = this.rawObserver, reservation = this.handReservation;
@@ -580,6 +617,9 @@ export class HostRunner extends EventEmitter {
     }
     await this.stopHost(host, closed!, graceMs);
   }
+
+  /** Replaceable in tests: whether a process still exists. */
+  processAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; } };
 
   /** Keep ownership until the designated child's close handler has finished. */
   private async stopHost(host: ChildProcess, closed: Promise<void>, graceMs: number): Promise<void> {
@@ -820,8 +860,15 @@ export class HostRunner extends EventEmitter {
   }
 
   /** Stops a host the panel did not start, the clean way. */
-  async stopForeign(pid: number): Promise<void> {
-    await this.kill(pid, false);
+  async stopForeign(pid: number, graceMs = STOP_GRACE_MS): Promise<void> {
+    await this.kill(pid, false, true);
+    // The same gentle-then-forced order as the panel's own host: a hidden or busy host may ignore the first request.
+    const until = Date.now() + graceMs;
+    while (this.processAlive(pid) && Date.now() < until) await sleep(100);
+    if (this.processAlive(pid)) {
+      this.addLog(`[panel] the other host (pid ${pid}) did not exit within ${graceMs / 1000} s: ending it by force`);
+      await this.kill(pid, true);
+    }
     this.set({ foreign: this.s.foreign.filter((f) => f.pid !== pid) });
   }
 }

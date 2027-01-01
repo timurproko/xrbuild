@@ -166,13 +166,14 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await until(`${field}.value==='vr' && ${button}.disabled && document.querySelector('.runtime-settings .warning')?.textContent.includes('Output could not be changed because the headset or another window changed. Try again.')`);
       await capture('mode-refused.png');
       await resume();
-      await until(`${field}.value==='vr' && !${button}.disabled`);
+      // The chosen Output stays the run's target after a refusal: once the headset answers, the panel sends MR again.
+      await until(`${field}.value==='mr' && !${button}.disabled`);
       await pause();
-      await select('MR');
-      await untilSettings(value => value?.mode?.mode === 'mr');
+      await select('VR');
+      await untilSettings(value => value?.mode?.mode === 'vr');
       await evaluate(`(() => { const input=document.querySelector('[name="appSettings.caption"]'); input.focus(); input.value='Timeout draft'; input.dispatchEvent(new Event('input',{bubbles:true})); window.__timeoutDraft=input; })()`);
       held = await untilSettings(value => !!value?.modeProbe);
-      await until(`${field}.value==='vr' && ${button}.disabled && ${button}.textContent.includes('Refreshing') && document.querySelector('.runtime-settings .warning')?.textContent.includes('Could not confirm Output')`);
+      await until(`${field}.value==='mr' && ${button}.disabled && ${button}.textContent.includes('Refreshing') && document.querySelector('.runtime-settings .warning')?.textContent.includes('Could not confirm Output')`);
       assert.equal(await evaluate(`window.__timeoutDraft===document.querySelector('[name="appSettings.caption"]') && window.__timeoutDraft.value==='Timeout draft' && document.activeElement===window.__timeoutDraft`), true, 'a draft in the Application card survives the timeout redraw');
       await evaluate(`window.__timeoutDraft.blur()`);
       await until(`window.__writesInFlight===0`);
@@ -183,10 +184,9 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await evaluateRuntime('window.__connectedMode.holdNext()');
       await resume();
       for (let n = 0; n < 160 && !await evaluateRuntime('!!window.__connectedMode.held()'); n++) await sleep(50);
-      const report = await evaluateRuntime('window.__connectedMode.held()');
-      assert.equal(JSON.parse(report).stage, `mode:vr:${probe}`);
       await evaluateRuntime('window.__connectedMode.release()');
       await until(`${field}.value==='vr' && !${button}.disabled`);
+      assert.equal(await evaluateRuntime(`window.__connectedMode.reports().some(body => JSON.parse(body).stage === 'mode:vr:${probe}')`), true, 'the page answers the check with the chosen VR');
       await select('MR');
       await until(`${field}.value==='mr' && !${button}.disabled`);
       await select('VR');
@@ -209,6 +209,32 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       assert.ok(frameDocument);
       await untilSettings(value => value?.modeProbe?.document === frameDocument || value?.confirmedMode?.document === frameDocument);
       await until(`${field}.value==='vr' && !${button}.disabled`);
+      // XR2-1115: a click on VR or MR that the Output list loses must still reach the headset or say why. Each path
+      // starts from MR so a lost click leaves MR behind.
+      const toMr = async () => { await select('MR'); await until(`${field}.value==='mr' && !${button}.disabled`); };
+      const refuse = (value: string) => `document.dispatchEvent(new CustomEvent('dropdown-refused', { detail: { param: 'mode', value: '${value}' } }))`;
+      const optionVr = `[...document.querySelectorAll('.dropdown-list [role="option"]')].find(e=>e.textContent.trim()==='VR')`;
+      const openList = async () => { await evaluate(`${button}.click()`); await until(`!!${optionVr}`); };
+      await toMr();
+      await openList();
+      // Same task as the click: the list closes itself on the next frame once its field is disabled or gone.
+      await evaluate(`${button}.disabled=true; ${optionVr}.click(); true`);
+      await until(`${field}.value==='vr' && !${button}.disabled`);
+      await untilSettings(value => value?.confirmedMode?.mode === 'vr');
+      await toMr();
+      await openList();
+      await evaluate(`(() => { const owner=${field}.closest('.dropdown'), parent=owner.parentNode, next=owner.nextSibling; owner.remove(); ${optionVr}.click(); parent.insertBefore(owner, next); })()`);
+      await until(`${field}.value==='vr' && !${button}.disabled`);
+      await untilSettings(value => value?.confirmedMode?.mode === 'vr');
+      await toMr();
+      await evaluate(`${refuse('vr')};${refuse('mr')};${refuse('vr')};true`);
+      await until(`${field}.value==='vr' && !${button}.disabled`);
+      await untilSettings(value => value?.confirmedMode?.mode === 'vr');
+      await toMr();
+      await evaluate(`(() => { const input=${field}; window.__modeRun=input.dataset.modeRun; input.removeAttribute('data-mode-run'); input.value='vr'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await until(`${field}.value==='vr' && !${button}.disabled`);
+      await untilSettings(value => value?.confirmedMode?.mode === 'vr');
+      await evaluate(`${field}.setAttribute('data-mode-run', window.__modeRun); true`);
       await closeRuntime();
       await startRuntime({ noAr: true, mode: 'vr' });
       await until(`${button}.disabled && document.querySelector('.runtime-settings .warning')?.textContent.includes('Mixed reality is not available')`);

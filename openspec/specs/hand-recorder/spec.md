@@ -314,13 +314,25 @@ The Recordings drawer SHALL list photos and Hands takes newest first with platfo
 - **WHEN** a person opens a Hands tile
 - **THEN** its skeleton plays locally and no running app receives input
 
-### Requirement: Headset photos show two real eyes
+### Requirement: Headset photos show what the wearer sees
 
-A headset photo SHALL be a side-by-side still, left eye then right eye, drawn from the two views of one XR frame, labelled App scene only. When the app cannot give two distinct eye views, the photo SHALL be the single system photo, labelled Mono with the case, and SHALL NOT be marked Stereo.
+While the wearer sees the app alone (VR), a headset photo SHALL be a side-by-side still, left eye then right eye, drawn from the two views of one XR frame, labelled App scene only. While the room shows behind the app (MR), it SHALL be the Quest's own single photo, which holds the room, with no Stereo mark and no fallback wording. When the app cannot give two distinct eye views in VR, the photo SHALL be the single system photo, labelled Mono with the case.
 
 #### Scenario: Stereo headset photo
-- **WHEN** a person takes a photo of a running headset app
+- **WHEN** a person takes a photo of a running headset app that shows VR
 - **THEN** the Recordings drawer lists a stereo headset photo whose tile hint says App scene only and whose viewer offers Left, Right and Compare
+
+#### Scenario: MR headset photo
+- **WHEN** a person takes a photo while the headset app shows MR, with the room behind it
+- **THEN** the photo is the Quest's own picture with the room, listed as one MR photo without a Stereo mark, eye switch or Mono case
+
+#### Scenario: VR inside a passthrough session
+- **WHEN** the app's output is switched to VR inside a passthrough session, or the app runs on a browser without passthrough
+- **THEN** the photo is the stereo still of two app-drawn eyes
+
+#### Scenario: The Quest's own photo fails in MR
+- **WHEN** the Quest does not save its picture while the app shows MR
+- **THEN** the person reads why in the photo's error notice and no photo is saved
 
 #### Scenario: One view for both eyes
 - **WHEN** the headset gives the same view for both eyes
@@ -416,19 +428,25 @@ A photo's full-screen viewer SHALL show the panel's copy icon button just before
 
 ### Requirement: A one-line viewer header
 
-The full-screen viewer's header SHALL be one row 45 px tall on every format at every width: the recording's name and platform, a stereo photo's eye switch and the actions, with no line under them. A photo's one-eye reason or App scene only SHALL stay in its tile's hint in the drawer. The viewer's accessible name SHALL say the recording's name and kind.
+The full-screen viewer's header SHALL be one row with the main header's height on every format at every width: the
+recording's name and platform, a stereo photo's eye switch and the actions, with no line under them. A photo's one-eye
+reason or App scene only SHALL stay in its card's tooltip in the drawer. The viewer's accessible name SHALL say the
+recording's name and kind.
 
 #### Scenario: Any recording at any width
 - **WHEN** a person opens a Hands take, a stereo photo or a one-eye photo at a wide or a phone window
-- **THEN** the header is one 45 px row with the name and platform, and nothing under it
+- **THEN** the header is one row of the main header's height with the name and platform, and nothing under it
 
 #### Scenario: Headset photo with one eye
-- **WHEN** a person points at a one-eye headset photo's tile
-- **THEN** its hint says Mono and why
+- **WHEN** a person points at a one-eye headset photo's card
+- **THEN** its tooltip says Mono and why
 
 ### Requirement: One viewer frame for every format
 
-Every recording SHALL open in one viewer frame: the header, the recording edge to edge under it with no frame of its own, and one bar floating over its lower edge with the arrows and the count, and for a take Play, one timeline and the time. The bar and the pointer SHALL leave after 2.5 seconds without input and return on any input, never while a menu is open, the pointer is on the bar or keyboard focus is in it.
+Every recording SHALL open in one viewer frame: the header, the recording edge to edge under it with no frame of its
+own, and one bar floating over its lower edge with the arrows and the count, and for a take Play, Repeat, one timeline
+and the time. The bar and the pointer SHALL leave after 2.5 seconds without input and return on any input, never while
+a menu is open, the pointer is on the bar or keyboard focus is in it.
 
 #### Scenario: A photo
 - **WHEN** a person opens a photo
@@ -440,27 +458,37 @@ Every recording SHALL open in one viewer frame: the header, the recording edge t
 
 ### Requirement: A take's timeline with In and Out handles
 
-A Hands take's viewer SHALL show its position, In and Out on one timeline, In and Out as handles on the position's track that a drag or their own keys move in 100 ms steps, at least 100 ms apart. Each move SHALL save through the take's range request with the revision the last save returned. Play SHALL run from In to Out and stop at Out, starting from In when the position is outside them.
+A Hands take's viewer SHALL show its position, In and Out on one timeline, In and Out as handles on the position's
+track that a drag or their own keys move in 100 ms steps, at least 100 ms apart. Each move SHALL save through the take's
+range request with the revision the last save returned. Play SHALL run from In to Out and, with Repeat off, stop at Out,
+starting from In when the position is outside them. A take shorter than 10 seconds SHALL show its time in tenths.
 
 #### Scenario: Trim with a drag
 - **WHEN** a person drags In along the track
 - **THEN** In moves in 100 ms steps and every save is accepted with the take's newest revision
 
 #### Scenario: Play stops at Out
-- **WHEN** a person presses Space with the position before In
-- **THEN** play starts at In and stops at Out
+- **WHEN** Repeat is off and a person presses Space with the position before In
+- **THEN** play starts at In and stops at Out, where the time reads Out
+
+#### Scenario: Short take
+- **WHEN** a 1 second take is halfway through
+- **THEN** the time reads 0:00.5 / 0:01.0
 
 ### Requirement: Viewer keys and focus
 
-The viewer SHALL take focus when it opens, and SHALL take it back after a pointer press on one of its controls, except inside an open menu, and after a menu row runs. Left and Right SHALL step recordings unless a slider or the eye switch has focus, Space SHALL play or pause unless a button or tab has focus, and Escape SHALL close an open menu first, then the viewer. Tab SHALL walk the header, the stage, the timeline, Play and the arrows in that order.
+The viewer SHALL take focus when it opens, and SHALL take it back after a pointer press on one of its controls, except
+inside an open menu, and after a menu row runs. Left and Right SHALL step recordings unless a slider, the eye switch or
+the Compare divider has focus, Space SHALL play or pause unless a button or tab has focus, and Escape SHALL close an
+open menu first, then the viewer. Tab SHALL walk the header, the stage, the timeline, Play, Repeat and the arrows.
 
 #### Scenario: Keys after a click
 - **WHEN** a person presses the eye switch and then Left
 - **THEN** the previous recording opens
 
 #### Scenario: Tab order
-- **WHEN** a person presses Tab in a Hands take's viewer
-- **THEN** focus walks Close, Position, In, Out, Play, Previous and Next
+- **WHEN** a person presses Tab in a playing Hands take's viewer
+- **THEN** focus walks More actions, Close, Position, In, Out, Pause, Repeat, Previous and Next
 
 ### Requirement: Save opens the system's save dialog
 
@@ -496,12 +524,154 @@ Each recording in the Recordings drawer SHALL be one card in the app's list card
 
 ### Requirement: The recording opened last stays selected
 
-The recording whose viewer is open, and after the viewer closes the one opened last, SHALL be selected with a 2 px edge in the interactive colour on every side, drawn over the picture and kept under the pointer, until another recording opens. Stepping in the viewer SHALL move it. Keyboard focus SHALL be the app's button ring outside the card.
+The recording whose viewer is open, and after the viewer closes the one opened last, SHALL have a selected sidebar app
+row's edge colour, width, fill and corner radius until another recording opens, and a pointed card a sidebar row's
+hover look, neither moving its picture in either theme. Stepping in the viewer SHALL move the selection. Keyboard focus
+SHALL be the app's button ring outside the card.
 
 #### Scenario: Close the viewer
 - **WHEN** a person opens a photo, closes its viewer and points at its card
-- **THEN** the card keeps a 2 px edge in the interactive colour on every side
+- **THEN** the card keeps the selected app row's look
 
 #### Scenario: Step to another recording
 - **WHEN** a person steps to the previous recording in the viewer and closes it
 - **THEN** that recording's card is the one selected
+
+### Requirement: A confirmed Delete takes the recording away at once
+
+When a person confirms Delete for a photo or a Hands take in the Recordings drawer, its tile SHALL leave at once while
+its files are removed behind it. A list refresh that still names it SHALL NOT draw it again. When the removal fails, the
+tile SHALL come back in its place with a notice that names the recording and the reason. When its file is already gone,
+the tile SHALL stay away with no notice. Quick deletions in a row SHALL each remove only their own recording.
+
+#### Scenario: Slow removal
+- **WHEN** a person confirms Delete for a photo and its files take longer to remove than a list refresh
+- **THEN** its tile leaves at once and does not come back, and its files are then removed
+
+#### Scenario: Removal refused
+- **WHEN** the Recorder's library is held by another change and refuses a confirmed Delete of the take Wave
+- **THEN** Wave's tile comes back between its neighbours with the notice Could not delete Wave: Recording library is busy; retry
+
+#### Scenario: Folder removed while the panel runs
+- **WHEN** the older workspace `recordings` folder is removed and a person deletes a tile still drawn from it
+- **THEN** that tile and the folder's other tiles leave by the next refresh with no notice
+
+### Requirement: Hands takes delete with their listed revision
+
+Delete for a Hands take SHALL name the revision the drawer last listed for it, including one a range save in the viewer
+just returned, so a take in the user folder or in the older workspace `recordings` folder is removed on the first
+confirmation without a reload. The Recorder SHALL still refuse a change that names an older revision.
+
+#### Scenario: Older take without a platform
+- **WHEN** a person deletes an Untitled take kept in the workspace `recordings` folder from before platforms were recorded
+- **THEN** it is removed on the first confirmation and no notice shows
+
+### Requirement: Show in folder for every recording
+
+Each tile's right-click menu SHALL offer Show in folder above Delete for photos and Hands takes. For a take it SHALL open
+the folder that holds the take's file, with the file selected, through the panel's one open-folder route; only a take
+the Recorder lists SHALL be opened.
+
+#### Scenario: Older take
+- **WHEN** a person chooses Show in folder on an older take kept in the workspace `recordings` folder
+- **THEN** that folder opens with the take's file selected
+
+### Requirement: Delete in the viewer
+
+The viewer's More actions menu SHALL end with Delete in the danger tone, which opens the same confirmation above the
+viewer; Cancel SHALL leave the viewer as it was. After Delete the viewer SHALL show the next recording, or the previous
+one when it was the last, and close when none is left. The Hands viewer SHALL have the menu with Show in folder and
+Delete. While the menu is open, no tooltip of the header's other buttons SHALL show over it.
+
+#### Scenario: Delete the last of two
+- **WHEN** a person deletes the second of two photos from its viewer
+- **THEN** the viewer shows the first photo with 1 of 1
+
+#### Scenario: Cancel
+- **WHEN** a person chooses Delete in the viewer and then Cancel
+- **THEN** the viewer still shows the same recording with focus, and nothing is removed
+
+### Requirement: Recordings tells the person once that the headset keeps a copy in their Meta account
+
+After a headset capture whose reading says media sync is on, Recordings SHALL show once, as the panel's warning with a Got it button, a note that the headset keeps a copy of each photo and video in the person's Meta account. Got it SHALL be saved on this PC. No note SHALL show when the reading says off or unread.
+
+#### Scenario: Sync on
+- **WHEN** a headset photo is taken and the headset said media sync is on
+- **THEN** Recordings shows the note until the person presses Got it, and not again on this PC
+
+#### Scenario: Sync off or unread
+- **WHEN** the headset said media sync is off or said nothing
+- **THEN** Recordings shows no note
+
+#### Scenario: The note's words
+- **WHEN** the note shows
+- **THEN** its title is "Your headset keeps a copy in your Meta account" and its text says Sync photos and videos is on, that deleting in XR Build does not delete the copy, how to turn it off in the headset's Settings > Camera, and that copies can be removed at meta.com/gallery
+
+### Requirement: Compare's divider drags like a resize handle
+
+A stereo photo's Compare divider SHALL be a focusable separator with the sidebar's two-way resize cursor and its resize
+handle's hover and pressed looks. A person SHALL drag it by its line or its handle with the mouse or by touch through a
+grab area wider than the line, and the drag SHALL follow the pointer off the line without panning or changing the
+photo. With the divider focused, the arrow keys, Home and End SHALL move it.
+
+#### Scenario: Drag the line
+- **WHEN** a person presses on the line of a stereo photo in Compare and drags it to the right
+- **THEN** the divider follows the pointer, the resize cursor shows throughout, and the photo stays where it was
+
+#### Scenario: Keys
+- **WHEN** a person focuses the divider and presses Home, then End
+- **THEN** the divider moves to the left edge, then to the right edge
+
+### Requirement: Compare shows each eye on its own side
+
+Each side of the Compare divider SHALL show only its own eye, also on a photo with transparent pixels, and the line
+SHALL pass behind the viewer's bar.
+
+#### Scenario: Transparent photo
+- **WHEN** a person compares a stereo photo whose pixels are partly transparent
+- **THEN** the left of the divider shows only the left eye and the right of it only the right eye
+
+#### Scenario: Line under the bar
+- **WHEN** the divider crosses the bar over the photo's lower edge
+- **THEN** the bar covers the line
+
+### Requirement: A take opens playing and repeats
+
+A Hands take SHALL open playing from In, also when reached with the viewer's arrows, without a request to the Recorder.
+A Repeat toggle beside Play, on until a person turns it off and remembered across recordings and reloads, SHALL go on
+from In when play reaches Out.
+
+#### Scenario: Open a take
+- **WHEN** a person opens a Hands take, or reaches one with Next
+- **THEN** it plays from In with Repeat pressed, and no running app receives anything
+
+#### Scenario: Repeat goes round
+- **WHEN** Repeat is on and play reaches Out
+- **THEN** play goes on from In
+
+#### Scenario: Choice remembered
+- **WHEN** a person turns Repeat off and reloads the panel
+- **THEN** the next take opens with Repeat off
+
+### Requirement: A card's tooltip is when its recording was made
+
+Pointing at a recording's card in the Recordings drawer SHALL show the date and time the recording was made, in the
+panel's date and time format and local time, followed by a photo's one fact when it has one. A photo or take saved
+without that time SHALL be dated by its file's time. The kind SHALL stay in the card's accessible name.
+
+#### Scenario: New take
+- **WHEN** a person points at the card of a take made on 31 December 2026 at 17:45 local time in an English (US) panel
+- **THEN** its tooltip reads Dec 31, 2026, 5:45 PM
+
+#### Scenario: Older take
+- **WHEN** the drawer lists a take saved before takes kept the time they were made
+- **THEN** its tooltip gives its file's date and time
+
+### Requirement: The viewer header lines up with the main header
+
+The viewer's name SHALL have the app name's text style and start at its left edge and baseline, a long name SHALL end
+in an ellipsis before the eye switch, and the header's actions SHALL end at the main header's right edge.
+
+#### Scenario: Long name
+- **WHEN** a person opens a stereo photo with a name longer than the room before the eye switch
+- **THEN** the name ends in an ellipsis before Left, Right and Compare, and the photo and the bar still fit

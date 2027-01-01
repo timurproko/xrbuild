@@ -37,7 +37,8 @@ type DocumentWithConsole = Document & { xrbConsole?: unknown; xrbStatusBar?: { s
 /** The API `mountConsole` returns, also `document.xrbConsole`. */
 export interface ConsoleApi {
   element: HTMLElement;
-  registerTab(tab: { id: string; label: string }): { body: HTMLElement; toolbar: HTMLElement; center: HTMLElement; strip: HTMLElement; show(): void; readonly inBar: boolean; dispose(): void };
+  /** `waiting`: a tab that stands in for one an extension has not mounted yet, shown disabled. */
+  registerTab(tab: { id: string; label: string; waiting?: boolean }): { body: HTMLElement; toolbar: HTMLElement; center: HTMLElement; strip: HTMLElement; show(): void; readonly inBar: boolean; dispose(): void };
   jobs: Map<number, ConsoleJob>;
   readonly latestMaintenance: MaintenanceSummary | null;
   jobsReady: Promise<void>; runReady: Promise<void>; activityReady: Promise<void>;
@@ -115,6 +116,20 @@ const LEVELS: Array<[string, string, string]> = [['info', '', 'messages'], ['war
 export const LOG_SOURCES: ReadonlyArray<readonly [string, string]> = Object.freeze([['app', 'App'], ['hands', 'Hands'], ['jobs', 'Jobs'], ['panel', 'Panel']] as const);
 const KEEP_LINES = 1000, SHOW_ENTRIES = 300, SHOW_JOBS = 12;
 const ERROR_TEXT = /\b(error|crash|failed|fail:)\b/i;
+/**
+ * Lines the embedded browser writes at every start on some Windows PCs, marked ERROR though neither the app nor XR Build
+ * did anything wrong. Each pattern must reach the end of the text, so the same line with more output under it, or any
+ * other browser error, still counts as an error.
+ */
+const HARMLESS_BROWSER_LINES = [
+  // A key another program left for Chrome under Software\Google\Chrome\Extensions has no path; Chromium reads them at start.
+  /:ERROR:chrome\\browser\\extensions\\external_registry_loader_win\.cc:\d+\] Missing value path for key Software\\Google\\Chrome\\Extensions\\[a-p]{32}\.$/,
+  // A disk cache could not write its index folder; the cache rebuilds its index from its entries the next time it opens.
+  /:ERROR:net\\disk_cache\\simple\\simple_index_file\.cc:\d+\] Could not create a directory to hold the index file$/,
+];
+/** A run log line's level: what the Logs chips count and what lights the Logs dot when it is 'err'. */
+const lineLevel = (text: string) => ERROR_TEXT.test(text) && !HARMLESS_BROWSER_LINES.some(line => line.test(text)) ? 'err'
+  : /\b(warn|warning)\b/i.test(text) ? 'warn' : 'info';
 
 /** A log row's source tag: the first letter capitalised, the rest as is. */
 const tagText = (badge: unknown) => { const text = String(badge); return text.charAt(0).toUpperCase() + text.slice(1); };
@@ -156,6 +171,7 @@ const debugSourceLabel = (source: string) => `${logSourceLabel(source.replace(/ 
  *   "   12.345 [host] text"                  host log: seconds since start, source
  *   "[2026-10-09 15:26:46.795] [info] text"  a display runtime: wall clock, level
  *   "[panel] text", "[dev] text"            panel and dev server (source Panel)
+ *   "[69016:130648:1231/193947.714:ERROR:net\…\file.cc:311] text"  the embedded browser's own line, kept whole
  * Each line may carry `at` (when it arrived); older lines are placed by their own time or the run's start.
  */
 export function logEntries(lines: Array<string | { text: string; at?: number | null }>, { startedMs = null, now = Date.now() }: { startedMs?: number | null; now?: number } = {}): LogEntry[] {
@@ -175,6 +191,8 @@ export function logEntries(lines: Array<string | { text: string; at?: number | n
       entry = { src: `runtime ${m[3]}`, text: text(m[4]) };
       if (at === null) { const parsed = Date.parse(`${m[1]}T${m[2]}`); if (Number.isFinite(parsed)) at = parsed; }
     } else if ((m = l.match(/^\[(panel|dev)\] ?(.*)$/))) entry = { src: m[1], text: text(m[2]) };
+    // Chromium writes these to standard error, between the host's own lines: never more output of the line before.
+    else if (/^\[\d+:\d+:\d{4}\/\d{6}\.\d{3}:[A-Z]+:[^\]]+\]/.test(l)) entry = { src: 'browser', text: text(l) };
     // A display runtime's own lines, e.g. "[client][7212][42396] send: keepalive to server"
     else if ((m = l.match(/^\[([A-Za-z][\w-]*)\]((?:\[[^\]]*\])*) ?(.*)$/))) entry = { src: `runtime ${m[1]}`, text: text(m[3]) };
     else if (entries.length) { entries[entries.length - 1].text += `\n${text(l)}`; continue; }
@@ -190,8 +208,7 @@ export function logEntries(lines: Array<string | { text: string; at?: number | n
     else collapsed.push({ ...e, at: e.at!, count: 1, last: e.at! });
   }
   for (const e of collapsed) {
-    const s = `${e.src} ${e.text}`;
-    e.level = ERROR_TEXT.test(s) ? 'err' : /\b(warn|warning)\b/i.test(s) ? 'warn' : 'info';
+    e.level = lineLevel(`${e.src} ${e.text}`);
     e.debug = / debug$/.test(e.src);
     e.source = isHandsSource(e.src) ? 'hands' : e.debug ? e.src : e.src === 'panel' ? 'panel' : 'app';
     // short source badge: "tracker debug" -> "Hands", "display-runtime 2" -> "display-runtime"
@@ -229,7 +246,7 @@ export function mountConsole(target: Document = document, { barView = null, orig
     layout.setAttribute('data-ds-console-layout', ''); doc.head.append(layout);
   }
   const win = doc.defaultView!;
-  const tabs: string[] = [...CONSOLE_TABS], labels: Record<string, string> = { ...TAB_LABELS }, contributions = new Set<string>();
+  const tabs: string[] = [...CONSOLE_TABS], labels: Record<string, string> = { ...TAB_LABELS }, contributions = new Set<string>(), waiting = new Set<string>();
   const drawer = doc.createElement('section');
   const $ = <T extends HTMLElement = HTMLElement>(sel: string) => drawer.querySelector<T>(sel)!;
   const tabButton = (id: string) => doc.getElementById(`activity-${id}-tab`);
@@ -329,7 +346,7 @@ export function mountConsole(target: Document = document, { barView = null, orig
     const busy = [...jobs.values()].filter(j => ['queued', 'running'].includes(j.state)).length;
     barView?.publishTabs(tabs.map((id): ConsoleTabView => {
       const shown = open && tab === id;
-      return { id, label: labels[id], shown: !hiddenTabs.has(id), selected: shown, current: tab === id, tooltip: `${shown ? 'Hide' : 'Show'} ${labels[id].toLowerCase()}`,
+      return { id, label: labels[id], shown: !hiddenTabs.has(id), selected: shown, current: tab === id, tooltip: `${shown ? 'Hide' : 'Show'} ${labels[id].toLowerCase()}`, disabled: waiting.has(id),
         ariaLabel: id === 'jobs' ? (busy ? `Jobs (${busy} active)` : 'Jobs') : id === 'log' ? (logAlert ? 'Logs (new errors)' : 'Logs') : undefined,
         busy: id === 'jobs' ? busy : undefined, alert: id === 'log' ? logAlert : undefined };
     }));
@@ -403,8 +420,9 @@ export function mountConsole(target: Document = document, { barView = null, orig
 
   doc.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !open || e.defaultPrevented) return;
-    // Esc belongs to an open dialog, menu or dropdown first.
-    if (doc.querySelector('dialog[open], .dropdown-list:not([hidden]), [role="menu"]:not([hidden])')) return;
+    // Esc belongs to an open dialog, menu or dropdown first. A floating dialog, a running Debug test's, ignores Esc and
+    // leaves the drawer beside it in use, so Esc still closes the drawer.
+    if (doc.querySelector('dialog[open]:not(.ds-dialog-floating), .dropdown-list:not([hidden]), [role="menu"]:not([hidden])')) return;
     e.preventDefault(); hide();
   });
   win.addEventListener('resize', () => { if (open) applyHeight(height); else publish(); });
@@ -637,7 +655,7 @@ export function mountConsole(target: Document = document, { barView = null, orig
     on('run-log', (text: string) => {
       runLines.push({ text, at: Date.now() });
       if (runLines.length > KEEP_LINES) runLines.splice(0, runLines.length - KEEP_LINES);
-      if (ERROR_TEXT.test(text)) alertError();
+      if (lineLevel(text) === 'err') alertError();
       for (const fn of runLogListeners) fn(text);
       renderLogs();
     });
@@ -682,18 +700,19 @@ export function mountConsole(target: Document = document, { barView = null, orig
   const api: Omit<ConsoleApi, 'dispose'> & Partial<Pick<ConsoleApi, 'dispose'>> = {
     element: drawer,
     /** Owned contribution mounts; only core controls drawer state and focus. */
-    registerTab({ id, label }: { id: string; label: string }) {
+    registerTab({ id, label, waiting: standsIn = false }: { id: string; label: string; waiting?: boolean }) {
       if (!/^[a-z][a-z0-9-]{0,80}$/.test(id) || tabs.includes(id) || typeof label !== 'string' || !label.trim() || label.length > 60) throw new Error('Invalid or duplicate console tab');
       tabs.push(id); labels[id] = label; contributions.add(id);
+      if (standsIn) waiting.add(id);
       publish();
       const panel = $(`#activity-${id}`), actions = $(`#activity-${id}-actions`), center = $(`#activity-${id}-center`), strip = $(`[data-console-strip="${id}"]`);
-      if (preferredTab === id) displayTab(id); else syncItems();
+      if (preferredTab === id && !standsIn) displayTab(id); else syncItems();
       return { body: panel, toolbar: actions, center, strip, show: () => show(id),
         get inBar() { return !hiddenTabs.has(id); },
         dispose() {
         if (!contributions.has(id)) return;
         if (tab === id) displayTab('log', doc.activeElement === tabButton(id) || drawer.contains(doc.activeElement));
-        tabs.splice(tabs.indexOf(id), 1); delete labels[id]; contributions.delete(id);
+        tabs.splice(tabs.indexOf(id), 1); delete labels[id]; contributions.delete(id); waiting.delete(id);
         publish(); syncItems();
       } };
     },

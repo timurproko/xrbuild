@@ -29,7 +29,10 @@ export interface ScreenshotRecord {
   origin: ScreenshotOrigin;
   /** `app`: the app's own scene drawn through each eye, without the room, the system's hands and menus or controller overlays. */
   scene?: 'app';
-  /** The headset session the app-scene photo was taken in: passthrough (`mr`) or opaque (`vr`). */
+  /**
+   * What the headset wearer saw: the app alone (`vr`, two app-drawn eyes), or the room behind it (`mr`, the headset's own single
+   * photo). Older app-scene photos say `mr` for any passthrough session.
+   */
   mode?: 'mr' | 'vr';
   /** The headset photo is the single system view, not two eyes; this says which case it was (see EYE_FALLBACKS). */
   mono?: string;
@@ -122,8 +125,9 @@ export class ScreenshotStore {
         try {
           const record = JSON.parse(await fs.readFile(path.join(root, app, name), 'utf8')) as ScreenshotRecord;
           if (record.id !== name.slice(0, -5) || record.app !== app || !isScreenshotPlatform(record.platform) || !IMAGE.test(record.file.split('.').pop() ?? '') || !record.file.startsWith(record.id)) continue;
-          await fs.access(path.join(root, app, record.file));
-          found.push({ ...record, origin });
+          const image = await fs.stat(path.join(root, app, record.file));
+          // A record saved without its time is dated by its image file, so the drawer still shows when it was made.
+          found.push({ ...record, takenAt: Number.isFinite(record.takenAt) ? record.takenAt : image.mtimeMs, origin });
         } catch { /* a half-written or hand-edited record is not listed */ }
       }
     }

@@ -170,7 +170,9 @@ test('Update restart tolerates a dropped in-flight Apps inventory refresh and re
         await send('Fetch.enable', { patterns: [{ urlPattern: inventory, requestStage: 'Request' }] });
         checkpoint = 'Update and the inventory refresh';
         await f.start();
-        await until(() => paused, 'Update job-end event triggered a real GET /api/projects refresh');
+        // Update's own end no longer announces a change (the restart ends the old view); another change still can.
+        f.original.hub.send('projects-changed', {});
+        await until(() => paused, 'a project change triggered a real GET /api/projects refresh');
         assert.ok(paused);
         assert.equal(paused.request.method, 'GET');
         assert.equal(paused.request.url, inventory);
@@ -292,6 +294,165 @@ for (const freshDocument of [false, true]) test(`Update keeps Restarting through
       await snap('ready');
     });
   } finally { workspaceBuild.resolve(); hostRead.resolve(); extensionRead.resolve(); }
+});
+
+// A workspace platform plugin as a person has it before an Update: the Station platform with its package fields, a
+// publisher, and a panel extension that adds a Recordings console tab and a Camera button to the run control.
+async function writeStationPlugin(workspace: string) {
+  const plugin = 'plugins/station';
+  await writeWorkspaceFile(workspace, `${plugin}/xrb-plugin.json`, { title: 'Station', type: 'platform', version: '0.1.0', exports: { 'panel-extension': './extension.mjs' } });
+  await writeWorkspaceFile(workspace, `${plugin}/package.json`, { xrBuild: { packager: './services.mjs', publisher: './services.mjs' } });
+  await writeWorkspaceFile(workspace, `${plugin}/services.mjs`, `
+    const field=(key,label,kind,extra={})=>({key,label,kind,required:true,...extra});
+    export const packager={name:'station',label:'Station',identityFields:[field('id','Package ID','text',{hidden:true}),field('title','Title','text'),field('version','Version','version')],
+      validate:()=>[],build(){throw Error('This fixture does not build packages.')}};
+    const noPublication=()=>{throw Error('This fixture does not publish.');};
+    export const publisher={name:'fixture',label:'Fixture',origin:'https://example.test',validate:()=>[],status:async()=>({state:'unpublished',selectedUrl:''}),publish:noPublication,unpublish:noPublication};
+  `);
+  await writeWorkspaceFile(workspace, `${plugin}/extension.mjs`, `export function createPanelExtension(){return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},request(){return {}}}}`);
+  await writeWorkspaceFile(workspace, `${plugin}/browser.mjs`, `export const version=1;export function mount(host){
+    host.consoleTabs.register({id:'recordings',label:'Recordings'});
+    host.runControls.register(({element})=>{const b=element.ownerDocument.createElement('button');b.type='button';b.textContent='Camera';element.append(b);return ()=>b.remove();});
+  }`);
+}
+
+// The Build tab of an app on Station as the person reads it, and where its card sits. A control that cannot work yet may be
+// disabled; a platform tab that turns unavailable, or anything that goes or moves, is a change.
+const STATION_SHOWN = `(() => {
+  const box = element => { const at = element.getBoundingClientRect(); return [Math.round(at.top), Math.round(at.height)]; };
+  return {
+    tabs: [...document.querySelectorAll('.project-workflow-tabs [role=tab]')].map(tab => tab.textContent.trim()),
+    platforms: [...document.querySelectorAll('.platform-options [data-choice]')].map(b => b.textContent.trim()
+      + (b.getAttribute('aria-pressed') === 'true' ? ' (chosen)' : '') + (b.disabled || b.getAttribute('aria-disabled') === 'true' ? ' (unavailable)' : '')),
+    embedded: !!document.querySelector('#act-embed'),
+    title: document.querySelector('[name="plugins.station.title"]')?.value ?? null,
+    version: document.querySelector('#act-version')?.value ?? null,
+    build: document.querySelector('#act-package')?.textContent.trim() ?? null,
+    runControls: [...document.querySelectorAll('.ds-run-extension')].filter(slot => !slot.hidden).map(slot => slot.textContent.trim()),
+    consoleTabs: [...document.querySelectorAll('[data-console-item]')].map(tab => tab.querySelector('span')?.textContent.trim()),
+    cards: [...document.querySelectorAll('#detail > *')].filter(card => card.getClientRects().length).map(box),
+  };
+})()`;
+type Shown = Record<string, unknown>;
+const withoutCards = ({ cards: _cards, ...shown }: Shown) => shown;
+const STATION_BUILD = { tabs: ['Run', 'Publish', 'Build'], platforms: ['Desktop', 'Station (chosen)'], embedded: true, title: 'Viewer Demo', version: '0.1.8', build: 'Build',
+  runControls: ['Camera', 'Camera'], consoleTabs: ['Jobs', 'Logs', 'Debug', 'Recordings'] };
+
+// A workspace whose packages need a Rebuild has the panel try to install them in the background; here that attempt fails at
+// once, as it does offline, and the Rebuild stays pending.
+const installNoPackages = async () => { throw new Error('This fixture installs no packages.'); };
+
+/**
+ * An Update restart of a workspace whose Station plugin is on screen. The workspace has a Rebuild pending (its packages are
+ * not installed), as it often has after an Update. The new panel reloads its plugin services while the page reads it, and its
+ * console extension read is held: what the page draws meanwhile comes from what it knew. `removed`: the Update took the
+ * plugin away. Resolves what the page showed before, what it showed in each of a few looks during the restart, and after.
+ */
+async function stationRestart(t: TestContext, { freshDocument, removed = false, after }: { freshDocument: boolean; removed?: boolean; after: object }) {
+  const workspaceBuild = Promise.withResolvers<void>(), reload = Promise.withResolvers<void>(), extensionRead = Promise.withResolvers<void>();
+  const answered = new Set<string>();
+  let extensionRequested = false;
+  const f = await activationFixture(t, {
+    finishWorkspace: workspaceBuild.promise,
+    async prepareReplacement(server, workspace) {
+      server.panel.rebuildDeps.installWorkspace = installNoPackages;
+      if (removed) await fs.rm(path.join(workspace, 'plugins/station'), { recursive: true });
+      await server.panel.loadInitialServices();
+      if (!removed) {
+        // The reload empties the service lists and says so (servicesAbsent) until its discovery, held here, answers.
+        const discover = server.panel.discoverPluginServices;
+        server.panel.discoverPluginServices = ((...args: Parameters<typeof discover>) => args.length > 2 ? discover(...args) : reload.promise.then(() => discover(...args))) as typeof discover;
+        void server.panel.plugins.refreshPluginServices().catch(() => {});
+      }
+      interceptReads(server, (route, response, forward) => {
+        const at = route?.split('?')[0] ?? '';
+        if (at === '/api/plugins' || at === '/api/projects') response.once('finish', () => answered.add(at));
+        if (at !== '/api/panel-extensions') return false;
+        extensionRequested = true;
+        void extensionRead.promise.then(() => { if (!response.destroyed) forward(); });
+        return true;
+      });
+    },
+  });
+  try {
+    f.original.panel.rebuildDeps.installWorkspace = installNoPackages;
+    await writeStationPlugin(f.workspace.checkout);
+    await writeWorkspaceFile(f.workspace.checkout, 'package.json', { name: 'fixture-workspace', private: true, dependencies: { 'left-pad': '1.3.0' } });
+    await writeWorkspaceFile(f.workspace.checkout, 'projects/apps/viewer/app.json', { name: 'Viewer', kind: 'app', entry: 'dist', platform: 'station',
+      plugins: { station: { id: 'com.example.viewer', title: 'Viewer Demo', version: '0.1.8' } } });
+    await writeWorkspaceFile(f.workspace.checkout, 'projects/apps/viewer/dist/index.html', '<title>Viewer</title>');
+    await f.original.panel.loadInitialServices();
+    let seen: { before: Shown; during: Shown[]; after: Shown } | undefined;
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+        addEventListener('pagereveal', event => event.viewTransition?.skipTransition(), { once: true });
+        localStorage.setItem('panel.selected', 'viewer');
+      ` });
+      await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      const proof = process.env.XRB_PROOF_DIR;
+      const snap = async (phase: string) => {
+        if (!proof) return;
+        await fs.mkdir(proof, { recursive: true });
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        await fs.writeFile(path.join(proof, `${removed ? 'removed' : freshDocument ? 'reload' : 'resume'}-${phase}.png`), Buffer.from(data, 'base64'));
+      };
+      const shown = () => evaluate(STATION_SHOWN);
+      // The card has settled when two looks a moment apart agree (a tab change slides its underline and resizes the card).
+      const settled = async () => {
+        let last = await shown();
+        for (let look = 0; look < 40; look++) { await sleep(250); const next = await shown(); if (JSON.stringify(next) === JSON.stringify(last)) return next; last = next; }
+        return last;
+      };
+      await navigate(f.url, `document.body.hasAttribute('data-panel-loaded') && !!document.querySelector('[data-surface="build"]')`);
+      await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+      await until(() => evaluate(`!!document.querySelector('#act-package') && document.querySelectorAll('.ds-run-extension button').length === 2
+        && !!document.querySelector('[data-console-item$="recordings"]') && !!document.querySelector('[data-status-item]:not([hidden])')`), 'the Build tab with a Rebuild pending');
+      const before = await settled();
+      await snap('before');
+      await evaluate(`window.__beforeUpdate = true; ${freshDocument ? olderFiles : 'void 0'}`);
+      await until(() => f.original.hub.size > 0, 'Apps connected before Update');
+      await f.start();
+      await until(() => !!f.replacement()?.server.listening, 'replacement is serving requests');
+      await until(() => evaluate(labelShown), 'Restarting');
+      workspaceBuild.resolve();
+      await until(() => extensionRequested && answered.has('/api/plugins') && answered.has('/api/projects'), 'the page read the plugins, apps and console extensions of the new panel');
+      assert.equal(await evaluate(`window.__beforeUpdate === true`), !freshDocument, 'the intended browser handoff path ran');
+      await until(() => evaluate(`!!document.querySelector('#projects [data-id="viewer"]') && getComputedStyle(document.querySelector('#dashboard')).visibility === 'visible'
+        && !document.querySelector('#dashboard').inert && document.body.hasAttribute('data-panel-loaded')`), 'the Apps page shows its content under Restarting');
+      const during: Shown[] = [];
+      for (let look = 0; look < 5; look++) { during.push(await shown()); await sleep(200); }
+      assert.equal(await evaluate(labelShown), true, 'Restarting shows through these looks');
+      await snap('during');
+      reload.resolve(); extensionRead.resolve();
+      await until(() => evaluate(`${label}?.hidden`), 'the restart is over');
+      // What a restart took away goes once it is over, when the page reads the new panel again.
+      const wanted = JSON.stringify(after);
+      for (let look = 0; look < 80 && JSON.stringify(withoutCards(await shown())) !== wanted; look++) await sleep(100);
+      const final = await settled();
+      await snap('after');
+      seen = { before, during, after: final };
+    });
+    return seen!;
+  } finally { workspaceBuild.resolve(); reload.resolve(); extensionRead.resolve(); }
+}
+
+// The owner asked that while XR Build restarts, the page stays as it was: every tab, platform, field, button and status bar
+// item with its last known value, and nothing moves. Kept from the page before, also when the restart reloads the page.
+for (const freshDocument of [false, true]) test(`an Update restart keeps every plugin tab, platform, field and control in place (${freshDocument ? 'fresh document' : 'same document'})`, options, async t => {
+  const { before, during, after } = await stationRestart(t, { freshDocument, after: STATION_BUILD });
+  assert.deepEqual(withoutCards(before), STATION_BUILD, 'the Build tab before the Update');
+  for (const look of during) assert.deepEqual(look, before, 'the Build tab while the panel restarts');
+  assert.deepEqual(after, before, 'the Build tab after the restart');
+});
+
+// The owner asked that a plugin the Update removed or turned off goes once the new panel has loaded: what the page remembered
+// from before does not keep it. The app stays on its own platform, which shows unavailable.
+test('a plugin an Update removed goes once the new panel has loaded', options, async t => {
+  const gone = { tabs: ['Run', 'Publish', 'Build'], platforms: ['Desktop', 'Station (chosen) (unavailable)'], embedded: false, title: null, version: null, build: null,
+    runControls: [], consoleTabs: ['Jobs', 'Logs', 'Debug'] };
+  const { before, after } = await stationRestart(t, { freshDocument: true, removed: true, after: gone });
+  assert.deepEqual(withoutCards(before), STATION_BUILD, 'the Build tab before the Update');
+  assert.deepEqual(withoutCards(after), gone, 'the Build tab once the new panel has loaded');
 });
 
 // Found by an intermittent CI failure: a status bar read begun before the disconnect answered after it and closed the notice.

@@ -4,6 +4,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {Panel,lockImporters,packageGraphReady} from '../src/panel.ts';
 import {temporaryDirectory} from '@xr-build/test-runner/temp';
+import {discoverProjectCatalog} from '../src/extension-catalog.ts';
 
 const hub={send(){}} as ConstructorParameters<typeof Panel>[2];
 
@@ -77,4 +78,44 @@ test('with a lockfile, only the folders it installs need dependency links',async
   assert.equal(await packageGraphReady(root),true,'folders outside the lockfile do not keep the workspace stale');
   await fs.rm(path.join(root,'plugins/pack/node_modules'),{recursive:true});
   assert.equal(await packageGraphReady(root),false,'an installed folder without its links is stale');
+});
+
+// XR2-1144: the Embedded Headset package Debug test copies UI Kit into the workspace and then asks for a package.
+async function copiedAppFixture(t:Parameters<typeof temporaryDirectory>[0]){
+  const root=await temporaryDirectory(t,{prefix:'panel-package-copy'}), core=await temporaryDirectory(t,{prefix:'panel-package-core'});
+  await fs.writeFile(path.join(root,'package.json'),'{}\n');
+  const panel=new Panel(core,root,hub,root,true);
+  await panel.ensureInstalled({line(){},async run(){}});
+  assert.equal(await packageGraphReady(root),true);
+  // What Duplicate writes: a project with its package.json and a runtime/package.json.
+  const dir=path.join(root,'projects','core','pc-headset-package-686d1e06');
+  await fs.mkdir(path.join(dir,'runtime'),{recursive:true});
+  await fs.writeFile(path.join(dir,'xrb-project.json'),JSON.stringify({name:'Embedded Check',kind:'app',entry:'dist'}));
+  await fs.writeFile(path.join(dir,'package.json'),'{"name":"pc-headset-package-686d1e06","private":true}\n');
+  await fs.writeFile(path.join(dir,'runtime','package.json'),'{"name":"runtime","private":true}\n');
+  return {root,core,panel,dir};
+}
+
+test('a package request is not refused for app copies in projects/, while notice and rebuild still see them',async(t)=>{
+  const {root,panel}=await copiedAppFixture(t);
+  assert.equal(await packageGraphReady(root),false,'the full graph sees the new app packages');
+  assert.equal(await packageGraphReady(root,'packagers'),true);
+  assert.equal(panel.preparations.refusal(await panel.preparations.pending({action:'package'}),{action:'package'}),null);
+  assert.equal(panel.preparations.refusal(await panel.preparations.pending({action:'notice'}),{action:'notice'})?.entry.id,'workspace-packages','the Rebuild needed notice keeps the full comparison');
+  for(const action of ['startup','rebuild'] as const)
+    assert.ok((await panel.preparations.pending({action})).some(item=>item.entry.id==='workspace-packages'),`${action} keeps the full comparison`);
+  await fs.writeFile(path.join(root,'package.json'),'{"private":true}\n');
+  assert.equal(panel.preparations.refusal(await panel.preparations.pending({action:'package'}),{action:'package'})?.entry.id,'workspace-packages','a changed workspace package still refuses a package request');
+});
+
+test('removing an app copy leaves an installed workspace ready',async(t)=>{
+  const {root,core,panel,dir}=await copiedAppFixture(t);
+  const copy=(await discoverProjectCatalog(core,root,root)).projects.find(record=>record.project.dir===dir)!.project;
+  // The package job installs the copy's packages in its own job, which restamps the graph with the copy in it.
+  await panel.ensureInstalled({line(){},async run(){}});
+  assert.equal(await packageGraphReady(root),true);
+  await panel.deleteProject(copy);
+  await assert.rejects(fs.access(dir));
+  assert.equal(await packageGraphReady(root),true,'no Rebuild needed notice, background install or restart follows the removal');
+  assert.equal(panel.preparations.refusal(await panel.preparations.pending({action:'notice'}),{action:'notice'}),null);
 });

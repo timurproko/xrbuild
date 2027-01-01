@@ -230,6 +230,8 @@ import { digest, plainPath } from './package-content.ts';
 // data-page-shell-pending attribute and draws no page bar under it. The 53 added bytes are that attribute's name, twice;
 // the setup view never sets it. No visible text, import or URL is added; still no markers.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
+  // Re-pinned (Output list click): choose() in dropdown.js tells the page when a click lands on a disabled or removed field. Setup
+  // draws no dropdown that fires it; the bundle keeps its 34,247-byte length and empty marker inventory, and no text, import or URL changes.
   // Re-pinned (shared model in TypeScript): the setup bundle changes only minified local names (20 bytes, same length; no
   // identifier, import, URL or marker changes). Reviewed byte by byte against the bundle built from main.
   // Re-pinned (Refresh glyph): only the shared icon path changes; no identifiers, imports or URLs change.
@@ -267,7 +269,15 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // No imports, URLs or visible text change; the marker inventory stays empty.
   // Re-pinned (both of the above together): the bundle holds the size easing and the two chevron paths, 34,247 bytes; no
   // marker, visible text, import or URL changes.
-  'setup.mjs': ['6344817fdb915883860b9635e48ab99fde4c7db2275692bdf26d06de8e8475df', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Repeat glyph): one icon path is added to the shared icon table the setup view carries; no marker, visible text,
+  // import or URL changes.
+  // Re-pinned (circled down arrow): the shared icon table that setup bundles gains the arrow-down-circle entry, 34,573
+  // bytes; it is the only difference from the earlier bundle. Setup draws no such icon. No markers (still none), visible
+  // text, imports or URLs change. Together with the Output list click above, the bundle's inputs differ from each side's
+  // only by the other's file (icons.js, dropdown.js); the rest of the bytes are same-length minified local names.
+  // Both together (Repeat glyph and circled down arrow): the bundle's inputs differ from main's only by the arrow-down-circle
+  // entry in icons.js and from the branch's only by the repeat entry, 34,864 bytes; no markers, visible text, imports or URLs.
+  'setup.mjs': ['ebfa43b6c5762b6169289e7987131482ee1345826f95d4c96b7fdb588c738f48', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -380,7 +390,21 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // imports or URLs.
   // Re-pinned (timeline): design-system.css adds the ds-timeline rules and the --ds-shadow-gap token for the gap around its
   // handles. Setup draws no timeline. Only those rules change: no markers (still none), visible text, imports or URLs.
-  'design-system.css': ['e55337d938c555dc67dde924cd7c57f2d9b7f38add936a5b14fef776b93f3bd8', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (switch answers only its track): the switch's hover border and pointer cursor move from its wrapper to its
+  // track, in five existing .ds-switch rules. Setup draws no switch. No markers (still none), visible text, imports or URLs.
+  // Re-pinned (output list time line, choice ending in a badge): the output list's job-time rule splits into its type,
+  // its place on a summary line and its place alone in a row without output, and a choice-list row ending in a state badge
+  // drops its right padding. Setup draws neither list. No markers (still none), visible text, imports or URLs.
+  // Re-pinned (lone dropdown keeps one column): design-system.css drops the rule that spanned a lone dropdown across its
+  // field-grid row. Setup draws no field grid. Only that rule goes: no markers (still none), visible text, imports or URLs.
+  // Re-pinned (opaque floating dialog backdrop): the floating dialog's backdrop also ends above the status bar or open drawer
+  // and is painted in the page surface token instead of the scrim. Setup draws no floating dialog. Only that rule changes:
+  // no markers (still none), visible text, imports or URLs.
+  // Re-pinned (recording cards and toggled icon buttons): the media card takes the sidebar row's selected rule and a pressed
+  // icon button gets the chosen fill. Setup draws neither; no markers (still none), visible text, imports or URLs change.
+  // Both together (with the backdrop, media card and pressed icon button rules): the stylesheet differs from each side's only
+  // by the other side's rules; no markers (still none), visible text, imports or URLs.
+  'design-system.css': ['abf92222c1b365b2f559741f19a410bc52151ff6ed170b252edc99a9a60c8a7c', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -450,7 +474,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // The app card's toolbar beside the Platform tabs takes the field control height; setup has no app card. No marker changes.
   // Re-pinned (rows on scaled screens): that toolbar takes the tabs' height from a zero-width strut built as they are, in
   // three rules; setup has no app card. No markers, visible text, imports or URLs change.
-  'style.css': ['774a92ddcc871972a6985bc0592d935f0ccad9112f84aebc2e7b1d3d9ff64204', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (switch answers only its track): .settings-debug-switch keeps only its row height, now on the switch's own
+  // wrapper; setup draws no Settings switch. No markers, visible text, imports or URLs change.
+  'style.css': ['60d4056914a3fda21e67c5509a17110524d93dc1db3bbe17c4e5bc64e83fa070', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

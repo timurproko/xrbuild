@@ -159,8 +159,24 @@ jobs:
           XRB_TEST_PROVIDER_WORKER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-provider-session-test.exe
           XRB_TEST_ACQUISITION_HELPER: ${{ github.workspace }}/.artifacts/provider-session/Release/xrb-acquisition-test.exe
           XRB_TEST_PROVIDER_DLL: ${{ github.workspace }}/.artifacts/provider-session/Release/app_session_test.dll
+      # The one check that opens the browser on the interactive desktop: Browser Play's launch with real PowerShell, the runner's Chrome
+      # in a visible window and its own monitor. It prints the runner's token elevation type first.
+      - name: Browser Play launch with the runner's Chrome
+        if: inputs.lane == 'native'
+        shell: pwsh
+        run: |
+          $browser = @('C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $browser) { throw 'Chrome is required for the Browser launch check' }
+          $env:XRB_TEST_BROWSER = $browser
+          node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/preview-launch-real.fixture.ts
       - if: inputs.lane == 'native'
         run: pnpm host --workspace=.artifacts/native-ci --plugins-only
+      - name: Real host launch through the panel server
+        if: inputs.lane == 'native'
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/host-launch-native.fixture.ts
+        env:
+          XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
+          XRB_TEST_ROOT: ${{ runner.temp }}/host-launch-native
       - name: Package the compiled host and bundled provider
         if: inputs.lane == 'native'
         run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs -- packages/control-panel/test/native-package.fixture.ts

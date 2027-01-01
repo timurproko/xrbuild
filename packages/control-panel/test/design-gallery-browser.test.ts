@@ -483,7 +483,7 @@ test('Switch variants look distinct: on and off tracks, white thumb, disabled fa
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(`${f.url}design?page=switch`,frameReady);
-    const look=(name:string)=>evaluate(`(()=>{const input=document.querySelector('.design-tile-body [name="${name}"]'),thumb=getComputedStyle(input,'::before'),box=getComputedStyle(input),label=getComputedStyle(input.closest('.ds-switch')),probe=document.createElement('span');probe.style.color=getComputedStyle(document.documentElement).getPropertyValue('--accent');document.body.append(probe);const accent=getComputedStyle(probe).color;probe.remove();return {thumb:thumb.backgroundColor,accentTrack:box.backgroundColor===accent,moved:thumb.transform!=='none',shadow:thumb.boxShadow!=='none',opacity:box.opacity,cursor:label.cursor};})()`) as Promise<any>;
+    const look=(name:string)=>evaluate(`(()=>{const input=document.querySelector('.design-tile-body [name="${name}"]'),thumb=getComputedStyle(input,'::before'),box=getComputedStyle(input),probe=document.createElement('span');probe.style.color=getComputedStyle(document.documentElement).getPropertyValue('--accent');document.body.append(probe);const accent=getComputedStyle(probe).color;probe.remove();return {thumb:thumb.backgroundColor,accentTrack:box.backgroundColor===accent,moved:thumb.transform!=='none',shadow:thumb.boxShadow!=='none',opacity:box.opacity,cursor:box.cursor};})()`) as Promise<any>;
     const white='rgb(255, 255, 255)';
     assert.deepEqual(await look('sample-switch'),{thumb:white,accentTrack:true,moved:true,shadow:true,opacity:'1',cursor:'pointer'},'on');
     assert.deepEqual(await look('sample-switch-off'),{thumb:white,accentTrack:false,moved:false,shadow:true,opacity:'1',cursor:'pointer'},'off');
@@ -558,19 +558,12 @@ test('Field titles stay aligned with their controls with a hint or an error, and
     assert.equal(offsets.length,3);
     for(const offset of offsets)assert.ok(Math.abs(offset-offsets[0])<0.2,`the control sits the same distance below its title: ${offsets}`);
     await navigate(`${f.url}design?page=select`,frameReady);
-    // The captain asked for a dropdown left alone on its row to fill the row, as one rule for every field grid: rows fill
-    // in order, so it is the odd last one, and a field with a status that runs the full row (App AI's Key storage) is not
-    // counted. The grid's cells are copied and changed here to set out each case.
-    const grid=`document.querySelector('[data-case-row="select-grid"]')`;
-    const widths=()=>evaluate(`(()=>{const grid=${grid};return {grid:grid.getBoundingClientRect().width,cells:[...grid.querySelectorAll(':scope > .ds-field-label > .dropdown')].map(d=>d.getBoundingClientRect().width)};})()`) as Promise<{grid:number;cells:number[]}>;
-    const alone=await widths();
+    // The captain asked for a dropdown left alone on the last row of a field grid to keep one column, half the grid, as
+    // every other dropdown does, rather than run the full width.
+    const alone=await evaluate(`(()=>{const grid=document.querySelector('[data-case-row="select-grid"]');return {grid:grid.getBoundingClientRect().width,cells:[...grid.querySelectorAll(':scope > .ds-field-label > .dropdown')].map(d=>d.getBoundingClientRect().width)};})()`) as {grid:number;cells:number[]};
     assert.equal(alone.cells.length,3);
     assert.ok(alone.cells[0]===alone.cells[1] && alone.cells[0]<alone.grid/2,`a pair shares its row: ${JSON.stringify(alone)}`);
-    assert.equal(alone.cells[2],alone.grid,'the dropdown alone on the last row fills it');
-    await evaluate(`${grid}.append(${grid}.lastElementChild.cloneNode(true))`);
-    assert.deepEqual((await widths()).cells,Array(4).fill(alone.cells[0]),'a fourth dropdown pairs with the third, and neither fills the row');
-    await evaluate(`(()=>{const status=document.createElement('div');status.className='ds-field-label';status.style.gridColumn='1 / -1';status.innerHTML='<span class="field-with-status"><span class="dropdown"></span></span>';${grid}.lastElementChild.remove();${grid}.prepend(status);})()`);
-    assert.deepEqual((await widths()).cells,[alone.cells[0],alone.cells[0],alone.grid],'after a full-row field with a status, the third dropdown is still alone');
+    assert.equal(alone.cells[2],alone.cells[0],'the dropdown alone on the last row keeps one column, as wide as a paired one');
     await evaluate(`document.querySelector('[name="sample-select"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`),['One','Two','Three']);
     await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Three').click()`);

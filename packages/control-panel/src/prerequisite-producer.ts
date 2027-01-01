@@ -368,12 +368,23 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Windows package startup backs up the selected root before opening logs or starting the prerequisite consumer.
 // Marked roots, panel overrides, standalone storage and legacy contracts retain their flows. No change to
 // prerequisite admission, resources, dependencies or the host build recipe.
+// Reviewed for the microphone on Desktop: microphone_permission.h answers the page's media requests and grants only the
+// microphone alone, to the launch page's origin, when the launch config says "microphone": true (host_config.cpp reads
+// it; cef_client.h and main.cpp install the handler). Every other request is refused as before. Prerequisite admission,
+// setup resources, dependency pins and the host build recipe are unchanged.
+// A display that leaves the page size to the window: main.cpp resizes the page to the window's client area after the
+// window is resized (host_channel.h followWindowEye), as a view switch resizes it. No change to prerequisite admission,
+// resources, dependencies or the host build recipe.
+
+// Reviewed for the held window: presenter.cpp shows a window the panel started hidden with a second ShowWindow when the
+// first leaves it invisible. Prerequisite admission, setup resources, dependency pins and the host build recipe are unchanged.
+
 // Reviewed for PC video: video_recorder.cpp/.h record the page with FFmpeg on the GPU into a fragmented MP4 (H.264, HEVC or AV1), adopt
 // the empty file the panel reserved, named by its file identity and opened without write or delete sharing, and write only what the encoder produced; presenter.cpp/.h tap the page on the render thread; main.cpp adds
 // the --video-formats key and probe query, which runs before the app host starts and never reaches prerequisite admission; and
 // host_tests.cpp covers the recorder. CMakeLists.txt links FFmpeg's libraries delay-loaded and stages them with ffmpeg.exe and
 // ffprobe.exe beside the host through a build target that runs on every build, so a changed notice is copied too. Setup resources, prerequisite admission and dependency pins other than FFmpeg's are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'ae747c184a9c33260ae35815706eda4e92c82826eea5d848f202e7decf44587b';
+export const REVIEWED_PREREQUISITE_PRODUCER = '0b1dd3435e5ca0c6fb79296e5295d5606f1e6c7d1dae5f7a41f3ec30e45e1766';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

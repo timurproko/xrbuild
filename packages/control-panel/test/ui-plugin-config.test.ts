@@ -60,7 +60,7 @@ test('each destination is one row with its name, description, status and switch'
   assert.match(html, /<h2 class="settings-section">Localhost<\/h2><span class="ds-help">Test on this computer\.<\/span>/);
   assert.match(html, /<span class="state ok">Ready<\/span>/);
   assert.match(html, /<span class="state busy" data-ds-tooltip-title="Configure production in Settings">Not configured<\/span>/);
-  assert.match(html, /<label class="ds-switch"><input type="checkbox" role="switch" aria-label="Production" name="production" checked=""/);
+  assert.match(html, /<span class="ds-switch"><input type="checkbox" role="switch" aria-label="Production" name="production" checked=""/);
   assert.match(html, /<p class="ds-help settings-destination-problem">Configure production in Settings\.<\/p>/);
   assert.doesNotMatch(html, /ds-tabs/, 'no tabs');
   assert.equal(html.match(/name="production"/g)?.length, 1, 'no second control for the destination setting');
@@ -70,13 +70,13 @@ test('each destination is one row with its name, description, status and switch'
 
 test('a boolean plugin setting draws the design system On/Off switch under its label, not a checkbox', async t => {
   const html = await card(t, plugin({ config: [], values: { localhost: true, production: false } }));
-  const control = (label: string, name: string) => html.match(new RegExp(`<label class="ds-field-label">${label}<span class="ds-switch ds-switch-on-off">(<input [^>]*name="${name}"[^>]*/>)`))?.[1] ?? '';
+  const control = (label: string, name: string) => html.match(new RegExp(`<div class="ds-field-label">${label}<span class="ds-switch ds-switch-on-off">(<input [^>]*name="${name}"[^>]*/>)`))?.[1] ?? '';
   const localhost = control('Localhost', 'localhost'), production = control('Production', 'production');
   // The page saves a boolean setting by reading the checkbox input's `checked`, so the switch must still be one.
   assert.match(localhost, /^<input type="checkbox" role="switch" [^>]*checked=""/, 'a setting that is on draws its switch on');
   assert.match(production, /^<input type="checkbox" role="switch" /);
   assert.doesNotMatch(production, /checked/, 'a setting that is off draws its switch off');
-  assert.match(html, /name="localhost"[^]*?<span class="ds-help">Test on this computer\.<\/span><\/label>/, 'the hint stays under its switch');
+  assert.match(html, /name="localhost"[^]*?<span class="ds-help">Test on this computer\.<\/span><\/div>/, 'the hint stays under its switch');
   assert.doesNotMatch(html, /class="toggle"/);
 });
 

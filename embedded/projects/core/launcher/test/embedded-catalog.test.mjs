@@ -9,8 +9,8 @@ const core=process.env.XRB_CORE;
 const coreModules=createRequire(path.join(core,'packages/plugin-api/index.ts'));
 if(!core)throw Error('Public catalog checks require explicit XRB_CORE');
 const {validateManifest}=await import(pathToFileURL(coreModules.resolve('@xr-build/control-panel/packaging')).href);
-const groups=['core/launcher','core/ui-kit','archive/eyes-check','archive/hands-check','archive/hello-cube','archive/rig-check','archive/touch-check'];
-test('all seven product projects retain sections/archives and portable inactive defaults',async()=>{
+const groups=['core/launcher','core/ui-kit','core/voice-assistant','archive/eyes-check','archive/hands-check','archive/hello-cube','archive/rig-check','archive/touch-check'];
+test('all eight product projects retain sections/archives and portable inactive defaults',async()=>{
  for(const group of groups){const m=JSON.parse(await fs.readFile(path.join(core,'embedded/projects',group,'app.json'),'utf8'));
   assert.equal(m.display,'desktop',group);assert.deepEqual(m.inputs,[],group);assert.deepEqual(validateManifest(m,path.join(core,'embedded/projects',group)),[],group);assert.equal(m.fullscreen,false,group);
   for(const key of ['publication','plugins','platform','platformSettings','monitor','hostArgs','input','uuid'])assert.equal(m[key],undefined,group+': '+key);

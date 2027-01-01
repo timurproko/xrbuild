@@ -1,0 +1,287 @@
+{
+  "name": "Voice Assistant",
+  "kind": "app",
+  "componentLibrary": {
+    "label": "Voice",
+    "parameters": {
+      "voice": {
+        "type": "toggle",
+        "label": "Voice",
+        "default": "on"
+      },
+      "microphone": {
+        "type": "device",
+        "label": "Microphone",
+        "source": "audio-input",
+        "default": "default"
+      },
+      "listening": {
+        "type": "choice",
+        "label": "Listening",
+        "default": "continuous",
+        "options": [
+          {
+            "value": "continuous",
+            "label": "Continuous"
+          },
+          {
+            "value": "push",
+            "label": "Push to talk"
+          }
+        ]
+      },
+      "feedback": {
+        "type": "toggle",
+        "label": "Action feedback",
+        "default": "on"
+      },
+      "captions": {
+        "type": "choice",
+        "label": "Captions",
+        "default": "live",
+        "options": [
+          {
+            "value": "live",
+            "label": "Live words"
+          },
+          {
+            "value": "final",
+            "label": "Final sentence"
+          },
+          {
+            "value": "off",
+            "label": "Off"
+          }
+        ]
+      },
+      "languagesHeading": {
+        "type": "heading",
+        "label": "Languages"
+      },
+      "languages": {
+        "type": "several",
+        "label": "Languages",
+        "default": "en|ru|uk|pl|de",
+        "lock": "next-start",
+        "options": [
+          {
+            "value": "en",
+            "label": "English"
+          },
+          {
+            "value": "ru",
+            "label": "Russian"
+          },
+          {
+            "value": "uk",
+            "label": "Ukrainian"
+          },
+          {
+            "value": "pl",
+            "label": "Polish"
+          },
+          {
+            "value": "de",
+            "label": "German"
+          }
+        ]
+      },
+      "spoken": {
+        "type": "choice",
+        "label": "Spoken language",
+        "default": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Detect automatically"
+          },
+          {
+            "value": "en",
+            "label": "English"
+          },
+          {
+            "value": "ru",
+            "label": "Russian"
+          },
+          {
+            "value": "uk",
+            "label": "Ukrainian"
+          },
+          {
+            "value": "pl",
+            "label": "Polish"
+          },
+          {
+            "value": "de",
+            "label": "German"
+          }
+        ]
+      },
+      "understandingHeading": {
+        "type": "heading",
+        "label": "Understanding"
+      },
+      "unsure": {
+        "type": "choice",
+        "label": "When unsure",
+        "default": "ask",
+        "options": [
+          {
+            "value": "ask",
+            "label": "Ask which one"
+          },
+          {
+            "value": "show",
+            "label": "Show what it would do"
+          },
+          {
+            "value": "nothing",
+            "label": "Do nothing"
+          }
+        ]
+      },
+      "multi": {
+        "type": "toggle",
+        "label": "Several actions",
+        "default": "on"
+      },
+      "performanceHeading": {
+        "type": "heading",
+        "label": "Performance"
+      },
+      "accuracy": {
+        "type": "choice",
+        "label": "Speech accuracy",
+        "default": "standard",
+        "options": [
+          {
+            "value": "light",
+            "label": "Light"
+          },
+          {
+            "value": "standard",
+            "label": "Standard"
+          },
+          {
+            "value": "best",
+            "label": "Best"
+          }
+        ]
+      },
+      "device": {
+        "type": "choice",
+        "label": "Commands model on",
+        "default": "gpu",
+        "lock": "next-start",
+        "options": [
+          {
+            "value": "gpu",
+            "label": "Graphics card · 570 MB"
+          },
+          {
+            "value": "cpu",
+            "label": "Processor · 570 MB"
+          },
+          {
+            "value": "either",
+            "label": "Either · 570 MB"
+          }
+        ]
+      },
+      "load": {
+        "type": "choice",
+        "label": "Load models",
+        "default": "start",
+        "lock": "next-start",
+        "options": [
+          {
+            "value": "start",
+            "label": "When the app starts"
+          },
+          {
+            "value": "first-use",
+            "label": "On first use"
+          }
+        ]
+      },
+      "diagnosticsHeading": {
+        "type": "heading",
+        "label": "Diagnostics"
+      },
+      "developer": {
+        "type": "toggle",
+        "label": "Developer view",
+        "default": "off"
+      },
+      "keepText": {
+        "type": "toggle",
+        "label": "Keep transcripts in logs",
+        "default": "off"
+      }
+    }
+  },
+  "componentLibraries": {
+    "bundled:voice-assistant": {
+      "props": {
+        "voice": "voice",
+        "microphone": "microphone",
+        "listening": "listening",
+        "feedback": "feedback",
+        "captions": "captions",
+        "languages": "languages",
+        "spoken": "spoken",
+        "unsure": "unsure",
+        "multi": "multi",
+        "accuracy": "accuracy",
+        "device": "device",
+        "load": "load",
+        "developer": "developer",
+        "keepText": "keepText"
+      },
+      "defaults": {
+        "voice": "on",
+        "microphone": "default",
+        "listening": "continuous",
+        "feedback": "on",
+        "captions": "live",
+        "languages": "en|ru|uk|pl|de",
+        "spoken": "auto",
+        "unsure": "ask",
+        "multi": "on",
+        "accuracy": "standard",
+        "device": "gpu",
+        "load": "start",
+        "developer": "off",
+        "keepText": "off"
+      }
+    },
+    "bundled:ui-kit": {
+      "props": {
+        "theme": "theme",
+        "accentColor": "accentColor"
+      },
+      "defaults": {
+        "theme": "accent",
+        "accentColor": "#4a7dff"
+      }
+    }
+  },
+  "description": "Control an app by voice. Library with a test app of two states.",
+  "entry": "dist",
+  "scripts": {
+    "build": "build",
+    "dev": "dev"
+  },
+  "icon": "icon.png",
+  "iconColor": "blue",
+  "display": "desktop",
+  "inputs": [],
+  "fullscreen": false,
+  "controllerActions": [
+    {
+      "id": "push-to-talk",
+      "label": "Push to talk",
+      "kind": "button"
+    }
+  ]
+}

@@ -284,7 +284,7 @@ the shortcut cleanly closes its idle panel before switching. A busy panel or ano
 **Keep it running** leaves it untouched. A panel that accepted quit but remains open after 30 seconds is closed after
 rechecking its process. Terminal launches refuse a different core/workspace; use a different `XRB_PANEL_PORT` to keep both.
 
-A lightweight check for new commits on either repository's remote default branch runs at panel start and every five minutes while idle. It never fetches or pulls, skips active jobs, and stays silent offline. **Update** is the only action on the right of the status bar and appears only when no progress label owns that slot. **More** keeps **Restart** and **Rebuild** (a full rebuild), both available whenever no other work blocks them. A panel restart shows **Restarting** through its handoff; a plain page reload shows **Reloading**. Explicit rebuilds and updates show **Rebuilding** or **Updating** with a spinner. In development mode, browser files that cannot be swapped as stylesheets make Restart necessary; see [development reload](docs/development.md#development-reload-of-the-panel-ui).
+A lightweight check for new commits on either repository's remote default branch runs at panel start and every five minutes while idle. It never pulls, skips active jobs, and stays silent offline. When it finds new commits, the panel first reads the list **Update** opens, which fetches only `origin`'s default branch into its remote-tracking ref, and shows **Update** once that list is read, so a click opens it at once; a read that fails is retried quietly. **Update** is the only action on the right of the status bar and appears only when no progress label owns that slot. **More** keeps **Restart** and **Rebuild** (a full rebuild), both available whenever no other work blocks them. A panel restart shows **Restarting** through its handoff; a plain page reload shows **Reloading**. Explicit rebuilds and updates show **Rebuilding** or **Updating** with a spinner. In development mode, browser files that cannot be swapped as stylesheets make Restart necessary; see [development reload](docs/development.md#development-reload-of-the-panel-ui).
 
 The panel lists the selected project root's projects while loading plugins and generated state from the integration workspace. It builds projects, runs them with their providers and live status, switches a 3D display between 2D
 and 3D, shows the input provider's camera view and renders app icons.
@@ -419,7 +419,7 @@ pnpm native:check --source=native/host --test=host-tests.exe
 
 Use pnpm test:focus or pnpm native:check; they consume DELIVERY_SCRATCH, otherwise the documented per-run fallback, and clean output unless --keep is requested.
 
-For a check on the PC with the display, hand tracker or cameras, open **Debug → Tests**. Choose the app and a step (or the full comparison), then press Play. Raw captures stay on the PC; Results gives the finalized report reference. See [PC checks](docs/pc-checks.md).
+For a check on the PC with the display, hand tracker or cameras, open **Debug → Tests**. Choose the app and a step (or the full comparison), then press Play. Raw captures stay on the PC; Results can copy the ZIP of shareable run files or each listed file separately. See [PC checks](docs/pc-checks.md).
 
 Keep core paths and files neutral: no vendor, product, client or person names outside `.xrbuild/` (the rule in
 [docs/confidentiality.md](docs/confidentiality.md)). The entire private `.xrbuild/` subtree is exempt, including
@@ -459,17 +459,19 @@ pnpm worktree enter fix/hand-jitter    # the same, or re-enter it and repair a f
 ```
 
 How a change is delivered is defined by the shared workflow of `timurproko/MyWorkflows`;
-`.github/workflows/delivery.yml` only forwards events to it. Ready PRs keep the name guard, OpenSpec and relevant Node/workspace checks, but **do not
-build or test the native host**, even when host code changes. A skipped host check is not a successful native build.
-The **Public build targets and leak gates** Windows job runs on every PR, including drafts and docs-only changes,
-and on main pushes. It builds Desktop and Source ZIPs for the canonical template and an embedded app, using declared
+`.github/workflows/delivery.yml` only forwards events to it. A ready PR's first run keeps the quick repository checks
+(names, types, temporary-folder usage, file size, module boundaries, vendored packages and OpenSpec) and selects
+Node, Embedded and control-panel tests by what the change reaches. It **does not build or test the native host**,
+even when host code changes. A skipped host check is not a successful native build.
+The **Public build targets and leak gates** Windows job runs on first PR runs, including drafts and docs-only changes.
+It builds Desktop and Source ZIPs for the canonical template and an embedded app, using declared
 fixture-native payloads, and rebuilds extracted source exports with frozen dependencies. It starts no host or device;
 it is not a real native build. It also checks the reviewed prerequisite producer pin, so a native host change that
 does not move the pin fails before merge. The control-panel browser tests run in planned groups on ready PRs, not on drafts; the nightly run plans every test.
 On an eligible failed PR run, **Re-run all jobs** retries only the reported failed control-panel files against current `main` without pushing to the PR.
 Gate diagnostics are uploaded on failure. See [public build gates](docs/ci-build-gates.md) for coverage, how to retry and timing.
 Pull requests and pushes to `main` omit the several-minute host lane. The full Windows host build and native tests run in the scheduled
-nightly CI for `main` and in a full manual dispatch of CI; to check a sensitive native change before merging, dispatch `ci-lanes.yml` with lane `native` for its ref (it publishes no required check). A ready PR that adds an unarchived OpenSpec change is held by the shared CI plan until the delivery bot archives it; `CI required` fails in the meantime. A push to `main` whose tree already passed on its merged PR skips the planned jobs. The CI plan and required check come from MyWorkflows and are configured by `.delivery/ci.json`. See [CI build gates](docs/ci-build-gates.md#holds-skips-and-manual-lanes). The scheduled run is the full regression: every job, including the host lane and the control-panel groups. A nightly failure opens a draft `fix/nightly-<date>` PR labelled `nightly-failure` whose body links the run and names the failed jobs; its triage comment holds the failing tests, the last 40 log lines of each failing job, the merges since the last green night and a bisect of up to five failing test files that names the first failing merge. It cannot retroactively block an earlier merge. See [nightly regression triage](docs/ci-build-gates.md#nightly-regression-and-triage).
+nightly CI for `main` and in a full manual dispatch of CI; to check a sensitive native change before merging, dispatch `ci-lanes.yml` with lane `native` for its ref (it publishes no required check). A ready PR that adds an unarchived OpenSpec change is held by the shared CI plan until the delivery bot archives it; `CI required` fails in the meantime. A qualifying green run of the same tree lets a merge push skip all jobs. A checks-only push runs Name guard. The CI plan and required check come from MyWorkflows and are configured by `.delivery/ci.json`. See [CI build gates](docs/ci-build-gates.md#holds-skips-and-manual-lanes). The scheduled run is the full regression: every job, including the host lane and the control-panel groups. A nightly failure opens a draft `fix/nightly-<date>` PR labelled `nightly-failure` whose body links the run and names the failed jobs; its triage comment holds the failing tests, the last 40 log lines of each failing job, the merges since the last green night and a bisect of up to five failing test files that names the first failing merge. It cannot retroactively block an earlier merge. See [nightly regression triage](docs/ci-build-gates.md#nightly-regression-and-triage).
 
 The `main` ruleset and the Actions event policy are declared in `protection/repositories.json` of
 `timurproko/MyWorkflows` and installed with `delivery protect --repo timurproko/xrbuild --apply`.

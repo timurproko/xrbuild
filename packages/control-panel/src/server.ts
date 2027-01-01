@@ -407,6 +407,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const panel = opts.panel ?? new Panel(core, workspace, hub, projects, workspaceKind === 'user' || workspaceKind === 'repository', events);
   if (opts.recordingsRoot) panel.recordingsUserRoot = opts.recordingsRoot;
   if (opts.panel) hub.forward(events);
+  // An isolated development snapshot never offers Update, so it never reads (and fetches) the list one would open.
+  if (opts.devSnapshot ?? !!process.env.XRB_DEV_SNAPSHOT) panel.remoteUpdates.prepare = null;
   panel.panelUrl = url;
   panel.designSetupHelp = opts.developerMode === true ? async () => {
     const { prerequisiteSetupFixture } = await import('../ui/gallery/fixtures/prerequisite-setup-fixture.js');
@@ -635,8 +637,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const extensionRoutePort: PanelFeaturePorts['panelExtensions'] = {
     handle: ({ method, req, res }) => {
       const read = method === 'GET' || method === 'HEAD';
-      // A read during a job skips re-reading extension declarations: that catalog work can wait on a slow disk too.
-      return panel.extensions.handle(req, res, { reconcile: !read || !panel.readsUseLoadedServices() });
+      // A read during a job skips re-reading extension declarations: that catalog work can wait on a slow disk too,
+      // except the first: with nothing reconciled yet, skipping answers an empty list for as long as the job runs.
+      return panel.extensions.handle(req, res, { reconcile: !read || !panel.readsUseLoadedServices() || !panel.extensions.hasReconciled });
     },
   };
   const browserPolicyRoutePort: PanelFeaturePorts['browserPolicy'] = {
@@ -658,6 +661,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }}),
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
     hold: () => panel.acquireTestCapture(),
+    outputLines: since => panel.headsetOutputLines(since),
     endCaptures: async () => {
       const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { take?: { id: string } | null } } | undefined;
       const take = state?.capture?.take;
@@ -899,7 +903,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const aiCall = method === 'POST' && url.pathname === '/api/app-ai';
     const handsReport = method === 'POST' && url.pathname === '/api/app-hands';
     const headsetReport = method === 'POST' && url.pathname === '/api/headset/frame';
-    // The running headset page's still of both eyes, answering the request the panel put to it.
+    // The running headset page's still of both eyes, or its word that the room shows, answering the request the panel put to it.
     const eyeUpload = method === 'POST' && url.pathname === '/api/headset-eyes';
     const reject = checkRequest(report || aiCall || handsReport || headsetReport || eyeUpload ? 'GET' : method, req.headers, port);
     if (reject) throw new HttpError(403, reject);
@@ -971,7 +975,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (eyeUpload) {
       if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset capture scope is not active');
       const request = url.searchParams.get('request') ?? '', refused = url.searchParams.get('refused');
-      const taken = refused !== null ? panel.headsetEyes.refuse(request, refused)
+      const taken = url.searchParams.get('view') === 'room' ? panel.headsetEyes.room(request)
+        : refused !== null ? panel.headsetEyes.refuse(request, refused)
         : panel.headsetEyes.accept(request, await readBody(req, MAX_EYE_PNG_BYTES), { mode: url.searchParams.get('mode') ?? '', separationMm: Number(url.searchParams.get('separationMm')), width: Number(url.searchParams.get('width')), height: Number(url.searchParams.get('height')) });
       if (!taken) throw new HttpError(410, 'No headset photo is waiting');
       res.writeHead(204, { 'cache-control': 'no-store' }).end();
@@ -1175,6 +1180,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset pointer scope is not active');
       // Only a page that can answer a still says so; the photo path reads that to fall back to the system photo at once.
       if (url.searchParams.get('eyes') === '1') panel.headsetEyes.seen();
+      panel.headsetPageStatus(url.searchParams.get('frameAge'), url.searchParams.get('hidden'));
       const choice = panel.headsetPointer(await findProject(url.searchParams.get('project')!));
       if (!choice || !panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Headset pointer scope is not active');
       res.setHeader('cache-control', 'no-store');

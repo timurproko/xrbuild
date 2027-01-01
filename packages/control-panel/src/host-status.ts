@@ -235,6 +235,65 @@ export class PlacementWait {
 }
 /** Exit code of a second host (the single-instance mutex is taken). */
 export const EXIT_ALREADY_RUNNING = 3;
+/** Exit code of a host whose package storage identity is unusable. */
+export const EXIT_APP_STORAGE = 4;
+
+/**
+ * How long a host may take to print its first @status line. The line comes from the host's main loop, which keeps running
+ * through its install prompts, so only a host that is stuck before the loop (or has no loop) stays quiet this long.
+ */
+export const FIRST_STATUS_TIMEOUT_MS = 60_000;
+/** A main-page load error this soon after the first status line still ends the launch: the page is requested after the loop starts. */
+export const PAGE_LOAD_GRACE_MS = 15_000;
+
+/** What the host said about its own failure before it ended. */
+export interface HostFailureNotes { error?: string; storage?: string; spawn?: string }
+
+const HOST_ERROR = /\[host\] ERROR (.+)$/, APP_STORAGE = /^app storage: (.+)$/, PAGE_LOAD = /\[host\] page load (error .+)$/;
+export function hostFailureNote(line: string, notes: HostFailureNotes): void {
+  const error = HOST_ERROR.exec(line)?.[1], storage = APP_STORAGE.exec(line)?.[1];
+  if (error) notes.error = error.trim();
+  if (storage) notes.storage = storage.trim();
+}
+/** The host's text for a main page that could not load, or null for any other line. */
+export function pageLoadError(line: string): string | null { return PAGE_LOAD.exec(line)?.[1].trim() ?? null; }
+
+/** Why a host that ended before its first status line failed the launch, in words a person can act on. */
+export function hostLaunchFailure(code: number | null, notes: HostFailureNotes, others = ''): string {
+  if (notes.spawn) return `the host program could not start: ${notes.spawn}`;
+  if (code === EXIT_ALREADY_RUNNING) return `another host is already running${others ? `: ${others}` : ''}`;
+  if (code === EXIT_APP_STORAGE) return `the app's storage cannot be used${notes.storage ? `: ${notes.storage}` : ''}`;
+  if (notes.error) return `the host reported an error: ${notes.error}`;
+  if (code === null) return 'the host ended before the app started';
+  if (code === 0) return 'the host exited at once without starting the app';
+  const crash = code < 0 || code >= 0x80000000;
+  return crash ? `the host crashed with code 0x${(code >>> 0).toString(16).toUpperCase()} before the app started`
+    : `the host exited with code ${code} before the app started`;
+}
+
+/** The launch's one outcome: the host's first status line, or the first thing that ends it. */
+export class LaunchWait {
+  readonly done: Promise<void>;
+  failure: Error | null = null;
+  private settled = false;
+  private resolve!: () => void;
+  private reject!: (error: Error) => void;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  constructor() {
+    this.done = new Promise<void>((resolve, reject) => { this.resolve = resolve; this.reject = reject; });
+    this.done.catch(() => {}); // awaited later, after the handoff
+  }
+  get pending(): boolean { return !this.settled; }
+  begin(limitMs: number): void {
+    this.timer = setTimeout(() => this.settle(new Error(`the host reported no status within ${limitMs / 1000} s, so it was closed`)), limitMs);
+  }
+  ready(): void { this.settle(null); }
+  settle(failure: Error | null): void {
+    if (this.settled) return;
+    this.settled = true; this.failure = failure; clearTimeout(this.timer);
+    if (failure) this.reject(failure); else this.resolve();
+  }
+}
 
 export function parseHostLine(line: string): { kind: 'channel'; url: string } | { kind: 'status'; status: HostStatusLine } | { kind: 'log'; text: string } {
   if (line.startsWith('@channel ')) return { kind: 'channel', url: line.slice(9).trim() };

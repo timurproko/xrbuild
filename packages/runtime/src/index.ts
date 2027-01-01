@@ -115,7 +115,7 @@ export { DEFAULT_POINTER_LOOK, POINTER_DOT_STYLES, isPointerColor, isPointerDotS
 export { appRenderingEndpoint, watchAppRendering, type AppRenderingChoice } from './app-rendering-client.ts';
 export { ai, createAi, AiError, AI_UNAVAILABLE_OUTSIDE_RUN, type AiAvailability, type AiChatOptions, type AiChatResult, type AiContentPart, type AiImageOptions, type AiImageResult, type AiMessage, type AiUsage } from './ai-client.ts';
 export { aiDocument, appAiConfig, createRelayChannel, webCryptoPass, deviceIdOf, signingString, toBase64Url, type AppAiConfig, type PassStore, type PublicPassKey, type RelayPlatform, type RelayRegistration } from './relay-client.ts';
-export { componentSceneProps, type ComponentChoice, type ComponentColor, type ComponentParameter, type ComponentWhen, type ComponentLibrary, type ComponentConsumer, type ComponentMetadata, type ComponentValues } from './component-settings.ts';
+export { componentSceneProps, componentSeveralValues, componentToggleOn, type ComponentChoice, type ComponentColor, type ComponentToggle, type ComponentSeveral, type ComponentDevice, type ComponentHeading, type ComponentLock, type ComponentParameter, type ComponentWhen, type ComponentLibrary, type ComponentConsumer, type ComponentMetadata, type ComponentValues } from './component-settings.ts';
 export { appLaunchContext, appLaunchContextFromLocation, appLaunchUrl, appResumeProjectionFromLocation, appResumeUrl, type AppLaunchContext, type CameraProjection, type LaunchLocationLike } from './launch-context.ts';
 export { cameraProjectionFromBuild, cameraProjectionFromLaunch, panelPreviewRoute, PREVIEW_PROJECTION_CHANNEL } from './preview-projection.ts';
 export { loadReturnOverlay, returnTargetFromLaunch } from './return-overlay.ts';
@@ -346,6 +346,7 @@ export class Runtime {
   private xrButton: HTMLButtonElement | null = null;
   private xrEntering = false;
   private xrPendingSession: XrSessionLike | null = null;
+  private lastTrackedXrFrame: number | null = null;
   private xrBinding: Promise<void> | null = null;
   private xrEndRequests = new WeakMap<XrSessionLike, Promise<void>>();
   private xrFrames = 0;
@@ -400,7 +401,8 @@ export class Runtime {
     if (!this.icon) this.stopLiveCursor = watchAppCursor({ href: typeof location === 'undefined' ? '' : location.href,
       apply: ({ cursor, cursorScale }) => { if (!this.disposed) { this.setCursorStyle(cursor); this.setCursorScale(cursorScale); } } });
     // Controller models, Hand ray and the pointer's look follow the panel's Pointer settings while the app runs from it.
-    if (!this.icon) this.stopLivePointer = watchHeadsetPointer({ href: typeof location === 'undefined' ? '' : location.href, apply: choice => this.applyHeadsetPointer(choice) });
+    if (!this.icon) this.stopLivePointer = watchHeadsetPointer({ href: typeof location === 'undefined' ? '' : location.href, apply: choice => this.applyHeadsetPointer(choice),
+      status: () => ({ frameAgeMs: this.lastTrackedXrFrame === null ? null : performance.now() - this.lastTrackedXrFrame, hidden: ((this.renderer?.xr?.getSession?.() as unknown as XrSessionLike | null) ?? this.xrPendingSession)?.visibilityState === 'hidden' }) });
     // The Headset VR and MR test adds this marker to its disposable copy to measure a native VR session beside the switchable one.
     this.xrFrameTimes = typeof document !== 'undefined' && document.querySelector?.('meta[name=app-xr-frame-times]') ? new XrFrameTimes() : null;
     this.xrOptions = typeof document !== 'undefined' && document.querySelector?.('meta[name=app-xr-native-vr]') ? { ...options.xr, passthroughBackground: false } : options.xr ?? {};
@@ -1255,6 +1257,7 @@ export class Runtime {
     if (xr && this.immersiveRun && !this.immersiveRun.usable()) return;
     const e = this.channel?.eyes;
     const trackedXrFrame = xr && this.readXr(now);
+    if (trackedXrFrame) this.lastTrackedXrFrame = now;
     // Headset joints and eyes are already predicted to the frame's display time by the headset.
     const leadMs = xr ? 0 : this.displayLead.ms;
     if (!xr && e) {
@@ -1618,8 +1621,12 @@ export class Runtime {
     return median(this.deliveryMs.slice(-Math.max(1, Math.round(this.channel?.hands?.trackingHz ?? 60))));
   }
 
-  /** Physical part of the panel currently visible after mono cover-cropping. */
-  private visibleDisplay(): DisplayInfo {
+  /**
+   * The part of the panel the window shows now, in metres. A mono view covers its window without stretching, so a window
+   * wider or narrower than the display crops the panel's top and bottom or its sides; 3D and headset views show all of it.
+   * A screen-sized layout that fits inside this is never cut off by the window's shape.
+   */
+  visibleDisplay(): DisplayInfo {
     if (this.stereo || this.presenting) return this.display;
     const size = this.view.viewSize();
     const viewportWidth = globalThis.innerWidth ?? this.host?.eye.width ?? size.width;

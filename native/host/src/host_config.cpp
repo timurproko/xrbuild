@@ -102,6 +102,7 @@ Selection selectRoles(const nlohmann::json& file, const HostArgs& args) {
     const auto allowed = [](char ch) { return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '.' || ch == '-' || ch == '+'; };
     if (!v.empty() && v.size() <= 32 && std::all_of(v.begin(), v.end(), allowed) && v[0] != '.' && v[0] != '-' && v[0] != '+') s.appVersion = v;
   }
+  s.microphone = jsonOr(file, "microphone", false);
   s.input = !args.input.empty() ? args.input : stringAt(file, "input");
   s.display = !args.display.empty() ? args.display : stringAt(file, "display");
   s.platform = !args.platform.empty() ? args.platform : stringAt(file, "platform");

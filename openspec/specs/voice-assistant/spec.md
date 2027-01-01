@@ -1,0 +1,143 @@
+# voice-assistant Specification
+
+## Purpose
+
+Lets people operate an app with typed commands that are checked against the controls the app shows and then run as the same action a click performs.
+
+## Requirements
+
+### Requirement: Apps opt in and others load nothing
+
+Voice Assistant SHALL be a library app that an app takes through a package dependency and a `componentLibraries` entry. An app without the entry SHALL contain no Voice Assistant code, model runtime or worker.
+
+#### Scenario: Launcher
+- **WHEN** Launcher is built for production
+- **THEN** its output holds no Voice Assistant module
+
+### Requirement: Commands are checked before they run
+
+Each command the model proposes SHALL be validated against the registered, currently visible and enabled controls and their ranges. A command that fails validation SHALL NOT run. An unsure result SHALL follow the app's When unsure setting.
+
+#### Scenario: Unknown or out-of-range command
+- **WHEN** the model names a control that is not shown, or a value outside its range
+- **THEN** nothing changes and the person is told why
+
+### Requirement: Actions follow the click path and can be undone
+
+A validated command SHALL run through the handler a click would call. One sentence SHALL be one undo step, and a button press SHALL be reported as not undoable.
+
+#### Scenario: Undo
+- **WHEN** a sentence changed two controls and the person says undo
+- **THEN** both return to their earlier values
+
+### Requirement: Common commands are understood by rules before the model
+
+Voice Assistant SHALL read common commands in English, Russian, Ukrainian, Polish and German by rules before it asks the commands model, using the names the app declared. A sentence the rules do not fully understand SHALL go to the model, and a rule SHALL NOT pick between controls that fit equally.
+
+#### Scenario: A common command
+- **WHEN** a sentence such as "Make it blue" is typed on a screen with a Color choice
+- **THEN** the choice changes without the model being asked
+
+#### Scenario: A command the rules do not know
+- **WHEN** a sentence names something the rules do not understand
+- **THEN** the model is asked and nothing changes before it answers
+
+### Requirement: The model runtime is checked before it runs
+
+The model runtime SHALL be loaded only when its files match the SHA-256 digests of the release the app was tested with.
+
+#### Scenario: A changed runtime file
+- **WHEN** a runtime file's bytes differ from the pinned digest
+- **THEN** the model does not load and the person is told the file is not the tested release
+
+### Requirement: Developer view replays phrases
+
+When the Developer view setting is on, the app SHALL offer typed input, a log, the declared controls and a replay of about 120 phrases in five languages that reports accuracy per language and command kind against 90% for English and 80% for the others.
+
+#### Scenario: Replay
+- **WHEN** the replay runs
+- **THEN** a table of accuracy per language and command kind and the model time per sentence is shown
+
+### Requirement: The test app fits its window
+
+The test app SHALL lay out each state as an aligned grid of UI Kit controls that fits whole inside the part of the panel the window shows, at any window shape, with no two parts overlapping. Its controls SHALL show no status line, and each SHALL start at the value the summary states.
+
+#### Scenario: A window of another shape than the display
+- **WHEN** the test app runs in a window about 4:3, much wider or narrower than the display
+- **THEN** its title, summary and every control of either state are drawn whole and apart
+
+#### Scenario: Glow agrees with the summary
+- **WHEN** the test app opens with glow at 50%
+- **THEN** the Glow dial stands at 50%
+
+### Requirement: Its settings tab reads Voice
+
+Voice Assistant SHALL name its library settings Voice in a consuming app's App card, while the app keeps the name Voice Assistant.
+
+#### Scenario: App card
+- **WHEN** Voice Assistant is selected in the panel
+- **THEN** its settings tab reads Voice
+
+### Requirement: Speech runs the same checked actions
+
+Voice Assistant SHALL turn recognised speech into sentences for the same path typed commands use. Only a finished sentence SHALL reach the assistant; words still being recognised SHALL be shown and SHALL NOT run an action.
+
+#### Scenario: One sentence, one action
+- **WHEN** a sentence is said and its words change while it is heard
+- **THEN** the action runs once, after the sentence ends
+
+### Requirement: Language follows the speaker among the chosen languages
+
+With Spoken language on automatic, Voice Assistant SHALL recognise each sentence in the language the speaker uses among the chosen languages, keep the last language for a phrase too short to tell, and refuse speech in a language that is off. A fixed Spoken language SHALL refuse a different language.
+
+#### Scenario: Five languages in turn
+- **WHEN** a command is spoken in each of English, Russian, Ukrainian, Polish and German
+- **THEN** each runs its command
+
+#### Scenario: A language that is turned off
+- **WHEN** speech in a language that is off is heard
+- **THEN** no action runs and the person is told which language was heard
+
+### Requirement: Listening modes
+
+Continuous SHALL listen from the start of the app while Voice is on. Push to talk SHALL listen only while the microphone button, the V key or the `push-to-talk` controller action is held. Voice off SHALL open no microphone.
+
+#### Scenario: Push to talk
+- **WHEN** speech is heard without the button held
+- **THEN** it is ignored
+
+### Requirement: Dictation is separate from commands
+
+While a text control has focus, a sentence SHALL fill it, added after what it holds, and SHALL NOT be run as a command. The word "done" in any of the five languages SHALL give the voice back to commands.
+
+#### Scenario: A command word in a field
+- **WHEN** a text control has focus and "Let's continue" is said
+- **THEN** the field holds the words and the app does not move on
+
+### Requirement: Captions, feedback and microphone failures are shown
+
+The test app SHALL show the listening state, the words heard (as Captions says), the language, the result of the last sentence, a mark on the control that changed (when Action feedback is on) and a button for each clarification choice. A refused, missing, busy or unsupported microphone SHALL be named in plain words and listening SHALL NOT start.
+
+#### Scenario: Refused microphone
+- **WHEN** the browser refuses the microphone
+- **THEN** the app says it was refused and stays not listening
+
+### Requirement: Debug shows the voice
+
+The app SHALL publish the topics Voice and Voice timing through `runtime.debug`. Words heard SHALL be published only when Keep transcripts in logs is on.
+
+#### Scenario: Words hidden
+- **WHEN** Keep transcripts in logs is off
+- **THEN** the Voice topic carries no words
+
+### Requirement: The microphone is chosen in Settings
+
+Voice Assistant SHALL declare a Microphone setting, System default unless another is chosen, and SHALL switch to a newly chosen microphone without restarting the app. A chosen microphone that is not connected SHALL make the app use the system default and say so in its status line. The microphone's name SHALL NOT appear in Debug topics, logs or the compiled app package.
+
+#### Scenario: Another microphone is chosen while listening
+- **WHEN** the Microphone setting changes during a run
+- **THEN** listening continues on the new microphone
+
+#### Scenario: The chosen microphone is missing
+- **WHEN** the chosen microphone is not found when listening starts
+- **THEN** the system default is used and the status line says the chosen one is not connected

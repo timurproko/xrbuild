@@ -24,9 +24,7 @@ function Mouse({ model }: SectionProps) {
       {dot ? (
         <div className="cursor-options">
           <Field as="div" label={<span id="settings-cursor-dot-label">Dot</span>}>
-            <span className="settings-debug-switch">
-              <Switch name="cursorDot" id="settings-cursor-dot" aria-labelledby="settings-cursor-dot-label" data-no-tooltip="" defaultChecked={dot.on} />
-            </span>
+            <Switch wrapperClassName="settings-debug-switch" name="cursorDot" id="settings-cursor-dot" aria-labelledby="settings-cursor-dot-label" data-no-tooltip="" defaultChecked={dot.on} />
           </Field>
         </div>
       ) : null}

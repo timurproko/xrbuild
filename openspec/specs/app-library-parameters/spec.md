@@ -8,7 +8,7 @@ Allows consuming applications to discover, edit and retain component-library par
 
 ### Requirement: Libraries declare exposed parameters without starting applications
 
-A component-library app SHALL be able to declare typed, serializable parameter metadata, defaults and supported values. Consumers SHALL explicitly declare which libraries they use. Discovery SHALL resolve those declarations without mounting apps, executing their run entries or requesting devices. The supported parameter kinds SHALL be a choice and a `#rrggbb` colour, and a parameter MAY be shown only while named sibling parameters have given values.
+A component-library app SHALL be able to declare typed, serializable parameters with defaults and supported values, and consumers SHALL name the libraries they use. Discovery SHALL not mount apps or request devices. The kinds SHALL be a choice, a `#rrggbb` colour, a toggle (`on` or `off`), several-of (values joined by `|`) and a value-less heading. A parameter MAY depend on sibling values and MAY declare `lock: 'next-start'`.
 
 #### Scenario: Launcher consumes UI Kit
 - **WHEN** the panel discovers Launcher and its UI Kit library reference
@@ -29,6 +29,18 @@ A component-library app SHALL be able to declare typed, serializable parameter m
 #### Scenario: Invalid declaration or reference
 - **WHEN** a declaration is malformed or references an unavailable library
 - **THEN** discovery does not execute application code or silently resolve an unrelated library, and existing unrelated project settings remain intact
+
+#### Scenario: Toggle and several-of parameters
+- **WHEN** a library declares a toggle and a several-of parameter
+- **THEN** Settings shows them, saves their values as strings, and falls back to the declared default for an invalid saved value
+
+#### Scenario: Heading groups parameters
+- **WHEN** a library declares headings among its parameters
+- **THEN** Settings shows each heading in declaration order above the parameters that follow it, and no value is saved for it
+
+#### Scenario: Next-start lock
+- **WHEN** a parameter declares `lock: 'next-start'` and its app is running
+- **THEN** Settings shows it disabled, and a save that changes its value is refused until the app is stopped
 
 ### Requirement: Consuming project settings show one conditional library tab
 
@@ -93,3 +105,43 @@ While an app runs, a change to a live-capable setting (library parameters) SHALL
 #### Scenario: Setting that needs a restart
 - **WHEN** the app runs
 - **THEN** Platform, Display, Input and other next-start settings are locked with a note to stop the app first
+
+### Requirement: A library names its settings tab
+
+A component library MAY declare `componentLibrary.label`, a non-blank text of at most 160 characters. A consuming app's App card SHALL title the library's section and tab with it, and with the library app's name when it is absent. A blank label SHALL make the declaration invalid.
+
+#### Scenario: Labelled library
+- **WHEN** a library app named Voice Assistant declares the label Voice
+- **THEN** its tab in a consuming app's App card reads Voice
+
+#### Scenario: Unlabelled library
+- **WHEN** a library declares no label
+- **THEN** its tab reads the library app's name
+
+### Requirement: Lines part library sub-headings
+
+In a library's settings, a line SHALL part each sub-heading from the settings before it, and no line SHALL stand above the first sub-heading.
+
+#### Scenario: Two sub-headings
+- **WHEN** a library declares the sub-headings Understanding and Performance
+- **THEN** a line stands between them and none above Understanding
+
+### Requirement: A library can declare a device list
+
+A library parameter of type `device` with source `audio-input` SHALL be drawn in Settings as a dropdown whose first entry is System default and whose other entries are the microphones of the computer showing Settings, by name. Its saved value SHALL be `default` or `device:<name>`; any other value SHALL be refused. A headset SHALL be offered the system default alone.
+
+#### Scenario: A microphone is chosen
+- **WHEN** a microphone is picked from the list
+- **THEN** its name is saved for that app as `device:<name>` and the app reads it as a setting
+
+#### Scenario: A chosen microphone is unplugged
+- **WHEN** the saved microphone is not in the computer's list
+- **THEN** it stays listed as not connected and stays chosen
+
+#### Scenario: The list is loading
+- **WHEN** the computer's microphones are being read
+- **THEN** the dropdown keeps its last value and is disabled, showing Refreshing, and no other control changes
+
+#### Scenario: Names are hidden until allowed
+- **WHEN** the browser hides microphone names
+- **THEN** the dropdown offers Show microphone names, which asks the browser for access once and lists the names

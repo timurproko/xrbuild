@@ -59,8 +59,8 @@ importers:
         specifier: 0.188.0
         version: 0.188.0
       ws:
-        specifier: 8.22.1
-        version: 8.22.1
+        specifier: 8.23.4
+        version: 8.23.4
     devDependencies:
       '@types/three':
         specifier: 0.187.0
@@ -69,8 +69,8 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
       vite:
-        specifier: 6.4.3
-        version: 6.4.3(tsx@4.20.6)
+        specifier: 6.4.6
+        version: 6.4.6(@types/node@26.6.12)(tsx@4.20.6)
 
   plugins/platform-headset/packager: {}
 
@@ -104,13 +104,13 @@ importers:
         version: 19.2.3(@types/react@19.2.14)
       '@vitejs/plugin-react':
         specifier: 4.7.0
-        version: 4.7.0(vite@6.4.3(tsx@4.20.6))
+        version: 4.7.0(vite@6.4.3(@types/node@26.6.12)(tsx@4.20.6))
       tsx:
         specifier: 4.20.6
         version: 4.20.6
       vite:
         specifier: 6.4.3
-        version: 6.4.3(tsx@4.20.6)
+        version: 6.4.3(@types/node@26.6.12)(tsx@4.20.6)
 
   projects/core/launcher:
     dependencies:
@@ -144,13 +144,13 @@ importers:
         version: 19.2.3(@types/react@19.2.14)
       '@vitejs/plugin-react':
         specifier: 4.7.0
-        version: 4.7.0(vite@6.4.3(tsx@4.20.6))
+        version: 4.7.0(vite@6.4.3(@types/node@26.6.12)(tsx@4.20.6))
       tsx:
         specifier: 4.20.6
         version: 4.20.6
       vite:
         specifier: 6.4.3
-        version: 6.4.3(tsx@4.20.6)
+        version: 6.4.3(@types/node@26.6.12)(tsx@4.20.6)
 
   projects/core/ui-kit:
     dependencies:
@@ -181,13 +181,53 @@ importers:
         version: 19.2.3(@types/react@19.2.14)
       '@vitejs/plugin-react':
         specifier: 4.7.0
-        version: 4.7.0(vite@6.4.3(tsx@4.20.6))
+        version: 4.7.0(vite@6.4.3(@types/node@26.6.12)(tsx@4.20.6))
       tsx:
         specifier: 4.20.6
         version: 4.20.6
       vite:
         specifier: 6.4.3
-        version: 6.4.3(tsx@4.20.6)
+        version: 6.4.3(@types/node@26.6.12)(tsx@4.20.6)
+
+  projects/core/voice-assistant:
+    dependencies:
+      '@app/runtime':
+        specifier: workspace:*
+        version: link:../../../.app-runtime
+      '@app/ui-components':
+        specifier: workspace:*
+        version: link:../ui-kit
+      '@react-three/fiber':
+        specifier: 9.8.2
+        version: 9.8.2(@types/react@19.2.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)
+      lucide:
+        specifier: 1.54.0
+        version: 1.54.0
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+      three:
+        specifier: 0.188.0
+        version: 0.188.0
+    devDependencies:
+      '@types/react':
+        specifier: 19.2.14
+        version: 19.2.14
+      '@types/react-dom':
+        specifier: 19.2.3
+        version: 19.2.3(@types/react@19.2.14)
+      '@vitejs/plugin-react':
+        specifier: 4.7.0
+        version: 4.7.0(vite@6.4.3(@types/node@26.6.12)(tsx@4.20.6))
+      tsx:
+        specifier: 4.20.6
+        version: 4.20.6
+      vite:
+        specifier: 6.4.3
+        version: 6.4.3(@types/node@26.6.12)(tsx@4.20.6)
 
 packages:
 
@@ -632,6 +672,9 @@ packages:
   '@types/estree@1.0.10':
     resolution: {integrity: sha512-lTyOMnOcmRBzdCv6/4zUZCrEhV0xrqQiUZBZtVcbmLHBXKLnN8q89v/wKRF/Q0HbwVsqbIG3o5HDoFl9sduM+g==}
 
+  '@types/node@26.6.12':
+    resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
+
   '@types/react-dom@19.2.3':
     resolution: {integrity: sha512-jp2L/eY6fn+KgVVQAOqYItbF0VY/YApe5Mz2F0aykSO8gx31bYCZyvSeYxCHKvzHG5eZjc+zyaS5BrBWya2+kQ==}
     peerDependencies:
@@ -857,6 +900,9 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
+  undici-types@8.9.0:
+    resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
+
   update-browserslist-db@1.4.0:
     resolution: {integrity: sha512-WPJuOnjI9FWDct4fB+ej4Mz8opLaw5CDcZ2t44tFZ0vIQVYWzBhWR3mkixuUj/A7+vY4V9+ApOZ2YYLwdgq46w==}
     hasBin: true
@@ -908,8 +954,48 @@ packages:
       yaml:
         optional: true
 
-  ws@8.22.1:
-    resolution: {integrity: sha512-oyL6OPYme/CmiFvNuGzeoxCJ4nOrZE2O1FwM9MWM1AsGri6nLXB2pg+lNA8aLeXMSav0J6eIVS1j6vUPzUtK9g==}
+  vite@6.4.6:
+    resolution: {integrity: sha512-RtsraAwEG68idOA6iUOoIpOlcSKROnf815aIq9qHTSrDNpLoBrBa12suyfcEd8qn0xwOVQI1Yhm1GbmTjF600A==}
+    engines: {node: ^18.0.0 || ^20.0.0 || >=22.0.0}
+    hasBin: true
+    peerDependencies:
+      '@types/node': ^18.0.0 || ^20.0.0 || >=22.0.0
+      jiti: '>=1.21.0'
+      less: '*'
+      lightningcss: ^1.21.0
+      sass: '*'
+      sass-embedded: '*'
+      stylus: '*'
+      sugarss: '*'
+      terser: ^5.16.0
+      tsx: ^4.8.1
+      yaml: ^2.4.2
+    peerDependenciesMeta:
+      '@types/node':
+        optional: true
+      jiti:
+        optional: true
+      less:
+        optional: true
+      lightningcss:
+        optional: true
+      sass:
+        optional: true
+      sass-embedded:
+        optional: true
+      stylus:
+        optional: true
+      sugarss:
+        optional: true
+      terser:
+        optional: true
+      tsx:
+        optional: true
+      yaml:
+        optional: true
+
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -1283,6 +1369,11 @@ snapshots:
 
   '@types/estree@1.0.10': {}
 
+  '@types/node@26.6.12':
+    dependencies:
+      undici-types: 8.9.0
+    optional: true
+
   '@types/react-dom@19.2.3(@types/react@19.2.14)':
     dependencies:
       '@types/react': 19.2.14
@@ -1308,7 +1399,7 @@ snapshots:
 
   '@types/webxr@0.5.24': {}
 
-  '@vitejs/plugin-react@4.7.0(vite@6.4.3(tsx@4.20.6))':
+  '@vitejs/plugin-react@4.7.0(vite@6.4.3(@types/node@26.6.12)(tsx@4.20.6))':
     dependencies:
       '@babel/core': 7.29.16
       '@babel/plugin-transform-react-jsx-self': 7.29.7(@babel/core@7.29.16)
@@ -1316,7 +1407,7 @@ snapshots:
       '@rolldown/pluginutils': 1.0.0-beta.27
       '@types/babel__core': 7.20.5
       react-refresh: 0.17.0
-      vite: 6.4.3(tsx@4.20.6)
+      vite: 6.4.3(@types/node@26.6.12)(tsx@4.20.6)
     transitivePeerDependencies:
       - supports-color
 
@@ -1518,6 +1609,9 @@ snapshots:
 
   typescript@5.9.3: {}
 
+  undici-types@8.9.0:
+    optional: true
+
   update-browserslist-db@1.4.0(browserslist@4.29.6):
     dependencies:
       browserslist: 4.29.6
@@ -1528,7 +1622,7 @@ snapshots:
     dependencies:
       react: 19.3.1
 
-  vite@6.4.3(tsx@4.20.6):
+  vite@6.4.3(@types/node@26.6.12)(tsx@4.20.6):
     dependencies:
       esbuild: 0.25.12
       fdir: 6.5.0(picomatch@4.0.7)
@@ -1537,10 +1631,24 @@ snapshots:
       rollup: 4.68.0
       tinyglobby: 0.2.17
     optionalDependencies:
+      '@types/node': 26.6.12
       fsevents: 2.3.3
       tsx: 4.20.6
 
-  ws@8.22.1: {}
+  vite@6.4.6(@types/node@26.6.12)(tsx@4.20.6):
+    dependencies:
+      esbuild: 0.25.12
+      fdir: 6.5.0(picomatch@4.0.7)
+      picomatch: 4.0.7
+      postcss: 8.5.32
+      rollup: 4.68.0
+      tinyglobby: 0.2.17
+    optionalDependencies:
+      '@types/node': 26.6.12
+      fsevents: 2.3.3
+      tsx: 4.20.6
+
+  ws@8.23.4: {}
 
   yallist@3.1.1: {}
 

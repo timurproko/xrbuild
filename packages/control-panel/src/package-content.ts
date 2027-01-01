@@ -392,7 +392,7 @@ export function portableHostConfig(o: { targetMachinePaths?: object; handProfile
   const inUse = packagedInputInUse(o.config.inUse, new Set([selection.input, ...(selection.inputs ?? [])]));
   // How the package starts (its Run preset's 2D view and camera) and the desktop fallback when its display is missing.
   const desktop = o.config.plugins.desktop as Record<string, unknown> | undefined;
-  const start = o.config as { view?: unknown; cameraProjection?: unknown; displayFallback?: unknown; cursor?: unknown; cursorScale?: unknown; appVersion?: unknown; dataFolder?: unknown; packageStorage?: unknown; frameGovernor?: unknown };
+  const start = o.config as { view?: unknown; cameraProjection?: unknown; displayFallback?: unknown; cursor?: unknown; cursorScale?: unknown; appVersion?: unknown; dataFolder?: unknown; packageStorage?: unknown; frameGovernor?: unknown; microphone?: unknown };
   let packageStorage;
   if (start.packageStorage !== undefined) {
     if (!start.packageStorage || typeof start.packageStorage !== 'object' || Array.isArray(start.packageStorage)) throw new Error('Invalid package storage contract');
@@ -413,10 +413,12 @@ export function portableHostConfig(o: { targetMachinePaths?: object; handProfile
     })),
     // The package version it is built with, for the app to show (host info `appVersion`).
     ...(isAppVersion(start.appVersion) ? { appVersion: start.appVersion } : {}),
+    // An app declaring Voice Assistant may open the microphone in the packaged host too.
+    ...(start.microphone === true ? { microphone: true as const } : {}),
     // The shared folder the host keeps its data in, read before the rest of app.json (a name that does not check fails the build).
     ...(start.dataFolder !== undefined ? { dataFolder: checkedAppDataFolder(start.dataFolder) } : {}),
     ...(packageStorage ? { packageStorage } : {}) };
-  const config: import('./packagers.ts').RoleSelection & { plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig; inUse?: InputInUseConfig; view?: string; cameraProjection?: string; displayFallback?: string; cursor?: string; cursorScale?: number; appVersion?: string; dataFolder?: string; packageStorage?: import('./package-storage.ts').PackageStorage; frameGovernor?: false; frameGovernorMinFps?: number; frameGovernorTargetHz?: number; frameGovernorStepFps?: number } = { ...startup, ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(Object.keys(inUse).length ? { inUse } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
+  const config: import('./packagers.ts').RoleSelection & { plugins: Record<string, unknown>; debugTopics?: PluginDebugConfig; inUse?: InputInUseConfig; view?: string; cameraProjection?: string; displayFallback?: string; cursor?: string; cursorScale?: number; appVersion?: string; dataFolder?: string; packageStorage?: import('./package-storage.ts').PackageStorage; frameGovernor?: false; frameGovernorMinFps?: number; frameGovernorTargetHz?: number; frameGovernorStepFps?: number; microphone?: true } = { ...startup, ...(Object.keys(debugTopics).length ? { debugTopics } : {}), ...(Object.keys(inUse).length ? { inUse } : {}), ...(o.config.debug ? { debug: portableDebugConfig(o.config.debug) } : {}), ...(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile ? { handProfile: handProfile(o.handProfile ?? o.config.handProfile ?? o.selection.handProfile) } : {}), input: selection.input, ...(selection.inputs ? { inputs: selection.inputs } : {}), display: selection.display, platform: selection.platform, plugins };
   if (Buffer.byteLength(JSON.stringify(config)) > 65536) throw new Error('Oversized package configuration');
   return config;
 }
