@@ -2833,7 +2833,7 @@ export class Panel {
 
 
 
-  private async requiredVoiceFiles(manifest: Manifest) {
+  async requiredVoiceFiles(manifest: Manifest) {
     if (!Object.hasOwn(manifest.componentLibraries ?? {}, 'bundled:voice-assistant')) return [];
     const group = (await projectComponentGroups(this.repo, this.workspace, this.projects, manifest)).find(item => item.id === 'bundled:voice-assistant');
     if (!group) throw new HttpError(409, 'Voice Assistant settings are unavailable');

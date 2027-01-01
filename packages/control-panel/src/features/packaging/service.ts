@@ -319,6 +319,7 @@ export async function preparePackageBuild(port: PackagingBuildPort, project: Pro
       ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
       handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed,
       ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
+      ...(embed !== false && !publication.content ? { voice: await port.voicePackageInput?.(m) } : {}),
       appSettings: embed !== false && !publication.content && m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
       icon: packageIcon, iconColor: m.iconColor, signal: context.signal, ...renderDeliveryOptions(m),
       ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), ...(relay.config ? { ai: relay.config } : {}),

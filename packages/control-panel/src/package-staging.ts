@@ -9,7 +9,8 @@ import { legacyDeliveryDecision, logDeliveryDecisions, portableClosureSummary } 
 import type { DeliveryDecision } from './delivery-prerequisites.ts';
 import { meshChoice } from './hand-mesh-state.ts';
 import { meshDeliveryOwner, resolveMeshPackage, verifyMeshPackage } from './hand-mesh-package.ts';
-import { handProfile } from '@app/runtime/core';
+import { handProfile, prependDocumentHead } from '@app/runtime/core';
+import { voiceServedPath } from './voice-model-store.ts';
 import { assertPrerequisiteHost } from './prerequisite-support.ts';
 import { SETUP_RESOURCE_PREFIX } from './prerequisite-resources.ts';
 import { frozenHostConfig } from './host-package-config.ts';
@@ -133,6 +134,14 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
   reportTargetMachinePaths(targetMachinePaths, options.log);
   const libraries = debug ? await debugContent(debug.cardsDir, debug.chartsDir) : null;
   const app = await appContent(options.app, staticProjectRoot), runtime = hosted ? await hostContent(options.runtimeDir) : null;
+  const voice = options.embed !== false && options.content !== 'published' ? options.voice : undefined;
+  if (voice) {
+    if (app.files.some(file => /^voice-assets(?:\/|$)/i.test(file.relative))) throw new Error('App output collides with reserved voice assets');
+    const models = voice.files.map(file => ({ relative: `voice-assets/${voiceServedPath(file)}`, hash: file.sha256, source: path.join(voice.root, ...file.path.split('/')) }));
+    const names = ['NOTICE.txt', 'GEMMA-TERMS.md', 'GEMMA-PROHIBITED-USE.md', 'APACHE-2.0.txt', 'ONNXRUNTIME-MIT.txt', 'SILERO-MIT.txt'];
+    const notices = await Promise.all(names.map(async name => ({ relative: `voice-assets/licenses/${name}`, source: path.join(voice.notices, name), hash: await digest(path.join(voice.notices, name)) })));
+    app.files.push(...models, ...notices);
+  }
   if (!libraries) assertDebugAssets(app, config?.debug);
   else if (app.files.some(file => /^(?:xrb|app)-debug\//i.test(file.relative))) throw new Error('App output collides with reserved debug files');
   const owners = deliveryOwners(options);
@@ -185,7 +194,7 @@ export async function resolvePackagerInputs(input: PackagerBuildOptions, staticP
   decisions.push({ id: 'unselected-plugins', label: 'Unselected plugins', status: 'excluded', reason: 'Not used by this app - not inventoried', files: 0, bytes: null });
   logDeliveryDecisions(decisions, options.log);
   const iconHash = options.icon ? await iconContent(options.icon) : null;
-  const sources = [options.app, ...(hosted ? [options.runtimeDir] : []), ...plugins.flatMap(plugin => [plugin.content.root, ...plugin.content.files.flatMap(file => file.source ? [file.source] : [])]), ...(options.icon ? [options.icon] : []), ...(mesh ? [mesh.sourceRoot, mesh.content.root, ...mesh.content.files.map(file => file.source!)] : []), ...(libraries ? [libraries.cards.root, libraries.charts.root, ...libraries.cards.files.flatMap(file=>file.source?[file.source]:[])] : [])];
+  const sources = [options.app, ...(voice ? [voice.root, voice.notices] : []), ...(hosted ? [options.runtimeDir] : []), ...plugins.flatMap(plugin => [plugin.content.root, ...plugin.content.files.flatMap(file => file.source ? [file.source] : [])]), ...(options.icon ? [options.icon] : []), ...(mesh ? [mesh.sourceRoot, mesh.content.root, ...mesh.content.files.map(file => file.source!)] : []), ...(libraries ? [libraries.cards.root, libraries.charts.root, ...libraries.cards.files.flatMap(file=>file.source?[file.source]:[])] : [])];
   for (const [key, value] of Object.entries(options.identity)) if (/secret|password|token|credential|signing|certificate|private.?key/i.test(key) || typeof value !== 'string' || value.length > 4096 || /^(?:[a-zA-Z]:[\\/]|[\\/]|file:)/i.test(value)) throw new Error('Package identity contains private or machine-local state');
   await assertPackageDestination(options.out, sources); await assertPackageDestination(options.workDir, sources);
   const meshArchive = !!mesh && !!runtime && !!options.meshArchive;
@@ -231,8 +240,13 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   if (typeof options.closeButton === 'boolean') document = shellDocument(document, { closeButton: options.closeButton });
   if (options.ai) document = aiDocument(document, options.ai);
   document = appSettingsDocument(document, options.appSettings);
+  if (options.voice && options.embed !== false && options.content !== 'published') document = prependDocumentHead(document, '<meta name="xr-build-voice-assets" content="./voice-assets/">');
   await fs.writeFile(index, document);
-  assertDebugAssets(await appContent(path.join(folder, 'app')), stagedConfig?.debug);
+  if (options.voice && options.embed !== false && options.content !== 'published') {
+    const debugFiles = libraries ? [...libraries.cards.files.map(file => ({ ...file, relative: `${debugRoot}/${file.relative}` })),
+      ...libraries.charts.files.map(file => ({ ...file, relative: `${debugRoot}/charts/${file.relative}` }))] : [];
+    assertDebugAssets({ root: path.join(folder, 'app'), files: [...stagedApp.files, ...debugFiles] }, stagedConfig?.debug);
+  } else assertDebugAssets(await appContent(path.join(folder, 'app')), stagedConfig?.debug);
   // Realistic controller models ship only in headset builds that draw them: the vendored files, licence, notice and manifest.
   const controllerModels = options.headsetInputs?.controllers && options.headsetInputs.controllerModels === 'realistic'
     ? await stageControllerModels(path.join(folder, 'app')) : [];
