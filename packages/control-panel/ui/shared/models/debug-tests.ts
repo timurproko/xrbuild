@@ -1,5 +1,3 @@
-import type { PackagerSetupStatus } from './package-setup.ts';
-
 export interface CheckItem { id: string; title: string; number: number; parts: { id: string; name: string; seconds?: number }[]; platforms: string[] }
 export interface CheckSelection { check: string; part: string; app: string; platform: string }
 export interface RunFile { id: string; name: string; reference?: string; location?: 'test-runs' | 'test-captures' }
@@ -12,6 +10,13 @@ export function resultFiles(files: RunFile[]) {
   const logs = files.filter(file => isTestLog(file.name)).sort((a,b) => attempt(b.name) - attempt(a.name) || b.name.localeCompare(a.name));
   return [...files.filter(file => file.id === 'archive' || file.id === 'report'), ...logs, ...files.filter(file => file.name === 'observations.txt' || isTestTimeline(file.name))];
 }
+/**
+ * A timed wait the test window counts down each second: `until` is its end on the panel's clock, `upTo` marks a wait that
+ * ends as soon as what it waits for happens, and `then` is what the step does once the count is out (tools/pc-checks/waits.mjs).
+ */
+export interface TestWait { until: number; upTo?: true; then: string }
+/** One step's own result in a run. */
+export type StepOutcome = 'recorded' | 'failed' | 'incomplete' | 'stopped' | 'interrupted';
 export interface CheckRun extends CheckSelection {
   id: string; start: number; build: string; status: 'Running' | 'Done';
   /** When a finished run's report was saved; history rows carry it. */
@@ -19,15 +24,39 @@ export interface CheckRun extends CheckSelection {
   outcome: 'running' | 'recorded' | 'failed' | 'incomplete' | 'stopped' | 'interrupted';
   appLabel?: string;
   preparation?: {steps: string[]; current: number};
-  headsetSetup?: { status: PackagerSetupStatus; working: boolean };
   /** Where the current step is among its questions and instructions to act on; `current` is -1 before the first. */
   substeps?: { count: number; current: number };
   /** The check is in a wait or a measurement the person can end with Next. */
   canAdvance?: boolean;
   current: string | null; completed: string[]; instruction: string; attempt: number;
   diagnostic?: string; displayInstruction?: string;
+  /** The wait the window counts down now, while the run shows no question. */
+  wait?: TestWait;
+  /**
+   * Each step the run reached with its own result. A run saved before steps had their own results has none, and a step whose
+   * result the run could not tell apart from another's is left out.
+   */
+  steps?: Record<string, StepOutcome>;
   shareableLog?: boolean;
   prompt: { id: string; question: string; choices: string[]; recovery?: boolean; settings?: string } | null;
   files: RunFile[];
 }
-export interface TestState { busy: boolean; catalog: CheckItem[]; active: CheckRun | null; history: CheckRun[]; error: string | null; exe: { id: string; name: string } | null }
+/**
+ * One thing a test needs installed or built before Play, listed under Prerequisites with its own Install and license, or
+ * Rebuild or Update. A test's window never installs, rebuilds, updates or asks for a license: Play waits until every item
+ * is ready.
+ */
+export interface TestPrerequisite {
+  id: string; label: string; state: 'ready' | 'missing' | 'blocked';
+  /** Why it is not ready, in a few words: what it needs first, or that it needs an update. */
+  detail?: string;
+  /** Install (or Update) can get it from here; a licensed item installs only once its license is accepted. */
+  installable?: boolean; termsUrl?: string; update?: boolean;
+  /** The last install's reason when it failed, until the next install or until the item reads ready. */
+  failed?: string;
+  /** What makes a missing build ready: the panel menu's Rebuild or Update, run from the row. */
+  fix?: 'rebuild' | 'update';
+}
+export interface TestPrerequisites { items: TestPrerequisite[]; ready: boolean; installing: string | null }
+/** `now` is the panel's clock when it answered, so a countdown shows the time left on the panel's clock, not the page's. */
+export interface TestState { busy: boolean; catalog: CheckItem[]; active: CheckRun | null; history: CheckRun[]; error: string | null; exe: { id: string; name: string } | null; now?: number }

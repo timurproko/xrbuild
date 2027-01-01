@@ -12,7 +12,7 @@ const FULL = {
   browser: { general: { monitor: 'primary', inputs: ['mouse', 'hand'], fullscreen: false, perspective: true }, mouse: { cursor: 'ring-dot', cursorScale: 1.5 },
     hands: { presetId: 'p-office' }, render: { antialias: 'auto', ambientOcclusion: 'off', renderScale: 1, quality: 'high', preset: 'low' }, plugins: [block] },
   desktop: { general: { display: 'provider:stereo-panel', monitor: 'slot:left-wall', inputs: ['keyboard'], fullscreen: true, perspective: false }, mouse: { cursor: 'arrow', cursorScale: 5 },
-    hands: { presetId: 'p-1' }, debug: { layoutIds: ['fps', 'latency'] }, render: { renderScale: 0.5 }, plugins: [block] },
+    hands: { presetId: 'p-1' }, debug: { layoutIds: ['fps', 'latency'], overlay: true, closeButton: false }, render: { renderScale: 0.5 }, plugins: [block] },
   headset: { general: { inputs: ['hand', 'controller'], handRay: false, controllerModels: 'simple' }, hands: { presetId: 'p-headset' },
     pointer: { rayColor: '#ff8800', rayDot: false, dotStyle: 'ring-dot', dotScale: 2.7, dotColor: '#112233' },
     controllers: { left: { trigger: 'press' }, right: { trigger: 'press', 'button-a': 'fire' } }, plugins: [block] },
@@ -64,7 +64,12 @@ test('Hands and Debug references are checked by shape only', () => {
   assert.deepEqual(parsePortableRunValues('headset', { hands: { presetId: 'p-1' } }), { hands: { presetId: 'p-1' } }); refused('headset', { hands: { presetId: 'default' } });
   refused('desktop', { hands: {} }); refused('desktop', { hands: { presetId: 'p-1', smoothing: 1 } });
   for (const id of ['none', '~custom', 'Upper', '', '../x', 'a'.repeat(49), 4]) refused('desktop', { debug: { layoutIds: [id] } });
-  refused('desktop', { debug: {} }); refused('desktop', { debug: { layoutIds: ['a'], cards: [] } });
+  refused('desktop', { debug: { layoutIds: ['a'], cards: [] } });
+  // Overlay and Close button are Debug choices of their own: each may be stored without layouts, and only as on or off.
+  assert.deepEqual(parsePortableRunValues('desktop', { debug: { overlay: false } }), { debug: { overlay: false } });
+  assert.deepEqual(parsePortableRunValues('desktop', { debug: { closeButton: true } }), { debug: { closeButton: true } });
+  assert.deepEqual(parsePortableRunValues('desktop', { debug: {} }), {});
+  for (const bad of [{ overlay: 'on' }, { overlay: null }, { closeButton: 1 }]) refused('desktop', { debug: bad });
   const many = Array.from({ length: 65 }, (_, i) => `l${i}`);
   assert.equal(parsePortableRunValues('desktop', { debug: { layoutIds: many.slice(1) } }).debug!.layoutIds.length, 64);
   refused('desktop', { debug: { layoutIds: many } }, '65 layouts');

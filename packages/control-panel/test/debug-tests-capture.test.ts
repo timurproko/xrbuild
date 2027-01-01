@@ -15,7 +15,7 @@ import { resolveReport } from '@xr-build/pc-checks/reports';
 
 test('Debug Tests names a header capture in the run report and refuses one with no run', async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'test-capture' }), diagnosticsDir = path.join(workspace, 'diagnostics');
-  const app = createServer({ repo: REPO, workspace, diagnosticsDir, port: await freePort() });
+  const app = createServer({ repo: REPO, workspace, diagnosticsDir, port: await freePort(), debugTestPrerequisites: null });
   await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
   t.after(() => app.close());
   const post = (route: string, body: object) => fetch(`${app.url}api/debug/tests/${route}`, { method: 'POST', headers: { origin: new URL(app.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });

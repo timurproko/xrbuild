@@ -17,13 +17,14 @@ import { gpuTraceLine, openGpuProfiler } from './gpu-profiler.mjs';
 import { liveSwitchUnavailableReason, renderChosen, renderDrawn, renderFaults, renderGaps, renderPatch, renderResults, renderSetting } from './render-results.mjs';
 import { dialogSettings } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
-import { HEADSET_LAUNCH_PARTS, partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
+import { HEADSET_LAUNCH_PARTS, partsFor, platformsFor, prep, questReason, selectedParts, stepAt, underSteps } from './parts.mjs';
 import { launchCheck } from './launch-steps.mjs';
 import * as launchReadings from './launch-readings.mjs';
 import { clock, logFileFor, RunLog, shownPath } from './run-log.mjs';
 export { fileStamp, logFileFor, RunLog, shownPath } from './run-log.mjs';
 import { followSubsteps } from './substeps.mjs';
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { context, execution } from './execution.mjs';
+import { countDown, countedPause } from './waits.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
@@ -31,7 +32,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { ENGINE_NAMES, parseTable, replayFaults, sweepRows, tensorrtGaps, tuneVerdicts } from './tune.mjs';
 import { analyseTimeline, fmt, median, pct, timelineReading, timelineReport } from './timeline.mjs';
-import { headsetPackageAdb, headsetPackageCheck, headsetPackageIdentity } from './headset-package.mjs';
+import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
 import { wakeCheck } from './wake.mjs';
 import { connectionCheck, panelAdb } from './connection.mjs';
@@ -42,7 +43,10 @@ import { CAMERA_IMAGES, INPUT_VARIANTS, SETTLE_S, SHAKE_SYNC, SHAKE_VARIANTS, SM
   eyeWidthFaults, eyeWidthGaps, eyeWidthResults, inputsFaults, inputsGaps, inputsResults, presentGaps, presentResults, shakeResults, shakeSyncGap, RENDER_VARIANTS } from './summaries.mjs';
 export { INPUT_VARIANTS, RENDER_VARIANTS, SHAKE_VARIANTS, eyeWidthResults, inputsResults, pacingSummary, presentReadings, presentResults, sampleTable, settledTimeline, shakeReadings, shakeResults } from './summaries.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
-export { preparationFor } from './parts.mjs';
+export { ADB_MISSING, preparationFor, prerequisitesFor } from './parts.mjs';
+import { ascendisBuild, BENCH_EXE, benchCommands, benchExeFolder, findBenchExe, hasBench, rebuildNeeded, smoothingAvailable, trackerBuilds } from './build-needs.mjs';
+export { ascendisBuild, benchCommands, benchCommandsFor, findBenchExe, hasBench, readBenchUsage, smoothingAvailable, trackerBuilds } from './build-needs.mjs';
+export { headsetPackageIdentity } from './headset-package.mjs';
 export { LIVE_LABELS, LIVE_SAVED_FIELDS, LIVE_STEPS } from './live.mjs';
 export { APPEARANCE } from './observations.mjs'; export { VOICE_STEPS } from './voice-check.mjs';
 export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings, poseAges, poseJitter, queuedAhead, refreshRepeats, SPEED_BINS, timelineReport, wristResiduals, wristSteps } from './timeline.mjs';
@@ -109,8 +113,6 @@ function captureSeconds(check, part) {
 export const catalog = () => CHECKS.map((check, index) => ({ id: check.id, title: check.title, number: numberOf(check, index), parts: partsFor(check.id).map(part => ({...part, seconds:captureSeconds(check, part.id)})), platforms: platformsFor(check.id) }));
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 
-const execution = new AsyncLocalStorage();
-const context = () => execution.getStore() ?? {};
 /** Runs `work` as an owned-only check would, so a test drives AppRun's real owned Stop. */
 export const asOwnedCheck = work => execution.run({ ownedOnly: true, jobs: new Map() }, work);
 const wants = (options, part) => !options.part || options.part === 'all' || options.part === part;
@@ -376,7 +378,7 @@ export class AppRun {
     if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
     const device = await api(this.port, 'GET', `/api/headset/device?connection=${connection}`);
     // `waiting`: a remembered Wi-Fi Quest that does not answer yet; only Play waits for it, so the check lets Play try.
-    if (device.problem || device.setup || !device.quest && !(options.waiting && device.waiting)) throw new Error(device.reason ?? `No Quest is ready over ${connection}`);
+    if (device.problem || device.setup || !device.quest && !(options.waiting && device.waiting)) throw new Error(questReason(device, `No Quest is ready over ${connection}`));
     this.note(`Quest for ${connection}: ${device.quest ? `${device.quest.name} (${device.quest.transport})` : 'the remembered Quest, not answering yet'}. ${options.beforeStart ? 'Leave the headset asleep: Play wakes it.' : 'Leave the headset off until asked.'}`);
     await options.beforeStart?.();
     context().signal?.throwIfAborted();
@@ -447,7 +449,7 @@ export class AppRun {
       context().reading?.({label:'Initial draw',lane:lane(first),document:first.document});
       await afterStart(next);
       if (options.reload === false) {
-        result.movedOn = await next.pause(seconds * 1000);
+        result.movedOn = await countedPause(seconds, 'Stopping the app.', ms => next.pause(ms));
         const kept = await this.state();
         if (kept.phase !== 'running' || kept.projectId !== this.project.id || kept.startedMs !== runStartedMs) {
           if (!options.tolerateEnd) throw new Error(`The Quest run ended over ${connection} (${kept.phase}).`);
@@ -472,7 +474,7 @@ export class AppRun {
       if (!reload) { result.movedOn = true; return result; }
       context().reading?.({label:'Reload',lane:lane(reload),document:reload.document});
       this.note(`Panel confirmed a fresh immersive draw after the source edit over ${connection} (${lane(reload)}). Check that the app is visible again.`);
-      result.movedOn = await next.pause(seconds * 1000);
+      result.movedOn = await countedPause(seconds, 'Stopping the app.', ms => next.pause(ms));
       const after = await this.state();
       if (after.phase !== 'running' || after.projectId !== this.project.id) throw new Error(`The Quest run ended over ${connection} (${after.phase}).`);
       return result;
@@ -509,7 +511,7 @@ export class AppRun {
     await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: { ...view.values, render } });
     view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
-    if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
+    if (device.problem || device.setup || !device.quest) throw new Error(questReason(device, 'No Quest is ready over the cable'));
     this.started = true;
     const next = movable(context().advance, context().signal);
     const readback = async () => {
@@ -524,7 +526,7 @@ export class AppRun {
         if (state.startedMs !== this.startedMs || state.projectId !== this.project.id || state.headset?.frameDocument !== head.frameDocument || !state.headset.frameReady) throw new Error('The rendered document changed before readback.');
         return readback();
       };
-      await next.pause(seconds * 1000);
+      await countedPause(seconds, 'Reading the rendering.', ms => next.pause(ms));
       let before;
       for (let i=0;i<20 && !(before=await read()) && !next.moved();i++) await next.pause(500);
       if (!before && !next.moved()) throw new Error('No active-layer readback from the fresh immersive session.');
@@ -557,7 +559,7 @@ export class AppRun {
           }
         }
         if (observed && typeof patch.foveation === 'number') await trace(`Foveation ${patch.foveation}`);
-        await next.pause(seconds * 1000);
+        await countedPause(seconds, change === live.at(-1) ? 'Stopping the app.' : 'Changing the next setting.', ms => next.pause(ms));
         after.push(observed);
         previous = observed;
       }
@@ -587,7 +589,7 @@ export class AppRun {
     await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: { ...view.values, general: inputs ? { ...general, inputs } : general } });
     view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
-    if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
+    if (device.problem || device.setup || !device.quest) throw new Error(questReason(device, 'No Quest is ready over the cable'));
     this.started = true;
     try {
       await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
@@ -601,6 +603,7 @@ export class AppRun {
       if (!drawn) throw new Error('The app did not draw an immersive frame in 240 s.');
       const seen = [];
       let running = true;
+      countDown(seconds, 'Stopping the app.');
       for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(500)) {
         const { state } = await api(this.port, 'GET', '/api/run');
         running = state.projectId === this.project.id && state.phase === 'running';
@@ -676,7 +679,7 @@ export class AppRun {
    * app keeps running throughout: closing it would throw away a TensorRT build.
    */
   async waitForHands() {
-    const begun = Date.now();
+    const begun = Date.now(), count = countDown(HANDS_WAIT_S, 'Hand tracking did not start. Stopping.', { upTo: true });
     let said = null, kept = -10;
     for (;;) {
       const state = await this.state();
@@ -684,7 +687,7 @@ export class AppRun {
       const s = state.status ?? {}, hands = handReadiness(s), waited = Math.floor((Date.now() - begun) / 1000);
       if (hands.kind === 'stop') throw new Error(hands.text);
       if (hands.kind === 'ready') {
-        this.log.clearProgress();
+        this.log.clearProgress(); count.end();
         this.note(s.handState === 'off' ? hands.text : `Hand tracking runs${waited ? ` after ${waited} s` : ''}: ${hands.text}`);
         return;
       }
@@ -703,6 +706,7 @@ export class AppRun {
   async hold(name, seconds) {
     const samples = [], begun = Date.now();
     let kept = -10, nudged = false;
+    countDown(seconds, 'Saving this phase.');
     while (Date.now() - begun < seconds * 1000) {
       const state = await this.state();
       if (state.phase !== 'running' || state.projectId !== this.project.id || context().ownedOnly && state.startedMs !== this.startedMs) throw new Error(`${this.label} stopped during "${name}". ${(state.last?.lines ?? []).slice(-5).join(' | ')}`);
@@ -777,7 +781,7 @@ export class AppRun {
     if (typeof presetId !== 'string' || !presetId.startsWith('run:')) throw new Error(`XR Build gave ${this.label} no run-only hand settings (${presetId ?? 'none'}), so the check cannot set its layers. ${stale}`);
     const route = `/api/hands/correction?presetId=${encodeURIComponent(presetId)}`;
     const view = await api(this.port, 'GET', route);
-    if (smoothing && !view.plugins.some(p => p.owner === SMOOTHING.owner && p.id === SMOOTHING.id && p.available)) throw new Error('Smoothing is not available in this XR Build. Use Update, then Rebuild in the panel, and run this again.');
+    if (smoothing && !smoothingAvailable(view.plugins)) throw new Error('Smoothing is not available in this XR Build. Use Update, then Rebuild in the panel, and run this again.');
     let revision = view.revision;
     // The panel refuses a save while it prepares hands; that passes within seconds.
     const save = async body => {
@@ -886,18 +890,18 @@ const observationIO = (run, step) => ({ step, api, sleep, ask, signal: context()
 } });
 const RUNNERS = {
   wake: (run, options, step) => wakeCheck(run, secondsOf('wake', options), { ...observationIO(run, step), answer: context().answer ? ask : null }),
-  connection: (run, options, step) => connectionCheck(run, { ...observationIO(run, step), begin: part => begin(options, part), instruction: (text, display) => context().instruction?.(text, undefined, display), signal: context().signal }),
+  connection: (run, options, step) => connectionCheck(run, { ...observationIO(run, step), begin: part => begin(options, part), instruction: (text, display, wait) => context().instruction?.(text, undefined, display, undefined, wait), countdown: (...count) => context().countdown?.(...count), signal: context().signal }),
   async 'headset-package'(run, options, step) {
-    return headsetPackageCheck(run, step, api, sleep, { advance: () => context().advance?.(), signal: context().signal, reading:context().reading, begin: part => begin(options, part), wants: part => wants(options, part), answer: context().answer ? ask : null });
+    return headsetPackageCheck(run, step, api, sleep, { advance: () => context().advance?.(), signal: context().signal, reading:context().reading, watchPackage:context().watchPackage, begin: part => begin(options, part), wants: part => wants(options, part), answer: context().answer ? ask : null });
   },
   async 'pointer-input'(run, options, step) {
     const rows = [];
     for (const part of selectedParts('pointer-input', options.part)) {
       begin(options, part.id);
       step(`${part.name}: starting ${run.label} on the Quest over the cable. Keep both controllers near you.`);
-      rows.push(...await collectLive(run, part.id, observationIO(run, step)));
+      rows.push(...(await collectLive(run, part.id, observationIO(run, step))).map(row => ({ ...row, part: part.id })));
     }
-    return { phases: [], results: liveResults(rows), faults: liveFaults(rows) };
+    return { phases: [], results: liveResults(rows), faults: selectedParts('pointer-input', options.part).flatMap(part => liveFaults(rows.filter(row => row.part === part.id)).map(text => ({ part: part.id, text }))) };
   },
   'voice-microphone': async (run, options, step) => (await import('./voice-check.mjs')).voiceMicrophoneCheck(run, step, observationIO(run, step), () => begin(options, 'headset')),
   recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE, wants: part => wants(options, part), begin: part => begin(options, part), reading: context().reading }),
@@ -909,7 +913,7 @@ const RUNNERS = {
     for (const part of selectedParts('handlook', options.part)) {
       begin(options, part.id);
       const result = await collectAppearance(run, part, presets, observationIO(run, step), Math.min(12, options.seconds ?? 12));
-      if (result.metaHands === false) missing.push(`${part.id.toUpperCase()}: the Meta hands were not seen, so nothing was compared.`);
+      if (result.metaHands === false) missing.push({ part: part.id, text: `${part.id.toUpperCase()}: the Meta hands were not seen, so nothing was compared.` });
       results.push(JSON.stringify(result));
     }
     return { results, missing };
@@ -980,13 +984,14 @@ const RUNNERS = {
         await ask('Unplug the cable, then continue.', ['Continue']);
       } else run.note(`Unattended run: waiting up to ${UNPLUG_WAIT_S} s for the cable to be unplugged.`);
       const waited = Date.now(), limit = (context().answer ? UNPLUG_ASKED_S : UNPLUG_WAIT_S) * 1000;
+      const count = countDown(limit / 1000, 'Still on the cable. Stopping.', { upTo: true, show: wait => context().instruction?.('Checking the cable is out', undefined, 'Checking the cable is out', undefined, wait) });
       for (;;) {
         const usb = await api(run.port, 'GET', '/api/headset/device?connection=cable');
         if (!usb.quest || usb.quest.transport !== 'usb') break;
         if (Date.now() - waited > limit) throw new Error('The Quest is still on the cable. Unplug it, then run this again.');
-        if (await next.pause(2000)) return;
+        if (await next.pause(2000)) return count.end();
       }
-      step('checking a full immersive reload over Wi-Fi with the cable unplugged.');
+      count.end(); step('checking a full immersive reload over Wi-Fi with the cable unplugged.');
     }, { drawn: 'Connection: Wi-Fi' }));
     results.push(wifi.movedOn ? `Wi-Fi: ${wifi.quest.name} moved on by the person before startup, reload without the cable and Stop were all confirmed.` : `Wi-Fi: ${wifi.quest.name} confirmed startup, reload without the cable and Stop.`);
     return { phases: [], results };
@@ -1027,7 +1032,7 @@ const RUNNERS = {
     begin(options, 'on');
     const switchable = s.frameGovernor !== undefined && typeof s.frameGovernorMinFps === 'number';
     // Without the switch both steps keep the saved setting, which the host does not report: neither is a reading of its Sync.
-    const missing = switchable ? [] : ['Sync render with tracking not switchable.'];
+    const missing = switchable ? [] : ['on', 'off'].map(part => ({ part, text: 'Sync render with tracking not switchable.' }));
     const tuning = options.render !== null
       ? { frameGovernorMinFps: options.render, frameGovernorTargetHz: options.tracking, frameGovernorStepFps: options.step }
       : { frameGovernorMinFps: s.frameGovernorMinFps, frameGovernorTargetHz: s.frameGovernorTargetHz, frameGovernorStepFps: s.frameGovernorStepFps };
@@ -1078,7 +1083,7 @@ const RUNNERS = {
     for (const v of variants) results.push(v.analysis ? timelineReport(v.analysis, `${run.label}, option ${v.name}, after ${SETTLE_S} s`) : `Option ${v.name}: no hand timeline export. Update XR Build, then run this again.`, '');
     if (off.analysis && on?.analysis) results.push(...presentResults({ off, on }));
     else if (variants.length === 2) results.push('Verdict: Not tested: a hand timeline export is missing.');
-    return { phases: variants.map(v => v.phase), results, files: variants.map(v => v.file).filter(Boolean), missing: presentGaps(variants) };
+    return { phases: variants.map(v => v.phase), results, files: variants.map(v => v.file).filter(Boolean), missing: presentGaps(variants).map(text => ({ part: /^Option (off|on):/.exec(text)?.[1] ?? null, text })) };
   },
 
   async render(run, options, step) {
@@ -1097,7 +1102,7 @@ const RUNNERS = {
         finally { fs.writeFileSync(run.headsetSource, original); }
       }
     } finally { await profiler?.finish(); }
-    return { phases: [], results: renderResults(variants), faults: renderFaults(variants), missing: renderGaps(variants) };
+    return { phases: [], results: renderResults(variants), faults: underSteps(variants, v => stepAt('render', RENDER_VARIANTS, v), renderFaults), missing: underSteps(variants, v => stepAt('render', RENDER_VARIANTS, v), renderGaps) };
   },
 
   async mode(run, options, step) {
@@ -1113,7 +1118,7 @@ const RUNNERS = {
         finish: context().answer ? () => ask('Did VR show the app background, and is the room visible again in MR?', ['Yes, both', 'The room was missing in MR', "The app's background was missing in VR", 'Could not tell'], { question: 'Did VR show the app and MR show the room again?' }) : null,
       }));
       if (row.skipped) context().reading?.({ label: 'Output', skipped: true, link: lane.connection, server: lane.server });
-      const missing = row.skipped ? [row.skipped] : row.measured ? [] : ['No verified wearer frame-time comparison.'];
+      const missing = row.skipped ? [{ part: lane.id, text: row.skipped }] : row.measured ? [] : [{ part: null, text: row.gap ? `Frame times missing: ${row.gap}.` : 'Frame times missing.' }];
       return { phases: [], results: matrixResults([row]), missing };
     } finally { fs.writeFileSync(run.headsetSource, original); }
   },
@@ -1131,7 +1136,7 @@ const RUNNERS = {
       }
       variants.push({ ...variant, reading: await run.runHeadsetInputs(variant.inputs, seconds) });
     }
-    return { phases: [], results: inputsResults(variants), faults: inputsFaults(variants), missing: inputsGaps(variants) };
+    return { phases: [], results: inputsResults(variants), faults: underSteps(variants, v => stepAt('inputs', INPUT_VARIANTS, v), inputsFaults), missing: underSteps(variants, v => stepAt('inputs', INPUT_VARIANTS, v), inputsGaps) };
   },
 
   async shake(run, options, step) {
@@ -1159,7 +1164,7 @@ const RUNNERS = {
     if (done.length === readings.length) results.push(...shakeResults(readings));
     else results.push(`Not compared: ${readings.length - done.length} of ${readings.length} variants have no hand timeline export. Update XR Build, then run this again.`);
     for (const v of readings) results.push('', v.trace ? timelineReport(v.analysis, `${run.label}, ${v.title}, after ${SETTLE_S} s`) : `${v.title}: no hand timeline export.`);
-    return { phases: readings.map(v => v.phase), results, files: readings.map(v => v.file).filter(Boolean), missing: readings.map(v => v.gap).filter(Boolean) };
+    return { phases: readings.map(v => v.phase), results, files: readings.map(v => v.file).filter(Boolean), missing: readings.filter(v => v.gap).map(v => ({ part: v.file, text: v.gap })) };
   },
 
   async record(run, options, step) {
@@ -1257,12 +1262,12 @@ const RUNNERS = {
       await switchEyeWidth(run, mode);
       phases[mode] = await run.hold(EYE_WIDTH_NAMES[mode], EYE_WIDTH_S);
     }
-    if (!begin(options, 'visual')) return { phases: Object.values(phases), results: Object.values(phases).map(phaseSummary), missing: phases.panel ? eyeWidthGaps(report) : [] };
+    if (!begin(options, 'visual')) return { phases: Object.values(phases), results: Object.values(phases).map(phaseSummary), missing: phases.panel ? eyeWidthGaps(report).map(text => ({ part: 'panel', text })) : [] };
     if (!phases.panel) await switchEyeWidth(run, 'panel');
     step('what you saw. The app stays at Panel while you look and answer.');
     const verdict = await askEyeWidthVerdict(run);
     if (!phases.full) return { results: [`Observation: ${verdict ?? 'not recorded'}`], missing: eyeWidthGaps(report) };
-    return { phases: [phases.full, phases.panel], results: eyeWidthResults({ full: phases.full, panel: phases.panel, report, verdict }), faults: eyeWidthFaults({ panel: phases.panel, report }), missing: eyeWidthGaps(report) };
+    return { phases: [phases.full, phases.panel], results: eyeWidthResults({ full: phases.full, panel: phases.panel, report, verdict }), faults: eyeWidthFaults({ panel: phases.panel, report }).map(text => ({ part: 'panel', text })), missing: eyeWidthGaps(report).map(text => ({ part: 'panel', text })) };
   },
 
   // Each level runs in its own start of the app, switched for that run only: the hand timeline covers 60 s from the
@@ -1321,7 +1326,7 @@ const RUNNERS = {
     return {
       phases: views.map(v => v.phase),
       results: cameraViewResults(views),
-      missing: cameraViewGaps(views),
+      missing: cameraViewGaps(views).map(text => { const view = views.find(v => text.startsWith(`${v.name}:`)); return view ? { part: view.on ? 'on' : 'off', text } : text; }),
       pacing: views.flatMap(v => pacingSummary(v.hostLines, `camera view ${v.on ? 'on' : 'off'}`)),
       // The log's own host.log section is read after the check, so it holds the camera view on run's only.
       appendix: views[0].hostLines ? ['', `host.log of the camera view off run (${views[0].hostLines.length} lines):`, ...views[0].hostLines.slice(-3000)] : [],
@@ -1611,10 +1616,11 @@ export function recordingCue(elapsed, seconds) {
 /** Runs the workspace's `pnpm bench:hands record` into `folder`, prompting the person while it records. */
 function recordCameras(workspace, folder, seconds, log) {
   let cue = null;
+  const { wait } = countDown(seconds, 'Saving the recording.');
   return runBench(workspace, `record --seconds ${seconds} --out "${folder}"`, log, {
     tick: (elapsed, say) => {
       const next = recordingCue(elapsed, seconds);
-      if (next !== cue) { cue = next; context().instruction?.(cue); say(`[${clock()}] ${cue}`); }
+      if (next !== cue) { cue = next; context().instruction?.(cue, undefined, undefined, undefined, wait); say(`[${clock()}] ${cue}`); }
       log.progress(`Recording: ${elapsed} of about ${seconds} s`, elapsed % 10 === 0);
     },
   });
@@ -1684,36 +1690,15 @@ async function recordStep(run, options, step) {
   return folder;
 }
 
-const hasBench = workspace => !!readJson(path.join(workspace ?? '', 'package.json'))?.scripts?.['bench:hands'];
-
-const BENCH_EXE = 'input-tracker-bench.exe';
-const benchExeFolder = workspace => path.join(workspace ?? '', 'plugins', 'input-tracker', 'bin');
-
-/**
- * The hand tracker's camera recorder that `bench:hands record` runs. The places and their order are those of
- * findBenchExe in the workspace's tools/bench-hands/lib/record.mjs, given no --bench-exe: the file XRB_TRACKER_BENCH_EXE
- * names (bench:hands inherits this script's environment), then the plugin's bin folder, where a development build of
- * the tracker copies it. Throws, naming the step to take, when neither holds it.
- */
+/** The hand tracker's camera recorder that `bench:hands record` runs (findBenchExe). Throws, naming the step to take, when it is missing. */
 function requireBenchExe(workspace) {
-  const exe = [process.env.XRB_TRACKER_BENCH_EXE, path.join(benchExeFolder(workspace), BENCH_EXE)].filter(Boolean).find(file => fs.existsSync(file));
+  const exe = findBenchExe(workspace);
   if (!exe) throw new Error(`The hand tracker has no ${BENCH_EXE} in ${benchExeFolder(workspace)}, and bench:hands records the cameras with it. Use Update in the panel menu, then press Rebuild in the panel to rebuild the hand tracker, then run this again.`);
   return exe;
 }
 
 // The engines the turn check compares, in the order bench:hands runs them; each runs with the wait off, then on.
 const TURN_ENGINES = ['tensorrt', 'cuda'];
-
-// The panel lists each CMake project of a plugin: input-tracker and input-tracker/<part>.
-const trackerBuilds = host => (host.plugins ?? []).filter(p => String(p.dir ?? '').split('/')[0] === 'input-tracker');
-
-/** Why the host or its hand tracker needs Rebuild, from the panel's GET /api/host; null when both builds are current. */
-function rebuildNeeded(host) {
-  if (!host.exists) return `XR Build's host is not built${host.hostProblem ? ` (${host.hostProblem})` : ''}. Press Rebuild in the panel, then run this again.`;
-  const stale = trackerBuilds(host).find(p => !p.built || p.outdated);
-  if (stale) return `The hand tracker plugin needs Rebuild${stale.newestSource ? ` (${stale.newestSource} changed since it was built)` : stale.problem ? ` (${stale.problem})` : ''}. Press Rebuild in the panel, then run this again.`;
-  return null;
-}
 
 /**
  * Checks what the bench:hands replays need before the person records, so a missing piece stops the check before they
@@ -1734,13 +1719,12 @@ async function benchPreflight(run, { requires = [], anyOf = [] }) {
     if (host.outdated) run.note(`The panel says another part needs Rebuild (${host.newestSource ?? 'unknown'}); the replays use the builds as they are.`);
   }
   run.note(`Camera recorder: ${requireBenchExe(workspace)}`);
-  const appDir = path.join(workspace, 'projects', 'apps', 'ascendis', 'dist');
+  const appDir = ascendisBuild(workspace);
   if (!fs.existsSync(path.join(appDir, 'index.html'))) throw new Error(`Ascendis has no build in ${appDir}, and the replays show Ascendis. Run Ascendis once in XR Build so it builds, then run this again.`);
   run.note(`Ascendis build: ${appDir}`);
   const usage = await runBench(workspace, '', run.log, { quiet: true });
   if (usage.code !== 0) throw new Error(`bench:hands did not run (code ${usage.code}): ${usage.lines.slice(-3).join(' | ')}`);
-  const has = name => usage.lines.some(line => new RegExp(`^\\s*${name}\\s`).test(line));
-  const commands = { turn: has('turn'), fresh: has('fresh'), sweep: has('sweep'), latencyVariants: usage.lines.some(line => /^\s*sweep\s.*--latency-variants/.test(line)) };
+  const commands = benchCommands(usage.lines);
   for (const name of requires) if (!commands[name]) throw new Error(`This workspace's bench:hands has no ${name} command. Use Update in the panel menu, then run this again.`);
   if (anyOf.length && !anyOf.some(name => commands[name])) throw new Error(`This workspace's bench:hands has none of the ${anyOf.join(', ')} commands. Use Update in the panel menu, then run this again.`);
   const present = ['turn', 'fresh', 'sweep'].filter(name => commands[name]);
@@ -1902,9 +1886,9 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-// A full run's numbered steps: finding the panel, closing the app and the results, and the check's own. Mode: each lane start's own start, hold and two live switches, and the native reference's start and hold;
-// Input choices: each start, and when the person answers, what collectInputs numbers; App launch: Open, Relaunch and, on Browser and Desktop, Stop while launching, a second press and each monitor (one step for all monitors), which with finding the panel, closing and the results make 8 on Browser and Desktop and 5 on Headset; Recorder photo and Hands: its five; Headset stereo photos: on each link, its start, hold and two live switches.
-const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': 7, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 7, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: (_, options) => 3 + selectedParts('handlook', options.part).reduce((n, part) => n + (part.id === 'vr' ? 4 : 1), 0), 'pointer-input': 9, launch: (_, options) => options.platform === 'headset' ? 5 : 8, recordings: 8, eyes: 3 + 2 * 4, 'voice-microphone': 4 };
+// A full run's numbered steps: finding the panel, closing the app and the results, and the check's own. Mode: its lane's start, three worn holds and two live switches; Embedded package: preparing, building, installing, verifying and restoring, one put-on for its library and Wi-Fi off steps, and the Wi-Fi off and 10-minute steps' own; Microphone: its start and the headset's Stop;
+// Input choices: each start, and when the person answers, what collectInputs numbers; App launch: Open, Relaunch and, on Browser and Desktop, Stop while launching, a second press and each monitor (one step for all monitors), which with finding the panel, closing and the results make 8 on Browser and Desktop and 5 on Headset; Recorder photo and Hands: its five; Headset stereo photos: on each link, its start and four live switches; WebXR Hands: the Browser's start, App launch's Open, its take and its ending, and on each link its start, two live switches and two takes. A relaunch repeats steps, so the total grows rather than being passed.
+const STEP_COUNTS = { wake: 5, connection: 6, 'headset-package': (_, options) => { const ids = selectedParts('headset-package', options.part).map(part => part.id); return 8 + ids.filter(id => id !== 'library').length + (ids.some(id => id !== 'ten-min') ? 1 : 0); }, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: 13, render: 3 + RENDER_VARIANTS.reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 9, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: (_, options) => 3 + selectedParts('handlook', options.part).reduce((n, part) => n + (part.id === 'vr' ? 4 : 1), 0), 'pointer-input': 9, launch: (_, options) => options.platform === 'headset' ? 5 : 8, recordings: 8, eyes: (_, options) => 3 + 5 * selectedParts('eyes', options.part).length, 'webxr-hands': (_, options) => 3 + selectedParts('webxr-hands', options.part).reduce((n, part) => n + (part.id === 'browser' ? 4 : 5), 0), 'voice-microphone': 5 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
@@ -1924,9 +1908,9 @@ async function captureCheck(options) {
   if (Number.isSafeInteger(options.attempt) && options.attempt > 1) options.logFile = options.logFile.replace(/\.txt$/, `-attempt-${options.attempt}.txt`);
   const log = context().createLog?.(options.logFile) ?? new RunLog(options.logFile);
   context().log = log;
-  const counted = STEP_COUNTS[check.id], total = typeof counted === 'function' ? counted(!!context().answer, options) : counted ?? selectedParts(check.id, options.part).length;
-  let n = 0;
-  const step = (text, preparation, displayInstruction) => { context().instruction?.(text, preparation, displayInstruction); log.say(`\n[${clock()}] Step ${++n} of ${total}: ${text}`); };
+  const counted = STEP_COUNTS[check.id];
+  let n = 0, total = typeof counted === 'function' ? counted(!!context().answer, options) : counted ?? selectedParts(check.id, options.part).length;
+  const step = (text, preparation, displayInstruction) => { context().instruction?.(text, preparation, displayInstruction); total = Math.max(total, ++n); log.say(`\n[${clock()}] Step ${n} of ${total}: ${text}`); };
   const envPort = Number(process.env.XRB_PANEL_PORT) || null;
   const ports = options.port ? [options.port] : [...new Set([envPort, ...PANEL_PORTS].filter(Boolean))];
 
@@ -1968,8 +1952,8 @@ async function captureCheck(options) {
     let packageAdb = null;
     if (check.id === 'headset-package') {
       if (context().ownedOnly && options.app !== panel.project.id) throw new Error('Select the bundled UI Kit for the embedded package check.');
-      context().instruction?.('Checking Headset Setup in the selected workspace.', prep.setup);
-      await context().prepareHeadsetPackage?.(headsetPackageIdentity);
+      // Installs and licenses are prerequisites the panel asked for before Play; this only confirms they are still there.
+      await context().prerequisites?.();
       context().signal?.throwIfAborted();
       packageAdb = await headsetPackageAdb(panel.workspace);
     }

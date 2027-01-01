@@ -22,7 +22,7 @@ async function takeAt(place, t, platform) {
 test('a new take is written under the user folder and the workspace stays untouched', async t => {
   const userHome = await scratch(t), workspace = await scratch(t);
   const id = await takeAt(handsPlace(userHome), t);
-  assert.deepEqual((await fs.readdir(path.join(userHome, 'recordings', 'hands'))).filter(name => name.startsWith(id)).sort(), [`${id}.json`, `${id}.meta.json`, `${id}.still.json`]);
+  assert.deepEqual((await fs.readdir(path.join(userHome, 'recordings', 'hands'))).filter(name => name.startsWith(id)).sort(), [`${id}.meta.json`, `${id}.still.json`, `${id}.xrtake`]);
   assert.deepEqual(await fs.readdir(workspace), []);
   const set = new RecordingLibraries({ workspace, userHome });
   assert.deepEqual((await set.list()).map(item => [item.id, item.origin]), [[id, 'user']]);

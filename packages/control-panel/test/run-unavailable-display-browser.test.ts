@@ -74,6 +74,8 @@ test('a picked screen is sent by its handle, stays chosen while it is gone and i
     await until(`${label}==='Screen 1'`);
     writes.length = 0;
     await navigate(`${panel.url}?listed`, `!!document.querySelector('#component-settings [name="display"]')`); await until(`${label}==='Screen 1'&&${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy')!=='true'`);
+    // Screen 2 was never chosen before: the list this page read names no slot for it yet.
+    await evaluate(`window.labelsSeen = []; new MutationObserver(() => window.labelsSeen.push(${label})).observe(document.body, { subtree: true, childList: true, characterData: true })`);
     await choose('Screen 2'); await until(`${label}==='Screen 2'`);
     for (let i = 0; i < 100 && !(await client.view('sample')).values.general?.monitor; i++) await sleep(30);
     const [sent] = writes; assert.equal(sent.action, 'monitor'); assert.match(sent.handle, /^monitor-[0-9a-f-]{36}$/); assert.deepEqual(Object.keys(sent).sort(), ['action', 'handle', 'platform', 'revision']);
@@ -83,6 +85,8 @@ test('a picked screen is sent by its handle, stays chosen while it is gone and i
     const projected = await client.view('sample');
     assert.equal(projected.values.general.perspective, false, 'the projection edit was saved');
     assert.equal(projected.values.general.monitor, slot, 'Perspective off keeps the screen');
+    await until(`${label}==='Screen 2' && ${start}?.disabled===false && ${start}.dataset.tooltip==='Start'`);
+    assert.equal(await evaluate(`window.labelsSeen.some(seen => seen?.includes('not available'))`), false, 'a screen just chosen is never called not available');
 
     // Deliver the real inventory after keyboard focus moves off the body, the startup path that preserves the detail card.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {

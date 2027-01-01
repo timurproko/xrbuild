@@ -55,6 +55,8 @@ async function panelAndPage(t: any, run: (page: Page) => Promise<void>) {
         return;
       }
       const route = new URL(request.url).pathname.slice('/api/debug/tests'.length), body = JSON.parse(request.postData ?? '{}'), now = tests.active;
+      // What a test needs installed is read between tests; none is needed here.
+      if (route === '/prerequisites') { reply(requestId, 200, { items: [], ready: true, installing: null }); return; }
       const refusal = !now || body.run !== now.id ? 'This run is no longer active.'
         : route === '/answer' && body.prompt !== now.prompt?.id ? 'Answer the current question.'
           : route === '/next' && (!now.canAdvance || now.prompt) ? 'This step cannot be moved on now.' : null;

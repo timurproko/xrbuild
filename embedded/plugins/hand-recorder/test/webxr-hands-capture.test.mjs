@@ -43,11 +43,11 @@ async function fixture(t, { platform = 'headset', enabledKinds = ['webxr-hands']
   const gap = (sequence, throughSequence) => { source.lastSequence = throughSequence; for (const h of handles) h.deliver({ version: 1, ...source, kind: 'gap', sequence, throughSequence, captureTimeMs: 1050, reason: 'sequence-gap' }); };
   const flush = () => new Promise(resolve => setImmediate(resolve));
   const read = async () => {
-    const r = await openRecording(path.join(home, 'recordings', `${capture.status().latestSavedId}.json`));
+    const r = await openRecording(path.join(home, 'recordings', `${capture.status().latestSavedId}.xrtake`));
     const events = []; for await (const e of r.events()) events.push(e);
     const out = { header: r.header, tracks: r.tracks, events }; await r.close(); return out;
   };
-  return { home, capture, source, emit, gap, advance, flush, read, get target() { return target; }, start: (only = 'hands') => capture.start({ commandId: `c${now}`, headerId: 'header', targetEpoch: 'run', only }), reader: async () => { const r = await openRecording(path.join(home, 'recordings', `${capture.status().latestSavedId}.json`)); onTeardown(t, () => r.close()); return r; } };
+  return { home, capture, source, emit, gap, advance, flush, read, get target() { return target; }, start: (only = 'hands') => capture.start({ commandId: `c${now}`, headerId: 'header', targetEpoch: 'run', only }), reader: async () => { const r = await openRecording(path.join(home, 'recordings', `${capture.status().latestSavedId}.xrtake`)); onTeardown(t, () => r.close()); return r; } };
 }
 
 test('Hands is offered on its own for a WebXR run and a take keeps the page clock, validity and the owning platform', async t => {

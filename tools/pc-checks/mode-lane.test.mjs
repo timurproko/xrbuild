@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runHeadsetLane } from './mode-lane.mjs';
-import { MODE_PARTS } from './mode-matrix.mjs';
+import { MODE_PARTS, matrixResults } from './mode-matrix.mjs';
 
 // The short-run request: only a complete worn sequence has timings. A retained frame lease can keep serving stale data.
 for (const advancing of [true, false]) {
   test(`MR → VR → MR ${advancing ? 'keeps live readings' : 'does not benchmark a stale frame lease'}`, async t => {
     t.mock.timers.enable({ apis: ['Date'], now: 10000 });
     const document = 'ui-kit-document', actions = [], readings = [];
-    let mode = 'mr', confirmation = null, seq = 8;
+    let mode = 'mr', confirmation = null, seq = 8, dropped = 0;
     const head = () => ({ automatic: true, modeAvailable: true, frameReady: true, frameDocument: document, mode: confirmation,
-      frames: { seq, frameRate: 72, bins: [[27, seq * 72]] } });
+      frames: { seq, frameRate: 72, bins: [[27, seq * 72]] }, ...(advancing ? {} : { frameDrops: { count: ++dropped, largest: 328, limit: 256 } }) });
     const run = { port: 1, id: 'ui-kit-copy', project: { id: 'ui-kit-copy' }, startedMs: 10000,
       stopAny() {}, async stopRun() { actions.push('stop'); },
       async state() { return { projectId: this.id, phase: 'running', startedMs: this.startedMs, headset: head(), status: { pageFps: 72, frameMs: 13.9 } }; } };
@@ -30,6 +30,10 @@ for (const advancing of [true, false]) {
     assert.deepEqual(actions, ['mr', 'vr', 'mr', 'question', 'stop']);
     assert.equal(row.measured, advancing);
     assert.deepEqual(readings.filter(reading => reading.label === 'Live Output').map(reading => reading.mode), advancing ? ['vr', 'mr'] : []);
+    if (!advancing) {
+      assert.match(row.gap, /gateway dropped \d+ frame reports over its 256-byte limit \(largest 328 bytes\); the last one the panel received was #8/);
+      assert.match(matrixResults([row]).join('\n'), /MR \(at start\): no frame-time reading: XR Build Dev's gateway dropped/);
+    }
     assert.deepEqual(row.phases.map(phase => phase.frames?.counts[27] ?? null), advancing ? [144, 144, 144] : [null, null, null]);
   });
 }
@@ -47,7 +51,7 @@ async function laneWith({ runtime, launchHeadset }) {
 
 test('an XR Build Dev that could not be verified is refused before any launch, with its reason', async () => {
   const { row, actions } = await laneWith({ runtime: { installed: false, unverified: true, reason: 'XR Build Dev could not be checked: Java JDK is not installed' } });
-  assert.match(row.skipped, /Java JDK is not installed\. Open Headset Setup/);
+  assert.match(row.skipped, /Java JDK is not installed\. See Prerequisites/);
   assert.deepEqual(actions, []);
 });
 

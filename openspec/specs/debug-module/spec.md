@@ -1023,7 +1023,9 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: Incompatible platform
 - **WHEN** the selected test cannot start because something the person must do or have is missing
-- **THEN** Prerequisites explains it as a warning notice and Start cannot start the test
+- **THEN** a warning notice explains it and Start cannot start the test, with the same short reason as its tooltip
+- **AND** a notice about the app, such as Select UI Kit for the embedded package check., sits in Run right below the App dropdown, or below Installed Windows app for the installed package test, and never in Prerequisites
+- **AND** choosing the right app removes the notice, and a Prerequisites block that held only that notice disappears
 
 #### Scenario: Debug opens with nothing chosen
 - **WHEN** a person opens Debug with no mode remembered for the browser tab, no `#test` link and no running test
@@ -1037,7 +1039,8 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: Run card
 - **WHEN** a person opens Tests
-- **THEN** the first card is titled Run in the header Prerequisites uses, and holds Platform, with nothing beside its platform tabs, then App
+- **THEN** the first card is titled Run in the header Prerequisites uses, and holds Platform, with nothing beside its platform tabs, then App, or Installed Windows app for the installed package test, then any notice about that choice
+- **AND** Prerequisites holds only what must be installed, built, connected or ready
 
 #### Scenario: Fold a test group
 - **WHEN** a person clicks a group header, or presses Enter or Space on it
@@ -1084,6 +1087,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 #### Scenario: The headset's state in Prerequisites
 - **WHEN** a person selects a test that needs a Quest connected over USB
 - **THEN** Prerequisites shows the Quest's connection as Apps does, and while it reads Disconnected over the cable pressing it refreshes the USB connection
+- **AND** Play waits for a Quest as the Apps page's Play does, with the Quest's reason as its tooltip
 
 #### Scenario: A photo while a test runs
 - **WHEN** a running test has opened its app and asks a question
@@ -1232,46 +1236,21 @@ Debug Tests SHALL read a run done only when the readings it took are valid readi
 - **WHEN** a check names no reading that is not valid and no broken result, and no reading is missing
 - **THEN** the run reads done
 
-### Requirement: Embedded Headset package checks Headset Setup before copying
-
-The Embedded Headset package test SHALL check the same prerequisites as Build > Headset > Setup in the same workspace before copying UI Kit. The test SHALL reuse Setup's rows, licence acceptance and installation jobs and resume the same run when the prerequisites are ready. Play SHALL NOT install any prerequisite.
-
-#### Scenario: Only Android platform-tools is installed
-
-- **WHEN** preparation step 1 runs in a workspace with Android platform-tools ready but Java JDK, Android SDK, Gradle, Meta's Android Browser Helper and Packaging library missing
-- **THEN** step 1 stays current and the test names the missing rows from the shared Headset status
-- **AND** it has created no app copy and started no install or build job
-
-#### Scenario: Install from the test window
-
-- **WHEN** the person views the missing rows, ticks a licence checkbox or presses Install on an eligible row
-- **THEN** the checklist uses Setup's ordinary licence and install controls, and only pressing Install with the necessary acceptance starts that row's job
-- **AND** closing the checklist or a failed job does not mark its row ready
-
-#### Scenario: Setup opens from preparation
-
-- **WHEN** the install cannot be started directly in the test window
-- **THEN** the test offers a button that opens the existing Headset Setup checklist for that workspace and continues to check readiness at step 1
-
-#### Scenario: Headset prerequisites become ready
-
-- **WHEN** the shared status reports every prerequisite ready during step 1
-- **THEN** the same run continues to copy and prepare UI Kit without another Play or Retry
-- **AND** a run already stopped neither resumes nor accepts its old Install action
-
-#### Scenario: A later preparation step fails
-
-- **WHEN** the prerequisites passed and a later preparation step fails
-- **THEN** the dialog shows one short reason for that failure, not “Finish Headset Setup” merely because the diagnostic mentions Setup
-- **AND** the log and report retain the sanitized diagnostic
-
 ### Requirement: Each Debug test step shows its latest result
-Each step in a Debug test's Tests list SHALL show, at its right, the outcome of the newest saved or running result that reached it on the platform and app chosen in Run, whether it is selected or not. The labels SHALL come from the saved results, so they stay after switching tests or reloading, and SHALL go with a deleted result.
+Each step in a Debug test's Tests list SHALL show, at its right, its own outcome in the newest saved or running result that reached it on the platform and app chosen in Run, whether it is selected or not, in the badge and words Results gives that outcome. A run SHALL save each step's own outcome. The labels SHALL come from the saved results, so they stay after switching tests or reloading, and SHALL go with a deleted result.
 
 #### Scenario: Steps a run reached
-- **WHEN** a run of All steps finished two steps and failed on the third
-- **THEN** All steps shows Failed, the first two steps show Done and the third shows Failed, with no label on the steps it did not reach
+- **WHEN** a run of All steps of App launch finished its five steps, steps 3 and 4 failed and step 5 passed
+- **THEN** All steps shows Failed, steps 1, 2 and 5 show a green Done and steps 3 and 4 show Failed, with no label on a step it did not reach
 - **AND** the labels stay when another step is selected, another test is chosen and chosen again, or the page is reloaded
+
+#### Scenario: A reading no step takes
+- **WHEN** a Headset VR and MR run got every answer right but no frame times
+- **THEN** All steps shows Incomplete with a reason that starts `Frame times missing`, and each step that did its part shows Done
+
+#### Scenario: A result saved before steps kept their own
+- **WHEN** a saved run holds no outcome of its own for its steps
+- **THEN** it labels All steps, or the one step it ran alone, and no other step
 
 #### Scenario: A step run again
 - **WHEN** a step was run on its own after an All steps run that reached it
@@ -1279,7 +1258,7 @@ Each step in a Debug test's Tests list SHALL show, at its right, the outcome of 
 
 #### Scenario: A running test
 - **WHEN** a test is running
-- **THEN** All steps or the running step shows Running, and each step it finished shows Done
+- **THEN** All steps or the running step shows Running, and each step it finished shows its own outcome
 
 #### Scenario: Another platform or app
 - **WHEN** the platform or app chosen in Run differs from the one a result was taken on
@@ -1292,9 +1271,146 @@ Each step in a Debug test's Tests list SHALL show, at its right, the outcome of 
 
 ### Requirement: Substep dots are round
 
-The dots of a running step's substeps SHALL each be a round dot of one size. The current substep SHALL be drawn in the interactive colour, done substeps in a quieter grey, and substeps to come in the plain dot colour.
+The dots of a running step's substeps SHALL each be a round dot of one size. The current substep SHALL be drawn in the interactive colour, with a thin ring of the same colour around it and a small gap between, done substeps in a quieter grey, and substeps to come in the plain dot colour. The ring SHALL take no space, so no dot moves when the current substep changes.
 
 #### Scenario: The current substep
 - **WHEN** a running step shows its substep dots
 - **THEN** the current dot is as round and as large as the others, never a wider pill, and done, current and to-come dots each have their own colour
 - **AND** a screen reader still reads the row as Part 2 of 4
+
+#### Scenario: The current substep in the headset
+- **WHEN** a person reads the test window in the headset
+- **THEN** the current dot's ring and its gap stay clear and fit within the space between dots
+
+### Requirement: Debug Test installs are Prerequisites before Play
+
+Everything a Debug Test needs installed SHALL be listed in the page's Prerequisites, one row per item with its state. A missing item SHALL offer its license, when it has one, and Install, or Update when an older version is installed. Each test SHALL list only what it needs. Play SHALL stay disabled, with a short reason, until every item is ready. Nothing SHALL accept a license for the person.
+
+#### Scenario: One item missing
+- **WHEN** a person selects the Embedded Headset package test and Headset setup's Packaging library is missing
+- **THEN** Prerequisites shows each Headset setup row and the app signing identity, with Packaging library's license checkbox and Install, and the others Ready
+- **AND** Play is disabled with the tooltip Install Packaging library first, and Install stays disabled until the license is ticked
+
+#### Scenario: A failed install
+- **WHEN** an install started from Prerequisites fails
+- **THEN** its row shows one short reason, such as the file that could not be removed without its folder, and Retry, and Play stays disabled
+
+#### Scenario: Every item ready
+- **WHEN** every item of the selected test is ready
+- **THEN** each row reads Ready and Play starts the test
+
+#### Scenario: Nothing needed
+- **WHEN** the chosen test, platform and app need nothing, such as App launch on Browser
+- **THEN** the page shows no Prerequisites block, heading included, also while its needs are read for the first time
+- **AND** choosing a platform or app that needs something shows the block at once, and a selection chosen again shows its last known rows while they are read again
+
+#### Scenario: A tool already on this PC
+- **WHEN** Android platform-tools came with the Android SDK installed through Headset setup
+- **THEN** their row reads Ready for every test that needs them
+
+#### Scenario: An older version
+- **WHEN** a recorded tool's version differs from the one the test needs
+- **THEN** its row reads missing with Needs update and offers Update
+
+#### Scenario: What each test lists
+- **WHEN** a person selects a headset test
+- **THEN** Prerequisites lists Android platform-tools, and for Headset VR and MR, Headset stereo photos and WebXR Hands recording over cable or Wi-Fi also XR Build Dev on the Quest, with the reason it cannot be checked when no Quest is connected over USB
+- **AND** Desktop, Browser and camera tests list no installs
+
+### Requirement: The Debug Test window holds only the test
+
+A running Debug Test's window SHALL show only the test: its own steps, questions and progress for the work the app does by itself, such as building, transferring and verifying a test app. It SHALL NOT install, update or repair a tool or ask for a license or terms.
+
+#### Scenario: A test that needed installs runs
+- **WHEN** a person presses Play on the Embedded Headset package test with every item ready
+- **THEN** its window shows the test's own step and substep dots, with no install, license or setup row, and its preparation lists no Headset setup step
+
+#### Scenario: An item goes missing after Play
+- **WHEN** an item was ready at Play and is no longer ready when the run uses it or when the run fails
+- **THEN** the run ends with "… is no longer ready. See Prerequisites." and the item shows under Prerequisites
+
+#### Scenario: A new Debug Test
+- **WHEN** any test's window text asks for an install, an update, a license or terms
+- **THEN** the control panel's tests fail and name the text
+
+### Requirement: The Debug Test window shows its running state as a dot
+A running Debug Test's window SHALL show its running state as the status dot a running app's row shows, on the window's top-right corner at that row's corner spacing, and not as a badge beside the step count. The dot SHALL have an accessible name and SHALL NOT meet the drag handle or the title. The window's large line SHALL say Running until the step gives its own instruction, question or wait.
+
+#### Scenario: A test runs
+- **WHEN** a test runs a step that shows no instruction of its own
+- **THEN** the window shows the green dot named Running on its top-right corner, the step count alone under the title, and Running on its large line
+
+#### Scenario: A blocked run
+- **WHEN** the run waits on a recovery question
+- **THEN** the dot takes the warning colour and is named Blocked, and the large line says what is wrong
+
+#### Scenario: The Apps list
+- **WHEN** an app runs
+- **THEN** its row's dot looks and sits as before, drawn by the same design-system rules as the test window's
+
+### Requirement: Tests badges sit where Results badges sit
+The badges of a Debug test's Tests list SHALL keep a row's right space from the shared row token, as Results' badges do, so switching between Tests and Results keeps the first row's badge at the same right edge and height.
+
+#### Scenario: Switching tabs
+- **WHEN** a test with a saved result is shown in a wide or a narrow window and the person switches between Tests and Results
+- **THEN** the first row's badge keeps its right edge and its top and bottom, and the tab panel does not move
+
+### Requirement: A result's ZIP has one copy button
+An opened Debug test result SHALL copy its ZIP with the result's own copy button, which a keyboard reaches and which stays in sight while the result is open; the ZIP's row SHALL keep only Show in Explorer. A run saved without a ZIP SHALL keep a copy button on each file.
+
+#### Scenario: Opening a result
+- **WHEN** a person opens a result that has a ZIP
+- **THEN** the ZIP row shows Show in Explorer and no copy button, and the result's copy button stays in sight while it is open
+
+### Requirement: Headset preparation failures identify their cause
+
+An unknown headset preparation failure SHALL show a short line naming the failed step, the first sentence of its reason without local paths, and how to find details.
+
+#### Scenario: Headset package build fails
+- **WHEN** a headset package preparation job fails for an otherwise unknown reason
+- **THEN** the test window names the package build and its first reason sentence and points to the log
+
+#### Scenario: No reason is available
+- **WHEN** headset preparation fails without a reason
+- **THEN** the window retains its generic step failure message
+
+### Requirement: Debug Test builds are Prerequisites before Play
+
+Everything a Debug Test needs built, or brought by Update, SHALL be listed in the page's Prerequisites, one row per item: the XR Build host, the hand tracker, its camera recorder, the bench:hands commands, Ascendis's build and Smoothing. A missing item SHALL offer Rebuild or Update, which run as the panel menu runs them. Play SHALL stay disabled, with a short reason, until every item is ready, and the start SHALL read them again.
+
+#### Scenario: A stale hand tracker
+- **WHEN** a person selects Camera view on Desktop and the hand tracker is older than its source
+- **THEN** Prerequisites shows XR Build host Ready and Hand tracker with Older than its source and Rebuild
+- **AND** Play is disabled with the tooltip Rebuild Hand tracker first, and Rebuild opens the panel's Rebuild window; once it ends the rows are read again
+
+#### Scenario: A workspace without bench:hands commands
+- **WHEN** a person selects Tune and the workspace's bench:hands lacks a command a step uses
+- **THEN** the bench:hands row names the missing command and offers Update
+
+#### Scenario: The start reads them again
+- **WHEN** a build stops being ready between the last read and Play
+- **THEN** the start refuses with the item and the job to run under Prerequisites, such as Hand tracker is not ready. Rebuild it under Prerequisites., and the test does not start
+
+#### Scenario: What each test lists
+- **WHEN** a person selects a camera or skeleton layer test
+- **THEN** Camera view lists the host and hand tracker; Recordings lists the camera recorder and bench:hands; Turn and Tune list the host, hand tracker, camera recorder, bench:hands and Ascendis; Shake lists Smoothing for its steps with a skeleton layer
+
+### Requirement: Prerequisites row buttons are the setup button
+
+Every button in a Debug Test's Prerequisites rows SHALL be the setup button the Hands page's layer Install uses: Install, Update, Retry and Rebuild. Rows SHALL keep one height whether they show a badge or a button, and their badges and buttons SHALL line up at the right edge.
+
+#### Scenario: A row with Install
+- **WHEN** Prerequisites shows the Packaging library row with its license and Install beside Ready rows
+- **THEN** Install is as high as the Ready badges, every row has one height, and the right edges line up
+
+### Requirement: Prerequisites fold to a summary
+
+The Prerequisites card SHALL fold from a chevron at its heading's right, remembered as other folding cards are. Folded, its heading SHALL show "X of Y Ready", counting rows with a state and no notes, green when all are ready and amber otherwise, then at most one state to act on that is not an install, worded as its row: Busy first, then Disconnected or Asleep. Asleep SHALL not read as a blocker, since Play wakes the Quest.
+
+#### Scenario: Folded with the Quest asleep
+- **WHEN** a person folds Prerequisites while every row is ready and the Quest reads Asleep
+- **THEN** the heading shows a green "3 of 3 Ready" and a neutral Asleep, and Play stays enabled
+
+#### Scenario: Folded with the Quest disconnected
+- **WHEN** the Quest reads Disconnected
+- **THEN** the heading shows an amber "2 of 3 Ready" and an amber Disconnected, Play is disabled with the Quest's reason, and the card stays folded after a reload

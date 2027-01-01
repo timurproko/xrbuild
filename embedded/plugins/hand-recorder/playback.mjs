@@ -114,7 +114,7 @@ export class RecordingPlayback {
       }, false, this.selected.id);
       // The target is fixed before the file is opened so the open's one pass can judge every admitted event as it is parsed.
       // A file whose bytes were judged for this target before (same file identity and hash) is not judged again.
-      const raw = this.library.paths(this.selected.id).raw, stat = await fs.lstat(raw);
+      const raw = this.library.rawFile(this.selected), stat = await fs.lstat(raw);
       const verifiedKey = [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs, JSON.stringify([target.supported, target.stateRecords, target.inputFrontiers, target.kindResults])].join(':');
       let refusal = null, seen = 0;
       const observe = this.verified.has(verifiedKey) ? undefined : track => {
@@ -123,7 +123,7 @@ export class RecordingPlayback {
       };
       this.reader = await this.openRecording(raw, { observe }); this.readerClose = null; this.pinnedHash = this.reader.hash; this.check(generation);
       const h = this.reader.header;
-      if (h.id !== this.selected.id || !/^[a-f0-9]{64}$/.test(this.reader.hash) || Math.abs(h.durationMs - this.selected.duration * 1000) > .000001 || this.selected.out * 1000 > h.durationMs + .000001) throw Error('Recording metadata does not match the verified file');
+      if (h.id !== this.selected.id || (this.selected.sha256 && this.reader.hash !== this.selected.sha256) || !/^[a-f0-9]{64}$/.test(this.reader.hash) || Math.abs(h.durationMs - this.selected.duration * 1000) > .000001 || this.selected.out * 1000 > h.durationMs + .000001) throw Error('Recording metadata does not match the verified file');
       this.normalizer = playbackNormalizer(this.api, this.reader, target); this.frontierMode = target.inputFrontiers === 1; this.metrics.reader = this.reader.stats;
       // Every admitted normalized envelope is verified before input is gated. The open's pass did it when it honoured
       // `observe`; a reader that did not (it judged fewer events than it holds) gets the separate bounded pass instead.
@@ -164,7 +164,7 @@ export class RecordingPlayback {
   async reset(generation, action, positionMs, inMs, outMs) {
     await this.settleIterator(); this.check(generation);
     if (this.readerClose) await this.readerClose; this.check(generation);
-    if (!this.reader) { this.reader = await this.openRecording(this.library.paths(this.selected.id).raw); this.readerClose = null; if (this.reader.hash !== this.pinnedHash) throw Error('Recording changed while pinned'); this.check(generation); }
+    if (!this.reader) { this.reader = await this.openRecording(this.library.rawFile(this.selected)); this.readerClose = null; if (this.reader.hash !== this.pinnedHash) throw Error('Recording changed while pinned'); this.check(generation); }
     const checkpoints = [];
     for (const trackId of this.normalizer.admitted) { const checkpoint = await this.historyCheckpoint(trackId, positionMs); this.check(generation); checkpoints.push({ trackId, state: checkpoint.state }); }
     const first = await this.peek(generation, positionMs, outMs);

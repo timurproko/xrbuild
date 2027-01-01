@@ -10,6 +10,8 @@ export interface RebuildJob {
   title?: string;
   step?: string | null;
   stage?: string | null;
+  /** An install's current counted step line (`Step X of Y: name`), kept apart from the trimmed lines. */
+  counted?: string | null;
   result?: {
     state?: string; summary?: string; restartRequired?: boolean; restart?: boolean; title?: string; repositoryLines?: string[]; nextAction?: string;
     repositories?: RebuildRepoResult[];

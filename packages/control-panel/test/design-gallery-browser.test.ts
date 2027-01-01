@@ -731,7 +731,7 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-ds-error-dialog] button:not([hidden])')].map(e=>e.getAttribute('aria-label')||e.textContent)`),['Close','Copy error details','Close','Retry']);
     await openFixture('dialogs','state=loading',navigate,f.url);
     assert.deepEqual(await evaluate(`[document.querySelector('.ds-loading-card h3').textContent,document.querySelector('.ds-loading-card p').textContent]`),['Preparing workspace (3/4)','Compile the host and selected plugins.']);
-    for(const [state,title,icon] of [['progress','Installing desktop prerequisites','running'],['success','Setup complete','done'],['failure','Setup failed','failed']] as const){
+    for(const [state,title,icon] of [['progress','Installing','running'],['success','Installed','done'],['failure','Install failed','failed']] as const){
       await openFixture('dialogs',`state=${state}`,navigate,f.url);
       assert.deepEqual(await evaluate(`[document.querySelector('[data-ds-rebuild-dialog]').open,document.querySelector('[data-ds-rebuild-title]').textContent,document.querySelector('[data-ds-rebuild-status]').dataset.state]`),[true,title,icon],state);
     }
@@ -743,9 +743,11 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     }
     await navigate(`${f.url}design?page=debug-test`,frameReady);
     const sample=(name:string)=>`document.querySelector('iframe[title="Debug test: ${name}"]')?.contentDocument`;
-    for (const [name,heading,badges] of [['Blocked preparation','Prepare test',[['Running',true],['Done',false],['Done',false],['Not ready',true]]],['Observation','Open from library',[['Running',false]]]] as const) {
+    // The run's own state is the status dot on the window's corner; badges are left to the preparation list.
+    for (const [name,heading,dot,badges] of [['Blocked preparation','Prepare test','Blocked',[['Done',false],['Not ready',true]]],['Observation','Open from library','Running',[]]] as const) {
       const doc=sample(name); await until(evaluate,`!!${doc}?.querySelector('dialog[open]')`);
       assert.equal(await evaluate(`${doc}.querySelector('.ds-dialog-title').textContent`),heading);
+      assert.equal(await evaluate(`${doc}.querySelector('dialog .ds-dialog-header .run-dot')?.getAttribute('aria-label')`),dot);
       assert.deepEqual(await evaluate(`Array.from(${doc}.querySelectorAll('dialog .state'),b=>[b.textContent,b.classList.contains('busy')])`),badges);
     }
     const blocked=sample('Blocked preparation');

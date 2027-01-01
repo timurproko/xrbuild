@@ -63,6 +63,12 @@ test('malformed declarations and unsafe keys never become parameters', () => {
   assert.ok(componentMetadataErrors({ componentSettings: { 'ui-kit': { theme: 'default' } } }).length);
 });
 
+test('the panel refuses an app.json whose library marks subtab on a setting that is not a heading', () => {
+  const manifest = (parameter: object) => ({ name: 'Voice', kind: 'app', componentLibrary: { parameters: { audio: { type: 'heading', label: 'Audio', subtab: true }, quiet: parameter } } });
+  assert.deepEqual(validateManifest(manifest({ type: 'toggle', label: 'Quiet', default: 'on' }), root), []);
+  assert.deepEqual(validateManifest(manifest({ type: 'toggle', label: 'Quiet', default: 'on', subtab: true }), root).map(e => e.field), ['componentLibrary.parameters.quiet']);
+});
+
 test('colour parameters hold #rrggbb values and show only while their when siblings match', () => {
   const colored: ComponentLibrary = { parameters: { ...library.parameters, accentColor: { type: 'color', label: 'Accent color', default: '#4a7dff', when: { theme: 'accent' } } } };
   assert.deepEqual(componentMetadataErrors({ componentLibrary: colored }), []);

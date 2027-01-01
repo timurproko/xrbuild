@@ -21,7 +21,10 @@ export async function launchCheck(run, options, deps, probes = readings) {
   const platform = options.platform ?? 'desktop', route = platform === 'browser' ? 'preview' : 'run';
   const results = [], failures = [];
   const emit = lines => { for (const line of lines) { run.note(line); } results.push(lines.join('\n')); };
-  const fail = text => { failures.push(text); run.note(`FAILED: ${text}`); };
+  // Each failure under the step it happened in, so each step shows its own result: a Stop that leaves a process behind
+  // belongs to the step whose app it stopped.
+  let at = null;
+  const fail = text => { failures.push({ part: at, text }); run.note(`FAILED: ${text}`); };
   const facts = { elevation: null, list: undefined };
   let live = null;
 
@@ -140,10 +143,10 @@ export async function launchCheck(run, options, deps, probes = readings) {
   let previous = null;
   for (const part of deps.parts) {
     if (part.id === 'open' || part.id === 'reopen') {
-      if (part.id === 'reopen' && !run.started) { run.note('Preparing an owned launch to relaunch.'); await open('Preparing launch'); }
+      if (part.id === 'reopen' && !run.started) { at = part.id; run.note('Preparing an owned launch to relaunch.'); await open('Preparing launch'); }
       await retire();
       run.started = false;
-      begin(options, part.id); step(`${part.name} on ${platform}.`);
+      begin(options, part.id); at = part.id; step(`${part.name} on ${platform}.`);
       const label = part.id === 'open' ? 'Open app' : 'Relaunch app';
       const opened = await withRelaunch(run, () => open(label, { saved: { previous } }));
       if (opened.state?.startedMs && !opened.failure) previous = opened.state.startedMs;
@@ -158,13 +161,13 @@ export async function launchCheck(run, options, deps, probes = readings) {
       continue;
     }
     await retire();
-    begin(options, part.id); step(`${part.name} on ${platform}.`);
+    begin(options, part.id); at = part.id; step(`${part.name} on ${platform}.`);
     if (part.id === 'stop-launching') await stopWhileLaunching();
     else if (part.id === 'second-press') await secondPress();
     else if (part.id === 'monitors') await eachMonitor();
   }
   await retire();
-  if (failures.length) throw new Error(`App launch on ${platform} failed: ${failures.join(' ')}`);
+  if (failures.length) throw Object.assign(new Error(`App launch on ${platform} failed: ${failures.map(failure => failure.text).join(' ')}`), { faults: failures });
   return { results };
 
   /** Waits for the state to show the launch has begun (or its answer), so Stop lands inside it. */

@@ -69,6 +69,6 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,pu
     if(bound&&still) await writeStill(files.raw,still,bound).catch(()=>{});
     published.raw=files.raw; published.identity=bound;
     return result;
-  },true);
+  },true,m.id);
   return entry;
 }

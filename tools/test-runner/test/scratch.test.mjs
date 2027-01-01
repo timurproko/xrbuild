@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { assertScratchPathBudget, fallbackScratchParent, readRunMarker, repository, scratchParent, validateScratchParent, withScratchRun } from '../scratch.mjs';
+import { assertScratchPathBudget, fallbackScratchParent, readRunMarker, recordRunProcess, repository, RUN_MARKER, RUN_PURPOSE, scratchParent, validateScratchParent, withScratchRun } from '../scratch.mjs';
 import { temporaryDirectory } from '../temp.mjs';
 
 // Fixture parents come from the one temp helper itself, below the run that executes these tests.
@@ -34,4 +34,15 @@ test('scratch defaults explicit workflow then one fallback', async t => {
     await withScratchRun(inner => { assert.equal(inner.nested, true); assert.equal(inner.run, outer.run); }, { env: outer.env, tail });
   }, { env: { XRB_TEST_ROOT: base }, tail, log: () => {} });
   assert.equal(process.env.TEMP === base, false, 'the parent process temp settings are unchanged');
+});
+
+test('a run records its test process while another process reads its marker', async t => {
+  // Intent: Windows refuses to replace an open file, and parallel package runs read each other's markers while sweeping.
+  const run = await temporaryDirectory(t, { prefix: 'marker' }), marker = path.join(run, RUN_MARKER);
+  await fs.writeFile(marker, JSON.stringify({ purpose: RUN_PURPOSE, version: 1, token: 'own', pid: process.pid }));
+  const reader = await fs.open(marker, 'r');
+  const released = new Promise(resolve => setTimeout(resolve, 300)).then(() => reader.close());
+  await recordRunProcess(run, 'own', 4242);
+  await released;
+  assert.deepEqual((await readRunMarker(run)).children, [4242]);
 });

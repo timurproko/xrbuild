@@ -98,6 +98,16 @@ function debugTestWaiting() {
   root.render(<RunModal spec={spec} run={run} pending={false} answer={() => {}} />);
 }
 
+// Quest connection's Cable step while it waits up to 42 s for the Quest to read asleep, or a wait of `seconds` that runs
+// its full time, to watch it reach zero and say what the step does next.
+function debugTestWait(seconds?: number) {
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  const spec = { title: 'Quest connection by cable and Wi-Fi', parts: [{ id: 'cable', name: 'Cable: idle, sleep, wake, Play and unplug' }, { id: 'wifi', name: 'Wi-Fi: Play on a sleeping Quest' }, { id: 'recovery', name: 'Recovery: Cable after Wi-Fi, cable left in' }] };
+  const wait = seconds ? { until: Date.now() + seconds * 1000, then: 'Reading the Quest idle.' } : { until: Date.now() + 42000, upTo: true as const, then: 'No Cable yet. Reading the PC.' };
+  const run = { part: 'all', current: 'cable', canAdvance: true, prompt: null, instruction: 'Cable: asleep', displayInstruction: seconds ? 'Cable: settling' : 'Cable: asleep', wait };
+  root.render(<RunModal spec={spec} run={run} pending={false} answer={() => {}} />);
+}
+
 // Quest connection's Wi-Fi step on its sleep question, after the setup question it asks when this PC remembers no Quest
 // over Wi-Fi: the second of the step's four substeps.
 function debugTestSubsteps() {
@@ -136,7 +146,7 @@ function debugTest(initiallyBlocked: boolean) {
     const prompt = { id: blocked ? 'preparation' : 'observation', question: instruction, recovery: blocked, choices: blocked ? ['Retry preparation','Save failure'] : ['Yes','No','Could not tell'] };
     // The observation is this step's one substep, so it shows no dots.
     const run = { part: part.id, current: blocked ? null : part.id, instruction, prompt, ...(blocked ? {} : { substeps: { count: 1, current: 0 } }),
-      preparation: { steps: ['Check Headset Setup','Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'], current: 1 } };
+      preparation: { steps: ['Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'], current: 0 } };
     root.render(<RunModal spec={spec} run={run} pending={false} answer={value => blocked && value === 'Retry preparation' ? open(false) : close()} />);
   };
   open(initiallyBlocked);
@@ -152,14 +162,14 @@ function debugTestLayout(status: string) {
   const instruction = status === 'conflict' ? buildFailure : status === 'failed' ? unexpected : status === 'done' ? 'Measurements recorded.' : render ? 'changing Render scale to 150% while the app runs.' : pointer ? 'Controller Off: the controller models should go, leaving their rays. When did it change?' : 'Building the embedded test package.';
   const displayInstruction = render ? 'Render scale: 150%' : pointer ? 'When do the models disappear?' : undefined;
   const prompt = pointer ? {id:'observe',question:displayInstruction!,choices:['Within a second','Took longer','Did not change','Could not tell'],settings:'Controller: Off'} : status === 'conflict' ? { id:'prepare',question:instruction,choices:['Retry preparation','Save failure'],recovery:true } : null;
-  const preparation = { steps:['Check Headset Setup','Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'],current:status === 'done' ? 4 : 2 };
+  const preparation = { steps:['Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'],current:status === 'done' ? 3 : 1 };
   const close = () => root.unmount();
   const answer = (value: string) => {
     if (status !== 'conflict' || value !== 'Retry preparation') return close();
     const question = 'First launch: is the app immersive with hands?';
     root.render(<RunModal spec={spec} run={{part:part.id,current:part.id,instruction:question,prompt:{id:'observation',question,choices:['Yes','No','Could not tell']}}} pending={false} answer={close} />);
   };
-  root.render(<RunModal spec={spec} run={{ part:status === 'all' ? 'all' : part.id, current:render||pointer?part.id:null, preparation, instruction, displayInstruction, prompt, diagnostic:status === 'failed' ? instruction : undefined, canAdvance:render }} pending={false} answer={answer} />);
+  root.render(<RunModal spec={spec} run={{ check:render||pointer ? undefined : 'headset-package', part:status === 'all' ? 'all' : part.id, current:render||pointer?part.id:null, preparation, instruction, displayInstruction, prompt, diagnostic:status === 'failed' ? instruction : undefined, canAdvance:render }} pending={false} answer={answer} />);
 }
 
 try {
@@ -207,6 +217,8 @@ try {
     iconStudio();
   } else if (state === 'test-waiting') {
     debugTestWaiting();
+  } else if (state === 'test-wait' || state.startsWith('test-wait-')) {
+    debugTestWait(Number(state.slice('test-wait-'.length)) || undefined);
   } else if (state === 'test-substeps') {
     debugTestSubsteps();
   } else if (state === 'test-long-title') {

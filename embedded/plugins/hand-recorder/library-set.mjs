@@ -21,14 +21,15 @@ export class RecordingLibraries {
     }
     throw new LibraryError('Recording no longer exists', 404);
   }
-  paths(id) { return (this.#owners.get(id) ?? this.current).paths(id); }
+  paths(id, format) { return (this.#owners.get(id) ?? this.current).paths(id, format); }
+  rawFile(entry) { return (this.#owners.get(entry.id) ?? this.current).rawFile(entry); }
   async entry(id) { const library = await this.resolve(id); return this.#tag(await library.entry(id), library); }
   async list() {
     const merged = [];
     for (const library of [this.current, this.legacy]) for (const entry of await library.list()) merged.push(this.#tag(entry, library));
     return merged.sort((a, b) => String(b.createdUtc ?? '').localeCompare(String(a.createdUtc ?? '')) || a.id.localeCompare(b.id));
   }
-  async locked(work, create = false, id = null) { return (id ? await this.resolve(id) : this.current).locked(work, create); }
+  async locked(work, create = false, id = null) { return (id ? await this.resolve(id) : this.current).locked(work, create, id); }
   async edit(action, input) {
     const library = await this.resolve(input?.id);
     const result = await library.edit(action, input);

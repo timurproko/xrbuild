@@ -12,6 +12,7 @@ import {signingStep} from '../src/signing.mjs';
 import {identityErrors,versionCode} from '../src/identity.mjs';
 import {buildApk,twaManifestData,embedAssets} from '../src/mobile-build.mjs';
 import {toolchainDescriptor} from '../src/toolchain.mjs';
+import {PLATFORM_TOOLS} from '../src/install.mjs';
 import {verifyApkAssets} from '../src/apk-assets.mjs';
 import {apkFixture,unzipFixture} from './zip-fixture.mjs';
 import {META_HELPER} from '../src/meta-helper.mjs';
@@ -63,7 +64,7 @@ async function configuredTools(f){
  const gradle=await f.write(path.join(f.root,'gradle'),'synthetic-tool-not-executable');
  await f.write(path.join(f.config,'toolchain.json'),JSON.stringify({version:1,reviewed:true,source:{url:'https://example.test/source.tgz',version:'1.0.0',sha256:'a'.repeat(64),license:'Test-only',notice:'LICENSE'},module:'index.mjs',files:[{path:'index.mjs',sha256:hash(module)},{path:'LICENSE',sha256:hash(notice)}],jdkPath:f.root,sdkPath:f.root,gradleCommand:gradle,manifestOptions:{}}));
  f.context.config.values.toolchainConfigured=true;
- for(const name of ['adb.exe','adb'])await f.write(path.join(f.config,'tools/platform-tools-test',name),'');await f.write(path.join(f.config,'installed.json'),JSON.stringify({platformTools:{version:'test',path:path.join(f.config,'tools/platform-tools-test')},metaHelper:{version:META_HELPER.version,path:path.join(f.config,'tools/meta-helper')}}));await f.write(path.join(f.config,'tools/meta-helper',`androidbrowserhelper-${META_HELPER.version}.aar`),'fixture');
+ for(const name of ['adb.exe','adb'])await f.write(path.join(f.config,'tools/platform-tools-test',name),'');await f.write(path.join(f.config,'installed.json'),JSON.stringify({platformTools:{version:PLATFORM_TOOLS.version,path:path.join(f.config,'tools/platform-tools-test')},metaHelper:{version:META_HELPER.version,path:path.join(f.config,'tools/meta-helper')}}));await f.write(path.join(f.config,'tools/meta-helper',`androidbrowserhelper-${META_HELPER.version}.aar`),'fixture');
 }
 for(const missing of ['signing folder','package folder','android.keystore','secret.json'])test(`app signing preflight classifies missing ${missing} without mutation or replacing identity`,async t=>{
  const f=await fixture(t);await configuredTools(f);

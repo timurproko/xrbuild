@@ -1,10 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import { UUID, MAX_CLIP_BYTES } from './format.mjs';
 
 /** The platforms a take can come from; a take without one is shown as Unknown. */
 export const PLATFORMS = Object.freeze(['browser', 'desktop', 'station', 'headset']);
+export const TAKE_EXTENSION = '.xrtake', TAKE_FORMAT = 'xrtake', LIBRARY_LOCK = '.library.lock';
 export class LibraryError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
 const missing = e => { if (e.code === 'ENOENT') return null; throw e; };
 const revision = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -41,6 +43,8 @@ function checked(value, id) {
   if (!value || value.version !== 1 || value.id !== id || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 100 || /[\x00-\x1f]/.test(value.name) || !Number.isFinite(value.duration) || value.duration <= 0 || value.duration > 600 || !Number.isFinite(value.in) || !Number.isFinite(value.out) || value.in < 0 || value.in >= value.out || value.out > value.duration) throw new LibraryError('Invalid recording metadata');
   if(value.kinds!==undefined&&(!Array.isArray(value.kinds)||!value.kinds.length||value.kinds.length>16||new Set(value.kinds).size!==value.kinds.length||value.kinds.some(k=>!['hands','webxr-hands','mouse','keyboard'].includes(k))))throw new LibraryError('Invalid recording kind summary');
   if(value.platform!==undefined&&!PLATFORMS.includes(value.platform))throw new LibraryError('Invalid recording platform');
+  if(value.format!==undefined&&value.format!==TAKE_FORMAT)throw new LibraryError('Invalid recording format');
+  if(value.sha256!==undefined&&(value.format!==TAKE_FORMAT||typeof value.sha256!=='string'||!/^[0-9a-f]{64}$/.test(value.sha256)))throw new LibraryError('Invalid recording digest');
   return value;
 }
 /** Where new Hands takes are kept, under the person's own user folder: `<home>/recordings/hands`. */
@@ -56,16 +60,20 @@ export class RecordingLibrary {
     this.#sidecarOperations.set(file, work);
     return work.finally(() => { if (this.#sidecarOperations.get(file) === work) this.#sidecarOperations.delete(file); });
   }
-  paths(id) {
+  /** `format` is what the take's own metadata says it was committed as; without one the take is the JSON file older versions wrote. */
+  paths(id, format) {
     if (typeof id !== 'string' || !UUID.test(id)) throw new LibraryError('Invalid recording ID');
-    return { raw: path.join(this.root, `${id}.json`), meta: path.join(this.root, `${id}.meta.json`) };
+    const json = path.join(this.root, `${id}.json`), take = path.join(this.root, `${id}${TAKE_EXTENSION}`);
+    return { raw: format === TAKE_FORMAT ? take : json, json, take, meta: path.join(this.root, `${id}.meta.json`) };
   }
+  /** The file a listed take is stored in. */
+  rawFile(entry) { return this.paths(entry.id, entry.format).raw; }
   async ensure(create = false) { return directory(this.root, create); }
   async entry(id) {
     const files = this.paths(id);
     if (!await this.ensure()) throw new LibraryError('Recording no longer exists', 404);
     const state = await this.#withSidecar(files.meta, () => metadata(files.meta)), value = checked(state.value, id);
-    await fileInfo(files.raw, MAX_CLIP_BYTES);
+    await fileInfo(this.paths(id, value.format).raw, MAX_CLIP_BYTES);
     return { ...value, revision: state.revision };
   }
   async list() {
@@ -93,15 +101,20 @@ export class RecordingLibrary {
       // An older take saved without createdUtc is listed with fileUtc, when its file was last written, so it can still be
       // dated. Only the list adds it: an edit writes entry() back, and must not store a time that was never recorded.
       const value = await this.entry(id);
-      result.push(value.createdUtc ? value : { ...value, fileUtc: (await fs.lstat(this.paths(id).raw)).mtime.toISOString() });
+      result.push(value.createdUtc ? value : { ...value, fileUtc: (await fs.lstat(this.rawFile(value))).mtime.toISOString() });
     }
     return result.sort((a, b) => String(b.createdUtc ?? '').localeCompare(String(a.createdUtc ?? '')) || a.id.localeCompare(b.id));
   }
-  async locked(work, create = false) {
+  /** `id` is the take the work is on. The lock names it and this process, so explicit recovery of that take can release a lock whose holder ended inside the work. */
+  async locked(work, create = false, id = null) {
+    if (id !== null) this.paths(id);
     if (!await this.ensure(create)) throw new LibraryError('Recording no longer exists', 404);
-    const file = path.join(this.root, '.library.lock');
+    const file = path.join(this.root, LIBRARY_LOCK);
     const handle = await fs.open(file, 'wx').catch(e => { if (e.code === 'EEXIST') throw new LibraryError('Recording library is busy; retry', 409); throw e; });
-    try { return await work(); } finally { await handle.close(); await fs.unlink(file); }
+    try {
+      await handle.writeFile(JSON.stringify({ version: 1, id, owner: { pid: process.pid, startedAt: new Date(performance.timeOrigin).toISOString(), host: os.hostname() } }));
+      return await work();
+    } finally { await handle.close(); await fs.unlink(file); }
   }
   /** `beforeLink`, when given, runs after the metadata is staged and synced and right before a new one is linked into place; a throw there leaves no metadata. */
   async writeMeta(id, value, replace, beforeLink) {
@@ -117,21 +130,20 @@ export class RecordingLibrary {
   }
   /** Only the capture writer calls this after publishing a validated raw file. */
   async commit(value) {
-    const { raw } = this.paths(value.id);
+    const { raw } = this.paths(value.id, value.format);
     return this.locked(async () => {
       await fileInfo(raw, MAX_CLIP_BYTES);
       await this.writeMeta(value.id, value, false);
       return this.entry(value.id);
-    }, true);
+    }, true, value.id);
   }
   async edit(action, input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new LibraryError('Recording operation requires an ID and revision');
-    const files = this.paths(input.id);
     return this.locked(async () => {
       if (this.active() === input.id) throw new LibraryError('Finish this recording operation before changing the file', 409);
       const current = await this.entry(input.id);
       if (input.revision !== current.revision) throw new LibraryError('Recording changed; reload before editing', 409);
-      const value = { ...current }; delete value.revision;
+      const files = this.paths(current.id, current.format), value = { ...current }; delete value.revision;
       if (action === 'rename') {
         if (typeof input.name !== 'string' || input.name.length > 100 || /[\x00-\x1f]/.test(input.name)) throw new LibraryError('Name must contain at most 100 characters');
         if (!input.name.trim()) return current;
@@ -142,7 +154,7 @@ export class RecordingLibrary {
         // The saved still and a journal that is provably redundant go with the take. They go first, so a failure leaves the
         // take whole to retry, and the still's publication takes this same lock, so none can appear after. A journal that is
         // live, under recovery, recovered or unverified is left as it is: it may be the only evidence of a take.
-        await fs.rm(files.raw.replace(/\.json$/, '.still.json'), { force: true });
+        await fs.rm(files.raw.replace(/\.(json|xrtake)$/, '.still.json'), { force: true });
         const { removeVerifiedJournal } = await import('./take-still.mjs');
         await removeVerifiedJournal(this.root, current.id, { raw: files.raw });
         await fs.rename(files.raw, raw);
@@ -152,6 +164,6 @@ export class RecordingLibrary {
       } else throw new LibraryError('Unknown recording operation');
       await this.writeMeta(value.id, value, true);
       return this.entry(value.id);
-    });
+    }, false, input.id);
   }
 }

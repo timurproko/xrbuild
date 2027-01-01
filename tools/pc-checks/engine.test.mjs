@@ -1518,7 +1518,7 @@ for (const streamed of [true, false]) test(`the cameraview check reports each ru
   let outcome = null;
   await runCheck({ ...optionsFor(['cameraview', '--app', 'Ascendis', '--port', String(panel.port), '--out', out]), holdSeconds: 1 }, { reading: row => readings.push(row), measurements: value => { outcome = value; } });
   assert.deepEqual(readings.filter(row => row.label === 'Hand timeline'), [{ label: 'Hand timeline', stored: true, opened: true }, { label: 'Hand timeline', stored: true, opened: true }]);
-  assert.deepEqual(outcome.missing, [...(streamed ? [] : ['View on: camera images not streamed.']), 'View off: no tracking rate.', 'View on: no tracking rate.']);
+  assert.deepEqual(outcome.missing, [...(streamed ? [] : [{ part: 'on', text: 'View on: camera images not streamed.' }]), { part: 'off', text: 'View off: no tracking rate.' }, { part: 'on', text: 'View on: no tracking rate.' }]);
 });
 
 test('the cameraview check stops before starting the app when the hand tracker needs Rebuild', async t => {
@@ -2403,6 +2403,18 @@ test('a full headset test run logs every wait stage without a step number and en
   }
 });
 
+// Headset stereo photos logged "Step 12 of 11": its total still counted two live switches on each link where it makes four.
+// Every numbered line of a full run must carry one total, and the count must end on it.
+test('a full Headset stereo photos run numbers its steps against one total and ends on Step N of N: results', async t => {
+  const switchable = { ...QUEST_DRAWN, headset: { ...QUEST_DRAWN.headset, modeAvailable: true } };
+  const panel = await questPanel(t, { launch: 'immediate', check: 'eyes', part: 'all', seconds: 1, states: [switchable] });
+  const [file] = await panel.run({ instruction: () => {}, answer: async (question, choices) => choices[0], reading: () => {} });
+  const steps = [...fs.readFileSync(file, 'utf8').matchAll(/Step (\d+) of (\d+): (.*)/g)];
+  assert.deepEqual(new Set(steps.map(step => step[2])), new Set(['13']), steps.map(step => step[0]).join(' | '));
+  assert.deepEqual(steps.map(step => Number(step[1])), Array.from({ length: 13 }, (_, i) => i + 1));
+  assert.equal(steps.at(-1)[3].trim(), 'results');
+});
+
 test('when the launch ends, the recovery question shows the panel\'s own reason, not the general one', async t => {
   const reason = 'XR Build Dev could not start immersive mode (XR Build Dev stopped making startup progress). Quest is offline.';
   const panel = await questPanel(t, { launch: 'immediate', states: [QUEST_OPENING, { phase: 'idle', warning: reason }] });
@@ -2551,7 +2563,7 @@ test('Hand appearance asks a skeleton preset only about its bones and a touch, a
 
   const unseen = await handlookCheck(t, { presets: listed, chosen: 'p-skin', meshes: ['p-skin'], answer: (question, choices) => question === APPEARANCE.metaHands ? 'No' : choices[0] });
   assert.deepEqual(unseen.questions, ['vr', 'mr'].flatMap(() => [APPEARANCE.metaHands, APPEARANCE.touch('left'), APPEARANCE.touch('right')]));
-  assert.deepEqual(unseen.outcomes.flatMap(outcome => outcome.missing ?? []), ['VR: the Meta hands were not seen, so nothing was compared.', 'MR: the Meta hands were not seen, so nothing was compared.']);
+  assert.deepEqual(unseen.outcomes.flatMap(outcome => outcome.missing ?? []), [{ part: 'vr', text: 'VR: the Meta hands were not seen, so nothing was compared.' }, { part: 'mr', text: 'MR: the Meta hands were not seen, so nothing was compared.' }]);
 });
 
 test('a relaunch of Hand appearance keeps the question about the Quest\'s own hands done, since the relaunch does not ask it again', async t => {
@@ -2791,7 +2803,7 @@ test('Live Pointer asks whether the dot is on the tip of a hand ray and a contro
   assert.match(log, /Hand ray dot on tip: 2:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim, drawn 475 mm from the ray's tip \(WRONG: away from the tip\)/);
   assert.match(log, /Controller ray dot on tip: .*, dot on a control 4 mm from aim, drawn 475 mm from the ray's tip \(WRONG: away from the tip\)/);
   // XR2-1204: the stray dot is the test's own result broken, so the run fails, naming it once at its farthest.
-  assert.deepEqual(faults, ["Dot 475 mm from the ray's tip."]);
+  assert.deepEqual(faults, [{ part: 'pointer', text: "Dot 475 mm from the ray's tip." }]);
 });
 
 test('Live Pointer reports a live change that reached the saved settings or outlived Stop', async t => {
@@ -2800,7 +2812,7 @@ test('Live Pointer reports a live change that reached the saved settings or outl
   assert.deepEqual(readings.find(row => row.saved).saved, { changed: ['pointer.rayColor', 'pointer.rayDot', 'pointer.handDot', 'pointer.controllerDot', 'pointer.dotStyle', 'pointer.dotScale', 'pointer.dotColor'], temporaryCleared: false });
   assert.match(log, /Saved after Stop: WRONG: the saved pointer\.rayColor, pointer\.rayDot, pointer\.handDot, pointer\.controllerDot, pointer\.dotStyle, pointer\.dotScale, pointer\.dotColor changed; the run's temporary settings are still held \(WRONG\)/);
   // XR2-1204: both are the test's own result broken, so the run fails with them.
-  assert.deepEqual(faults, ['Saved settings changed.', 'Temporary settings kept after Stop.']);
+  assert.deepEqual(faults, [{ part: 'pointer', text: 'Saved settings changed.' }, { part: 'pointer', text: 'Temporary settings kept after Stop.' }]);
 });
 
 test('Next in Live Input keeps the live changes and every question, and each row is marked moved on', async t => {

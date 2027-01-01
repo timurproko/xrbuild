@@ -57,7 +57,7 @@ export function runSettingsClient(url: string) {
       return (await ok('PUT', '/api/portable-presets', { platform, revision, edit: { action: 'add', name, values } })).createdId;
     },
     platform: async (id: string, platform: string) => ok('PUT', at(id, 'active-run-slot'), { platform, revision: (await view(id)).slotRevision }),
-    overlay: async (id: string, enabled: boolean) => ok('PUT', at(id, 'portable-run/overlay'), { enabled, revision: (await view(id)).localRevision }),
+    overlay: async (id: string, enabled: boolean) => ok('PUT', at(id, 'portable-run/overlay'), { enabled, revision: (await view(id)).workingRevision }),
   };
 }
 /**

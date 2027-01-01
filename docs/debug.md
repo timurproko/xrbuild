@@ -142,10 +142,15 @@ applies the current built-ins.
 
 An app's Run settings name the Debug presets its overlay shows by id. They are chosen in the app's
 Runtime card, **Debug → Presets**: a multi-select of every Debug preset in the editor's order, any number checked. The
-console's **Debug** tab shows their widgets only; it has no chooser. The presets are part of the app's Run settings and of
-its Desktop Run presets. Whether the overlay shows at all, **Debug → Overlay**, is this computer's choice for the app:
-turning it off keeps the presets. With no preset checked, Overlay reads Off and cannot be turned on. The settings file
-keeps its earlier key names (`debugLayouts`, `layoutIds`).
+console's **Debug** tab shows their widgets only; it has no chooser. The presets, whether the overlay shows them,
+**Debug → Overlay**, and **Debug → Close button** are part of the app's Run settings and of its Desktop Run presets: a
+change shows Custom, **Save preset** keeps them, choosing a Run preset applies them and **Reset to defaults** clears them.
+Turning Overlay off keeps the presets. With no preset checked, Overlay reads Off and cannot be turned on, also when a Run
+preset turns it on. The settings file keeps its earlier key names (`debugLayouts`, `layoutIds`).
+
+An app whose values, or a Run preset whose record, hold no Overlay or Close button choice, such as one saved before they
+were Run settings, uses the app's own: the Overlay this computer kept for the app before, and the Close button of its
+`app.json` (a bundled app's personal choice). Nothing of it is rewritten.
 
 - **Several presets** show as one overlay: saved layout composition order, then card order. Changing menu order alone never rearranges the overlay. Every card is its own widget, also when two presets
   hold the same card, and a camera card keeps the camera of its preset. Together they may hold at most 64 cards. With more,
@@ -154,8 +159,8 @@ keeps its earlier key names (`debugLayouts`, `layoutIds`).
   place, also not a new preset of the same name or a built-in that Reset brings back: those have ids of their own and are
   offered unchecked. Deleting one of several presets keeps the overlay as it was; with no preset left there is no overlay.
   A Debug library that cannot be read deletes nothing.
-- **Emptying the presets** (unchecking the last one, or applying a Run preset with none) saves Overlay Off before the
-  change is answered. Checking a preset again, also after its presets were deleted, leaves Overlay Off until it is switched on.
+- **Emptying the presets** (unchecking the last one, or applying a Run preset with none) saves Overlay Off with the
+  change, or before it is answered when the overlay is the app's own from before. Checking a preset again, also after its presets were deleted, leaves Overlay Off until it is switched on.
 - **While the app runs**, Presets and the switch change that run only. Nothing is saved, and the next Run starts with the
   saved choice again. To change what later runs show, stop the app first. Widgets in the console stay when the overlay is off.
 - **Saving a preset while the app runs** changes its overlay at once, with no restart, when the run shows that preset:

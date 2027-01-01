@@ -9,6 +9,7 @@ export { silentRestartInvocation } from './panel-front-lifecycle.ts';
 import { pluginEnvironment } from './plugin-api-location.ts';
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import type { Job } from './jobs.ts';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -18,6 +19,7 @@ import { retireOldRunPresets } from './portable-run-store.ts';
 import { isUiModule, serveUiModule, serveVendorModule } from './ui-modules.ts';
 import { isHeadsetConnection } from './headset-adb.ts';
 import { MAX_EYE_PNG_BYTES } from './headset-eye-capture.ts';
+import { HEADSET_FRAME_REPORT_LIMIT } from './headset-runtime-gateway.ts';
 import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, resolveServedFile, sendJson, serveStatic, watchAssets } from './http.ts';
 import { saveManifest, type Manifest, type Project, readProject } from './projects.ts';
 import type { HeadsetReport } from './headset-startup.ts';
@@ -50,6 +52,7 @@ import { within } from './plugin-reload.ts';
 import { isRetiredHandsPath } from '../ui/shared/models/hands-routes.ts';
 import { HandsTools } from './hands-tools.ts';
 import { DebugTests } from './debug-tests.ts';
+import { panelBuildPorts, type BuildPorts } from './debug-test-builds.ts';
 import { requestingProgram } from './preview-browser.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { dataDir } from './env.ts';
@@ -90,6 +93,10 @@ export interface ServerOptions {
   /** Debug Tests results (default: the person's `.xrbuild/diagnostics`). */
   diagnosticsDir?: string;
   debugTestRunner?: ConstructorParameters<typeof DebugTests>[1];
+  /** `null`: Debug Tests list no prerequisites, for tests of what a run does after Play in a workspace with no tools. */
+  debugTestPrerequisites?: null;
+  /** Reads that stand in for the panel's own when Debug Tests list what a test needs built. */
+  debugTestBuilds?: Partial<BuildPorts>;
   /** Where earlier versions kept Debug Tests results; set only by a real launch, so its results move once. */
   legacyDiagnosticsDir?: string;
   port?: number;
@@ -397,17 +404,31 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }}, opts.legacyDiagnosticsDir),
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
     hold: browser => panel.acquireTestCapture(browser), requester: requestingProgram,
-    headsetSetup: {
-      status: identity => panel.headsetPackageSetupStatus(identity),
-      install: (identity, step, acceptTerms, signal) => panel.withTestCapture(() => panel.installHeadsetPackageTool(identity, step, acceptTerms, signal)),
-      wait: (job, signal) => {
-        const stop = () => { if (job.state === 'queued' || job.state === 'running') panel.jobs.cancel(job.id); };
-        signal.addEventListener('abort', stop, { once: true });
-        if (signal.aborted) stop();
-        return panel.jobs.wait(job).finally(() => signal.removeEventListener('abort', stop));
+    // A test's installs run from its Prerequisites before Play, through the same Headset setup rows and XR Build Dev
+    // install as the Build and Headset tabs, with the license acceptance given on each row.
+    // What a test needs built is read where GET /api/host, the checks' bench:hands and the Hands page read it.
+    ...(opts.debugTestPrerequisites === null ? {} : { builds: { ...panelBuildPorts(core, workspace), ...opts.debugTestBuilds } }),
+    ...(opts.debugTestPrerequisites === null ? {} : { prerequisites: {
+      setup: identity => panel.headsetPackageSetupStatus(identity),
+      install: (identity, step, acceptTerms) => panel.installHeadsetPackageTool(identity, step, acceptTerms),
+      headset: async () => {
+        const status = await panel.headsetStatus('cable'), runtime = status.runtime;
+        return { tools: status.tools && !status.setup, runtime: !status.quest || status.quest.transport !== 'usb' || status.problem ? null
+          : runtime ? { installed: runtime.installed, termsUrl: runtime.termsUrl, ...(runtime.outdated ? { outdated: true } : {}),
+            ...(runtime.reason ? { reason: runtime.reason } : {}), ...(runtime.unverified ? { unverified: true as const } : {}) } : 'checking' };
       },
-    },
+      installRuntime: async (acceptTerms, update) => {
+        if (update) await panel.headsetRuntimeRemove('cable');
+        return panel.headsetRuntimeSetup('cable', acceptTerms);
+      },
+      wait: async job => { const current = panel.jobs.get(job.id); return current ? panel.jobs.wait(current) : job; },
+    } }),
     outputLines: since => panel.headsetOutputLines(since),
+    watchPackage: (projectId, line) => {
+      const listener = (job: Job, text: string) => { if (job.kind === 'package' && job.projectId === projectId) line(text); };
+      panel.jobs.on('line', listener);
+      return () => { panel.jobs.off('line', listener); };
+    },
     endCaptures: async () => {
       const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { phase?: string; take?: { id: string } | null } } | undefined;
       // The Recorder keeps its last take after saving it; only a take still arming or recording needs stopping.
@@ -586,7 +607,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (headsetReport) {
       const origin = managedAppOrigin(req.headers.origin);
       if (!origin) throw new HttpError(403, 'Origin is not a managed app origin');
-      const raw = await readBody(req, 256);
+      const raw = await readBody(req, HEADSET_FRAME_REPORT_LIMIT);
       let body: HeadsetReport | null;
       try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'Invalid headset startup report'); }
       res.writeHead(panel.headsetFrame(origin, body), { 'access-control-allow-origin': origin, vary: 'Origin', 'cache-control': 'no-store' }).end();

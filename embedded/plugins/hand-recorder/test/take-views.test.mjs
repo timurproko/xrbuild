@@ -7,7 +7,8 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createCaptureWriter } from '../capture-writer.mjs';
+import { createCaptureWriter } from './legacy-json-writer.mjs';
+import { createCaptureWriter as createBinaryWriter } from '../capture-writer.mjs';
 import { RecordingLibrary, handsPlace } from '../library.mjs';
 import { openRecording } from '../input-reader.mjs';
 import { PointSampler } from '../framing.mjs';
@@ -729,4 +730,46 @@ test('a released journal left by a deleted take goes at panel start; crash-cut, 
   for (let wait = 0; wait < 100 && await fs.stat(dirOf(leftover)).then(() => true, () => false); wait++) await new Promise(resolve => setTimeout(resolve, 50));
   await assert.rejects(fs.stat(dirOf(leftover)), { code: 'ENOENT' }, 'the leftover is removed');
   for (const id of [recovered, crashed, oneFile.entry.id]) await fs.stat(dirOf(id));
+});
+
+/** A take saved by the Recorder's own writer in the binary format, in the panel's own Hands folder. */
+async function saveBinary(userHome, count, { hands = usual } = {}) {
+  const h = track(), writer = await createBinaryWriter(handsPlace(userHome), { tracks: [h] });
+  for (let i = 0; i < count; i++) {
+    assert.ok(writer.enqueue(candidate(event(h, i * 10, i + 1, i + 1, { type: 'publication', sample: frameAt(i + 1, i * 10, hands(i)) })), i + 1));
+    if (i % 100 === 99) await writer.checkpoint(i * 10);
+  }
+  return { writer, entry: await writer.finish(count * 10) };
+}
+const binaryOf = (userHome, id) => path.join(userHome, 'recordings', 'hands', `${id}.xrtake`);
+
+test('a binary take opens reading its file exactly once, whole, and hashes what it read', async t => {
+  const userHome = await scratch(t), { entry } = await saveBinary(userHome, 3000), file = binaryOf(userHome, entry.id), size = (await fs.stat(file)).size;
+  let reader; const { opens, bytes } = await reading(file, async () => { reader = await openRecording(file, { observe: () => () => {} }); }); t.after(() => reader.close());
+  assert.equal(opens, 1); assert.equal(bytes, size, `${bytes} bytes read of a ${size}-byte file`);
+  assert.equal(reader.hash, await hashOf(file), 'the hash is of the bytes that were read');
+});
+
+test('a saved take that was cut short on disk is refused, not shown as a shorter take', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), { entry } = await saveBinary(userHome, 1500), raw = binaryOf(userHome, entry.id), extension = await service(t, userHome);
+  const bytes = await fs.readFile(raw); await fs.writeFile(raw, bytes.subarray(0, bytes.length - 5));
+  await assert.rejects(extension.request('skeleton', 'POST', { id: entry.id }), /since it was saved/);
+});
+
+test('the viewer routes show a binary take as they show a JSON one: its still, every frame across chunks, In and Out without a reread, and a refusal of a changed file', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), { entry } = await saveBinary(userHome, 1500), raw = binaryOf(userHome, entry.id), extension = await service(t, userHome);
+  await fs.access(stillPath(raw));
+  let tile; assert.equal((await reading(raw, async () => { tile = await extension.request('still', 'POST', { id: entry.id }); })).opens, 0, 'a tile reads only the saved still');
+  assert.equal(tile.frames[0].hands.length, 2, 'the clearest frame holds both hands');
+  const table = await extension.request('skeleton', 'POST', { id: entry.id });
+  assert.equal(table.count, 1500, 'every frame is in the table, across the chunks'); assert.deepEqual(tile.view, table.view);
+  const times = doubles(table.times); assert.ok(times.every((time, i) => i === 0 || time > times[i - 1])); assert.equal(times[1499], 14990);
+  assert.equal(floats(table.joints)[1].toFixed(2), '0.00', 'a joint is its recorded y to float32 precision');
+  const range = await extension.request('range', 'POST', { id: entry.id, revision: entry.revision, in: 0.2, out: 1.5 });
+  await extension.request('rename', 'POST', { id: entry.id, revision: range.revision, name: 'Renamed' });
+  assert.equal((await reading(raw, () => extension.request('skeleton', 'POST', { id: entry.id }))).opens, 0, 'an In, Out or name edit does not read the take again');
+  // Same length and modification time, one byte of a chunk changed: only the change time tells, and the take is refused.
+  const before = await fs.stat(raw), bytes = await fs.readFile(raw); bytes[Math.floor(bytes.length / 2)] ^= 0xff;
+  await fs.writeFile(raw, bytes); await fs.utimes(raw, before.atime, before.mtime);
+  await assert.rejects(extension.request('skeleton', 'POST', { id: entry.id }), /damaged|checksum|inflate|Malformed|match/);
 });

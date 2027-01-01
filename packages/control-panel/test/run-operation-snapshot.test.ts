@@ -227,6 +227,21 @@ test('A Station build packages Desktop\'s values, whichever platform Run is on',
   assert.equal(built.flat, true); assert.equal(built.fullscreen, false); assert.equal(manifest.cursorScale, 3); assert.equal(manifest.renderingPreset, 'low'); assert.deepEqual(built.debug!.layoutIds, ['one']);
   await assert.rejects(f.capture('build', (await f.view()).receipt), status(409, /reload/));
 });
+test('Desktop\'s stored Overlay and Close button decide Run and Build; without them the app\'s own choice applies, as earlier versions saved it', async t => {
+  const f = await fixture(t, { target: 'host', platform: 'station', closeButton: true }); await f.choose('desktop');
+  const admitted = async (operation: 'native-run' | 'build') => { const settings = await f.capture(operation); return { layouts: settings.debug?.layoutIds ?? [], closeButton: projectRunOperation((await f.sources.app()).project.manifest!, settings).closeButton }; };
+  // An app from an earlier version: layouts chosen, the overlay switched on on this computer, the close X in its app.json.
+  await f.write('desktop', { debug: { layoutIds: ['one'] } }); await f.overlay(true);
+  let view = await f.view(); assert.equal(view.debugOverlayEnabled, true); assert.equal(view.defaults.overlay, true);
+  for (const operation of ['native-run', 'build'] as const) assert.deepEqual(await admitted(operation), { layouts: ['one'], closeButton: true }, operation);
+  // Stored with the Run values, both win over the app's own choices, for every operation.
+  await f.write('desktop', { debug: { layoutIds: ['one'], overlay: false, closeButton: false } });
+  view = await f.view(); assert.equal(view.debugOverlayEnabled, false); assert.equal(view.defaults.overlay, true, 'the app\'s own choice stays what Reset returns to');
+  for (const operation of ['native-run', 'build'] as const) assert.deepEqual(await admitted(operation), { layouts: [], closeButton: false }, operation);
+  await f.overlay(false); await f.write('desktop', { debug: { layoutIds: ['one'], overlay: true } });
+  assert.deepEqual(await admitted('native-run'), { layouts: ['one'], closeButton: true }, 'a stored On shows the overlay; an unset Close button is the app\'s');
+  assert.equal((await f.capture('publish')).debug, undefined, 'a web page has no overlay');
+});
 test('Debug is off until switched on, refuses too many cards and keeps ids of an unavailable plugin', async t => {
   const f = await fixture(t); await f.write('desktop', { debug: { layoutIds: ['gone', 'one', 'two'] } });
   f.world.debug!.layouts = [layout('two', 32), layout('one', 33)];

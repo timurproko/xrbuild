@@ -456,7 +456,7 @@ test('the package job forwards the chosen debug snapshot through the verified pi
   });
   const { workingRevision: revision } = await panel.runSettings.view(projects.demo);
   await panel.runSettings.edit(projects.demo, { action: 'write', platform: 'desktop', revision, values: { debug: { layoutIds: ['cameras'] } } });
-  await panel.runSettings.saveOverlay(projects.demo, { enabled: true, revision: (await panel.runSettings.view(projects.demo)).localRevision });
+  await panel.runSettings.saveOverlay(projects.demo, { enabled: true, revision: (await panel.runSettings.view(projects.demo)).workingRevision });
   const job = await panel.packageBuild(projects.demo, {});
   const done = await panel.jobs.wait(panel.jobs.get(job.id)!);
   assert.equal(done.state, 'done', done.error ?? done.lines.join('\n'));

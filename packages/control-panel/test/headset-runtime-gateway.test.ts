@@ -4,14 +4,14 @@ import { once } from 'node:events';
 import { connect } from 'node:net';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, openHeadsetRuntimeGateway } from '../src/headset-runtime-gateway.ts';
+import { HEADSET_FRAME_REPORT_LIMIT, HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, openHeadsetRuntimeGateway } from '../src/headset-runtime-gateway.ts';
 
 const identity = { packageId: HEADSET_RUNTIME_ID, fingerprint: Array(32).fill('A5').join(':') } as const;
 const host = new URL(HEADSET_RUNTIME_ORIGIN).host;
 const scriptBody = '// compressible app asset\n'.repeat(1024);
 
 async function fixture(t: { after(fn: () => void | Promise<void>): void }, dev = false) {
-  const received: string[] = [], reports: unknown[] = [];
+  const received: string[] = [], reports: unknown[] = [], drops: number[][] = [];
   let reloads = 0;
   const server = createServer((req, res) => {
     received.push(req.url + ' ' + (req.headers.cookie ?? ''));
@@ -34,7 +34,7 @@ async function fixture(t: { after(fn: () => void | Promise<void>): void }, dev =
   const root = dev ? '/' : '/preview/my-app/';
   const gateway = await openHeadsetRuntimeGateway({ identity, upstream: new URL(root, `http://127.0.0.1:${listening.port}`), dev,
     matchLaunch: url => url.pathname === root && url.search === '?app-immersive-run=owned',
-    frame(input) { reports.push(input); return 204; }, reload() { reloads++; } });
+    frame(input) { reports.push(input); return 204; }, oversized(bytes, limit) { drops.push([bytes, limit]); }, reload() { reloads++; } });
   t.after(async () => { for (const socket of upgraded) socket.destroy(); await gateway.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
   async function get(path: string, headers: Record<string, string> = {}, body?: string) {
     return new Promise<{ status: number; body: string; cookie?: string; headers: IncomingHttpHeaders; bytes: number }>((resolve, reject) => {
@@ -48,7 +48,7 @@ async function fixture(t: { after(fn: () => void | Promise<void>): void }, dev =
       req.once('error', reject); req.end(body);
     });
   }
-  return { gateway, get, root, reports, received, reloads: () => reloads };
+  return { gateway, get, root, reports, drops, received, reloads: () => reloads };
 }
 
 test('standalone localhost serves only owned app files, narrow status and the exact device association', async t => {
@@ -120,4 +120,17 @@ test('Vite HMR traverses the owned gateway; a scoped reload is not a panel API',
   const [echo] = await echoed; assert.equal(String(echo), 'hmr');
   const ended = once(socket, 'close', { signal: AbortSignal.timeout(2000) });
   await f.gateway.close(); await ended;
+});
+
+// XR2-1347: the frame report grows with every new 0.5 ms bin, so a 264-byte report was dropped and so was every later one.
+test('the frame route takes a report past 256 bytes and one at the limit, and drops only a larger one, counting it', async t => {
+  const f = await fixture(t, true);
+  const Cookie = (await f.get(f.root + '?app-immersive-run=owned')).cookie!.split(';')[0]!, Origin = HEADSET_RUNTIME_ORIGIN;
+  const post = (body: string) => f.get('/api/headset/frame', { Cookie, Origin }, body);
+  const padded = (size: number) => JSON.stringify({ stage: 'x'.repeat(size - 12) });
+  assert.equal((await post(padded(264))).status, 204);
+  assert.equal((await post(padded(HEADSET_FRAME_REPORT_LIMIT))).status, 204);
+  await assert.rejects(post(padded(HEADSET_FRAME_REPORT_LIMIT + 1)), { code: 'ECONNRESET' });
+  assert.deepEqual(f.drops, [[HEADSET_FRAME_REPORT_LIMIT + 1, HEADSET_FRAME_REPORT_LIMIT]]);
+  assert.equal((await post(padded(264))).status, 204);
 });

@@ -33,6 +33,9 @@ function debugLayoutCount(view: RunSettingsView): number | null {
 }
 
 const layoutIdsOf = (values: unknown): unknown => (values as { debug?: { layoutIds?: unknown } } | null)?.debug?.layoutIds;
+type DebugValues = { debug?: { layoutIds?: unknown; overlay?: unknown } };
+/** The values with Desktop's stored Debug overlay switched to `enabled`, every other choice kept. */
+const withOverlay = (values: unknown, enabled: boolean): DebugValues => ({ ...values as DebugValues, debug: { ...(values as DebugValues).debug, overlay: enabled } });
 /** Whether a write or an Apply over the shown library names Debug layouts; other actions never choose any. */
 function choosesLayouts(view: RunSettingsView, action: string, request: Record<string, unknown>): boolean {
   const named = (ids: unknown) => Array.isArray(ids) && ids.length > 0;
@@ -124,9 +127,11 @@ export class RunSettings {
     const { scope } = await this.app(p.key ?? p.id), before = platform === 'desktop' ? await this.view(p, surface) : null;
     // An unknown library (null) is not an empty one.
     const shown = (view: RunSettingsView | null) => view?.platform === 'desktop' ? debugLayoutCount(view) : null;
-    // With no layout shown the saved overlay must be Off. It is saved Off before a current edit that chooses layouts, so a refused
-    // or interrupted selection never leaves a new choice with the overlay On. A stale request is left to be refused untouched.
-    if (before?.debugOverlayEnabled && shown(before) === 0 && revision === before.workingRevision && choosesLayouts(before, action, request)) {
+    // With no layout shown the overlay must be Off: it shows again only when switched on with layouts chosen. The rule holds for
+    // the overlay stored with the values and for the app's own choice that earlier versions kept on this computer
+    // (`defaults.overlay`). That one is saved Off before a current edit that chooses layouts, so a refused or interrupted
+    // selection never leaves a new choice with the overlay On. A stale request is left to be refused untouched.
+    if (before?.defaults.overlay && shown(before) === 0 && revision === before.workingRevision && choosesLayouts(before, action, request)) {
       await this.overlayOff(scope, before.localRevision);
       this.changed(p);
     }
@@ -134,13 +139,15 @@ export class RunSettings {
     else if (action === 'clear') await writePortableRunWorkingCopy(this.workspace, scope, platform, revision, { action: 'clear' });
     else {
       const entry = (await readPortableRunWorkingCopy(this.workspace, scope)).entries[platform];
-      const values = action === 'monitor' ? await this.withMonitor(platform, entry?.values ?? {}, request.handle) : request.values;
+      let values = action === 'monitor' ? await this.withMonitor(platform, entry?.values ?? {}, request.handle) : request.values;
+      // A stored overlay On is written Off with the edit that leaves no layout shown, or that chooses layouts after none was.
+      if (action === 'write' && before && (values as DebugValues | null)?.debug?.overlay === true && (shown(before) === 0 || await this.layoutsShown(values) === 0)) values = withOverlay(values, false);
       await writePortableRunWorkingCopy(this.workspace, scope, platform, revision, { action: 'write', values, ...(entry?.previousPresetId ? { previousPresetId: entry.previousPresetId } : {}) });
     }
     const after = await this.view(p, surface);
-    // An edit that leaves no Debug layout, or chooses one after there was none, turns the saved overlay Off before it is
-    // answered: it shows again only when switched on with layouts chosen.
-    if (after.debugOverlayEnabled && before && (shown(after) === 0 || shown(before) === 0 && shown(after) !== null)) {
+    // An edit that leaves no Debug layout, or chooses one after there was none, turns the app's own overlay Off before it is
+    // answered. A preset that stores the overlay On with its layouts turns it on; with none of them shown it draws nothing.
+    if (after.defaults.overlay && before && (shown(after) === 0 || shown(before) === 0 && shown(after) !== null)) {
       await this.overlayOff(scope, after.localRevision);
       this.changed(p);
       return this.view(p, surface);
@@ -167,16 +174,21 @@ export class RunSettings {
     const values = saved as PortableRunValues<'desktop'>;
     return { ...values, general: { ...values.general, ...(platform === 'desktop' ? { display: 'desktop' as const } : {}), monitor: monitor as MonitorChoice } };
   }
+  /** How many of the values' Debug layouts exist; null while the Debug library is unavailable. */
+  private async layoutsShown(values: unknown): Promise<number | null> {
+    const library = await this.machine.debug(), ids = layoutIdsOf(values);
+    if (!library) return null;
+    return Array.isArray(ids) ? ids.filter(id => library.layouts.some(layout => layout.id === id)).length : 0;
+  }
+  /** Desktop's Debug overlay switch: a Run value like the others, written over the working revision `revision`. */
   async saveOverlay(p: Project, body: unknown): Promise<RunSettingsView> {
     const { enabled, revision, surface: shown } = fields(body, ['enabled', 'revision', 'surface']), surface = surfaceOf(shown);
+    if (typeof enabled !== 'boolean') throw new HttpError(400, 'The Debug overlay switch must be on or off');
     if (this.running(p.id)) throw new HttpError(409, 'The app is running; its saved Debug overlay changes only while it is stopped');
-    if (enabled === true) {
-      const view = await this.view(p, surface);
-      if (view.platform === 'desktop' && debugLayoutCount(view) === 0) throw new HttpError(409, 'Choose a Debug preset to turn the overlay on');
-    }
-    await saveRunLocalSettings(this.workspace, (await this.app(p.key ?? p.id)).scope, enabled, revision);
-    this.changed(p);
-    return this.view(p, surface);
+    const view = await this.view(p, surface);
+    if (view.platform !== 'desktop') throw new HttpError(409, 'The Debug overlay is a Desktop Run setting; choose Desktop to change it');
+    if (enabled && debugLayoutCount(view) === 0) throw new HttpError(409, 'Choose a Debug preset to turn the overlay on');
+    return this.edit(p, { action: 'write', platform: 'desktop', revision, ...(shown === undefined ? {} : { surface: shown }), values: withOverlay(view.values, enabled) });
   }
   /** The app's AI settings by project id; the app route reads them on every call, so a save applies to the run at once. */
   async appAiSettings(id: string, effective = false): Promise<AppAiSettings> {

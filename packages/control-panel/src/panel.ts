@@ -172,6 +172,7 @@ async function packageGraphFiles(root: string): Promise<string[]> {
     for (const entry of await fs.readdir(path.join(root, rel), { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; })) {
       if (PACKAGE_GRAPH_IGNORED.has(entry.name) || isCoreCopyBackup(entry.name) || entry.isSymbolicLink()) continue;
       const next = path.join(rel, entry.name);
+      if (next === path.join('config', 'plugins', 'platform-headset', 'toolchains')) continue;
       if (entry.isDirectory()) children.push(next);
       else if (entry.name === 'package.json' || (!rel && entry.name === 'pnpm-workspace.yaml')) files.push(next);
     }
@@ -1767,15 +1768,15 @@ export class Panel {
     return packager;
   }
 
-  headsetPackageSetupStatus(identity: Readonly<Record<string, string>>): Promise<PackagerSetupStatus> {
+  /** Headset setup's rows; with an app identity, also that app's signing. */
+  headsetPackageSetupStatus(identity?: Readonly<Record<string, string>>): Promise<PackagerSetupStatus> {
     return this.withPluginServices(() => readPackagerSetup(this.headsetSetupPackager(), identity));
   }
 
-  installHeadsetPackageTool(identity: Readonly<Record<string, string>>, step: string, acceptTerms: boolean, signal: AbortSignal): Promise<Job> {
+  installHeadsetPackageTool(identity: Readonly<Record<string, string>> | undefined, step: string, acceptTerms: boolean): Promise<Job> {
     return this.withPluginServices(async () => {
       const packager = this.headsetSetupPackager();
       const status = await readPackagerSetup(packager, identity);
-      if (signal.aborted) throw new HttpError(409, 'This test is no longer waiting for Headset Setup.');
       return installPackagerStep(packager, status, step, acceptTerms, (title, work) => this.startJob('packager-setup', null, title, work));
     });
   }
@@ -2199,10 +2200,13 @@ export class Panel {
           const state = await this.headsetRuntimeOn(link, serial, runtime);
           if (state.foreign) throw new HeadsetError(FOREIGN_RUNTIME);
           if (state.identity) return { installed: true };
+          // The window's title counts these, (1/2), as every install window does.
+          ctx.line('Step 1 of 2: prepare');
           const apk = await runtime.prepare(this.headsetRuntimeRoot(), { acceptTerms, log: ctx.line, signal: ctx.signal });
           ctx.signal?.throwIfAborted();
           if (this.runner.busy) throw new HeadsetError('XR Build Dev is ready on this PC. Stop the current Run and use Install again.');
           if (!headsetRuntimeIdentity(apk)) throw new HeadsetError('XR Build Dev did not produce a verified local APK');
+          ctx.line('Step 2 of 2: install');
           await link.installRuntime(serial, apk.apk);
           this.headsetRuntimeSigners.delete(serial);
           if (!(await this.headsetRuntimeOn(link, serial, runtime)).identity) throw new HeadsetError('XR Build Dev could not be verified after install');
@@ -2716,6 +2720,7 @@ export class Panel {
                   note(`XR Build Dev launch: ${progress.describe()}`);
                 }
               },
+              oversized: (bytes, limit) => this.headsetStartup?.dropFrameReport(bytes, limit),
               frame: report => {
                 const result = this.headsetFrame(HEADSET_RUNTIME_ORIGIN, report);
                 if (result === 204) switch (report?.stage) {

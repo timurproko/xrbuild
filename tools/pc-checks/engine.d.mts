@@ -1,6 +1,25 @@
 export interface CheckPart { id: string; name: string; seconds?: number }
 export interface CheckItem { id: string; title: string; number: number; parts: CheckPart[]; platforms: string[] }
 export function preparationFor(check: string, part: string): string[];
+/** What a test needs built, or brought by Update, before Play (build-needs.mjs). */
+export type BuildNeed = 'host' | 'hand-tracker' | 'camera-recorder' | 'bench-hands' | 'ascendis' | 'smoothing';
+/** What a test needs installed, built or brought by Update before Play, as the groups the panel lists under Prerequisites (parts.mjs). */
+export type PrerequisiteGroup = 'headset-setup' | 'adb' | 'xr-build-dev' | BuildNeed;
+export function prerequisitesFor(check: string, platform: string, part?: string): PrerequisiteGroup[];
+/** The bench:hands commands, and sweep's option, as benchCommands names them. */
+export type BenchCommand = 'turn' | 'fresh' | 'sweep' | 'latencyVariants';
+export function benchCommands(lines: string[]): Record<BenchCommand, boolean>;
+/** The bench:hands commands a part uses: every one in `all`, or at least one of `any`. */
+export function benchCommandsFor(check: string, part?: string): { all: BenchCommand[]; any: BenchCommand[] };
+export function readBenchUsage(workspace: string, timeoutMs?: number): Promise<{ code: number; lines: string[] }>;
+export function hasBench(workspace: string): boolean;
+export function findBenchExe(workspace: string): string | null;
+export function ascendisBuild(workspace: string): string;
+export function trackerBuilds<T extends { dir: string }>(host: { plugins?: T[] }): T[];
+export function smoothingAvailable(plugins: { owner: string; id: string; available: boolean }[]): boolean;
+export const ADB_MISSING: string;
+/** The Embedded Headset package test's app, whose signing identity Headset setup checks. */
+export const headsetPackageIdentity: Readonly<{ id: string; title: string; version: string }>;
 export function fileStamp(date: Date): string;
 /** The live Pointer and Input test's reading labels, and the saved fields it reads back after Stop. */
 export const LIVE_LABELS: readonly string[];
@@ -14,12 +33,26 @@ export interface LaunchReadings {
   readLeftovers(): Promise<{ pid: number; name: string }[] | null>;
   readWindows(pids: number[]): Promise<{ pid: number; device: string }[] | null>;
 }
+/**
+ * A timed wait the test window counts down each second (waits.mjs): `until` is its end on the engine's clock, `upTo` marks a
+ * wait that ends as soon as what it waits for happens, and `then` is what the step does once the count is out.
+ */
+export interface TestWait { until: number; upTo?: true; then: string }
+/**
+ * What a check found, as a short sentence, or with the step it belongs to so that step shows its own result; `part: null` is
+ * about the run as a whole and leaves every step's own result as it is.
+ */
+export type Finding = string | { part: string | null; text: string };
 export interface CheckIO {
   sessionHeader: string; signal: AbortSignal; ownedOnly: boolean;
-  prepareHeadsetPackage?(identity: Readonly<Record<string, string>>): Promise<void>;
+  /** Throws with a short reason when something the test needs installed is no longer ready; never installs. */
+  prerequisites?(): Promise<void>;
+  watchPackage?(projectId: string, line: (text: string) => void): () => void;
   recover(reason: string, signal?: AbortSignal): Promise<boolean>;
   completed(id: string): void;
-  part(id: string): void; instruction(text: string, preparation?: string, displayInstruction?: string, stage?: 'prepare'|'launch'|'manual-enter'|'immersive-frame'): void;
+  part(id: string): void; instruction(text: string, preparation?: string, displayInstruction?: string, stage?: 'prepare'|'launch'|'manual-enter'|'immersive-frame', wait?: TestWait | null): void;
+  /** Counts `wait` down under the current instruction; null takes the count `ends` away while it is still the one shown. */
+  countdown?(wait: TestWait | null, ends?: TestWait): void;
   answer(question: string, choices: string[], signal: AbortSignal, display?: { question: string; settings?: string }): Promise<string>;
   reading(value: Record<string, unknown>, part?: string): void;
   /** Offers Next while a wait or measurement runs; `signal` aborts when the person presses it, `end` withdraws the offer. */
@@ -31,7 +64,7 @@ export interface CheckIO {
    * `faults` are what the check found broken in what it tested, each a short sentence; the run then reads failed. `missing` are
    * the readings it took that are not valid readings of what it tests, each a short sentence; the run then reads incomplete.
    */
-  measurements(outcome: { phases?: { name: string; samples: Record<string, unknown>[] }[]; faults?: string[]; missing?: string[] }): void;
+  measurements(outcome: { phases?: { name: string; samples: Record<string, unknown>[] }[]; faults?: Finding[]; missing?: Finding[] }): void;
   /**
    * Recorded answers in place of the App launch test's reads of the PC. Each read starts PowerShell, which a busy runner
    * can hold for seconds; a browser test about what the page shows while the test asks gives these instead.

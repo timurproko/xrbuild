@@ -181,7 +181,8 @@ const validSetupStep = (step: unknown): step is PackagerSetupStep => {
   const s = step as Partial<PackagerSetupStep>;
   return typeof s.id === 'string' && /^[a-z0-9-]{1,40}$/.test(s.id) && typeof s.label === 'string' && s.label.length > 0 && s.label.length <= 80
     && ['ready', 'missing', 'blocked'].includes(s.state ?? '') && (s.detail === undefined || typeof s.detail === 'string' && s.detail.length <= 300)
-    && (s.installable === undefined || typeof s.installable === 'boolean') && (s.termsUrl === undefined || httpsUrl(s.termsUrl));
+    && (s.installable === undefined || typeof s.installable === 'boolean') && (s.termsUrl === undefined || httpsUrl(s.termsUrl))
+    && (s.update === undefined || typeof s.update === 'boolean');
 };
 
 /** Untrusted plugin status is checked before it reaches the browser or the build gate. */

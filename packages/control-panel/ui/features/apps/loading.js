@@ -346,6 +346,25 @@ export const loadMonitors = ({ quiet = false } = {}) => {
   return monitorsRequest;
 };
 
+/**
+ * The list names the slots that meant each screen when it was read. A slot bound since then, by a screen chosen here or in
+ * another page, is looked up by reading the list again, once per slot. Until that read answers, the screen is not called
+ * gone (`state.monitorSlotsAsked`).
+ */
+const slotsLookedUp = new Set();
+export function lookUpMonitorSlot(slot) {
+  if (typeof slot !== 'string' || !slot.startsWith('slot:') || !state.monitorsLoaded || slotsLookedUp.has(slot) || state.monitors.some((screen) => screen.slots?.includes(slot))) return;
+  slotsLookedUp.add(slot);
+  (state.monitorSlotsAsked ??= new Set()).add(slot);
+  // A read under way may have started before the slot was bound.
+  const read = () => loadMonitors({ quiet: true });
+  (monitorsRequest ? monitorsRequest.then(read, read) : read()).catch(() => {}).finally(() => {
+    state.monitorSlotsAsked.delete(slot);
+    syncRunDock(selected());
+    redrawSettingsCard();
+  });
+}
+
 // A screen's handle is valid for a few minutes only: a page left open keeps its list current while it is looked at.
 const refreshMonitors = () => { if (!document.hidden && state.monitorsLoaded && Date.now() - state.monitorsAt > 5 * 60_000) loadMonitors({ quiet: true }).then(() => renderDetail()).catch(() => {}); };
 

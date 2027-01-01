@@ -1,6 +1,6 @@
 const errorCopy: [RegExp, string][] = [
   [/workspace packages no longer match its lockfile/i, 'Choose Rebuild'],
-  [/Headset Setup/i, 'Finish Headset Setup'],
+  [/no longer ready\. See Prerequisites|platform-tools \(adb\) are missing/i, 'A prerequisite is no longer ready'],
   [/no Quest|connect (?:one |a )?Quest|not connected over USB|USB debugging|allow debugging/i, 'Connect the headset by USB and allow debugging'],
   [/same Wi-Fi|no .*Wi-Fi/i, 'Connect the headset and PC to the same Wi-Fi'],
   [/did not draw|first (?:immersive )?frame|view was not confirmed/i, 'Put on the headset and check the app'],
@@ -81,7 +81,6 @@ const cueCopy: [RegExp, string][] = [
   [/ending the run in the middle/i, 'Stopping during recording'],
   [/stopping the app|closing any app/i, 'Closing the app'],
   [/copying UI Kit|copying the selected app|preparing an owned launch/i, 'Preparing the app'],
-  [/checking headset setup/i, 'Checking Headset Setup'],
   [/reopening the embedded app/i, 'Reopening without Wi-Fi'],
   [/checking prerequisites|preparing the selected check|preparing a fresh launch/i, 'Preparing the test'],
   [/^measurements recorded|^results$/i, 'Measurements recorded'],
@@ -92,13 +91,12 @@ const headsetPreparationCopy: [RegExp, string][] = [
   [/Android Browser Helper.*(?:missing|pin)/i, 'The Android Browser Helper is missing or changed'],
   [/toolchain is not configured|Headset builds need a reviewed Android toolchain/i, 'The Headset toolchain is unavailable'],
   [/signing (?:is not set up|operation is active|identity (?:changed|is invalid))/i, 'The app signing identity is not ready'],
-  [/Headset Setup is unavailable|Could not check packaging prerequisites/i, 'Could not check Headset Setup'],
-  [/no recorded Android platform-tools|Headset Setup record/i, 'Could not open Android platform-tools'],
+  [/Android tools record/i, 'Could not open Android platform-tools'],
   [/test package is already installed/i, 'The test app is already installed'],
   [/package result is outside/i, 'The package was written to an unexpected folder'],
   [/could not identify the installed test package/i, 'Could not verify the installed test app'],
 ];
-const headsetPreparationFailure = ['Could not check Headset Setup', 'Could not prepare the test app', 'Could not build the headset package', 'Could not install the test app', 'Could not verify the installed test app'];
+const headsetPreparationFailure = ['Could not prepare the test app', 'Could not build the headset package', 'Could not install the test app', 'Could not verify the installed test app'];
 
 export function testDialogMessage(text: string, error: boolean, question: boolean, headsetPreparation?: number) {
   const failed = error || /\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/|\b(?:Error|Exception):|\banswered \d{3}\b/i.test(text);
@@ -107,11 +105,19 @@ export function testDialogMessage(text: string, error: boolean, question: boolea
     if (reason) return reason;
   }
   const copy = (failed ? errorCopy : cueCopy).find(([pattern]) => pattern.test(text))?.[1];
-  if (copy && !(headsetPreparation !== undefined && copy === 'Finish Headset Setup')) return copy;
-  if (failed) return (headsetPreparation === undefined ? undefined : headsetPreparationFailure[headsetPreparation]) ?? 'See the log for details';
+  if (copy) return copy;
+  if (failed && headsetPreparation !== undefined) {
+    const label = ['Test app preparation failed', 'Package build failed', 'Test app install failed', 'Package verification failed'][headsetPreparation];
+    const reason = text.trim().replace(/^(?:Headset package did not finish:|(?:GET|POST|PUT|PATCH|DELETE)\s+\S+\s+answered\s+\d+:)\s*/i, '')
+      .replace(/(?:[a-z]:[\\/]|\\\\|\/(?!api\/))[\w.\\/ -]+/gi, '[path]')
+      .split(/(?<=[.!?])\s|[\r\n]/, 1)[0].replace(/[.!?]+$/, '').trim();
+    if (label && reason) return `${label}: ${reason.slice(0, Math.max(0, 80 - label.length))}. See log`;
+    return headsetPreparationFailure[headsetPreparation] ?? 'See the log for details';
+  }
+  if (failed) return 'See the log for details';
   // A question is always shown in its own words, so the person knows what each answer means. Free-form tool progress can
   // contain identifiers and local details, so it is never shown.
   const line = text.trim().replace(/\s+/g, ' ');
   if (question && line) return line[0].toUpperCase() + line.slice(1).replace(/\.$/, '');
-  return 'Test in progress';
+  return 'Running';
 }

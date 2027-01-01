@@ -15,13 +15,14 @@ export class BrowserShutdowns {
   #ending = new Map<Promise<void>, () => void>();
 
   /**
-   * Registers a browser as it starts and returns the function its test calls to end it. `closed` settles once no process
-   * holds the browser's diagnostic pipe any longer, which a Chrome helper can keep after the browser process exits.
+   * Registers a browser as it starts and returns the function its test calls to end it, which resolves once it has ended.
+   * `closed` settles once no process holds the browser's diagnostic pipe any longer, which a Chrome helper can keep after
+   * the browser process exits.
    */
-  launched(child: ChildProcess, closed: Promise<void>, browser: LaunchedBrowser): () => void {
+  launched(child: ChildProcess, closed: Promise<void>, browser: LaunchedBrowser): () => Promise<void> | undefined {
     let started = false, abandoned = false;
     const end = (force: boolean) => {
-      if (started) return;
+      if (started) return undefined;
       started = true;
       this.#unended.delete(end);
       const removal = (async () => {
@@ -37,6 +38,7 @@ export class BrowserShutdowns {
       });
       // Keep a failed ending until the file reports it, even if it failed before the final test finished.
       void removal.then(() => this.#ending.delete(removal), () => undefined);
+      return removal;
     };
     this.#unended.add(end);
     return () => end(false);

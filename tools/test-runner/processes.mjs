@@ -21,6 +21,19 @@ export async function processSnapshot(parent, { signal } = {}) {
   return { running: new Set(found.running), naming: found.naming };
 }
 
+const TABLE = "$ErrorActionPreference = 'Stop'; ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate | " +
+  "ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; name = [string]$_.Name; " +
+  "created = $(if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }) } })";
+
+/** Every running process as { pid, ppid, name, created } (its start, in epoch milliseconds). Windows only; elsewhere none is known. */
+export async function processTable() {
+  if (process.platform !== 'win32') return [];
+  const output = await new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', TABLE],
+    { windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 },
+    (error, stdout, stderr) => error ? reject(new Error(`Could not list processes: ${stderr.trim() || error.message}`)) : resolve(stdout)));
+  return JSON.parse(output.trim());
+}
+
 /**
  * A check, per process id, of whether the process may still run. Only a positive "no such process" is gone. An id the
  * system refuses to open on Windows counts as running only when the listing names it; a listing that fails keeps it.

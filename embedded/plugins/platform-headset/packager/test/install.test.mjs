@@ -120,6 +120,8 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
    const core=path.join(cwd,'node_modules','@bubblewrap','core');await fs.mkdir(path.join(core,'dist'),{recursive:true});await fs.writeFile(path.join(core,'dist','index.js'),'module.exports={};');await fs.writeFile(path.join(core,'LICENSE'),'Apache License 2.0');},
   gradle:async(command,dir,env)=>{const jar=path.join(env.GRADLE_USER_HOME,'caches','modules-2','files-2.1','agp.jar');await fs.mkdir(path.dirname(jar),{recursive:true});await fs.writeFile(jar,'jar');await fs.writeFile(path.join(env.GRADLE_USER_HOME,'caches','modules-2','modules-2.lock'),'');},
   buildApk:async(o,toolchain,run)=>{assert.equal(o.metaHelper,helper,'the warm-up build receives the verified helper handle');modes.push(path.basename(o.projectDir));assert.equal(Object.hasOwn(o,'embed'),false);assert.equal(toolchain.gradleCommand,path.join(f.config,'tools',`gradle-${GRADLE.version}`,'bin','gradle.bat'));await run(toolchain.gradleCommand,o.projectDir,{GRADLE_USER_HOME:o.cacheDir},()=>{});}});
+ // The panel's install window counts these, (2/3), in its title.
+ assert.deepEqual(lines.filter(line=>line.startsWith('Step ')),['Step 1 of 3: library','Step 2 of 3: gradle-cache','Step 3 of 3: toolchain']);
  const descriptor=JSON.parse(await fs.readFile(path.join(f.config,'toolchain.json'),'utf8')),root=path.join(f.config,descriptor.root);
  // The notice is the reviewed Apache-2.0 text, not the stub npm wrote into the package.
  assert.equal(await fs.readFile(path.join(root,'node_modules','@bubblewrap','core','LICENSE'),'utf8'),await fs.readFile(new URL('../toolchain/LICENSE.bubblewrap',import.meta.url),'utf8'));
@@ -137,7 +139,8 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
  assert.equal(Object.hasOwn(descriptor,'embeddedWebViewVersion'),false);
  assert.deepEqual(saved,[{toolchainConfigured:true,toolchainFile:'toolchain.json'}]);
  const status=await p.setupStatus();
- assert.deepEqual(status.steps.map(s=>s.state),['ready','ready','ready','ready','ready','missing'],'platform-tools is the one step not installed here');
+ // The panel runs the Android SDK's adb when no separate platform-tools are recorded, so the row agrees with it.
+ assert.deepEqual(status.steps.map(s=>s.state),['ready','ready','ready','ready','ready','ready'],'the Android SDK\'s adb makes platform-tools ready');
  await installPlatformTools(f.context,{log(){},fetchImpl:async()=>body(Buffer.from('not platform-tools')),extract:async(archive,into)=>{await fs.mkdir(path.join(into,'platform-tools'),{recursive:true});await fs.writeFile(path.join(into,'platform-tools','adb.exe'),'');await fs.writeFile(path.join(into,'platform-tools','adb'),'');}}).catch(error=>assert.match(error.message,/does not match the pinned SHA-256/));
  assert.equal(await installedPlatformTools(f.context),null,'a download that fails its checksum installs nothing');
  for(const name of ['adb.exe','adb']){await fs.mkdir(path.join(f.config,'tools',`platform-tools-${PLATFORM_TOOLS.version}`),{recursive:true});await fs.writeFile(path.join(f.config,'tools',`platform-tools-${PLATFORM_TOOLS.version}`,name),'');}
@@ -145,6 +148,11 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
  const done=await p.setupStatus();
  assert.equal(done.state,'ready');assert.deepEqual(done.steps.map(s=>s.state),['ready','ready','ready','ready','ready','ready']);
  assert.equal(done.steps.at(-1).id,'platform-tools');assert.equal(done.steps.at(-1).termsUrl,PLATFORM_TOOLS.license);
+ // A tool recorded at another version than the one pinned counts as missing, and its row offers an update.
+ const installed=JSON.parse(await fs.readFile(path.join(f.config,'installed.json'),'utf8'));
+ await fs.writeFile(path.join(f.config,'installed.json'),JSON.stringify({...installed,platformTools:{...installed.platformTools,version:'35.0.2'}}));
+ const older=(await p.setupStatus()).steps.at(-1);
+ assert.deepEqual([older.state,older.update,older.detail],['missing',true,`Needs update to ${PLATFORM_TOOLS.version}`]);
  assert.ok(lines.some(l=>/Offline Gradle cache ready/.test(l)));
 });
 

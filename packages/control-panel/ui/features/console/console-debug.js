@@ -74,7 +74,8 @@ export function createConsoleDebug({ origin, elements }) {
     if (!saved && !settings().problem(p.id)) void settings().ensure(p.id).catch(() => {});
     // A running app shows what it was started with, whatever is saved meanwhile; without the overlay only the widgets here follow.
     if (active() && run.projectId === p.id && Array.isArray(run.debugLayoutIds)) return { layoutIds: run.debugLayoutIds.length ? run.debugLayoutIds : saved?.values?.debug?.layoutIds, on: !!run.debugLayoutIds.length };
-    return { layoutIds: saved?.values?.debug?.layoutIds, on: !!saved?.debugOverlayEnabled };
+    // The overlay is a Desktop Run value; without one the app's own choice applies, as the panel reads it.
+    return { layoutIds: saved?.values?.debug?.layoutIds, on: !!(saved?.values?.debug?.overlay ?? saved?.defaults?.overlay ?? saved?.debugOverlayEnabled) };
   }
   /** Layouts composed as the overlay draws them: each card carries the items its layout leaves out (`hide`). */
   const composeShown = layouts => composeLayouts(layouts.map(layout => view.presetsModule.shownPreset(layout)));

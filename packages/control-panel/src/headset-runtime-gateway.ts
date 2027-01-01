@@ -13,6 +13,8 @@ export interface HeadsetRuntimeIdentity { packageId: typeof HEADSET_RUNTIME_ID; 
 const cookie = 'xrb-headset-run';
 const SESSION_ROUTE = '/__xrb-headset/reload';
 const FRAME_ROUTE = '/api/headset/frame';
+/** Largest body either receiver takes for a frame report; the histogram grows with every new 0.5 ms bin, up to about 3 KB. */
+export const HEADSET_FRAME_REPORT_LIMIT = 4096;
 const capHeaders = new Set(['content-type', 'content-length', 'content-encoding', 'cache-control', 'etag', 'last-modified', 'content-range', 'accept-ranges', 'location', 'vary', 'cross-origin-resource-policy']);
 const assetHeaders = new Set(['accept', 'accept-encoding', 'range', 'if-none-match', 'if-modified-since', 'if-range']);
 const hasGzip = (header: string | undefined) => header?.split(',').some(entry => {
@@ -33,6 +35,8 @@ interface GatewayOptions {
   dev: boolean;
   matchLaunch(address: URL): boolean;
   frame(input: HeadsetReport | null): number;
+  /** A frame report over the limit was dropped without an answer. */
+  oversized?(bytes: number, limit: number): void;
   reload(): void;
   progress?: HeadsetGatewayActivity;
   /** Fixed, redacted measurements for the current attempt only. */
@@ -116,7 +120,9 @@ export async function openHeadsetRuntimeGateway(options: GatewayOptions, prepare
         let bytes = 0;
         let data = '';
         try {
-          for await (const chunk of req) { bytes += chunk.length; if (bytes > 256) { req.destroy(); return; } data += chunk; }
+          // Count past the limit, up to a cap, so a drop says how large the report was.
+          for await (const chunk of req) { bytes += chunk.length; if (bytes > 16 * HEADSET_FRAME_REPORT_LIMIT) break; if (bytes <= HEADSET_FRAME_REPORT_LIMIT) data += chunk; }
+          if (bytes > HEADSET_FRAME_REPORT_LIMIT) { options.oversized?.(bytes, HEADSET_FRAME_REPORT_LIMIT); req.socket.destroy(); return; }
           return finish(options.frame(JSON.parse(data)));
         } catch { return finish(400); }
       }
