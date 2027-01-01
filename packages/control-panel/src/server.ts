@@ -763,6 +763,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('cache-control', 'no-store');
       return sendJson(res, 200, choice);
     }
+    if (await panel.route(method, api, req, res)) return;
     throw new HttpError(404, `no route ${method} ${url.pathname}`);
   }
 
