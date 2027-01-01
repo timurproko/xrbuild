@@ -78,7 +78,7 @@ When a ready pull request's CI run fails only because control-panel test files f
 
 ## Nightly regression and triage
 
-The scheduled run (01:17 UTC) is the full regression: every job runs, including **Host build and tests** and the control-panel groups. Each failed job names its failing tests with the node test runner's `✖ failing tests:` block, and each failing test job uploads `failed-tests.json` as the artifact `failed-tests-<job>`, listing the failing files (the bisect's input) and one record per test (file, line, test name and job); a control-panel group uploads `failed-test-names-control-panel-<group>` instead, and the planner's rerun record is `failed-tests-<job>-<group>`, written by the shared record step. A job whose failure names no node test uploads one record naming the job.
+The scheduled run is the full regression. It is the first of nine hourly tries (18:17 to 02:17 Warsaw time) created after 02:00 Warsaw time, so it normally starts near 2 AM Warsaw; the other tries end green within a minute. Every job runs, including **Host build and tests** and the control-panel groups. Each failed job names its failing tests with the node test runner's `✖ failing tests:` block, and each failing test job uploads `failed-tests.json` as the artifact `failed-tests-<job>`, listing the failing files (the bisect's input) and one record per test (file, line, test name and job); a control-panel group uploads `failed-test-names-control-panel-<group>` instead, and the planner's rerun record is `failed-tests-<job>-<group>`, written by the shared record step. A job whose failure names no node test uploads one record naming the job.
 
 The **Nightly triage** workflow runs after a failed scheduled run on main:
 

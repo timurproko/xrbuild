@@ -15,8 +15,11 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
+  # Nine hourly tries from 18:17 to 02:17 Warsaw time. GitHub may create a scheduled run hours after its cron time, so the
+  # gate job lets only the first try created after 02:00 Warsaw time run the full regression; the others end green.
   schedule:
-    - cron: '17 1 * * *'
+    - cron: '17 0-2,18-23 * * *'
+      timezone: Europe/Warsaw
   workflow_dispatch:
 
 permissions:
@@ -29,8 +32,17 @@ concurrency:
   cancel-in-progress: ${{ github.run_attempt == '1' }}
 
 jobs:
+  gate:
+    name: Nightly gate
+    if: github.event_name == 'schedule'
+    permissions: { actions: read, contents: read }
+    uses: timurproko/MyWorkflows/.github/workflows/nightly-gate.yml@main
+    with: { at: "02:00", timezone: Europe/Warsaw, tools_ref: main }
+
   plan:
     name: Plan
+    needs: [gate]
+    if: ${{ !cancelled() && (needs.gate.result == 'skipped' || needs.gate.outputs.run == 'true') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -555,7 +567,7 @@ jobs:
     # result; the shared action only reads checks to verify the attempt.
     name: CI required
     # Still collect failed needs, but never publish a failure for a cancelled/superseded run.
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name != 'schedule' || needs.plan.result != 'skipped') }}
     needs: [plan, names, node, control-panel, embedded, public-build, native]
     runs-on: ubuntu-latest
     permissions:

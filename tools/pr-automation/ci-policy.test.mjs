@@ -159,7 +159,6 @@ test('the host build is nightly_only, so a pull request or a push to main never 
   const gate = native.match(/^    if: (.+)$/m)?.[1];
   assert.equal(gate, "${{ fromJSON(needs.plan.outputs.jobs).native == 'run' }}");
   assert.doesNotMatch(ci, /inputs\.native/, 'the host build no longer has its own dispatch input');
-  assert.match(ci, /cron: '17 1 \* \* \*'/);
   assert.match(ci, /^  workflow_dispatch:$/m);
   assert.match(native, /uses: actions\/cache@/);
   assert.match(native, /^          path: \.cache\/native-deps$/m, 'the fetched core native dependencies are cached from .cache/native-deps');
@@ -402,9 +401,20 @@ test('every Chrome step of the Host build and tests job keeps its scratch below 
   for (const step of chrome) assert.match(step, /^          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/[\w-]+$/m, step.split('\n', 1)[0]);
 });
 
+// Source: the captain's request that the nightly full run be created around 2 AM so it is processed by 6 AM. GitHub may create
+// a scheduled run hours late, so the schedule has hourly tries and the shared gate lets only the first one after 2 AM run.
+test('the nightly full run is created at the first try after 2 AM Warsaw time, through the shared gate', () => {
+  assert.match(ci, /schedule:\n    - cron: '17 0-2,18-23 \* \* \*'\n      timezone: Europe\/Warsaw\n/);
+  assert.match(ci, /gate:\n    name: Nightly gate\n    if: github\.event_name == 'schedule'\n    permissions: \{ actions: read, contents: read \}\n    uses: timurproko\/MyWorkflows\/\.github\/workflows\/nightly-gate\.yml@main\n    with: \{ at: "02:00", timezone: Europe\/Warsaw, tools_ref: main \}/);
+  assert.match(job('plan'), /^    needs: \[gate\]$/m);
+  assert.match(job('required'), /\(github\.event_name != 'schedule' \|\| needs\.plan\.result != 'skipped'\)/, 'a held-back try must not fail CI required');
+});
+
 test('only a scheduled default-branch failure automatically enters nightly triage, through the shared reusable workflow', () => {
   assert.match(triage, /github\.event\.workflow_run\.event == 'schedule' && github\.event\.workflow_run\.head_branch == github\.event\.repository\.default_branch/);
   assert.match(triage, /workflows: \[CI\]/);
+  // Without queue: max, GitHub may cancel a waiting triage and skip a failing night's triage.
+  assert.match(triage, /concurrency:\s*\n\s*group: nightly-triage\s*\n\s*queue: max/);
   assert.match(triage, /uses: timurproko\/MyWorkflows\/\.github\/workflows\/nightly-triage\.yml@main/);
   // The shared input is a string; workflow_run.id is a number, which GitHub's type check rejects without format().
   assert.match(triage, /run_id: \$\{\{ format\('\{0\}', github\.event\.workflow_run\.id \|\| inputs\.run_id\) \}\}/);
