@@ -11,7 +11,7 @@ when the layer ignores depth values and the extension exists; otherwise it draws
   Render scale, so it holds through the live remake.
 - The profiler runs `ovrgpuprofiler -t -v` once per Foveation step after its readback. Detailed mode (`-e`) is enabled only
   when a trace holds no surface, and turned off (`-d`) at the end. The trace format is Meta's documented one; a trace with no
-  eye surface leaves the lane "not judged" rather than failed.
+  eye surface leaves the lane "not judged" and a missing reading, so the run reads incomplete rather than failed or done.
 - A lane that Foveation did not reach is a finding, not a failure: the check passes on producing the lane line.
 
 ## Risks

@@ -14,11 +14,11 @@ During each Foveation hold the Render check SHALL run Meta's `ovrgpuprofiler -t 
 
 #### Scenario: The profiler cannot trace the page
 - **WHEN** a trace holds no eye surface
-- **THEN** the lane keeps its readback lines, says no GPU trace, and the check does not fail
+- **THEN** the lane keeps its readback lines, says no GPU trace, and the run reads incomplete, never done
 
 ### Requirement: Each Foveation lane ends with whether Foveation reached the drawing
 
-Each lane SHALL end with one line saying whether Foveation reached the drawing (coarser bins at 1, none at 0) and the eye surface ms at 0 and 1. The check SHALL pass on that line; a lane without a trace reads not judged.
+Each lane SHALL end with one line saying whether Foveation reached the drawing (coarser bins at 1, none at 0) and the eye surface ms at 0 and 1. The check SHALL pass on that line, whether or not Foveation reached the drawing; a lane without a trace reads not judged and is a missing reading.
 
 #### Scenario: Foveation reaches the drawing
 - **WHEN** the trace at Foveation 1 has bins with a Fov factor above 1 and the trace at 0 has none
