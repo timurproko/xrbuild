@@ -144,8 +144,8 @@ test('Display shows the Environment Color under VR Output, saves each edit and k
   });
 });
 
-// While a Headset VR app runs, the Display swatch keeps the confirmed Color and is disabled saying Refreshing until the headset's frame
-// confirms a pick; a pick nothing confirms ends in a warning with the swatch usable again, also for a pick a reloaded panel adopts.
+// A synthetic draw report exercises the real settings receipt, not a headset renderer: the swatch keeps the confirmed Color and is disabled
+// saying Refreshing until that receipt arrives, and an unconfirmed pick, also one a reloaded panel adopts, warns at its original deadline.
 test('Display swatch while the app runs: confirmed Color stays, Refreshing holds it, an unconfirmed pick warns, a reloaded panel adopts a pending pick', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const f = await componentSettingsFixture(t), panel = f.server.panel as any;
   panel.packagers = { found: [{ dir: f.core, packager: headsetPackager as any, run: HEADSET_DECLARATION }], problems: [] };
@@ -194,12 +194,19 @@ test('Display swatch while the app runs: confirmed Color stays, Refreshing holds
     await until(`${settings}.includes('Could not confirm Environment') && !${swatch}.disabled`, 14000);
     assert.equal(await evaluate(`${swatch}.dataset.colorValue`), '#aa5522', 'the warning leaves the confirmed Color shown');
 
-    // A reloaded panel adopts a pick that is still waiting, then warns for it when it runs out.
+    // A reloaded panel adopts a pick that is still waiting: the confirmed Color stays, and the warning comes at the pick's original deadline, not a renewed one.
     await pick('#884422');
     for (let i = 0; i < 100 && (await held()).environment?.color !== '#884422'; i++) await sleep(50);
+    const sent = (await held()).environment?.sent as number;
     assert.equal((await held()).environment?.color, '#884422', 'the host holds the pick before the panel reloads');
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `const read = fetch; window.fetch = async (...args) => { const response = await read(...args); if (String(args[0]).endsWith('/runtime-settings') && !args[1]?.method) response.clone().json().then(data => { if (data?.headset?.environment?.color === '#884422') setTimeout(() => { window.__adopted = true; }, 0); }); return response; };` });
+    await sleep(3000);
     await open(true);
+    await until(`window.__adopted === true`);
+    assert.deepEqual(await evaluate(`[${swatch}.dataset.colorValue, ${swatch}.disabled, ${settings}.includes('Refreshing')]`), ['#aa5522', true, true], 'the reloaded panel keeps the confirmed Color while the adopted pick refreshes');
     await until(`${settings}.includes('Could not confirm Environment') && !${swatch}.disabled`, 14000);
+    assert.ok(Date.now() - sent < 9500, 'the warning follows the original send deadline, not a new wait from the reload');
     assert.equal(await evaluate(`${swatch}.dataset.colorValue`), '#aa5522');
+    assert.equal((await run.view('launcher')).values.general.environment?.color, '#336699', 'none of the live picks was saved');
   });
 });
