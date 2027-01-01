@@ -54,11 +54,11 @@ export function readBenchUsage(workspace, timeoutMs = 60000) {
 export const smoothingAvailable = plugins => plugins.some(p => p.owner === SMOOTHING.owner && p.id === SMOOTHING.id && p.available);
 
 /**
- * The bench:hands commands a part uses: every one in `all`, or at least one of `any`. The turn and tune checks read them
- * before they record, whichever part runs; All steps of tune compares with each of them.
+ * The bench:hands commands a part uses: every one in `all`, or at least one of `any`. The Turn wait tests and the tune
+ * check read them before they replay or record, whichever part runs; All steps of tune compares with each of them.
  */
 export function benchCommandsFor(check, part = 'all') {
-  if (check === 'turn') return { all: ['turn'], any: [] };
+  if (familyOf(check) === 'turn') return { all: ['turn'], any: [] };
   if (check !== 'tune') return { all: [], any: [] };
   const each = [['turn'], ['fresh'], ['sweep', 'latencyVariants']];
   if (part === 'all') return { all: each.flat(), any: [] };

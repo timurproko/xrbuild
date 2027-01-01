@@ -37,6 +37,7 @@ import { analyseTimeline, fmt, median, pct, timelineReading, timelineReport } fr
 import { headsetPackageAdb, headsetPackageCheck, SERVING_S } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
 import { wakeCheck } from './wake.mjs';
+import { closeRunningApp, folderSize, keptRecording } from './camera-tests.mjs';
 import { connectionCheck, panelAdb } from './connection.mjs';
 import { YES_NO, yesNoOther, isYes } from './answers.mjs';
 import { recordingsCheck } from './recordings-check.mjs';
@@ -79,9 +80,9 @@ export const CHECKS = withSplits([
   { id: 'hands', title: 'Hands', seconds: 60, about: s => `move a hand for ${s} s; records page and hand rates and the app logs`, minutes: 2 },
   { id: 'delay', title: 'Hand delay', about: () => '60-second hand timeline from camera to display', minutes: 2 },
   { id: 'sync', title: 'Sync render with tracking', about: () => 'on for 60 s, then off for 40 s, with the hand timeline', minutes: 3 },
-  { id: 'record', title: 'Camera recording', seconds: 20, about: s => `records the cameras for ${s} s for bench:hands to replay; no app runs`, minutes: 2 },
+  { id: 'record', title: 'Camera recording', seconds: 20, about: s => `records the cameras for ${s} s for the Turn wait and Tracker tuning tests to replay; no app runs`, minutes: 2 },
   { id: 'eyewidth', title: 'Eye width Full and Panel', about: () => `Full for ${EYE_WIDTH_S} s, then Panel for ${EYE_WIDTH_S} s, then asks what you saw`, minutes: 3 },
-  { id: 'turn', title: 'Turn wait', seconds: 20, about: s => `records the cameras for ${s} s, then replays them with the turn wait off and on`, minutes: 12 },
+  { id: 'turn', title: 'Turn wait', about: () => 'replays the newest Camera recording with the turn wait off and on', minutes: 10 },
   { id: 'tune', title: 'Tracker tuning', seconds: 20, about: s => `records the cameras for ${s} s, then compares turn wait, fresh frames, second-hand search, depth sample and smoothing on TensorRT and CUDA`, minutes: 90 },
   { id: 'scene', title: 'Scene detail High, Medium and Low', about: () => `${SCENE_S} s at each level while you move a hand; the app restarts for each level`, minutes: 6 },
   { id: 'cameraview', title: 'Camera view off and on', about: () => `the hands check with the camera view off, then on, ${CAMERA_VIEW_S} s each; records tracking fps and each camera's frames a second`, minutes: 4 },
@@ -108,7 +109,7 @@ export const CHECKS = withSplits([
 export const numberOf = (c, i) => c.number ?? i + 1;
 function captureSeconds(test, part) {
   const check = { ...test, id: familyOf(test.id) };
-  if (['turn','tune'].includes(check.id)) return part === 'capture' ? check.seconds : undefined;
+  if (check.id === 'tune') return part === 'capture' ? check.seconds : undefined;
   if (check.id === 'eyewidth') return part === 'visual' ? undefined : EYE_WIDTH_S;
   if (check.id === 'sync') return part === 'on' ? 60 : 40;
   if (check.id === 'headset-package') return part === 'three-min' ? SERVING_S : undefined;
@@ -294,12 +295,15 @@ export class AppRun {
     await this.stopRun();
   }
 
-  /** Asks the panel to stop the app it runs and waits up to 30 s for it to close. */
-  async stopRun() {
-    if (context().ownedOnly) {
-      const state = await this.state();
-      if (state.phase === 'idle' || !this.started || state.projectId !== this.project?.id) return;
-      await api(this.port, 'POST', '/api/run/stop-owned', { projectId: this.project.id, startedMs: this.startedMs ?? state.startedMs });
+  /**
+   * Asks the panel to stop the app it runs and waits up to 30 s for it to close. Under Debug Tests it stops only the app
+   * the check started, or the one whose run state is `agreed`, which the person agreed to close.
+   */
+  async stopRun(agreed = null) {
+    if (context().ownedOnly || agreed) {
+      const state = agreed ?? await this.state();
+      if (!agreed && (state.phase === 'idle' || !this.started || state.projectId !== this.project?.id)) return;
+      await api(this.port, 'POST', '/api/run/stop-owned', { projectId: state.projectId, startedMs: agreed ? state.startedMs : this.startedMs ?? state.startedMs });
     } else await api(this.port, 'POST', '/api/run/stop', {});
     for (let i = 0; i < 60; i++) { if ((await this.state()).phase === 'idle') return; await sleep(500); }
     throw new Error('Could not close the owned app within 30 seconds.');
@@ -1178,25 +1182,22 @@ const RUNNERS = {
       results: [
         `Recording: ${folder}`,
         `${files} files, ${(bytes / 1e9).toFixed(2)} GB (about 1 GB per camera for 20 s).`,
-        'It holds camera images and stays on this PC: keep the raw files local. The agent replays the recording here with bench:hands run --recording <that folder>.',
+        'It holds camera images and stays on this PC: keep the raw files local. The Turn wait and Tracker tuning tests replay the newest Camera recording.',
       ],
     };
   },
 
-  // Every engine and turn wait setting replays the same recording in one bench:hands turn call, so the runs differ by
-  // those settings alone. bench:hands starts its own host with Sync render with tracking on, not the panel's app.
+  // Each Turn wait test replays the kept Camera recording on its engine in one bench:hands turn call, the turn wait off,
+  // then on, so its runs differ by that setting alone. bench:hands starts its own host with Sync render with tracking on.
   async turn(run, options, step) {
+    const engine = selectedParts(options.check, options.part)[0].id === 'cuda' ? 'cuda' : 'tensorrt';
     step('checking that this PC has what the comparison needs');
-    const needs = await benchPreflight(run, { requires: ['turn'] });
-    begin(options, 'capture');
-    const folder = await recordStep(run, options, step);
-    if (options.part === 'capture') return { results: [`Recording: ${folder}`] };
-    const engines = TURN_ENGINES.filter(engine => wants(options, engine === 'cuda' ? 'cuda' : 'trt'));
-    const total = engines.length * 2;
-    step(`replaying the recording ${total} times: ${TURN_ENGINES.map(e => ENGINE_NAMES[e]).join(', then ')}, each with the turn wait off, then on. You can stop moving: each run shows the app on the display for about a minute, after the graphics card cools. Leave this window open.`);
+    const needs = await benchPreflight(run, { requires: ['turn'] }), recording = keptRecording(run, options);
+    await closeRunningApp(run, step, 'the replays have the graphics card to themselves');
+    step(`replaying the recording twice on ${ENGINE_NAMES[engine]}, with the turn wait off, then on. You can stop moving: each run shows the app on the display for about a minute, after the graphics card cools. Leave this window open.`);
     const tag = tagOf(options);
-    const replay = await replayComparison(run, 'turn', { args: replayArgs('turn', folder, tag, needs, `--engines ${engines.join(',')}`), total, tag });
-    return { phases: [], results: turnResults({ recording: { folder, ...folderSize(folder) }, table: replay.table, runs: replay.runs, saved: replay.saved }), appendix: runReports(replay.runs), faults: replay.faults, missing: replay.missing };
+    const replay = await replayComparison(run, 'turn', { args: replayArgs('turn', recording.folder, tag, needs, `--engines ${engine}`), total: 2, tag, engine });
+    return { phases: [], results: turnResults({ recording, table: replay.table, runs: replay.runs, saved: replay.saved }), appendix: runReports(replay.runs), faults: replay.faults, missing: replay.missing };
   },
 
   // One recording, every comparison. The turn and fresh frames replays and one sweep per engine run one after another,
@@ -1672,12 +1673,10 @@ async function runBench(workspace, args, log, { quiet = false, onLine, tick } = 
   return { code, lines };
 }
 
-/** Closes any app and records the cameras into a folder named after the log, for the record and turn checks. */
+/** Closes any app, once the person agrees, and records the cameras into a folder named after the log, for the record and tune checks. */
 async function recordStep(run, options, step) {
   const seconds = secondsOf(options.check, options);
-  // The recorder opens the cameras itself, so no app may hold them while it runs.
-  step('closing any app XR Build is running, so the recorder can open the cameras');
-  await run.stopAny();
+  await closeRunningApp(run, step, 'the recorder can open the cameras');
   run.note('If the Hands page in XR Build shows Stop, press it too: its live view holds the cameras as well.');
   if (!hasBench(run.workspace)) throw new Error(`The XR Build workspace (${run.workspace ?? 'unknown'}) has no bench:hands command, so this check cannot record the cameras.`);
   requireBenchExe(run.workspace);
@@ -1738,7 +1737,7 @@ async function benchPreflight(run, { requires = [], anyOf = [] }) {
 }
 
 // Each replay's result files carry this tag so they sit in the workspace's bench/results beside earlier runs.
-const tagOf = options => path.basename(options.logFile, '.txt').replace(/^pc-check-(?:turn|tune)-/, 'pc-check-');
+const tagOf = options => path.basename(options.logFile, '.txt').replace(`pc-check-${options.check}-`, 'pc-check-');
 
 // `bench:hands sweep --latency-variants` runs 7 configurations at each of its 2 tracking rates.
 const SWEEP_RUNS = 14;
@@ -1757,7 +1756,7 @@ const RUN_NAMES = {
  * its lines and each run's result file (and, for turn and fresh, report and the comparison file saved). Throws when it stops.
  */
 async function replayComparison(run, command, { args, total, tag, engine }) {
-  const io=context(), partFor=key=>io.check==='turn' ? (key==='cuda'?'cuda':'trt') : `${['turn','fresh','sweep'].indexOf(command)}-${key}`;
+  const io=context(), partFor=key=>familyOf(io.check)==='turn' ? (key==='cuda'?'cuda':'trt') : `${['turn','fresh','sweep'].indexOf(command)}-${key}`;
   let current = null, n = 0, lastPart;
   const startPart=key=>{
     if (!TURN_ENGINES.includes(key)) return;
@@ -1881,19 +1880,9 @@ function readJson(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
 }
 
-function folderSize(folder) {
-  let files = 0, bytes = 0;
-  for (const entry of fs.readdirSync(folder, { withFileTypes: true, recursive: true })) {
-    if (!entry.isFile()) continue;
-    files++;
-    bytes += fs.statSync(path.join(entry.parentPath, entry.name)).size;
-  }
-  return { files, bytes };
-}
-
 // A full run's numbered steps: finding the panel, closing the app and the results, and the check's own. Mode: its lane's start, three worn holds and two live switches; Embedded package: checking the prepared package, restoring Wi-Fi and the forward, one put-on for its library and Wi-Fi off steps, the Wi-Fi off step's own and, for the 3-minute step, its wait (with a put-on, a launch and a second instruction when it runs alone); Microphone: its start and the headset's Stop;
 // Input choices: each start, and when the person answers, what collectInputs numbers; App launch: Open, Relaunch and, on Browser and Desktop, Stop while launching, a second press and each monitor (one step for all monitors), which with finding the panel, closing and the results make 8 on Browser and Desktop and 5 on Headset; Recorder photo and Hands: its five; Headset stereo photos: on each link, its start and four live switches; WebXR Hands: the Browser's start, App launch's Open, its take and its ending, and on each link its start, two live switches and two takes. A relaunch repeats steps, so the total grows rather than being passed.
-const STEP_COUNTS = { wake: 5, connection: (_, options) => 3 + selectedParts(options.check, options.part).length, 'headset-package': (_, options) => { const ids = selectedParts('headset-package', options.part).map(part => part.id), worn = ids.includes('library') || ids.includes('offline'); return 3 + (worn ? 1 : 0) + (ids.includes('offline') ? 1 : 0) + (ids.includes('three-min') ? (worn ? 1 : 3) : 0) + (ids.some(id => id !== 'library') ? 1 : 0); }, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: (_, options) => 3 + 2 * selectedParts(options.check, options.part).length, render: (_, options) => 3 + RENDER_VARIANTS.filter((v, i) => wants(options, stepsOf('render')[i].id)).reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 9, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: (_, options) => 3 + selectedParts('handlook', options.part).reduce((n, part) => n + (part.id === 'vr' ? 4 : 1), 0), 'pointer-input': (_, options) => 3 + 2 * selectedParts(options.check, options.part).length, launch: (_, options) => options.platform === 'headset' ? 5 : 8, recordings: 8, eyes: (_, options) => 3 + 5 * selectedParts('eyes', options.part).length, 'webxr-hands': (_, options) => 3 + selectedParts('webxr-hands', options.part).reduce((n, part) => n + (part.id === 'browser' ? 4 : 5), 0), 'voice-microphone': 5 };
+const STEP_COUNTS = { wake: 5, connection: (_, options) => 3 + selectedParts(options.check, options.part).length, 'headset-package': (_, options) => { const ids = selectedParts('headset-package', options.part).map(part => part.id), worn = ids.includes('library') || ids.includes('offline'); return 3 + (worn ? 1 : 0) + (ids.includes('offline') ? 1 : 0) + (ids.includes('three-min') ? (worn ? 1 : 3) : 0) + (ids.some(id => id !== 'library') ? 1 : 0); }, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 6, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: (_, options) => 3 + 2 * selectedParts(options.check, options.part).length, render: (_, options) => 3 + RENDER_VARIANTS.filter((v, i) => wants(options, stepsOf('render')[i].id)).reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 9, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: (_, options) => 3 + selectedParts('handlook', options.part).reduce((n, part) => n + (part.id === 'vr' ? 4 : 1), 0), 'pointer-input': (_, options) => 3 + 2 * selectedParts(options.check, options.part).length, launch: (_, options) => options.platform === 'headset' ? 5 : 8, recordings: 8, eyes: (_, options) => 3 + 5 * selectedParts('eyes', options.part).length, 'webxr-hands': (_, options) => 3 + selectedParts('webxr-hands', options.part).reduce((n, part) => n + (part.id === 'browser' ? 4 : 5), 0), 'voice-microphone': 5 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
@@ -1986,7 +1975,8 @@ async function captureCheck(options) {
       }
     }
     run.wear = context().wear;
-    if (!['record', 'mode'].includes(family) && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
+    // A Turn wait test's one step begins when its replay does (replayComparison).
+    if (!['record', 'mode', 'turn'].includes(family) && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
     outcome = await RUNNERS[family](run, options, step);
     context().signal?.throwIfAborted();
   };

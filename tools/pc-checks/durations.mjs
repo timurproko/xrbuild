@@ -52,7 +52,7 @@ export function declaredWaits(id) {
  * readings, replays and wearer answers measured or estimated from its last runs.
  */
 export const EXPECTED_S = {
-  hands: 85, delay: 89, sync: 127, record: 40, eyewidth: 140, turn: 640, tune: 5440, scene: 203, cameraview: 175, present: 177,
+  hands: 85, delay: 89, sync: 127, record: 40, eyewidth: 140, turn: 300, 'turn-cuda': 300, tune: 5440, scene: 203, cameraview: 175, present: 177,
   headset: 95, shake: 181, 'shake-smoothing': 269, handpresets: 133, render: 176, 'render-foveation': 168, wake: 258, 'headset-package': 250, mode: 79, inputs: 235,
   'installed-package': 85, recordings: 38, eyes: 95, 'webxr-hands': 144, handlook: 177, launch: 138, connection: 178, 'connection-wifi': 227,
   'voice-microphone': 63, 'pointer-input': 234, 'pointer-models': 161,
@@ -64,5 +64,4 @@ export const EXPECTED_S = {
  */
 export const OVER_LIMIT = {
   tune: 'Split by engine and setting: each TensorRT or CUDA comparison runs on its own, from one kept recording.',
-  turn: 'Split into Record (0:40), TensorRT (5:00) and CUDA (5:00), the replays reading a kept recording.',
 };

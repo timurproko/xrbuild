@@ -11,8 +11,11 @@ export function preparationFor(check: string, platform: string, part?: string): 
 export function wifiOnly(check: string, part?: string): boolean;
 /** What a test needs built, or brought by Update, before Play (build-needs.mjs). */
 export type BuildNeed = 'host' | 'hand-tracker' | 'camera-recorder' | 'bench-hands' | 'ascendis' | 'smoothing';
-/** What a test needs installed, built or brought by Update before Play, as the groups the panel lists under Prerequisites (parts.mjs). */
-export type PrerequisiteGroup = 'headset-setup' | 'adb' | 'xr-build-dev' | BuildNeed;
+/**
+ * What a test needs installed, built or brought by Update before Play, as the groups the panel lists under Prerequisites
+ * (parts.mjs); 'camera-recording' is a kept Camera recording result, which the replay tests read.
+ */
+export type PrerequisiteGroup = 'headset-setup' | 'adb' | 'xr-build-dev' | 'camera-recording' | BuildNeed;
 export function prerequisitesFor(check: string, platform: string, part?: string): PrerequisiteGroup[];
 /** The bench:hands commands, and sweep's option, as benchCommands names them. */
 export type BenchCommand = 'turn' | 'fresh' | 'sweep' | 'latencyVariants';
@@ -79,5 +82,8 @@ export interface CheckIO {
   launchReadings?: Partial<LaunchReadings>;
 }
 export function executeCheck(options: { id: string; check: string; part: string; app: string | null; platform: string; port: number; out: string; exe: string | null; render: null; step: null; tracking: null;
-  /** What Prerequisites prepared for this selection: the app's test copy, the test app package or the verified executable. */
-  prepared?: { copy?: { id: string; dir: string; folder: string; label: string }; package?: { apk: string; sha256: string; version: string }; exe?: unknown } }, io: CheckIO): Promise<string[]>;
+  /**
+   * What Prerequisites prepared for this selection: the app's test copy, the test app package, the verified executable or
+   * the folder of the newest kept Camera recording.
+   */
+  prepared?: { copy?: { id: string; dir: string; folder: string; label: string }; package?: { apk: string; sha256: string; version: string }; exe?: unknown; recording?: string } }, io: CheckIO): Promise<string[]>;

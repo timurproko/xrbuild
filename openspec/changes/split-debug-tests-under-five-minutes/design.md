@@ -35,16 +35,20 @@ declared waits and the tests still over five minutes, with the split that brings
   An unattended run reads no power, as before Play, and waits the 3 minutes. A split into Cable and the sleep would
   still declare six minutes of waits, so it was not chosen.
 - **Kept recording.** Turn wait and Tracker tuning replay the newest Camera recording the test archive keeps. It is a
-  Prerequisites row with a state, ready when a kept recording exists, and the panel hands its folder to the check, as
-  Prerequisites hands over a test copy. An unattended run names it with `--recording`.
+  Prerequisites row with a state, ready when a Camera recording result still holds its recording folder, and the panel
+  hands that folder to the check at Play in `prepared.recording`, as it hands over a test copy. The Turn wait tests then
+  record nothing, so each is its two replays: about five minutes with the graphics card's cooling.
 - **Ask before closing.** The camera tests read the panel's run before they close anything; with an app running they
-  ask one Yes or No question naming it, and No ends the test before anything is closed.
+  ask one Yes or No question naming it, and No ends the test before anything is closed. Yes closes it through the
+  panel's guarded stop, which stops only the run the question named. An unattended run closes it, as before.
 
 ## Risks / Trade-offs
 
 - [A kept recording from an older build replays with the current tracker] → The log names the recording it replayed,
   and Camera recording makes a new one in 40 s.
-- [Tracker tuning's sweep tests still take about 17 minutes] → They stay in the over-limit list with the bench:hands
-  option they need.
+- [Tracker tuning's sweep tests still take about 35 minutes each] → They stay in the over-limit list with the
+  bench:hands option they need.
+- [A Turn wait test's expected time is the five minutes itself] → Its two replays each wait for the graphics card to
+  cool first; a hot card can take a run past the limit, which the log's run times show.
 - [Declared waits count the principal waits of each step, as before] → A run whose readings all come late can take
   longer; the expected times are measured or estimated from the last runs.

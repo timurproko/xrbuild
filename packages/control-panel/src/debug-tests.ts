@@ -13,7 +13,7 @@ import { HttpError, readJson, sendJson } from './http.ts';
 import { runtimeBlock } from '../ui/shared/models/runtime-block.ts';
 import { brokenResult, missingResult, shareReading, stageOf } from './debug-test-readings.ts';
 import { BuildNeeds, type BuildPorts } from './debug-test-builds.ts';
-import { QUEST_ROWS, TestPreparation, type PreparationPorts, type PreparationSelection } from './debug-test-preparation.ts';
+import { QUEST_ROWS, TestPreparation, type Prepared, type PreparationPorts, type PreparationSelection } from './debug-test-preparation.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { diagnosticLog, diagnosticText } from './debug-test-diagnostics.ts';
 import { plainDirectoryParents, type ExclusiveLock } from './private-storage.ts';
@@ -51,8 +51,8 @@ type PrerequisitePorts = {
   /** The job once it ended. */
   wait(job: StartedJob): Promise<StartedJob>;
 };
-const RUNTIME = 'xr-build-dev', ADB = 'platform-tools', PRESETS = 'hands-presets';
-const RUNTIME_LABEL = 'XR Build Dev on the Quest', ADB_LABEL = 'Android platform-tools (adb)', PRESETS_LABEL = 'At least two saved Hands presets';
+const RUNTIME = 'xr-build-dev', ADB = 'platform-tools', PRESETS = 'hands-presets', RECORDING = 'camera-recording';
+const RUNTIME_LABEL = 'XR Build Dev on the Quest', ADB_LABEL = 'Android platform-tools (adb)', PRESETS_LABEL = 'At least two saved Hands presets', RECORDING_LABEL = 'Camera recording';
 /** A preparation row's button, as Play's refusal names it. */
 const VERBS = { build: 'Build', prepare: 'Prepare', install: 'Install', verify: 'Verify', setup: 'Set up' } as const;
 /** A failure's first line in a few words, with folder paths reduced to their last name. */
@@ -131,7 +131,8 @@ export class DebugTests {
       // Everything the test needs installed or built is ready before it starts, read again now; its window never installs,
       // rebuilds, updates or asks for a license.
       const unmet = (await this.prerequisites(spec.id, platform, part, true, app)).items.find(item => item.state !== 'ready');
-      if (unmet) throw new HttpError(409, `${unmet.label} is not ready. ${unmet.fix === 'rebuild' ? 'Rebuild' : unmet.fix === 'update' ? 'Update' : unmet.verb ? VERBS[unmet.verb] : 'Install'} it under Prerequisites.`);
+      if (unmet) throw new HttpError(409, unmet.state === 'blocked' && unmet.detail ? `${unmet.label} is not ready: ${unmet.detail}.`
+        : `${unmet.label} is not ready. ${unmet.fix === 'rebuild' ? 'Rebuild' : unmet.fix === 'update' ? 'Update' : unmet.verb ? VERBS[unmet.verb] : 'Install'} it under Prerequisites.`);
       if (exe) {
         const stat = await fs.promises.lstat(exe.file);
         if (!stat.isFile() || stat.size !== exe.size || stat.mtimeMs !== exe.mtime) throw new HttpError(409, 'The installed app changed. Choose it again.');
@@ -161,12 +162,13 @@ export class DebugTests {
     const port = this.ports.prerequisites, needs = prerequisitesFor(check, platform, part), groups = port ? needs : [], wifi = wifiOnly(check, part);
     const rows = async (identity?: SetupIdentity) => (await port!.setup(identity).catch(() => null))?.steps ?? [];
     // Each read is independent of the others, so they run at once: the page waits for the slowest, not for their sum.
-    const [prepared, setup, headset, built, presets] = await Promise.all([
+    const [prepared, setup, headset, built, presets, recording] = await Promise.all([
       this.preparation ? this.preparation.rows(this.selectionOf(check, platform, part, app), fresh, running) : [],
       port && groups.includes('headset-setup') ? rows(headsetPackageIdentity) : null,
       port && (groups.includes('adb') || groups.includes('xr-build-dev')) ? port.headset(wifi ? 'wifi' : 'cable').catch(() => null) : null,
       this.builds ? this.builds.rows(needs, check, part, fresh) : [],
-      port?.presets && check === 'handpresets' ? port.presets().catch(() => null) : undefined]);
+      port?.presets && check === 'handpresets' ? port.presets().catch(() => null) : undefined,
+      needs.includes(RECORDING) ? this.ports.archive.recording().catch(() => undefined) : null]);
     // The rows that need no headset come first, then those that read or change the Quest; the connected Quest is the last.
     const quest: TestPrerequisite[] = [];
     const items: TestPrerequisite[] = [];
@@ -193,6 +195,9 @@ export class DebugTests {
     items.push(...built);
     if (presets !== undefined) items.push(presets === null ? { id: PRESETS, label: PRESETS_LABEL, state: 'blocked', detail: 'Could not be checked' }
       : presets >= 2 ? { id: PRESETS, label: PRESETS_LABEL, state: 'ready' } : { id: PRESETS, label: PRESETS_LABEL, state: 'blocked', detail: `${presets === 1 ? 'One' : 'None'} saved. Add presets under Hands` });
+    // A replay test reads the newest Camera recording its results keep; the Camera recording test makes one.
+    if (needs.includes(RECORDING)) items.push(recording === undefined ? { id: RECORDING, label: RECORDING_LABEL, state: 'blocked', detail: 'Could not be checked' }
+      : recording ? { id: RECORDING, label: RECORDING_LABEL, state: 'ready' } : { id: RECORDING, label: RECORDING_LABEL, state: 'blocked', detail: 'Run Camera recording first' });
     items.push(...prepared.filter(item => !QUEST_ROWS.includes(item.id)), ...quest, ...prepared.filter(item => QUEST_ROWS.includes(item.id)));
     for (const item of items) {
       if (item.state === 'ready') this.failures.delete(item.id);
@@ -215,6 +220,7 @@ export class DebugTests {
     if (groups.includes('xr-build-dev')) quest.push(named({ id: RUNTIME, label: RUNTIME_LABEL }));
     if (this.builds) items.push(...this.builds.names(needs).map(named));
     if (port?.presets && check === 'handpresets') items.push(named({ id: PRESETS, label: PRESETS_LABEL }));
+    if (needs.includes(RECORDING)) items.push(named({ id: RECORDING, label: RECORDING_LABEL }));
     const prepared = this.preparation ? this.preparation.names(this.selectionOf(check, platform, part, app)).map(named) : [];
     items.push(...prepared.filter(item => !QUEST_ROWS.includes(item.id)), ...quest, ...prepared.filter(item => QUEST_ROWS.includes(item.id)));
     return { items, ready: false, installing: this.installing, checking: true };
@@ -254,7 +260,8 @@ export class DebugTests {
 
   private async execute(run: CheckRun, exe: string | null, signal: AbortSignal) {
     // What Prerequisites prepared for this selection; the check only starts the app with it.
-    const selection = this.selectionOf(run.check, run.platform, run.part, run.app), prepared = this.preparation?.handoff(selection) ?? {};
+    const selection = this.selectionOf(run.check, run.platform, run.part, run.app), prepared: Prepared = this.preparation?.handoff(selection) ?? {};
+    if (prerequisitesFor(run.check, run.platform, run.part).includes(RECORDING)) prepared.recording = await this.ports.archive.recording() ?? undefined;
     const { archive } = this.ports, observations: unknown[] = [], events: { at: number; stage: string }[] = [];
     // A capture taken from the header while this run is active is part of its report, under the step it happened in.
     this.note = kind => { observations.push({ part: run.current, attempt: run.attempt, question: 'Capture taken', answer: kind }); update('capture'); };

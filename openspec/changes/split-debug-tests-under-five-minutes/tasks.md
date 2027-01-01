@@ -26,9 +26,9 @@
 
 ## 6. Turn wait, the kept recording and the question before closing
 
-- [ ] 6.1 Turn wait is two tests, TensorRT and CUDA, each replaying the newest kept Camera recording listed under Prerequisites
-- [ ] 6.2 Camera recording, Turn wait and Tracker tuning ask before closing an app running at Play, and No ends the test with the app open
-- [ ] 6.3 Test: a replay without a kept recording stops before Play, and No keeps the running app open
+- [x] 6.1 Turn wait is two tests, TensorRT and CUDA, each replaying the newest kept Camera recording listed under Prerequisites
+- [x] 6.2 Camera recording, Turn wait and Tracker tuning ask before closing an app running at Play, and No ends the test with the app open
+- [x] 6.3 Test: a replay without a kept recording stops before Play, and No keeps the running app open
 
 ## 7. Tracker tuning
 

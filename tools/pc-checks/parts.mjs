@@ -12,7 +12,7 @@ const specs = {
   hands: [['capture','Hand tracking capture']], delay: [['timeline','Hand delay timeline']],
   sync: [['on','Sync on'], ['off','Sync off']], record: [['capture','Record cameras']],
   eyewidth: [['full','Full'], ['panel','Panel'], ['visual','Visual comparison']],
-  turn: [['capture','Record cameras'], ['trt','TensorRT: turn wait off and on'], ['cuda','CUDA: turn wait off and on']],
+  turn: [['trt','TensorRT: turn wait off and on'], ['cuda','CUDA: turn wait off and on']],
   tune: [['capture','Record cameras'], ...['Turn wait','Fresh frames','Second-hand search, depth and smoothing'].flatMap((name, i) => [['tensorrt','TensorRT'], ['cuda','CUDA']].map(([key,title]) => [`${i}-${key}`, `${name} · ${title}`]))],
   scene: ['High','Medium','Low'].map(name => [name.toLowerCase(),name]), cameraview: [['off','Camera view off'],['on','Camera view on']],
   present: [['off','Next-refresh present off'], ['on','Next-refresh present on']],
@@ -57,7 +57,7 @@ export function preparationFor(check, platform, part = 'all') {
   const family = familyOf(check);
   if (family === 'headset-package') return ['test-package', 'test-install'];
   if (family === 'installed-package') return ['exe'];
-  // The camera tests run no app: the person's recording is the test's first step, and the replays need only the builds.
+  // The camera tests run no app: Camera recording records as its first step, and the replays need the builds and its recording.
   if (['record', 'turn', 'tune'].includes(family)) return [];
   const wifi = platform === 'headset' && (WIFI_PARTS[family] ?? []).some(id => runsStep(check, id) && (part === 'all' || part === id));
   return wifi ? ['app-copy', 'quest-wifi'] : ['app-copy'];
@@ -66,13 +66,15 @@ export function preparationFor(check, platform, part = 'all') {
  * What a test needs installed, built or brought by Update before Play, each a group the panel lists under Prerequisites
  * and holds Play on until it is ready: 'headset-setup' (Headset setup's build tools and the test app's signing), 'adb'
  * (the Android platform-tools the panel reaches the Quest through), 'xr-build-dev' (XR Build Dev on the Quest, for the
- * steps that open the app in it), and the builds of buildNeedsFor (build-needs.mjs), which Rebuild or Update make ready.
- * A test never installs, rebuilds, updates or accepts a license in its own window.
+ * steps that open the app in it), the builds of buildNeedsFor (build-needs.mjs), which Rebuild or Update make ready, and
+ * 'camera-recording' (a kept Camera recording result, for the tests that replay one). A test never installs, rebuilds,
+ * updates or accepts a license in its own window.
  */
 export function prerequisitesFor(check, platform, part = 'all') {
   const family = familyOf(check);
   if (family === 'headset-package') return ['headset-setup'];
   const builds = buildNeedsFor(check, part);
+  if (['turn', 'tune'].includes(family)) return [...builds, 'camera-recording'];
   if (builds.length) return builds;
   if (platform !== 'headset' || family === 'webxr-hands' && part === 'browser') return [];
   const runtime = family === 'mode' || family === 'eyes' || family === 'webxr-hands';

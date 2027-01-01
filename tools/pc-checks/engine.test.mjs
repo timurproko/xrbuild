@@ -131,9 +131,8 @@ test('a check that cannot reach the panel still writes its log, saying why it st
   assert.match(text, new RegExp(`The check stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.\\nLocal file saved up to the stop:\\n`));
 });
 
-// The ask for the turn check: record the cameras while the person moves a hand, then let bench:hands turn replay that
-// recording on TensorRT and CUDA with the tracker's turn wait off and on, and leave one log with the table, each run's
-// turn wait figures and the verdict. The table and result shapes are those bench:hands turn writes (tools/bench-hands in
+// The ask for the Turn wait tests: let bench:hands turn replay the kept Camera recording on one engine with the tracker's
+// turn wait off and on, and leave one log with the table, each run's turn wait figures and the verdict. The table and result shapes are those bench:hands turn writes (tools/bench-hands in
 // the XR Build workspace); the readings are typed by hand.
 const TURN_TABLE = [
   '| Engine | Tracking fps, wait off | Tracking fps, wait on | Page fps, wait off | Page fps, wait on | Passes that waited (timed out) | Host following share, wait on | Wait helps |',
@@ -205,6 +204,38 @@ async function standInWorkspace(t, { without = [], flags = [], withoutBenchExe =
   return root;
 }
 
+/** A kept Camera recording as Prerequisites hands it to a replay test: a recording folder with its manifest and one camera's file. */
+async function keptRecording(t) {
+  const folder = path.join(await temporaryDirectory(t, { prefix: 'pc-checks-kept' }), 'pc-check-record-2026-12-30-101500-recording');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 'manifest.json'), '{}');
+  fs.writeFileSync(path.join(folder, 'camera-0.bin'), '');
+  return folder;
+}
+
+/**
+ * A panel running Ascendis until a check closes it through /api/run/stop-owned, which `stops` records; it also answers
+ * ping, as standInPanel does.
+ */
+async function runningPanel(t, { workspace }) {
+  let state = { phase: 'running', projectId: 'apps/ascendis', projectName: 'Ascendis', startedMs: 1 };
+  const stops = [];
+  const server = http.createServer(async (req, res) => {
+    if (req.method === 'POST' && req.url === '/api/run/stop-owned') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      stops.push(JSON.parse(body));
+      state = { phase: 'idle' };
+    }
+    const body = { '/api/ping': { app: 'ds-control-panel', workspace }, '/api/run/state': state, '/api/run/stop-owned': state }[req.url];
+    res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body ?? { error: 'not found' }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return { port: server.address().port, stops };
+}
+
 /** A panel answering the routes the turn check reads: ping, the run state (no app running) and the host it runs. */
 async function standInPanel(t, { workspace, host }) {
   const server = http.createServer((req, res) => {
@@ -224,13 +255,13 @@ async function standInPanel(t, { workspace, host }) {
  * own is left out, so a developer's setting cannot supply the exe. `localAppData` stands in for the folder whose
  * XRBuild\logs\host.log the check reads, so a test never reads the developer's own host.log.
  */
-async function runUnattended(t, args, { benchExe, localAppData } = {}) {
+async function runUnattended(t, args, { benchExe, localAppData, prepared } = {}) {
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-out' });
   const values = { XRB_TRACKER_BENCH_EXE: benchExe };
   if (localAppData) values.LOCALAPPDATA = localAppData;
   setEnv(t, values);
   let code = 0, error = null, outcome = null;
-  try { await runCheck(optionsFor([...args, '--out', out]), { measurements: value => { outcome = value; } }); } catch (failure) { code = 1; error = failure; }
+  try { await runCheck({ ...optionsFor([...args, '--out', out]), ...prepared ? { prepared } : {} }, { measurements: value => { outcome = value; } }); } catch (failure) { code = 1; error = failure; }
   const names = fs.readdirSync(out).sort();
   const log = names.find(name => name.endsWith('.txt'));
   return { code, out, names, log: log ? fs.readFileSync(path.join(out, log), 'utf8') : '', error, outcome };
@@ -247,42 +278,64 @@ const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // bench:hands runs through cmd.exe and corepack, as on the PC with the cameras.
 const windowsOnly = { skip: process.platform !== 'win32' && 'bench:hands runs through cmd.exe' };
 
-test('the turn check records, replays with bench:hands turn and writes the table, runs and verdict into one log', windowsOnly, async t => {
-  const workspace = await standInWorkspace(t);
+// Turn wait is a test per engine, each under five minutes, replaying the kept Camera recording instead of recording its own.
+test('each Turn wait test replays the kept recording on its engine with bench:hands turn and writes the table, runs and verdict into one log', windowsOnly, async t => {
+  const workspace = await standInWorkspace(t), recording = await keptRecording(t);
   const exe = path.join(workspace, 'host', 'app-host.exe');
   const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe } });
-  const { code, out, names, log } = await runUnattended(t, ['turn', '--port', String(port), '--seconds', '10']);
-  assert.equal(code, 0, log);
-  const stamp = /^pc-check-turn-(\d{4}-\d{2}-\d{2}-\d{6})\.txt$/.exec(names.find(name => name.endsWith('.txt')))[1];
-  const recording = path.join(out, `pc-check-turn-${stamp}-recording`);
-  assert.deepEqual(names, [`pc-check-turn-${stamp}-recording`, `pc-check-turn-${stamp}.txt`]);
-  assert.equal(fs.existsSync(path.join(recording, 'manifest.json')), true);
-  for (let n = 1; n <= 7; n++) assert.match(log, new RegExp(`Step ${n} of 7: `));
-  assert.match(log, new RegExp(`Host: ${escape(exe)}, with a current hand tracker build\\.`));
-  assert.match(log, new RegExp(`Camera recorder: ${escape(benchExeIn(workspace))}`));
-  assert.match(log, /The workspace's bench:hands has the turn, fresh, sweep commands\./);
-  assert.match(log, new RegExp(escape(`corepack pnpm bench:hands record --seconds 10 --out "${recording}"`)));
   const app = path.join(workspace, 'projects', 'apps', 'ascendis', 'dist');
-  assert.match(log, new RegExp(escape(`corepack pnpm bench:hands turn --recording "${recording}" --engines tensorrt,cuda --tag pc-check-${stamp} --app-dir "${app}" --host "${exe}"`)));
-  assert.match(log, /Run 1 of 4: TensorRT, turn wait off\.[\s\S]*Run 2 of 4: TensorRT, turn wait on\.[\s\S]*Run 3 of 4: CUDA, turn wait off\.[\s\S]*Run 4 of 4: CUDA, turn wait on\./);
-  const results = log.slice(log.indexOf('Step 7 of 7: results'));
-  assert.match(results, new RegExp(escape(`Recording: ${recording} (2 files, 0.00 GB).`)));
-  assert.match(results, /\| tensorrt \| 41\.0 \| 47\.5 \| 45\.2 \| 45\.0 \| 2802 \(31\) \| 92% \| yes \|/);
-  assert.match(results, /CUDA, turn wait on: tracking 38\.6 fps, page 44\.9 fps, Sync render on \| turn wait: 2290 passes waited, 64 timed out, mean 5\.8 ms \| host followed tracking in 88% of its pacing reports/);
-  assert.match(results, /Verdict, does the turn wait help:\r?\nTensorRT: yes\r?\nCUDA: no: tracking does not rise beyond 5% \(0\.6 fps\), page fps -0\.2\r?\n/);
-  assert.match(results, new RegExp(`bench:hands report of turn-cuda-wait-on-pc-check-${stamp}:\\r?\\n# Hand-load benchmark: turn-cuda-wait-on-pc-check-${stamp}`));
-  assert.match(results, /Finished\. Saved locally:/);
+  for (const [check, engine, name] of [['turn', 'tensorrt', 'TensorRT'], ['turn-cuda', 'cuda', 'CUDA']]) {
+    const { code, names, log } = await runUnattended(t, [check, '--port', String(port)], { prepared: { recording } });
+    assert.equal(code, 0, log);
+    const stamp = new RegExp(`^pc-check-${check}-(\\d{4}-\\d{2}-\\d{2}-\\d{6})\\.txt$`).exec(names[0])[1];
+    assert.deepEqual(names, [`pc-check-${check}-${stamp}.txt`], 'no recording of its own');
+    for (let n = 1; n <= 6; n++) assert.match(log, new RegExp(`Step ${n} of 6: `));
+    assert.match(log, new RegExp(`Host: ${escape(exe)}, with a current hand tracker build\\.`));
+    assert.match(log, /The workspace's bench:hands has the turn, fresh, sweep commands\./);
+    assert.match(log, new RegExp(escape(`Recording: ${recording}, from the newest Camera recording.`)));
+    assert.doesNotMatch(log, /bench:hands record/);
+    assert.match(log, new RegExp(escape(`corepack pnpm bench:hands turn --recording "${recording}" --engines ${engine} --tag pc-check-${stamp} --app-dir "${app}" --host "${exe}"`)));
+    assert.match(log, new RegExp(`Run 1 of 2: ${name}, turn wait off\\.[\\s\\S]*Run 2 of 2: ${name}, turn wait on\\.`));
+    const results = log.slice(log.indexOf('Step 6 of 6: results'));
+    assert.match(results, new RegExp(escape(`Recording: ${recording} (2 files, 0.00 GB).`)));
+    assert.match(results, new RegExp(`bench:hands report of turn-${engine}-wait-on-pc-check-${stamp}:\\r?\\n# Hand-load benchmark: turn-${engine}-wait-on-pc-check-${stamp}`));
+    assert.match(results, /Finished\. Saved locally:/);
+    if (engine === 'tensorrt') {
+      assert.match(results, /\| tensorrt \| 41\.0 \| 47\.5 \| 45\.2 \| 45\.0 \| 2802 \(31\) \| 92% \| yes \|/);
+      assert.match(results, /Verdict, does the turn wait help:\r?\nTensorRT: yes\r?\n/);
+      assert.doesNotMatch(results, /CUDA, turn wait/);
+    } else assert.match(results, /CUDA, turn wait on: tracking 38\.6 fps, page 44\.9 fps, Sync render on \| turn wait: 2290 passes waited, 64 timed out, mean 5\.8 ms \| host followed tracking in 88% of its pacing reports/);
+  }
+});
+
+// A camera test asks before it closes the app XR Build runs at Play, which may hold unsaved work.
+test('Camera recording asks before it closes a running app, and No ends it with the app still running', windowsOnly, async t => {
+  const workspace = await standInWorkspace(t);
+  for (const reply of ['No', 'Yes']) {
+    const panel = await runningPanel(t, { workspace }), out = await temporaryDirectory(t, { prefix: 'pc-checks-close' }), asked = [];
+    const run = runCheck(optionsFor(['record', '--port', String(panel.port), '--out', out, '--seconds', '10']), { answer: async question => { asked.push(question); return reply; } });
+    if (reply === 'No') await assert.rejects(run, /Ascendis is still running: the test needs it closed\./);
+    else await run;
+    assert.deepEqual(asked, ['Close Ascendis so the recorder can open the cameras? Save your work in it first.']);
+    assert.deepEqual(panel.stops, reply === 'Yes' ? [{ projectId: 'apps/ascendis', startedMs: 1 }] : []);
+    assert.equal(fs.readdirSync(out).some(name => name.endsWith('-recording')), reply === 'Yes');
+  }
+  const unattended = await runningPanel(t, { workspace });
+  const { code, log } = await runUnattended(t, ['record', '--port', String(unattended.port), '--seconds', '10']);
+  assert.equal(code, 0, log);
+  assert.match(log, /Closing Ascendis, which XR Build is running\./);
+  assert.equal(unattended.stops.length, 1);
 });
 
 // Debug Test must attribute each replay of the same recording, whether it runs all steps or just one later part.
 for (const [check, part, expected] of [
-  ['turn','all',['capture','trt','cuda']], ['turn','cuda',['cuda']],
+  ['turn','all',['trt']], ['turn-cuda','all',['cuda']], ['turn-cuda','cuda',['cuda']],
   ['tune','all',['capture','0-tensorrt','0-cuda','1-tensorrt','1-cuda','2-tensorrt','2-cuda']], ['tune','2-cuda',['2-cuda']],
 ]) test(`Debug Test begins and measures ${check} / ${part} in order`, windowsOnly, async t => {
-  const workspace = await standInWorkspace(t), out = await temporaryDirectory(t,{prefix:'pc-checks-selection'});
+  const workspace = await standInWorkspace(t), out = await temporaryDirectory(t,{prefix:'pc-checks-selection'}), recording = await keptRecording(t);
   const port = await standInPanel(t,{workspace,host:{...currentTracker,exe:path.join(workspace,'host','app-host.exe')}});
   const starts=[], completed=[], measured=new Set();
-  await executeCheck(optionsFor([check,'--part',part,'--port',String(port),'--out',out,'--seconds','10']), {
+  await executeCheck({ ...optionsFor([check,'--part',part,'--port',String(port),'--out',out,'--seconds','10']), prepared: { recording } }, {
     part:id=>starts.push(id), completed:id=>completed.push(id),
     reading:(row,id)=>{ if (row.label==='Benchmark replay' && Number.isFinite(row.trackingRate)) measured.add(id); },
   });
@@ -290,8 +343,8 @@ for (const [check, part, expected] of [
   assert.deepEqual([...measured],expected.filter(id=>id!=='capture'));
 });
 
-test('the turn check stops before recording when the host or the hand tracker needs Rebuild', windowsOnly, async t => {
-  const workspace = await standInWorkspace(t);
+test('a Turn wait test stops before it closes any app or replays when the host or the hand tracker needs Rebuild', windowsOnly, async t => {
+  const workspace = await standInWorkspace(t), recording = await keptRecording(t);
   const exe = path.join(workspace, 'host', 'app-host.exe');
   const changed = 'plugins/input-tracker/src/hand_tracker.cpp';
   const cases = [
@@ -301,30 +354,36 @@ test('the turn check stops before recording when the host or the hand tracker ne
   ];
   for (const [host, stopped] of cases) {
     const port = await standInPanel(t, { workspace, host });
-    const { code, names, log } = await runUnattended(t, ['turn', '--port', String(port)]);
+    const { code, log } = await runUnattended(t, ['turn', '--port', String(port)], { prepared: { recording } });
     assert.equal(code, 1);
-    assert.deepEqual(names.filter(name => !name.endsWith('.txt')), [], 'no recording folder');
-    assert.match(log, /Step 2 of 7: checking that this PC has what the comparison needs/);
-    assert.doesNotMatch(log, /recording the cameras/);
+    assert.match(log, /Step 2 of 6: checking that this PC has what the comparison needs/);
+    assert.doesNotMatch(log, /closing any app|replaying the recording/);
     assert.match(log, new RegExp(escape(stopped)));
   }
 });
 
-test('the turn check stops before recording when the workspace has no turn command or no Ascendis build', windowsOnly, async t => {
-  const old = await standInWorkspace(t, { without: ['turn'] });
+test('a Turn wait test stops before it closes any app when the workspace has no turn command or no Ascendis build, or no recording is kept', windowsOnly, async t => {
+  const old = await standInWorkspace(t, { without: ['turn'] }), recording = await keptRecording(t);
   const oldPanel = await standInPanel(t, { workspace: old, host: { ...currentTracker, exe: path.join(old, 'host', 'app-host.exe') } });
-  const first = await runUnattended(t, ['turn', '--port', String(oldPanel)]);
+  const first = await runUnattended(t, ['turn', '--port', String(oldPanel)], { prepared: { recording } });
   assert.equal(first.code, 1);
-  assert.deepEqual(first.names.filter(name => !name.endsWith('.txt')), [], 'no recording folder');
+  assert.doesNotMatch(first.log, /closing any app/);
   assert.match(first.log, /Stopped: This workspace's bench:hands has no turn command\. Use Update in the panel menu, then run this again\./);
 
   const unbuilt = await standInWorkspace(t);
   fs.rmSync(path.join(unbuilt, 'projects', 'apps', 'ascendis', 'dist'), { recursive: true });
   const unbuiltPanel = await standInPanel(t, { workspace: unbuilt, host: { ...currentTracker, exe: path.join(unbuilt, 'host', 'app-host.exe') } });
-  const second = await runUnattended(t, ['turn', '--port', String(unbuiltPanel)]);
+  const second = await runUnattended(t, ['turn', '--port', String(unbuiltPanel)], { prepared: { recording } });
   assert.equal(second.code, 1);
-  assert.deepEqual(second.names.filter(name => !name.endsWith('.txt')), [], 'no recording folder');
+  assert.doesNotMatch(second.log, /closing any app/);
   assert.match(second.log, /Stopped: Ascendis has no build in .*, and the replays show Ascendis\. Run Ascendis once in XR Build so it builds, then run this again\./);
+
+  const built = await standInWorkspace(t);
+  const builtPanel = await standInPanel(t, { workspace: built, host: { ...currentTracker, exe: path.join(built, 'host', 'app-host.exe') } });
+  const third = await runUnattended(t, ['turn-cuda', '--port', String(builtPanel)]);
+  assert.equal(third.code, 1);
+  assert.doesNotMatch(third.log, /closing any app/);
+  assert.match(third.log, /Stopped: No Camera recording is kept\. Run Camera recording, then run this again\./);
 });
 
 // The ask for the tune check: one recording, then turn wait, fresh frames and the second-hand search, depth sample and
@@ -922,15 +981,14 @@ test('a panel that does not switch the Run platform stops the check with its ans
 
 // The ask: bench:hands record needs the tracker's input-tracker-bench.exe, so a check that records stops before asking
 // the person to record when the exe is missing, and says to rebuild the tracker.
-test('the turn, tune and record checks stop before recording when the hand tracker has no bench exe', windowsOnly, async t => {
+test('the Turn wait, tune and Camera recording tests stop before they close an app, record or replay when the hand tracker has no bench exe', windowsOnly, async t => {
   const workspace = await standInWorkspace(t, { withoutBenchExe: true });
   const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe: path.join(workspace, 'host', 'app-host.exe') } });
   const stopped = `Stopped: The hand tracker has no input-tracker-bench.exe in ${path.dirname(benchExeIn(workspace))}, and bench:hands records the cameras with it. Use Update in the panel menu, then press Rebuild in the panel to rebuild the hand tracker, then run this again.`;
-  const turn = await runUnattended(t, ['turn', '--port', String(port)]);
+  const turn = await runUnattended(t, ['turn', '--port', String(port)], { prepared: { recording: await keptRecording(t) } });
   assert.equal(turn.code, 1);
-  assert.deepEqual(turn.names.filter(name => !name.endsWith('.txt')), [], 'no recording folder');
-  assert.match(turn.log, /Step 2 of 7: checking that this PC has what the comparison needs/);
-  assert.doesNotMatch(turn.log, /Step 3 of 7: closing any app|recording the cameras/);
+  assert.match(turn.log, /Step 2 of 6: checking that this PC has what the comparison needs/);
+  assert.doesNotMatch(turn.log, /closing any app|replaying the recording/);
   assert.match(turn.log, new RegExp(escape(stopped)));
 
   const tune = await runUnattended(t, ['tune', '--port', String(port)]);
@@ -947,14 +1005,13 @@ test('the turn, tune and record checks stop before recording when the hand track
   assert.match(record.log, new RegExp(escape(stopped)));
 });
 
-test('the turn check records with the bench exe that XRB_TRACKER_BENCH_EXE names', windowsOnly, async t => {
+test('Camera recording records with the bench exe that XRB_TRACKER_BENCH_EXE names', windowsOnly, async t => {
   const workspace = await standInWorkspace(t, { withoutBenchExe: true });
   const benchExe = path.join(await temporaryDirectory(t, { prefix: 'pc-checks-bench' }), 'input-tracker-bench.exe');
   fs.writeFileSync(benchExe, '');
   const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe: path.join(workspace, 'host', 'app-host.exe') } });
-  const { code, names, log } = await runUnattended(t, ['turn', '--port', String(port), '--seconds', '10'], { benchExe });
+  const { code, names, log } = await runUnattended(t, ['record', '--port', String(port), '--seconds', '10'], { benchExe });
   assert.equal(code, 0, log);
-  assert.match(log, new RegExp(`Camera recorder: ${escape(benchExe)}`));
   assert.equal(names.filter(name => name.endsWith('-recording')).length, 1);
   assert.match(log, /Finished\. Saved locally:/);
 });
