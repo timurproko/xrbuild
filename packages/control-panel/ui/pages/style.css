@@ -68,8 +68,11 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .proj img.icon-loading { border-radius: var(--ds-radius-round); background: var(--ds-surface-subtle); }
 /* The run state (the bulb) sits on the row's top-right corner (the shared status dot); other badges on the right. */
 .proj .pill:not(:has(.run-dot)) { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }  /* error, archived */
+/* A neutral label (Archived, Publishing…) on the row's grey fill takes the raised surface's grey, as in the Output list, so
+   its pill shows, as the Archive tab's count shows on the raised sidebar. */
+.proj .state.neutral { background: var(--ds-surface-raised); }
 /* The publication tag (Live, Publishing…) sits on the right, its box centred in the card in every state, and is the shared
-   status chip as is (size, weight, colours), like the Run tab's summary chips. */
+   status chip (size, weight, colours, a neutral one in the grey above), like the Run tab's summary chips. */
 .proj .published { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }
 /* Inline rename of a project: the name's own font in a field with the focus ring (no jump). */
 .proj .text:has(.ds-name-editor) { grid-column: 3 / -1; grid-row: 1; }
@@ -299,6 +302,8 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .project-sidebar-cap { position: absolute; inset: 0 auto auto 0; width: 0; height: var(--ds-sidebar-cap); visibility: hidden; pointer-events: none; }
 #projects[data-project-footer-inline] { position: relative; top: auto; max-height: none; overflow: visible; }
 #projects[data-project-footer-inline] > .nav-list { overflow: visible; }
+/* With no scrolling of its own, the list's section headings scroll with their cards rather than stick over them mid-page. */
+#projects[data-project-footer-inline] .ds-sidebar-list-label { position: static; }
 #projects[data-project-footer-inline] :is(button, input) { scroll-margin-block: var(--ds-workspace-sticky-top) var(--ds-bottom-reserve, 0px); }
 .sec.drop-into { background: var(--ds-interactive-subtle); }
 .sec.drop-into .empty-note { border-color: var(--ds-interactive); color: var(--ds-interactive); }
@@ -391,6 +396,8 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
    dropdown box, so the row is the dropdown's height. */
 .field-with-status { display: grid; grid-template-columns: 100% max-content; align-items: center; column-gap: var(--ds-space-16); min-width: 0; }
 .field-with-status > .dropdown { min-width: 0; }
+/* A dropdown's own colour swatch (Theme's) sits right after it, inside the field, as Pointer's Mode swatch does. */
+.field-with-status:has(> .component-color-row) { grid-template-columns: minmax(0, 1fr) max-content; }
 /* Key storage and its status share the Provider and Provider key tracks, even when the status is absent. */
 .app-ai-fields > .ds-field-label:has(> .field-with-status), .app-ai-fields .field-with-status { grid-column: 1 / -1; grid-template-columns: subgrid; }
 .app-ai-fields .field-with-status > .state { justify-self: start; }

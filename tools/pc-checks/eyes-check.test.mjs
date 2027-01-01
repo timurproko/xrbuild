@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import http from 'node:http';
-import { eyeFaults, eyeGaps, eyeResults, photoLines, photoReading } from './eyes-check.mjs';
+import { eyeFaults, eyeGaps, eyeResults, jpegQuality, photoLines, photoReading } from './eyes-check.mjs';
 import { partsFor } from './parts.mjs';
 
 const stereo = (mode, over = {}) => ({ width: 3360, height: 1760, layout: 'sbs', scene: 'app', mode, mono: null, bytes: 90000,
@@ -119,3 +119,25 @@ test('one log holds VR, MR and VR again for both links, counts the passes and na
   assert.match(log, /Photos: 3 taken, 2 VR photos with two distinct eyes and each marker in its own eye, 1 MR photos as one picture with the room, 0 other mono system photos\. Skipped, not passed: Wi-Fi · XR Build Dev · Dev server\./);
 });
 
+
+// Intent (captain): the check logs each MR photo's size asked and got, file size, JPEG quality table and time, and one 2880 probe.
+const jpeg = scale => {
+  const std = [16,11,10,16,24,40,51,61,12,12,14,19,26,58,60,55,14,13,16,24,40,57,69,56,14,17,22,29,51,87,80,62,18,22,37,56,68,109,103,77,24,35,55,64,81,104,113,92,49,64,78,87,103,121,120,101,72,92,95,98,112,100,103,99];
+  return Buffer.from([0xff, 0xd8, 0xff, 0xdb, 0, 67, 0, ...std.map(v => Math.max(1, Math.round(v * scale))), 0xff, 0xda, 0, 0]);
+};
+
+test('jpegQuality reads the luminance table and estimates its quality', () => {
+  assert.equal(jpegQuality(jpeg(1))?.quality, 50);
+  assert.equal(jpegQuality(jpeg(0.2))?.quality, 90);
+  assert.equal(jpegQuality(Buffer.from([0xff, 0xd8, 0xff, 0xda, 0, 2])), null);
+});
+
+test('an MR photo logs what was asked and got, bits per pixel, JPEG quality and time, and the 2880 probe is compared with it', () => {
+  const shot = (size, bytes, quality) => roomShot({ width: size, height: size, bytes, asked: size, ms: 1500, jpeg: { quality, table: [2, 1] } });
+  const phases = [{ name: 'MR', mode: 'mr', reading: { ...shot(2160, 400000, 90), probe: shot(2880, 600000, 90) } }];
+  const log = eyeResults([lane('Cable · XR Build Dev · Dev server', phases)]).join('\n');
+  assert.match(log, /Size: asked 2160x2160, got 2160x2160; 0\.69 bits per pixel; JPEG quality ~90; 1\.5 s/);
+  assert.match(log, /JPEG table: 2 1/);
+  assert.match(log, /2880 probe:[\s\S]*Size: asked 2880x2880, got 2880x2880/);
+  assert.match(log, /2880 vs 2160: 1\.50x the bytes for 1\.78x the pixels/);
+});

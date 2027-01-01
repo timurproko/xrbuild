@@ -13,29 +13,36 @@
 dialog.shot-viewer { width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; display: none; flex-direction: column; background: var(--ds-surface-page); }
 dialog.shot-viewer[open] { display: flex; }
 
-/* Header: the main header as measured (workspace-layout.js): its height, its line included, its inline padding, and the
-   middle of "XR Build", where this row's middle sits. So the name starts where "XR Build" does and on its line, and the
-   last button ends where the main header's last control does. Where the main header wraps onto more lines in a narrow
-   window, "XR Build" stays on the first, and so does this row. Unmeasured, the row is centred above the line. */
+/* Header: the main header as measured (workspace-layout.js): its height, its inline padding, and the middle of "XR Build",
+   where this row's middle sits. So the name starts where "XR Build" does and on its line, and the last button ends where
+   the main header's last control does. Where the main header wraps onto more lines in a narrow window, "XR Build" stays
+   on the first, and so does this row. Unmeasured, the row is centred above its lowest pixel row. It has the main header's
+   background and no line: the main header's line is covered by the page-coloured fade that starts on it, so here that
+   row is left transparent and shows the page. */
 .shot-bar {
   --shot-bar-height: var(--ds-app-bar-height, var(--top-h)); --shot-bar-row: 28px;
   --shot-bar-middle: var(--ds-app-bar-brand-middle, calc((var(--shot-bar-height) - 1px) / 2));
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); grid-template-rows: var(--shot-bar-row); align-content: start; align-items: center; gap: var(--ds-space-8);
-  height: var(--shot-bar-height); padding: calc(var(--shot-bar-middle) - var(--shot-bar-row) / 2) var(--ds-app-bar-inline, var(--ds-workspace-inline)) 0; border-bottom: 1px solid var(--ds-border-default);
+  height: var(--shot-bar-height); padding: calc(var(--shot-bar-middle) - var(--shot-bar-row) / 2) var(--ds-app-bar-inline, var(--ds-workspace-inline)) 0; border-bottom: 1px solid transparent;
+  background: var(--ds-surface-raised); background-clip: padding-box;
 }
 .shot-bar > * { height: var(--shot-bar-row); }
-/* The name is set as "XR Build" is (.ds-brand) in a row exactly one such line high, so the two share a centre and a
-   baseline. The platform badge shares the row; where both do not fit, it wraps out of the row and is clipped, and the
-   name takes the row and shortens with an ellipsis. */
-.shot-title { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 0 var(--ds-space-6); height: calc(var(--ds-font-size-lg) * var(--ds-line-height-normal)); min-width: 0; overflow: hidden; }
-.shot-title strong { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shot-title .state { flex: none; }
+/* The name and platform are set as "XR Build Apps" is (.ds-brand, the page menu's word after a space) in a row exactly
+   one such line high, so they share a centre and a baseline. The platform is the page menu's grey word, without its
+   chevron, and like that button it keeps the browser's normal letter spacing; where both do not fit, it wraps out of the
+   row and is clipped, and the name takes the row and shortens with an ellipsis. */
+.shot-title { height: calc(var(--ds-font-size-lg) * var(--ds-line-height-normal)); min-width: 0; overflow: hidden; }
+.shot-title strong { display: inline-block; vertical-align: top; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shot-platform { display: inline-block; vertical-align: top; padding-inline: var(--ds-space-4); white-space: nowrap; letter-spacing: normal; color: var(--ds-text-secondary); font-weight: var(--ds-font-weight-medium); }
 .shot-eyes { display: flex; align-items: center; justify-content: center; }
 .shot-eyes .ds-secondary-tabs { flex-wrap: nowrap; }
 .shot-actions { display: flex; align-items: center; justify-content: flex-end; justify-self: stretch; gap: var(--ds-space-6); }
 .shot-actions > span { display: flex; }
 /* An icon button pushes itself to the end of its row (margin-left: auto); in the viewer each sits where its row puts it. */
 .shot-actions button.ds-icon-button, .shot-overlay button.ds-icon-button { margin-left: 0; }
+/* The header's buttons draw their icons at the main header's icon size, in the grey of its icons. */
+.shot-actions button.ds-icon-button { color: var(--ds-text-secondary); }
+.shot-actions button.ds-icon-button svg { width: var(--ds-header-control-icon-size); height: var(--ds-header-control-icon-size); }
 /* The Copied notice keeps the panel's own place, just before the Copy image button on the header's row, as in the log blocks (showCopyStatus). Only where that spot would reach the eye switch or the name does the viewer mark it data-below: it then drops under the button, over the stage, its right edge meeting the button's and its top 1 px under the header's lower edge, however tall the header is, so pixel snapping never draws it over the header's line. It is placed from the button's middle, which is the row's. */
 .shot-actions > .ds-action-pill[data-below] { translate: calc(-100% + 34px) calc(var(--shot-bar-height) - var(--shot-bar-middle) + 1px); }
 /* The viewer itself holds focus between presses; it shows no ring of its own. */
@@ -93,6 +100,8 @@ dialog.shot-viewer[data-resizing] .cp-wipe .cp-wipe-handle { background: color-m
 button.ds-run-button.shot-camera svg { width: calc(var(--ds-header-control-icon-size) * 0.9); height: calc(var(--ds-header-control-icon-size) * 0.9); }
 /* The hand is narrow with open space between its fingers, so it draws at 87.5% to carry the camera's weight; its height then stays within a pixel and a half of the camera's. */
 button.ds-run-button.shot-camera:is([data-mode="hands"], .recorder-record) svg { width: calc(var(--ds-header-control-icon-size) * 0.875); height: calc(var(--ds-header-control-icon-size) * 0.875); }
+/* The capture menu's rows start with their kind's icon, in the row's own colour, a dropdown icon's gap before the name. */
+.rec-capture-menu [role="menuitemradio"] { display: flex; align-items: center; gap: var(--ds-space-10); }
 .ds-run-control .recorder-record { color: var(--err); }
 .ds-run-control .recorder-record[aria-pressed="true"] { background: var(--err-soft); border-color: var(--err); }
 .shots:has(> .empty-note:only-child) { display: flex; flex-direction: column; }

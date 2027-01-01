@@ -117,6 +117,20 @@ test('left list sidebars share Apps geometry without sharing selection or search
     const search = (value: string) => evaluate(`{const input=document.querySelector('.ds-search-input');input.value=${JSON.stringify(value)};input.dispatchEvent(new Event('input',{bubbles:true}));}`);
     await search('no such project');
     assert.equal(await evaluate(`document.querySelector('#projects .ds-sidebar-list-empty').textContent`), 'Nothing matches.');
+    // Intent (captain): "when i search highlight archived with grey label not yellow". An archived hit's badge, and the
+    // archived tag on its card, are grey labels: the neutral badge's grey text on a pill whose shape shows against what
+    // lies under it, selected or not; amber stays for states that need attention.
+    const tone = (badge: string) => evaluate(`(() => { const b = ${badge}, ink = e => getComputedStyle(e).color, fill = e => getComputedStyle(e).backgroundColor;
+      const chip = tone => { const c = document.createElement('span'); c.className = 'state ' + tone; b.after(c); const drawn = ink(c); c.remove(); return drawn; };
+      let under = b.parentElement; while (['rgba(0, 0, 0, 0)', 'transparent'].includes(fill(under))) under = under.parentElement;
+      return [b.textContent, ink(b) === chip('neutral'), ink(b) === chip('busy'), fill(b) !== fill(under)]; })()`);
+    await search('old');
+    await until(`!!document.querySelector('#projects .pill .state')`);
+    assert.deepEqual(await tone(`document.querySelector('#projects .pill .state')`), ['Archived', true, false, true], 'an archived hit is marked with a grey label');
+    await evaluate(`document.querySelector('.ds-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`);
+    await until(`!!document.querySelector('.hero-tag .state')`);
+    assert.deepEqual(await tone(`document.querySelector('#projects .pill .state')`), ['Archived', true, false, true], 'the label keeps its shape on the selected row');
+    assert.deepEqual(await tone(`document.querySelector('.hero-tag .state')`), ['archived', true, false, true], 'its card marks it archived with the same grey label');
     await search('beta');
     assert.equal(await evaluate(`${projectRow}.draggable`), false, 'search results are not draggable');
     await evaluate(`document.querySelector('.ds-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`);

@@ -55,7 +55,8 @@ export class HeadsetEyeBroker {
   get requestId(): string | null { return this.pending?.id ?? null; }
 
   /** Asks for one capture. A second request while one waits is refused: the service takes one photo at a time. */
-  request(timeoutMs = 10_000, now: () => number = Date.now): Promise<HeadsetStill> {
+  // The larger 2x frame is drawn, encoded and sent in Meta Browser, which takes seconds more than a 1x one.
+  request(timeoutMs = 20_000, now: () => number = Date.now): Promise<HeadsetStill> {
     if (this.pending) return Promise.reject(new HttpError(409, 'A headset photo is being taken'));
     if (now() - this.lastPoll > POLL_FRESH_MS) return Promise.reject(new EyeFallbackError(this.lastPoll === 0 ? 'old-app' : 'link-lost'));
     return new Promise((resolve, reject) => {

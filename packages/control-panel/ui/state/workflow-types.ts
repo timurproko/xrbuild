@@ -1,6 +1,6 @@
 // What app.js publishes for the app's workflow card (the Run, Publish and Build tabs): plain data and a few callbacks,
 // never markup. The components in workflow-card.tsx draw it.
-import type { SelectModel } from '../design-system/components/index.ts';
+import type { SelectModel, Tone } from '../design-system/components/index.ts';
 
 export type Surface = 'display' | 'publish' | 'build';
 
@@ -104,7 +104,8 @@ export interface LiveRowModel {
 }
 
 export interface NoticeModel {
-  tags: Array<{ text: string; title: string }>;
+  /** Archived is a quiet fact in grey; a tag that needs attention, such as a changed icon, is amber. */
+  tags: Array<{ text: string; tone: Tone; title: string }>;
   errors: Array<{ field?: string; message: string }>;
 }
 

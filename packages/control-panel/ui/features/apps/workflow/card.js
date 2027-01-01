@@ -37,8 +37,8 @@ export function workflowLock(p, surface) {
 export function buildWorkflowModel(p, rp, surface) {
   const m = p.manifest;
   const tags = [
-    ...(p.archived ? [{ text: 'Archived', title: 'Kept in the archive folder; right-click it in the list to unarchive' }] : []),
-    ...(m && p.icon?.custom && p.icon.changedSincePackage ? [{ text: 'Icon changed', title: 'Changed since the last package build: the next package uses it' }] : []),
+    ...(p.archived ? [{ text: 'Archived', tone: 'neutral', title: 'Kept in the archive folder; right-click it in the list to unarchive' }] : []),
+    ...(m && p.icon?.custom && p.icon.changedSincePackage ? [{ text: 'Icon changed', tone: 'warn', title: 'Changed since the last package build: the next package uses it' }] : []),
   ];
   const model = {
     projectId: p.id, manifest: !!m, surface, tabs: null, platform: null, toggles: [], scope: '', generalError: '', settingsForm: false,

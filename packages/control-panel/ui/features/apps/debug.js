@@ -45,7 +45,7 @@ export function renderStatsDock(running) {
   const handsOff = s.handState === 'off';
   const handsBad = ['failed', 'device-missing', 'needs-setup'].includes(s.handState);
   const handsCls = handsOff ? '' : handsBad ? 'bad' : s.handState === 'running' && s.handsHz != null ? (s.handsHz >= 45 ? 'good' : 'warn') : '';
-  const pageTip = 'App render rate';
+  const pageTip = 'Rendering';
   showHeaderRates(dock, {
     page: { tone: fpsCls, value: headerRateText(s.pageFps), tooltip: pageTip },
     hands: handsOff ? null : { tone: handsCls, value: headerRateText(s.handsHz), tooltip: `Hand tracking\n${statusWord(HAND_STATE_STATUS, String(s.handState ?? ''))}` },

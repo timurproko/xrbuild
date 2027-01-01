@@ -401,3 +401,21 @@ test('the approved owned-route cleanup leaves an existing reverse on the Quest i
   await headset.unreverse(SERIAL, [5181]);
   assert.deepEqual([...adb.reversed], [5300, 5181], 'cleanup does not remove a changed tuple');
 });
+
+// Intent (captain): headset photos are taken at 2160x2160, sent on the capture request itself, never as a headset setting.
+test('a headset photo asks the capture service for 2160x2160, or another size when one is given, and changes no property', async () => {
+  const calls: string[][] = [];
+  const run = async (args: string[]): Promise<AdbResult> => {
+    calls.push(args);
+    const taken = calls.filter(call => call.includes('startservice')).length;
+    const shell = args.slice(3);
+    if (shell[0] === 'ls') return { code: 0, stdout: Array.from({ length: taken }, (_, i) => `shot${i}.jpg\n`).join(''), stderr: '' };
+    return { code: 0, stdout: shell[0] === 'stat' ? '1000\n' : '', stderr: '' };
+  };
+  const quest = new HeadsetLink({ run, wifi: { read: async () => null, write: async () => {} } });
+  await quest.captureScreenshot(SERIAL, 'a.jpg', { pollMs: 1 });
+  await quest.captureScreenshot(SERIAL, 'b.jpg', { pollMs: 1, size: 2880 });
+  const started = calls.filter(call => call.includes('startservice')).map(call => call.slice(call.indexOf('TAKE_SCREENSHOT')).join(' '));
+  assert.deepEqual(started, ['TAKE_SCREENSHOT --ei screenshot_width 2160 --ei screenshot_height 2160', 'TAKE_SCREENSHOT --ei screenshot_width 2880 --ei screenshot_height 2880']);
+  assert.ok(!calls.some(call => call.includes('setprop')));
+});

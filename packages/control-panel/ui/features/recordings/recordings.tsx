@@ -3,11 +3,11 @@
 // Recorder's own route, each through an extension host.
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
 import { createPortal } from 'react-dom';
-import { Badge, Grid, Icon, IconButton, Media, MediaCard, ResizeHandle, SecondaryTabs, Select, Slider, Timeline, type TimelineRange } from '../../design-system/components/index.ts';
+import { Grid, Icon, IconButton, Media, MediaCard, ResizeHandle, SecondaryTabs, Select, Slider, Timeline, type TimelineRange, type XrbIconName } from '../../design-system/components/index.ts';
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
-import { decodeTable, drawPose, newPose, poseAt, stillTable, type Framing, type FrameTable, type TableAnswer } from './hand-canvas.ts';
+import { drawPose, loadTable, newPose, poseAt, stillTable, type Framing, type FrameTable } from './hand-canvas.ts';
 import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, liveTake, tileHint, useStore, type HandsCapture, type Item, type Photo, type PhotoCapture, type RecordingsState, type Store, type Take } from './model.ts';
 
 type Eye = 'left' | 'right';
@@ -118,7 +118,7 @@ function useFrameTable(host: Host | null, take: Take): FrameTable | null | undef
   useEffect(() => {
     let live = true;
     if (!host) return;
-    host.request('skeleton', { method: 'POST', body: { id: take.id } }).then((answer: TableAnswer) => decodeTable(answer)).then((table: FrameTable) => { if (live) setValue({ id: take.id, table }); }, () => { if (live) setValue({ id: take.id, table: null }); });
+    loadTable(body => host.request('skeleton', { method: 'POST', body }), take.id, () => !live).then((table: FrameTable) => { if (live) setValue({ id: take.id, table }); }, () => { if (live) setValue({ id: take.id, table: null }); });
     return () => { live = false; };
   }, [host, take.id]);
   return value?.id === take.id ? value.table : undefined;
@@ -263,7 +263,7 @@ function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu = [], transpo
   return (
     <dialog className="ds-dialog shot-viewer" tabIndex={-1} aria-label={`${item.title} ${KIND_WORD[item.type]}`} ref={element => { dialog.current = element; if (element && !element.open) element.showModal(); }} onCancel={event => { event.preventDefault(); onClose(); }}>
       <div className="shot-bar">
-        <div className="shot-title"><strong className="ds-brand" title={item.title}>{item.title}</strong><Badge>{PLATFORM_LABELS[item.platform]}</Badge></div>
+        <div className="shot-title ds-brand"><strong className="ds-brand" title={item.title}>{item.title}</strong> <span className="shot-platform">{PLATFORM_LABELS[item.platform]}</span></div>
         <div className="shot-eyes">{eyes ? <SecondaryTabs label="Eye" selected={eyes.view} onSelect={key => eyes.onView(key as View)} tabs={[{ key: 'left', label: 'Left' }, { key: 'right', label: 'Right' }, { key: 'compare', label: 'Compare' }]} /> : null}</div>
         <div className="shot-actions">
           {onCopy ? <IconButton icon="copy" label="Copy image" onClick={event => onCopy(event.currentTarget)} /> : null}
@@ -485,6 +485,8 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
 
 /** The capture button of one run bar: one press takes a photo (or starts and stops Hands); a right-click, the menu key or a touch-hold picks the mode. */
 /** While a Debug Tests run is active its report notes each capture under the step it happened in; with no run active the panel answers 409 and nothing is noted. */
+/** The icon of each kind the capture button takes: on the button, and at the start of the kind's row in its menu. */
+const CAPTURE_ICONS = { photo: 'camera', hands: 'hand-filled' } as const satisfies Record<string, XrbIconName>;
 const noteCapture = (kind: 'photo' | 'hands') => fetch('/api/debug/tests/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind }) }).catch(() => {});
 
 function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { recordingMs: number } | { saving: true } | null): void }) {
@@ -535,11 +537,11 @@ function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { recording
       onKeyDown={event => { if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom); } }}
       onPointerDown={(event: ReactPointer<HTMLButtonElement>) => { if (event.pointerType !== 'touch') return; held.current = false; hold.current = setTimeout(() => { held.current = true; openMenu(event.clientX, event.clientY); }, 500); }}
       onPointerUp={() => { if (hold.current) clearTimeout(hold.current); }} onPointerCancel={() => { if (hold.current) clearTimeout(hold.current); }}>
-      <Icon name={recording || mode === 'hands' ? 'hand-filled' : 'camera'} />
+      <Icon name={CAPTURE_ICONS[recording ? 'hands' : mode]} />
     </button>
     <ContextMenu label="Capture" className="rec-capture-menu" at={menu} onClose={() => setMenu(null)}>
-      <MenuItem checked={mode === 'photo'} onClick={() => { setMenu(null); setMode('photo'); }}>Photo</MenuItem>
-      <MenuItem checked={mode === 'hands'} disabled={!target} onClick={() => { setMenu(null); setMode('hands'); }}>Hands</MenuItem>
+      <MenuItem checked={mode === 'photo'} onClick={() => { setMenu(null); setMode('photo'); }}><Icon name={CAPTURE_ICONS.photo} />Photo</MenuItem>
+      <MenuItem checked={mode === 'hands'} disabled={!target} onClick={() => { setMenu(null); setMode('hands'); }}><Icon name={CAPTURE_ICONS.hands} />Hands</MenuItem>
     </ContextMenu>
   </>;
 }

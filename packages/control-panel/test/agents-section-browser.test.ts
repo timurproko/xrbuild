@@ -1810,10 +1810,11 @@ test('The AI tab has one accessible switch in the active heading and saves witho
     await navigate(server.url, `!!${aiSwitch}`);
     assert.deepEqual(await evaluate(`['.app-settings-card', '.component-settings-card'].map(card => !!document.querySelector(card + ' [data-ai-section]'))`), [true, false], 'AI is in the App card only');
     assert.deepEqual(await evaluate(aiFields), [], 'configured but off shows no fields');
+    // Intent (captain): a switch shows the word for its state, On or Off, one word at a time.
     assert.deepEqual(await evaluate(`(() => { const s = ${aiSwitch}, row = s.closest('.ds-flex'); return [s.checked,
-      s.getAttribute('aria-label'), s.parentElement.getAttribute('data-ds-tooltip-title'), s.parentElement.textContent,
+      s.getAttribute('aria-label'), s.parentElement.getAttribute('data-ds-tooltip-title'), s.parentElement.innerText.trim(),
       row.querySelector('h3').textContent, Math.round(row.getBoundingClientRect().right - row.querySelector('[data-ai-settings]').getBoundingClientRect().right),
-      document.querySelectorAll('[name="ai-enabled"]').length]; })()`), [false, 'AI', 'Enable AI', '', 'AI', 0, 1]);
+      document.querySelectorAll('[name="ai-enabled"]').length]; })()`), [false, 'AI', 'Enable AI', 'Off', 'AI', 0, 1]);
     const setAccess = async (enabled: boolean, writes: number) => {
       await evaluate(`${aiSwitch}.click()`);
       await wait(`window.__calls.filter(c => c.action === 'ai/put').length === ${writes} && !document.querySelector('[data-ai-section]').hasAttribute('aria-busy')`);

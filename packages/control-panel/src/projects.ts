@@ -9,6 +9,8 @@ import { BUILD_TARGETS, type BuildTarget, type RoleSelection } from './packagers
 import { publicationProblems, type PublicationConfig } from './publication.ts';
 import { validAppHandPreset } from './hand-preset-id.ts';
 import { heldByAnotherProgram, retryHeldRename } from './held-rename.ts';
+import { removeHeldFolder } from './held-folder.ts';
+import { log } from './env.ts';
 import { checkedDomain } from './package-storage.ts';
 import { appSettingSectionErrors, type AppSettingSection } from '../ui/shared/models/app-setting-sections.ts';
 import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isPointerColor, isPointerDotStyle, POINTER_DOT_STYLES, resolvePointerLook, type PointerLook, isCursorStyle, isStoredCursorScale, isQualityPreset, renderingChoiceErrors, selectRendering, type RenderingChoice } from '@app/runtime';
@@ -464,12 +466,16 @@ export async function moveProject(ws: string, p: Project, to: string): Promise<s
   return dest;
 }
 
-/** Removes a section folder that holds nothing (or only a .gitkeep); keeps projects/ itself. */
+/**
+ * Removes a section folder that holds nothing (or only a .gitkeep); keeps projects/ itself. One another program still
+ * uses, such as a terminal working in it, stays where it is and is logged.
+ */
 export async function removeIfEmpty(dir: string): Promise<void> {
   if (path.basename(path.dirname(dir)) !== PROJECTS) return;
   const left = await fs.readdir(dir).catch(() => null);
   if (!left || left.some((n) => n !== '.gitkeep')) return;
-  await fs.rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+  const kept = await removeHeldFolder(dir);
+  if (kept) log(`[projects] Kept the empty section folder ${path.basename(dir)} (${kept.reason})`);
 }
 
 /** Folders in a section with a package.json but no manifest ("<section>/<folder>"): candidates for "create manifest". */

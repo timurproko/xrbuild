@@ -316,7 +316,7 @@ function Notices({ notices }: { notices: NoticeModel }) {
   if (!notices.tags.length && !notices.errors.length) return null;
   return (
     <div className="project-notices">
-      {notices.tags.length ? <div className="hero-tag">{notices.tags.map(tag => <Badge key={tag.text} tone="warn" {...tip(tag.title)}>{tag.text}</Badge>)}</div> : null}
+      {notices.tags.length ? <div className="hero-tag">{notices.tags.map(tag => <Badge key={tag.text} tone={tag.tone} {...tip(tag.title)}>{tag.text}</Badge>)}</div> : null}
       {notices.errors.length ? <ul className="errors">{notices.errors.map((error, index) => <li key={index}>{error.field ? `${error.field}: ` : ''}{error.message}</li>)}</ul> : null}
     </div>
   );

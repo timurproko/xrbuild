@@ -119,7 +119,7 @@ export class RecordingPlayback {
       let refusal = null, seen = 0;
       const observe = this.verified.has(verifiedKey) ? undefined : track => {
         let single = null; try { single = playbackNormalizer(this.api, { tracks: [track] }, target); } catch { /* an unsupported track has no events to judge; the whole-file normalizer below refuses what must be refused */ }
-        return record => { seen++; if (single && !refusal) { try { single.event(record); } catch (error) { refusal = error; } } };
+        return record => { seen++; if (single && !refusal) { try { single.judge(record); } catch (error) { refusal = error; } } };
       };
       this.reader = await this.openRecording(raw, { observe }); this.readerClose = null; this.pinnedHash = this.reader.hash; this.check(generation);
       const h = this.reader.header;

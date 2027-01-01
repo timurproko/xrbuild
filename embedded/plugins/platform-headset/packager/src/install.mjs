@@ -402,77 +402,15 @@ export const LIBRARY = Object.freeze({
 });
 
 const lockFolder = () => path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'toolchain');
-/** Deletes a temporary folder, retrying for a few seconds while Windows still holds files; a folder that stays locked is left for next time. */
-async function removeBestEffort(folder, log) {
-  // Not fs.rm's maxRetries: Node repeats those retries at every folder level, so one file that stays locked holds the
-  // install for hours.
-  for (const wait of [250, 500, 1000, 2000, 0]) {
-    try { return await fs.rm(folder, {recursive: true, force: true}); }
-    catch (error) {
-      if (wait && ['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error.code)) { await new Promise(resolve => setTimeout(resolve, wait)); continue; }
-      log(`Left the temporary folder ${path.basename(folder)} (${error.code ?? error.message}${await heldBy(error)}); the next install removes it.`);
-      return;
-    }
-  }
-}
-
-// Windows Restart Manager names the programs using a file, such as one that loaded a native module from it. Fixed
-// P/Invoke signatures are emitted in memory (no compiler), the paths arrive in an environment variable, and each reply
-// line is "pid|app name|executable" with both names in base64.
-const HOLDERS_QUERY = String.raw`$ErrorActionPreference = 'Stop';
-$files = [string[]]@($env:XRB_HEADSET_HELD_FILES.Split([char]10) | Where-Object { $_ });
-$builder = [AppDomain]::CurrentDomain.DefineDynamicAssembly([Reflection.AssemblyName]::new('HeadsetFileHolders'), [Reflection.Emit.AssemblyBuilderAccess]::Run).DefineDynamicModule('Native').DefineType('HeadsetFileHolders', [Reflection.TypeAttributes]::Public);
-$ref = [UInt32].MakeByRefType();
-foreach ($entry in @(@('RmStartSession', [Type[]]@($ref, [UInt32], [IntPtr])), @('RmRegisterResources', [Type[]]@([UInt32], [UInt32], [string[]], [UInt32], [IntPtr], [UInt32], [IntPtr])), @('RmGetList', [Type[]]@([UInt32], $ref, $ref, [IntPtr], $ref)), @('RmEndSession', [Type[]]@([UInt32])))) {
-  $method = $builder.DefinePInvokeMethod($entry[0], 'rstrtmgr.dll', [Reflection.MethodAttributes]'Public,Static,PinvokeImpl', [Reflection.CallingConventions]::Standard, [UInt32], $entry[1], [Runtime.InteropServices.CallingConvention]::Winapi, [Runtime.InteropServices.CharSet]::Unicode);
-  $method.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig);
-};
-$native = $builder.CreateType(); $marshal = [Runtime.InteropServices.Marshal];
-$key = $marshal::AllocHGlobal(128); $start = [Object[]]@([UInt32]0, [UInt32]0, $key);
-try {
-  if ($native.GetMethod('RmStartSession').Invoke($null, $start) -ne 0) { return };
-  $session = [UInt32]$start[0];
-  try {
-    if ($native.GetMethod('RmRegisterResources').Invoke($null, [Object[]]@($session, [UInt32]$files.Length, $files, [UInt32]0, [IntPtr]::Zero, [UInt32]0, [IntPtr]::Zero)) -ne 0) { return };
-    $list = [Object[]]@($session, [UInt32]0, [UInt32]0, [IntPtr]::Zero, [UInt32]0);
-    if ($native.GetMethod('RmGetList').Invoke($null, $list) -ne 234) { return };
-    $capacity = [UInt32]$list[1] + 8; $stride = 668; $buffer = $marshal::AllocHGlobal([Int32]($capacity * $stride));
-    try {
-      $list = [Object[]]@($session, [UInt32]0, [UInt32]$capacity, $buffer, [UInt32]0);
-      if ($native.GetMethod('RmGetList').Invoke($null, $list) -ne 0) { return };
-      for ($i = 0; $i -lt [UInt32]$list[2]; $i++) {
-        $row = [IntPtr]::Add($buffer, $i * $stride); $id = $marshal::ReadInt32($row);
-        $app = $marshal::PtrToStringUni([IntPtr]::Add($row, 12));
-        $exe = try { [Diagnostics.Process]::GetProcessById($id).ProcessName + '.exe' } catch { '' };
-        [Console]::WriteLine(('{0}|{1}|{2}' -f $id, [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($app)), [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($exe))));
-      };
-    } finally { $marshal::FreeHGlobal($buffer) };
-  } finally { [void]$native.GetMethod('RmEndSession').Invoke($null, [Object[]]@($session)) };
-} finally { $marshal::FreeHGlobal($key) };`;
-
-/** The programs Windows reports as using any of these files, as "app (name.exe, PID n)"; none elsewhere or when Windows cannot tell. */
-export async function fileHolders(files, {query = promisify(execFile)} = {}) {
-  if (process.platform !== 'win32' || !files.length) return [];
-  const powershell = path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const text = value => Buffer.from(value, 'base64').toString('utf8');
-  try {
-    const {stdout} = await query(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', HOLDERS_QUERY],
-      {windowsHide: true, timeout: 45000, env: {...process.env, XRB_HEADSET_HELD_FILES: files.join('\n')}});
-    return String(stdout).split(/\r?\n/).flatMap(line => {
-      const match = /^([1-9]\d*)\|([A-Za-z0-9+/]*={0,2})\|([A-Za-z0-9+/]*={0,2})$/.exec(line.trim());
-      if (!match) return [];
-      const pid = Number(match[1]), app = text(match[2]), exe = text(match[3]);
-      const names = [exe, `PID ${pid}`, ...(pid === process.pid ? ['this XR Build panel'] : [])].filter(Boolean).join(', ');
-      return [app && app !== exe ? `${app} (${names})` : `${exe || 'a program'} (${names})`];
-    });
-  } catch { return []; }
+// The bounded delete and the holder names Windows gives are shared with the panel through the XR Build plugin API.
+const pluginApi = async context => import(pathToFileURL(context.pluginApi ?? process.env.XRB_PLUGIN_API ?? path.join((await contextPaths(context)).core, 'packages/plugin-api/index.ts')).href);
+/** Deletes a temporary folder; one Windows still holds after a few seconds is left for next time, with its holder logged. */
+async function removeBestEffort(context, folder, log) {
+  const left = await (await pluginApi(context)).removeHeldFolder(folder);
+  if (left) log(`Left the temporary folder ${path.basename(folder)} (${left.reason}); the next install removes it.`);
 }
 /** ", in use by …" for a file Windows refused to change, naming the programs using it where Windows can tell. */
-async function heldBy(error) {
-  if (!['EPERM', 'EBUSY', 'EACCES'].includes(error?.code) || typeof error.path !== 'string') return '';
-  const holders = await fileHolders([error.path]);
-  return holders.length ? `, in use by ${holders.join('; ')}` : '';
-}
+const heldBy = (context, error) => pluginApi(context).then(api => api.inUseBy(error), () => '');
 
 /**
  * Each packaging library install gets a fresh folder, toolchains/<version>-<id>/, holding the inventoried library in
@@ -521,7 +459,7 @@ export async function pruneLibraries(context, log = () => {}) {
       log(`Removed the older packaging library copy ${name}.`);
     } catch (error) {
       if (retired.includes(folder)) left.push(folder);
-      log(`Kept the older packaging library copy ${name} for now (${error.code ?? error.message}${await heldBy(error)}); a later install or build removes it once it is free.`);
+      log(`Kept the older packaging library copy ${name} for now (${error.code ?? error.message}${await heldBy(context, error)}); a later install or build removes it once it is free.`);
     }
   }
   if (left.length !== retired.length || retired.length !== (recorded.retired?.length ?? 0)) await record(config, {retired: left.length ? left : undefined});
@@ -633,7 +571,7 @@ export async function installLibrary(context, {log, buildApk, serveIcon, verifyM
     step('gradle-cache');
     log('Warming the Gradle dependency cache with a throwaway build (first run downloads the Android build plugin)…');
     // Warm-up folders an earlier run could not delete (Windows keeps files locked while Gradle's daemon exits).
-    for (const name of (await fs.readdir(tools)).filter(name => name.startsWith('.warmup-'))) await removeBestEffort(path.join(tools, name), log);
+    for (const name of (await fs.readdir(tools)).filter(name => name.startsWith('.warmup-'))) await removeBestEffort(context, path.join(tools, name), log);
     const warm = path.join(tools, `.warmup-${randomUUID()}`), userHome = gradlePath.userHome;
     const icon = await serveIcon(WARMUP_ICON);
     // Real builds add Meta's helper and its dependencies, so the warm-up project must resolve the same set for the offline cache to hold them.
@@ -647,7 +585,7 @@ export async function installLibrary(context, {log, buildApk, serveIcon, verifyM
         async (command, dir, env) => { await gradle(command, dir, env, log, signal); throw stop; }).catch(error => { if (error?.message !== WARMED) throw error; });
     } finally {
       await icon.close();
-      await removeBestEffort(warm, log);
+      await removeBestEffort(context, warm, log);
     }
     await fs.cp(path.join(userHome, 'caches', 'modules-2'), path.join(readOnly, 'modules-2'), {recursive: true});
     // Gradle's read-only cache must not carry lock or garbage-collection files.
@@ -670,7 +608,7 @@ export async function installLibrary(context, {log, buildApk, serveIcon, verifyM
     await fs.rename(next, path.join(config, 'toolchain.json'));
     switched = true;
   } catch (error) {
-    if (error instanceof Error) error.message += await heldBy(error);
+    if (error instanceof Error) error.message += await heldBy(context, error);
     throw error;
   } finally {
     if (!switched) { await fs.rm(next, {force: true}).catch(() => {}); await pruneLibraries(context, log).catch(() => {}); }
