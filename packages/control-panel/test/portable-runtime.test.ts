@@ -145,6 +145,16 @@ test('a reviewed supplier hash still allows its marker-scan path, never a root',
   assert.equal(await portableFileLeaks(file, relative, hash, ['C:/Users/supplier-builder'], undefined, undefined, { [relative]: hash }), true, 'a root blocks reviewed bytes');
 });
 
+test('the verification key a receipt records is the SHA-256 of fixed JSON: the verifier, the roots in their order and the reviewed hashes sorted by path', () => {
+  // The text is written by hand and the hash was computed outside Node (sha256sum and Python hashlib over its UTF-8
+  // bytes). The inputs are chosen to pin the format: roots out of alphabetical order, one with backslashes and a
+  // non-ASCII letter, and a reviewed table given out of path order with its hashes in the opposite order to its paths.
+  const text = String.raw`{"verifier":7,"roots":["D:/Dependencies/third_party","C:\\Users\\Exämple\\checkouts"],"reviewed":[["runtime/dxil.dll","22"],["runtime/libcef.dll","11"]]}`;
+  const expected = 'a592b66e9a69442385bab1deae239d8dc4341905d260f8677f969aefd342f098';
+  assert.equal(createHash('sha256').update(text, 'utf8').digest('hex'), expected, 'the written text is the one that was hashed');
+  assert.equal(portableVerificationKey(['D:/Dependencies/third_party', 'C:\\Users\\Exämple\\checkouts'], { 'runtime/libcef.dll': '11', 'runtime/dxil.dll': '22' }, 7), expected);
+});
+
 test('verification skips only files verified with the same path, bytes, roots, reviewed hashes and verifier', async t => {
   const root = await scratch(t);
   const runtime = path.join(root, 'r-second'), rootA = 'C:/Users/Build-Author/checkouts/engine', rootB = 'D:/Dependencies/third_party';
@@ -152,9 +162,8 @@ test('verification skips only files verified with the same path, bytes, roots, r
   await fs.writeFile(path.join(runtime, 'app-host.exe'), 'host bytes v2');
   // Percent-encoded, so only the root search can find it: the marker scan sees no drive path.
   await fs.writeFile(path.join(runtime, 'dxcompiler.dll'), `supplier ${encodeURIComponent(rootB)}%2Fshader.cc`);
-  const files = await portableNativeFiles(runtime), key = (roots: string[], verifier = PORTABLE_VERIFIER, reviewed: object = REVIEWED_RUNTIME_PATH_HASHES) =>
-    createHash('sha256').update(JSON.stringify({ verifier, roots, reviewed: Object.entries(reviewed).sort() })).digest('hex');
-  assert.equal(portableVerificationKey([rootA, rootB]), key([rootA, rootB]), 'the test spells the key as the verifier does');
+  const files = await portableNativeFiles(runtime), key = (roots: string[], verifier = PORTABLE_VERIFIER, reviewed: Readonly<Record<string, string>> = REVIEWED_RUNTIME_PATH_HASHES) =>
+    portableVerificationKey(roots, reviewed, verifier);
   const caught = /runtime\/dxcompiler.dll: absolute author\/build path/;
   await assert.rejects(verifyPortableNativeRuntime(runtime, [rootA, rootB]), caught, 'no record: scanned');
   for (const [label, record] of [

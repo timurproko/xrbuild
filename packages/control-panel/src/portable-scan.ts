@@ -20,9 +20,12 @@ export const PORTABLE_VERIFIER_FILES: readonly string[] = ['packages/control-pan
 /** The package-native selection: the files whose bytes are searched. */
 export const isPortableNativeMember = (relative: string) => /\.(exe|dll)$/i.test(relative);
 
-/** What a file's verdict depends on besides its path and bytes; a receipt records it as `portableCheck`. */
-export function portableVerificationKey(roots: readonly string[]): string {
-  return createHash('sha256').update(JSON.stringify({ verifier: PORTABLE_VERIFIER, roots: [...roots], reviewed: Object.entries(REVIEWED_RUNTIME_PATH_HASHES).sort() })).digest('hex');
+/**
+ * What a file's verdict depends on besides its path and bytes; a receipt records it as `portableCheck`. Callers use the
+ * defaults; the reviewed table and verifier are parameters so tests can build keys from fixed inputs.
+ */
+export function portableVerificationKey(roots: readonly string[], reviewed: Readonly<Record<string, string>> = REVIEWED_RUNTIME_PATH_HASHES, verifier = PORTABLE_VERIFIER): string {
+  return createHash('sha256').update(JSON.stringify({ verifier, roots: [...roots], reviewed: Object.entries(reviewed).sort() })).digest('hex');
 }
 
 /**
