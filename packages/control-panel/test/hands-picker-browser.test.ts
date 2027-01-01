@@ -52,6 +52,8 @@ test('provider autosaves quietly, preserves failed choices, refreshes missing ch
       await saveHandsState(core, workspace, null, state.revision);
       await evaluate('window.releaseRead()');
       await until(evaluate, `document.querySelector('#hands-source-discard')?.getBoundingClientRect().width>0`);
+      // The toast that Retry closed above fades out for a moment before it leaves the page.
+      await until(evaluate, `!document.querySelector('.ds-toast[data-leaving]')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-toast .ds-toast-action.small:not(.primary)')].map(b=>b.textContent)`), ['Retry']);
       assert.equal((await readHandsState(core, workspace)).provider, null, 'a concurrent source choice is never overwritten');
       assert.equal(await evaluate(`document.querySelector('#hands-provider').value`), 'workspace:beta/beta', 'the failed intention remains visible');
