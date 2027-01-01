@@ -9,6 +9,7 @@ The maintainer integration decision accepts these scenarios:
 - The wrong app's notice sits below the App dropdown in Run, and Prerequisites holds only what to install, build, connect or free.
 - Folded, Prerequisites reads X of Y Ready, then Busy, Disconnected or Asleep; Asleep does not hold Play, Disconnected does.
 - The Packaging library install reads Installing (1/3) over Packaging library (headset), and desktop build tools read Installing alone.
+- A cancelled package build, Rebuild, Update, Run or install reads Cancelled in its window and pop-up, never a success title.
 
 ```openspec-delivery
 {
@@ -26,7 +27,8 @@ The maintainer integration decision accepts these scenarios:
     "Install and Rebuild in Prerequisites rows are as high as the Ready badges, and their right edges line up.",
     "The wrong app's notice sits below the App dropdown in Run, and Prerequisites holds only what to install, build, connect or free.",
     "Folded, Prerequisites reads X of Y Ready, then Busy, Disconnected or Asleep; Asleep does not hold Play, Disconnected does.",
-    "The Packaging library install reads Installing (1/3) over Packaging library (headset), and desktop build tools read Installing alone."
+    "The Packaging library install reads Installing (1/3) over Packaging library (headset), and desktop build tools read Installing alone.",
+    "A cancelled package build, Rebuild, Update, Run or install reads Cancelled in its window and pop-up, never a success title."
   ],
   "archiveDigest": "87cce4f8fbda9059d4871530ce251c7cde07517b8d532cdd65d98907030ed47a",
   "specDigest": "3b92624541b1d8fb6bd2bed965f8056be577188ec37358fe7e8183b851329a66",
