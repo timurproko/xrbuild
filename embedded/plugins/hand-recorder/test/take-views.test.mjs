@@ -549,14 +549,18 @@ test('a take edited after the retirement proof was written but before the journa
   assert.deepEqual((await fs.readdir(path.join(root, '.retired'))).filter(name => name.startsWith(entry.id)), [], 'no copy and no proof are left behind');
 });
 
-// A folder cannot be renamed away on Windows while the claim file inside it is open, so the swap itself can only be staged elsewhere.
-test('a journal folder swapped for another while its take is being hashed is not retired, and the swapped-in folder is left alone', { skip: !apiFile || process.platform === 'win32' }, async t => {
+// The swap lands after the claim handle is closed (a folder with an open claim cannot be renamed on Windows) and before the folder is retired.
+test('a journal folder swapped for another after it was verified is not retired, and the swapped-in folder and its claim are left alone', { skip: !apiFile }, async t => {
   const userHome = await scratch(t), { entry, writer } = await save(userHome, 20, { keepJournal: true }), raw = rawOf(userHome, entry.id), root = path.dirname(raw);
-  const aside = `${writer.dir}-aside`, open = fs.open; let swapped = false;
-  fs.open = async (target, ...rest) => { const handle = await open(target, ...rest); if (path.resolve(String(target)) === path.resolve(raw) && !swapped) { swapped = true; await fs.rename(writer.dir, aside); await fs.mkdir(writer.dir); await fs.writeFile(path.join(writer.dir, 'other.txt'), 'x'); } return handle; };
-  try { await assert.rejects(removeVerifiedJournal(root, entry.id, { raw }), /changed after it was verified/); } finally { fs.open = open; }
+  const aside = `${writer.dir}-aside`, writeFile = fs.writeFile; let swapped = false;
+  fs.writeFile = async (target, ...rest) => {
+    if (String(target).endsWith('.retired.json') && !swapped) { swapped = true; await fs.rename(writer.dir, aside); await fs.mkdir(writer.dir); await writeFile(path.join(writer.dir, 'other.txt'), 'x'); await writeFile(path.join(writer.dir, '.recovery.lock'), 'theirs'); }
+    return writeFile(target, ...rest);
+  };
+  try { await assert.rejects(removeVerifiedJournal(root, entry.id, { raw }), /Journal folder changed after it was verified/); } finally { fs.writeFile = writeFile; }
   assert.ok(swapped); await fs.access(path.join(writer.dir, 'other.txt')); await fs.access(aside);
-  await assert.rejects(fs.readdir(path.join(root, '.retired')), { code: 'ENOENT' }, 'nothing was retired');
+  assert.equal(await fs.readFile(path.join(writer.dir, '.recovery.lock'), 'utf8'), 'theirs', 'the other claimant keeps its claim');
+  assert.deepEqual((await fs.readdir(path.join(root, '.retired'))).filter(name => name.startsWith(entry.id)), [], 'no copy and no proof are left for this take');
 });
 
 test('a save whose metadata is staged for a file that then changes never makes the take visible', { skip: !apiFile }, async t => {
