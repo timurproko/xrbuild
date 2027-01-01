@@ -214,12 +214,18 @@ function openPreviewWindow(url: string, clientPort: number, device: string | nul
         const left = fullscreen ? screenLeft : screenLeft + Math.floor((screenWidth - width) / 2);
         const top = fullscreen ? screenTop : screenTop + Math.floor((screenHeight - height) / 2);
         const engine = ENGINES[await browserEngine(executable)];
+        // Counted as this panel's own before its folder exists, so no launch's clean-up removes it before the browser names it.
+        ownProfiles.add(profile);
+        try { await engine.prepare?.(profile); } catch (error) { ownProfiles.delete(profile); throw error; }
         // Hiding a GUI subprocess leaves Chromium's DWM surface blank even though its WebGL page is running.
         const child = start(executable, engine.args(profile, url, { left, top, width, height }, fullscreen), { detached: true, stdio: engine.stdio, windowsHide: false });
         // A program that cannot be started reports it as an 'error' event, which nobody hears unless it is awaited here.
         child.on('error', () => {});
-        if (!child.pid) return child.once('error', cause => reject(new HttpError(409, `The browser could not be started: ${scrubbedBrowserLine(cause.message)}`, { reason: 'preview-browser-start' })));
-        ownProfiles.add(profile);
+        if (!child.pid) {
+          // A prepared folder is left to the next launch's clean-up.
+          ownProfiles.delete(profile);
+          return child.once('error', cause => reject(new HttpError(409, `The browser could not be started: ${scrubbedBrowserLine(cause.message)}`, { reason: 'preview-browser-start' })));
+        }
         void removeOldPreviewProfiles(profileRoot, { execute, log: launch.log });
         const info: StartedBrowser = { startedAt: Date.now(), elevated: resolved?.elevated === true, errors: [] };
         startedBrowsers.set(child, info);
@@ -291,11 +297,29 @@ export async function removeOldPreviewProfiles(root: string, { execute = execFil
 
 type WindowBox = { left: number; top: number; width: number; height: number };
 interface PreviewEngine {
+  /** Makes the fresh profile folder hold what the browser must read as it starts. */
+  prepare?(profile: string): Promise<void>;
   args(profile: string, url: string, box: WindowBox, fullscreen: boolean): string[];
   stdio: StdioOptions;
   /** Opens the way Screenshots reads the page of `child`, which has just started with `profile`. */
   capture(child: ChildProcess, profile: string): () => Promise<Buffer>;
 }
+
+/**
+ * Firefox's launch on login, off in a preview's profile. On a first run of an install (one with no profile of its own
+ * yet, such as a copy unpacked for a test) Firefox can add itself to HKCU\Software\Microsoft\Windows\CurrentVersion\Run
+ * as Mozilla-Firefox-<hash> with -os-autostart, so every Windows sign-in starts it. Values in user.js are user prefs, so
+ * they win over the default a Mozilla rollout sets:
+ * - defaultEnabled is what that first-run step reads;
+ * - alreadyApplied makes newer builds (Firefox bug 2049494) skip that step before reading anything;
+ * - enabled hides the Settings checkbox that turns it on, as Firefox's own DisableLaunchOnLogin policy does.
+ */
+const GECKO_NO_LAUNCH_ON_LOGIN = [
+  'user_pref("browser.startup.windowsLaunchOnLogin.defaultEnabled", false);',
+  'user_pref("browser.startup.windowsLaunchOnLogin.alreadyApplied", true);',
+  'user_pref("browser.startup.windowsLaunchOnLogin.enabled", false);',
+  '',
+].join('\n');
 
 const ENGINES: Record<BrowserEngine, PreviewEngine> = {
   chromium: {
@@ -315,6 +339,10 @@ const ENGINES: Record<BrowserEngine, PreviewEngine> = {
     },
   },
   gecko: {
+    async prepare(profile) {
+      await fs.mkdir(profile, { recursive: true });
+      await fs.writeFile(path.join(profile, 'user.js'), GECKO_NO_LAUNCH_ON_LOGIN);
+    },
     // The launcher process hands the window to a child and exits at once unless told to wait for the browser; the panel
     // would then count the preview as ended while its window stays open out of Stop's reach.
     args: (profile, url, { left, top, width, height }, fullscreen) =>
