@@ -864,18 +864,16 @@ test('while one large take is served and another waits for it, an ordinary take 
   const first = await ask(one); assert.ok(first.batched, 'the fixture is large');
   let settled = false; const next = ask(two).then(answer => { settled = true; return answer; });
   await waiting;
-  const { opens } = await (async () => {
-    const counts = await reading(rawOf(userHome, two.id), () => Promise.resolve()), served = await reading(rawOf(userHome, one.id), async () => {
+  const during = await reading(rawOf(userHome, two.id), async () => {
+    const served = await reading(rawOf(userHome, one.id), async () => {
       const viewer = await ask(one), ordinary = await ask(small);
       for (let part = 0; part < viewer.batched.parts; part++) await ask(one, { build: viewer.batched.build, part });
       assert.deepEqual(viewer.sizes, first.sizes); assert.notEqual(viewer.batched.build, first.batched.build); assert.equal(ordinary.batched, undefined, 'an ordinary take is answered whole');
     });
-    return { opens: served.opens + counts.opens };
-  })();
-  assert.equal(opens, 0, 'the served take is not read again for its new viewer');
-  assert.equal(settled, false, 'the waiting take is still waiting');
-  const twoReads = await reading(rawOf(userHome, two.id), async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
-  assert.equal(twoReads.opens, 0, 'and has not been read');
+    assert.equal(served.opens, 0, 'the served take is not read again for its new viewer');
+  });
+  assert.equal(during.opens, 0, 'the waiting take is not read while the ordinary take and the new viewer are answered');
+  assert.equal(settled, false, 'and it is still waiting');
   for (let part = 0; part < first.batched.parts; part++) await ask(one, { build: first.batched.build, part });
   assert.ok((await next).batched, 'it takes over once the served one has no transfer left');
 });
@@ -916,4 +914,29 @@ test('a served table that has gone idle is let go before another take grows past
   assert.equal(holdsPast, 0, 'the idle table was gone when the second passed one batch');
   assert.equal(waited, false); assert.equal(second.count, 130);
   await assert.rejects(ask(one, { build: first.batched.build, part: 0 }), /Recording changed/, 'it cannot resume beside the new one');
+});
+
+test('two large takes waiting for a served one each give up at most one abandoned probe, however many of them see the slot free together', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), one = (await save(userHome, 120)).entry, two = (await save(userHome, 130)).entry, three = (await save(userHome, 140)).entry;
+  let clock = 0, waits = 0; const stops = new Map(); let both; const ready = new Promise(resolve => { both = resolve; });
+  const extension = await service(t, userHome, { batchBytes: 8192, batchIdleMs: 100, now: () => clock, batchWaiting: () => { waits++; }, batchStopped: (bytes, key) => { stops.set(key, (stops.get(key) ?? 0) + 1); if (stops.size >= 2) both(); } }), ask = (entry, body = {}) => extension.request('skeleton', 'POST', { id: entry.id, ...body });
+  const first = await ask(one), waitB = ask(two), waitC = ask(three); await ready;
+  for (let part = 0; part < first.batched.parts; part++) await ask(one, { build: first.batched.build, part });
+  await Promise.race([waitB, waitC]); const seen = waits;
+  while (waits === seen) await new Promise(resolve => setTimeout(resolve, 10)); // the other take has been through its retry and is waiting again
+  clock += 100;
+  assert.ok((await waitB).batched); assert.ok((await waitC).batched);
+  assert.deepEqual([...stops.values()], [1, 1], 'each abandoned one probe, and neither probed again after the other took the slot');
+});
+
+test('a viewer that gives its transfer up frees the table at once for the next large take, and other viewers of it are not touched', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), one = (await save(userHome, 120)).entry, two = (await save(userHome, 130)).entry;
+  let waited = false; const extension = await service(t, userHome, { batchBytes: 8192, batchWaiting: () => { waited = true; } }), ask = (entry, body = {}) => extension.request('skeleton', 'POST', { id: entry.id, ...body });
+  const gone = await ask(one), stays = await ask(one);
+  assert.equal((await ask(one, { build: gone.batched.build, release: true })).released, true);
+  await assert.rejects(ask(one, { build: gone.batched.build, part: 0 }), /Recording changed/, 'a transfer given up serves no more');
+  assert.equal((await ask(one, { build: stays.batched.build, part: 0 })).part, 0, 'the other viewer goes on');
+  assert.equal((await ask(one, { build: gone.batched.build, release: true })).released, false, 'giving up twice is harmless');
+  assert.equal((await ask(one, { build: stays.batched.build, release: true })).released, true);
+  assert.ok((await ask(two)).batched); assert.equal(waited, false, 'the next take did not wait for an idle timer');
 });

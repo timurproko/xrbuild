@@ -20,7 +20,7 @@ read and parse and, for each event, the codec's bounded copy and deep freeze mad
   held one has been idle for 15 s or has no transfer left, and is built whole. Ordinary takes and new viewers of the held table are
   not delayed by it; close stops the wait. A part is served only while the take is still the file the build read.
 - The viewer fills preallocated float64 and uint32 and float32 arrays from the parts in order and checks the same completeness
-  rules as the whole answer. A lost build starts the take again once; a viewer that moved on asks for no more parts.
+  rules as the whole answer. A lost build starts the take again once; a viewer that moved on asks for no more parts and gives its transfer up on the same route, so the table is let go with the last transfer and the next take does not wait for the idle timer.
 
 ## Risks
 

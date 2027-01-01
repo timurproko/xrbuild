@@ -145,8 +145,11 @@ test('a build lost between parts starts the take again once, a second loss is an
   const lossy = async (body: any) => { if (!body.build) builds++; const lose = !!body.build && failOnce && body.part === 2; if (lose) failOnce = false; return inner(lose ? { ...body, build: 'gone' } : body); };
   const loaded = await loadTable(lossy, 'take'); assert.equal(builds, 2, 'one more start'); assert.equal(loaded.count, 2);
   await assert.rejects(loadTable(async body => { if (body.build) throw new Error('Recording changed; reload'); return inner(body); }, 'take'), /Recording changed/);
-  log.length = 0; let asked = 0;
-  await assert.rejects(loadTable(async body => { asked++; return inner(body); }, 'take', () => asked >= 2), /Stopped/);
+  log.length = 0; let asked = 0; const sent: any[] = [];
+  await assert.rejects(loadTable(async body => { sent.push(body); if (!body.release) asked++; return inner(body); }, 'take', () => asked >= 2), /Stopped/);
   assert.equal(asked, 2, 'the first answer and one part, then no more');
+  assert.deepEqual(sent.at(-1), { id: 'take', build: 'b1', release: true }, 'and the transfer is given up');
+  sent.length = 0; await assert.rejects(loadTable(async body => { sent.push(body); return inner(body); }, 'take', () => sent.length > 0), /Stopped/);
+  assert.deepEqual(sent.map(body => [body.build ?? null, body.part ?? null, body.release ?? null]), [[null, null, null], ['b1', null, true]], 'a first answer that arrives after the switch is given up without a part');
   await assert.rejects(loadTable(async body => body.build ? { ...(await inner(body)), data: 'AAAA' } : inner(body), 'take'), /incomplete/, 'a part that does not fill its arrays is refused');
 });

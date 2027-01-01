@@ -121,23 +121,25 @@ export async function createPanelExtension(context) {
   async function skeleton(id) {
     for (let wait = false; ;) {
       const entry = await library.entry(id), raw = library.rawFile(entry), stat = await fs.lstat(raw), key = identityKey(entry.id, stat);
-      const kept = tablesDone.get(key);
+      // Nothing from the kept set is carried across a wait: only whether it holds an arrays-only table, looked up again when used.
+      let kept = tablesDone.get(key);
       if (kept?.body) { tablesDone.delete(key); tablesDone.set(key, kept); return { id: entry.id, ...kept.body }; }
+      const big = !!kept?.table; kept = undefined;
       const mine = holds.get(key); if (mine && live(mine)) { touch(mine); return manifest(entry.id, mine); }
       // What was read before a wait is read again after it: the kept set may have changed meanwhile.
-      if (!tablesPending.has(key) && (kept?.table || wait) && await slotFree(key)) continue;
+      if (!tablesPending.has(key) && (big || wait) && await slotFree(key)) continue;
       if (!tablesPending.has(key)) {
-        const again = kept && !tablesPending.has(key);
         const work = tableQueue.then(async () => {
           if (closed) throw new LibraryError('Recorder is closed', 409);
-          const held = again && tablesDone.get(key)?.table; if (held) return { hold: takeSlot(key, held) };
+          if (wait && slotBusy(key)) return {};
+          const held = big && tablesDone.get(key)?.table; if (held) return { hold: takeSlot(key, held) };
           let job = coldJob(entry.id, raw, key, entry.sha256);
           // A tile's read already under way cannot feed a table; its still is then found saved and only the table is built.
           if (job.started) { await job.result.catch(() => {}); job = coldJob(entry.id, raw, key, entry.sha256); }
           job.wantTable = true; job.stage = bytes => {
             if (bytes <= BATCH_BYTES) return undefined;
             const busy = slotBusy(key); if (!job.passed) { job.passed = true; context.batchPast?.(holds.size); }
-            if (!busy) return undefined; context.batchStopped?.(bytes); return new SlotBusy();
+            if (!busy) return undefined; context.batchStopped?.(bytes, key); return new SlotBusy();
           };
           const { body, table } = await job.begin().catch(error => { if (error instanceof SlotBusy) return {}; throw error; });
           return body ? { body } : table ? { hold: takeSlot(key, table) } : {};
@@ -191,8 +193,14 @@ export async function createPanelExtension(context) {
     if (!Number.isInteger(part) || part < 0 || part >= parts) throw new LibraryError('Unknown part of the recording', 400);
     touch(hold);
     const data = tablePart(hold.table, part, PART_BYTES);
-    if (part === parts - 1) { hold.transfers.delete(build); if (!hold.transfers.size) release(hold); }
+    if (part === parts - 1) endTransfer(hold, build);
     return { id: entry.id, build, part, data };
+  }
+  const endTransfer = (hold, build) => { hold.transfers.delete(build); if (!hold.transfers.size) release(hold); };
+  // A viewer that moved on gives its transfer up; the table is let go with the last one, and other viewers are not touched.
+  function skeletonLeave(build) {
+    const hold = [...holds.values()].find(h => h.transfers.has(build)); if (hold) endTransfer(hold, build);
+    return { build, released: !!hold };
   }
   // A tile reads only the small saved still, at once. A take with none (one saved before stills existed, or whose file has
   // changed) is read once to make it, one take at a time, and that one read also removes its redundant journal folder; a
@@ -240,7 +248,7 @@ export async function createPanelExtension(context) {
             playbackAvailable: !capture.busy && !!currentTarget(), playback: state,
             entries: entries.map(entry => state?.selected?.id === entry.id && playback?.rangeDraft ? { ...entry, in: state.selected.in, out: state.selected.out } : entry) };
         }
-        if (action === 'skeleton' && method === 'POST') return body?.build === undefined ? await skeleton(body?.id) : await skeletonPart(body?.id, body.build, body.part);
+        if (action === 'skeleton' && method === 'POST') return body?.build === undefined ? await skeleton(body?.id) : body.release === true ? skeletonLeave(body.build) : await skeletonPart(body?.id, body.build, body.part);
         if (action === 'still' && method === 'POST') return await still(body?.id);
         // Only a listed take has a file to show: the library refuses an unknown ID, a linked file or one outside its folders.
         if (action === 'file' && method === 'POST') { const entry = await library.entry(body?.id); return { id: entry.id, file: library.rawFile(entry) }; }
