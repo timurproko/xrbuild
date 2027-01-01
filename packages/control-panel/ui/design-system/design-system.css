@@ -465,9 +465,7 @@ body[data-app-run="active"]:not([data-test-run="active"]) #test-run-controls { d
 }
 @media (max-width: 620px) {
   .ds-app-bar--wrap:has(~ .ds-workspace-grid--stackable:not([hidden])) { gap: var(--ds-space-4); padding-inline: var(--ds-space-8); }
-  /* Centred, the run control would cover the brand or the controls beside it, or, on a page that scrolls sideways
-     (Settings, Plugins), sit past the window's edge. It follows the brand instead, wherever the page put it, and what no
-     longer fits on the line wraps onto the next. */
+  /* A centred run control would overlap the brand or other controls in a narrow header. */
   .ds-app-bar--wrap > .ds-brand, .ds-app-bar--wrap .ds-run-control { order: -1; }
   .ds-app-bar--wrap .ds-run-control { position: static; transform: none; }
 }
