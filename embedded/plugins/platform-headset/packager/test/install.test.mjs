@@ -250,6 +250,18 @@ test('builds keep the verified copy through a cancelled install and use a new in
  assert.ok(await fs.stat(first),'the copy this process loaded stays for a later process to remove');
 });
 
+test('a warm-up folder that stays in use is left for later instead of holding the install',{timeout:60000},async t=>{
+ if(process.platform!=='win32'&&process.getuid?.()===0)return t.skip('root deletes files from read-only folders');
+ const f=await fixture(t);await readyTools(f);const lines=[];
+ // A folder an earlier warm-up left, with a file still held a few folders down, as a Gradle process can hold one.
+ const held=await holdFile(t,path.join(f.config,'tools','.warmup-earlier','mobile','app','build','holder.exe'));
+ const root=await installLibrary(f.context,libraryOptions(f,{log:line=>lines.push(line)}));
+ assert.equal((await toolchainDescriptor(f.context)).root,root);
+ const left=lines.find(line=>line.startsWith('Left the temporary folder .warmup-earlier '));
+ assert.ok(left,lines.join('\n'));
+ if(held.pid)assert.match(left,new RegExp(`PID ${held.pid}\\b`),'Windows names the program holding the file');
+});
+
 test('the icon server closes even while a client keeps its connection busy',async()=>{
  const {serveIcon}=await import('../src/packager.mjs');
  const net=await import('node:net');

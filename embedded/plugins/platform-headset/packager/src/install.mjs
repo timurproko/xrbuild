@@ -377,10 +377,18 @@ export const LIBRARY = Object.freeze({
 });
 
 const lockFolder = () => path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'toolchain');
-/** Deletes a temporary folder, retrying while Windows still holds files; a folder that stays locked is left for next time. */
+/** Deletes a temporary folder, retrying for a few seconds while Windows still holds files; a folder that stays locked is left for next time. */
 async function removeBestEffort(folder, log) {
-  try { await fs.rm(folder, {recursive: true, force: true, maxRetries: 10, retryDelay: 500}); }
-  catch (error) { log(`Left the temporary folder ${path.basename(folder)} (${error.code ?? error.message}${await heldBy(error)}); the next install removes it.`); }
+  // Not fs.rm's maxRetries: Node repeats those retries at every folder level, so one file that stays locked holds the
+  // install for hours.
+  for (const wait of [250, 500, 1000, 2000, 0]) {
+    try { return await fs.rm(folder, {recursive: true, force: true}); }
+    catch (error) {
+      if (wait && ['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error.code)) { await new Promise(resolve => setTimeout(resolve, wait)); continue; }
+      log(`Left the temporary folder ${path.basename(folder)} (${error.code ?? error.message}${await heldBy(error)}); the next install removes it.`);
+      return;
+    }
+  }
 }
 
 // Windows Restart Manager names the programs using a file, such as one that loaded a native module from it. Fixed
@@ -483,7 +491,7 @@ export async function pruneLibraries(context, log = () => {}) {
     const name = path.relative(config, folder).split(path.sep).join('/');
     if (keep.some(used => inside(folder, used) || inside(used, folder))) { if (retired.includes(folder)) left.push(folder); continue; }
     try {
-      // No maxRetries: Node retries EPERM from a loaded native module forever.
+      // No maxRetries: Node repeats them at every folder level, so a loaded native module would hold this for hours.
       await fs.rm(folder, {recursive: true, force: true});
       log(`Removed the older packaging library copy ${name}.`);
     } catch (error) {
