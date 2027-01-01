@@ -18,10 +18,13 @@ type Internals = {
   rebuildStaleApps(ctx: JobContext): Promise<{ rebuilt: string[]; current: string[]; failed: { name: string; error: string }[] }>;
   appRebuildReasons(p: unknown): Promise<string[]>;
   workspaceApps(): Promise<Array<{ id: string; manifest: Manifest }>>;
-  buildInputsOf(p: unknown, m: Manifest): Promise<unknown>;
   ensureInstalled(ctx: unknown, refresh?: boolean, unfrozen?: boolean): Promise<void>;
+};
+type BrowserBuildInternals = {
+  buildInputsOf(p: unknown, m: Manifest): Promise<unknown>;
   executeBrowserBuild: (p: { dir: string }, m: unknown, job: JobContext, refresh?: boolean) => Promise<void>;
 };
+const browserBuildOf = (panel: Panel) => panel.rebuild.browserBuild as unknown as BrowserBuildInternals;
 const writes = (text: string) => `import fs from 'node:fs'; fs.mkdirSync('dist', { recursive: true }); fs.writeFileSync('dist/index.html', '<html><head></head><body>${text}</body></html>');`;
 const settle = () => new Promise(resolve => setTimeout(resolve, 25));
 
@@ -37,7 +40,7 @@ async function lab(t: import('node:test').TestContext, manifest: Record<string, 
   await fs.writeFile(path.join(dir, 'src/main.js'), 'export const value = 1;');
   const panel = new Panel(core, workspace, new EventHub()), internals = panel as unknown as Internals;
   let builds = 0;
-  internals.executeBrowserBuild = async (p) => { builds++; execFileSync(process.execPath, ['build.mjs'], { cwd: p.dir, stdio: 'pipe' }); };
+  browserBuildOf(panel).executeBrowserBuild = async (p) => { builds++; execFileSync(process.execPath, ['build.mjs'], { cwd: p.dir, stdio: 'pipe' }); };
   const lines: string[] = [];
   const ctx: JobContext = { line: text => lines.push(text), run: async () => { throw new Error('not used'); } };
   const reasons = async () => panel.rebuild.appRebuildReasons((await panel.rebuild.workspaceApps())[0]);
@@ -109,7 +112,7 @@ test('a build receipt from before fingerprints is adopted once instead of rebuil
 
   await writeBuildReceipt(workspace, project.id, mtimeMs, path.join(dir, 'dist'));
   await fs.writeFile(path.join(dir, 'dist/index.html'), '<html>changed by hand</html>');
-  await assert.rejects(verifyBuildReceipt(workspace, project.id, mtimeMs, path.join(dir, 'dist'), undefined, await internals.buildInputsOf.call(panel, project, project.manifest) as never), /build output changed/, 'changed output is never adopted');
+  await assert.rejects(verifyBuildReceipt(workspace, project.id, mtimeMs, path.join(dir, 'dist'), undefined, await browserBuildOf(panel).buildInputsOf(project, project.manifest) as never), /build output changed/, 'changed output is never adopted');
   assert.equal(builds(), 0);
 });
 
@@ -119,8 +122,8 @@ test('Rebuild installs packages only when the package graph changed, a core copy
   await fs.writeFile(path.join(dir, 'vendor/lib/index.js'), 'export default 1;');
   await fs.writeFile(path.join(dir, 'package.json'), JSON.stringify({ name: 'demo', private: true, packageManager: 'pnpm@9.15.9', scripts: { build: 'node build.mjs' }, dependencies: { lib: 'file:./vendor/lib' } }));
   const refresh: boolean[] = [];
-  const unrelated = Object.getPrototypeOf(panel).executeBrowserBuild as (this: Panel, ...args: unknown[]) => Promise<void>;
-  internals.executeBrowserBuild = (p, m, job, force) => unrelated.call(panel, p, m, job, force);
+  const unrelated = Object.getPrototypeOf(panel.rebuild.browserBuild).executeBrowserBuild as (this: unknown, ...args: unknown[]) => Promise<void>;
+  browserBuildOf(panel).executeBrowserBuild = (p, m, job, force) => unrelated.call(panel.rebuild.browserBuild, p, m, job, force);
   internals.ensureInstalled = async (_ctx, force) => { refresh.push(!!force); };
   const run = ctx.run;
   ctx.run = async (_command, _args, options) => { execFileSync(process.execPath, ['build.mjs'], { cwd: options?.cwd ?? dir, stdio: 'pipe' }); return run as never; };
@@ -182,6 +185,6 @@ test('while the panel is short of file handles an unchanged app is not reported 
   await rewrite();
   await holding(64, async () => assert.deepEqual(await reasons(), [], 'with a few handles to spare the rewritten files are read a few at a time and match'));
   await rewrite();
-  await holding(0, () => assert.rejects(internals.buildInputsOf.call(panel, app, app.manifest), { code: 'EMFILE' }, 'a file that cannot be opened now is not counted as its content'));
+  await holding(0, () => assert.rejects(browserBuildOf(panel).buildInputsOf(app, app.manifest), { code: 'EMFILE' }, 'a file that cannot be opened now is not counted as its content'));
   assert.deepEqual(await reasons(), [], 'with handles free again the same files count as current');
 });
