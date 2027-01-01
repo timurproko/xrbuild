@@ -43,7 +43,10 @@ description while it is open; the widget's text, its value and fps, is what a sc
   kind gives its icon in one line there. The menu's rows lay out icon then name with the dropdown icon's 10px gap; the
   icon is drawn in `currentColor`, so it takes the row's accent or disabled look.
 - The Archived badge in the search results is the `Badge` default, neutral. The card's tags each carry their tone in the
-  model (`archived` neutral, `icon changed` warn) instead of the card drawing every tag amber.
+  model (`archived` neutral, `icon changed` warn) instead of the card drawing every tag amber. The neutral badge's fill
+  is the row's own grey, so on an Apps list row a neutral label takes `--ds-surface-raised`, as the Output list's rows
+  already do; on the raised card it keeps the neutral fill, the Archive tab count's look. The Publishing and Queued
+  chips on the same row are neutral too and gain the same pill.
 - The viewer header keeps its own layout, which already takes the main header's measured height, inset and brand line,
   and takes the main header's background token. It does not take `.ds-app-bar`, whose sticky place, minimum width, flex
   row and fade are the page's. The main header's line is covered by the fade that starts on it, so it shows the page

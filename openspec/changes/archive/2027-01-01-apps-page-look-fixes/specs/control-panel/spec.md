@@ -42,12 +42,12 @@ The run bar's capture menu SHALL start each kind's row with the icon the capture
 
 ### Requirement: An archived project is marked in grey
 
-An archived project SHALL be marked with the neutral grey badge: its Archived badge in the Apps list's search results and the archived tag on its card. Amber SHALL stay for states that need attention, such as an icon changed since the last package.
+An archived project SHALL be marked with a grey label, the neutral badge's grey text on a pill that shows against the surface under it: its Archived badge on the Apps list's row and the archived tag on its card. Amber SHALL stay for states that need attention, such as an icon changed since the last package.
 
 #### Scenario: Searching the Apps list
 - **WHEN** a person searches the Apps list and an archived project matches
-- **THEN** its row shows Archived in the grey badge, not amber
+- **THEN** its row shows Archived as a grey label, not amber, whose pill shows on the row whether or not it is selected
 
 #### Scenario: An archived project's card
 - **WHEN** a person opens an archived project
-- **THEN** its card's archived tag is the same grey badge
+- **THEN** its card's archived tag is the same grey label, its pill showing on the card

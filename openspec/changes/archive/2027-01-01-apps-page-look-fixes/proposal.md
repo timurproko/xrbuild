@@ -9,7 +9,7 @@ own, where other places put an unlabelled swatch right after the dropdown it col
 titled App render rate on Apps and View render rate on Hands, where a short Rendering reads better beside the
 hand-tracking rate. The capture button's menu named Photo and Hands with no icon, where the button itself shows a camera
 or a hand. An archived project found by search carried an amber Archived badge, the colour of states that need
-attention. The Recordings viewer's header had the page's darker background, a line under it, the platform in a pill and
+attention, and a neutral badge on a list row drew in the row's own grey, leaving only a word. The Recordings viewer's header had the page's darker background, a line under it, the platform in a pill and
 smaller icons, so it looked unlike the main header it replaces.
 
 ## What Changes
@@ -27,8 +27,8 @@ smaller icons, so it looked unlike the main header it replaces.
 - The header's render-rate tooltip reads Rendering on Apps and Hands; Hands keeps the frame time on its second line.
 - Each row of the capture menu starts with its kind's icon, the one the capture button shows, in the row's colour; the
   check stays at the right and the menu keeps its width.
-- An archived project's badge in the search results and its card's archived tag use the neutral grey badge; amber stays
-  for the changed-icon tag.
+- An archived project's badge on the Apps list's row and its card's archived tag are grey labels whose pill shows on
+  each; amber stays for the changed-icon tag.
 - The Recordings viewer's header takes the main header's background with no line, shows the platform as the grey second
   word after the name as Apps follows XR Build, and draws Copy, More actions and Close at the main header's icon size in
   its grey, for photos, stereo photos and Hands takes.
@@ -49,6 +49,6 @@ The overlay scrollbars (`design-system/enhancers/scrollbars.js`), the App card (
 its model (`features/apps/run-params/settings-models.js`, `state/types.ts`, `shared/models/app-subtabs.ts`), two layout
 rules in `pages/style.css`, the render-rate tooltip (`features/apps/debug.js`, `features/apps/header-rates.js`,
 `pages/hands.ts`), the capture menu and the viewer's header (`features/recordings/recordings.tsx` and `recordings.css`),
-the Archived badge and tag (`features/apps/sidebar-project-list.tsx`, `features/apps/workflow/card.js`,
+the Archived badge and tag (`features/apps/sidebar-project-list.tsx`, `pages/style.css`, `features/apps/workflow/card.js`,
 `features/apps/workflow-card.tsx`, `state/workflow-types.ts`) and the Design section's Color and Stat pages. Manifests, saved settings, the settings routes and the apps
 that read the settings are unchanged.

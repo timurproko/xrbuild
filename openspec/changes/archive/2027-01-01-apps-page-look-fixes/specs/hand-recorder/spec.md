@@ -2,7 +2,7 @@
 
 ### Requirement: The viewer header lines up with the main header
 
-The viewer's header SHALL have the main header's look on every format: its background, and no line of its own. The viewer's name SHALL have the app name's text style and start at its left edge and baseline, and the platform SHALL follow it as the plain grey second word, as the page name follows XR Build, with no badge. A long name SHALL end in an ellipsis before the eye switch. The header's actions SHALL end at the main header's right edge and draw their icons at the main header's icon size, in its grey.
+The viewer's header SHALL have the main header's background and no line of its own. Its name SHALL have the app name's text style and start at its left edge and baseline, followed by the platform as a plain grey second word; a long name SHALL end in an ellipsis before the eye switch. Its actions SHALL end at the main header's right edge, with the main header's icon size and grey.
 
 #### Scenario: Long name
 - **WHEN** a person opens a stereo photo with a name longer than the room before the eye switch

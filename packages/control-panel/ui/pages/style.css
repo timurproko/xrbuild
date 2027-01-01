@@ -68,8 +68,11 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .proj img.icon-loading { border-radius: var(--ds-radius-round); background: var(--ds-surface-subtle); }
 /* The run state (the bulb) sits on the row's top-right corner (the shared status dot); other badges on the right. */
 .proj .pill:not(:has(.run-dot)) { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }  /* error, archived */
+/* A neutral label (Archived, Publishing…) on the row's grey fill takes the raised surface's grey, as in the Output list, so
+   its pill shows, as the Archive tab's count shows on the raised sidebar. */
+.proj .state.neutral { background: var(--ds-surface-raised); }
 /* The publication tag (Live, Publishing…) sits on the right, its box centred in the card in every state, and is the shared
-   status chip as is (size, weight, colours), like the Run tab's summary chips. */
+   status chip (size, weight, colours, a neutral one in the grey above), like the Run tab's summary chips. */
 .proj .published { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }
 /* Inline rename of a project: the name's own font in a field with the focus ring (no jump). */
 .proj .text:has(.ds-name-editor) { grid-column: 3 / -1; grid-row: 1; }

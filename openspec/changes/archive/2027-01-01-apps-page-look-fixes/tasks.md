@@ -30,8 +30,8 @@
 
 ## 7. Archived in grey
 
-- [x] 7.1 The Apps list's search results and an archived project's card mark it archived with the neutral grey badge; the changed-icon tag stays amber
-- [x] 7.2 Test: searching for an archived project shows its Archived badge in the neutral badge's colours, and its card's archived tag too
+- [x] 7.1 The Apps list's rows and an archived project's card mark it archived with a grey label whose pill shows on each; the changed-icon tag stays amber
+- [x] 7.2 Test: searching for an archived project shows its Archived badge in the neutral badge's grey text on a pill that differs from the row, selected or not, and its card's archived tag too
 
 ## 8. The viewer header in the main header's look
 
