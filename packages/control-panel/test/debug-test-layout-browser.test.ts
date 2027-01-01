@@ -30,7 +30,8 @@ test('Prerequisites has equal centered rows and even outer gaps at both supporte
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(location.protocol==='http:')localStorage.setItem('panel.selected','bundled:ui-kit');` });
     for (const width of [390, 1440]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, mobile: false, deviceScaleFactor: 1 });
-      await navigate(testsPage(server), `document.querySelector('[aria-label="Before Play"] [data-headset-status]')?.textContent==='Disconnected'`);
+      // The Prerequisites rows arrive with their own read, after the Quest's status.
+      await navigate(testsPage(server), `document.querySelector('[aria-label="Before Play"] [data-headset-status]')?.textContent==='Disconnected' && !!document.querySelector('[aria-label="Before Play"] [data-prerequisite="platform-tools"]')`);
       const geometry = await evaluate(`(() => {
         const list = document.querySelector('[aria-label="Before Play"]'), card = list.parentElement, rows = [...list.children];
         const r = e => e.getBoundingClientRect(), center = e => (r(e).top+r(e).bottom)/2;
