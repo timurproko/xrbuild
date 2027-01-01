@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { registerHooks } from 'node:module';
-const runtime = import.meta.resolve('@app/runtime/core');
-const hooks = registerHooks({ resolve(specifier, context, nextResolve) {
-        return specifier === '@app/runtime/core' ? { url: runtime, shortCircuit: true } : nextResolve(specifier, context);
-    } });
 const { voiceAssetHosts } = await import('../src/asset-hosts.ts');
 const { createWorkerModel } = await import('../src/model/client.ts');
-hooks.deregister();
 test('approved model store uses the active managed preview scope and leaves public pages on public hosts', () => {
     const preview = new URL('http://127.0.0.1:53193/preview/bundled/voice-assistant/');
     preview.searchParams.set('app-panel', 'http://127.0.0.1:53193/');
