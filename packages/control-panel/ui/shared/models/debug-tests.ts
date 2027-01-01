@@ -23,7 +23,6 @@ export interface CheckRun extends CheckSelection {
   finalized?: number;
   outcome: 'running' | 'recorded' | 'failed' | 'incomplete' | 'stopped' | 'interrupted';
   appLabel?: string;
-  preparation?: {steps: string[]; current: number};
   /** Where the current step is among its questions and instructions to act on; `current` is -1 before the first. */
   substeps?: { count: number; current: number };
   /** The check is in a wait or a measurement the person can end with Next. */
@@ -61,7 +60,10 @@ export interface TestPrerequisite {
   failed?: string;
   /** What makes a missing build ready: the panel menu's Rebuild or Update, run from the row. */
   fix?: 'rebuild' | 'update';
+  /** What the row's button does for a test's own preparation: Build, Prepare, Install, Verify or Set up. */
+  verb?: 'build' | 'prepare' | 'install' | 'verify' | 'setup';
 }
-export interface TestPrerequisites { items: TestPrerequisite[]; ready: boolean; installing: string | null }
+/** `checking`: the rows are named but not read yet (names: true), so each shows Refreshing until the read answers. */
+export interface TestPrerequisites { items: TestPrerequisite[]; ready: boolean; installing: string | null; checking?: boolean }
 /** `now` is the panel's clock when it answered, so a countdown shows the time left on the panel's clock, not the page's. */
 export interface TestState { busy: boolean; catalog: CheckItem[]; active: CheckRun | null; history: CheckRun[]; error: string | null; exe: { id: string; name: string } | null; now?: number }

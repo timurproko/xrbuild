@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { packageJob } from './headset-package.mjs';
+import { packageJob } from './preparation.mjs';
 
 test('failed headset package jobs log each redacted line and the failure', async () => {
   const lines = [];

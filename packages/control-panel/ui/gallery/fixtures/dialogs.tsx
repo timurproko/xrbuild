@@ -143,11 +143,10 @@ function debugTest(initiallyBlocked: boolean) {
   const close = () => root.render(<Button onClick={() => open(initiallyBlocked)}>Reopen sample</Button>);
   const open = (blocked: boolean) => {
     const instruction = blocked ? 'Connect one Quest by USB and allow debugging.' : 'First launch: is the app immersive with hands?';
-    const prompt = { id: blocked ? 'preparation' : 'observation', question: instruction, recovery: blocked, choices: blocked ? ['Retry preparation','Save failure'] : ['Yes','No'], other: !blocked };
+    const prompt = { id: blocked ? 'preparation' : 'observation', question: instruction, recovery: blocked, choices: blocked ? ['Try again','Save failure'] : ['Yes','No'], other: !blocked };
     // The observation is this step's one substep, so it shows no dots.
-    const run = { part: part.id, current: blocked ? null : part.id, instruction, prompt, ...(blocked ? {} : { substeps: { count: 1, current: 0 } }),
-      preparation: { steps: ['Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'], current: 0 } };
-    root.render(<RunModal spec={spec} run={run} pending={false} answer={value => blocked && value === 'Retry preparation' ? open(false) : close()} />);
+    const run = { part: part.id, current: blocked ? null : part.id, instruction, prompt, ...(blocked ? {} : { substeps: { count: 1, current: 0 } }) };
+    root.render(<RunModal spec={spec} run={run} pending={false} answer={value => blocked && value === 'Try again' ? open(false) : close()} />);
   };
   open(initiallyBlocked);
 }
@@ -159,17 +158,16 @@ function debugTestLayout(status: string) {
   const spec = { title:render?'Headset Render variants':pointer?'Live Pointer and Input':'Embedded Headset package', parts:status === 'all' ? [part,{id:'library',name:'Open from library'}] : [part] };
   const buildFailure = 'POST /api/projects/pc-headset-package-43a8e41f-e45a-4da0-8c8d-a5a2cac4daf1/package answered 409: The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.';
   const unexpected = 'POST /api/projects/sample/package answered 502: Packaging operation ended without a result.';
-  const instruction = status === 'conflict' ? buildFailure : status === 'failed' ? unexpected : status === 'done' ? 'Measurements recorded.' : render ? 'changing Render scale to 150% while the app runs.' : pointer ? 'Controller Off: the controller models should go, leaving their rays. When did it change?' : 'Building the embedded test package.';
+  const instruction = status === 'conflict' ? buildFailure : status === 'failed' ? unexpected : status === 'done' ? 'Measurements recorded.' : render ? 'changing Render scale to 150% while the app runs.' : pointer ? 'Controller Off: the controller models should go, leaving their rays. When did it change?' : 'Reopening the embedded app with Wi-Fi off.';
   const displayInstruction = render ? 'Render scale: 150%' : pointer ? 'When do the models disappear?' : undefined;
-  const prompt = pointer ? {id:'observe',question:displayInstruction!,choices:['Yes','No'],settings:'Controller: Off'} : status === 'conflict' ? { id:'prepare',question:instruction,choices:['Retry preparation','Save failure'],recovery:true } : null;
-  const preparation = { steps:['Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'],current:status === 'done' ? 3 : 1 };
+  const prompt = pointer ? {id:'observe',question:displayInstruction!,choices:['Yes','No'],settings:'Controller: Off'} : status === 'conflict' ? { id:'prepare',question:instruction,choices:['Try again','Save failure'],recovery:true } : null;
   const close = () => root.unmount();
   const answer = (value: string) => {
-    if (status !== 'conflict' || value !== 'Retry preparation') return close();
+    if (status !== 'conflict' || value !== 'Try again') return close();
     const question = 'First launch: is the app immersive with hands?';
     root.render(<RunModal spec={spec} run={{part:part.id,current:part.id,instruction:question,prompt:{id:'observation',question,choices:['Yes','No'],other:true}}} pending={false} answer={close} />);
   };
-  root.render(<RunModal spec={spec} run={{ check:render||pointer ? undefined : 'headset-package', part:status === 'all' ? 'all' : part.id, current:render||pointer?part.id:null, preparation, instruction, displayInstruction, prompt, diagnostic:status === 'failed' ? instruction : undefined, canAdvance:render }} pending={false} answer={answer} />);
+  root.render(<RunModal spec={spec} run={{ check:render||pointer ? undefined : 'headset-package', part:status === 'all' ? 'all' : part.id, current:render||pointer?part.id:null, instruction, displayInstruction, prompt, diagnostic:status === 'failed' ? instruction : undefined, canAdvance:render }} pending={false} answer={answer} />);
 }
 
 try {

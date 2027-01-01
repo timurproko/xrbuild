@@ -1,6 +1,11 @@
 export interface CheckPart { id: string; name: string; seconds?: number }
 export interface CheckItem { id: string; title: string; number: number; parts: CheckPart[]; platforms: string[] }
-export function preparationFor(check: string, part: string): string[];
+/** What a test prepares before Play, each a Prerequisites row (parts.mjs); a check is handed it in CheckOptions.prepared. */
+export type PreparationId = 'app-copy' | 'test-package' | 'test-install' | 'exe' | 'quest-wifi';
+export const PREPARATION: Readonly<Record<string, string>>;
+export function preparationFor(check: string, platform: string, part?: string): PreparationId[];
+/** A step that runs over Wi-Fi alone: its last Prerequisites row is the Quest connected over Wi-Fi. */
+export function wifiOnly(check: string, part?: string): boolean;
 /** What a test needs built, or brought by Update, before Play (build-needs.mjs). */
 export type BuildNeed = 'host' | 'hand-tracker' | 'camera-recorder' | 'bench-hands' | 'ascendis' | 'smoothing';
 /** What a test needs installed, built or brought by Update before Play, as the groups the panel lists under Prerequisites (parts.mjs). */
@@ -47,7 +52,6 @@ export interface CheckIO {
   sessionHeader: string; signal: AbortSignal; ownedOnly: boolean;
   /** Throws with a short reason when something the test needs installed is no longer ready; never installs. */
   prerequisites?(): Promise<void>;
-  watchPackage?(projectId: string, line: (text: string) => void): () => void;
   recover(reason: string, signal?: AbortSignal): Promise<boolean>;
   completed(id: string): void;
   part(id: string): void; instruction(text: string, preparation?: string, displayInstruction?: string, stage?: 'prepare'|'launch'|'manual-enter'|'immersive-frame', wait?: TestWait | null): void;
@@ -71,4 +75,6 @@ export interface CheckIO {
    */
   launchReadings?: Partial<LaunchReadings>;
 }
-export function executeCheck(options: { id: string; check: string; part: string; app: string | null; platform: string; port: number; out: string; exe: string | null; render: null; step: null; tracking: null }, io: CheckIO): Promise<string[]>;
+export function executeCheck(options: { id: string; check: string; part: string; app: string | null; platform: string; port: number; out: string; exe: string | null; render: null; step: null; tracking: null;
+  /** What Prerequisites prepared for this selection: the app's test copy, the test app package or the verified executable. */
+  prepared?: { copy?: { id: string; dir: string; folder: string; label: string }; package?: { apk: string; sha256: string; version: string }; exe?: unknown } }, io: CheckIO): Promise<string[]>;

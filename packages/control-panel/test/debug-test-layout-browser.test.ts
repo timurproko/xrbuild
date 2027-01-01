@@ -45,8 +45,8 @@ test('Prerequisites has equal centered rows and even outer gaps at both supporte
       })()`) as { before:{heights:number[];tops:number[];gaps:number[];offsets:number[]}; absent:{heights:number[];tops:number[]}; changed:{heights:number[];tops:number[]}; footer:boolean };
       const { before, absent, changed, footer } = geometry;
       assert.equal(footer,false,`${width}px: no footer after the checklist`);
-      // Android platform-tools from the test's Prerequisites, then the page's own three needs.
-      assert.equal(before.heights.length,4);
+      // Android platform-tools from the test's Prerequisites, then the page's own needs with a state.
+      assert.equal(before.heights.length,3,JSON.stringify(await evaluate(`[...document.querySelector('[aria-label="Before Play"]').children].map(row=>row.textContent)`)));
       assert.equal(new Set(before.heights).size,1,`${width}px row heights: ${before.heights}`);
       assert.ok(Math.abs(before.gaps[0]-before.gaps[1])<=1,`${width}px gaps: ${before.gaps}`);
       assert.ok(before.offsets.every(offset=>offset<=1),`${width}px center offsets: ${before.offsets}`);
@@ -97,6 +97,8 @@ test('Tests shares Prerequisites row height and gaps and clears dividers beside 
       const selector = `document.querySelector('[aria-label="Test steps"]')`;
       const ready = `${selector}?.querySelector('button[aria-label="Live Pointer"]')`;
       await until(evaluate,`!!${ready}`);
+      // The Prerequisites rows arrive with their own read.
+      await until(evaluate,`document.querySelector('[aria-label="Before Play"]')?.children.length>1`);
       const layout = () => evaluate(`(() => {
         const box=e=>e.getBoundingClientRect(), tests=${selector}, needs=document.querySelector('[aria-label="Before Play"]');
         const read=(list,heading)=>{
@@ -113,6 +115,8 @@ test('Tests shares Prerequisites row height and gaps and clears dividers beside 
       // Its top follows Results' placement, so a row's badge keeps its place between the tabs (debug-tests-badge-place).
       assert.equal(idle.tests.gaps[1],idle.needs.gaps[1]);
       await evaluate(`${ready}.click()`);
+      // A step of its own is a new selection, whose rows arrive with their own read.
+      await until(evaluate,`document.querySelector('[aria-label="Before Play"]')?.children.length>1`);
       const middle=await layout();
       assert.deepEqual(middle.tests.lines,[line,clear,clear,clear],'neither boundary of the selected middle step has a divider');
       assert.deepEqual(middle.tests.heights,idle.tests.heights);
@@ -130,7 +134,7 @@ test('Tests shares Prerequisites row height and gaps and clears dividers beside 
 test('Debug Tests dialog displays short package and unexpected errors', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t=>{
   const server=await panel(t);
   await withBrowser(async({navigate,evaluate})=>{
-    for (const [state,expected] of [['conflict','Choose Rebuild'],['failed','Package build failed: Packaging operation ended without a result. See log']]) {
+    for (const [state,expected] of [['conflict','Choose Rebuild'],['failed','See the log for details']]) {
       await navigate(`${server.url}gallery/fixtures/dialogs.html?state=test-layout-${state}`,`document.documentElement.dataset.fixtureReady==='true' && !!document.querySelector('dialog[open] .ds-dialog-instruction')`);
       assert.equal(await evaluate(`document.querySelector('dialog[open] .ds-dialog-instruction').textContent`),expected);
     }
@@ -139,13 +143,13 @@ test('Debug Tests dialog displays short package and unexpected errors', {skip:!p
 
 
 // The captain's "All test align on left label with other labels on right", then "for test modal show running main label
-// instead of this label with dot show dot on top right corner": under the title, the step label (All steps, the chosen
-// step or Step N of M) starts where the title's text starts and stands alone, and the running state is the dot on the
+// instead of this label with dot show dot on top right corner": under the title, the step label (Step N of M, from the
+// first step before it starts) starts where the title's text starts and stands alone, and the running state is the dot on the
 // window's top-right corner, in the warning colour when the run is blocked, in every status and a wide and narrow window.
 test('Debug Tests puts the step label under the title and the running dot on the window\'s corner', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t=>{
   const server=await panel(t);
   await withBrowser(async({navigate,evaluate,send})=>{
-    const cases=[['all','All steps','Launching'],['conflict','Open the installed headset app and check that it still draws with Wi-Fi off','Blocked'],['pointer','Step 1 of 1','Waiting for you']] as const;
+    const cases=[['all','Step 1 of 2','Launching'],['conflict','Step 1 of 1','Blocked'],['pointer','Step 1 of 1','Waiting for you']] as const;
     for (const width of [900,360]) for (const [state,text,name] of cases) {
       await send('Emulation.setDeviceMetricsOverride',{width,height:900,mobile:false,deviceScaleFactor:1});
       await navigate(`${server.url}gallery/fixtures/dialogs.html?state=test-layout-${state}`,`document.documentElement.dataset.fixtureReady==='true' && !!document.querySelector('dialog[open] .ds-dialog-header .run-dot')`);
