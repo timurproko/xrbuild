@@ -26,7 +26,8 @@ export interface CheckIO {
   /** The step's substep position, before the question or instruction that moved it: `current` is -1 before the first; null for a step with none. */
   substeps?(state: { count: number; current: number } | null): void;
   createLog(file: string): { say(text?: string): void; record(text?: string): void; progress(text: string, keep: boolean): void; endProgress(): void; clearProgress(): void };
-  measurements(outcome: { phases?: { name: string; samples: Record<string, unknown>[] }[] }): void;
+  /** `faults` are what the check found broken in what it tested, each a short sentence; the run then reads failed. */
+  measurements(outcome: { phases?: { name: string; samples: Record<string, unknown>[] }[]; faults?: string[] }): void;
   /**
    * Recorded answers in place of the App launch test's reads of the PC. Each read starts PowerShell, which a busy runner
    * can hold for seconds; a browser test about what the page shows while the test asks gives these instead.

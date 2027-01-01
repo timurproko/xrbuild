@@ -71,7 +71,8 @@ export function shareReading(row: Record<string, unknown>) {
     label:pick(row.label,['Hands only','Realistic: aim','Simple ray: aim','Off: aim','Before pickup','After pickup','Initial draw','Reload','Open','Relaunch','Rendering','Output','Live Output','Package verified','Activity resumed','Serving after ten minutes','Offline activity resumed','Installed host','Camera recording','Benchmark replay','Wake on Play','Quest connection','Photo','Hands recording','Hands lane','Hand timeline',...LIVE_LABELS]),
     ...(row.label === 'Photo' || row.label === 'Hands recording' ? { recorder:recorderReading(row) } : {}),
     ...(row.label === 'Hands lane' ? { handsLane:{ step:pick(row.step, HANDS_STEPS), drawn:row.drawn === true, reason:reason(row.reason) } } : {}),
-    ...(row.label === 'Hand timeline' ? { timeline:{ stored:row.stored === true, reason:reason(row.reason) } } : {}),
+    // Older checks reported a Hand timeline as stored only once it had opened, so a reading without `opened` opened.
+    ...(row.label === 'Hand timeline' ? { timeline:{ stored:row.stored === true, opened:row.stored === true && row.opened !== false, reason:reason(row.reason) } } : {}),
     ...(row.label === 'Wake on Play' ? { wake: { asleep:row.asleep === true,woke:row.woke === true,handedBack:row.handedBack === true,page:pick(row.page,['XR Build Dev','Meta Browser']),entry:pick(row.entry,['manual','automatic']),drew:row.drew === true,lease:typeof row.lease === 'boolean' ? row.lease : null,wearer:typeof row.wearer === 'boolean' ? row.wearer : null } } : {}),
     ...(row.label === 'Quest connection' ? { connection: { step:pick(row.step,['cable','wifi','recovery']),reads:count(row.reads),disconnected:count(row.disconnected),drops:count(row.drops),failed:count(row.failed),
       asleepWorn:count(row.asleepWorn),asleepDark:count(row.asleepDark),darkReads:count(row.darkReads),playPlugged:flag(row.playPlugged),playUnplugged:flag(row.playUnplugged),replugged:flag(row.replugged),
@@ -89,11 +90,23 @@ export function shareReading(row: Record<string, unknown>) {
     samples:count(row.samples), trackingSamples:count(row.trackingSamples), handSamples:count(row.handSamples) };
 }
 
-/** A result a check stored only in its log before: a photo or take not stored or not opened again, a lane that drew nothing, a missing timeline export. */
+/** A result the run never got: a photo or take not stored, a lane that drew nothing, a missing timeline export. */
 export function missingResult(evidence: ReturnType<typeof shareReading>) {
   // A source that refused Hands said why: that is its result, not a missing one.
-  return !!evidence.recorder && !evidence.recorder.refused && (!evidence.recorder.stored || !evidence.recorder.opened)
+  return !!evidence.recorder && !evidence.recorder.refused && !evidence.recorder.stored
     || evidence.handsLane?.drawn === false || evidence.timeline?.stored === false;
+}
+
+/**
+ * A result the check made and found broken, as the sentence the failed run gives: a photo or take the Recorder stored, or a
+ * hand timeline the panel made ready, that did not open again. A missing result leaves the run incomplete; a broken one is
+ * the product failing what it was asked.
+ */
+export function brokenResult(evidence: ReturnType<typeof shareReading>) {
+  if (evidence.timeline?.stored && !evidence.timeline.opened) return 'Hand timeline did not open again.';
+  const recorder = evidence.recorder;
+  if (!recorder?.stored || recorder.opened) return null;
+  return `${recorder.step ? `${recorder.step}: ` : ''}${evidence.label === 'Photo' ? 'Photo' : 'Hands take'} did not open again.`;
 }
 
 /** Event categories are finite: exception text and generated paths stay in the private journal. */

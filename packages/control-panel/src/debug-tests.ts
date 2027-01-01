@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { catalog, executeCheck, preparationFor, type CheckIO } from '@xr-build/pc-checks/engine';
 import { HttpError, readJson, sendJson } from './http.ts';
-import { missingResult, shareReading, stageOf } from './debug-test-readings.ts';
+import { brokenResult, missingResult, shareReading, stageOf } from './debug-test-readings.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { copyWindowsFile, requireFileCopyHost } from './debug-test-clipboard.ts';
 import { diagnosticLog, diagnosticText } from './debug-test-diagnostics.ts';
@@ -96,6 +96,8 @@ export class DebugTests {
     // A capture taken from the header while this run is active is part of its report, under the step it happened in.
     this.note = kind => { observations.push({ part: run.current, attempt: run.attempt, question: 'Capture taken', answer: kind }); update('capture'); };
     let writes = Promise.resolve(), journalError: unknown, incomplete = false;
+    // What the check found broken in what it tested, each as a short sentence: any one makes the run failed, not incomplete.
+    const faults: string[] = [], fault = (text: string | null) => { if (text && !faults.includes(text)) faults.push(text); };
     const startedParts: string[] = [], bench = ['turn','tune'].includes(run.check);
     const complete = (id: string) => {if (!run.completed.includes(id)) run.completed.push(id);};
     const update = (stage: string) => {
@@ -151,11 +153,13 @@ export class DebugTests {
         if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) incomplete = true;
         if (evidence.connection?.stopped) incomplete = true;
         if (missingResult(evidence)) incomplete = true;
+        fault(brokenResult(evidence));
         if (evidence.movedOn || evidence.skipped) incomplete = true;
         if (evidence.installedBuild) run.build = evidence.installedBuild;
         observations.push({part:part ?? run.current,attempt:run.attempt,...evidence}); update('measurement');
       },
       measurements: outcome => {
+        for (const text of outcome.faults ?? []) fault(diagnosticText(text));
         for (const [index,phase] of (outcome.phases ?? []).entries()) {
           if (!phase.samples.some(s => Number.isFinite(s.pageFps))) incomplete = true;
           observations.push({ part:startedParts[index] ?? run.current, samples: phase.samples.map(sample => Object.fromEntries(Object.entries(sample).filter(([key,value]) => ['t','pageFps','frameMs','handsHz','hands','eyeW','eyeH'].includes(key) && typeof value === 'number' && Number.isFinite(value)))) });
@@ -175,7 +179,8 @@ export class DebugTests {
           if (!bench && run.current) complete(run.current);
           const parts = choices.find(c=>c.id === run.check)!.parts.filter(p=>run.part === 'all' || p.id === run.part);
           if (!parts.every(p=>run.completed.includes(p.id))) incomplete = true;
-          run.outcome = incomplete ? 'incomplete':'recorded'; run.instruction = incomplete ? 'Required observations are missing.' : 'Measurements recorded.'; break;
+          run.outcome = faults.length ? 'failed' : incomplete ? 'incomplete' : 'recorded';
+          run.instruction = faults.length ? faults.join(' ') : incomplete ? 'Required observations are missing.' : 'Measurements recorded.'; break;
         } catch (error) {
           signal.throwIfAborted();
           const reason = (error as Error).message; run.diagnostic = reason; run.instruction = reason; update('failed');

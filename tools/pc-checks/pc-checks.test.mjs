@@ -10,7 +10,10 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { executeCheck, WAKE_WAIT_S, INPUT_VARIANTS, inputsResults, RENDER_VARIANTS, renderResults, queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, readHostLog, pacingSummary, parseCommand, shownPath, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
-import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
+import { replayFaults, sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
+import { renderFaults } from './render-results.mjs';
+import { eyeWidthFaults, inputsFaults } from './summaries.mjs';
+import { timelineReading } from './timeline.mjs';
 import { headsetWaitText, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
 import { partsFor } from './parts.mjs';
@@ -123,8 +126,13 @@ test('the eyewidth results give both rates and the drawn size at Full and at Pan
   ]);
 });
 
+// XR2-1204: a Panel that did not take effect is the Eye width test's own result broken, so the run fails; a display that
+// shows the whole eye, or a page that did not say, is not.
 test('the eyewidth results say why Panel drew no fewer pixels than Full', () => {
   const tail = (report, panel = labPanel) => eyeWidthResults({ full: labFull, panel, report, verdict: null }).slice(4);
+  const ignored = labPhase('Panel', [2988, 1681], labPanel.samples.map(s => s.pageFps));
+  assert.deepEqual([eyeWidthFaults({ panel: ignored, report: { page: 2988, shown: 1494 } }), eyeWidthFaults({ panel: labPanel, report: { page: 2988, shown: 1494 } }),
+    eyeWidthFaults({ panel: ignored, report: { page: 1494, shown: 1494 } }), eyeWidthFaults({ panel: ignored, report: null })], [['Panel did not take effect.'], [], [], []]);
   assert.deepEqual(tail({ page: 1494, shown: 1494 }), [
     "This display shows each eye at the page's whole width (1494 px), so Panel draws the same as Full here.",
     'What you saw at Panel: not asked (unattended run).',
@@ -220,6 +228,8 @@ test('the turn results give the table, each run with its turn wait totals, and t
     'CUDA: not judged: the wait never ran (no pass waited, or the host never followed)',
     'Comparison file: D:\\bench\\results\\turn-2026-12-23-pc-check-x.json',
   ]);
+  // XR2-1204: a result file bench:hands listed that does not open again was made and lost, so the run fails with it.
+  assert.deepEqual(replayFaults(runs), ['Result 2026-12-23-turn-cuda-wait-on.json did not open again.']);
 });
 
 test('the turn verdict is read by column heading, and a table without a Wait helps column gives none', () => {
@@ -467,6 +477,15 @@ test('a TensorRT run that fell back to CUDA makes CUDA decide and the TensorRT l
 // Sync off, host built before the option): the frames that option off shows.
 const sliceFile = path.join(folder, 'fixtures', 'pc-hand-timeline-sync-off-seconds-10-13.json');
 const loadSlice = () => JSON.parse(fs.readFileSync(sliceFile, 'utf8'));
+
+// XR2-1204: a hand timeline the panel made ready that then did not download is stored but not opened, which fails the run;
+// one the panel never made ready is missing. The error is what the panel's route answers once it no longer holds the export.
+test('the Hand timeline reading tells a ready export that did not download from one that was never made', () => {
+  const id = '9f2c4b7e1a0d3c5f8e6b2a4d1c7e9f03', error = `GET /api/projects/launcher/hand-timeline/${id} answered 404: No completed hand timeline for this run`;
+  assert.deepEqual(timelineReading({ id, phase: 'ready', error }, null), { label: 'Hand timeline', stored: true, opened: false, reason: error });
+  assert.deepEqual(timelineReading({ id, phase: 'unavailable' }, null), { label: 'Hand timeline', stored: false, opened: false, reason: 'No hand timeline export (unavailable).' });
+  assert.deepEqual(timelineReading({ id, phase: 'ready' }, loadSlice()), { label: 'Hand timeline', stored: true, opened: true });
+});
 // What the panel's status said during that capture: page 60 fps, tracking 23 fps.
 const statusSamples = (pageFps, handsHz) => Array.from({ length: 13 }, (_, t) => ({ t, pageFps, handsHz, hands: 1 }));
 
@@ -582,7 +601,8 @@ test('the present check starts the app with the option off, then on, and prints 
 
 // Intent (XR2-968): a Debug Tests check takes a photo and, where the running app offers it, a Hands recording, and says what was stored and whether each opens again.
 // Intent: each result also reaches report.json as a reading saying whether it was stored and opened again, so a take that
-// does not open reads as incomplete there; the log rounds the take's length and calls the read-back samples preview samples.
+// does not open again reads as failed there (debug-test-outcome.test.ts); the log rounds the take's length and calls the
+// read-back samples preview samples.
 // The Recorder stand-in answers as the Recorder does: it keeps the take once saved, and only its phase says it records. The
 // take's length is a Hands take's real one, 5.0633 s, and a take the Recorder cannot open answers as its closed Recorder does.
 for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings check stores a photo and ${hands === 'not offered' ? 'says the app offers no Hands recording' : `a Hands recording that ${hands === 'opened' ? 'opens' : 'does not open'} again`}, and reports each`, async t => {
@@ -1474,6 +1494,11 @@ test('render results distinguish a wrong, unreadable and missing layer reading',
   assert.match(lines.at(-1), /Auto already creates the context with anti-aliasing and Off turns it off: the jagged edges are not from the Auto choice/);
   assert.match(renderResults([{ ...auto, before: headsetRenderReadback(0.5, 0.5, { contextAntialias: false }) }]).at(-1), /Auto creates the context without anti-aliasing/);
   assert.match(renderResults([{ ...auto, before: null }]).at(-1), /no readback/);
+  // XR2-1204: the Foveation read back unlike the one asked for fails the run; an unsupported layer or no readback does not.
+  assert.deepEqual(renderFaults([
+    { ...auto, before: headsetRenderReadback(0.5, 0.5) },
+    { ...startup, before: headsetRenderReadback(0, 1), after: [headsetRenderReadback(1, null), null] },
+  ]), ['Foveation 0 at startup: Foveation 1, not 0.']);
 });
 
 // XR2-929: the render check reads an activated layer at startup and waits for the real value after each live edit.
@@ -1562,8 +1587,11 @@ test('headset Render check changes Anti-aliasing and Render scale in one run and
     const lines = renderResults([{ ...variant, before, after }]);
     assert.ok(lines.includes('    after Render scale 150% while running: context antialias on, projection layer 5040x2640, fixedFoveation 0.5, scale 1.5, layer antialias off'), lines.join('\n'));
     assert.equal(lines.at(-1), 'Anti-aliasing and Render scale while running: Render scale gave the session a new layer size 2 of 2 times, Anti-aliasing reached the layer 2 of 2 times, Foveation stayed 0.5.');
-    const kept = renderResults([{ ...variant, before, after: after.map(r => ({ ...r, width: 3360, height: 1760, layerAntialias: true, foveation: 1 })) }]);
-    assert.equal(kept.at(-1), 'Anti-aliasing and Render scale while running: Render scale gave the session a new layer size 0 of 2 times, Anti-aliasing reached the layer 1 of 2 times, Foveation did not stay at its startup value.');
+    assert.deepEqual(renderFaults([{ ...variant, before, after }]), []);
+    const stuck = { ...variant, before, after: after.map(r => ({ ...r, width: 3360, height: 1760, layerAntialias: true, foveation: 1 })) };
+    assert.equal(renderResults([stuck]).at(-1), 'Anti-aliasing and Render scale while running: Render scale gave the session a new layer size 0 of 2 times, Anti-aliasing reached the layer 1 of 2 times, Foveation did not stay at its startup value.');
+    // XR2-1204: a Foveation the live changes did not keep fails the run, once however many changes read it.
+    assert.deepEqual(renderFaults([stuck]), ['Anti-aliasing and Render scale while running: Foveation 1, not 0.5.']);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
@@ -1579,6 +1607,10 @@ test('inputs results judge each choice against its ticks and say whether hand an
   const wrong = text([{ ...handsOnly, reading: read([{ hands: 1, controllers: 0, tracked: 0 }, { hands: 1, controllers: 1, tracked: 0 }]) }, { ...controllersOnly, reading: read([{ hands: 1, controllers: 1, tracked: 0 }]) }]);
   assert.match(wrong, /Hands only: .*WRONG: a controller was read although Controllers is off/);
   assert.match(wrong, /Controllers only: .*WRONG: a hand was drawn although Hands is off/);
+  // XR2-1204: an input that works while unticked is the test's own result broken, so the run fails with it.
+  assert.deepEqual(inputsFaults([{ ...handsOnly, reading: read([{ hands: 1, controllers: 0, tracked: 0 }, { hands: 1, controllers: 1, tracked: 0 }]) }, { ...controllersOnly, reading: read([{ hands: 1, controllers: 1, tracked: 0 }]) }]),
+    ['Hands only: a controller was read although Controllers is off.', 'Controllers only: a hand was drawn although Hands is off.']);
+  assert.deepEqual(inputsFaults([{ ...handsOnly, reading: read([{ hands: 2, controllers: 0, tracked: 0 }]) }, { ...both, reading: read([]) }, { ...both, reading: null }]), []);
   const together = text([{ ...both, reading: read([{ hands: 0, controllers: 2, tracked: 0 }, { hands: 1, controllers: 1, tracked: 1 }]) }]);
   assert.match(together, /hand and controller at the same time: seen/);
   assert.match(together, /a controller tracked but not active: seen/);
@@ -1766,6 +1798,15 @@ test('the wake check does not claim a wake when the headset was never read as as
   assert.match(log, /Wake attempt: not exercised: the panel did not read the headset as asleep at Play, so there was nothing to wake\./);
   assert.match(log, /Manual Enter: needed\. The Meta Browser page waited for Enter, so Play alone did not enter XR\./);
   assert.match(log, /Survival \(Play took no proximity sensor\): /);
+});
+
+// XR2-1204: a hand-back the panel logged as failed is the Wake test's own result broken, so the run fails with it.
+test('a hand-back the panel logged as failed after the admitted page fails the wake run', async t => {
+  let faults = null;
+  const failed = WOKEN_RUN.map(line => line.replace('proximity sensor handed back', 'proximity hand-back failed'));
+  const { log } = await wakeCheck(t, { log: failed, panel: true, dialog: { measurements: outcome => { faults = outcome.faults; } } });
+  assert.match(log, /Wake attempt: not qualified: the hand-back after the admitted page failed\./);
+  assert.deepEqual(faults, ['Proximity hand-back failed.']);
 });
 
 test('a hand-back that only the check\'s own Stop caused does not qualify the attempt', async t => {
@@ -2310,16 +2351,17 @@ async function liveCheck(t, { part = 'all', leaky = false, strayDot = false, pre
   const out = await temporaryDirectory(t, { prefix: 'pc-live-log' });
   // The options Debug Tests passes (packages/control-panel/src/debug-tests.ts): the console does not offer this test.
   const options = { check, id: 'live-selection', part, platform: 'headset', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null };
+  let faults = null;
   const [file] = await executeCheck(options, around({
-    ownedOnly: true, reading: row => readings.push(row),
+    ownedOnly: true, reading: row => readings.push(row), measurements: outcome => { faults = outcome.faults; },
     answer: async (question, offered) => { events.push(`ask ${question}`); choices[question] = offered; press?.abort(); return offered[0]; },
     ...(press ? { advance: () => ({ signal: press.signal, end() {} }) } : {}),
   }));
-  return { starts, puts, events, readings, choices, log: fs.readFileSync(file, 'utf8'), copyLeft: fs.existsSync(copy) };
+  return { starts, puts, events, readings, choices, faults, log: fs.readFileSync(file, 'utf8'), copyLeft: fs.existsSync(copy) };
 }
 
 test('All steps start each step on its own run and change the running app before each question about the change', async t => {
-  const { starts, puts, events, readings, log, copyLeft } = await liveCheck(t);
+  const { starts, puts, events, readings, faults, log, copyLeft } = await liveCheck(t);
   assert.deepEqual(starts.map(values => [values.general.inputs, values.general.controllerModels, values.general.handRay ?? null]), [
     [['controller'], 'realistic', null], [['hand','controller'], 'realistic', true], [['controller'], 'realistic', false],
   ]);
@@ -2349,13 +2391,14 @@ test('All steps start each step on its own run and change the running app before
   assert.match(log, /Controller Off: 2:2:0 \(hands:controllers:tracked\), page models simple, model off/);
   assert.match(log, /Hand ray dot on tip: 2:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim, drawn 1 mm from the ray's tip\r?\n/);
   assert.match(log, /Saved after Stop: saved Input and Pointer unchanged; the run's temporary settings are gone/);
+  assert.deepEqual(faults, []);
   assert.equal(copyLeft, false);
 });
 
 // The ask: Live Pointer asks, once for a hand ray and once for a controller ray, whether the dot is on the ray's tip
 // after leaning back, and its log flags a dot drawn away from the tip.
 test('Live Pointer asks whether the dot is on the tip of a hand ray and a controller ray, and flags a dot drawn away from it', async t => {
-  const { events, choices, log } = await liveCheck(t, { part: 'pointer', strayDot: true });
+  const { events, choices, faults, log } = await liveCheck(t, { part: 'pointer', strayDot: true });
   const asks = events.filter(line => line.startsWith('ask ')).map(line => line.slice(4));
   const tip = ray => `Point a ${ray} ray at a button and hold it there, then lean back about 30 cm. Is the dot on the tip of the ray?`;
   assert.equal(asks[asks.indexOf('Put the controllers down and raise your hands. Is there a ray from each hand?') + 1], tip('hand'), 'asked while the hands\' rays are on');
@@ -2363,13 +2406,17 @@ test('Live Pointer asks whether the dot is on the tip of a hand ray and a contro
   for (const ray of ['hand', 'controller']) assert.deepEqual(choices[tip(ray)], ['On the tip', 'Away from the tip', 'No dot', 'Could not tell']);
   assert.match(log, /Hand ray dot on tip: 2:2:0 \(hands:controllers:tracked\), page models realistic, model loaded, dot on a control 4 mm from aim, drawn 475 mm from the ray's tip \(WRONG: away from the tip\)/);
   assert.match(log, /Controller ray dot on tip: .*, dot on a control 4 mm from aim, drawn 475 mm from the ray's tip \(WRONG: away from the tip\)/);
+  // XR2-1204: the stray dot is the test's own result broken, so the run fails, naming it once at its farthest.
+  assert.deepEqual(faults, ["Dot 475 mm from the ray's tip."]);
 });
 
 test('Live Pointer reports a live change that reached the saved settings or outlived Stop', async t => {
-  const { starts, readings, log } = await liveCheck(t, { part: 'pointer', leaky: true });
+  const { starts, readings, faults, log } = await liveCheck(t, { part: 'pointer', leaky: true });
   assert.equal(starts.length, 1);
   assert.deepEqual(readings.find(row => row.saved).saved, { changed: ['pointer.rayColor', 'pointer.rayDot', 'pointer.handDot', 'pointer.controllerDot', 'pointer.dotStyle', 'pointer.dotScale', 'pointer.dotColor'], temporaryCleared: false });
   assert.match(log, /Saved after Stop: WRONG: the saved pointer\.rayColor, pointer\.rayDot, pointer\.handDot, pointer\.controllerDot, pointer\.dotStyle, pointer\.dotScale, pointer\.dotColor changed; the run's temporary settings are still held \(WRONG\)/);
+  // XR2-1204: both are the test's own result broken, so the run fails with them.
+  assert.deepEqual(faults, ['Saved settings changed.', 'Temporary settings kept after Stop.']);
 });
 
 test('Next in Live Input skips the measuring but keeps the live changes and every question, and each row is marked moved on', async t => {

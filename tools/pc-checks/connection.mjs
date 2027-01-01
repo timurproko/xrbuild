@@ -382,5 +382,6 @@ export async function connectionCheck(run, { step, api, ask: answer, reading, be
     await part('wifi', 'Wi-Fi', async () => { found.wifi = await wifiStep(ctx); });
     await part('recovery', 'Recovery', async () => { found.recovery = await recoveryStep(ctx); });
   } finally { await readings.stop(); }
-  return { phases: [], results: [...connectionVerdicts(found).lines, ...stops, ...moves] };
+  const { lines, faults } = connectionVerdicts(found);
+  return { phases: [], results: [...lines, ...stops, ...moves], faults };
 }

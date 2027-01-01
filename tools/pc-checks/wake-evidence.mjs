@@ -33,11 +33,13 @@ export const isWakeEvidence = line => eventsOf([line]).length === 1;
  * panel decides asleep itself: its put-on line follows the first reading only when it read the headset as asleep, so the
  * check never re-judges the power words. `afterStop` are lines that appeared only once the check had stopped the run.
  * `sensor` says whether the proximity sensor was back with the headset: 'never taken', 'handed back' or 'not handed back'.
+ * `handBackFailed` says the panel logged the hand-back after the admitted page as failed: the one result of this attempt
+ * that is the product failing, not a step the run missed.
  */
 export function wakeAttempt(lines, afterStop = []) {
   const events = eventsOf(lines);
   const find = (kind, from, to = events.length) => { for (let i = from; i < to; i++) if (events[i].kind === kind) return i; return -1; };
-  const attempt = { words: null, asleep: false, qualified: false, reason: null, page: null, entry: null, drew: false, sensor: 'never taken' };
+  const attempt = { words: null, asleep: false, qualified: false, reason: null, page: null, entry: null, drew: false, sensor: 'never taken', handBackFailed: false };
   const describePage = page => {
     attempt.page = events[page].lane;
     attempt.entry = attempt.page === 'Meta Browser' ? 'manual' : find('xr-requested', page + 1) >= 0 ? 'automatic' : null;
@@ -63,7 +65,7 @@ export function wakeAttempt(lines, afterStop = []) {
   else if (page < 0) attempt.reason = 'no page was admitted after the awake reading';
   else if (launches !== 1) attempt.reason = launches ? `the page was admitted only after ${launches} launches (a retry or fallback), so it is not the launch the wake let through` : 'no launch was logged between the awake reading and the admitted page';
   else if (back < 0) attempt.reason = `no hand-back followed the admitted page before the check stopped the run${eventsOf(afterStop).some(event => event.kind === 'hand-back' && event.ok) ? '; the sensor was handed back only once the check stopped the run' : ''}`;
-  else if (!events[back].ok) attempt.reason = 'the hand-back after the admitted page failed';
+  else if (!events[back].ok) Object.assign(attempt, { reason: 'the hand-back after the admitted page failed', handBackFailed: true });
   else attempt.qualified = true;
   return attempt;
 }
