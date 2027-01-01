@@ -856,3 +856,51 @@ test('a viewer that finishes a shared table does not end another viewer\'s trans
   for (let part = 0; part < slow.batched.parts; part++) assert.equal((await ask({ build: slow.batched.build, part })).part, part, 'the slower viewer goes on');
   await assert.rejects(ask({ build: slow.batched.build, part: 0 }), /Recording changed/, 'the last transfer let the table go');
 });
+
+test('while one large take is served and another waits for it, an ordinary take and a new viewer of the served one are answered, and the waiting take is not read again while it waits', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), one = (await save(userHome, 120)).entry, two = (await save(userHome, 130)).entry, small = (await save(userHome, 2)).entry;
+  let reached; const waiting = new Promise(resolve => { reached = resolve; });
+  const extension = await service(t, userHome, { batchBytes: 24000, batchWaiting: () => reached() }), ask = (entry, body = {}) => extension.request('skeleton', 'POST', { id: entry.id, ...body });
+  const first = await ask(one); assert.ok(first.batched, 'the fixture is large');
+  let settled = false; const next = ask(two).then(answer => { settled = true; return answer; });
+  await waiting;
+  const { opens } = await (async () => {
+    const counts = await reading(rawOf(userHome, two.id), () => Promise.resolve()), served = await reading(rawOf(userHome, one.id), async () => {
+      const viewer = await ask(one), ordinary = await ask(small);
+      for (let part = 0; part < viewer.batched.parts; part++) await ask(one, { build: viewer.batched.build, part });
+      assert.deepEqual(viewer.sizes, first.sizes); assert.notEqual(viewer.batched.build, first.batched.build); assert.equal(ordinary.batched, undefined, 'an ordinary take is answered whole');
+    });
+    return { opens: served.opens + counts.opens };
+  })();
+  assert.equal(opens, 0, 'the served take is not read again for its new viewer');
+  assert.equal(settled, false, 'the waiting take is still waiting');
+  const twoReads = await reading(rawOf(userHome, two.id), async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+  assert.equal(twoReads.opens, 0, 'and has not been read');
+  for (let part = 0; part < first.batched.parts; part++) await ask(one, { build: first.batched.build, part });
+  assert.ok((await next).batched, 'it takes over once the served one has no transfer left');
+});
+
+test('a table an active transfer still serves stays charged to the kept set after another take has pushed it out', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), one = (await save(userHome, 120)).entry, small = (await save(userHome, 1500, { hands: () => [] })).entry;
+  let charged = () => 0; const ask = (extension, entry, body = {}) => extension.request('skeleton', 'POST', { id: entry.id, ...body });
+  let alone = 0; { const probe = await service(t, userHome, { batchBytes: 24000, cacheChars: read => { charged = read; } }); await ask(probe, one); alone = charged(); }
+  assert.ok(alone > 0, 'the table is kept');
+  const extension = await service(t, userHome, { batchBytes: 24000, frameChars: Math.ceil((await fs.stat(rawOf(userHome, one.id))).size / 3) + 10, cacheChars: read => { charged = read; } });
+  const first = await ask(extension, one); assert.equal(charged(), alone);
+  await ask(extension, small);
+  assert.equal(charged(), alone, 'pushed out of the kept set, the served table still counts');
+  for (let part = 0; part < first.batched.parts; part++) await ask(extension, one, { build: first.batched.build, part });
+  assert.equal(charged(), 0, 'and stops counting when its last transfer is done');
+});
+
+test('a take waiting for the served one is stopped after about one batch of its table and holds nothing, then is built whole once the slot is free', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), one = (await save(userHome, 120)).entry, two = (await save(userHome, 130)).entry;
+  let reached, stopped = 0; const waiting = new Promise(resolve => { reached = resolve; });
+  const extension = await service(t, userHome, { batchBytes: 8192, batchWaiting: () => reached(), batchStopped: bytes => { stopped = bytes; } }), ask = (entry, body = {}) => extension.request('skeleton', 'POST', { id: entry.id, ...body });
+  const first = await ask(one); let next; next = ask(two); await waiting;
+  assert.ok(stopped > 8192 && stopped < 2 * 8192, 'its table was stopped after about one batch');
+  const during = await reading(rawOf(userHome, two.id), async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+  assert.equal(during.opens, 0, 'and it is not read while it waits');
+  for (let part = 0; part < first.batched.parts; part++) await ask(one, { build: first.batched.build, part });
+  const second = await next; assert.ok(second.batched); assert.equal(second.count, 130);
+});

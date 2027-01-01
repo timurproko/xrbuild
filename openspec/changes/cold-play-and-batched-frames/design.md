@@ -15,8 +15,10 @@ read and parse and, for each event, the codec's bounded copy and deep freeze mad
   kept as its arrays (joints copied to exact size) within the same budget, described by the first answer (numbers plus the byte
   size of each array) and sent as parts of at most 1 MiB decoded bytes cut from the arrays laid end to end. One table is held at
   a time; each viewer gets its own transfer id on the shared hold, and the hold is released only when no transfer remains, after
-  two minutes without use, or at close. Another large take waits in the build queue (no request parks a table) until the
-  held one has been idle for 15 s or has no transfer left; close stops that wait. A part is served only while the take is still the file the build read.
+  two minutes without use, or at close. A table held by a transfer stays charged to the kept set until it is released. While one is held, another take's build is stopped
+  once its arrays pass one batch and dropped; that take then waits for the slot outside the build queue, holding nothing, until the
+  held one has been idle for 15 s or has no transfer left, and is built whole. Ordinary takes and new viewers of the held table are
+  not delayed by it; close stops the wait. A part is served only while the take is still the file the build read.
 - The viewer fills preallocated float64 and uint32 and float32 arrays from the parts in order and checks the same completeness
   rules as the whole answer. A lost build starts the take again once; a viewer that moved on asks for no more parts.
 

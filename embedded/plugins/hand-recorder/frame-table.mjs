@@ -40,8 +40,8 @@ export function presentHands(event) {
  * provider lists its hands never turns one hand into another. The pass shows one track after another, so each track's
  * frames are kept apart, one table each.
  */
-export function frameTableBuilder({ maxEntries = Infinity, refuse = () => new RangeError('Too many hands') } = {}) {
-  const numbers = new Map(), sampler = new PointSampler(), tracks = []; let total = 0;
+export function frameTableBuilder({ maxEntries = Infinity, refuse = () => new RangeError('Too many hands'), stage = () => undefined } = {}) {
+  const numbers = new Map(), sampler = new PointSampler(), tracks = []; let total = 0, bytes = 0;
   const observe = track => {
     if (track.kind !== 'hands' && track.kind !== 'webxr-hands') return undefined;
     const own = { times: [], offsets: [0], ids: [], entries: 0, joints: new Float32Array(FLOATS * 64) }; tracks.push(own);
@@ -53,9 +53,11 @@ export function frameTableBuilder({ maxEntries = Infinity, refuse = () => new Ra
         if ((own.entries + 1) * FLOATS > own.joints.length) { const bigger = new Float32Array(own.joints.length * 2); bigger.set(own.joints); own.joints = bigger; }
         const at = own.entries * FLOATS; own.joints.fill(NaN, at, at + FLOATS);
         hand.joints.forEach((point, index) => { if (point && index < JOINTS) { own.joints.set(point, at + index * 3); sampler.push(point[0], point[1]); } });
-        own.ids.push(number); own.entries++;
+        own.ids.push(number); own.entries++; bytes += FLOATS * 4 + 4;
       }
-      own.times.push(event.offsetMs); own.offsets.push(own.entries);
+      own.times.push(event.offsetMs); own.offsets.push(own.entries); bytes += 12;
+      // Asked after each frame with the bytes the arrays take so far; an error it returns stops the build.
+      const stop = stage(bytes); if (stop) throw stop;
     };
   };
   /**

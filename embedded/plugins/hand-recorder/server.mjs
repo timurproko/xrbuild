@@ -12,6 +12,8 @@ import { createRecorderCapture } from './recorder-capture.mjs';
 import { describeTable, encodeFrameTable, frameTableBuilder, tableBytes, tablePart, tableParts } from './frame-table.mjs';
 import { boundIdentity, readStill, removeVerifiedJournal, stillAnswer, stillCollector, writeStill } from './take-still.mjs';
 
+class SlotBusy extends Error {}
+
 export async function createPanelExtension(context) {
   const api = await import(pathToFileURL(context.pluginApi).href);
   if (context.version !== 1 || api.PANEL_EXTENSION_VERSION !== 1) throw new Error('Recorder needs panel extension version 1');
@@ -42,18 +44,27 @@ export async function createPanelExtension(context) {
   // table's hands are counted as the open's pass meets them and stop the build before the arrays grow past what the intake bound
   // can hold (a hand takes at least 128 bytes of JSON). Once the open is done, a table that does not fit the kept set's budget is
   // served but not kept.
-  const MAX_ENTRIES = context.maxTableEntries ?? Math.floor(INPUT_LIMITS.bytes / 128), FRAME_CHARS = 64 * 1024 * 1024, tablesPending = new Map(), tablesDone = new Map();
+  const MAX_ENTRIES = context.maxTableEntries ?? Math.floor(INPUT_LIMITS.bytes / 128), FRAME_CHARS = context.frameChars ?? 64 * 1024 * 1024, tablesPending = new Map(), tablesDone = new Map();
   // A table of at most BATCH_BYTES (of array bytes) is encoded once and kept as its whole answer. A larger one is kept as its arrays
   // only, described by its first answer and then sent in parts of at most PART_BYTES decoded bytes each (the JSON response is a third
   // larger, being base64), cut from the build that answer named. One table is held at a time, shared by the viewers of that file, each
   // with a transfer of its own, so the tables alive are the kept set's, within its budget, the one being served and the one the table
-  // queue is waiting to serve. Another large take waits there, inside the queue, so no request parks a table of its own, until the
-  // held one has been idle for IDLE_MS or its last transfer is done.
+  // queue is building. While another table holds the slot, a build that grows past BATCH_BYTES is stopped and dropped, so at most one
+  // ordinary table's worth is staged beside the held one, and its take waits for the slot outside the queue, holding nothing; an
+  // ordinary take and a new viewer of the held table are never held up by it. The wait ends when the held table has been idle for
+  // IDLE_MS or its last transfer is done, and the take is then built again.
   const BATCH_BYTES = context.batchBytes ?? 4 * 1024 * 1024, PART_BYTES = Math.min(BATCH_BYTES, 1024 * 1024), HOLD_MS = context.batchHoldMs ?? 120000, IDLE_MS = context.batchIdleMs ?? 15000, now = context.now ?? Date.now, holds = new Map();
   let tableChars = 0, tableQueue = Promise.resolve();
+  context.cacheChars?.(() => tableChars);
   const identityKey = (id, s) => `${id}:${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
   const makeRoom = need => {
-    for (const [key, kept] of tablesDone) { if (tableChars + need <= FRAME_CHARS) break; tableChars -= kept.chars; tablesDone.delete(key); }
+    // A table a hold still serves stays charged, to its hold, until the hold is let go.
+    for (const [key, kept] of tablesDone) {
+      if (tableChars + need <= FRAME_CHARS) break;
+      const pin = kept.table && [...holds.values()].find(hold => hold.table === kept.table);
+      if (pin) pin.owed = kept.chars; else tableChars -= kept.chars;
+      tablesDone.delete(key);
+    }
     return tableChars + need <= FRAME_CHARS;
   };
   // One open of a take makes whatever it lacks: its still, and its table when a viewer has asked for it. A tile's job waits its
@@ -71,7 +82,7 @@ export async function createPanelExtension(context) {
   }
   async function readCold(job) {
     const { id, raw, key } = job, saved = await readStill(raw);
-    const builder = job.wantTable ? frameTableBuilder({ maxEntries: MAX_ENTRIES, refuse: () => new LibraryError('This recording holds more hands than can be shown', 413) }) : null, collected = saved ? null : stillCollector();
+    const builder = job.wantTable ? frameTableBuilder({ maxEntries: MAX_ENTRIES, stage: bytes => job.stage?.(bytes), refuse: () => new LibraryError('This recording holds more hands than can be shown', 413) }) : null, collected = saved ? null : stillCollector();
     if (!builder && !collected) return { value: saved, body: null };
     const observers = [builder?.observe, collected?.observe].filter(Boolean);
     const reader = await openRecording(raw, { observe: track => { const each = observers.map(observe => observe(track)).filter(Boolean); return each.length ? event => each.forEach(watch => watch(event)) : undefined; } });
@@ -105,47 +116,58 @@ export async function createPanelExtension(context) {
     return job;
   }
   async function skeleton(id) {
-    const entry = await library.entry(id), raw = library.rawFile(entry), key = identityKey(entry.id, await fs.lstat(raw));
-    const kept = tablesDone.get(key);
-    if (kept?.body) { tablesDone.delete(key); tablesDone.set(key, kept); return { id: entry.id, ...kept.body }; }
-    const again = kept && !tablesPending.has(key);
-    if (!tablesPending.has(key)) {
-      const work = tableQueue.then(async () => {
-        if (closed) throw new LibraryError('Recorder is closed', 409);
-        const held = again && tablesDone.get(key)?.table; if (held) { await acquire(key, held); return { table: held }; }
-        let job = coldJob(entry.id, raw, key, entry.sha256);
-        // A tile's read already under way cannot feed a table; its still is then found saved and only the table is built.
-        if (job.started) { await job.result.catch(() => {}); job = coldJob(entry.id, raw, key, entry.sha256); }
-        job.wantTable = true;
-        const { body, table } = await job.begin();
-        if (body) return { body }; await acquire(key, table); return { table };
-      });
-      tableQueue = work.then(() => {}, () => {});
-      tablesPending.set(key, work);
-      work.then(() => {}, () => {}).then(() => tablesPending.delete(key));
+    for (let wait = false; ;) {
+      const entry = await library.entry(id), raw = library.rawFile(entry), stat = await fs.lstat(raw), key = identityKey(entry.id, stat);
+      const kept = tablesDone.get(key);
+      if (kept?.body) { tablesDone.delete(key); tablesDone.set(key, kept); return { id: entry.id, ...kept.body }; }
+      const mine = holds.get(key); if (mine && live(mine)) { touch(mine); return manifest(entry.id, mine); }
+      if (!tablesPending.has(key) && (kept?.table || wait)) await slotFree(key);
+      if (!tablesPending.has(key)) {
+        const again = kept && !tablesPending.has(key);
+        const work = tableQueue.then(async () => {
+          if (closed) throw new LibraryError('Recorder is closed', 409);
+          const held = again && tablesDone.get(key)?.table; if (held) return { hold: takeSlot(key, held) };
+          let job = coldJob(entry.id, raw, key, entry.sha256);
+          // A tile's read already under way cannot feed a table; its still is then found saved and only the table is built.
+          if (job.started) { await job.result.catch(() => {}); job = coldJob(entry.id, raw, key, entry.sha256); }
+          job.wantTable = true; job.stage = bytes => { if (bytes <= BATCH_BYTES || !slotBusy(key)) return undefined; context.batchStopped?.(bytes); return new SlotBusy(); };
+          const { body, table } = await job.begin().catch(error => { if (error instanceof SlotBusy) return {}; throw error; });
+          return body ? { body } : table ? { hold: takeSlot(key, table) } : {};
+        });
+        tableQueue = work.then(() => {}, () => {});
+        tablesPending.set(key, work);
+        work.then(() => {}, () => {}).then(() => tablesPending.delete(key));
+      }
+      const made = await tablesPending.get(key);
+      if (made.body) return { id: entry.id, ...made.body };
+      if (made.hold && holds.get(key) === made.hold && live(made.hold)) { touch(made.hold); return manifest(entry.id, made.hold); }
+      wait = true;
     }
-    const made = await tablesPending.get(key);
-    return made.body ? { id: entry.id, ...made.body } : batch(entry.id, key, made.table);
   }
-  function release(hold) { clearTimeout(hold.timer); if (holds.get(hold.key) === hold) holds.delete(hold.key); hold.free(); }
+  function release(hold) { clearTimeout(hold.timer); tableChars -= hold.owed ?? 0; hold.owed = 0; if (holds.get(hold.key) === hold) holds.delete(hold.key); hold.free(); }
   const live = hold => now() < hold.until;
   const touch = hold => { hold.until = now() + HOLD_MS; hold.used = now(); hold.timer.refresh(); };
   const manifest = (id, hold) => { const build = randomUUID(); hold.transfers.add(build); return { id, batched: { build, parts: tableParts(hold.table, PART_BYTES), partBytes: PART_BYTES }, ...describeTable(hold.table) }; };
-  const batch = async (id, key, table) => manifest(id, await acquire(key, table));
-  // The table's hold: the one already held for this file, or a new one once no other table is being served.
-  async function acquire(key, table) {
-    for (;;) {
-      if (closed) throw new LibraryError('Recorder is closed', 409);
-      const mine = holds.get(key);
-      if (mine && live(mine)) { touch(mine); return mine; }
-      const other = holds.values().next().value;
-      if (!other) break;
-      if (!live(other) || now() - other.used >= IDLE_MS) release(other);
-      else { context.batchWaiting?.(); await Promise.race([other.gone, new Promise(resolve => setTimeout(resolve, Math.min(IDLE_MS, 1000)).unref())]); }
-    }
-    const hold = { key, table, transfers: new Set(), until: 0, used: 0, free: null, timer: setTimeout(() => release(hold), HOLD_MS) };
+    // The hold of a table, when no other table is being served; otherwise none, and the table is let go by its caller.
+  function takeSlot(key, table) {
+    if (closed) throw new LibraryError('Recorder is closed', 409);
+    const mine = holds.get(key);
+    if (mine && live(mine)) return mine;
+    if (mine || holds.size) { const other = mine ?? holds.values().next().value; if (!live(other) || now() - other.used >= IDLE_MS) release(other); else return null; }
+    const hold = { key, table, transfers: new Set(), until: 0, used: 0, free: null, owed: 0, timer: setTimeout(() => release(hold), HOLD_MS) };
     hold.timer.unref(); hold.gone = new Promise(resolve => { hold.free = resolve; }); touch(hold); holds.set(key, hold);
     return hold;
+  }
+  const slotBusy = key => { const other = holds.values().next().value; return !!other && other.key !== key && live(other) && now() - other.used < IDLE_MS; };
+  // Waits, holding nothing, until the slot could be taken by `key`.
+  async function slotFree(key) {
+    for (;;) {
+      if (closed) throw new LibraryError('Recorder is closed', 409);
+      const other = holds.values().next().value;
+      if (!other || other.key === key) return;
+      if (!live(other) || now() - other.used >= IDLE_MS) { release(other); continue; }
+      context.batchWaiting?.(); await Promise.race([other.gone, new Promise(resolve => setTimeout(resolve, Math.min(IDLE_MS, 1000)).unref())]);
+    }
   }
   // One part of a table a first answer described. It is cut from the table of that answer's transfer, only while the take is still the
   // file it was built from; the last part ends this transfer only, and the table is let go with its last transfer.
