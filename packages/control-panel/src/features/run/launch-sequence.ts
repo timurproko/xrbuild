@@ -68,7 +68,7 @@ export class LaunchSequence {
     if (((error as HttpError)?.details as { reason?: unknown } | undefined)?.reason === LAUNCH_IN_PROGRESS) return;
     this.waiting.delete(request); this.arrivals.delete(request);
     const ms = Math.round((this.ports.now ?? performance.now.bind(performance))() - arrival.at);
-    this.ports.log(`[panel] ${arrival.platform} launch of ${oneLine(arrival.app)} failed at dispatch (dispatch ${ms} ms): ${evidenceOf(error)}`);
+    this.ports.log(failureLine(`[panel] ${arrival.platform} launch of ${label(arrival.app)} failed at dispatch (dispatch ${ms} ms): `, error, []));
   }
 
   /** The queued launch this press arrived beside, if any. */
@@ -147,6 +147,8 @@ export class Launch {
   private readonly free: () => void;
   constructor(app: string, platform: LaunchPlatform, ports: LaunchSequencePorts, free: () => void) {
     this.app = app; this.platform = platform; this.ports = ports; this.free = free;
+    // The door's own work (reading the request) is timed from the lock, like every later step.
+    this.step = { name: 'door', since: this.now() };
     this.finished = new Promise<void>(resolve => { this.finish = resolve; });
     this.unwound = new Promise<void>(resolve => { this.unwind = resolve; });
   }
@@ -274,7 +276,7 @@ export class Launch {
     this.failedLogged = true;
     this.leave();
     const steps = this.times.map(t => `${t.step} ${t.ms} ms`).join(', ');
-    this.ports.log(`[panel] ${this.platform} launch of ${oneLine(this.app)} failed at ${this.currentStep} (${steps || 'no step finished'}): ${evidenceOf(error, this.evidence)}`);
+    this.ports.log(failureLine(`[panel] ${this.platform} launch of ${label(this.app)} failed at ${this.currentStep} (${steps || 'no step finished'}): `, error, this.evidence));
     this.step = null;
   }
 
@@ -299,13 +301,23 @@ export class Launch {
 
 function oneLine(text: string): string { return String(text ?? "").replace(/\s+/g, ' ').trim(); }
 
-function evidenceOf(error: unknown, output: string[] = []): string {
+/** The longest a failure line gets; the decoded app label and the step list are clipped first, so the cause and the last evidence always fit. */
+const LINE_LIMIT = 2000;
+const label = (app: string) => clip(oneLine(app), 120);
+const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max - 1)}…` : text;
+
+function failureLine(prefix: string, error: unknown, output: string[]): string {
+  const head = prefix.length > 700 ? `${prefix.slice(0, 350)}…${prefix.slice(prefix.length - 340)}` : prefix;
+  return head + evidenceOf(error, output, LINE_LIMIT - head.length);
+}
+
+function evidenceOf(error: unknown, output: string[], limit: number): string {
   const message = (error as Error)?.message ?? String(error), details = (error as HttpError)?.details;
   const reason = typeof details === 'object' && details && typeof (details as { reason?: unknown }).reason === 'string' ? `${(details as { reason: string }).reason}: ` : '';
   const lines = typeof details === 'string' ? details : typeof details === 'object' && details && typeof (details as { log?: unknown }).log === 'string' ? (details as { log: string }).log : '';
   const kept = lines ? lines.split(/\r?\n/).filter(Boolean).slice(-12) : output;
   // The cause comes first and the end of the evidence (its last lines) is kept: a long output is cut at its start.
-  const head = `${reason}${message}`.replace(/\s+/g, ' ').slice(0, 400), tail = kept.join(' | ').replace(/\s+/g, ' ');
-  const room = 2000 - head.length - 3;
-  return tail ? `${head} | ${tail.length > room ? `…${tail.slice(tail.length - room + 1)}` : tail}` : head;
+  const head = `${reason}${message}`.replace(/\s+/g, ' ').slice(0, Math.min(400, limit)), tail = kept.join(' | ').replace(/\s+/g, ' ');
+  const room = limit - head.length - 3;
+  return tail && room > 1 ? `${head} | ${tail.length > room ? `…${tail.slice(tail.length - room + 1)}` : tail}` : head;
 }

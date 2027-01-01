@@ -445,7 +445,7 @@ function trackedDevRunner(initial: ProcessRow[], options: { killRemoves?: (pid: 
   };
   const runner = new HostRunner(async () => [], kill as any);
   // A member is ended through its identity: the same check a process handle makes, so an id another program holds is left alone.
-  runner.endProcess = async (pid, created) => {
+  runner.devTracker.endProcess = async (pid, created) => {
     table.identities.push([pid, created]);
     const row = table.rows.find(r => r.pid === pid);
     if (!row) return 'gone';
@@ -454,18 +454,18 @@ function trackedDevRunner(initial: ProcessRow[], options: { killRemoves?: (pid: 
     return 'ended';
   };
   // The root is ended through the child handle: its exit is what the runner waits for.
-  runner.endRoot = c => { void kill(100).then(() => { (c as any).exitCode = 0; c.emit('exit', 0); }); return true; };
-  runner.devExitConfirmMs = 300;
+  runner.devTracker.endRoot = c => { void kill(100).then(() => { (c as any).exitCode = 0; c.emit('exit', 0); }); return true; };
+  runner.devTracker.confirmMs = 300;
   runner.processAlive = pid => table.rows.some(r => r.pid === pid);
-  runner.devClock = () => T0;
-  runner.snapshot = async () => table.failing ? null : [...table.rows];
+  runner.devTracker.clock = () => T0;
+  runner.devTracker.snapshot = async () => table.failing ? null : [...table.rows];
   const child = new EventEmitter() as any;
   child.pid = 100; child.exitCode = null; child.signalCode = null; child.stdout = { setEncoding: () => ({ on() {} }) }; child.stderr = child.stdout;
   (runner as any).dev = child;
   (runner as any).s = { ...(runner as any).s, phase: 'starting', projectId: 'p' };
   (runner as any).watchDevOutput(child);
   const exit = () => { table.rows = table.rows.filter(r => r.pid !== 100); child.exitCode = 0; child.emit('exit', 0); };
-  const settle = () => (runner as any).devTrees.get(100)?.inflight;
+  const settle = () => runner.devTracker.devTrees.get(100)?.inflight;
   return { runner, child, table, exit, settle };
 }
 
@@ -497,8 +497,8 @@ test('an exited Dev root whose process list cannot be read is not reported as cl
 test('a failed look is never cleared by a later successful one, because the later one cannot show what came and went between them', async () => {
   const { runner, table, settle, exit } = trackedDevRunner([proc(100, 1, 0)]);
   await settle();
-  table.failing = true; await (runner as any).devTrees.get(100).look(true);
-  table.failing = false; await (runner as any).devTrees.get(100).look(true);
+  table.failing = true; await runner.devTracker.devTrees.get(100).look(true);
+  table.failing = false; await runner.devTracker.devTrees.get(100).look(true);
   exit();
   await assert.rejects(runner.stop(), /a look at its processes failed/);
 });
@@ -553,7 +553,7 @@ test('an id that another program takes while an earlier member is being ended is
 test('Stop does not wait behind a process list that never answers, and reports that the tree could not be confirmed', async () => {
   const { runner, table, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
   await settle();
-  runner.snapshot = () => new Promise(() => {});
+  runner.devTracker.snapshot = () => new Promise(() => {});
   const began = Date.now();
   await assert.rejects(runner.stop(), /could not confirm the end of the Dev server/);
   assert.ok(Date.now() - began < 3_000, 'Stop ended within its bound');
@@ -565,8 +565,8 @@ test('polling coalesces: a slow process list gets one look running and one waiti
   await settle();
   let calls = 0, release: () => void = () => {};
   const gate = new Promise<void>(r => { release = r; });
-  runner.snapshot = async () => { calls++; await gate; return [...table.rows]; };
-  const tree = (runner as any).devTrees.get(100);
+  runner.devTracker.snapshot = async () => { calls++; await gate; return [...table.rows]; };
+  const tree = runner.devTracker.devTrees.get(100);
   try {
     for (let i = 0; i < 5; i++) void tree.look();
     void tree.look(true); void tree.look(true);
@@ -628,7 +628,7 @@ test('a root that exits before any list showed it is reported as unconfirmed, no
 test('a member whose end reports an error stays a survivor even when a later list no longer shows it', async () => {
   const { runner, table, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
   await settle();
-  runner.endProcess = async pid => { table.rows = table.rows.filter(r => r.pid !== pid); return 'error'; };
+  runner.devTracker.endProcess = async pid => { table.rows = table.rows.filter(r => r.pid !== pid); return 'error'; };
   exit();
   await assert.rejects(runner.stop(), /pid 101/);
 });
@@ -636,9 +636,9 @@ test('a member whose end reports an error stays a survivor even when a later lis
 test('an id taken between the last list and the signal is not signalled', async () => {
   const { runner, table, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
   await settle();
-  const checked = runner.endProcess;
+  const checked = runner.devTracker.endProcess;
   // The identity check happens at the handle: the occupant changed after the list that showed the member.
-  runner.endProcess = async (pid, created) => { table.rows = table.rows.map(r => r.pid === pid ? proc(pid, 1, 9_000) : r); return checked(pid, created); };
+  runner.devTracker.endProcess = async (pid, created) => { table.rows = table.rows.map(r => r.pid === pid ? proc(pid, 1, 9_000) : r); return checked(pid, created); };
   exit();
   await runner.stop().catch(() => {});
   assert.deepEqual(table.ended, [], 'the new holder was left alone');
@@ -647,13 +647,13 @@ test('an id taken between the last list and the signal is not signalled', async 
 test('the process commands Stop starts carry the remaining budget as their own timeout', async () => {
   const budgets: number[] = [];
   const { runner, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
-  const snapshot = runner.snapshot;
-  runner.snapshot = async (ms?: number) => { if (ms !== undefined) budgets.push(ms); return snapshot(ms); };
+  const snapshot = runner.devTracker.snapshot;
+  runner.devTracker.snapshot = async (ms?: number) => { if (ms !== undefined) budgets.push(ms); return snapshot(ms); };
   const kills: (number | undefined)[] = [];
   const kill = (runner as any).kill;
   (runner as any).kill = async (pid: number, force: boolean, hidden?: boolean, ms?: number) => { kills.push(ms); return kill(pid, force, hidden, ms); };
-  const endProcess = runner.endProcess;
-  runner.endProcess = async (pid, created, ms) => { kills.push(ms); return endProcess(pid, created, ms); };
+  const endProcess = runner.devTracker.endProcess;
+  runner.devTracker.endProcess = async (pid, created, ms) => { kills.push(ms); return endProcess(pid, created, ms); };
   await settle();
   await runner.stop();
   assert.ok(kills.length >= 1 && kills.every(ms => typeof ms === 'number' && ms >= 1 && ms <= 300), `kills bounded: ${kills}`);
@@ -670,7 +670,7 @@ test('a member is ended through the identity first seen, never a newer holder of
 
 test('a member that reports an error from its handle stays a survivor and is reported', async () => {
   const { runner, exit, settle } = trackedDevRunner([proc(100, 1, 0), proc(101, 100, 10)]);
-  runner.endProcess = async () => 'error';
+  runner.devTracker.endProcess = async () => 'error';
   await settle();
   exit();
   await assert.rejects(runner.stop(), /still running/);
@@ -710,7 +710,7 @@ test('an unreadable row under the root, and a child older than a verified member
 test('Stop reports the runner failure and a Dev failure kept earlier together', async () => {
   const runner = new HostRunner(async () => [], async () => []);
   (runner as any).stopOwned = async () => { throw new Error('the host would not close'); };
-  (runner as any).devFailures.push('the Dev server (pid 7)');
+  runner.devTracker.devFailures.push('the Dev server (pid 7)');
   await assert.rejects(runner.stop(), /the host would not close; Stop could not confirm the end of the Dev server \(pid 7\)/);
 });
 

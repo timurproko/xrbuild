@@ -123,8 +123,8 @@ for (const [platform, id] of apps) {
     const mine = lines.filter(line => line.includes(`${platform} launch of ${id} failed`));
     assert.equal(mine.length, 1, lines.join('\n'));
     assert.match(mine[0], platform === 'Browser'
-      ? /failed at start \(admission \d+ ms.*prepare \d+ ms.*\): preview-window-missing: Right screen: the browser window did not appear/
-      : /failed at Dev server \(admission \d+ ms.*prepare \d+ ms.*\): the dev server exited with code 1/);
+      ? /failed at start \((?:door \d+ ms, )?admission \d+ ms.*prepare \d+ ms.*\): preview-window-missing: Right screen: the browser window did not appear/
+      : /failed at Dev server \((?:door \d+ ms, )?admission \d+ ms.*prepare \d+ ms.*\): the dev server exited with code 1/);
     if (platform === 'Browser') f.panel.launchBrowser = async () => ({ once() {}, on() {}, exitCode: null, pid: 1 });
     else f.panel.runner.start = recording;
     assert.equal((await settled(f, await press(f, id))).status, 200, 'the refused launch left no lock behind');
@@ -295,7 +295,7 @@ test('a queued job that fails before its own work names the prerequisite step an
   launch.enter('admission'); launch.enter('queue'); launch.handOver(job);
   await launch.finished;
   assert.equal(lines.length, 1);
-  assert.match(lines[0]!, /Desktop launch of app failed at prerequisites \(admission \d+ ms, prerequisites \d+ ms\): Could not prepare Plugin services \| one \| two \| npm ERR! missing/);
+  assert.match(lines[0]!, /Desktop launch of app failed at prerequisites \((?:door \d+ ms, )?admission \d+ ms, prerequisites \d+ ms\): Could not prepare Plugin services \| one \| two \| npm ERR! missing/);
 });
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -312,7 +312,7 @@ test('Stop during the Dev server wait returns only after the Dev server process,
   f.panel.runner.startDev = async (_request: unknown, current: () => boolean) => {
     // Started here, as the runner starts the Dev server, so the tracker's launch cutoff applies to it as it does in a launch.
     server = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
-    (f.panel.runner as unknown as { dev: unknown }).dev = server; (f.panel.runner as unknown as { trackDevTree(c: unknown): void }).trackDevTree(server); waiting.open();
+    (f.panel.runner as unknown as { dev: unknown }).dev = server; (f.panel.runner as unknown as { devTracker: { track(c: unknown): void } }).devTracker.track(server); waiting.open();
     while (current()) await new Promise(r => setTimeout(r, 10));
     throw new Error('The launch was stopped');
   };
@@ -428,7 +428,39 @@ test('the failure line splits the queue from the prerequisites once the job body
   finishJob({ id: 1, state: 'failed', queuedMs: 0, startedMs: 200, lines: [], error: 'the body failed' } as unknown as Job);
   await launch.finished;
   assert.equal(lines.length, 1);
-  assert.match(lines[0]!, /launch of my app failed at admission \(queue 200 ms, prerequisites 800 ms, admission 300 ms\)/);
+  assert.match(lines[0]!, /launch of my app failed at admission \(door 0 ms, queue 200 ms, prerequisites 800 ms, admission 300 ms\)/);
+});
+
+function sequenceWithClock() {
+  const lines: string[] = [], clock = { now: 0 };
+  const ports: LaunchSequencePorts = { hold: () => () => {}, released: () => {}, log: line => lines.push(line),
+    jobs: { wait: async job => job, cancel: () => {}, activeIds: () => [], isQueued: () => false }, now: () => clock.now };
+  return { lines, clock, sequence: new LaunchSequence(ports) };
+}
+
+test('a request body that is refused after the lock was taken logs the time the door spent, not "no step finished"', () => {
+  const { lines, clock, sequence } = sequenceWithClock();
+  const launch = sequence.begin('desk', 'Desktop');
+  clock.now = 700; // the body arrived late and was malformed
+  launch.fail(new HttpError(400, 'standalone preview mode must be built or dev'));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0]!, /Desktop launch of desk failed at door \(door 700 ms\): standalone preview mode/);
+  assert.doesNotMatch(lines[0]!, /no step finished/);
+});
+
+test('the whole failure line stays within its limit, with platform, step, times, cause and last evidence all kept, whatever the app label and output', () => {
+  const { lines, sequence } = sequenceWithClock();
+  const launch = sequence.begin(`${'long-path/'.repeat(100)}app`, 'Browser');
+  for (let i = 0; i < 40; i++) launch.enter(`step-${i}-${'x'.repeat(30)}`);
+  const output = Array.from({ length: 12 }, (_, i) => `output line ${i} ${'y'.repeat(300)}`); output.push('the last line of evidence');
+  (launch as any).evidence = output;
+  launch.fail(new Error(`the cause ${'z'.repeat(1000)}`));
+  const line = lines[0]!;
+  assert.ok(line.length <= 2000, `${line.length} characters`);
+  assert.match(line, /^\[panel\] Browser launch of /);
+  assert.match(line, /failed at step-39-/);
+  assert.match(line, /\): the cause z+/);
+  assert.ok(line.endsWith('the last line of evidence'), line.slice(-120));
 });
 
 for (const [platform, id] of apps) {
@@ -475,7 +507,7 @@ test('the failure line counts a body that fails before its first step as the bod
   await launch.captured(async () => { clock = 1400; throw new Error('the project lock failed'); })().catch(() => {});
   finishJob({ id: 1, state: 'failed', queuedMs: 0, startedMs: 200, lines: [], error: 'x' } as unknown as Job);
   await launch.finished;
-  assert.match(lines[0]!, /failed at body \(queue 200 ms, prerequisites 800 ms, body 400 ms\)/);
+  assert.match(lines[0]!, /failed at body \(door 0 ms, queue 200 ms, prerequisites 800 ms, body 400 ms\)/);
 });
 
 test('Stop tells the admitted launch before it waits for a cancelled Play\'s plugin scan', async () => {
@@ -715,3 +747,5 @@ test('an ordinary and an owned Stop over HTTP with a failed runner shutdown and 
     assert.deepEqual(lines.filter(line => /launch of page failed/.test(line)), [], 'a stopped Play writes no failure line');
   } finally { scan.open(); f.panel.runner.stop = async () => {}; }
 });
+
+

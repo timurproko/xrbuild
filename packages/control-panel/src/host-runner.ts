@@ -35,15 +35,14 @@ import type { RunMode, HostStatusLine, ForeignHost, RunState, PreviewRequest, Ru
 import { hostLaunchArgs, SCREENSHOT_TIMEOUT_MS, PLACEMENT_TIMEOUT_MS, PLACEMENT_MARK, PlacementWait, EXIT_ALREADY_RUNNING, parseHostLine, LaunchWait, FIRST_STATUS_TIMEOUT_MS, PAGE_LOAD_GRACE_MS, hostFailureNote, hostLaunchFailure, pageLoadError, type HostFailureNotes } from './host-status.ts';
 import type { AppliedPauseExchange, AppliedPauseRun } from './host-channel.ts';
 import { sendSetView, sendSetCameras, sendSetProjection, sendSetPause, SET_APPLIED_PAUSE, APPLIED_PAUSE_STATUS, appliedPauseAuthority, exchangeAppliedPause, confirmGovernorCommand } from './host-channel.ts';
-import { devProcessEnvironment, rawObservationLaunch, freePort, closeUntilGone, httpReady, sleep, taskkill, findHosts, processSnapshot, findDescendants, fileTimeOf, endProcessByIdentity, UNBOUND_ROOT } from './host-process.ts';
+import { devProcessEnvironment, rawObservationLaunch, freePort, closeUntilGone, httpReady, sleep, taskkill, findHosts } from './host-process.ts';
+import { DevTrees } from './dev-tree.ts';
 export * from './host-status.ts';
 export * from './host-channel.ts';
 export * from './host-process.ts';
 
 const STOP_GRACE_MS = 20_000;
 const LOG_KEEP = 500;
-
-interface DevTree { child: ChildProcess; since: bigint; deadline?: number; root: bigint | null; members: Map<number, bigint>; unknown: boolean; ending?: boolean; inflight: Promise<void> | null; next: Promise<void> | null; timer?: ReturnType<typeof setInterval>; look: (fresh?: boolean) => Promise<void> }
 
 export class HostRunner extends EventEmitter {
   private host: ChildProcess | null = null;
@@ -207,8 +206,7 @@ export class HostRunner extends EventEmitter {
     return this.devReady(req, child, devUrl);
   }
 
-  private watchDevOutput(child: ChildProcess): void {
-    this.trackDevTree(child);
+  private watchDevOutput(child: ChildProcess): void { this.devTracker.track(child);
     child.on('error', () => { if (this.dev === child) this.addLog('[panel] the dev server could not start'); });
     const devOut = new LineSplitter(l => { if (this.dev === child) this.addLog(`[dev] ${l}`); });
     child.stdout!.setEncoding('utf8').on('data', (d: string) => devOut.push(d));
@@ -237,8 +235,7 @@ export class HostRunner extends EventEmitter {
       if (browser) return;
       if (!child.pid) throw new Error('the preview browser did not start');
       browser = child;
-      if (!current()) throw new Error('The launch was stopped');
-      req.launch?.enter('window');
+      if (!current()) throw new Error('The launch was stopped'); req.launch?.enter('window');
       this.preview = child;
       this.previewStopping = false;
       child.on('error', (error) => this.addLog(`[panel] preview browser error: ${error.message}`));
@@ -256,12 +253,10 @@ export class HostRunner extends EventEmitter {
     try {
       req.headsetPrepare?.(current);
       if (req.headsetAssetsPrepare) req.controllerAssets = await req.headsetAssetsPrepare(current);
-      if (!current()) throw new Error('The launch was stopped');
-      req.launch?.enter('Dev server');
+      if (!current()) throw new Error('The launch was stopped'); req.launch?.enter('Dev server');
       const dev = () => this.startDev(req, current);
       const devUrl = mode === 'dev' ? await (req.headsetTiming ? req.headsetTiming.step('Dev server ready', dev) : dev()) : null;
-      if (!current()) throw new Error('The launch was stopped');
-      req.launch?.enter('start');
+      if (!current()) throw new Error('The launch was stopped'); req.launch?.enter('start');
       const child = await launch(devUrl, started, current);
       started(child);
       if (!current() || this.preview !== child) throw new Error('The launch was stopped');
@@ -346,8 +341,7 @@ export class HostRunner extends EventEmitter {
       }
       const args = [...req.hostArgs, ...hostLaunchArgs(req.hostLaunch), '--status=stdout', '--governor-control=stdin', ...(this.s.cameraAvailable ? ['--camera-view=on', `--camera-stream=${req.cameraView ? 'on' : 'off'}`] : [])];
       if (req.mode === 'dev') {
-        req.launch?.enter('Dev server');
-        const devUrl = new URL(await this.startDev(req, () => this.startEpoch === epoch && !req.launch?.stopped()));
+        req.launch?.enter('Dev server'); const devUrl = new URL(await this.startDev(req, () => this.startEpoch === epoch && !req.launch?.stopped()));
         if (req.panelUrl) {
           devUrl.searchParams.set('app-panel', req.panelUrl);
           devUrl.searchParams.set('app-project', req.projectId);
@@ -388,11 +382,9 @@ export class HostRunner extends EventEmitter {
       }
       // The host keeps its logs and cache in the panel's folder; a packaged app uses its own.
       if (req.handTimeline === true && req.projectId !== DEBUG_SESSION_ID) timelineTicket = this.handTimelines.start(req.projectId);
-      req.launch?.enter('start');
-      launch.begin(this.firstStatusTimeoutMs);
+      req.launch?.enter('start'); launch.begin(this.firstStatusTimeoutMs);
       host = spawn(req.hostExe, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...handTimelineEnvironment(hostEnvironment, timelineTicket), APP_HOST_DATA_DIR: dataDir(), ...(req.logDir ? { APP_HOST_LOG_DIR: req.logDir } : {}), ...(reservation ? { APP_HAND_LEASE_TICKET: reservation.ticket } : {}), ...(placement ? { APP_MONITOR_PLACEMENT: placement.launch } : {}), ...(this.rawObserver ? { APP_RAW_HAND_OBSERVER: JSON.stringify(this.rawObserver.bootstrap) } : {}), ...(this.nativeInput ? { APP_RECORDED_INPUT: JSON.stringify(this.nativeInput.bootstrap) } : {}), ...(this.deliveredObserver ? { APP_DELIVERED_INPUT: JSON.stringify(this.deliveredObserver.bootstrap) } : {}) } });
-      this.host = host;
-      req.launch?.enter('ready');
+      this.host = host; req.launch?.enter('ready');
       host.stdin!.on('error', error => this.addLog(`[panel] host control pipe: ${error.message}`));
       const child = host;
       const observation = this.rawObserver, input = this.nativeInput, delivered = this.deliveredObserver;
@@ -561,180 +553,18 @@ export class HostRunner extends EventEmitter {
   private stopDev(): void {
     this.runtimeMirror?.stop(); this.runtimeMirror = null;
     if (this.devHeadFile) { void fs.rm(this.devHeadFile, { force: true }); this.devHeadFile = null; }
-    if (this.dev?.pid && this.dev.exitCode === null) {
-      const pid = this.dev.pid;
-      const kill = this.endDevTree(pid).then(failure => { if (failure) this.devFailures.push(failure); }).finally(() => { this.devKills.delete(kill); });
-      this.devKills.add(kill);
-    }
+    if (this.dev?.pid && this.dev.exitCode === null) this.devTracker.retire(this.dev.pid);
     this.dev = null;
   }
-  /** Replaceable in tests. */
-  devExitConfirmMs = 5_000;
-  /**
-   * Ends the Dev server: the root through the child handle held, every other member through a handle checked against its first-seen start time. Resolves with what was still running after the bound, or null.
-   */
-  private async endDevTree(pid: number, rootGone = false): Promise<string | null> {
-    const tree = this.devTrees.get(pid);
-    // One deadline covers the last read, the kills and the wait for exit, so an inconclusive cleanup is reported instead of piling up.
-    const until = Date.now() + this.devExitConfirmMs;
-    if (tree) {
-      tree.ending = true; tree.deadline = until; clearInterval(tree.timer);
-      // A last look while the root still stands sees the whole chain; one that does not answer in time leaves the membership uncertain.
-      const looked = await this.within(tree.look(true).then(() => true), until);
-      if (!looked) tree.unknown = true;
-    }
-    // The root is ended through the child handle this runner holds (never by number), so its id cannot have passed to another program.
-    const held = !!tree && this.handleHeld(tree);
-    let rootOpen = false;
-    if (tree && held) {
-      const exited = new Promise<boolean>(resolve => tree.child.once('exit', () => resolve(true)));
-      let sent = false;
-      try { sent = this.endRoot(tree.child); } catch { sent = false; }
-      if (!sent || await this.within(exited, until) !== true) rootOpen = true;
-    } else if (!tree && !rootGone) rootOpen = true;
-    this.devTrees.delete(pid);
-    let unverified = false;
-    const alive: number[] = [];
-    // Known descendants are ended next, each through a handle checked against the start time first seen.
-    if (tree) {
-      const survivors = await this.endMembers(tree, until);
-      if (survivors === null) unverified = true; else alive.push(...survivors);
-    }
-    // Commands given up at the deadline are still awaited for their own end (each carries a timeout), so none runs on after Stop answers.
-    const late = this.abandoned.splice(0);
-    if (late.length) await Promise.race([Promise.allSettled(late), sleep(this.devExitConfirmMs)]);
-    if (alive.length) return this.unconfirmed(`the Dev server (pid ${alive.join(', ')}) was still running ${this.devExitConfirmMs / 1000} s after it was ended`);
-    if (unverified) return this.unconfirmed(`the Dev server's process tree (root ${pid}; the process list could not be read, so its processes could not be confirmed ended)`);
-    // A root never seen in a process list has no start time to bind to, so who descends from it cannot be told.
-    if (tree && tree.root === null) return this.unconfirmed(`the Dev server's process tree (root ${pid} was never seen in a process list, so which processes are its own is unknown)`);
-    if (tree?.unknown) return this.unconfirmed(`the Dev server's process tree (root ${pid}; a look at its processes failed or found one whose parent was gone, so some may not have been found)`);
-    if (rootOpen) return this.unconfirmed(`the Dev server (root pid ${pid}) could not be shown ended through its process handle`);
-    return null;
-  }
-  /**
-   * Ends the tracked descendants that are still the very processes first seen (same id and start time). Each one is ended through a handle
-   * whose start time is checked against the one first seen, and the list is read again before the next, so an id that another program
-   * took is never signalled by this path. Returns what still ran at the deadline, or null when the process list could not be read.
-   */
-  private async endMembers(tree: DevTree, until: number): Promise<number[] | null> {
-    const ended = new Set<number>();
-    // A command that reaches the budget is ended with it (its own timeout), never left running; no read starts once the budget is spent.
-    const read = () => Date.now() >= until ? Promise.resolve(null) : this.within(this.snapshot(this.budget(until)), until);
-    let last: number[] | null = null;
-    const failed = new Set<number>();
-    for (;;) {
-      const rows = await read();
-      // Out of budget: what the last list showed still running is the answer; with no list at all the tree is unconfirmed.
-      if (!rows) return Date.now() >= until ? last : null;
-      // Descendants that appeared since the last look are owned too, so a child forked late is ended and waited for like the earlier ones.
-      const seen = findDescendants(rows, tree.child.pid!, this.rootBinding(tree, this.handleHeld(tree)), tree.members, tree.since);
-      for (const [pid, created] of seen.members) tree.members.set(pid, created);
-      if (seen.gaps) tree.unknown = true;
-      const live = [...tree.members].filter(([pid, created]) => rows.some(r => r.pid === pid && r.created === created)).map(([pid]) => pid).filter(p => p !== process.pid);
-      // A member whose end failed stays a survivor even when a later list no longer shows it.
-      const open = [...new Set([...live, ...failed])];
-      if (!live.length) return open;
-      last = open;
-      if (Date.now() >= until) return open;
-      const next = live.find(p => !ended.has(p));
-      if (next === undefined) { await sleep(100); continue; }
-      ended.add(next);
-      // Through a handle checked against the start time first seen: a member whose id another program took is never ended, and one that does not answer stays a survivor.
-      const outcome = await this.within(this.endProcess(next, tree.members.get(next)!, this.budget(until)), until).catch(() => null);
-      if (outcome !== 'ended' && outcome !== 'gone' && outcome !== 'mismatch') failed.add(next);
-    }
-  }
-  private budget(until: number): number { return Math.max(1, until - Date.now()); }
-  /** Every command here carries the remaining budget as its own timeout, so it ends by the deadline and its end is what this waits for; the grace only backs up a command that never reports. */
-  private commandGraceMs = 1_000;
-  private readonly abandoned: Array<Promise<unknown>> = [];
-  private async within<T>(work: Promise<T>, until: number): Promise<T | null> {
-    const result = await Promise.race([work.then(value => ({ value })), sleep(Math.max(0, until - Date.now()) + this.commandGraceMs).then(() => null)]);
-    if (result) return result.value;
-    this.abandoned.push(work.catch(() => {}));
-    return null;
-  }
-  /** While this runner holds the root's child handle its id cannot belong to another program; once the handle is gone, only a start time taken while it was held names the root. */
-  private handleHeld(tree: DevTree): boolean { return tree.child.exitCode === null && tree.child.signalCode === null; }
-  private rootBinding(tree: DevTree, held: boolean): bigint | null { return tree.root ?? (held ? null : UNBOUND_ROOT); }
-  private async stillRunning(pids: number[], until = Date.now() + this.devExitConfirmMs): Promise<number[]> {
-    let alive = pids.filter(p => this.processAlive(p));
-    while (alive.length && Date.now() <= until) { await sleep(50); alive = alive.filter(p => this.processAlive(p)); }
-    return alive;
-  }
-  private unconfirmed(failure: string): string { this.addLog(`[panel] ${failure}`); return failure; }
-  /** Replaceable in tests. */
-  devClock = () => Date.now();
-  snapshot: typeof processSnapshot = processSnapshot;
-  endProcess: typeof endProcessByIdentity = endProcessByIdentity;
-  /** Ends the Dev root through the child handle this runner holds; replaceable in tests. */
-  endRoot: (child: ChildProcess) => boolean = child => child.kill('SIGKILL');
-  /** The Dev server's processes seen from the launch on, by root: what Stop must still end after the root itself is gone. */
-  private readonly devTrees = new Map<number, DevTree>();
-  private trackDevTree(child: ChildProcess): void {
-    const root = child.pid;
-    if (!root || this.devTrees.has(root)) return;
-    const since = fileTimeOf(this.devClock() - 2_000);
-    const tree: DevTree = { child, since, root: null, members: new Map(), unknown: false, inflight: null, next: null, look: async () => {} };
-    const once = async () => {
-      const heldBefore = this.handleHeld(tree);
-      // The last look of a retirement runs inside its budget like every other command.
-      // Every look carries a timeout no longer than the retirement's, so one still running when Stop comes ends within that bound.
-      const rows = await this.snapshot(tree.deadline === undefined ? Math.min(15_000, this.devExitConfirmMs) : this.budget(tree.deadline));
-      if (!rows) { tree.unknown = true; return; }
-      const seen = findDescendants(rows, root, this.rootBinding(tree, heldBefore && this.handleHeld(tree)), tree.members, since);
-      tree.root ??= seen.root;
-      if (seen.gaps) tree.unknown = true;
-      for (const [pid, created] of seen.members) tree.members.set(pid, created);
-      // A successful read never clears a failed one: it cannot show a process that came and went between the two.
-    };
-    const start = () => {
-      // No look starts after the retirement's budget closed.
-      if (tree.deadline !== undefined && Date.now() > tree.deadline) return Promise.resolve();
-      const p: Promise<void> = once().finally(() => { if (tree.inflight === p) tree.inflight = null; }); tree.inflight = p; return p;
-    };
-    // Looks are coalesced: at most one runs and one waits, so a slow process list never builds a backlog. A fresh look starts after the one running.
-    tree.look = (fresh = false) => {
-      if (!tree.inflight) return start();
-      if (!fresh) return tree.inflight;
-      return tree.next ??= tree.inflight.then(() => { tree.next = null; return start(); });
-    };
-    this.devTrees.set(root, tree);
-    void tree.look();
-    tree.timer = setInterval(() => { void tree.look(); }, 1_000);
-    tree.timer.unref();
-    // The root leaving on its own leaves whatever it started: end those now, and keep the outcome for the next Stop.
-    child.once('exit', () => {
-      if (this.devTrees.get(root) !== tree || tree.ending) return;
-      const kill = this.endDevTree(root, true).then(failure => { if (failure) this.devFailures.push(failure); }).finally(() => { this.devKills.delete(kill); });
-      this.devKills.add(kill);
-    });
-  }
-  /** Dev server kills started by `stopDev`; Stop answers only once each has ended, and fails if a process survived. */
-  private readonly devKills = new Set<Promise<void>>();
-  /** What those kills could not confirm ended, kept after a kill finished until a Stop reported it. */
-  private readonly devFailures: string[] = [];
+  readonly devTracker = new DevTrees({ log: line => this.addLog(line), alive: pid => this.processAlive(pid) });
 
   /** Clean stop; forced only if the host is still there after the grace period. */
   async stop(graceMs = STOP_GRACE_MS): Promise<void> {
-    const failures: string[] = [];
-    const prefix = 'Stop could not confirm the end of ';
-    let other: Error | null = null;
-    // The Dev results are drained even when the rest of the shutdown failed: both are reported together.
-    try { await this.stopOwned(graceMs); } catch (error) {
-      const message = (error as Error)?.message ?? String(error);
-      if (message.startsWith(prefix)) failures.push(message.slice(prefix.length)); else other = error instanceof Error ? error : new Error(message);
-    }
-    while (this.devKills.size) await Promise.allSettled([...this.devKills]);
-    failures.push(...this.devFailures.splice(0));
-    if (other && !failures.length) throw other;
-    if (failures.length) throw new Error(`${other ? `${other.message}; ` : ''}${prefix}${failures.join('; ')}`);
-  }
+    await this.devTracker.combine(() => this.stopOwned(graceMs)); }
   private async stopOwned(graceMs: number): Promise<void> {
     const epoch = ++this.startEpoch;
     // A late answer from the host can no longer start this run.
-    this.placement?.settle(new Error('The launch was stopped')); this.placement = null;
-    this.launch?.settle(new Error('The launch was stopped')); this.launch = null;
+    this.placement?.settle(new Error('The launch was stopped')); this.placement = null; this.launch?.settle(new Error('The launch was stopped')); this.launch = null;
     // Snapshot the complete owned shutdown transaction before its first await. An old host
     // may exit and a replacement may start while applied lane cleanup is still pending.
     const input = this.nativeInput, observation = this.rawObserver, reservation = this.handReservation;
@@ -761,11 +591,7 @@ export class HostRunner extends EventEmitter {
         this.stopDev();
         this.addLog('[panel] preview browser stopped');
         this.set({ phase: 'idle', pid: null, devUrl: null, last: { projectId, exitCode: null, endedMs: Date.now(), lines: this.log.slice(-30), forced: true } });
-        // Idle is published for the page, but Stop must not say it succeeded while the browser is still there.
-        const alive = await this.stillRunning([preview.pid]);
-        if (alive.length) throw new Error(`Stop could not confirm the end of ${this.unconfirmed(`the preview browser (pid ${alive.join(', ')}) was still running ${this.devExitConfirmMs / 1000} s after it was ended`)}`);
-        // The browser's own exit registers its profile cleanup: a browser seen dead before that was reported has not handed it over yet.
-        if (!await Promise.race([exited.then(() => true), sleep(1_000).then(() => false)])) throw new Error(`Stop could not confirm the end of ${this.unconfirmed('the preview browser (its exit was not reported, so its profile cleanup could not be joined)')}`);
+        await this.devTracker.previewGone(preview.pid, exited);
       }
       while (current() && this.preview === preview && this.s.phase !== 'idle') await sleep(20);
       return;
@@ -774,7 +600,7 @@ export class HostRunner extends EventEmitter {
       if (dev?.pid && dev.exitCode === null) {
         this.set({ phase: 'stopping' });
         this.dev = null;
-        const survivor = await this.endDevTree(dev.pid);
+        const survivor = await this.devTracker.end(dev.pid);
         if (!current()) return;
         this.addLog('[panel] dev preview stopped');
         this.set({ phase: 'idle', pid: null, devUrl: null, last: { projectId, exitCode: null, endedMs: Date.now(), lines: this.log.slice(-30), forced: false } });
