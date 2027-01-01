@@ -76,7 +76,7 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       await capture('mode-ready.png');
       const readySize = await evaluate(`(r=>[r.width,r.height])(${button}.getBoundingClientRect())`);
       await until(`document.body.hasAttribute('data-panel-loaded')`);
-      await evaluate(`window.__modeButton=${button}; window.__modeStatus=document.querySelector('.runtime-settings > [role="status"]'); window.__otherField=document.querySelector('[name="headsetInputs"]'); window.__modeButton.focus(); true`);
+      await evaluate(`window.__modeButton=${button}; window.__modeStatus=document.querySelector('.runtime-settings .runtime-output-group > [role="status"]'); window.__otherField=document.querySelector('[name="headsetInputs"]'); window.__modeButton.focus(); true`);
       await withBrowser(async ({ navigate: navigateSecond, evaluate: evaluateSecond, send: sendSecond, on: onSecond }) => {
       await sendSecond('Runtime.enable'); watchWrites('second', onSecond);
       await sendSecond('Page.addScriptToEvaluateOnNewDocument', { source: `const read=fetch;window.fetch=async(...args)=>{if(args[1]?.method==='PUT'&&String(args[0]).endsWith('/runtime-settings')){const h=JSON.parse(args[1].body).headset,m=h?.mode||h?.modeProbe;if(m)console.log('MODE_WRITE '+JSON.stringify({at:Date.now(),kind:h.mode?'switch':'probe',requestId:m.requestId,supersedes:m.supersedes||null}));}const response=await read(...args);if(args[1]?.method==='PUT'&&String(args[0]).endsWith('/runtime-settings')&&JSON.parse(args[1].body).headset?.modeProbe)window.__secondProbeWrites=(window.__secondProbeWrites||0)+1;if(args[1]?.method==='GET'&&String(args[0]).endsWith('/runtime-settings')&&response.ok){const data=await response.clone().json();if(window.__expectedPending&&data.headset?.mode?.requestId===window.__expectedPending){window.__sawPending=true;setTimeout(()=>window.__secondReadSettled=true,0)}}return response;};` });
@@ -92,11 +92,11 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
         [['ds-option-label Refreshing'], readySize]);
       f.server.hub.send('project', {});
       await until(`window.__otherField!==document.querySelector('[name="headsetInputs"]')`);
-      assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]')`), true, 'project reload keeps the pending Mode control and status');
+      assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings .runtime-output-group > [role="status"]')`), true, 'project reload keeps the pending Mode control and status');
       await evaluate(`window.__otherField=document.querySelector('[name="headsetInputs"]'); true`);
       f.server.hub.send('plugins-changed', {});
       await until(`window.__otherField!==document.querySelector('[name="headsetInputs"]')`);
-      assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]')`), true, 'plugin reload keeps the pending Mode control and status');
+      assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings .runtime-output-group > [role="status"]')`), true, 'plugin reload keeps the pending Mode control and status');
       assert.equal(await evaluate(`document.querySelector('[name="headsetInputs"]').closest('.dropdown').querySelector('.dropdown-btn').disabled`), false);
       await capture('mode-refreshing.png');
       const firstRequest = held.mode.requestId;
@@ -107,13 +107,13 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
         await until(`window.__sawPending && window.__secondReadSettled && !!${field} && ${button}.disabled`);
         assert.equal(await evaluate(`window.__allProbeWrites||0`), 0, 'a second panel observes a pending switch without probing');
         assert.equal((await settings()).mode?.requestId, firstRequest, 'opening another panel does not cancel the pending switch');
-        await evaluate(`window.__modeButton=${button}; window.__modeStatus=document.querySelector('.runtime-settings > [role="status"]'); true`);
+        await evaluate(`window.__modeButton=${button}; window.__modeStatus=document.querySelector('.runtime-settings .runtime-output-group > [role="status"]'); true`);
         assert.equal((await fetch(new URL('/api/headset/frame', origin), { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: previousReport })).status, 204);
         assert.equal(await evaluate(`${field}.value==='mr' && ${button}.disabled`), true);
         await resume();
         await until(`${field}.value==='vr' && !${button}.disabled`);
         await evaluate('window.__holdModeTimer=false;window.__heldModeTimer=null');
-        assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]')`), true, 'Mode control and status nodes remain stable across confirmation');
+        assert.equal(await evaluate(`window.__modeButton===${button} && window.__modeStatus===document.querySelector('.runtime-settings .runtime-output-group > [role="status"]')`), true, 'Mode control and status nodes remain stable across confirmation');
       } else {
         const untilSecond = async (expr: string) => { for (let i = 0; i < 160; i++) { if (await evaluateSecond(expr)) return; await sleep(50); } assert.fail(`Second panel: ${expr}`); };
         await sendSecond('Page.addScriptToEvaluateOnNewDocument', { source: `window.__expectedPending='${firstRequest}'` });
@@ -130,7 +130,7 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
         await evaluate('window.__holdModeTimer=false;window.__heldModeTimer=null');
         assert.equal(await evaluate(`window.__modeButton===${button}`), true, 'Mode button remains stable across confirmation');
         assert.equal(await evaluate(`document.activeElement===window.__modeButton`), true, 'Mode keeps keyboard focus across confirmation');
-        assert.deepEqual(await evaluate(`({ same: window.__modeStatus===document.querySelector('.runtime-settings > [role="status"]'), text: window.__modeStatus.textContent })`), { same: true, text: 'Output changed to VR' }, 'the original status announces the confirmed Mode');
+        assert.deepEqual(await evaluate(`({ same: window.__modeStatus===document.querySelector('.runtime-settings .runtime-output-group > [role="status"]'), text: window.__modeStatus.textContent })`), { same: true, text: 'Output changed to VR' }, 'the original status announces the confirmed Mode');
         await untilSecond(`${field}.value==='vr' && !${button}.disabled`);
         await pause();
         await select('MR');
