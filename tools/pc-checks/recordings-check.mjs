@@ -37,7 +37,9 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
       await recordOne(name, shown.status, format);
     }
     if (reached) await lossAndEnd();  // a display that never reached a view records nothing
-    const left = phaseOf(await listed());
+    // Saving ends by itself once the owned clip settles; only a phase that outlasts the wait is a recorder left running.
+    let left = phaseOf(await listed());
+    for (let i = 0; i < 10 && left !== 'idle' && left !== 'not read'; i++) { await sleep(500); left = phaseOf(await listed()); }
     if (left !== 'idle' && left !== 'not read') faults.push(`Video teardown: the recorder is still ${left}.`);
     results.push(`Video teardown: ${left === 'idle' ? 'no recording is left running' : left === 'not read' ? 'not checked, the library could not be read' : `still ${left}`}.`);
   }

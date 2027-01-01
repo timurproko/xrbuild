@@ -81,7 +81,7 @@ test('the selected Video part saves a failed outcome with its teardown reason, a
   let faults = ['Video teardown: the recorder is still recording.'];
   const finish = await debugTests(t, async (run, io) => { io.part(run.part); io.measurements({ phases:[], faults }); return []; });
   const body = {check:'recordings',part:'video',platform:'desktop',app:'bundled:launcher'}, broken = await finish(body);
-  assert.deepEqual([broken.saved.outcome, broken.report.reason], ['failed', faults[0]]);
+  assert.deepEqual([broken.saved.outcome, broken.report.outcome, broken.report.reason], ['failed', 'failed', faults[0]]);
   faults = [];
   assert.equal((await finish(body)).saved.outcome, 'recorded');
 });

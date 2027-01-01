@@ -1,7 +1,7 @@
 // Videos of a running app: where they are kept and what is known about each. They live in the person's own user profile
 // (`.xrbuild/recordings/video/<app>/<id>.mp4` with `<id>.json` beside it), never in a workspace, so a clip is never
 // committed by accident. A record marked `recording` is written at Start; whatever finishes the clip links one `complete` or
-// `partial` outcome file beside it, which stands in its place, and the reservation stays as the owner token. Reading never opens or edits a
+// `partial` outcome file beside it, which stands in its place, and the reservation stays as the owner token. Reading never modifies a
 // clip: only `finish` and the recovery of a clip whose writer is gone do, and listing only drops an orphaned outcome file once its
 // reservation is gone.
 import fs from 'node:fs/promises';
