@@ -4,6 +4,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { meanHalves, readEyeHalves } from './eye-halves.mjs';
 import { describeProbe, describeSource, probeClip, toolsBeside } from './clip-probe.mjs';
+import { recordingTake } from './webxr-hands-check.mjs';
 
 const FORMAT_NAMES = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1' };
 
@@ -220,7 +221,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   step(`recording Hands for 5 seconds. ${move}`);
   await api(run.port, 'POST', recorder + 'capture-start', { commandId: randomUUID(), headerId: target.headerId, targetEpoch: target.targetEpoch, only: 'hands' });
   await sleep(5000);
-  const active = (await api(run.port, 'GET', recorder + 'state')).capture?.take;
+  const active = recordingTake((await api(run.port, 'GET', recorder + 'state')).capture);
   if (!active) { results.push('Hands: the recording ended before it was stopped.'); return; }
   await api(run.port, 'POST', recorder + 'capture-stop', { takeId: active.id });
   step('reading the Hands recording back.');

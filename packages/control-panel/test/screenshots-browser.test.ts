@@ -860,7 +860,7 @@ test('Screenshots with none yet says No screenshots yet, centered in the tab', {
 });
 
 // Intent (XR2-968 prototype): the capture slot waits disabled while no app runs, and while a Hands recording runs the run
-// status reads "Recording 0:01" and counts each second. The Recorder's state is a stand-in reading 1 s elapsed.
+// status counts each second, drawn as the counter alone ("00:01"). The Recorder's state is a stand-in reading 1 s elapsed.
 test('the capture slot is disabled with no app and the run status counts a Hands recording in seconds', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const { panel, project } = await fixture(t, { name: 'Sample', kind: 'app', entry: 'dist', target: 'webxr', display: 'desktop', inputs: ['mouse'] });
   await fs.mkdir(path.join(project, 'dist'));
@@ -879,7 +879,7 @@ test('the capture slot is disabled with no app and the run status counts a Hands
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `
       const nativeFetch = window.fetch;
       window.fetch = async (...args) => {
-        if (new URL(args[0], location.href).pathname.endsWith('hand-recorder/state')) return new Response(JSON.stringify({ entries: [], capture: { busy: false, phase: 'idle', targets: [{ headerId: 'h', targetEpoch: 1, eligible: true, reason: '', platform: 'desktop' }], take: window.recording ? { id: 'take-1', headerId: 'h', elapsedMs: 1000, maxMs: 60000 } : null }, playback: { busy: false, phase: 'idle', revision: 1, selected: null }, playbackAvailable: false }), { headers: { 'content-type': 'application/json' } });
+        if (new URL(args[0], location.href).pathname.endsWith('hand-recorder/state')) return new Response(JSON.stringify({ entries: [], capture: { busy: false, phase: window.recording ? 'recording' : 'idle', targets: [{ headerId: 'h', targetEpoch: 1, eligible: true, reason: '', platform: 'desktop' }], take: window.recording ? { id: 'take-1', headerId: 'h', elapsedMs: 1000, maxMs: 60000 } : null }, playback: { busy: false, phase: 'idle', revision: 1, selected: null }, playbackAvailable: false }), { headers: { 'content-type': 'application/json' } });
         return nativeFetch(...args);
       };` });
     await navigate(new URL('/', panel.url).href, `!!([...document.querySelectorAll('#projects button')].find(b => b.textContent.includes('Sample')))`);
@@ -891,8 +891,8 @@ test('the capture slot is disabled with no app and the run status counts a Hands
     await shot('slot-disabled');
     await evaluate('window.recording = true');
     await evaluate(`document.querySelector('#run-dock button.ds-run-button[aria-label="Start"]').click()`);
-    await until(`${status} === 'Running' || /^Recording 0:0[1-9]$/.test(${status})`);
-    await until(`/^Recording 0:0[1-9]$/.test(${status})`);
+    const counter = `document.querySelector('#run-dock .ds-run-status .ds-run-status-value')?.textContent`;
+    await until(`/^00:0[1-9]$/.test(${counter})`);
     assert.equal(await evaluate(`${slot}.classList.contains('recorder-record')`), true, 'the pressed slot is red');
     await shot('slot-recording');
     await evaluate(`document.querySelector('#run-dock button.ds-run-button[aria-label="Stop"]').click()`);

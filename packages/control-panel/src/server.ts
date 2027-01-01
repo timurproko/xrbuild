@@ -663,8 +663,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     hold: () => panel.acquireTestCapture(),
     outputLines: since => panel.headsetOutputLines(since),
     endCaptures: async () => {
-      const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { take?: { id: string } | null } } | undefined;
-      const take = state?.capture?.take;
+      const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { phase?: string; take?: { id: string } | null } } | undefined;
+      // The Recorder keeps its last take after saving it; only a take still arming or recording needs stopping.
+      const take = ['arming', 'recording'].includes(state?.capture?.phase ?? '') ? state?.capture?.take : null;
       if (take) await panel.extensions.invoke('bundled:hand-recorder', 'capture-stop', 'POST', { takeId: take.id });
     },
     changed: run => events.emit('debug-test',{run}), log: text => panel.activity.append({ source: 'panel', text }) });

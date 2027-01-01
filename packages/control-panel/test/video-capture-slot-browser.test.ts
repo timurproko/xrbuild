@@ -93,7 +93,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     // The header rebuilds its slot when the run state changes, which closes an open menu, so a closed menu is opened again until the item can be chosen.
     const choose = async (name: string) => { for (let i = 0; i < 300; i++) { if (!(await evaluate(`!!document.querySelector('[role=menu]:not([hidden])')`))) await rightClick(); else if (await evaluate(`(()=>{const i=${menuItems}.find(i => i.textContent === '${name}');if(!i||i.disabled||i.getAttribute('aria-disabled')==='true')return false;i.click();return true})()`)) return; await sleep(40); } assert.fail(`${name} could not be chosen`); };
     const post = (route: string) => evaluate(`fetch('/api/screenshots/${route}', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(r => r.status)`);
-    const seconds = async () => Number(/Recording 0:(\d\d)/.exec(await evaluate(`document.querySelector('${STATUS}')?.textContent ?? ''`) as string)?.[1] ?? NaN);
+    const seconds = async () => Number(/^00:(\d\d)$/.exec(await evaluate(`document.querySelector('${STATUS}')?.textContent ?? ''`) as string)?.[1] ?? NaN);
 
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await navigate(new URL('/hands/', panel.url).href, `!!document.querySelector('${CAMERA}')`);
@@ -125,7 +125,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal(await glyph(), idle, 'the same glyph stays in the button, pressed red, not a square');
     assert.equal(await evaluate(`document.querySelector('${CAMERA}').classList.contains('recorder-record')`), true);
     assert.equal(video.status().phase, 'recording');
-    await until(`Number.isFinite(Number(/Recording 0:(\\d\\d)/.exec(document.querySelector('${STATUS}')?.textContent ?? '')?.[1]))`, 'the status counts the recording');
+    await until(`Number.isFinite(Number(/^00:(\\d\\d)$/.exec(document.querySelector('${STATUS}')?.textContent ?? '')?.[1]))`, 'the status counts the recording');
     const first = await seconds();
     await sleep(2300);
     const later = await seconds();
@@ -158,7 +158,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await sleep(300);
     assert.deepEqual(await evaluate(`(() => { const control = document.querySelector('[data-app-run-header]'), c = control.getBoundingClientRect();
       const covered = [...control.parentElement.children].filter(e => e !== control && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').filter(e => { const r = e.getBoundingClientRect(); return r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top; }).map(e => e.className || e.tagName);
-      return { covered, inside: c.left >= 0 && c.right <= innerWidth, status: control.querySelector('.ds-run-status').textContent }; })()`), { covered: [], inside: true, status: /Recording 0:\d\d/.exec(await evaluate(`document.querySelector('${STATUS}').textContent`))?.[0] }, 'the recording status overlaps nothing at 420 px');
+      return { covered, inside: c.left >= 0 && c.right <= innerWidth, status: control.querySelector('.ds-run-status').textContent }; })()`), { covered: [], inside: true, status: /^00:\d\d$/.exec(await evaluate(`document.querySelector('${STATUS}').textContent`))?.[0] }, 'the recording status overlaps nothing at 420 px');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, deviceScaleFactor: 1, mobile: false });
     await sleep(300);
 

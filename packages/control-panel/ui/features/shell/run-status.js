@@ -3,11 +3,12 @@ import { runStatusTone as lifecycleTone, setRunStatus } from '../../design-syste
 
 export const runStatusTone = label => label === 'Launching' ? 'busy' : lifecycleTone(label);
 
+/** A status that draws less than it says (a recording's bare counter) carries its words in `data-run-status-label`, shown on hover. */
 export function syncRunStatusTooltip(element) {
-  const text = element.textContent.trim(), detail = element.dataset.runStatusDetail?.trim();
+  const label = element.dataset.runStatusLabel?.trim(), text = label || element.textContent.trim(), detail = element.dataset.runStatusDetail?.trim();
   const caption = element.querySelector('.ds-run-status-text') ?? element;
   const truncated = caption.clientWidth > 0 && caption.scrollWidth > caption.clientWidth + 1;
-  const message = detail ? `${text} · ${detail}` : truncated ? text : '';
+  const message = detail ? `${text} · ${detail}` : label || truncated ? text : '';
   // installTooltips caches native titles: clear both sources, not just the current title.
   element.removeAttribute('title'); element.removeAttribute('data-ds-tooltip-title');
   if (message) {

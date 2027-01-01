@@ -580,6 +580,7 @@ test('the present check starts the app with the option off, then on, and prints 
 });
 
 // Intent (XR2-968): a Debug Tests check takes a photo and, where the running app offers it, a Hands recording, and says what was stored and whether each opens again.
+// The Recorder stand-in answers as the Recorder does: it keeps the take once saved, and only its phase says it records.
 for (const offered of [true, false]) test(`the recordings check stores a photo and ${offered ? 'a Hands recording' : 'says the app offers no Hands recording'}, and reads each back`, async t => {
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-recordings' });
   const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' });
@@ -606,7 +607,7 @@ for (const offered of [true, false]) test(`the recordings check stores a photo a
       if (url.pathname === '/api/screenshots/capture') return send(photo);
       if (url.pathname === '/api/screenshots/list') return send({ screenshots: [photo], capture: { available: true, platform: 'desktop', busy: false } });
       if (url.pathname === '/api/screenshots/image') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(Buffer.alloc(2048, 1)); }
-      if (url.pathname.endsWith('hand-recorder/state')) return send({ entries: recording ? [take] : [], capture: { busy: !!recording?.active, phase: 'idle', take: recording?.active ? { id: take.id } : null, targets: [{ headerId: 'h', targetEpoch: 1, eligible: offered, reason: 'This app does not read hands' }] } });
+      if (url.pathname.endsWith('hand-recorder/state')) return send({ entries: recording ? [take] : [], capture: { busy: !!recording?.active, phase: recording ? (recording.active ? 'recording' : 'saved') : 'idle', take: recording ? { id: take.id } : null, targets: [{ headerId: 'h', targetEpoch: 1, eligible: offered, reason: 'This app does not read hands' }] } });
       if (url.pathname.endsWith('/capture-start')) { recording = { active: true }; return send({}); }
       if (url.pathname.endsWith('/capture-stop')) { recording = { active: false }; return send({}); }
       if (url.pathname.endsWith('/skeleton')) return send({ id: take.id, durationMs: 5000, bones: [], frames: Array(48).fill({ t: 0, hands: [] }), poster: 0 });
