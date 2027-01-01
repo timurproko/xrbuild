@@ -65,13 +65,13 @@ export async function createCaptureWriter(home,options) {
     if(open&&watermark>=(open.block+1)*BLOCK_MS)await flush();
   }).catch(e=>{fail('storage-write-failed');throw e;}); chain.catch(()=>{}); return chain; };
   // Records, between chunks, how far the take's clock is known to have run: the start of the block in hand, or the watermark when none is.
-  const writeFrontier=()=>{ chain=chain.then(async()=>{
+  const writeFrontier=async()=>{ let exhausted=false; chain=chain.then(async()=>{
     const ms=open?open.block*BLOCK_MS:watermark; if(!(ms>Math.max(frontierMs,chunks.at(-1)?.lastMs??0)))return;
     // A frontier frame is part of the take's bytes and is counted like an index entry, so a quiet take stays within both budgets.
-    if(timeFrames>=INPUT_LIMITS.indexEntries)return;
-    if(bytes+TIME_BYTES>=cap.bytes){fail('capture-overflow');return;}
+    // Either limit ends the take at its last verified checkpoint, and the checkpoint is refused so the coordinator stops the capture even when no input follows.
+    if(timeFrames>=INPUT_LIMITS.indexEntries||bytes+TIME_BYTES>=cap.bytes){fail('capture-overflow');exhausted=true;return;}
     const frame=timeFrame(ms); await writeAll(handle,frame,position); position+=frame.length; frontierMs=ms; bytes+=TIME_BYTES; timeFrames++;
-  }).catch(e=>{fail('storage-write-failed');throw e;}); chain.catch(()=>{}); return chain; };
+  }).catch(e=>{fail('storage-write-failed');throw e;}); chain.catch(()=>{}); await chain; if(exhausted)throw new Error('The take\'s timeline budget is exhausted'); };
   // Closing is verified: the activity slot is released only once the file is really closed (closing a closed handle is a no-op).
   const release=async()=>{if(closed&&cleanupVerified)return;closed=true;admitting=false;await handle.close();demand(!stagingFault,'A staged copy of the take was not verifiably closed');cleanupVerified=true;};
   // The file this writer holds open is still the one at its path, never a file someone put there.
@@ -152,12 +152,13 @@ export async function createCaptureWriter(home,options) {
         const total=chunks.reduce((sum,c)=>sum+c.events,0),tail=indexFrame({chunks,events:total,final:{durationMs:header.durationMs,complete:header.complete,stopReason:header.stopReason,integrity:header.integrity,name:name.trim()}});
         // The owner note stays until the seal is synced and the file verifiably closed; a failure before then leaves it, so recovery
         // refuses the file while this process lives, and afterwards nothing holds the file and recovery may publish it.
-        const before=position; let sealed=false;
+        const before=position; let sealed=false,sealedFile=null;
         try {
-          await owns(); await writeAll(handle,tail,position);sealed=true;await handle.sync(); position+=tail.length;await release();
+          await owns(); await writeAll(handle,tail,position);sealed=true;await handle.sync(); position+=tail.length;sealedFile=await handle.stat();await release();
         } catch(e){ if(sealed&&!closed)await handle.truncate(before).catch(()=>{}); await release().catch(()=>{}); throw e; }
         await fs.rm(marker,{force:true});
-        return publishTake(library,files,{id,name:name.trim(),platform:options.platform,expected:header});
+        // The file that is published is the one that was sealed and synced, by its identity across the close.
+        return publishTake(library,files,{id,name:name.trim(),platform:options.platform,expected:header,pinned:sealedFile});
       })().catch(async e=>{fail('finalization-failed');await release().catch(()=>{});throw e;});return finishPromise;
     },
     /** Stops without saving. A file that holds no complete chunk has nothing to recover and is removed; any other is left for recovery. */
@@ -171,10 +172,10 @@ export async function createCaptureWriter(home,options) {
  * still; nothing is linked or copied, so the file that was verified is the file that is published. A take that cannot be
  * published stays where it is, whole, for recovery.
  */
-export async function publishTake(library,files,{id,name,platform,expected=null,pinned=null,authorize=null}) {
-  const collected=stillCollector(); let still=null,verified=null,verifiedHash=null,header,kinds;
+export async function publishTake(library,files,{id,name,platform,expected=null,pinned=null,authorize=null,recheck=null}) {
+  const collected=stillCollector(); let seen=null,still=null,verified=null,verifiedHash=null,header,kinds;
   const reader=await openRecording(files.take,{observe:collected.observe});
-  try { header=reader.header; kinds=[...new Set(reader.tracks.map(t=>t.kind))]; demand(header.id===id&&(!expected||rawJSON(header)===rawJSON(expected)),'Published recording hash conflict'); demand(!pinned||boundIdentity(reader.identity,pinned),'Recording changed after its owner was checked'); await authorize?.(reader); platform??=reader.origin?.platform??undefined; name??=reader.origin?.name??'Recovered take'; still=collected.result(header.durationMs); verified=reader.identity; verifiedHash=reader.hash; } finally { await reader.close(); }
+  try { header=reader.header; kinds=[...new Set(reader.tracks.map(t=>t.kind))]; demand(header.id===id&&(!expected||rawJSON(header)===rawJSON(expected)),'Published recording hash conflict'); demand(!pinned||boundIdentity(reader.identity,pinned),'Recording changed after its owner was checked'); await authorize?.(reader); seen={origin:reader.origin,stats:reader.stats,header:reader.header}; platform??=reader.origin?.platform??undefined; name??=reader.origin?.name??'Recovered take'; still=collected.result(header.durationMs); verified=reader.identity; verifiedHash=reader.hash; } finally { await reader.close(); }
   await regular(files.take);
   return library.locked(async()=>{
     const meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
@@ -184,6 +185,8 @@ export async function publishTake(library,files,{id,name,platform,expected=null,
     const bound=boundIdentity(verified,await fs.lstat(files.take)); demand(bound,'Recording changed after it was verified');
     // The bytes that were verified are made durable before any metadata names them; a sync that fails publishes nothing.
     const durable=await fs.open(files.take,'r+'); try { demand(boundIdentity(bound,await durable.stat()),'Recording changed after it was verified'); await durable.sync(); } finally { await durable.close(); }
+    // Whoever may write the file is judged again now, as the metadata is about to name it.
+    await recheck?.(seen);
     const standing=async()=>demand(boundIdentity(bound,await fs.lstat(files.take)),'Published recording changed before it was completed');
     await library.writeMeta(id,{version:1,id,name,duration:header.durationMs/1000,in:0,out:header.durationMs/1000,createdUtc:header.createdUtc,kinds,format:TAKE_FORMAT,sha256:verifiedHash,...(platform?{platform}:{})},false,standing);
     let result; try { result=await library.entry(id); await standing(); } catch(error) { await fs.rm(files.meta,{force:true}); throw error; }

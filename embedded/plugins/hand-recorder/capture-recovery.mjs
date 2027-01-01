@@ -57,13 +57,19 @@ async function recoverTake(library,files,id,offlineGeneration) {
     await dropNote(read);
     return entry;
   }
-  const entry=await publishTake(library,files,{id,pinned,authorize:async reader=>{
+  const authorize=async reader=>{
     demand(reader.header.id===id,'Recording ID conflict');
     const owner=reader.origin.owner;
     if(note){demand(note.id===id&&JSON.stringify(note.owner)===JSON.stringify(owner),'Recording owner note conflict');mayWrite(owner);return;}
     if(reader.stats.sealed)return;
     mayWrite(owner);
-  }});
+  };
+  // At the metadata boundary the note must be exactly the one that was judged (or still none), and its owner still unable to write.
+  const recheck=async seen=>{
+    const now=await readNote();demand((now?.hash??null)===(read?.hash??null),'Recording owner changed during recovery');
+    await authorize(seen);
+  };
+  const entry=await publishTake(library,files,{id,pinned,authorize,recheck});
   await dropNote(read);
   return entry;
 }
