@@ -169,6 +169,7 @@ test('Prerequisites install what the Embedded Headset package test needs before 
 
     // Play: the window shows the test's own step and its dots, with no install, license or setup row.
     await evaluate(`document.querySelector('[aria-label="Test steps"] button[aria-label="Open with Wi-Fi off"]').click()`);
+    await wait(`!${play}.disabled`);
     await evaluate(`${play}.click()`);
     await running.promise;
     const modal = `document.querySelector('dialog[open][aria-labelledby="test-run-title"]')`;

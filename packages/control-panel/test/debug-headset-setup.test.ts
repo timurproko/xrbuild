@@ -37,7 +37,7 @@ async function panelWith(t: TestContext, runner?: Runner) {
   const real = found.packager, status = real.setupStatus!.bind(real);
   /** Replaces the Headset packager's status and setup while keeping its other behaviour. */
   const packager = (change: Partial<Packager>) => { found.packager = { ...real, ...change }; };
-  return { app, post, listed, state, status, packager };
+  return { app, post, listed, state, status, packager, config };
 }
 
 async function until<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
@@ -108,7 +108,7 @@ test('a failed install stays on its Prerequisites row with a short reason', asyn
 // whether the test checks it before use or fails while using it.
 test('an item lost after Play ends the run with a short reason and no question', async t => {
   let jdk = true, lose: 'check' | 'use' = 'check';
-  const { app, post, state, status, packager } = await panelWith(t, async (_run, io) => {
+  const { app, post, state, status, packager, config } = await panelWith(t, async (_run, io) => {
     jdk = false;
     if (lose === 'check') await io.prerequisites?.();
     throw new Error('Android command failed: install.');
@@ -121,7 +121,9 @@ test('an item lost after Play ends the run with a short reason and no question',
   });
   await prepareDebugTest(app.url, { ...PACKAGE, app: 'bundled:ui-kit' });
   for (const way of ['check', 'use'] as const) {
+    // The JDK is installed again, which an install records in Headset setup's config.
     jdk = true; lose = way;
+    await fs.utimes(path.join(config, 'installed.json'), new Date(), new Date());
     const started = await post<CheckRun>('start', { ...PACKAGE, app: 'bundled:ui-kit' });
     assert.equal(started.status, 202, way);
     const ended = await until(async () => (await state()).history.find(run => run.id === started.json.id), `the run ends when the JDK goes missing at its ${way}`);
