@@ -37,6 +37,14 @@ test('a reload and a refusal are named, and a stale answer writes nothing', () =
   assert.deepEqual(lines, ['[Headset] Output VR lost: the headset page reloaded', '[Headset] Output MR refused (409): Mode must be reconciled before changing it']);
 });
 
+// Asked for: "the wrong log line 'the headset page reloaded' when only its lease ran out" (XR2-1264).
+test('a page that stopped drawing is not called a reload', () => {
+  const { log, lines } = setup();
+  log.chosen('mr', 'a', 'doc'); log.observeDocument(undefined);
+  log.chosen('vr', 'b', 'doc'); log.observeDocument('next');
+  assert.deepEqual(lines, ['[Headset] Output MR lost: the headset stopped drawing', '[Headset] Output VR lost: the headset page reloaded']);
+});
+
 test('a newer choice names the one it replaced', () => {
   const { log, lines } = setup();
   log.chosen('vr', 'a', 'doc'); log.chosen('mr', 'b', 'doc');
