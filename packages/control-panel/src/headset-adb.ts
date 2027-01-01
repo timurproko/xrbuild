@@ -201,9 +201,6 @@ const cableBlocker = (device: AdbDevice) => device.state === 'unauthorized' || d
   ? headsetDebugging(device.state)
   : `The Quest cable connection is ${device.state}. Check the cable and try again.`;
 
-import { MEDIA_SYNC_DONE, MEDIA_SYNC_FILTER, EPOCH, UNREAD_MEDIA_SYNC, isHeadsetClock, parseMediaSync, type MediaSyncClock, type MediaSyncFollower, type MediaSyncReading } from './headset-media-sync.ts';
-export { MEDIA_SYNC_UPLOADED, UNREAD_MEDIA_SYNC, isHeadsetClock, parseMediaSync, type MediaSyncClock, type MediaSyncEvent, type MediaSyncFollower, type MediaSyncReading } from './headset-media-sync.ts';
-
 export interface HeadsetLinkOptions {
   /** The adb Headset setup installed, or null while it has installed none. */
   run: AdbRun | null;
@@ -217,9 +214,6 @@ export interface HeadsetLinkOptions {
 export class HeadsetLink {
   private readonly o: HeadsetLinkOptions;
   constructor(options: HeadsetLinkOptions) { this.o = options; }
-  private readonly followers = new Set<MediaSyncFollower>();
-  /** Ends every media sync reading still running; the run or the panel is going away. Each resolves with what it had read. */
-  cancelMediaSync(): void { for (const follower of this.followers) follower.stop.abort(); }
   private get run(): AdbRun { if (!this.o.run) throw new HeadsetError(NO_TOOLS); return this.o.run; }
 
   private async devices(timeoutMs?: number): Promise<AdbDevice[]> {
@@ -416,10 +410,9 @@ export class HeadsetLink {
 
   /**
    * Has the Quest save what the wearer sees through its own capture service, pulls that file to `destination` and removes
-   * the headset's copy. Only the one new file is touched: the wearer's other captures stay on the headset. It then reads whether
-   * the capture service synced the photo to the wearer's Meta account (`readMediaSync`); that reading never fails the photo.
+   * the headset's copy. Only the one new file is touched: the wearer's other captures stay on the headset.
    */
-  async captureScreenshot(serial: string, destination: string, { timeoutMs = 12_000, pollMs = 400, syncPollMs = 1_000, syncWindowMs = 8_000 } = {}): Promise<{ mediaSync: Promise<MediaSyncReading> }> {
+  async captureScreenshot(serial: string, destination: string, { timeoutMs = 12_000, pollMs = 400 } = {}): Promise<void> {
     const list = async () => {
       const reply = await this.run(['-s', serial, 'shell', 'ls', '-1', QUEST_SCREENSHOTS], { timeoutMs: 4_000 });
       // A headset that never took a screenshot has no folder yet.
@@ -431,9 +424,6 @@ export class HeadsetLink {
       return reply.code === 0 ? Number(withoutDaemonNotices(reply.stdout)) : 0;
     };
     const before = new Set(await list());
-    const clock = await this.mediaSyncClock(serial);
-    // A capture that starts ends the previous capture's reading at this clock, so two photos in a row never share a log line.
-    for (const earlier of this.followers) { if (clock) earlier.until = clock.headset; earlier.stop.abort(); }
     const start = await this.run(['-s', serial, 'shell', 'am', 'startservice', '-n', QUEST_CAPTURE_SERVICE, '-a', 'TAKE_SCREENSHOT'], { timeoutMs: 6_000 });
     if (start.code !== 0 || /Error:|Unable to|not found/i.test(start.stdout + start.stderr)) throw new HeadsetError('The Quest did not accept the screenshot request. Put the headset on and try again.');
     const until = Date.now() + timeoutMs;
@@ -448,49 +438,11 @@ export class HeadsetLink {
         const pulled = await this.run(['-s', serial, 'pull', `${QUEST_SCREENSHOTS}/${fresh}`, destination], { timeoutMs: 15_000 });
         if (pulled.code !== 0) throw new HeadsetError(`The Quest's screenshot could not be copied (${said(pulled)})`);
         await this.run(['-s', serial, 'shell', 'rm', shellQuote(`${QUEST_SCREENSHOTS}/${fresh}`)], { timeoutMs: 4_000 }).catch(() => undefined);
-        // The photo is done here. The reading runs on its own: the caller keeps the promise and waits only if it must log it.
-        const follower: MediaSyncFollower = { stop: new AbortController(), until: null };
-        this.followers.add(follower);
-        const mediaSync = this.readMediaSync(serial, clock, { removedAt: Date.now(), pollMs: syncPollMs, windowMs: syncWindowMs, follower }).catch(() => UNREAD_MEDIA_SYNC).finally(() => this.followers.delete(follower));
-        return { mediaSync };
+        return;
       }
       seen = { name: fresh, size: now };
     }
     throw new HeadsetError('The Quest did not save a screenshot in time. Put the headset on and try again.');
-  }
-
-  /** The headset's clock just before a capture; null when its log gives none. Call it before the capture is requested. */
-  async mediaSyncClock(serial: string): Promise<MediaSyncClock | null> {
-    const asked = Date.now();
-    const reply = await this.run(['-s', serial, 'shell', 'logcat', '-d', '-v', 'epoch', '-t', '1'], { timeoutMs: 3_000 }).catch(() => null);
-    if (!reply || reply.code !== 0) return null;
-    const headset = reply.stdout.split(/\r?\n/).map(line => EPOCH.exec(line)?.[1]).filter(isHeadsetClock).at(-1);
-    return headset ? { headset, pcAt: (asked + Date.now()) / 2 } : null;
-  }
-
-  /**
-   * Read-only: what the capture service logged about syncing the capture made after `clock` to the wearer's Meta account. It
-   * polls the headset's log each `pollMs` for up to `windowMs`, stopping at the first upload or refusal; `once` reads a single
-   * time, for late uploads. `removedAt` is when XR Build removed the headset's file (PC clock, ms), or `removedAfter` that moment in seconds after the capture, and `until` the clock of the
-   * next capture. Anything that does not read is `unread`.
-   */
-  async readMediaSync(serial: string, clock: MediaSyncClock | null, { removedAt = null, removedAfter: known = null, until = null, once = false, pollMs = 1_000, windowMs = 8_000, follower }: { removedAt?: number | null; removedAfter?: number | null; until?: string | null; once?: boolean; pollMs?: number; windowMs?: number; follower?: MediaSyncFollower } = {}): Promise<MediaSyncReading> {
-    if (!clock) return UNREAD_MEDIA_SYNC;
-    const removedAfter = removedAt !== null ? (removedAt - clock.pcAt) / 1000 : known;
-    const read = async (): Promise<MediaSyncReading> => {
-      const reply = await this.run(['-s', serial, 'shell', 'logcat', '-d', '-v', 'epoch', '-T', clock.headset, '-e', shellQuote(MEDIA_SYNC_FILTER)], { timeoutMs: 4_000 }).catch(() => null);
-      return reply && reply.code === 0 ? parseMediaSync(reply.stdout, { since: clock.headset, removedAfter, until: (follower?.until ?? until) ? Number(follower?.until ?? until) : null }) : { ...UNREAD_MEDIA_SYNC, since: clock.headset };
-    };
-    if (once) return read();
-    let reading: MediaSyncReading = { ...UNREAD_MEDIA_SYNC, since: clock.headset };
-    const stop = follower?.stop.signal;
-    for (const end = Date.now() + windowMs; Date.now() < end && !stop?.aborted;) {
-      await wait(pollMs, undefined, stop ? { signal: stop } : undefined).catch(() => undefined);
-      if (stop?.aborted && !follower?.until) break;
-      reading = await read();
-      if (reading.events.some(event => MEDIA_SYNC_DONE.includes(event.name))) break;
-    }
-    return reading;
   }
 
   /** Read-only. Anything that does not read cleanly is `unknown`, never a reason to wait. */

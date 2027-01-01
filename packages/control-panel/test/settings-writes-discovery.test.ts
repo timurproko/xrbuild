@@ -34,7 +34,7 @@ test('settings and run-control writes answer while a plugin scan is still runnin
   const writes: [string, string][] = [['PATCH', 'layout/platform-slots'], ['PUT', 'layout'], ['PUT', 'portable-presets'], ['PUT', 'app-data-folder'],
     ['POST', 'background-rebuild'], ['POST', 'preview/projection'], ['POST', 'preview/close'], ['POST', 'run/pause'], ['POST', 'run/clear-log'],
     ['POST', 'run/stop-owned'], ['POST', 'run/frame-governor'], ['POST', 'run/cameras'], ['POST', 'run/view'], ['POST', 'run/stop-foreign'],
-    ['POST', 'activity'], ['POST', 'activity/clear'], ['POST', 'screenshots/capture'], ['POST', 'screenshots/media-sync-note-ack'],
+    ['POST', 'activity'], ['POST', 'activity/clear'], ['POST', 'screenshots/capture'],
     ['PUT', `${project}/run-settings`], ['DELETE', `${project}/run-settings`], ['PUT', `${project}/runtime-settings`], ['PUT', `${project}/app-cursor`],
     ['PUT', `${project}/app-rendering`], ['PUT', `${project}/icon`], ['DELETE', `${project}/icon`], ['PUT', `${project}/portable-run`],
     ['PUT', `${project}/portable-run/overlay`], ['POST', `${project}/portable-run/reset`], ['PUT', `${project}/active-run-slot`]];
