@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-01-capitalised-labels/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-01-capitalised-labels/acceptance.md",
   "finalizedDate": "2027-01-01",
-  "specBaseSha": "afe9bbad6c36be813d1847c99bc567650254bc8b",
+  "specBaseSha": "1085540effc09317fdefd3110dc4aae5278ea64e",
   "acceptanceScenarios": [
     "Every label a person reads starts with a capital letter, while ids, file names and units keep their spelling.",
     "Running is green in Jobs, and each state reads one word wherever it is shown.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "Debug Tests Prerequisites badges end where the Tests and Results badges end."
   ],
   "archiveDigest": "26692b1a34b8fc472197d3c0b331787fe9197910e2f4038328e053bfd30b71b4",
-  "specDigest": "a32187aa4845786dec1994f287c9e0d5cd21bc7921bc0122bb05732eb401a377",
+  "specDigest": "0f2dcb663dd1f3830bebc9e5aa0b63b7b8e83cba0d1e18e3c03ecf24ce097c9e",
   "tasksDigest": "e9bf2676666f5eba9e45f2c0230e8bad185952c7c265d0c087d065f421d108d7",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
