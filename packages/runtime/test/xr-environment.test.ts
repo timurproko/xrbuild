@@ -75,5 +75,26 @@ test('a pick drawn on time that the host did not confirm gives way to the last c
   env.reply({ environment: ask('again', '#333333', 5000), confirmed: { requestId: 'kept', color: '#111111' }, session: 1, polledAt: 1600 });
   env.beforeFrame(true); env.afterFrame(() => {}, true);
   env.endSession();
-  assert.equal(env.shown, '#111111', 'its session ending restores it at once');
+  assert.equal(env.shown, '#333333', 'an Exit before any poll does not decide it: the pick keeps showing, as an accepted one must on re-entry');
+  now = 6700; env.beforeFrame(true);
+  assert.equal(env.shown, '#111111', 'its own deadline, met on a frame, retires it even when no poll ever answers');
+});
+
+test('a pick the host accepted survives an Exit before the next poll, and a refused one is undone by the first answer even with a newer pick waiting', (t) => {
+  let now = 0; t.mock.method(performance, 'now', () => now);
+  const env = new XrEnvironment();
+  env.enter({ color: '#000000' }); inSession(env);
+  env.reply({ environment: ask('a', '#111111', 5000), session: 1, polledAt: 0 });
+  env.beforeFrame(true); env.afterFrame(() => {}, true);
+  env.endSession(); inSession(env);
+  env.beforeFrame(true);
+  assert.equal(env.shown, '#111111', 'the first frame of the next session still shows the drawn pick');
+  env.reply({ confirmed: { requestId: 'a', color: '#111111' }, session: 3, polledAt: 100 });
+  now = 6000; env.beforeFrame(true);
+  assert.equal(env.shown, '#111111', 'once confirmed it no longer depends on any deadline');
+  // A refused pick is undone by the reply that shows it unconfirmed after its deadline, although a newer pick waits undrawn.
+  env.reply({ environment: ask('b', '#222222', 1000), confirmed: { requestId: 'a', color: '#111111' }, session: 3, polledAt: 6000 });
+  env.beforeFrame(true); env.afterFrame(() => {}, true);
+  env.reply({ environment: ask('c', '#333333', 5000), confirmed: { requestId: 'a', color: '#111111' }, session: 3, polledAt: 7100 });
+  assert.equal(env.shown, '#111111', 'the refused pick is gone on that reply, not one poll later');
 });

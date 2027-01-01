@@ -7,11 +7,11 @@ import { DEFAULT_POINTER_LOOK } from '@app/runtime';
 // for a short while; MR, a stale order, another page and a late receipt never draw or confirm it, and nothing is saved.
 test('the live Environment: bound to its Output, session and lifetime; refused for MR, stale order and another page; confirmed only by a live receipt; never saved', async t => {
   const f = await componentSettingsFixture(t), panel = f.server.panel as any;
-  const idle = panel.runner.state(), document = '11111111-1111-4111-8111-111111111111', id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-  panel.runner.s = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now(), headset: { frameReady: true, frameDocument: document, environmentSession: 1 } };
+  const idle = panel.runner.state(), page = '44444444-4444-4444-8444-444444444444', document = '11111111-1111-4111-8111-111111111111', id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  panel.runner.s = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now(), headset: { frameReady: true, frameDocument: document, environmentSession: 1, environmentPage: page } };
   panel.previewProjection = { route: '/preview/launcher/', token: 'token', session: 'session', projectId: 'launcher', headset: { inputs: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic', pointer: { ...DEFAULT_POINTER_LOOK } } } };
   panel.headsetStartup = { receive: () => 204 };
-  const scope = '/api/headset-pointer?project=launcher&route=/preview/launcher/&token=token&session=session';
+  const scope = '/api/headset-pointer?project=launcher&route=/preview/launcher/&token=token&session=session&page=' + page;
   const put = (headset: object) => f.request('PUT', '/api/projects/launcher/runtime-settings', { run: panel.runner.state().startedMs, headset });
   const output = async () => (await f.request('GET', '/api/projects/launcher/runtime-settings')).json.headset?.environmentOutput as string;
   const ask = async (n: number, color: string, extra: object = {}) => ({ environment: { requestId: id(n), document, sent: Date.now() + n, output: await output(), color, ...extra } });
@@ -19,7 +19,7 @@ test('the live Environment: bound to its Output, session and lifetime; refused f
   const receipt = (n: number) => panel.headsetFrame('', { stage: `environment:${id(n)}:ok` });
   // The one deadline runs on a clock the test moves: Date.now() is read by the service and the panel alike.
   let skew = 0; const real = Date.now; t.mock.method(Date, 'now', () => real() + skew);
-  // The headset startup counts session starts and exits once each (see headset-startup.test.ts); the run state carries that count.
+  // The real startup counts session starts and exits once each (headset-startup-session.test.ts); this test moves that count in the run state, so it covers how the route uses it, not the startup-to-Run transition.
   const bump = () => { panel.runner.s = { ...panel.runner.s, headset: { ...panel.runner.s.headset, environmentSession: panel.runner.s.headset.environmentSession + 1 } }; };
   const reply = async () => (await f.request('GET', scope)).json;
   try {
@@ -28,6 +28,11 @@ test('the live Environment: bound to its Output, session and lifetime; refused f
     assert.deepEqual({ ...served.environment, remainingMs: undefined }, { requestId: id(1), color: '#336699', remainingMs: undefined });
     assert.ok(served.environment.remainingMs > 0 && served.environment.remainingMs <= 8000, 'it serves the time left of its one deadline');
     assert.equal(held().confirmedEnvironment, undefined, 'nothing is confirmed before a frame drew it');
+    // Only the page the host accepted is answered about the Environment: a page it replaced, one that has not claimed yet and one that names none get neither a pick nor a count.
+    for (const other of ['55555555-5555-4555-8555-555555555555', '']) {
+      const foreign = (await f.request('GET', scope.replace(/page=.*$/, `page=${other}`))).json;
+      assert.equal(foreign.environment, undefined); assert.equal(foreign.environmentSession, undefined); assert.equal(foreign.environmentConfirmed, undefined);
+    }
     const older = await put(await ask(0, '#112233', { sent: Date.now() - 1000 }));
     assert.equal(older.status, 409, 'an older but still live choice than the one held'); assert.match(older.json.error, /newer Environment choice is already held/);
     assert.equal((await put(await ask(2, '#112233', { document: '22222222-2222-4222-8222-222222222222' }))).status, 409, 'another page');
@@ -47,7 +52,7 @@ test('the live Environment: bound to its Output, session and lifetime; refused f
 
     // One deadline from the pick also ends an admitted request, whichever step comes late: no service, no receipt, no adoption.
     assert.equal((await put(await ask(5, '#778899'))).status, 200);
-    skew = 8001;
+    skew = 9000;
     assert.equal((await reply()).environment, undefined); receipt(5);
     assert.equal(held().confirmedEnvironment, undefined);
     assert.equal((await f.request('GET', '/api/projects/launcher/runtime-settings')).json.headset.environment, undefined);
@@ -69,7 +74,7 @@ test('the live Environment: bound to its Output, session and lifetime; refused f
     // Native VR recovered on the same page after an unacknowledged temporary Mode request: a fresh pick is taken, not refused as "changing".
     panel.setRuntimeSettings('launcher', { headset: { ...held(), mode: { requestId: id(10), document, mode: 'mr', generation: '33333333-3333-4333-8333-333333333333' } } });
     assert.equal((await put(await ask(11, '#0a0b0c'))).status, 409, 'while the Mode request is pending, Output is changing');
-    panel.runner.s = { ...panel.runner.s, headset: { frameReady: true, frameDocument: document, modeAvailable: false, modeUnavailableReason: 'recovery', environmentSession: panel.runner.s.headset.environmentSession } };
+    panel.runner.s = { ...panel.runner.s, headset: { frameReady: true, frameDocument: document, modeAvailable: false, modeUnavailableReason: 'recovery', environmentSession: panel.runner.s.headset.environmentSession, environmentPage: page } };
     panel.setRuntimeSettings('launcher', { headset: { ...held(), confirmedMode: undefined } });
     assert.equal((await put(await ask(12, '#0a0b0c'))).status, 200, 'a native session owns the frame; the ended Mode request no longer blocks it');
   } finally { panel.previewProjection = null; panel.headsetStartup = undefined; panel.runner.s = idle; }

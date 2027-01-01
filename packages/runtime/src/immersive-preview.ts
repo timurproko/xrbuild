@@ -26,6 +26,8 @@ const TAB_OWNER = 'app.headset.owner';
 
 class ManualImmersivePreview {
   private readonly id: string;
+  /** The document's own name, which the panel compares with the page it accepted (see `watchHeadsetPointer`). */
+  get pageId(): string { return this.id; }
   private previous: string | null = null;
   private until = 0;
   private stopped = false;

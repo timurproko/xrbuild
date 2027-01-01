@@ -54,28 +54,48 @@ test('the headset pointer poller applies each new choice once and stops when the
   assert.equal(calls, after, 'no further reads after the run is over');
 });
 
-// Intent: a poll reply held while the page leaves and re-enters VR never changes the new session, and every read reaches the Environment with the time it began.
-test('a held poll reply whose body arrives after re-entry is ignored, and each read reaches the Environment with its start time', async () => {
+// Intent: a poll answer whose body is held while the page leaves and re-enters VR never changes the new session, and the Environment only hears answers the host gave to this page.
+test('a held poll body read after re-entry is not drawn, another page\'s answer is ignored, and each read carries the time it began', async () => {
   const { XrEnvironment } = await import('../src/xr-environment.ts');
   const href = 'https://app.local/index.html?app-panel=http%3A%2F%2F127.0.0.1%3A5173&app-project=launcher&app-hand-profile-run=run-1';
-  const id = '00000000-0000-4000-8000-000000000001', body = (session: number, environment?: object) => ({ controllerModels: 'realistic', handRay: false, pointer: { ...DEFAULT_POINTER_LOOK }, environmentSession: session, ...(environment ? { environment } : {}) });
-  const env = new XrEnvironment(), starts: number[] = [];
-  env.enter({ color: '#000000' }); env.sessionStarted();
-  let release!: () => void;
-  const held = new Promise<void>(resolve => { release = resolve; });
-  let calls = 0;
-  const fetcher = (async () => {
-    // The first read is sent in session 1 and answered only after the page has left and re-entered; the host served its pick at count 1.
-    if (calls++ === 0) { await held; return new Response(JSON.stringify(body(1, { requestId: id, color: '#ff0000', remainingMs: 8000 }))); }
-    return new Response(JSON.stringify(body(3)));
-  }) as typeof fetch;
-  const stop = watchHeadsetPointer({ href, intervalMs: 5, fetch: fetcher, apply: () => {}, environment: reply => { starts.push(reply.polledAt); env.reply(reply); } })!;
-  await new Promise(r => setTimeout(r, 20));
-  env.endSession(); env.sessionStarted();
-  release();
-  for (let i = 0; i < 100 && calls < 3; i++) await new Promise(r => setTimeout(r, 5));
-  stop();
-  env.beforeFrame(true);
-  assert.equal(env.shown, '#000000', 'the held pick of the old session is not drawn in the new one');
-  assert.ok(starts.length >= 2 && starts.every(at => typeof at === 'number') && starts[0]! < starts[1]!, 'each read carries when it began, and the held one began first');
+  const page = '00000000-0000-4000-8000-0000000000aa', id = '00000000-0000-4000-8000-000000000001';
+  const body = (session: number, environment?: object, named = page) => ({ controllerModels: 'realistic', handRay: false, pointer: { ...DEFAULT_POINTER_LOOK }, environmentSession: session, environmentPage: named, ...(environment ? { environment } : {}) });
+  const pick = { requestId: id, color: '#ff0000', remainingMs: 8000 };
+  const run = async (answer: (call: number, gate: Promise<void>) => Promise<Response>, enforce = true) => {
+    const env = new XrEnvironment(), starts: number[] = [], asked: Array<string | null> = [];
+    env.enter({ color: '#000000' }); env.sessionStarted();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let calls = 0;
+    const fetcher = (async (url: URL) => { asked.push(new URL(url).searchParams.get('page')); return answer(calls++, gate); }) as typeof fetch;
+    const began = performance.now();
+    const stop = watchHeadsetPointer({ href, page: () => page, intervalMs: 5, fetch: fetcher, apply: () => {}, environment: reply => { starts.push(reply.polledAt); if (enforce) env.reply(reply); } })!;
+    await new Promise(r => setTimeout(r, 20));
+    return { env, starts, asked, began, stop, release, calls: () => calls };
+  };
+  // Headers arrive at once; the body of the first read (served at count 1) is held until after the page left and re-entered.
+  const heldBody = (call: number, gate: Promise<void>) => {
+    if (call > 0) return Promise.resolve(new Response(JSON.stringify(body(3))));
+    const stream = new ReadableStream({ async start(c) { await gate; c.enqueue(new TextEncoder().encode(JSON.stringify(body(1, pick)))); c.close(); } });
+    return Promise.resolve(new Response(stream));
+  };
+  const held = await run(heldBody);
+  held.env.endSession(); held.env.sessionStarted();
+  const reentered = performance.now();
+  held.release();
+  for (let i = 0; i < 100 && held.starts.length < 2; i++) await new Promise(r => setTimeout(r, 2));
+  held.stop();
+  // The frame right after the release, before any newer answer could clear the pick if it had wrongly been taken.
+  held.env.beforeFrame(true);
+  assert.equal(held.env.shown, '#000000', 'the held pick of the old session is not drawn on the first frame after the body arrives');
+  assert.ok(held.asked.every(asked => asked === page), 'every read names the page');
+  assert.ok(held.starts[0]! >= held.began && held.starts[0]! < reentered, 'the held read began before the page re-entered, not when its body was finished');
+
+  // An answer that names another page (the host still served a predecessor) never reaches the Environment.
+  const other = await run(async () => new Response(JSON.stringify(body(1, pick, '00000000-0000-4000-8000-0000000000bb'))));
+  await new Promise(r => setTimeout(r, 30));
+  other.stop();
+  assert.deepEqual(other.starts, [], 'an answer for another page is not an answer about this one');
+  other.env.beforeFrame(true);
+  assert.equal(other.env.shown, '#000000');
 });

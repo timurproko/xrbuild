@@ -16,8 +16,9 @@ export type EnvironmentReply = { environment?: { requestId: string; color: strin
 
 /**
  * The Color this page shows. A live request replaces it only on a frame that can show it (`beforeFrame`), and `afterFrame`
- * reports that request once, after the frame drew it. The host decides whether that report counted: a drawn pick stays only
- * until a reply polled after its deadline still does not confirm it, and then the last confirmed color comes back.
+ * reports that request once, after the frame drew it. The host decides whether that report counted, and only a poll tells the page:
+ * a drawn pick stays (also across an Exit, so an accepted one is still there on the first frame of the next session) until the host
+ * confirms it or its own deadline passes on a frame, whichever poll happens to arrive, and then the last confirmed color comes back.
  * A reply counts only if it names the host's count for this page's current session: the host counts each session start and
  * exit once (so start k is 2k-1 and exit k is 2k), the page counts the same two events, and anything read before the last
  * of them reached the host is from another session.
@@ -38,11 +39,18 @@ export class XrEnvironment {
   /** The session the host is counting has begun here (after this page reported it). */
   sessionStarted(): void { this.started++; this.inSession = true; }
 
-  /** An immersive session ended: its unconfirmed request never draws, and a pick drawn but not confirmed yet gives way to the last confirmed color. */
+  /** An immersive session ended: its unconfirmed request never draws. A pick already drawn keeps showing until its deadline, so one the host accepted is not replaced by the older color while the page re-enters. */
   endSession(): void {
     this.inSession = false;
     this.drop();
-    if (this.awaiting) { this.retired.add(this.awaiting.requestId); this.awaiting = undefined; }
+    this.lapse();
+  }
+
+  /** A drawn pick the host did not confirm by its deadline is retired, and the last confirmed color returns. */
+  private lapse(): void {
+    if (!this.awaiting || performance.now() <= this.awaiting.until) return;
+    this.retired.add(this.awaiting.requestId);
+    this.awaiting = undefined;
     this.color = this.known;
   }
 
@@ -54,7 +62,7 @@ export class XrEnvironment {
       if (reply.confirmed?.requestId === this.awaiting.requestId) this.awaiting = undefined;
       else if (reply.polledAt > this.awaiting.until) { this.retired.add(this.awaiting.requestId); this.awaiting = undefined; }
     }
-    if (!this.awaiting && !this.wanted) this.color = this.known;
+    if (!this.awaiting) this.color = this.known;
     const asked = reply.environment;
     if (!asked) { this.wanted = undefined; return; }
     if (this.retired.has(asked.requestId) || this.awaiting?.requestId === asked.requestId) return;
@@ -68,6 +76,7 @@ export class XrEnvironment {
   }
 
   beforeFrame(owned: boolean): void {
+    this.lapse();
     if (this.wanted && performance.now() > this.wanted.until) this.drop();
     if (owned && this.wanted) this.color = this.wanted.color;
   }
