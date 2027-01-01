@@ -26,8 +26,8 @@ The maintainer integration decision accepts these scenarios:
     "A state read with 100 saved results and no change since the last read opens no saved file.",
     "The Quest connection dialog names each Cable wait, such as Cable: asleep, 20 s, instead of the last answer."
   ],
-  "archiveDigest": "5dc442a6a5ff299d6c532e3fdbc97c729059de39d6c7a567883b3f4008394ee3",
-  "specDigest": "8b2d8bb01b0af2f68447ba0eec14043808bbef4e86f586dbb1b173d810fde255",
+  "archiveDigest": "b63e17feafd18f7fc4640b9c6463ace319bcdacb64382bacfbd767fbc9acce4a",
+  "specDigest": "83c8e7a45b5b1a20fa9f49743c9cbd0573445821a85c72eccb4480da0419d664",
   "tasksDigest": "a6ce4830e1d1cb3e1f8e7a1f3723be29083b9124e2429dab741bcc3ffa1af28b",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
