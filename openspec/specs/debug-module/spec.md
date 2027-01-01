@@ -1082,7 +1082,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 - **THEN** the photo stays in Recordings
 
 ### Requirement: Local diagnostic history and exact report references
-Results SHALL present finalized runs by test with Jobs outcome colours and show one JSON report followed by the saved files. The report SHALL retain each accepted question and answer with private PC details removed. Each run SHALL offer one ZIP of its shareable files before the individual file actions. Raw private captures SHALL stay local and the Logs drawer SHALL show events only. Finished runs SHALL be deletable after confirmation.
+Results SHALL present finalized runs by test with Jobs outcome colours and show one JSON report followed by the saved files. The report SHALL retain each accepted question and answer with private PC details removed. Each run SHALL keep its files in one folder named for its test and run, and offer one ZIP of its shareable files before the individual file actions. Raw private captures SHALL stay local and the Logs drawer SHALL show events only. Finished runs SHALL be deletable after confirmation.
 
 #### Scenario: Resolve evidence
 - **WHEN** an authorized reader resolves an exact reference or a matching finalized run newer than its baseline
@@ -1116,6 +1116,30 @@ Results SHALL present finalized runs by test with Jobs outcome colours and show 
 - **WHEN** a person confirms Delete on a finished run
 - **THEN** that run's report, ZIP and local files are removed together, the Results count drops by one, and no other run changes
 - **AND** cancelling the confirmation keeps the run, and a running run cannot be deleted
+
+#### Scenario: One folder per run
+- **WHEN** a run is finalized
+- **THEN** its report.json, logs and other files are in `.xrbuild/diagnostics/<test id>/<run id>/` under the person's folder, with no journal, evidence or copy reservation left there
+- **AND** each file's folder button opens that folder, and the run's Debug log names it from `%USERPROFILE%` without the user name
+
+#### Scenario: Recover an interrupted run
+- **WHEN** the panel starts after a run was interrupted
+- **THEN** the run is finalized in its own folder from the journal and evidence it kept there while active
+
+#### Scenario: Move earlier runs once
+- **WHEN** the panel starts and the app's earlier diagnostics folder still holds runs
+- **THEN** each run's files move into its one folder, earlier report references keep resolving, and the emptied earlier folders are removed
+- **AND** a file whose name is already taken in the new folder stays where it was, still listed, readable and deleted with its run
+
+#### Scenario: Results while a test runs
+- **WHEN** the page reads the test state again and no run was finalized or deleted since the last read
+- **THEN** the saved results are not read from disk again
+- **AND** a run that finishes or is deleted, from this panel or another, appears or disappears in Results on the next read
+
+#### Scenario: A recorded result did not open
+- **WHEN** a check reports a photo or take that was not stored or not opened again, a Hands lane that drew nothing or a missing hand timeline export
+- **THEN** report.json holds that reading with its reason and the run's outcome is incomplete
+- **AND** a Hands source that refused, with its reason, is a result and does not make the run incomplete
 
 ### Requirement: Concise Debug Tests presentation
 Debug Tests SHALL show concise, human-readable running and error messages while retaining technical diagnostics in saved evidence. Settings SHALL use a shared name-and-value format.
