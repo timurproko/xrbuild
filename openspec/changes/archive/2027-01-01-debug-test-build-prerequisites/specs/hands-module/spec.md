@@ -40,7 +40,7 @@ The Layers tab SHALL follow Display and offer one Add layer picker with a Skelet
 - **WHEN** the person presses Install and accepts the shown downloads, sizes and licences
 - **THEN** the plugin's setup runs as a panel job with live output, Restart waits for it, and the layer becomes ready when it finishes
 - **AND** progress follows one core contract for every plugin: the title reads Installing and counts the steps the plugin's plan declares after it, such as Installing (2/3), never backwards and never past the total, and the line below names only the plugin and its current step, such as MANO: download…; a plan without declared steps shows Installing with no counter, and no title shows a time or a percentage
-- **AND** the finished window reads Installed, a failed one Install failed and a cancelled one Install cancelled
+- **AND** the finished window reads Installed, a failed one Install failed and a cancelled one Cancelled
 
 #### Scenario: One picker for both layer kinds
 - **WHEN** the person opens Add layer with correction modules and mesh plugins installed

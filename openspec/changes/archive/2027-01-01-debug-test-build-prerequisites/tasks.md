@@ -15,6 +15,7 @@
 
 - [x] 3.1 Title every install window Installing, with its steps in brackets, from one shared place
 - [x] 3.2 Update tests and Design section samples
+- [x] 3.3 Title every window of a cancelled job Cancelled, from one shared place, in its window and pop-up
 
 ## 4. Docs
 
