@@ -91,7 +91,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
         await evaluate(`${showControl}; ${number}.focus(); ${number}.select()`);
         await send('Input.insertText', { text: partial });
         if (mouse) {
-          // The sidebar redraw does not tell us when the panel has consumed the separate portable Run update.
+          // The inventory refresh does not tell us when the panel has consumed the separate portable Run update.
           await evaluate(`window.runSettingsRefreshed = false; document.addEventListener('run-settings-shown', event => {
             if (event.detail.id === 'launcher') window.runSettingsRefreshed = true;
           })`);
@@ -102,9 +102,8 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
         const appSettingValues = { volume: 80, balance: 75, music: false };
         const result = await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, appSettingValues }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
         assert.equal(result.status, 200);
-        await evaluate(`window.oldRow = document.querySelector('#projects [data-id="launcher"]'); void 0`);
-        f.server.hub.send('projects-changed', {});
-        await until('!window.oldRow.isConnected');
+        await f.refreshWithPlainName('Desktop preview');
+        await until(`document.querySelector('#projects [data-id="plain"] .name')?.textContent === 'Desktop preview'`);
         assert.deepEqual(await evaluate(`[document.activeElement === ${number}, ${number}.value]`), [true, partial]);
         await evaluate(`${number}.select()`);
         await send('Input.insertText', { text: exit === 'invalid then Tab' ? '101' : String(initial) });
@@ -168,9 +167,8 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
           assert.equal(await evaluate(`document.activeElement === ${number}.closest('.ds-number-control').querySelector('[data-number-step="up"]')`), true, 'Tab reaches the up stepper');
         };
         const refresh = async () => {
-          await evaluate(`window.oldRow = document.querySelector('#projects [data-id="launcher"]'); void 0`);
-          f.server.hub.send('projects-changed', {});
-          await until('!window.oldRow.isConnected');
+          await f.refreshWithPlainName('Desktop preview');
+          await until(`document.querySelector('#projects [data-id="plain"] .name')?.textContent === 'Desktop preview'`);
         };
         await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
         await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
