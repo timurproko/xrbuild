@@ -238,6 +238,27 @@ test('a competing index writer or branch change is preserved with its recovery j
   assert.deepEqual(await fs.readFile(path.join(f.repo.checkout, '.git/index')), index);
 });
 
+// Finishing a journaled checkout asks Git once where each unfinished operation keeps its file: a merge's is the first it
+// names and a stopped git am's the last, so both pin how its answer is read.
+for (const operation of ['merge', 'am']) test(`an unfinished ${operation} stops a journaled checkout before the branch moves and keeps its journal`, async t => {
+  const f = await setup(t);
+  await f.put(f.repo.publisher, 'xrb-plugins.json', 'remote defaults\n');
+  await f.repo.publish('shared.txt', 'remote source\n');
+  await f.put(f.repo.checkout, 'xrb-plugins.json', 'my settings\n');
+  git(f.repo.checkout, 'fetch', '-q', 'origin');
+  if (operation === 'merge') git(f.repo.checkout, 'merge', '-q', '--no-commit', '--no-ff', '-s', 'ours', 'origin/main');
+  else {
+    const patch = path.join(path.dirname(f.repo.checkout), 'absent.patch');
+    await fs.writeFile(patch, ['From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001', 'From: Test <test@example.invalid>',
+      'Date: Thu, 1 Jan 2026 00:00:00 +0000', 'Subject: [PATCH] change a file this checkout does not have', '', '---',
+      'diff --git a/absent.txt b/absent.txt', '--- a/absent.txt', '+++ b/absent.txt', '@@ -1 +1 @@', '-old', '+new', ''].join('\n'));
+    assert.throws(() => git(f.repo.checkout, 'am', patch), /absent\.txt/);
+  }
+  await assert.rejects(f.update(), /Another Git operation is active/);
+  assert.equal(f.repo.head(), f.before);
+  assert.equal(await fs.stat(path.join(f.repo.checkout, '.git', CHECKOUT_JOURNAL, 'journal.json')).then(() => true, () => false), true);
+});
+
 for (const outsideEdit of [false, true]) test(`partial source checkout resumes only recorded content (outside edit=${outsideEdit})`, async t => {
   const f = await setup(t);
   await f.put(f.repo.publisher, 'xrb-plugins.json', 'incoming defaults\n');
