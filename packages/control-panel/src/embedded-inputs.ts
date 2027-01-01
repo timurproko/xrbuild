@@ -178,8 +178,9 @@ export async function embeddedInputs(core: string, excluded: string | string[] =
   return { ...tree, root, sourceFingerprint: tree.fingerprint, fingerprint, scope, ...split };
 }
 /**
- * Sizes and modification times of every file `embeddedInputs` reads, without reading any: equal stamps mean the same
- * fingerprint. A directory that cannot be read contributes its error code, so a change there still moves the stamp.
+ * Sizes, modification and change times and inode numbers of every file `embeddedInputs` reads, without reading any: equal stamps mean the same
+ * fingerprint. The change time moves on any write, even one that restores the modification time. A directory that cannot be read
+ * contributes its error code, so a change there still moves the stamp.
  */
 export async function embeddedInputsStamp(core: string): Promise<string> {
   const base = canonicalFuturePath(core), parts: string[] = [];
@@ -190,13 +191,13 @@ export async function embeddedInputsStamp(core: string): Promise<string> {
       const next = `${label}/${name}`;
       if (!stat) parts.push(`${next}\0gone`);
       else if (stat.isDirectory()) await walk(path.join(dir, name), next);
-      else parts.push(`${next}\0${stat.size}\0${stat.mtimeMs}`);
+      else parts.push(`${next}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}\0${stat.ino}`);
     }
   };
   await walk(path.join(base, 'embedded'), 'embedded');
   for (const relative of CORE_TREES) await walk(path.join(base, relative), relative);
   const files = await inFileBatches(CORE_FILES, async relative => ({ relative, stat: await fs.lstat(path.join(base, relative)).catch(() => null) }));
-  for (const { relative, stat } of files) parts.push(stat ? `${relative}\0${stat.size}\0${stat.mtimeMs}` : `${relative}\0missing`);
+  for (const { relative, stat } of files) parts.push(stat ? `${relative}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}\0${stat.ino}` : `${relative}\0missing`);
   return inputHash(parts.join('\n'));
 }
 /** The package an `embedded/` entry belongs to: the deepest package directory that holds it, or none (shared). */

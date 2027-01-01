@@ -64,7 +64,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // plugin-manager.ts (conditional runtime settings) checks a visibility rule; effective build settings are unchanged.
 // The additive runtime declarations affect delivery payloads, not the embedded component, app, or working-copy builds.
 // Discovery can reuse a validated fingerprint, without changing the source digest, build steps or generated output.
-const RECORDED = { recipe: 1, files: 'f84883a342bc25f299b6ae24acf337c755a373c1c2ac3d0aa67b1af39e2653ca' };
+const RECORDED = { recipe: 1, files: 'a813c08b734361872d1a0c5d7704bb3771bee426d88de12ffe60dce275a87731' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');
