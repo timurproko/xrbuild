@@ -1,6 +1,6 @@
 // File codecs shared by capture and playback. No injection/acquisition authority.
 import { UUID, MAX_CLIP_BYTES, MAX_SAMPLES, validateHeader, validateSample, rawJSON } from './format.mjs';
-import { boundedJSONSize } from './input-bounds.mjs';
+import { boundedJSONSize, parsedJSONFits } from './input-bounds.mjs';
 export const INPUT_LIMITS = Object.freeze({ bytes: MAX_CLIP_BYTES, events: MAX_SAMPLES, tracks: 16, eventBytes: 2 * 1024 * 1024, descriptorBytes: 128 * 1024, depth: 32, indexEntries: 16384, queueBytes: 8 * 1024 * 1024, queueRecords: 256 });
 export const SCHEMAS = Object.freeze({ hands: 'provider-hands-v1', mouse: 'app-mouse-v1', keyboard: 'app-keyboard-v1', 'webxr-hands': 'webxr-hands-v1' });
 export function demand(ok, message = 'Invalid input recording') { if (!ok) throw new Error(message); }
@@ -44,8 +44,9 @@ export function validateInputHeader(h) {
   return h;
 }
 export const progress = () => ({ webxr: null, sequence: 0, offset: -1, clip: 0, sample: null, transaction: null });
-export function validateEvent(track, e, p = progress(), duration = Infinity) {
-  boundedJSONSize(e, track.bounds.eventBytes);
+/** `parsed` marks a value that came straight out of `JSON.parse`, whose plain shape lets a ceiling stand in for the exact measure when it clearly fits. */
+export function validateEvent(track, e, p = progress(), duration = Infinity, parsed = false) {
+  if (!parsed || !parsedJSONFits(e, track.bounds.eventBytes)) boundedJSONSize(e, track.bounds.eventBytes);
   fields(e, ['trackId','trackSequence','clipSequence','offsetMs','sourceSequence','clocks','uncertaintyMs','origin','data']);
   demand(e.trackId === track.trackId && integer(e.trackSequence) && e.trackSequence === p.sequence + 1 && integer(e.clipSequence) && e.clipSequence > p.clip && time(e.offsetMs) && e.offsetMs >= p.offset && e.offsetMs < duration && (e.sourceSequence === null || integer(e.sourceSequence)));
   fields(e.clocks, ['captureMs','publishMs','arrivalMs']); demand(Object.values(e.clocks).every(n => n === null || time(n)) && (e.uncertaintyMs === null || time(e.uncertaintyMs)) && ['physical','boundary','cleanup'].includes(e.origin));

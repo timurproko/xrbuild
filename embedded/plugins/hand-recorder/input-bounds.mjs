@@ -49,3 +49,31 @@ export function boundedJSONSize(value, limit) {
   };
   visit(value, 0); return bytes;
 }
+/**
+ * A cheap answer to "does the pretty size of this `JSON.parse` result stay within `limit`?" for data that no caller could have
+ * shaped: plain objects and arrays, no accessors, no cycles. It adds a ceiling for every piece (each number at most 25 bytes,
+ * each string unit at most 6, each member and bracket at its depth's full indentation), so a `true` means `boundedJSONSize`
+ * would also accept the value. A `false` proves nothing: the caller then measures exactly, which also gives every refusal.
+ */
+export function parsedJSONFits(value, limit) {
+  let bound = 0;
+  const walk = (item, depth) => {
+    if (depth > 32) return false;
+    switch (typeof item) {
+      case 'string': bound += item.length * 6 + 2; return bound <= limit;
+      case 'number': bound += 25; return Number.isFinite(item) && bound <= limit;
+      case 'boolean': bound += 5; return true;
+      case 'object': break;
+      default: return false;
+    }
+    if (item === null) { bound += 4; return true; }
+    const member = 2 + 2 * (depth + 1); bound += 3 + 2 * depth;
+    if (Array.isArray(item)) {
+      for (let i = 0; i < item.length; i++) { bound += member; if (!walk(item[i], depth + 1)) return false; }
+    } else {
+      for (const key in item) { bound += member + key.length * 6 + 4; if (!walk(item[key], depth + 1)) return false; }
+    }
+    return bound <= limit;
+  };
+  return Number.isSafeInteger(limit) && limit > 0 && walk(value, 0) && bound <= limit;
+}
