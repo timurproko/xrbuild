@@ -195,7 +195,7 @@ function applyEdit(platform: RunPlatform, list: PortableRunPreset[], edit: Check
  * One edit of one platform's list against the current revision; other lists and every app's working copy stay as they are. Without
  * a registry no new or changed plugin value is accepted, while untouched blocks of unavailable owners are kept.
  */
-export async function mutatePortableRunLibrary<P extends RunPlatform>(core: string, workspace: string, platform: P,
+export async function mutatePortableRunLibrary(core: string, workspace: string, platform: RunPlatform,
   revision: string, edit: LibraryEdit, registry: PortablePluginRegistry = NO_PLUGINS): Promise<PortableRunLibrary & { createdId?: string }> {
   const checked = input(() => { platformOf(platform); revisionOf(revision, 'Run preset library'); return checkEdit(platform, edit); });
   const file = libraryFile(core, workspace);
