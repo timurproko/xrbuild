@@ -649,7 +649,7 @@ export class Panel {
       ...(scope.owner.endsWith(':agents') ? { appAiStorageV1: async (id: string) => {
         try { return (await this.runSettings.appAiSettings(id)).storage; }
         catch (error) { if (error instanceof HttpError && error.status === 404) return undefined; throw error; }
-      } } : {}) }));
+      } } : {}) }), () => this.recordingsUserRoot);
     this.runner.rawPublications = this.rawHandPublications;
     this.runner.deliveredInputs = this.deliveredAppInputs;
     this.runner.recordedInputs = this.recordedInputs;
@@ -3428,9 +3428,15 @@ export class Panel {
   /** The one still a running headset page is asked for (see headset-eye-capture.ts). */
   readonly headsetEyes = new HeadsetEyeBroker();
   private screenshotFeature?: ScreenshotService;
+  /**
+   * Recordings library root for photos and the Recorder's Hands takes; tests set it to a disposable folder so they never read
+   * the user's real recordings. Read when the photo store is made and when the Recorder activates, so set it before either.
+   */
+  recordingsUserRoot?: string;
   get screenshotService(): ScreenshotService {
     return this.screenshotFeature ??= new ScreenshotService({
       workspace: this.workspace,
+      userRoot: this.recordingsUserRoot,
       run: () => this.runner.state(),
       capturePreviewPage: () => this.runner.capturePreviewPage(),
       captureHostPage: target => this.runner.captureHostPage(target),
