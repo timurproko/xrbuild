@@ -75,7 +75,8 @@ highlights an input on hover and focus, opens its menu when the drawn input is c
 ([controller mappings](controller-mappings.md)): the Display card's Controller section has Left and Right tabs, and
 `mountControllerIsland(island, app, { hands, heading, running, saved, edit, api, report })` in
 `ui/features/hands/controller-mapping.js` fills and wires one tab's island. The library's **Controller map** page draws the
-same Display card through `showSettingsCard` and that call, with a sample headset app.
+same Display card through `showSettingsCard` and that call, with a sample headset app. It shows Output and Input before the
+Controller section; the Running sample leaves those dropdowns available while the bindings are read-only.
 
 `mountPresetMenu()` also takes `readOnlyIds` (presets that cannot be renamed, deleted or moved), `customValues: false`
 (no Custom row, Save preset or Reset) and `confirmText(id)` for the delete confirmation; the controller presets use only `confirmText`, since every preset is

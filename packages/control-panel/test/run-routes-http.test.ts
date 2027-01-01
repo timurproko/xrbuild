@@ -100,21 +100,24 @@ async function gateCalls(dispatcher: ReturnType<typeof dispatcherWith>, method: 
 
 // Source: the review's decoding-parity finding. Main decoded each segment and joined them for Panel.route (so an encoded
 // separator in a literal named the plain route), but matched the server's own run/state read segment by segment only.
+// A route's own discovery belongs to its feature's route table, which fixtures/panel-routes.json pins, so an encoded literal
+// is held to its plain form's discovery; only the separator alias has one of its own here.
 test('the encoded literal segments of the run and preview routes name the route their plain form names', () => {
-  const cases: Array<[string, string, string, string]> = [
-    ['GET', 'run/%73tate', 'run/state', 'independent'],
-    ['POST', 'run/%73top', 'run/stop', 'independent'],
-    ['POST', 'run/stop-%6Fwned', 'run/stop-owned', 'sync'],
-    ['GET', 'preview/%68ands', 'preview/hands', 'wait'],
+  const cases: Array<[string, string, string, 'plain' | 'wait']> = [
+    ['GET', 'run/%73tate', 'run/state', 'plain'],
+    ['POST', 'run/%73top', 'run/stop', 'plain'],
+    ['POST', 'run/stop-%6Fwned', 'run/stop-owned', 'plain'],
+    ['GET', 'preview/%68ands', 'preview/hands', 'plain'],
     ['POST', 'run%2Fstop', 'run/stop', 'wait'],
     ['GET', 'preview%2Fhold', 'preview/hold', 'wait'],
   ];
   const routes = createPanelRoutes({ ...testPanelFeaturePorts(), run: fakeRunPorts([]) });
   for (const [method, encoded, plain, discovery] of cases) {
-    const found = match(routes, method, encoded);
+    const found = match(routes, method, encoded), own = match(routes, method, plain);
     assert.ok(found, `${method} ${encoded} matches a route`);
+    assert.ok(own, `${method} ${plain} matches a route`);
     assert.equal(found.route.path, plain);
-    assert.equal(found.route.discovery, discovery);
+    assert.equal(found.route.discovery, discovery === 'plain' ? own.route.discovery : discovery, `${method} ${encoded} discovery`);
   }
 });
 

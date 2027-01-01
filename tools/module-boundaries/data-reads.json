@@ -188,12 +188,6 @@
     "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
   },
   {
-    "file": "packages/control-panel/test/design-system.test.ts",
-    "target": "../../../embedded/plugins/debug/browser/cards.mjs",
-    "kind": "url",
-    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
-  },
-  {
     "file": "packages/control-panel/test/dev-launch.test.ts",
     "target": "tools/dev-panel/dev-panel.mjs",
     "kind": "core-path",

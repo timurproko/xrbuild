@@ -49,7 +49,7 @@ function SavedFiles({ run, warn }: { run: CheckRun; warn(text: string): void }) 
     <li className="ds-setup-step" key={file.id}><span className="ds-setup-label mono">{file.name}</span>
       <Flex align="center" gap={4} wrap={false}>
         <IconButton icon="copy" label={`Copy file ${file.name}`} tooltip="Copy file" onClick={event => void copy(event.currentTarget, file)} />
-        <IconButton icon="folder" label={`Show ${file.name} in Explorer`} tooltip="Show in Explorer" onClick={() => void testApi('/locate',{run:run.id,artifact:file.id,share:true}).catch(e => warn(e.message))} />
+        <IconButton icon="folder" label={`Show ${file.name} in Explorer`} tooltip="Show in Explorer" onClick={() => void testApi('/locate',{run:run.id,artifact:file.id}).catch(e => warn(e.message))} />
       </Flex></li>)}</ul>
     {fallback && <Notice message={<Flex direction="column" align="start" gap={4}><span>{fallback.reason}</span><Button size="sm" onClick={() => void downloadFile(run.id, fallback.file).catch(e => warn(e.message))}>Download {fallback.file.name}</Button></Flex>} />}</>;
 }
