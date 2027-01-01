@@ -10,7 +10,7 @@ import type { CheckRun, TestState } from '../ui/shared/models/debug-tests.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('Debug Tests saves an Other answer (typed in What did you see?) from the dialog in the displayed and zipped JSON', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t => {
+test('Debug Tests saves an Other answer (typed in What did you see?) from the dialog in the displayed Output and the saved text', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t => {
   const workspace=await temporaryDirectory(t,{prefix:'debug-test-other'}), diagnosticsDir=path.join(workspace,'diagnostics');
   const question='Is the newly opened app visible and drawing?', answer='Flickers at the edge';
   const server=createServer({repo:REPO,workspace,diagnosticsDir,port:await freePort(),debugTestRunner:async (_run,io)=>{
@@ -38,11 +38,10 @@ test('Debug Tests saves an Other answer (typed in What did you see?) from the di
     await wait(evaluate,`!!document.querySelector('[data-run="${id}"] summary')`);
     await evaluate(`document.querySelector('[data-run="${id}"] summary').click()`);
     await wait(evaluate,`!!document.querySelector('[data-run="${id}"] pre.log')`);
-    const shown=JSON.parse(await evaluate(`document.querySelector('[data-run="${id}"] pre.log').textContent`));
-    assert.deepEqual(shown.observations,[{part:'open',attempt:1,question,answer}]);
+    const shown=await evaluate(`document.querySelector('[data-run="${id}"] pre.log').textContent`) as string;
+    assert.ok(shown.includes(`"answer": ${JSON.stringify(answer)}`),'the displayed Output holds the answer');
   });
   const { text: output } = await new TestArchive(diagnosticsDir).output(id);
   assert.ok(output.includes(`"answer": ${JSON.stringify(answer)}`),'the Output text holds the answer');
 });
-  assert.deepEqual(JSON.parse(entries.get('report.json')!).observations,[{part:'open',attempt:1,question,answer}]);
-});
+

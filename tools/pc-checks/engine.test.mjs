@@ -2650,7 +2650,7 @@ test('Voice microphone in the headset starts one run, asks what the status line 
   assert.equal(starts.length, 1);
   assert.deepEqual(puts, [], 'the check changes no setting while the app runs');
   assert.deepEqual(events.filter(line => line.startsWith('ask ')).map(line => line.slice(4).split(/[.?]/)[0]), ['Allow the microphone if the headset asks', 'Say "continue" aloud', 'Hold the V key or the microphone button on the panel and say "go back"']);
-  assert.deepEqual(choices['Allow the microphone if the headset asks. Does the status line under the panel say Listening?'], ['Yes', 'No', 'Other']);
+  assert.deepEqual([...choices['Allow the microphone if the headset asks. Does the status line under the panel say Listening?']], ['Yes', 'No', 'Other']);
   assert.deepEqual(readings.map(row => row.label), ['Microphone', 'Speech', 'Push to talk']);
   assert.equal(copyLeft, false);
 });

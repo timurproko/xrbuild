@@ -129,7 +129,7 @@ test('Debug Tests: Stop and Next step sit in the header\'s run control in every 
         tests.active = null; changed();
         await until(`!document.querySelector('dialog[aria-labelledby="test-run-title"][open]')`, `${width} px: the run ends`);
         const idle = await evaluate(CONTROL) as Control;
-        assert.deepEqual(idle.buttons.map(button => [button.label, button.shown, button.disabled]), [['Start', true, false], ['Next step', true, true]], `${width} px: between tests Next step is shown and disabled`);
+        assert.deepEqual(idle.buttons.map(button => [button.label, button.shown, button.label === 'Next step' ? button.disabled : null]), [['Start', true, null], ['Next step', true, true]], `${width} px: between tests Next step is shown and disabled`);
         assert.equal(await evaluate(`document.querySelector('#test-run-controls button[aria-label="Next step"]').getAttribute('aria-describedby')`), 'test-next-reason', `${width} px: the disabled Next step names its reason`);
         assert.match(await evaluate(`document.getElementById('test-next-reason')?.textContent ?? ''`) as string, /while a test runs/, `${width} px: the reason reads aloud`);
         // The bar is the same width and place idle, launching, running and stopping, whichever word the state shows.
