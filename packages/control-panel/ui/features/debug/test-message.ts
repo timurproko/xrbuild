@@ -106,10 +106,18 @@ export function testDialogMessage(text: string, error: boolean, question: boolea
   }
   const copy = (failed ? errorCopy : cueCopy).find(([pattern]) => pattern.test(text))?.[1];
   if (copy) return copy;
-  if (failed) return (headsetPreparation === undefined ? undefined : headsetPreparationFailure[headsetPreparation]) ?? 'See the log for details';
+  if (failed && headsetPreparation !== undefined) {
+    const label = ['Test app preparation failed', 'Package build failed', 'Test app install failed', 'Package verification failed'][headsetPreparation];
+    const reason = text.trim().replace(/^(?:Headset package did not finish:|(?:GET|POST|PUT|PATCH|DELETE)\s+\S+\s+answered\s+\d+:)\s*/i, '')
+      .replace(/(?:[a-z]:[\\/]|\\\\|\/(?!api\/))[\w.\\/ -]+/gi, '[path]')
+      .split(/(?<=[.!?])\s|[\r\n]/, 1)[0].replace(/[.!?]+$/, '').trim();
+    if (label && reason) return `${label}: ${reason.slice(0, Math.max(0, 80 - label.length))}. See log`;
+    return headsetPreparationFailure[headsetPreparation] ?? 'See the log for details';
+  }
+  if (failed) return 'See the log for details';
   // A question is always shown in its own words, so the person knows what each answer means. Free-form tool progress can
   // contain identifiers and local details, so it is never shown.
   const line = text.trim().replace(/\s+/g, ' ');
   if (question && line) return line[0].toUpperCase() + line.slice(1).replace(/\.$/, '');
-  return 'Test in progress';
+  return 'Running';
 }

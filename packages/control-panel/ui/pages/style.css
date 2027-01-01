@@ -66,22 +66,11 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .proj img { width: 40px; height: 40px; object-fit: contain; }
 /* While an app's icon loads: a soft round placeholder of the same size, so the card never blanks or shifts. */
 .proj img.icon-loading { border-radius: var(--ds-radius-round); background: var(--ds-surface-subtle); }
-/* The run state (the bulb) is a badge on the row's top-right corner, where it is easy to see. */
-.proj .pill { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }  /* error, archived */
-/* An absolute grid item with a grid area is placed in that area: reset it to place it on the row itself. */
-.proj .pill:has(.run-dot) { position: absolute; grid-column: auto; grid-row: auto; top: var(--ds-space-8); right: var(--ds-space-10); z-index: var(--ds-z-raised); }
+/* The run state (the bulb) sits on the row's top-right corner (the shared status dot); other badges on the right. */
+.proj .pill:not(:has(.run-dot)) { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }  /* error, archived */
 /* The publication tag (Live, Publishing…) sits on the right, its box centred in the card in every state, and is the shared
    status chip as is (size, weight, colours), like the Run tab's summary chips. */
 .proj .published { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }
-/* Steady while running like the header status; only starting and stopping blink. */
-.run-dot { display: block; width: 9px; height: 9px; border-radius: var(--ds-radius-round); }
-.run-dot:is(.launching, .stopping) { animation: blink var(--ds-duration-pulse) ease-in-out infinite; }
-.run-dot:is(.launching, .stopping, .paused, .plugin-issue.warn) { background: var(--ds-warning); box-shadow: var(--ds-shadow-halo-warning); }
-.run-dot.running { background: var(--ds-success); box-shadow: var(--ds-shadow-halo-success); }
-/* A plugin with a badge (not compiled, invalid) carries the same corner bulb in its badge colour, steady. */
-.run-dot.plugin-issue { animation: none; }
-.run-dot.plugin-issue.rebuild { background: var(--ds-rebuild); box-shadow: var(--ds-shadow-halo-rebuild); }
-.run-dot.plugin-issue.err { background: var(--ds-error); box-shadow: var(--ds-shadow-halo-error); }
 /* Inline rename of a project: the name's own font in a field with the focus ring (no jump). */
 .proj .text:has(.ds-name-editor) { grid-column: 3 / -1; grid-row: 1; }
 .proj:has(.ds-name-editor) > :is(.published, .pill:not(:has(.run-dot))) { visibility: hidden; }

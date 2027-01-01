@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { adbInterface, adbServerPid, adbVersion, badgeOf, classifyMiss, connectionVerdicts, describeInventory, describePnp, drops, powerWords, readInventory, readPnp, transportSteps, PLUGGED_LEGS, AWAKE_LEGS } from './connection-evidence.mjs';
 import { movable } from './next.mjs';
+import { countDown } from './waits.mjs';
 import { ADB_MISSING } from './parts.mjs';
 import { wakeAttempt } from './wake-evidence.mjs';
 
@@ -56,8 +57,8 @@ export function machineReaders(adb) {
 
 /** Timed reads: a background read every 3 s tagged with the current leg, and reads the steps make themselves. */
 class Readings {
-  constructor(run, { api, readers, signal, times, instruction = () => {} }) {
-    Object.assign(this, { run, api, readers, signal, times, instruction });
+  constructor(run, { api, readers, signal, times, instruction = () => {}, countdown = () => {} }) {
+    Object.assign(this, { run, api, readers, signal, times, instruction, countdown });
     this.labels = new Map(); this.samples = []; this.leg = 'start'; this.connection = 'cable'; this.server = undefined; this.t0 = Date.now(); this.last = null;
   }
   at() { return Math.round((Date.now() - this.t0) / 100) / 10; }
@@ -102,17 +103,24 @@ class Readings {
     await delay(ms, undefined, { signal: this.signal });
     return false;
   }
-  /** The Debug Tests dialog shows a label only as display text; an instruction alone shows as Test in progress. */
-  show(text) { this.instruction(text, text); }
-  /** `shown` names the observation on screen for the wait, so the last answer's text does not stay there through it. */
-  async hold(leg, seconds, connection, shown) { this.set(leg, connection); if (shown) this.show(`${shown}, ${seconds}s`); await this.pause(seconds * 1000); }
-  /** The first read from now on that passes `test`, or null after `seconds`. */
-  async until(test, seconds, shown) {
-    if (shown) this.show(`${shown}, up to ${seconds}s`);
+  /** The Debug Tests dialog shows a label only as display text; an instruction alone shows as Running. `wait` is its count. */
+  show(text, wait) { this.instruction(text, text, wait); }
+  /** A wait's count (waits.mjs), with `shown` on screen so the last answer's text does not stay there through it. */
+  counting(seconds, then, shown, upTo = false) { return countDown(seconds, then, { upTo, io: this, show: shown ? wait => this.show(shown, wait) : undefined }); }
+  /** Holds `seconds` on `leg`, counting down; `then` says what the step does when the count is out. */
+  async hold(leg, seconds, connection, shown, then) {
+    this.set(leg, connection);
+    const count = this.counting(seconds, then, shown);
+    await this.pause(seconds * 1000);
+    count.end();
+  }
+  /** The first read from now on that passes `test`, or null after `seconds`, counting down the longest time left. */
+  async until(test, seconds, shown, then) {
+    const count = this.counting(seconds, then, shown, true);
     const from = this.samples.length, end = Date.now() + seconds * 1000;
     for (;;) {
       const hit = this.samples.slice(from).find(test);
-      if (hit || Date.now() > end || this.next?.moved()) return hit ?? null;
+      if (hit || Date.now() > end || this.next?.moved()) { count.end(); return hit ?? null; }
       await this.pause(250);
     }
   }
@@ -132,6 +140,7 @@ async function tryPlay({ run, api, readings, times, ask }, connection, holdS = 0
   try {
     const job = await api(run.port, 'POST', `/api/projects/${run.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000);
     run.started = true; run.startedMs = null;
+    const answering = readings.counting(times.playAnswerS, 'No answer. Ending this Play.', null, true);
     for (const end = Date.now() + times.playAnswerS * 1000; ; await readings.pause(500)) {
       if (readings.next?.moved()) { outcome.reason = 'the person moved on before the panel reached the Quest'; break; }
       const { state, log } = await api(run.port, 'GET', '/api/run');
@@ -144,11 +153,14 @@ async function tryPlay({ run, api, readings, times, ask }, connection, holdS = 0
       }
       if (Date.now() > end) { outcome.reason = `the panel neither reached the Quest nor gave a reason within ${times.playAnswerS} s`; break; }
     }
+    answering.end();
+    const held = readings.counting(outcome.admitted ? holdS : 0, whileRunning ? 'Keeping the app open.' : 'Stopping the app.');
     for (const end = Date.now() + holdS * 1000; outcome.admitted && Date.now() < end && !readings.next?.moved(); await readings.pause(1000)) {
       const { state, log } = await api(run.port, 'GET', '/api/run');
       outcome.lines = ours(state) ? log : outcome.lines;
       if (!ours(state) || state.phase === 'idle') { outcome.ended = state.warning ?? 'ended'; break; }
     }
+    held.end();
     if (outcome.admitted && !outcome.ended && whileRunning && !readings.next?.moved()) outcome.during = await whileRunning({ run, api, readings, times, ask });
   } catch (error) {
     if (readings.signal?.aborted) throw error;
@@ -165,12 +177,13 @@ async function tryPlay({ run, api, readings, times, ask }, connection, holdS = 0
 
 // The re-entry observation needs one on-head check; the prior Play and wait happen without the wearer.
 async function appAfterHeadsetOff({ run, api, readings, times, ask }) {
-  await readings.hold('app asleep', times.offS, undefined, 'Cable: headset off');
+  await readings.hold('app asleep', times.offS, undefined, 'Cable: headset off', 'Your turn next.');
   if (readings.next?.moved()) return null;
   run.wear?.begin();
   await ask('Put on the headset, then continue.', ['Headset on']);
   readings.set('app awake');
   const asked = Date.now(), seen = { drew: false, enterNeeded: false, ended: false, drewAfterS: null };
+  const count = readings.counting(times.legS, 'No frame yet. Stopping the app.', 'Cable: headset on', true);
   for (;;) {
     const { state } = await api(run.port, 'GET', '/api/run');
     if (state.headset?.enterBlocked) seen.enterNeeded = true;
@@ -179,6 +192,7 @@ async function appAfterHeadsetOff({ run, api, readings, times, ask }) {
     if (Date.now() > asked + times.legS * 1000 || readings.next?.moved()) break;
     await readings.pause(500);
   }
+  count.end();
   run.wear?.end();
   readings.record(`Cable Play, headset off then on: the app ${seen.drew ? `drew ${seen.drewAfterS} s after the answer` : seen.ended ? 'ended' : `did not draw within ${times.legS} s`}${seen.enterNeeded ? '; the panel asked for Enter in the headset' : ''}.`);
   return seen;
@@ -197,15 +211,15 @@ async function cableStep(ctx, plays) {
   const { readings, step, ask, run, times } = ctx;
   step('Cable: idle, sleep, wake, Play and unplug, read every 3 s.');
   await ask('Plug the Quest into this PC by USB. Leave it off your head and wake its screen.', ['Ready'], { question: 'Connect USB and wake the screen with the headset off' });
-  await readings.hold('settling', times.lagS, 'cable', 'Cable: settling');
-  await readings.hold('idle', times.idleS, undefined, 'Cable: idle');
+  await readings.hold('settling', times.lagS, 'cable', 'Cable: settling', 'Reading the Quest idle.');
+  await readings.hold('idle', times.idleS, undefined, 'Cable: idle', 'Your turn next.');
   readings.set('falling asleep');
   await ask('Leave the cable in. Continue when the screen goes dark.', ['Screen is dark']);
-  await readings.hold('asleep', times.legS, undefined, 'Cable: asleep');
+  await readings.hold('asleep', times.legS, undefined, 'Cable: asleep', 'Your turn next.');
   readings.set('waking');
   await ask('Wake the screen without putting on the headset.', ['Screen awake']);
-  await readings.hold('settling', times.lagS, undefined, 'Cable: settling');
-  await readings.hold('awake', times.legS, undefined, 'Cable: awake');
+  await readings.hold('settling', times.lagS, undefined, 'Cable: settling', 'Reading the Quest awake.');
+  await readings.hold('awake', times.legS, undefined, 'Cable: awake', 'Pressing Play over the cable.');
   readings.set('cable play');
   readings.show('Cable: Play with the cable in');
   run.note('Pressing Play over the cable. Leave the headset off.');
@@ -213,14 +227,14 @@ async function cableStep(ctx, plays) {
   readings.set('unplugging');
   await ask('Unplug the USB cable from the Quest. Continue once it is out.', ['Unplugged']);
   readings.set('unplugged');
-  const asked = Date.now(), gone = await readings.until(sample => sample.connection === 'cable' && sample.badge === 'Disconnected', times.legS, 'Cable: unplugged');
+  const asked = Date.now(), gone = await readings.until(sample => sample.connection === 'cable' && sample.badge === 'Disconnected', times.legS, 'Cable: unplugged', 'Still reads a Quest. Pressing Play.');
   readings.record(gone ? `Unplug: Cable read Disconnected ${Math.round((Date.now() - asked) / 1000)} s after the answer.` : `Unplug: Cable still read a Quest ${times.legS} s after the answer.`);
   readings.show('Cable: Play unplugged');
   plays.unplugged = await tryPlay(ctx, 'cable');
   readings.set('replugging');
   await ask('Plug the USB cable back into the Quest. Continue once it is in.', ['Plugged in']);
   readings.set('replugged');
-  const back = await readings.until(onCable, times.settleS, 'Cable: replugged');
+  const back = await readings.until(onCable, times.settleS, 'Cable: replugged', 'Still Disconnected. Reading why.');
   if (back) readings.record(`Replug: Cable read Connected again at +${back.t} s.`);
   else {
     const { inventory, pnp } = await snapshot(ctx, 'Replug miss');
@@ -237,6 +251,7 @@ async function cableStep(ctx, plays) {
 /** Watches one Wi-Fi Play's run log for the wait and the answer, and asks for the power button after a long wait. */
 function watchWifiPlay({ run, api, readings, instruction, times }, previous) {
   const seen = { lines: [], waitedAt: null, reachedAt: null, promptedAt: null, begunAt: Date.now() };
+  let count = null;
   const halt = new AbortController(), signal = readings.signal ? AbortSignal.any([halt.signal, readings.signal]) : halt.signal;
   const loop = (async () => {
     try {
@@ -244,8 +259,8 @@ function watchWifiPlay({ run, api, readings, instruction, times }, previous) {
         const { state, log } = await api(run.port, 'GET', '/api/run').catch(() => ({ state: {}, log: [] }));
         if (state.projectId === run.project.id && Number.isFinite(state.startedMs) && state.startedMs !== previous.startedMs) {
           const steps = transportSteps(seen.lines = log);
-          if (steps.waited && !seen.waitedAt) { seen.waitedAt = Date.now(); readings.record('WiFi Play: waiting for the Quest to answer over Wi-Fi.'); }
-          if (steps.reached && !seen.reachedAt) { seen.reachedAt = Date.now(); readings.record(`WiFi Play: the Quest answered over ${steps.reached.over === 'wifi' ? 'Wi-Fi' : 'the cable'}.`); }
+          if (steps.waited && !seen.waitedAt) { seen.waitedAt = Date.now(); count = readings.counting(times.wifiAloneS, 'No answer yet. Your turn next.', null, true); readings.record('WiFi Play: waiting for the Quest to answer over Wi-Fi.'); }
+          if (steps.reached && !seen.reachedAt) { seen.reachedAt = Date.now(); count?.end(); readings.record(`WiFi Play: the Quest answered over ${steps.reached.over === 'wifi' ? 'Wi-Fi' : 'the cable'}.`); }
           if (seen.waitedAt && !seen.reachedAt && !seen.promptedAt && Date.now() - seen.waitedAt > times.wifiAloneS * 1000) {
             seen.promptedAt = Date.now();
             // An instruction, not a question: Play may reach the Quest at any moment and ask its own Enter question.
@@ -257,7 +272,7 @@ function watchWifiPlay({ run, api, readings, instruction, times }, previous) {
       }
     } catch (error) { if (!signal.aborted) readings.record(`WiFi Play watch stopped: ${error.message}`); }
   })();
-  return { seen, stop: async () => { halt.abort(); await loop; } };
+  return { seen, stop: async () => { halt.abort(); await loop; count?.end(); } };
 }
 
 function answeredBy(seen) {
@@ -289,7 +304,7 @@ async function wifiStep(ctx) {
       beforeStart: async () => {
         readings.set('wifi asleep', 'wifi');
         await ask('Unplug the USB cable, take the headset off and set it down. Do not touch it again until asked. Continue when its screen is dark.', ['Screen is dark']);
-        await readings.hold('wifi asleep', times.legS, 'wifi', 'Wi-Fi: asleep');
+        await readings.hold('wifi asleep', times.legS, 'wifi', 'Wi-Fi: asleep', 'Pressing Play over Wi-Fi.');
         readings.set('wifi play', 'wifi');
         watch = watchWifiPlay(ctx, await run.state());
       },
@@ -310,14 +325,14 @@ async function recoveryRound(ctx, round) {
   const { readings, ask, instruction, times } = ctx;
   if (round === 1) await ask('Plug the Quest in by USB and leave it off your head. Leave the cable in for this step.', ['Ready'], { question: 'Leave USB connected and keep the headset off' });
   readings.set(round > 1 ? 'restarting' : 'baseline', 'cable');
-  const ready = await readings.until(onCable, round > 1 ? times.restartS : times.legS, round > 1 ? 'Recovery: restarting' : 'Recovery: Cable');
+  const ready = await readings.until(onCable, round > 1 ? times.restartS : times.legS, round > 1 ? 'Recovery: restarting' : 'Recovery: Cable', 'No Cable yet. Reading the PC.');
   if (ready && round > 1) readings.set('baseline');
   // Before any command that can change the transport, so a later miss can be told from one that was already there.
   await snapshot(ctx, `Baseline${round > 1 ? ' after the restart' : ''}`);
   let play = { admitted: false, lines: [] }, connectedBy = null;
   if (ready) {
     const beforeSelect = await readings.inventory();
-    await readings.hold('wifi selected', 3 * times.pollMs / 1000, 'wifi', 'Recovery: WiFi selected');
+    await readings.hold('wifi selected', 3 * times.pollMs / 1000, 'wifi', 'Recovery: WiFi selected', 'Pressing WiFi Play.');
     const afterSelect = await readings.inventory();
     const wifiRows = inventory => inventory?.rows.filter(row => row.transport === 'wifi' && row.state === 'device').length ?? 0;
     readings.record(`Selecting WiFi (reads only): adb before ${beforeSelect ? describeInventory(beforeSelect) : 'unreadable'}; after ${afterSelect ? describeInventory(afterSelect) : 'unreadable'}${wifiRows(afterSelect) > wifiRows(beforeSelect) ? '. The WiFi reads connected adb to the remembered Quest' : ''}.`);
@@ -328,7 +343,7 @@ async function recoveryRound(ctx, round) {
     const fresh = await readings.read({ connection: 'cable', fresh: true });
     if (onCable(fresh.sample)) connectedBy = 'at the fresh read that choosing Cable makes';
     else {
-      const hit = await readings.until(onCable, times.settleS, 'Recovery: back to Cable');
+      const hit = await readings.until(onCable, times.settleS, 'Recovery: back to Cable', 'No Cable yet. Reading the PC.');
       if (hit) connectedBy = `${Math.round(hit.t - fresh.sample.t)} s after choosing Cable, by the 3-second reads`;
     }
   }
@@ -346,14 +361,14 @@ async function recoveryRound(ctx, round) {
   readings.record(`Disconnected press: before it adb showed ${eligible ? 'one offline USB row, so the panel may reconnect that transport' : 'no single offline USB row, so the press could only read again'}; it answered ${pressed.sample.badge}; adb after: ${pressed.inventory ? describeInventory(pressed.inventory) : 'unreadable'}.`);
   readings.set('after press', 'cable');
   let recovered = onCable(pressed.sample) ? `by the Disconnected press (${eligible ? 'a reconnect of the offline transport was possible' : 'a fresh read'})` : null;
-  if (!recovered) { const hit = await readings.until(onCable, times.legS, 'Recovery: after the press'); if (hit) recovered = `${Math.round(hit.t - pressed.sample.t)} s after the Disconnected press`; }
+  if (!recovered) { const hit = await readings.until(onCable, times.legS, 'Recovery: after the press', 'Pressing Play over the cable.'); if (hit) recovered = `${Math.round(hit.t - pressed.sample.t)} s after the Disconnected press`; }
   const playAfter = await tryPlay(ctx, 'cable');
   const wifiAfter = await readings.read({ connection: 'wifi', leg: 'after press' });
   readings.record(`After the press: Cable Play ${playAfter.admitted ? 'reached the Quest' : `was refused (${playAfter.reason})`}; WiFi read ${wifiAfter.sample.badge}.`);
   if (!recovered) {
     await ask('Cable is still Disconnected. Unplug the USB cable, plug it back in, then continue.', ['Replugged']);
     readings.set('replugged', 'cable');
-    const back = await readings.until(onCable, times.settleS, 'Recovery: replugged');
+    const back = await readings.until(onCable, times.settleS, 'Recovery: replugged', 'Still Disconnected. Ending this step.');
     readings.record(`After replugging: Cable ${back ? `read Connected at +${back.t} s` : `still Disconnected after ${times.settleS} s`}.`);
   }
   return { played: ready, tcpip: steps.tcpip, miss, recovered, recoveredBy: recovered ? (onCable(pressed.sample) ? 'press' : 'after press') : null, playAfter: playAfter.admitted };
@@ -369,11 +384,11 @@ async function recoveryStep(ctx) {
 }
 
 /** The check's runner: `begin(part)` says whether the person chose that part, and marks where it starts. */
-export async function connectionCheck(run, { step, api, ask: answer, reading, begin, instruction, signal, advance }, { readers = null, times = TIMES } = {}) {
+export async function connectionCheck(run, { step, api, ask: answer, reading, begin, instruction, countdown, signal, advance }, { readers = null, times = TIMES } = {}) {
   const adb = readers ? null : await panelAdb(run.workspace);
   if (!readers && !adb) throw new Error(ADB_MISSING);
   readers ??= machineReaders(adb);
-  const readings = new Readings(run, { api, readers, signal, times, instruction }), stops = [], moves = [];
+  const readings = new Readings(run, { api, readers, signal, times, instruction, countdown }), stops = [], moves = [];
   const ctx = { run, api, readers, readings, step, ask: answer, reading, instruction, signal, times };
   const found = { samples: readings.samples, plays: {}, wifi: null, recovery: null };
   readings.start();
@@ -402,5 +417,7 @@ export async function connectionCheck(run, { step, api, ask: answer, reading, be
     await part('wifi', 'Wi-Fi', async () => { found.wifi = await wifiStep(ctx); });
   } finally { await readings.stop(); }
   const { lines, faults } = connectionVerdicts(found);
-  return { phases: [], results: [...lines, ...stops, ...moves], faults };
+  // Each answer under the step that reads it, so each step shows its own result.
+  const stepOf = text => /^Wi-Fi Play/.test(text) ? 'wifi' : /^Cable back after Wi-Fi/.test(text) ? 'recovery' : 'cable';
+  return { phases: [], results: [...lines, ...stops, ...moves], faults: faults.map(text => ({ part: stepOf(text), text })) };
 }
