@@ -28,12 +28,14 @@ export interface CountdownProps extends Omit<HTMLAttributes<HTMLSpanElement>, 'c
   seconds: number;
   /** The wait can end sooner than this: the label says "at most" instead of "left". */
   upTo?: boolean;
+  /** The test window's size: 28 px, with no label, since a wait that can end sooner simply ends. */
+  large?: boolean;
 }
 
 /** The time left of a timed wait as m:ss with its label. A timer is never spoken each second. */
-export function Countdown({ seconds, upTo, className, ...rest }: CountdownProps) {
+export function Countdown({ seconds, upTo, large, className, ...rest }: CountdownProps) {
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-  return <span role="timer" {...rest} className={join('ds-countdown', className)}>
-    <span className="ds-countdown-time">{time}</span><span className="ds-countdown-label">{upTo ? 'at most' : 'left'}</span>
+  return <span role="timer" {...rest} className={join('ds-countdown', large && 'ds-countdown-large', className)}>
+    <span className="ds-countdown-time">{time}</span>{!large && <span className="ds-countdown-label">{upTo ? 'at most' : 'left'}</span>}
   </span>;
 }

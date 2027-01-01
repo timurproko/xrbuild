@@ -1,14 +1,32 @@
-const errorCopy: [RegExp, string][] = [
-  [/workspace packages no longer match its lockfile/i, 'Choose Rebuild'],
-  [/no longer ready\. See Prerequisites|platform-tools \(adb\) are missing/i, 'A prerequisite is no longer ready'],
-  [/no Quest|connect (?:one |a )?Quest|not connected over USB|USB debugging|allow debugging/i, 'Connect the headset by USB and allow debugging'],
-  [/same Wi-Fi|no .*Wi-Fi/i, 'Connect the headset and PC to the same Wi-Fi'],
-  [/did not draw|first (?:immersive )?frame|view was not confirmed/i, 'Put on the headset and check the app'],
-  [/workspace app|could not find the app/i, 'Choose an app'],
-  [/no hand|hand tracking/i, 'Turn on hand tracking and hold up a hand'],
+/** What broke in a few words, for the status line, and what to do about it, for the warning block under it. */
+export interface TestProblem { what: string; fix: string }
+const errorCopy: [RegExp, TestProblem][] = [
+  [/workspace packages no longer match its lockfile/i, { what: 'The workspace packages are out of date', fix: 'Choose Rebuild, then start again.' }],
+  [/no longer ready\. See Prerequisites|platform-tools \(adb\) are missing/i, { what: 'A prerequisite is no longer ready', fix: 'See Prerequisites, then start again.' }],
+  [/no Quest|connect (?:one |a )?Quest|not connected over USB|USB debugging|allow debugging/i, { what: 'No headset found', fix: 'Connect the headset by USB and allow debugging.' }],
+  [/same Wi-Fi|no .*Wi-Fi/i, { what: 'The headset is not on the PC’s Wi-Fi', fix: 'Connect the headset and the PC to the same Wi-Fi.' }],
+  [/browser.*(?:did not draw|view was not confirmed)|(?:did not draw|view was not confirmed).*browser/i, { what: 'The browser view was not confirmed', fix: 'Check the app in the browser window.' }],
+  [/did not draw|first (?:immersive )?frame|view was not confirmed/i, { what: 'The app did not draw on the headset', fix: 'Put on the headset to wake it, then try again.' }],
+  [/started after Stop/i, { what: 'The app started after Stop', fix: 'Stop should end the launch. See the log for the order of events.' }],
+  [/workspace app|could not find the app/i, { what: 'No app is chosen', fix: 'Choose an app.' }],
+  [/hand tracking did not start|no hand|hand tracking/i, { what: 'No hand tracking yet', fix: 'Hold one hand in front of the cameras. If it stays this way, see the log.' }],
 ];
+type Words = string | ((match: RegExpExecArray) => string);
 
-const cueCopy: [RegExp, string][] = [
+const cueCopy: [RegExp, Words][] = [
+  [/No hand seen yet/i, 'No hand seen yet'],
+  [/Waiting for hand tracking/i, 'Waiting for hand tracking to start'],
+  [/leave the headset off until asked/i, 'Leave the headset off until asked'],
+  [/put on the headset for the package checks/i, 'Put on the headset'],
+  [/checking the embedded server after (\d+) minutes/i, m => `Leave the headset off for ${m[1]} minutes`],
+  [/holding (VR|MR) for (\d+) s/i, m => `Holding ${m[1].toUpperCase()} for ${m[2]} s`],
+  [/moving the app to monitor (\d+) of (\d+)/i, m => `Moving the app to monitor ${m[1]} of ${m[2]}`],
+  [/^Open app on /i, 'Opening the app'],
+  [/^Relaunch app on /i, 'Closing and reopening the app'],
+  [/^Stop while the app is launching on /i, 'Pressing Stop while the app launches'],
+  [/^A second press while the app is launching on /i, 'Pressing Play twice while the app launches'],
+  [/^Each connected monitor in turn on /i, 'Moving the app between monitors'],
+  [/^Stopped\.?$/i, 'Stopped'],
   [/^App open$/i, 'App open'],
   [/take the headset off again/i, 'Take off the headset and leave the app open'],
   [/take the headset off and let it fall asleep/i, 'Take off the headset and wait for a dark screen'],
@@ -59,7 +77,6 @@ const cueCopy: [RegExp, string][] = [
   [/when did it change/i, 'When did it change?'],
   [/did it change within a second/i, 'Did it change within a second?'],
   [/restoring the Quest.s Wi-Fi/i, 'Restoring Wi-Fi'],
-  [/Checking the embedded server after 3 minutes/i, 'Leave the headset off for 3 minutes'],
   [/what you saw.*stays at Panel/i, 'Compare edges, text and your hand'],
   [/finding the XR Build control panel/i, 'Connecting to the control panel'],
   [/checking immersive entry|starting Dev server on the Wi-Fi link/i, 'Keep the headset plugged in'],
@@ -88,14 +105,24 @@ const cueCopy: [RegExp, string][] = [
   [/^required observations are missing/i, 'Some observations are missing'],
 ];
 
+const failure = (text: string, error: boolean) => error || /\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/|\b(?:Error|Exception):|\banswered \d{3}\b/i.test(text);
+
+/** What broke and what to do about it, from the engine's own text. */
+export function testProblem(text: string): TestProblem {
+  return errorCopy.find(([pattern]) => pattern.test(text))?.[1] ?? { what: 'The test could not continue', fix: 'See the log for details.' };
+}
+
+/** The window's one status line: what happens now, the question, the action to take or, when `error`, what broke. */
 export function testDialogMessage(text: string, error: boolean, question: boolean) {
-  const failed = error || /\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/|\b(?:Error|Exception):|\banswered \d{3}\b/i.test(text);
-  const copy = (failed ? errorCopy : cueCopy).find(([pattern]) => pattern.test(text))?.[1];
-  if (copy) return copy;
-  if (failed) return 'See the log for details';
+  if (failure(text, error)) return testProblem(text).what;
+  const found = cueCopy.find(([pattern]) => pattern.test(text));
+  if (found) return typeof found[1] === 'string' ? found[1] : found[1](found[0].exec(text)!);
   // A question is always shown in its own words, so the person knows what each answer means. Free-form tool progress can
   // contain identifiers and local details, so it is never shown.
   const line = text.trim().replace(/\s+/g, ' ');
   if (question && line) return line[0].toUpperCase() + line.slice(1).replace(/\.$/, '');
   return 'Running';
 }
+
+/** Whether a status line asks the person to do something, and so has no "Nothing to do" under it. */
+export const asksToAct = (message: string) => /^(?:put on|take off|wear|keep|hold|move|look|point|pick up|press|unplug|plug|reconnect|connect|raise|lean|stop moving|you can stop|controllers down|restart|compare|unplug)\b|\?$/i.test(message);

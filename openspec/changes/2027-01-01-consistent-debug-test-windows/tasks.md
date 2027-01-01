@@ -1,0 +1,3 @@
+- [x] One window layout with one status line, the step count, whole-test dots and a result screen
+- [x] Whole-test substeps report for every check
+- [x] Gallery samples, unit and browser tests, docs/pc-checks.md

@@ -30,7 +30,7 @@ test('Debug Tests saves an Other answer (typed in What did you see?) from the di
     await wait(evaluate,`!!document.querySelector('input[aria-label="What did you see?"]')`);
     await evaluate(`document.querySelector('input[aria-label="What did you see?"]').focus()`);
     await send('Input.insertText',{text:answer});
-    await evaluate(`[...document.querySelectorAll('dialog button')].find(b=>b.textContent.trim()==='Record').click()`);
+    await evaluate(`[...document.querySelectorAll('dialog button')].find(b=>b.textContent.trim()==='Save').click()`);
     await wait(evaluate,`!document.querySelector('input[aria-label="What did you see?"]')`);
     assert.equal((await post('stop',{run:id})).status,200);
     await wait(evaluate,`!document.querySelector('dialog[aria-labelledby="test-run-title"]')`);

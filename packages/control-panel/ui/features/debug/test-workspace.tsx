@@ -10,7 +10,7 @@ import { testStatus } from './test-status.ts';
 import { runControlTarget, setRunControlTarget, type RunControlHost } from '../../design-system/run-control-target.ts';
 import { useStoredFlag, useStoredValue } from '../../shared/storage.ts';
 import type { CheckItem, CheckRun, TestState } from '../../shared/models/debug-tests.ts';
-import { RunModal } from './run-modal.tsx';
+import { RunModal, type RunResult } from './run-modal.tsx';
 import { TestRunControl } from './run-control.tsx';
 import { stepLabels } from './step-labels.ts';
 import { HeadsetNeed } from '../apps/headset-status.tsx';
@@ -33,6 +33,8 @@ const testCopy = (id: string) => /(?:^|\/)pc-test-[0-9a-f]{12}$/.test(id);
 function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
   const [state,setState]=useState(initial), [mode,setMode]=useState(initial.active?'test':(location.hash === '#test' ? 'test' : sessionStorage.getItem('debug.mode') || 'overlay'));
   const [id,choose]=useState(initial.active?.check ?? sessionStorage.getItem('debug.tests.case') ?? 'inputs'),[part,setPart]=useState(initial.active?.part ?? 'all'),[platformChoice,setPlatformChoice]=useStoredValue('debug.tests.platform'),[foldedGroups,setFoldedGroups]=useStoredValue('debug.tests.folded');
+  // The run the window last showed, and the result screen of a run that ended by itself, which stays until Close.
+  const [lastRun,setLastRun]=useState<string|null>(null), [closedRun,setClosedRun]=useState<string|null>(null);
   const [returnCount,markReturn]=useState(0), caseList=useRef<HTMLDivElement>(null), revealCase=useRef(false);
   const [prerequisitesFolded,setPrerequisitesFolded]=useStoredFlag('debug.tests.prerequisitesCollapsed'), [quest,setQuest]=useState<QuestState|null>(null);
   const [app,setApp]=useState(initial.active?.app ?? localStorage.getItem('panel.selected') ?? ''), [search,setSearch]=useState<string|null>(null),[tab,setTab]=useState('steps'),[pathMenu,setPathMenu]=useState(false),[deleteAll,setDeleteAll]=useState(false),[pending,setPending]=useState(false),[linkError,setLinkError]=useState('');
@@ -67,6 +69,8 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
     : unmet.state==='missing' && unmet.installable ? `${unmet.update ? 'Update' : unmet.verb ? VERB_HELD[unmet.verb] : 'Install'} ${unmet.label} first` : `${unmet.label}: ${unmet.detail ?? 'not ready'}`;
   // Each step shows the newest result that reached it on the platform and app chosen in Run, selected or not.
   const labels = stepLabels(spec, history.filter(r=>r.platform===platform && r.app===app), run?.status==='Running' && run.check===spec.id ? run : null);
+  // Stop closes the window at once; a run that ended by itself leaves its result, whichever way it ended.
+  const finished=!run && lastRun!==closedRun ? state.history.find(r=>r.id===lastRun && r.outcome!=='stopped' && r.outcome!=='running') : undefined;
   const running=run?.status==='Running', showing=mode==='test' || !!run, stateLabel=running?testStatus(run!).label:state.busy?'Busy':warnings.includes('Choose a workspace app.')?'Choose app':warnings.length || (held && !checking) || questBlock || linkError?'Not ready':checking?'Refreshing':'Ready';
   // Reads can finish out of order: one shows unless a read started after it already shows. Showing only the latest read
   // started would keep the page at an old step for as long as panel events start reads faster than one finishes, as a
@@ -83,6 +87,7 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
   // A running test is read at least once a second even without events, so one the page never received leaves it behind
   // for no longer than that.
   useEffect(()=>{if(!running)return;const timer=setInterval(()=>{if(Date.now()-asked.current>=1000)void refresh().catch(e=>setLinkError(e.message));},250);return ()=>clearInterval(timer);},[running]);
+  useEffect(()=>{if(run)setLastRun(run.id);},[run?.id]);
   useEffect(()=>{if(run){setMode('test');choose(run.check);setApp(run.app);setPart(run.part);consoleDrawer()?.hide();}},[run?.id]);
   useEffect(()=>{sessionStorage.setItem('debug.tests.case',id);},[id]);
   useEffect(()=>{
@@ -151,6 +156,7 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
       {(linkError || state.error) && <EmptyState error role="alert">{linkError || state.error}</EmptyState>}</Stack>
     </>}
     {running && <RunModal run={run} spec={spec} pending={pending} clock={clock} answer={answer=>void action(()=>testApi('/answer',{run:run.id,prompt:run.prompt?.id,answer}),true)} />}
+    {finished && <RunModal run={finished} spec={state.catalog.find(c=>c.id===finished.check) ?? spec} pending={false} answer={()=>{}} result={{outcome:finished.outcome as RunResult['outcome'],close:()=>setClosedRun(finished.id)}} />}
     {deleteAll && <ConfirmDeleteAll count={history.length} test={spec.title} close={()=>setDeleteAll(false)} confirm={()=>{setDeleteAll(false);void action(async()=>{const {failed}=await testApi<{failed:{run:string;reason:string}[]}>('/delete-all',{check:spec.id});if(failed.length)notify(`${failed.length} ${failed.length===1?'result':'results'} could not be deleted and stay listed: ${failed.map(f=>f.reason).join('; ')}`);});}}/>}
     {pathMenu && <PathDialog runs={history} close={()=>setPathMenu(false)}/>}
   </>;
