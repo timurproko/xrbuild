@@ -288,8 +288,16 @@ export function partsHold(manifest: Manifest | undefined, sent: { build: string;
   return !!manifest && manifest.partBytes <= MIB && sent.length === manifest.parts && decoded.length === manifest.parts
     && sent.every((request, i) => request.build === manifest.build && request.part === i) && decoded.every((bytes, i) => bytes <= manifest.partBytes && (i === decoded.length - 1 || bytes === manifest.partBytes));
 }
+/** The longest task that started in the window from the transfer's first request to the first live paint. */
+export function worstIn(tasks: { at: number; ms: number }[], from: number, to: number) {
+  return Math.max(0, ...tasks.filter(task => task.at >= from && task.at <= to).map(task => task.ms));
+}
 type Look = { marker: string | undefined; size: number[]; box: number[] };
 /** Whether the canvas after the frames arrive is the one drawn before, at its size, with the hand painted in the same place. */
+export function laterHolds(first: Look, later: Look) {
+  const [w0, h0, w1, h1] = [first.box[2] - first.box[0], first.box[3] - first.box[1], later.box[2] - later.box[0], later.box[3] - later.box[1]];
+  return Math.abs(w0 - w1) <= 2 && Math.abs(h0 - h1) <= 2 && later.box[0] - first.box[0] > 10 && Math.abs(later.box[1] - first.box[1]) <= 1 && later.marker === first.marker;
+}
 export function handoffHolds(before: Look, after: Look) {
   return after.marker === before.marker && after.size.every((side, i) => side === before.size[i]) && after.box.every((edge, i) => Math.abs(edge - before.box[i]) <= 1);
 }
@@ -298,7 +306,8 @@ test('a Hands take whose frames are over the production batch limit arrives in b
   await withBrowser(async session => {
     const { send, evaluate } = session;
     // The first answer is held until the still is drawn, as for a slow take. Requests and sizes are noted without the viewer waiting on a second read of a body.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.skeleton = { sent: [], manifest: null, decoded: [], pending: 0, served: 0, serialized: [], opened: 0, closed: 0 }; window.longTasks = []; window.frameGaps = [];
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.skeleton = { sent: [], manifest: null, decoded: [], pending: 0, served: 0, serialized: [], opened: 0, menuOpenings: 0, menuWhilePending: 0 };
+      { let open = false; new MutationObserver(() => { const now = document.querySelectorAll('[role=menu]:not([hidden])').length > 0; if (now && !open) { window.skeleton.menuOpenings++; if (window.skeleton.pending > 0) window.skeleton.menuWhilePending++; } open = now; }).observe(document, { subtree: true, childList: true, attributes: true }); } window.longTasks = []; window.frameGaps = [];
       new PerformanceObserver(list => list.getEntries().forEach(e => window.longTasks.push({ at: e.startTime, ms: Math.round(e.duration) }))).observe({ entryTypes: ['longtask'] });
       { let last = performance.now(); const tick = now => { window.frameGaps.push({ at: now, ms: Math.round(now - last) }); last = now; requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
       const nativeFetch = window.fetch;
@@ -311,7 +320,7 @@ test('a Hands take whose frames are over the production batch limit arrives in b
           response.clone().text().then(text => { window.skeleton.serialized.push(text.length); const body = JSON.parse(text);
             if (body.batched) window.skeleton.manifest = body.batched; else if (typeof body.data === 'string') window.skeleton.decoded.push(atob(body.data).length); });
           return response;
-        } finally { window.skeleton.pending--; window.skeleton.served++; window.skeleton.closed = performance.now(); } };` });
+        } finally { window.skeleton.pending--; window.skeleton.served++; } };` });
     const ui = await drawer(session, panel.url, 1);
     await ui.press(tile('Huge'));
     const CANVAS = `${VIEWER}.querySelector('.shot-stage > canvas.rec-skeleton')`;
@@ -329,33 +338,49 @@ test('a Hands take whose frames are over the production batch limit arrives in b
     await evaluate('window.releaseFirst()');
     await ui.until('window.skeleton.opened > 0', 'the transfer starts');
     const running = 'window.skeleton.served === 0 || window.skeleton.pending > 0 || (window.skeleton.manifest !== null && window.skeleton.decoded.length < window.skeleton.manifest.parts)';
-    let flips = 0, duringTransfer = 0;
+    let flips = 0;
     while (await evaluate(running)) {
-      const pending = await evaluate('window.skeleton.pending > 0') as boolean, began = Date.now();
+      const began = Date.now();
       await ui.press(MORE);
       await ui.until(OPEN, 'the menu opens under the press');
       assert.ok(Date.now() - began < 1000, 'a press is visibly answered within a second while frames arrive');
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
       await ui.until(`!(${OPEN})`, 'the menu closes');
-      flips++; if (pending) duringTransfer++;
+      flips++;
       if (flips > 3000) assert.fail('the frames never finished arriving');
     }
     await ui.until(`${PLAY} === 'Pause'`, 'the take plays');
-    type Seen = { manifest: Manifest; sent: { build: string; part: number }[]; decoded: number[]; serialized: number[]; opened: number; closed: number; longTasks: { at: number; ms: number }[]; gaps: { at: number; ms: number }[] };
+    type Seen = { manifest: Manifest; sent: { build: string; part: number }[]; decoded: number[]; serialized: number[]; opened: number; menuOpenings: number; menuWhilePending: number; longTasks: { at: number; ms: number }[]; gaps: { at: number; ms: number }[] };
+    // The first live paint: two display frames after the take plays, with the observers given a moment to report.
+    const livePaint = await evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(performance.now()))))') as number;
+    await new Promise(resolve => setTimeout(resolve, 200));
     const seen = await evaluate(`({ ...window.skeleton, longTasks: window.longTasks, gaps: window.frameGaps.slice(1) })`) as Seen;
     assert.ok(partsHold(seen.manifest, seen.sent, seen.decoded), `the parts are one build's, in order, within 1 MiB decoded: ${JSON.stringify({ manifest: seen.manifest, decoded: seen.decoded })}`);
     assert.equal(partsHold(seen.manifest, seen.sent, seen.decoded.map((bytes, i) => i === 1 ? MIB + 1 : bytes)), false, 'an oversized part fails the check');
     assert.equal(partsHold({ ...seen.manifest, build: 'other' }, seen.sent, seen.decoded), false, 'parts of another build fail the check');
-    assert.ok(seen.manifest.parts >= 3 && duringTransfer > 0, `several parts arrived while ${duringTransfer} presses were answered`);
-    const windowed = <T extends { at: number }>(list: T[]) => list.filter(item => item.at >= seen.opened && item.at <= seen.closed + 50);
-    const worst = Math.max(0, ...windowed(seen.longTasks).map(task => task.ms)), gap = Math.max(0, ...windowed(seen.gaps).map(entry => entry.ms));
-    console.log(JSON.stringify({ proof: 'batched-panel-responsiveness', parts: seen.manifest.parts, partBytesDecodedMax: Math.max(...seen.decoded), serializedResponseBytes: seen.serialized, serializedTotal: seen.serialized.reduce((a, b) => a + b, 0), menuPressesAnswered: flips, answeredWhilePending: duringTransfer, transferMs: Math.round(seen.closed - seen.opened), longTasksInTransfer: windowed(seen.longTasks), longTaskMaxMs: worst, frameGapMaxMs: gap }));
-    assert.ok(worst <= 200, `no long task over 200 ms during the transfer: ${JSON.stringify(windowed(seen.longTasks))}`);
+    assert.ok(seen.manifest.parts >= 3 && seen.menuWhilePending > 0, `several parts arrived while ${seen.menuWhilePending} menu openings happened with a request pending`);
+    const windowed = <T extends { at: number }>(list: T[]) => list.filter(item => item.at >= seen.opened && item.at <= livePaint);
+    const worst = worstIn(seen.longTasks, seen.opened, livePaint), gap = Math.max(0, ...windowed(seen.gaps).map(entry => entry.ms));
+    console.log(JSON.stringify({ proof: 'batched-panel-responsiveness', parts: seen.manifest.parts, partBytesDecodedMax: Math.max(...seen.decoded), serializedResponseBytes: seen.serialized, serializedTotal: seen.serialized.reduce((a, b) => a + b, 0), menuPressesAnswered: flips, openedWhilePending: seen.menuWhilePending, menuOpenings: seen.menuOpenings, transferToFirstPaintMs: Math.round(livePaint - seen.opened), longTasksInTransfer: windowed(seen.longTasks), longTaskMaxMs: worst, frameGapMaxMs: gap }));
+    assert.ok(worst <= 200, `no long task over 200 ms from the first request to the first live paint: ${JSON.stringify(windowed(seen.longTasks))}`);
+    assert.ok(worstIn([...seen.longTasks, { at: livePaint - 20, ms: 250 }], seen.opened, livePaint) > 200, 'a stall just before the first live paint fails the check');
     // The hand is painted in the canvas the still was drawn in, at its size and in the same place; a replaced canvas or another pose would not pass.
     const after = await look();
     assert.ok(handoffHolds(before, after), `the same canvas, size and pose: ${JSON.stringify({ before, after })}`);
     assert.equal(handoffHolds(before, { ...after, marker: undefined }), false, 'a replaced canvas fails the check');
     assert.equal(handoffHolds(before, { ...after, box: after.box.map(edge => edge + 20) }), false, 'another pose fails the check');
+    // The last tenth of the take holds the hand aside; seeking there paints that articulation on the same canvas, and the start paints the first again.
+    const firstPose = await evaluate(`${CANVAS}.dataset.pose`) as string;
+    await evaluate(`${VIEWER}.querySelector('[aria-label="Position"]').focus()`);
+    await key(session, 'End');
+    await ui.until(`${CANVAS}.dataset.pose !== ${JSON.stringify(firstPose)}`, 'the later pose is painted');
+    const later = await look();
+    assert.ok(laterHolds(before, later), `the hand is painted where the take has it later, in the same canvas: ${JSON.stringify({ before, later })}`);
+    assert.equal(laterHolds(before, after), false, 'leaving the first pose up fails the check');
+    const mirrored = 2 * before.box[0] - later.box[0];
+    assert.equal(laterHolds(before, { ...later, box: [mirrored, later.box[1], mirrored + later.box[2] - later.box[0], later.box[3]] }), false, 'the hand drawn on the wrong side fails the check');
+    await key(session, 'Home');
+    await ui.until(`${CANVAS}.dataset.pose === ${JSON.stringify(firstPose)}`, 'the first pose returns');
     const dir = process.env.XRB_PROOF_PICS;
     if (dir) for (const [name, width, height] of [['laptop-1366x768', 1366, 768], ['narrow-390x844', 390, 844]] as const) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
