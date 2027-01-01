@@ -2134,9 +2134,16 @@ test('AI keeps a known unconfigured state during reload, offers restart after fa
     await evaluate(`window.__aiServicesRecovery = 'restart'`);
     await until(`!!${notice}?.querySelector('button')`);
     assert.deepEqual(await evaluate(`[${notice}.querySelector('.item-message').textContent, ${notice}.classList.contains('tone-warn'), ${notice}.querySelector('button').textContent, !!${configure}, ${aiFields}]`), ['AI is not loaded. Restart the panel to use it.', true, 'Restart', false, []]);
-    const restart = await serviceSpacing();
-    t.diagnostic(`App AI service (restart): ${JSON.stringify(restart)} CSS px`);
-    assert.deepEqual(restart, [16, 16]);
+    // Below 758 px a card's padding narrows to 12 px. Without a set size the browser's own window, which differs between
+    // computers, chose the layout.
+    const restart: number[][] = [];
+    for (const width of [1280, 700]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      await until(`innerWidth === ${width}`);
+      restart.push(await serviceSpacing());
+    }
+    t.diagnostic(`App AI service (restart) at 1280 and 700 px: ${JSON.stringify(restart)} CSS px`);
+    assert.deepEqual(restart, [[16, 16], [16, 16]]);
     await evaluate(`${notice}.querySelector('button').click()`);
     await until(`window.__restart?.confirm === true`);
     await evaluate(`window.__aiServicesAway = false`);

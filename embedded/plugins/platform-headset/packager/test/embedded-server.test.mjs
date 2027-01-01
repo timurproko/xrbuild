@@ -14,8 +14,11 @@ import {embeddedPort} from '../src/mobile-build.mjs';
 const exec = promisify(execFile);
 const javaHome = process.env.XRB_TEST_JAVA_HOME || process.env.JAVA_HOME;
 const executable = name => javaHome ? path.join(javaHome,'bin',process.platform==='win32'?name+'.exe':name) : name;
+// javac starts a cold JVM. The whole test takes 3 to 11 s on hosted runners, but on a loaded one, while this package's
+// other test files start their own JVMs alongside it, javac alone ran past 20 s. The allowance only bounds a hung compile.
+const COMPILE_MS = 60000;
 
-test('captain request: embedded server serves the app and rejects other hosts and traversal', {timeout:30000}, async t => {
+test('captain request: embedded server serves the app and rejects other hosts and traversal', {timeout:COMPILE_MS+30000}, async t => {
  const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
  const root=await temporaryDirectory(t,{prefix:'headset-server'}),pkg='com.xrbuild.embeddedcheck',port=embeddedPort(pkg);
  const java=path.join(root,...pkg.split('.'));await fs.mkdir(java,{recursive:true});
@@ -27,7 +30,7 @@ test('captain request: embedded server serves the app and rejects other hosts an
  const server=path.join(java,'EmbeddedServer.java'),main=path.join(java,'ServerCheck.java');
  await fs.writeFile(server,source);
  await fs.writeFile(main,`package ${pkg};\nimport java.nio.file.*;\nclass ServerCheck { public static void main(String[] args) throws Exception { Path root=Path.of(args[0]); EmbeddedServer.Assets assets=name -> Files.newInputStream(root.resolve(name)); EmbeddedServer.start(assets); System.out.println("ready"); System.out.flush(); while (System.in.read() == 'r') { EmbeddedServer.stop(); EmbeddedServer.start(assets); System.out.println("ready"); System.out.flush(); } EmbeddedServer.stop(); } }\n`);
- await exec(executable('javac'),['-d',root,server,main],{timeout:20000});
+ await exec(executable('javac'),['-d',root,server,main],{timeout:COMPILE_MS});
  const child=spawn(executable('java'),['-cp',root,pkg+'.ServerCheck',assets],{stdio:['pipe','pipe','pipe'],windowsHide:true});
  t.after(()=>{child.stdin.end();child.kill();});
  const lines=createInterface({input:child.stdout});
