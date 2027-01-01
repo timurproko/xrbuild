@@ -28,8 +28,8 @@ The maintainer integration decision accepts these scenarios:
     "JSON v3, v2 and native recordings open as before and the whole recorder suite passes.",
     "A saved binary take shows its still, steps frames, saves In and Out and refuses a changed file in Chrome."
   ],
-  "archiveDigest": "e3586732d295eb9f286456e924e8d504b5652c13b6057f4bc3a7cef33b07568b",
-  "specDigest": "674f2102f160d32333bd11932cfffb25a99ab8c3d39a056f785a032628785606",
+  "archiveDigest": "1baf3c53ccca302d829c3e87ee944cfef60fca78188458665115e2efa41bbea1",
+  "specDigest": "834e7362f91c4f917afeb9b35f19a444864db67eec89ba4fc1cc724541d3264a",
   "tasksDigest": "d4208201da37eca11e8792b747d392f425a9ed7dd1bad4d4575f196f645c3984",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
