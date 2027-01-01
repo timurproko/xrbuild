@@ -81,7 +81,7 @@ test('while a Debug test asks its question, the header camera takes a photo, the
     const status = 'footer.ds-status-bar', recordings = `${status} [data-console-item="plugin-bundled-hand-recorder-recordings"]`;
     const drawer = '#ds-console', close = '#ds-console .ds-console-close', tile = '#activity-plugin-bundled-hand-recorder-recordings .ds-media-card';
     const viewer = 'dialog.shot-viewer', copyImage = 'dialog.shot-viewer [aria-label="Copy image"]';
-    const asking = `!!document.querySelector('${dialog}[open]')?.querySelector('.ds-dialog-instruction')?.textContent.includes(${JSON.stringify(QUESTION)})`;
+    const asking = `!!document.querySelector('${dialog}[open]')?.querySelector('.ds-dialog-instruction')?.textContent.includes('Can you see the app?')`;
     // The scrim's top and bottom edges on screen, the top of the status bar or open drawer below it, and the dialog's box.
     const layout = () => evaluate(`(()=>{const d=document.querySelector('${dialog}'),b=getComputedStyle(d,'::backdrop'),r=e=>e.getBoundingClientRect(),open=document.querySelector('${drawer}:not([hidden])');
       return {scrimTop:parseFloat(b.top),scrimBottom:innerHeight-parseFloat(b.bottom),floor:open?r(open).top:r(document.querySelector('${status}')).top,header:r(document.querySelector('header.ds-app-bar')).bottom,dialogTop:r(d).top,dialogBottom:r(d).bottom};})()`) as Promise<Record<string, number>>;

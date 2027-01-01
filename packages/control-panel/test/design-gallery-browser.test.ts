@@ -750,7 +750,7 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     }
     const blocked=sample('Blocked preparation');
     await evaluate(`Array.from(${blocked}.querySelectorAll('button')).find(b=>b.textContent==='Retry preparation').click()`);
-    await until(evaluate,`${blocked}.querySelector('.ds-dialog-instruction')?.textContent==='First launch: is the app immersive with hands?'`);
+    await until(evaluate,`${blocked}.querySelector('.ds-dialog-instruction')?.textContent==='Can you see the app and your hands?'`);
     await evaluate(`${blocked}.querySelector('.ds-dialog-corner-actions button').click()`);
     await until(evaluate,`!${blocked}.querySelector('dialog[open]')`);
     await openFixture('dialogs','state=icon-studio',navigate,f.url);
