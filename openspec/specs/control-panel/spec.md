@@ -2849,7 +2849,7 @@ A run SHALL report the same app version the Build tab shows for the selected pla
 
 ### Requirement: Advanced actions in the status bar More menu
 
-The status bar SHALL show More before its console tabs. Its More menu SHALL list available console visibility choices in Panels, followed by a separator when there are panel choices, then Rebuild and Restart. Restart SHALL stay listed and available when it is not needed, as Rebuild does. Unavailable actions SHALL be disabled with a reason. Restart SHALL be disabled while an app has started, and Rebuild SHALL be disabled while an app starts, runs or stops or a Rebuild runs.
+The status bar SHALL show More before its console tabs. Its More menu SHALL list available console visibility choices in Panels, a separator when there are any, then Rebuild and Restart. Restart SHALL stay listed and available when it is not needed, as Rebuild does. Unavailable actions SHALL be disabled with a reason. Hover text SHALL only give a reason. Restart SHALL be disabled while an app has started, and Rebuild SHALL be disabled while an app starts, runs or stops or a Rebuild runs.
 
 #### Scenario: Rebuilding everything
 - **WHEN** the person opens More and chooses Rebuild
@@ -2877,7 +2877,15 @@ The status bar SHALL show More before its console tabs. Its More menu SHALL list
 
 #### Scenario: Nothing needs a restart
 - **WHEN** the panel is up to date, nothing blocks Restart and the person opens More on any panel page
-- **THEN** Restart is available with the hover text Restart the panel, and choosing it restarts the panel
+- **THEN** Restart is available with no hover text, and choosing it restarts the panel
+
+#### Scenario: Rebuild available
+- **WHEN** nothing blocks Rebuild and the person rests the pointer on it in More
+- **THEN** no hover text shows
+
+#### Scenario: Reason to restart
+- **WHEN** the panel's code changed and nothing blocks Restart
+- **THEN** Restart's hover text is Panel code changed
 
 #### Scenario: A launch still starting
 - **WHEN** an app's launch has not reached running, or is stopping, and the person opens More
