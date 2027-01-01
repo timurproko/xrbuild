@@ -44,7 +44,7 @@ test('Prerequisites has equal centered rows and even outer gaps at both supporte
       })()`) as { before:{heights:number[];tops:number[];gaps:number[];offsets:number[]}; absent:{heights:number[];tops:number[]}; changed:{heights:number[];tops:number[]}; footer:boolean };
       const { before, absent, changed, footer } = geometry;
       assert.equal(footer,false,`${width}px: no footer after the checklist`);
-      // The page's own four needs, then Android platform-tools from the test's Prerequisites.
+      // Android platform-tools from the test's Prerequisites, then the page's own four needs.
       assert.equal(before.heights.length,5);
       assert.equal(new Set(before.heights).size,1,`${width}px row heights: ${before.heights}`);
       assert.ok(Math.abs(before.gaps[0]-before.gaps[1])<=1,`${width}px gaps: ${before.gaps}`);

@@ -10,6 +10,7 @@ import type { PackagerSetupStatus, PackagerSetupStep } from '../ui/shared/models
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { catalog, executeCheck, headsetPackageIdentity, preparationFor, prerequisitesFor, type CheckIO } from '@xr-build/pc-checks/engine';
 import { HttpError, readJson, sendJson } from './http.ts';
+import { runtimeBlock } from '../ui/shared/models/runtime-block.ts';
 import { brokenResult, missingResult, shareReading, stageOf } from './debug-test-readings.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { copyWindowsFile, requireFileCopyHost } from './debug-test-clipboard.ts';
@@ -26,7 +27,7 @@ try { $owner.Show(); $owner.Activate(); if ($d.ShowDialog($owner) -eq 'OK') { [C
 
 type SetupIdentity = Readonly<Record<string, string>>;
 /** XR Build Dev on the Quest connected by USB, as Headset reads it: null while no Quest answers there. */
-export type RuntimeState = { installed: boolean; outdated?: boolean; termsUrl?: string } | null | 'checking';
+export type RuntimeState = { installed: boolean; outdated?: boolean; termsUrl?: string; reason?: string; unverified?: true } | null | 'checking';
 /** The Quest connection as the Headset status shows it: `tools` is the adb the panel reaches the Quest through. */
 export type HeadsetState = { tools: boolean; runtime: RuntimeState };
 /**
@@ -157,6 +158,7 @@ export class DebugTests {
       items.push(adb?.state !== 'ready' ? { id: RUNTIME, label, state: 'blocked', detail: `Needs ${adbLabel} first` }
         : runtime === 'checking' ? { id: RUNTIME, label, state: 'blocked', detail: 'Checking the Quest' }
         : !runtime ? { id: RUNTIME, label, state: 'blocked', detail: 'Connect the Quest over USB to check' }
+        : runtimeBlock(runtime) ? { id: RUNTIME, label, state: 'blocked', detail: runtimeBlock(runtime)! }
         : runtime.installed && !runtime.outdated ? { id: RUNTIME, label, state: 'ready' }
         : { id: RUNTIME, label, state: 'missing', installable: true, ...(runtime.termsUrl ? { termsUrl: runtime.termsUrl } : {}),
           ...(runtime.outdated ? { update: true, detail: 'Needs update' } : {}) });

@@ -407,7 +407,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       headset: async () => {
         const status = await panel.headsetStatus('cable'), runtime = status.runtime;
         return { tools: status.tools && !status.setup, runtime: !status.quest || status.quest.transport !== 'usb' || status.problem ? null
-          : runtime ? { installed: runtime.installed, termsUrl: runtime.termsUrl, ...(runtime.outdated ? { outdated: true } : {}) } : 'checking' };
+          : runtime ? { installed: runtime.installed, termsUrl: runtime.termsUrl, ...(runtime.outdated ? { outdated: true } : {}),
+            ...(runtime.reason ? { reason: runtime.reason } : {}), ...(runtime.unverified ? { unverified: true as const } : {}) } : 'checking' };
       },
       installRuntime: async (acceptTerms, update) => {
         if (update) await panel.headsetRuntimeRemove('cable');

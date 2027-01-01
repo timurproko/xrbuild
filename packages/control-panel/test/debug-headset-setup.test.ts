@@ -71,6 +71,12 @@ test('a Debug Test lists what it needs installed and refuses Play until every it
   assert.deepEqual((await listed({ check: 'mode', platform: 'headset', part: 'all' })).items.map(item => [item.label, item.state, item.installable, item.termsUrl]), [
     ['Android platform-tools (adb)', 'ready', undefined, undefined], ['XR Build Dev on the Quest', 'missing', true, 'https://example.com/meta-license'],
   ]);
+  // XR Build Dev that could not be checked offers no Install: its row names the reason and the fix, and holds Play.
+  app.panel.headsetStatus = async () => ({ tools: true, quest: { name: 'Quest 3', transport: 'usb' }, reason: null, problem: false,
+    runtime: { installed: false, termsUrl: 'https://example.com/meta-license', unverified: true, reason: 'XR Build Dev could not be checked: Java JDK is not installed' } });
+  const unverified = await listed({ check: 'mode', platform: 'headset', part: 'all' }), runtime = unverified.items.find(item => item.id === 'xr-build-dev');
+  assert.deepEqual([runtime?.state, runtime?.installable, runtime?.detail, unverified.ready],
+    ['blocked', undefined, 'XR Build Dev could not be checked: Java JDK is not installed. Install what is missing under Headset setup', false]);
   assert.deepEqual((await listed({ check: 'webxr-hands', platform: 'headset', part: 'browser' })).items, []);
   assert.deepEqual((await listed({ check: 'launch', platform: 'desktop', part: 'all' })).items, []);
 });
