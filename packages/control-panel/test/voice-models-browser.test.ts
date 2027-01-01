@@ -71,6 +71,8 @@ test('approved Models dialog requires acceptance and keeps settings available wh
       assert.equal(await evaluate(`document.querySelector('[data-status-working]').dataset.tooltip`), 'Downloading voice models is running: Jobs shows its progress');
       await capture('voice-models-fixture-downloading.png');
       await tab('generalTab');
+      await evaluate(`document.querySelector('[role="tab"][id^="app-subtab-"][id$="-generalTab"]').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await capture('voice-models-fixture-general.png');
       const listening = `document.querySelector('.app-settings-card [name="componentSettings.bundled:voice-assistant.listening"]')`;
       await evaluate(`${listening}.parentElement.querySelector('.dropdown-btn').click()`);
       await until(`!!Array.from(document.querySelectorAll('[role="option"]')).find(o => o.textContent.trim() === 'Push to talk')`);
