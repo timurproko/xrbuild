@@ -420,19 +420,31 @@ body[data-app-run="active"]:not([data-hands-session="live"]) :is(.hands-header-r
 body[data-test-run="active"] [data-app-run-header] { display: none !important; }
 body[data-app-run="active"]:not([data-test-run="active"]) #test-run-controls { display: none !important; }
 .ds-app-bar--wrap { height: auto; min-height: var(--top-h); flex-wrap: wrap; padding-block: var(--ds-space-8); }
-@media (max-width: 620px) {
+/* A stackable workspace stacks its sidebar above its content where the page stops fitting the window, instead of scrolling
+   sideways: below --ds-workspace-min, 758 px under 1200 px (the compact sidebar, the detail minimum, one gap and both sides'
+   inline space). A media query cannot read those tokens, so this width follows them by hand. */
+@media (width < 758px) {
   .ds-workspace-grid--stackable { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-8); }
-  .ds-workspace-grid--stackable > .ds-card-stack > :is(.card, .ds-card):not([data-flush]) { --card-block: var(--ds-space-12); --card-inline: var(--ds-space-12); padding: var(--card-block) var(--card-inline); }
+  .ds-workspace-grid--stackable > .ds-card-stack > :is(.card, .ds-card):not([data-flush]),
+  .ds-workspace-grid--stackable > .ds-workspace-flow .ds-card-stack > :is(.card, .ds-card):not([data-flush]) { --card-block: var(--ds-space-12); --card-inline: var(--ds-space-12); padding: var(--card-block) var(--card-inline); }
+  /* A card nested deeper in the content, such as the Apps tabbed card, keeps the top edge its page set for its tabs and
+     still lines up with the cards above and below it. */
+  .ds-workspace-grid--stackable > .ds-workspace-flow :is(.card, .ds-card):not([data-flush]) { --card-inline: var(--ds-space-12); padding-inline: var(--card-inline); }
   /* The sidebar's top edge stays the shared sidebar's: a heading row sits on it, as in Apps, so opening search moves nothing. */
   .ds-workspace-grid--stackable > .ds-workspace-sidebar { --card-block: var(--ds-space-12); --card-inline: var(--ds-space-12); padding-inline: var(--card-inline); padding-bottom: var(--card-block); }
   .ds-workspace-grid--stackable > .ds-workspace-sidebar { position: static; }
   .ds-workspace-grid--stackable > .ds-workspace-sidebar > .ds-sidebar-list { max-height: 138px; }
   .ds-workspace-grid--stackable > .ds-sidebar-splitter { display: none; }
   /* A hidden stackable workspace must not change the header of the view that replaced it. */
-  .ds-app-bar--wrap:has(~ .ds-workspace-grid--stackable:not([hidden])) {
-    min-width: 0; gap: var(--ds-space-4); padding-inline: var(--ds-space-8);
-  }
-  .ds-app-bar--wrap:has(~ .ds-workspace-grid--stackable:not([hidden])) .ds-run-control { position: static; transform: none; }
+  .ds-app-bar--wrap:has(~ .ds-workspace-grid--stackable:not([hidden])) { min-width: 0; }
+}
+@media (max-width: 620px) {
+  .ds-app-bar--wrap:has(~ .ds-workspace-grid--stackable:not([hidden])) { gap: var(--ds-space-4); padding-inline: var(--ds-space-8); }
+  /* Centred, the run control would cover the brand or the controls beside it, or, on a page that scrolls sideways
+     (Settings, Plugins), sit past the window's edge. It follows the brand instead, wherever the page put it, and what no
+     longer fits on the line wraps onto the next. */
+  .ds-app-bar--wrap > .ds-brand, .ds-app-bar--wrap .ds-run-control { order: -1; }
+  .ds-app-bar--wrap .ds-run-control { position: static; transform: none; }
 }
 .ds-product-menu, .panel-menu-button { display: inline-flex; align-items: center; gap: var(--ds-space-6); margin: 0; padding: var(--ds-space-2) var(--ds-space-4); border: 0; background: transparent; color: var(--ds-text-secondary); font: inherit; font-weight: var(--ds-font-weight-medium); }
 .ds-product-menu::after, .panel-menu-button::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
