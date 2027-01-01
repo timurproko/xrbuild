@@ -12,6 +12,7 @@ Voice Assistant needs a shared, verified download and portable packages so that 
 
 ### Modified capabilities
 - `voice-assistant`: Workspace model storage, managed serving, admission and offline packaging.
+- `build-pipeline`: Exact reviewed upstream path findings for pinned voice assets and Unicode-range path detection.
 
 ## Impact
 
