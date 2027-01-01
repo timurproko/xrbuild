@@ -71,7 +71,7 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   }
   const dropHandoff = () => {
     doc.querySelector('[data-status-bar-handoff]')?.remove();
-    if (doc.documentElement?.dataset) delete doc.documentElement.dataset.restartHandoff;
+    if (doc.documentElement?.dataset) { delete doc.documentElement.dataset.restartHandoff; delete doc.documentElement.dataset.restartDrawn; }
     doc.xrbStatusBar?.syncBlocked();
     handoff = false;
   };
@@ -137,6 +137,18 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   start(sinceNavigation ? view.performance.now() : 0);
   return {
     updateRestart,
+    /**
+     * After an Update, the page has drawn its content from what the page before it knew: it shows now, and Restarting stays
+     * up until `finish`'s content has loaded. A hidden page tells the page in view that it can switch (theme.js reads
+     * data-restart-drawn); a page loaded the held way lets the old frame go.
+     */
+    showKnown() {
+      if (disposed || !handoff || !updateRestart) return;
+      view.clearTimeout(timer); indicator.hidden = true;
+      revealContent();
+      if (doc.documentElement?.dataset) doc.documentElement.dataset.restartDrawn = '';
+      doc.xrbReleaseReloadFrame?.();
+    },
     finish(remainingContent) {
       if (initialFinished) return Promise.resolve();
       initialFinished = true; updateContent = remainingContent;

@@ -29,7 +29,7 @@ export function composeLayouts(layouts) {
  */
 export function createConsoleDebug({ origin, elements }) {
   const { box, profile, empty, card, none, warn, note } = elements;
-  const view = { status: null, cards: null, client: null, presetsModule: null, presets: null, library: null, mounted: null, key: '', loading: null, loaded: false };
+  const view = { status: null, cards: null, client: null, presetsModule: null, presets: null, library: null, seededOrder: null, mounted: null, key: '', loading: null, loaded: false };
   const projects = new Map(), fetching = new Set();
   /** What was chosen for the current run: its layouts and switch, gone with it. */
   let runChoice = null;
@@ -78,7 +78,9 @@ export function createConsoleDebug({ origin, elements }) {
   }
   /** Layouts composed as the overlay draws them: each card carries the items its layout leaves out (`hide`). */
   const composeShown = layouts => composeLayouts(layouts.map(layout => view.presetsModule.shownPreset(layout)));
-  const compositionOrder = doc => view.presetsModule.compositionPresets?.(doc) ?? doc.presets;
+  // A seeded view (seed below) has the library without its module, so it keeps the order the page before it composed in.
+  const compositionOrder = doc => view.presetsModule ? view.presetsModule.compositionPresets?.(doc) ?? doc.presets
+    : (view.seededOrder ?? []).flatMap(id => doc.presets.filter(preset => preset.id === id));
   /** The layouts an app's Debug tab shows: the chosen ones that still exist, else the saved default. */
   function layoutsOf(p) {
     const { layoutIds } = choiceOf(p), doc = view.presets, chosen = compositionOrder(doc).filter(x => layoutIds?.includes(x.id));
@@ -196,6 +198,14 @@ export function createConsoleDebug({ origin, elements }) {
     configure(next) { hooks = { ...hooks, ...next }; render(); },
     get available() { return !!view.status?.available; },
     get loaded() { return view.loaded; },
+    /** What an Update's new page draws the app's Debug settings from before it reads the panel (apps/last-known.js). */
+    known: () => view.loaded && view.status?.available && view.library && view.presetsModule
+      ? { status: view.status, library: view.library, order: compositionOrder(view.presets).map(preset => preset.id) } : null,
+    /** Draws from what the page before knew until this page's own load; the widgets wait for it, as they need the module. */
+    seed(known) {
+      if (view.loaded || view.loading || !known?.status?.available || !known.library?.document) return;
+      view.status = known.status; view.library = known.library; view.presets = known.library.document; view.seededOrder = known.order;
+    },
     /** Whether the app's runs draw the Debug overlay inside the app: on, with layouts chosen (the widgets here show either way). */
     overlayOn: (p) => !!choiceOf(p).on && selectionOf(p).length > 0,
     /** Turns the app's in-app overlay on or off. With no layout chosen it stays Off: nothing is chosen for it. */

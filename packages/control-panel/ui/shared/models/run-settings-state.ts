@@ -68,6 +68,7 @@ export interface PageRunSettings {
   monitor(id: string, handle: string): Promise<any>; overlay(id: string, enabled: boolean): Promise<any>; platform(id: string, platform: string): Promise<any>;
   library(id: string, edit: LibraryEdit | ((view: View) => LibraryEdit), revision?: string, expected?: string): Promise<any>; receipt(id: string): Promise<{ platform: string; revision: string; hands?: string }>;
   settled(id: string): Promise<any>; prefetch(id: string): void; previewViews(id: string): View[];
+  seed(id: string, view: View): void;
   refresh(id: string, options?: { forReceipt?: boolean }): Promise<any>;
   waitForWrites(id: string): Promise<void>;
 }
@@ -214,6 +215,8 @@ export function createRunSettings({ request, route, changed, surface = 'run', pr
   return {
     ensure, reload, settled, prefetch,
     previewViews: id => [...(apps.get(id)?.previews.values() ?? [])],
+    /** A view an Update's new page knew from the page before it: shown until a read replaces it, never over one read here. */
+    seed(id, view) { const app = of(id); if (!app.view && !app.reading && view?.platform) adopt(app, view); },
     /** Every app shown or being read is read again (a shared library changed). */
     reloadAll: options => Promise.allSettled([...apps].filter(([, app]) => known(app)).map(([id]) => reload(id, options))),
     /** One app's change notice: it is read again if it was shown or is being read. */

@@ -23,13 +23,14 @@ export function signalPreviewProjection(p, flat) {
   if (token) void api('POST', '/api/preview/projection', { route, token, projection }).catch(report);
 }
 
-export async function startManagedRun(p, mode, flat, request) {
+export async function startManagedRun(p, mode, flat, request, { headset = false } = {}) {
   const progress = reserveJobProgress();
   while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
   if (settingsWriter.entry(p.id)?.error) { renderSettingsStatus(); return; }
   const previousRun = state.run;
   const startedMs = Date.now();
-  state.run = { projectId: p.id, mode, flat, phase: 'starting', startedMs };
+  // `headset` lets Output show that it waits for the headset from the first frame, instead of being locked as a saved setting.
+  state.run = { projectId: p.id, mode, flat, phase: 'starting', startedMs, ...(headset ? { headsetStart: true } : {}) };
   // A new run starts from blank meters, as the run event does: the ended run's last status line said it drew frames.
   state.status = null; state.statsSince = null;
   renderDetail(true);
@@ -40,7 +41,7 @@ export async function startManagedRun(p, mode, flat, request) {
       const done = await followStartedJobInPlace(location.origin, started, {
         progress,
         quiet: true,
-        onRetry: () => startManagedRun(p, mode, flat, request),
+        onRetry: () => startManagedRun(p, mode, flat, request, { headset }),
         onJob(job) {
           state.jobs.set(job.id, job); renderJobsSoon();
           const run = state.run;

@@ -463,13 +463,15 @@ function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { recording
   // Hands is offered on its own: a run that also takes Mouse input still records Hands when only Hands is chosen.
   const target = capture?.targets.find(t => t.groups ? t.groups.hands === '' : t.eligible);
   // The poll reports elapsed time every 2 s; between polls the clock runs from the last reading so the status counts each second.
-  const reading = useRef({ at: Date.now(), ms: 0 }), [, tick] = useState(0);
-  useEffect(() => { reading.current = { at: Date.now(), ms: take?.elapsedMs ?? 0 }; }, [take?.id, take?.elapsedMs]);
+  // The reading is updated in an effect, after the render that first sees a new take: that render must not extend the previous reading's age onto the new take, so the reading names its take.
+  const reading = useRef({ at: Date.now(), ms: 0, id: '' }), [, tick] = useState(0);
+  useEffect(() => { reading.current = { at: Date.now(), ms: take?.elapsedMs ?? 0, id: take?.id ?? '' }; }, [take?.id, take?.elapsedMs]);
   useEffect(() => { if (!counting) return; const timer = setInterval(() => tick(n => n + 1), 500); return () => clearInterval(timer); }, [counting]);
   // Readings reach the page after varying delays, so a fresh one can land a little behind the running estimate: within a take the shown time never steps back.
   const shown = useRef({ id: '', ms: 0 });
   if (shown.current.id !== (take?.id ?? '')) shown.current = { id: take?.id ?? '', ms: 0 };
-  shown.current.ms = Math.max(shown.current.ms, Math.min(take?.maxMs ?? Infinity, reading.current.ms + (counting ? Date.now() - reading.current.at : 0)));
+  const current = reading.current.id === (take?.id ?? '');
+  shown.current.ms = Math.max(shown.current.ms, Math.min(take?.maxMs ?? Infinity, current ? reading.current.ms + (counting ? Date.now() - reading.current.at : 0) : take?.elapsedMs ?? 0));
   const second = Math.floor(shown.current.ms / 1000);
   useEffect(() => { setStatus?.(saving ? { saving: true } : recording ? { recordingMs: second * 1000 } : null); }, [recording, saving, second]);
   const disabled = !!pending || capture?.phase === 'saving' || (recording ? false : mode === 'photo' ? !state.photoCapture.available || state.photoCapture.busy : !target);
