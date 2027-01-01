@@ -1,6 +1,7 @@
 // Captures a take straight into its binary file (`<id>.xrtake`, see take-codec.mjs). The file is its own journal: each
-// finished second is appended as one checksummed chunk and synced at a checkpoint, so a take that is cut short keeps every
-// complete chunk and loses at most the last second. Nothing is written beside it.
+// finished block of 200 ms (five to a second, so no block crosses a second) is appended as one checksummed chunk and synced at a
+// checkpoint, so a take that is cut short keeps every complete chunk and, at the coordinator's cadence, loses at most the last second.
+// Nothing is written beside it.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -13,7 +14,7 @@ import { ordinaryDirectory, regular, writeAll } from './input-json.mjs';
 import { syncDirectory } from './capture-journal.mjs';
 import { openRecording } from './input-reader.mjs';
 import { boundIdentity, stillCollector, writeStill } from './take-still.mjs';
-import { CHUNK_HEADER, CHUNK_TARGET_BYTES, MAX_CHUNK_EVENTS, headFrame, indexFrame, encodeBody, encodeRecord, newMemory, frameChunk, inflateChunk, decodeRecords } from './take-codec.mjs';
+import { BLOCK_MS, CHUNK_HEADER, CHUNK_TARGET_BYTES, MAX_CHUNK_EVENTS, headFrame, indexFrame, encodeBody, encodeRecord, newMemory, frameChunk, inflateChunk, decodeRecords } from './take-codec.mjs';
 
 export async function createCaptureWriter(home,options) {
   const {tracks: suppliedTracks, id=randomUUID(),createdUtc=new Date().toISOString(),maxDurationSeconds=120,latenessMs=100,limits={}}=options;
@@ -36,7 +37,7 @@ export async function createCaptureWriter(home,options) {
   let chain=Promise.resolve(),watermark=-1,sequence=0,ordinal=0,count=0,queuedBytes=0,peakBytes=0,peakRecords=0,bytes=initialBytes,terminal=null,admitting=true,finishPromise=null,checkpointPromise=null,closed=false,cleanupVerified=false,checkpointMs=0;
   let records=[],open=null,rawBytes=0;
   const fail=(reason,offset=null)=>{terminal??={reason,offset}; if(offset!==null)terminal.offset=terminal.offset===null?offset:Math.min(terminal.offset,offset);admitting=false;};
-  // Writes the second in hand as one chunk. `open` notes what the index says about it.
+  // Writes the block in hand as one chunk. `open` notes what the index says about it.
   const flush=async()=>{
     if(!records.length)return; const raw=Buffer.concat(records),{frame,compressed}=await frameChunk(raw,records.length);
     await writeAll(handle,frame,position); chunks.push({at:position,compressed,raw:raw.length,events:records.length,firstMs:open.firstMs,lastMs:open.lastMs,firstClip:open.firstClip,lastClip:open.lastClip,trackFirst:open.trackFirst});
@@ -45,15 +46,15 @@ export async function createCaptureWriter(home,options) {
   const drain=()=>{ chain=chain.then(async()=>{
     pending.sort((a,b)=>a.event.offsetMs-b.event.offsetMs||a.ordinal-b.ordinal);
     while(pending.length&&pending[0].event.offsetMs<=watermark){
-      const item=pending.shift(); queuedBytes-=item.bytes; const event={...item.event,clipSequence:++sequence},second=Math.floor(event.offsetMs/1000);
-      // A chunk ends with its second, or earlier when it holds as many events or bytes as a reader decodes at once.
-      if(open&&(open.second!==second||records.length>=MAX_CHUNK_EVENTS||rawBytes+(item.encoded.body?.length??item.bytes)+256>CHUNK_TARGET_BYTES))await flush();
-      open??={second,firstMs:event.offsetMs,firstClip:event.clipSequence,trackFirst:tracks.map(()=>null)};
+      const item=pending.shift(); queuedBytes-=item.bytes; const event={...item.event,clipSequence:++sequence},block=Math.floor(event.offsetMs/BLOCK_MS);
+      // A chunk ends with its block, or earlier when it holds as many events or bytes as a reader decodes at once.
+      if(open&&(open.block!==block||records.length>=MAX_CHUNK_EVENTS||rawBytes+(item.encoded.body?.length??item.bytes)+256>CHUNK_TARGET_BYTES))await flush();
+      open??={block,firstMs:event.offsetMs,firstClip:event.clipSequence,trackFirst:tracks.map(()=>null)};
       open.lastMs=event.offsetMs; open.lastClip=event.clipSequence; open.trackFirst[item.index]??=event.offsetMs;
       const record=encodeRecord(item.index,event,item.encoded,memory.current); records.push(record); rawBytes+=record.length;
     }
-    // Nothing later than the watermark can belong to a finished second.
-    if(open&&watermark>=(open.second+1)*1000)await flush();
+    // Nothing later than the watermark can belong to a finished block.
+    if(open&&watermark>=(open.block+1)*BLOCK_MS)await flush();
   }).catch(e=>{fail('storage-write-failed');throw e;}); chain.catch(()=>{}); return chain; };
   // Closing is verified: the activity slot is released only once the file is really closed (closing a closed handle is a no-op).
   const release=async()=>{if(closed&&cleanupVerified)return;closed=true;admitting=false;await handle.close();cleanupVerified=true;};

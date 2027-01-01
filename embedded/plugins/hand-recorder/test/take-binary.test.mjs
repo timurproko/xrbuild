@@ -103,10 +103,21 @@ test('a take killed while recording opens with every complete chunk, without a p
   await fs.appendFile(files.take, Buffer.concat([Buffer.from('CHNK'), Buffer.from([255, 255, 0, 0, 9, 9])]));
   const reader = await openRecording(files.take), events = await all(reader);
   assert.equal(reader.header.complete, false); assert.equal(reader.header.stopReason, 'interrupted');
-  assert.equal(events.length, 180); assert.ok(events.every(e => e.offsetMs < 3000)); assert.equal(events.at(-1).clipSequence, 180); await reader.close();
+  assert.equal(events.length, 204, 'every block that closed by the 3.5 s checkpoint'); assert.ok(events.every(e => e.offsetMs < 3400)); assert.equal(events.at(-1).clipSequence, 204); await reader.close();
   assert.deepEqual((await fs.readdir(path.dirname(files.take))).filter(n => n.includes('partial')), []);
   const entry = await recoverCapture(home, id); assert.equal(entry.id, id); assert.equal((await new RecordingLibrary(home).list()).length, 1);
   assert.equal((await recoverCapture(home, id)).revision, entry.revision);
+});
+
+test('a take killed on the coordinator\'s own cadence keeps everything but about the last second, wherever the kill falls between checkpoints', async t => {
+  for (const kill of [2975, 3725, 4100, 4475]) {
+    const home = await scratch(t), child = spawn(process.execPath, [fileURLToPath(new URL('./take-cadence.fixture.mjs', import.meta.url)), home, String(kill)], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let error = ''; child.stderr.on('data', b => error += b); assert.equal(await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); }), 0, error);
+    const id = await fs.readFile(path.join(home, 'take-id'), 'utf8'), reader = await openRecording(new RecordingLibrary(home).paths(id).take), events = await all(reader);
+    assert.equal(reader.header.stopReason, 'interrupted'); await reader.close();
+    const lost = kill - events.at(-1).offsetMs; assert.ok(lost <= 1000, `killed at ${kill} ms, the take ends at ${events.at(-1).offsetMs} ms: ${lost} ms lost`);
+    events.forEach((e, i) => assert.equal(e.clipSequence, i + 1));
+  }
 });
 
 test('recovery refuses a take whose writer is still alive, and an abandoned take with no complete chunk leaves nothing', async t => {
@@ -282,7 +293,7 @@ test('a hand frame that the writer would refuse for its size is refused when it 
 });
 
 test('a chunk holds at most as many events as a reader builds at once, and a file that claims more is refused', async t => {
-  const m = track('mouse'), x = webxrTrack(), { file } = await record(t, [x], function* () { for (let i = 0; i < 9000; i++) { const e = webxrEvent(x, 0, 60); e.data.sample.hands = []; yield { ...e, trackSequence: i + 1, offsetMs: 10 + i * 0.05, sourceSequence: i + 1, clocks: { ...e.clocks, captureMs: 1010 + i * 0.05 }, data: { ...e.data, sample: { ...e.data.sample, sequence: i + 1, captureTimeMs: 1010 + i * 0.05 } } }; } }, 1);
+  const m = track('mouse'), x = webxrTrack(), { file } = await record(t, [x], function* () { for (let i = 0; i < 9000; i++) { const e = webxrEvent(x, 0, 60); e.data.sample.hands = []; yield { ...e, trackSequence: i + 1, offsetMs: 10 + i * 0.02, sourceSequence: i + 1, clocks: { ...e.clocks, captureMs: 1010 + i * 0.02 }, data: { ...e.data, sample: { ...e.data.sample, sequence: i + 1, captureTimeMs: 1010 + i * 0.02 } } }; } }, 1);
   const bytes = await fs.readFile(file), { chunks } = layout(bytes); assert.equal(chunks.length, 2); assert.equal(bytes.readUInt32LE(chunks[0] + 12), 8192);
   const reader = await openRecording(file); assert.equal(reader.stats.events, 9000); assert.equal((await all(reader)).length, 9000); await reader.close();
   const tiny = Buffer.concat([Buffer.from([0, 0]), Buffer.alloc(4), Buffer.from('{"trackId":"mouse"}')]); tiny.writeUInt32LE(19, 2);

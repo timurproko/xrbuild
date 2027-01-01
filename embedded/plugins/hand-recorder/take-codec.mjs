@@ -7,7 +7,9 @@
 // A finished file is told from one cut short by its footer, the index and seal in full: a file that has it, even with the
 // seal's own bytes damaged, is refused if anything in it is damaged, and a file without it is read up to its last intact chunk.
 //
-// A chunk holds the events of one second in global clip order and stands alone: the radius memory below restarts in each one,
+// A chunk is a durable block: the events of one 200 ms slice of the take (five to a second, so a chunk never crosses a second) in
+// global clip order. Production captures on a 500 ms lateness allowance and a 250 ms checkpoint cadence, so a killed take
+// keeps everything up to about a second before the kill. A chunk stands alone: the radius memory below restarts in each one,
 // so a chunk decodes with no other. Native hand frames and WebXR hand frames are stored as float32 tables; every other
 // event (gaps, mouse, keyboard, checkpoints, clock segments) is a side record holding its compact JSON, in the same order.
 import zlib from 'node:zlib';
@@ -18,6 +20,8 @@ export const MAGIC = Buffer.from('XRTAKE4\n');
 export const CHUNK_TAG = 'CHNK', INDEX_TAG = 'XIDX', SEAL_TAG = 'XEND', SEAL_BYTES = 8, CHUNK_HEADER = 20;
 /** A chunk's records, inflated, stay within this (one record is at most a track's event budget); the writer closes a chunk before it would pass it. */
 export const MAX_CHUNK_BYTES = 4 * 1024 * 1024, MAX_CHUNK_PAYLOAD = MAX_CHUNK_BYTES + 65536, CHUNK_TARGET_BYTES = 1024 * 1024;
+/** The span of a block, which divides the one-second seek groups of the layout. */
+export const BLOCK_MS = 200;
 /** The most events a chunk holds, so that what a reader builds from one chunk stays small however the bytes were packed. */
 export const MAX_CHUNK_EVENTS = 8192;
 const CRC_TABLE = (() => { const table = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ c >>> 1 : c >>> 1; table[n] = c >>> 0; } return table; })();

@@ -122,7 +122,7 @@ Storage SHALL remain under the server-resolved integration home's recordings dir
 
 ### Requirement: Binary take format for new recordings
 
-New recordings SHALL be saved as a binary take file with extension `.xrtake` and container version 4: a JSON head, checksummed deflate chunks of one second each (closed earlier when a second holds more than a reader builds at once), and an index and seal. Captured positions SHALL read back equal as float32, gaps, mouse and keyboard events SHALL keep their order, and nothing SHALL be dropped. Older formats SHALL stay readable through the same interface and SHALL NOT be converted.
+New recordings SHALL be saved as a binary `.xrtake` take (container version 4): a JSON head, checksummed deflate chunks of 200 ms (five to a one-second seek group), and an index and seal. Captured positions SHALL read back equal as float32, gaps, mouse and keyboard events SHALL keep their order, and nothing SHALL be dropped. Older formats SHALL stay readable through the same interface and SHALL NOT be converted.
 
 #### Scenario: Round trip
 - **WHEN** a take is written and opened
@@ -138,7 +138,7 @@ New recordings SHALL be saved as a binary take file with extension `.xrtake` and
 
 #### Scenario: Killed capture
 - **WHEN** a capture process ends before the take is finished
-- **THEN** the take file keeps every complete chunk, loses at most the last second, opens as interrupted and is published once by recovery, with no `.partial` folder
+- **THEN** the take file keeps every complete chunk, so that at the capture coordinator's normal cadence it loses at most the last second, opens as interrupted and is published once by recovery, with no `.partial` folder
 
 #### Scenario: Damaged finished take
 - **WHEN** a take that has its index and seal has a damaged chunk, index, trailing bytes or damaged seal bytes
