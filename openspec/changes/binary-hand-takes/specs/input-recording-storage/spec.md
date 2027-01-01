@@ -45,7 +45,7 @@ A recording SHALL use xrbuild-input-session version 3 with a UUID, finite durati
 
 ### Requirement: Explicit recoverable partials
 
-A binary take is its own journal: every complete synced chunk is a checksummed prefix, and recovery publishes that file in place without a `.partial` folder. Owned journals of older captures SHALL retain checksummed bounded prefixes and durable generation/phase checkpoints. Recovery SHALL require an explicit action and established owner inactivity or explicit scoped offline confirmation. It SHALL preserve an honest incomplete reason, never invent input or silently reclaim unknown locks. Passive inventory SHALL NOT recover, promote or delete partials, except as Verified journals are removed states.
+Owned journals, and a binary take that is its own journal, SHALL retain checksummed bounded prefixes and durable generation/phase checkpoints. Recovery SHALL require an explicit action and established owner inactivity or explicit scoped offline confirmation. It SHALL preserve an honest incomplete reason, never invent input or silently reclaim unknown locks. Passive inventory SHALL NOT recover, promote or delete partials, except as Verified journals are removed states.
 
 #### Scenario: Torn journal after crash
 - **WHEN** explicit recovery finds a torn or invalid tail after a valid prefix
