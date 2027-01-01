@@ -208,6 +208,8 @@ export async function launchCheck(run, options, deps, probes = readings) {
       `  ${readings.stepLine(launch.marks)}`,
       `  Launch ended with: ${reason ? `refusal "${reason}"` : 'an answer with no refusal'}. ${started ? `The app started anyway: the run state read ${started.phase} after Stop.` : `The run state stayed idle for ${watchAfterStopMs / 1000} s after Stop.`}`,
       `  ${readings.leftoverLine(before, after)}`]);
+    // A launch that was refused for its own reason never opened, so the test had no launch to stop.
+    if (reason && !/was stopped/i.test(reason)) fail(`Stop while launching: the launch never opened (${reason}).`);
     if (started) fail('Stop while launching: the app started after Stop.');
     if (before && after?.some(p => !before.some(b => b.pid === p.pid))) fail('Stop while launching: Stop left an app process.');
   }

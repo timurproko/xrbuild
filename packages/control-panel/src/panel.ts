@@ -130,6 +130,7 @@ import { RunSettings } from './run-settings-api.ts';
 import { AppAi } from './app-ai.ts';
 import type { PluginServicesAvailability } from './plugin-services-availability.ts';
 import { HEADSET_ANDROID_TOOLS, HEADSET_WIFI_OTHER } from '../ui/shared/models/headset-notices.ts';
+import { clientPortOf } from './client-port.ts';
 import { launchPreviewBrowser, type PreviewRequester } from './preview-browser.ts';
 import type { MonitorPlacement } from './run-local-bindings.ts';
 import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
@@ -428,7 +429,7 @@ export class Panel {
    * panel's own process, so its launches open in the browser the test was started from.
    */
   private previewRequester(req: IncomingMessage): PreviewRequester {
-    return this.testLaunchOwner() ? { program: this.diagnosticBrowser } : req.socket.remotePort ?? 0;
+    return this.testLaunchOwner() ? { program: this.diagnosticBrowser } : clientPortOf(req) ?? 0;
   }
   private refuseCaptureConflict(): void {
     const owner = this.captureOwner;

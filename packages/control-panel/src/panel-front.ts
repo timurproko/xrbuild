@@ -2,6 +2,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { EventEmitter } from 'node:events';
 import type { Duplex } from 'node:stream';
+import { CLIENT_PORT_HEADER } from './client-port.ts';
 
 export function createPanelFront(port: number) {
   let backend: number | null = null, closing = false;
@@ -32,7 +33,7 @@ export function createPanelFront(port: number) {
       const done = track();
       const eventsStream = /^\/api\/events(?:\?|$)/.test(req.url ?? '');
       res.once('close', done);
-      const upstream = http.request({ host: '127.0.0.1', port: target, method: req.method, path: req.url, headers: req.headers, agent: false }, response => {
+      const upstream = http.request({ host: '127.0.0.1', port: target, method: req.method, path: req.url, headers: { ...req.headers, [CLIENT_PORT_HEADER]: String(req.socket.remotePort ?? '') }, agent: false }, response => {
         if (eventsStream) done();
         res.writeHead(response.statusCode ?? 502, response.headers);
         response.on('error', () => res.destroy());
@@ -53,7 +54,8 @@ export function createPanelFront(port: number) {
       socket.once('close', done);
       const upstream = net.connect(target, '127.0.0.1', () => {
         const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
-        for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+        for (let i = 0; i < req.rawHeaders.length; i += 2) if (req.rawHeaders[i].toLowerCase() !== CLIENT_PORT_HEADER) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+        lines.push(`${CLIENT_PORT_HEADER}: ${socket.remotePort ?? ''}`);
         upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
         if (head.length) upstream.write(head);
         socket.pipe(upstream).pipe(socket);

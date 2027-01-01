@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { clientPortOf } from './client-port.ts';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -281,7 +282,7 @@ export class DebugTests {
     const body = await readJson<Record<string,unknown>>(req);
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400,'Expected a test selection.');
     if (route === '/pick') { if (this.active || this.pending) throw new HttpError(409,'A test is running.'); sendJson(res,200,await this.pick()); }
-    else if (route === '/start') sendJson(res,202,await this.start(body, req.socket.remotePort));
+    else if (route === '/start') sendJson(res,202,await this.start(body, clientPortOf(req)));
     else if (route === '/capture') {
       if (!this.active || !this.note || body.kind !== 'photo' && body.kind !== 'hands') throw new HttpError(409,'No test is running to note a capture in.');
       this.note(body.kind === 'photo' ? 'Photo' : 'Hands'); sendJson(res,200,{ noted:true });

@@ -2034,7 +2034,7 @@ async function captureCheck(options) {
     try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
     step('results');
     log.say(LINE);
-    if (failure) log.say(`Stopped: ${failure.message}`);
+    if (failure) log.say(`${context().signal?.aborted ? 'Result: stopped before the end.' : 'Result: FAILED.'}\nStopped: ${failure.message}`);
     else log.say(outcome.results.join('\n'));
     // A check that ran the app more than once gives each run's pacing; this host.log holds only the last run's.
     const pacing = outcome?.pacing ?? (logs.hostLines ? pacingSummary(logs.hostLines) : null);
