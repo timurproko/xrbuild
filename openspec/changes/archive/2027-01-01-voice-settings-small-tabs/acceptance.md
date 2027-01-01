@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-01-voice-settings-small-tabs/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-01-voice-settings-small-tabs/acceptance.md",
   "finalizedDate": "2027-01-01",
-  "specBaseSha": "e415dbc82da5dc725f301d7a46163461a2f2d35f",
+  "specBaseSha": "18078ac6420f24949378144b8af74c1a406b5d4c",
   "acceptanceScenarios": [
     "The App card shows General, Audio, Performance and Debug with two switches sharing a column.",
     "Missing or downloading models put the warning dot on Performance and on the tab holding it.",
     "An app.json that still saves a Voice value opens without an error."
   ],
   "archiveDigest": "0aab8b97e486f74fe8013f98a57589d1f0c6dbed3049419a9e346a7da38818ec",
-  "specDigest": "90b23bf3d2ea41f5e3ecd3a0f4cbbf294d81344e3fc5c1a45640185f3aacc28c",
+  "specDigest": "c4bdacccf9559aa43d3425139cd1d49d926e540ae491aa1e351a00bc5af87e90",
   "tasksDigest": "aefc997f98f57a606bb258cf7a128b14d0c8512c1b45e9c2c9e28d021687a14f",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
