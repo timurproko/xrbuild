@@ -159,6 +159,7 @@ test('Display swatch while the app runs: confirmed Color stays, Refreshing holds
   const held = async () => (await f.request('GET', '/api/projects/launcher/runtime-settings')).json.headset ?? {};
   panel.previewProjection = { route: '/preview/launcher/', token: 'token', session: 'session', projectId: 'launcher', headset: { inputs: { hands: true, controllers: true, handRay: false, controllerModels: 'realistic', pointer: { ...DEFAULT_POINTER_LOOK } } } };
   await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
     const swatch = `document.querySelector('#component-settings [data-component-color="environmentColor"]')`, settings = `document.querySelector('.runtime-settings').textContent`;
     const until = async (condition: string, ms = 8000) => { for (let i = 0; i < ms / 50; i++) { if (await evaluate(condition)) return; await sleep(50); } assert.fail(`${condition}\n${await evaluate(`document.querySelector('.runtime-settings')?.innerText`)}`); };
     const open = async (refreshing: boolean) => {
@@ -187,8 +188,8 @@ test('Display swatch while the app runs: confirmed Color stays, Refreshing holds
     await until(`${settings}.includes('Refreshing') && ${swatch}.disabled`);
     assert.equal(await evaluate(`${swatch}.dataset.colorValue`), '#aa5522');
     if (process.env.XRB_ENVIRONMENT_EVIDENCE_DIRECTORY) {
-      const card = await evaluate(`(r => ({ x: r.left, y: r.top, width: r.width, height: Math.min(r.height, 900) }))(document.querySelector('#component-settings').getBoundingClientRect())`);
-      await writeFile(path.join(process.env.XRB_ENVIRONMENT_EVIDENCE_DIRECTORY, 'display-color-refreshing.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png', clip: { ...card, scale: 1 } })).data, 'base64'));
+      await evaluate(`${swatch}.scrollIntoView({ block: 'center' })`);
+      await writeFile(path.join(process.env.XRB_ENVIRONMENT_EVIDENCE_DIRECTORY, 'display-color-refreshing.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     }
     await until(`${settings}.includes('Could not confirm Environment') && !${swatch}.disabled`, 14000);
     assert.equal(await evaluate(`${swatch}.dataset.colorValue`), '#aa5522', 'the warning leaves the confirmed Color shown');
