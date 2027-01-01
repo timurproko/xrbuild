@@ -76,7 +76,7 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     assert.equal(await evaluate(`document.querySelector('dialog[open] strong.ds-dialog-title').textContent`),'Prepare test');
     const preparation = await evaluate(`Array.from(document.querySelectorAll('dialog [aria-label="Preparation progress"] li'),li=>li.textContent)`);
     assert.deepEqual(preparation,['1. Check Headset SetupNot ready','2. Prepare UI Kit and check USB','3. Build the headset package','4. Transfer and install','5. Verify the installed package']);
-    assert.equal(await evaluate(`document.querySelector('dialog .ds-dialog-corner-actions button').textContent`),'Stop test');
+    assert.equal(await evaluate(`document.querySelector('dialog .ds-dialog-actions > button:last-child').textContent`),'Stop test');
   });
   // Rejoining from a fresh browser has no prior user activation, so Chrome may send a non-cancelable close request.
   await withBrowser(async({navigate,evaluate,send})=>{

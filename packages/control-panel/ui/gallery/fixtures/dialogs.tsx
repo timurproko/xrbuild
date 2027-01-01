@@ -120,6 +120,17 @@ function debugTestLongTitle() {
   root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={close} />);
 }
 
+// App launch's last step on Browser while it moves the app from monitor to monitor and offers Next: the step name that
+// wrapped onto three lines beside the buttons when they sat in the header.
+function debugTestAppLaunch() {
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  const names = ['Open app', 'Relaunch app', 'Stop while the app is launching', 'A second press while the app is launching', 'Each connected monitor in turn'];
+  const spec = { title: 'App launch', parts: names.map((name, i) => ({ id: `part-${i}`, name })) };
+  const close = () => root.render(<Button onClick={debugTestAppLaunch}>Reopen sample</Button>);
+  const run = { part: 'all', current: 'part-4', canAdvance: true, prompt: null, instruction: 'Moving the app to monitor 2 of 2.' };
+  root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={close} />);
+}
+
 function debugTest(initiallyBlocked: boolean) {
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   const part = { id: 'library', name: 'Open from library' }, spec = { title: 'Embedded Headset package', parts: [part] };
@@ -204,6 +215,8 @@ try {
     debugTestSubsteps();
   } else if (state === 'test-long-title') {
     debugTestLongTitle();
+  } else if (state === 'test-app-launch') {
+    debugTestAppLaunch();
   } else if (state === 'test-preparation' || state === 'test-observation') {
     debugTest(state === 'test-preparation');
   } else if (state.startsWith('test-layout-')) {

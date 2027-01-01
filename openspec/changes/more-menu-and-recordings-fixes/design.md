@@ -11,6 +11,9 @@ The Recorder saves a take's name when it finishes, as Untitled take unless told 
 viewer's title show that name. A photo is named from the run's app name when it is taken. A saved take holds its
 platform and input sources, but not the app it was recorded in.
 
+The running test dialog (`RunModal`, one component for every test) floats beside the page with a sticky header band it
+moves by. Next and Stop test sat in the band's corner actions, beside the title and the Running and step count line.
+
 ## Goals / Non-Goals
 
 Remove hover text that repeats a row's label. Keep every reason: why a row is unavailable (Update in progress, Stop the
@@ -21,6 +24,9 @@ Remove the Recordings note and everything that served only it. No change to how 
 or removed from the headset, or to Photos, Copy, Save and Delete.
 
 Name a new Hands take after its app, with no change to the drawer, the viewer or rename, and no rewrite of saved takes.
+
+Give the running test dialog's title the header's full width and put every control in one place, for every test and
+state, from the shared component. No change to what the controls do, to the dots, the instruction or preparation's list.
 
 ## Decisions
 
@@ -38,8 +44,18 @@ Name a new Hands take after its app, with no change to the drawer, the viewer or
 - A take saved earlier does not record its app, so it keeps its saved name; guessing from its time would be wrong for
   a take made while a different app ran.
 
+- The dialog's controls move into its `DialogActions`, after the body: the answers, Other, Next and Stop test, in that
+  order. In the floating dialog that row is a band at the foot, sticky as the header band is, so it is in view
+  without scrolling when the window is short; the drawn scrollbar ends above it. Stop test, the way out, is last and
+  pushed to the row's right end, so it keeps one place whatever the answers are. Other's field takes its own line
+  above the buttons.
+- The status line is spread across the header: the step count (All steps, the chosen step or Step N of M) under the
+  title's text and the Running pill at the right. The header's padding equals the body's, so the pill ends on the edge
+  of the step rows' pills.
+
 ## Risks / Trade-offs
 
 - A person who relied on the hover text to learn that Rebuild rebuilds everything no longer sees it; the label and the
   rebuild dialog still say what runs.
 - Nothing in the panel says any more that a Quest with Sync photos and videos on keeps its own copy of a capture.
+- The dialog's foot band takes room from its body, so a short window scrolls the body sooner.

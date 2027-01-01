@@ -10,3 +10,8 @@
 ## 3. Hands takes named after their app
 
 - [x] 3.1 The run's capture target carries the app's name, and the Recorder saves a take with it, keeping Untitled take without an app; the Recorder browser test reads a saved take's name
+
+## 4. Debug test dialog layout
+
+- [x] 4.1 The running test dialog's title takes the header's full width, with the step count at the left under it and Running at the right; the dialog layout browser test reads both edges
+- [x] 4.2 The answers, Other, Next and Stop test sit in one row at the dialog's foot, Stop test last, in view in a short or narrow window; the dialog browser test reads the row and the Design gallery shows App launch
