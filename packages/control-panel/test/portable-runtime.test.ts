@@ -7,9 +7,10 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createHash } from 'node:crypto';
 import { nativeBuildRootLeak, portableNativeFiles, verifyPortableNativeRuntime } from '../src/portable-native.ts';
 import { PORTABLE_VERIFIER, portableFileLeaks, portableVerificationKey, RootScanPool, rootLeak } from '../src/portable-scan.ts';
-import { REVIEWED_RUNTIME_PATH_HASHES } from '../src/delivery-gates.ts';
+import { REVIEWED_RUNTIME_PATH_HASHES, REVIEWED_SUPPLIER_FILES, type ReviewedSupplierFile } from '../src/delivery-gates.ts';
+import { scanDeliveryFile } from '../src/delivery-scan.ts';
 import { SCAN_WINDOW, scanOverlap } from '../src/portable-scan-worker.ts';
-import { containsProtectedAuthorPath } from '../src/vendor-path-reviews.ts';
+import { containsProtectedAuthorPath, summarizePathFindings } from '../src/vendor-path-reviews.ts';
 import { digest, plainPath } from '../src/package-content.ts';
 
 async function scratch(t: TestContext) {
@@ -145,6 +146,27 @@ test('a reviewed supplier hash still allows its marker-scan path, never a root',
   assert.equal(await portableFileLeaks(file, relative, hash, ['C:/Users/supplier-builder'], undefined, undefined, { [relative]: hash }), true, 'a root blocks reviewed bytes');
 });
 
+test('a reviewed supplier record admits only the exact bytes and the exact scan it recorded', async t => {
+  const root = await scratch(t), relative = 'runtime/avformat-63.dll', roots = ['C:/Users/supplier-builder'];
+  const file = path.join(root, 'avformat-63.dll');
+  // One path as a supplier ships it (an SFTP default), plus a PEM header literal of its key parser.
+  const bytes = 'C:/ProgramData/ssh/ssh_config\0-----BEGIN RSA PRIVATE KEY-----\0';
+  await fs.writeFile(file, bytes);
+  const hash = await digest(file), scan = await scanDeliveryFile(file, relative, true, undefined, true, []);
+  assert.equal(scan.paths.length, 1, 'the bytes hold one path finding');
+  const record: ReviewedSupplierFile = { sha256: hash, archive: 'supplier zip', member: 'bin/avformat-63.dll', findings: summarizePathFindings(scan.paths), credentialFormats: true, reason: 'test record' };
+  const leaks = (records: Record<string, ReviewedSupplierFile>, from = roots) => portableFileLeaks(file, relative, hash, from, undefined, undefined, {}, records);
+  assert.equal(await leaks({}), true, 'no record: the path blocks');
+  assert.equal(await leaks({ [relative]: record }), false, 'the recorded bytes and findings pass');
+  assert.equal(await leaks({ [relative]: { ...record, findings: { ...record.findings, count: 2 } } }), true, 'another finding count blocks');
+  assert.equal(await leaks({ [relative]: { ...record, findings: { ...record.findings, sha256: '0'.repeat(64) } } }), true, 'another finding digest blocks');
+  assert.equal(await leaks({ [relative]: { ...record, credentialFormats: false } }), true, 'a credential-format literal the record lacks blocks');
+  assert.equal(await leaks({ [relative]: { ...record, sha256: '0'.repeat(64) } }), true, 'other bytes do not inherit the record');
+  await fs.appendFile(file, 'D:/Users/supplier-builder/src/x.c');
+  assert.equal(await portableFileLeaks(file, relative, await digest(file), roots, undefined, undefined, {}, { [relative]: record }), true, 'changed bytes do not inherit the record');
+  assert.ok(!Object.hasOwn(REVIEWED_RUNTIME_PATH_HASHES, 'runtime/avcodec-63.dll'), 'no FFmpeg file keeps a whole-file exception');
+});
+
 test('verification skips only files verified with the same path, bytes, roots, reviewed hashes and verifier', async t => {
   const root = await scratch(t);
   const runtime = path.join(root, 'r-second'), rootA = 'C:/Users/Build-Author/checkouts/engine', rootB = 'D:/Dependencies/third_party';
@@ -153,7 +175,7 @@ test('verification skips only files verified with the same path, bytes, roots, r
   // Percent-encoded, so only the root search can find it: the marker scan sees no drive path.
   await fs.writeFile(path.join(runtime, 'dxcompiler.dll'), `supplier ${encodeURIComponent(rootB)}%2Fshader.cc`);
   const files = await portableNativeFiles(runtime), key = (roots: string[], verifier = PORTABLE_VERIFIER, reviewed: object = REVIEWED_RUNTIME_PATH_HASHES) =>
-    createHash('sha256').update(JSON.stringify({ verifier, roots, reviewed: Object.entries(reviewed).sort() })).digest('hex');
+    createHash('sha256').update(JSON.stringify({ verifier, roots, reviewed: Object.entries(reviewed).sort(), suppliers: Object.entries(REVIEWED_SUPPLIER_FILES).sort() })).digest('hex');
   assert.equal(portableVerificationKey([rootA, rootB]), key([rootA, rootB]), 'the test spells the key as the verifier does');
   const caught = /runtime\/dxcompiler.dll: absolute author\/build path/;
   await assert.rejects(verifyPortableNativeRuntime(runtime, [rootA, rootB]), caught, 'no record: scanned');

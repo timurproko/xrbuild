@@ -4,7 +4,7 @@ import { digest, entriesFingerprint, inPool, plainPath, runtimePortableFile, wit
 import { peImports, systemLibrary } from './pe-imports.ts';
 import { scanDeliveryFile, containsDeliveryPath, namesBuildTool, type PinnedVendorScan } from './delivery-scan.ts';
 import { targetMachineConfigView } from './target-machine-paths.ts';
-import { checkedVendorReviewContext, summarizePathFindings } from './vendor-path-reviews.ts';
+import { checkedVendorReviewContext, summarizePathFindings, type PathFindingSummary, type UpstreamPathFinding } from './vendor-path-reviews.ts';
 import { checkedPrerequisiteResources } from './prerequisite-resources.ts';
 import { archivedMeshFiles, rangeDigest, MESH_ARCHIVE, type ArchivedMeshFile } from './mesh-archive.ts';
 export { HOST_IMAGE } from './delivery-scan.ts';
@@ -20,15 +20,41 @@ export class DeliveryGateError extends Error {
     this.name = 'DeliveryGateError'; this.findings = findings;
   }
 }
-// The pinned public CEF 151 archive ships upstream build paths and platform filesystem constants. The pinned FFmpeg shared build's DLLs trip the scan only on binary noise and URL formats.
+// The pinned public CEF 151 archive ships upstream build paths and platform filesystem constants.
 // Compatibility remains unchanged; plugin reviews do NOT inherit this whole-file path exception.
 export const REVIEWED_RUNTIME_PATH_HASHES: Readonly<Record<string, string>> = Object.freeze({
   'runtime/libcef.dll': '5f2ffb8f622bfb50caeb565d0e3ce205a4a64af95a8e3e4d34bf71f94d2650bf',
   'runtime/dxil.dll': '0850398076e9e30cd9ac28fc7d56a7d350ea755b0f3b6b2fc8f35a930888c845',
-  'runtime/avcodec-63.dll': 'c4286196853fbd55705f903f891b14a2cbb5257a934a998701940fe86b49a8dc',
-  'runtime/avformat-63.dll': '693514b79f83f68209ead97d971e90af1198467be3943bef0b6c5944a9ff3da3',
-  'runtime/avfilter-12.dll': '77e6d845e00173adeb38d2cca3dd3ef6478edbf92310c8f7ec68c7f64ef39b6d',
 });
+
+/**
+ * A reviewed supplier file: one member of a pinned supplier archive, admitted by its exact bytes AND its exact detailed
+ * scan (finding count and digest as summarizePathFindings writes them, credential-format literals as observed). Any
+ * other finding, a protected author or build root, or a build-tool marker rejects it; no authored file qualifies.
+ */
+export interface ReviewedSupplierFile { sha256: string; archive: string; member: string; findings: PathFindingSummary; credentialFormats: boolean; reason: string }
+const FFMPEG_ARCHIVE = 'BtbN ffmpeg-n9.1-70-g8012bd6348-win64-lgpl-shared-9.1, release autobuild-2026-12-31-12-43, zip sha256 c673ee8c24b61fcbbd7dba23e7f18a30dd4087f995c728b647ad2e4f2faab6bb';
+export const REVIEWED_SUPPLIER_FILES: Readonly<Record<string, ReviewedSupplierFile>> = Object.freeze({
+  'runtime/avcodec-63.dll': { sha256: 'c4286196853fbd55705f903f891b14a2cbb5257a934a998701940fe86b49a8dc', archive: FFMPEG_ARCHIVE, member: 'bin/avcodec-63.dll',
+    findings: { count: 1, sha256: '14c34f807fc061a6dacd70b6f163d88d14b12d392d4f8c11a63d0376ee4f2672' }, credentialFormats: true,
+    reason: 'One lookup-table byte run that reads as a drive path; the credential match is a PEM header literal of the TLS key parser.' },
+  'runtime/avformat-63.dll': { sha256: '693514b79f83f68209ead97d971e90af1198467be3943bef0b6c5944a9ff3da3', archive: FFMPEG_ARCHIVE, member: 'bin/avformat-63.dll',
+    findings: { count: 4, sha256: 'cd163ac6725ed516470b563355910fad62dfe93295e3d6024df01acff9cc8cce' }, credentialFormats: true,
+    reason: 'A lookup-table byte run and the default SSH configuration paths of the SFTP protocol; the credential matches are PEM header literals of its key parser.' },
+  'runtime/avfilter-12.dll': { sha256: '77e6d845e00173adeb38d2cca3dd3ef6478edbf92310c8f7ec68c7f64ef39b6d', archive: FFMPEG_ARCHIVE, member: 'bin/avfilter-12.dll',
+    findings: { count: 1, sha256: '0a5d9827ba035677452111a7daaa37b150fc86605942cc09c5dc86131c68b4d6' }, credentialFormats: false,
+    reason: 'One lookup-table byte run that reads as a drive path.' },
+});
+/** The supplier record for a staged runtime file, only while its bytes are the reviewed ones. */
+export function reviewedSupplierFile(relative: string, hash: string | undefined, records: Readonly<Record<string, ReviewedSupplierFile>> = REVIEWED_SUPPLIER_FILES): ReviewedSupplierFile | undefined {
+  const record = records[relative.replace(/^native\//, 'runtime/')];
+  return record && record.sha256 === hash ? record : undefined;
+}
+/** A detailed scan of the reviewed bytes must reproduce the record exactly. */
+export function supplierScanMatches(record: ReviewedSupplierFile, leaks: { paths: readonly UpstreamPathFinding[]; sensitive: boolean; marker: boolean; protectedAuthor: boolean }): boolean {
+  const found = summarizePathFindings(leaks.paths);
+  return found.count === record.findings.count && found.sha256 === record.findings.sha256 && leaks.sensitive === record.credentialFormats && !leaks.marker && !leaks.protectedAuthor;
+}
 
 /**
  * NVIDIA's TensorRT 10.16.1.11 runtime files, pinned by SHA-256 and file name; they ship in builds that select TensorRT.
@@ -88,7 +114,8 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
       const targetConfig = relative === 'config.json' && targetContext;
       const view = targetConfig ? await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig) : undefined;
       const pinned = member ? undefined : pinnedVendorScan(relative, hash);
-      const leaks = await scanContent(file, relative, profile === 'source' || !!review, signal, !!review || !!targetConfig, review || pinned ? reviews.protectedRoots : [], member, pinned);
+      const supplier = review || member ? undefined : reviewedSupplierFile(relative, hash);
+      const leaks = await scanContent(file, relative, profile === 'source' || !!review, signal, !!review || !!targetConfig || !!supplier, review || pinned || supplier ? reviews.protectedRoots : [], member, pinned);
       if (pinned && (leaks.protectedAuthor || leaks.sensitive)) findings.push({ path: relative, reason: 'protected author path or credential content in a pinned vendor file' });
       if (targetConfig && leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content in configuration' });
       if (targetConfig) await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig);
@@ -109,7 +136,8 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
         if (leaks.protectedAuthor) { reviewed = false; findings.push({ path: relative, reason: 'protected author path cannot be reviewed as upstream' }); }
         if (leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content cannot be reviewed as upstream' });
       }
-      const builtIn = !review && (REVIEWED_RUNTIME_PATH_HASHES[relative.replace(/^native\//, 'runtime/')] === hash || !!pinned?.pathInventory);
+      if (supplier && !supplierScanMatches(supplier, leaks)) findings.push({ path: relative, reason: 'reviewed supplier file no longer matches its recorded findings' });
+      const builtIn = !review && (REVIEWED_RUNTIME_PATH_HASHES[relative.replace(/^native\//, 'runtime/')] === hash || !!pinned?.pathInventory || !!supplier);
       if ((view === undefined ? leaks.author : containsDeliveryPath(view)) && !reviewed && !builtIn) findings.push({ path: relative, reason: 'absolute author path' });
       if (/^(?:native\/)?plugins\//.test(relative) && /\.dll$/i.test(relative)) {
         try {
