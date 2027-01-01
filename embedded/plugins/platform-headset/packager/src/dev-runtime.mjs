@@ -166,7 +166,7 @@ export async function buildRuntime({ root, work, helper, toolchain, key, signal 
   return signed;
 }
 
-export function developmentRuntime(load, { fetchImpl = globalThis.fetch, build = buildRuntime, inspect = inspectRuntimeApk } = {}) {
+export function developmentRuntime(load, { fetchImpl = globalThis.fetch, build = buildRuntime, inspect = inspectRuntimeApk, signatureTools = load } = {}) {
   const fileAt = root => path.join(root, 'runtime-' + VERSION + '.apk');
   async function installed(root) {
     try {
@@ -178,7 +178,7 @@ export function developmentRuntime(load, { fetchImpl = globalThis.fetch, build =
   return {
     termsUrl: META_HELPER.license,
     async identity(root) { const result = await installed(root); return result && { packageId: PACKAGE_ID, fingerprint: result.fingerprint, version: result.version }; },
-    async inspect(file, signal) { return inspect(file, await load(), signal); },
+    async inspect(file, signal) { return inspect(file, await signatureTools(), signal); },
     async prepare(root, { acceptTerms, log, signal }) {
       if (acceptTerms !== true) throw Error('Accept the Meta Platform Technologies SDK license before installing XR Build Dev');
       const toolchain = await load().catch(() => { throw Error('Complete the Headset Build toolchain setup before installing XR Build Dev. You can still Run in Meta Browser.'); });

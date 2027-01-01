@@ -2074,7 +2074,7 @@ export class Panel {
           const build = state.identity && state.remote ? await link.runtimeVersion(serial, state.remote).catch(() => null) : null;
           const outdated = !!state.identity && build !== null && build !== state.identity.version;
           return { installed: !!state.identity, termsUrl: runtime.termsUrl, ...(state.foreign ? { reason: FOREIGN_RUNTIME } : {}), ...(outdated ? { outdated: true } : {}) };
-        }).catch(() => undefined).finally(() => { next.finishedAt = performance.now(); }) };
+        }).catch((error: unknown) => ({ installed: false, termsUrl: runtime.termsUrl, unverified: true as const, reason: `XR Build Dev could not be checked: ${error instanceof Error ? error.message : 'unknown error'}` })).finally(() => { next.finishedAt = performance.now(); }) };
       this.headsetRuntimeStatusReads.set(connection, next);
       read = next;
     }
@@ -2395,7 +2395,7 @@ export class Panel {
     // A remembered Wi-Fi Quest can be asleep or briefly off the network. Play waits for that same Quest until Stop; any
     // answer from it, a refusal or a missing browser included, ends Play as before.
     for (;;) {
-      let serial: string | undefined, identity: Promise<string | undefined> | undefined;
+      let serial: string | undefined, identity: Promise<string | undefined> | undefined, runtimeProblem = undefined as string | undefined;
       try {
         serial = await headsetStep(timing, 'Quest connection check', () => link.connect(connection, text => { if (current()) this.runner.note(text); }, timing, bound?.serial));
         check();
@@ -2407,12 +2407,13 @@ export class Panel {
           capability ? headsetStep(timing, 'signed runtime check', () => this.headsetRuntimeOn(link, reached, capability, timing).catch(error => {
             // A lookup the Quest did not answer over Wi-Fi is waited out rather than read as XR Build Dev being absent.
             if (connection === 'wifi' && headsetUnreachable(error)) throw error;
+            runtimeProblem = error instanceof Error ? error.message : 'unknown error';
             return null;
           })) : null,
           identity = connection === 'wifi' ? this.sameHeadset(link, reached, bound?.device) : undefined,
         ]);
         check();
-        return { link, serial: reached, browser, runtime, prepared: undefined, power, bound: { serial: reached, device: device ?? bound?.device } as HeadsetBinding };
+        return { link, serial: reached, browser, runtime, runtimeProblem, prepared: undefined, power, bound: { serial: reached, device: device ?? bound?.device } as HeadsetBinding };
       } catch (error) {
         const at = (error instanceof HeadsetUnreachable ? error.serial : undefined) ?? serial;
         if (connection !== 'wifi' || !headsetUnreachable(error) || !at || !current()) throw error;
@@ -2734,6 +2735,7 @@ export class Panel {
           } catch (error) { if (!live()) throw stopped(); await fallback(error); }
         } else {
           if (runtime && 'foreign' in runtime && runtime.foreign) warn(FOREIGN_RUNTIME);
+          else if (reach.runtimeProblem && !this.metaBrowserOnly) warn(`XR Build Dev not used: ${reach.runtimeProblem}. Press Enter in Meta Browser.`);
           await start(browser);
         }
       })().finally(() => { switching = false; });

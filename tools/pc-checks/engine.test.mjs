@@ -2642,3 +2642,14 @@ test('Voice microphone in the headset starts one run, asks what the status line 
   assert.deepEqual(readings.map(row => row.label), ['Microphone', 'Speech', 'Push to talk']);
   assert.equal(copyLeft, false);
 });
+
+test('Headset VR and MR that Play opens in Meta Browser stops before Press Enter and Put on the headset, and names the reason', async t => {
+  const fellBack = { phase: 'running', warning: 'XR Build Dev not used: Java JDK is not installed (Headset setup). Press Enter in Meta Browser.', headset: { stage: 'enter', pageLoaded: true, frameReady: false, automatic: false } };
+  const panel = await questPanel(t, { launch: 'immediate', states: [fellBack], check: 'mode', part: 'cable-xr-dev' });
+  const said = [], questions = [];
+  const [file] = await panel.run({ instruction: text => said.push(text), answer: async question => { questions.push(question); return 'Yes'; }, reading: () => {} });
+  const log = fs.readFileSync(file, 'utf8');
+  assert.match(log, /Cable · XR Build Dev · Dev server: skipped, Play opened Meta Browser, and this test measures XR Build Dev only\. XR Build Dev not used: Java JDK is not installed \(Headset setup\)\./);
+  assert.doesNotMatch(log, /Press Enter in Meta Browser|Put on the headset/);
+  assert.deepEqual(questions, []);
+});

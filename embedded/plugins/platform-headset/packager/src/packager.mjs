@@ -7,7 +7,7 @@ import {contextPaths,inside,locked,read,writable} from './ownership.mjs';
 import {identityErrors,versionCode} from './identity.mjs';
 import {RUN_DECLARATION} from './run-declaration.mjs';
 import {signingDir,signingKey,signingStep,signingGuidance,redacting} from './signing.mjs';
-import {loadToolchain,toolchainDescriptor,toolchainSteps} from './toolchain.mjs';
+import {loadToolchain,signatureTools,toolchainDescriptor,toolchainSteps} from './toolchain.mjs';
 import {installAndroidSdk,installGradle,installJdk,installLibrary,installMetaHelper,installPlatformTools,installedMetaHelper,pruneLibraries} from './install.mjs';
 import {buildApk,embeddedPort} from './mobile-build.mjs';
 import {ensureIdentity} from './identity-lifecycle.mjs';
@@ -30,7 +30,7 @@ export async function createPackager(context,dependencies={}){
  const paths=await contextPaths(context),load=dependencies.loadToolchain??loadToolchain,build=dependencies.buildApk??buildApk;
  return{
   name:'headset',label:'Headset',target:'webxr',needs:{built:true,source:true},run:RUN_DECLARATION,
-  developmentRuntime:developmentRuntime(()=>load(context)),
+  developmentRuntime:developmentRuntime(()=>load(context),{signatureTools:()=>signatureTools(context)}),
   identityFields:[{key:'id',label:'Package ID',kind:'text',required:true,fixed:true,hidden:true,deriveStyle:'package',prefix:'com.xrbuild.',hint:'Updates require the same package ID and signing key'},{key:'title',label:'Title',kind:'text',required:true},{key:'version',label:'Version',kind:'version',required:true}],
   validate:identityErrors,
   async setupStatus(o){

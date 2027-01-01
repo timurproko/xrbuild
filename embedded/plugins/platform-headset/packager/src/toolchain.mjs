@@ -40,6 +40,19 @@ export async function toolchainDescriptor(context,{quick=false}={}){
  if(Object.keys(d.manifestOptions).length>32||Object.entries(d.manifestOptions).some(([k,v])=>reserved.has(k)||!/^\w{1,80}$/.test(k)||!['boolean','string','number'].includes(typeof v)||typeof v==='string'&&v.length>256||typeof v==='number'&&!Number.isFinite(v)))throw Error('Unsafe headset manifest option');
  return{...d,root,module:path.join(root,module),fingerprint:digest(bytes),paths};
 }
+/**
+ * What XR Build Dev's signature check runs on: the JDK's java and the SDK's apksigner, taken from the user's toolchain file
+ * or the checklist's own install. It never reads the Packaging library, so a half-installed library cannot switch off
+ * automatic entry. The check itself is unchanged.
+ */
+export async function signatureTools(context){
+ let d=null;
+ try{if(context.config.values.toolchainConfigured===true){const paths=await contextPaths(context);d=JSON.parse(await read(path.join(paths.config,relative(context.config.values.toolchainFile)),8*1024*1024));}}catch{}
+ const explicit=async p=>{if(typeof p!=='string'||!path.isAbsolute(p)||!inside(path.parse(p).root,p))return null;try{await plain(p);return p;}catch{return null;}};
+ const jdkPath=await explicit(d?.jdkPath)??(await installedJdk(context))?.path,sdkPath=await explicit(d?.sdkPath)??(await installedAndroidSdk(context))?.path;
+ if(!jdkPath||!sdkPath)throw Error(`${!jdkPath?'Java JDK':'Android SDK'} is not installed (Headset setup)`);
+ return{jdkPath,sdkPath};
+}
 export async function loadToolchain(context){
  const d=await toolchainDescriptor(context),previous=loaded.get(d.module);if(previous&&previous!==d.fingerprint)throw Error('Headset toolchain changed after execution; restart the panel');
  const module=await import(pathToFileURL(d.module).href),library=module.default??module;

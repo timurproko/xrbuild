@@ -739,6 +739,20 @@ test('foreign installed runtime never replaces or stops the other PC package; li
   assert.ok(!adb.calls.some(call => call.includes('force-stop') || call.includes('install') || call.includes('uninstall')));
 });
 
+test('a signature check that cannot run says why: the status shows it and Play names it before Enter', async t => {
+  const f = await headsetFixture(t), { adb, packager } = f;
+  await withRuntime(f);
+  (packager.developmentRuntime as { inspect: unknown }).inspect = async () => { throw new Error('Java JDK is not installed (Headset setup)'); };
+  const runtime = (await device(f)).runtime;
+  assert.equal(runtime.unverified, true);
+  assert.match(runtime.reason, /XR Build Dev could not be checked: Java JDK is not installed/);
+  const opened = nextLaunch(adb), starting = startHeadset(f);
+  assert.equal((await opened).searchParams.get('app-headset-entry'), 'manual');
+  assert.equal((await starting).status, 200);
+  assert.match((await state(f)).warning, /^XR Build Dev not used: Java JDK is not installed \(Headset setup\)\. Press Enter in Meta Browser\.$/);
+  await stop(f);
+});
+
 test('a disconnected package lookup reports a safe reason in the runtime Install job', async t => {
   const f = await headsetFixture(t), { panel, adb } = f;
   await withRuntime(f, false);
