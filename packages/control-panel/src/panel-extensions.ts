@@ -14,9 +14,10 @@ import type { WebXrHandPublicationsV1 } from './webxr-hand-publications.ts';
 import type { DeliveredAppInputV1 } from './delivered-app-input.ts';
 import type { RecordedInputV1 } from '@app/runtime/recorded-input';
 import type { InputActivityV1 } from './recorded-input.ts';
+import type { PanelActivityV1 } from './activity-log.ts';
 import { AGENTS_PLUGIN_ID, type AgentsServiceV1, type AppAiStorage } from './agents-contract.ts';
 export interface PanelExtensionCapabilityScope { readonly owner: string; readonly workspace: string; readonly signal: AbortSignal }
-export type PanelExtensionCapabilities = Readonly<Record<string, unknown> & { deliveredAppInputV1?: DeliveredAppInputV1; inputCaptureTargetsV1?: InputCaptureTargetsV1; rawHandPublicationsV1?: RawHandPublicationsV1; webxrHandPublicationsV1?: WebXrHandPublicationsV1; recordedInputV1?: RecordedInputV1; inputActivityV1?: InputActivityV1; appAiStorageV1?(appId: string): Promise<AppAiStorage | undefined> }>;
+export type PanelExtensionCapabilities = Readonly<Record<string, unknown> & { deliveredAppInputV1?: DeliveredAppInputV1; inputCaptureTargetsV1?: InputCaptureTargetsV1; rawHandPublicationsV1?: RawHandPublicationsV1; webxrHandPublicationsV1?: WebXrHandPublicationsV1; recordedInputV1?: RecordedInputV1; inputActivityV1?: InputActivityV1; panelActivityV1?: PanelActivityV1; appAiStorageV1?(appId: string): Promise<AppAiStorage | undefined> }>;
 
 export const PANEL_EXTENSION_VERSION = 1;
 export class PanelExtensionError extends Error {
@@ -28,6 +29,8 @@ export interface PanelExtensionContext extends PluginServiceContext {
   signal: AbortSignal;
   /** Optional, version-negotiated server capabilities. No device is started by discovery. */
   capabilities: PanelExtensionCapabilities;
+  /** The user's XR Build folder that new recordings go to, given only when the panel was started with its own; absent means `%USERPROFILE%\.xrbuild`. */
+  userHome?: string;
 }
 export interface PanelExtensionInstance {
   version: 1;
@@ -79,7 +82,8 @@ export class PanelExtensions {
   private core: string;
   private workspace: string;
   private capabilities: (scope: PanelExtensionCapabilityScope) => PanelExtensionCapabilities;
-  constructor(core: string, workspace: string, capabilities: (scope: PanelExtensionCapabilityScope) => PanelExtensionCapabilities = () => ({})) { this.core = core; this.workspace = workspace; this.capabilities = capabilities; }
+  private userHome: () => string | undefined;
+  constructor(core: string, workspace: string, capabilities: (scope: PanelExtensionCapabilityScope) => PanelExtensionCapabilities = () => ({}), userHome: () => string | undefined = () => undefined) { this.core = core; this.workspace = workspace; this.capabilities = capabilities; this.userHome = userHome; }
   /** The browser files of every loaded extension, as paths on disk: part of what a page runs, though they are not in ui/. */
   browserFiles(): string[] { return [...this.loaded.values()].flatMap(e => e.instance.browser.files.map(file => path.join(e.root, file))); }
   /** The agents service of the loaded Agents plugin, or null while it is disabled, unavailable or offers none. */
@@ -155,7 +159,8 @@ export class PanelExtensions {
             const module = await import(pathToFileURL(resolved.file).href);
             if (abort.signal.aborted) throw new Error('Panel extension activation cancelled');
             if (typeof module.createPanelExtension !== 'function') throw new Error('Missing createPanelExtension factory');
-            const created = await module.createPanelExtension({ ...context, version: 1, signal: abort.signal, capabilities: Object.freeze({ ...this.capabilities(Object.freeze({ owner: owner.key, workspace: this.workspace, signal: abort.signal })) }) }) as PanelExtensionInstance;
+            const userHome = this.userHome();
+            const created = await module.createPanelExtension({ ...context, ...(userHome ? { userHome } : {}), version: 1, signal: abort.signal, capabilities: Object.freeze({ ...this.capabilities(Object.freeze({ owner: owner.key, workspace: this.workspace, signal: abort.signal })) }) }) as PanelExtensionInstance;
             instance = created;
             // A cancelled race can finish much later. It must clean up, never publish an instance.
             if (abort.signal.aborted) { await this.cleanup(created); throw new Error('Panel extension activation cancelled'); }

@@ -96,7 +96,7 @@ import { EventBus } from './platform/events.ts';
 import type { PanelContext } from './platform/context.ts';
 import { ActivityRegistry, type ActivityKind } from './platform/jobs/activity.ts';
 import { admitJob as runAdmitJob, admitLaunch as runAdmitLaunch, cancellableLaunch as runCancellableLaunch, captureConflictRefusal, CaptureRegistry, projectAdmissionRefusal, restartFileWriteRefusal, RUNTIME_FILE_JOBS, updateAdmissionRefusal, withRestartFileWrite as runRestartFileWrite, withSettingsWrite as runSettingsWrite } from './features/jobs/service.ts';
-import { ActivityLog, ActivityRejected } from './activity-log.ts';
+import { ActivityLog, ActivityRejected, type ActivityLevel } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { fastForward, fetchUpdateSources, loadedUpdateRevisions, runGit, WORKSPACE_MARKER, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult } from './update.ts';
 import { readBackupDiff, readHeldDiff, readHeldReview } from './update-held-review.ts';
@@ -215,6 +215,18 @@ export function lockImporters(lock: string): Set<string> {
   }
   return importers;
 }
+/**
+ * Whether any importer of a pnpm lockfile declares a dependency. pnpm writes no virtual-store lock
+ * (node_modules/.pnpm/lock.yaml), and removes a leftover one, when none does (isEmptyLockfile in its lockfile writer).
+ */
+function lockDeclaresDependencies(lock: string): boolean {
+  let inside = false;
+  for (const line of lock.split(/\r?\n/)) {
+    if (/^\S/.test(line)) { inside = line.trim() === 'importers:'; continue; }
+    if (inside && /^ {4}(dependencies|devDependencies|optionalDependencies):/.test(line)) return true;
+  }
+  return false;
+}
 /** Installed package folders keep their dependency links; with a lockfile only the folders it installs are checked. */
 async function packageLinksReady(root: string, entries: Awaited<ReturnType<typeof readPackageGraph>>, importers?: Set<string>): Promise<boolean> {
   const checked = await inFileBatches(entries, async ({ file, bytes }) => {
@@ -240,7 +252,7 @@ export async function packageGraphReady(root: string, scope: 'all' | 'packagers'
   const lock = await fs.readFile(path.join(root, 'pnpm-lock.yaml'), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (lock !== null) {
     const installed = await fs.readFile(path.join(root, 'node_modules', '.pnpm', 'lock.yaml'), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-    if (installed === null || normalizedLock(lock) !== normalizedLock(installed)) return false;
+    if (installed === null ? lockDeclaresDependencies(lock) : normalizedLock(lock) !== normalizedLock(installed)) return false;
   }
   const stamp = await fs.readFile(path.join(root, PACKAGE_GRAPH_STAMP), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   if (stamp === null) return false;
@@ -646,10 +658,11 @@ export class Panel {
     this.captureTargets = new InputCaptureTargets(this.rawHandPublications, () => [this.runner.captureState(),this.handSessions?.captureState()].filter((t): t is NonNullable<typeof t> => !!t), () => performance.now(), this.deliveredAppInputs, this.webxrHands);
     this.runner.on('state',()=>this.captureTargets.changed());
     this.extensions = new PanelExtensions(repo, workspace, scope => ({ deliveredAppInputV1: this.deliveredAppInputs.capability(scope), inputCaptureTargetsV1: this.captureTargets.capability(scope), rawHandPublicationsV1: this.rawHandPublications.capability(scope), webxrHandPublicationsV1: this.webxrHands.capability(scope), recordedInputV1: this.recordedInputs.capability(scope), inputActivityV1: this.recordedInputs.activities.capability(scope),
+      panelActivityV1: Object.freeze({ version: 1 as const, append: (text: string, level?: ActivityLevel) => { if (!scope.signal.aborted) this.activity.append({ source: 'panel', level, text }); } }),
       ...(scope.owner.endsWith(':agents') ? { appAiStorageV1: async (id: string) => {
         try { return (await this.runSettings.appAiSettings(id)).storage; }
         catch (error) { if (error instanceof HttpError && error.status === 404) return undefined; throw error; }
-      } } : {}) }));
+      } } : {}) }), () => this.recordingsUserRoot);
     this.runner.rawPublications = this.rawHandPublications;
     this.runner.deliveredInputs = this.deliveredAppInputs;
     this.runner.recordedInputs = this.recordedInputs;
@@ -3428,9 +3441,15 @@ export class Panel {
   /** The one still a running headset page is asked for (see headset-eye-capture.ts). */
   readonly headsetEyes = new HeadsetEyeBroker();
   private screenshotFeature?: ScreenshotService;
+  /**
+   * Recordings library root for photos and the Recorder's Hands takes; tests set it to a disposable folder so they never read
+   * the user's real recordings. Read when the photo store is made and when the Recorder activates, so set it before either.
+   */
+  recordingsUserRoot?: string;
   get screenshotService(): ScreenshotService {
     return this.screenshotFeature ??= new ScreenshotService({
       workspace: this.workspace,
+      userRoot: this.recordingsUserRoot,
       run: () => this.runner.state(),
       capturePreviewPage: () => this.runner.capturePreviewPage(),
       captureHostPage: target => this.runner.captureHostPage(target),

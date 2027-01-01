@@ -1,8 +1,11 @@
 // Result lines for the headset Render variants, and the helpers that read a Render variant (docs/pc-checks.md).
+import { dialogSettings } from './dialog-copy.mjs';
 export const renderPatch = change => typeof change === 'number' ? { foveation: change } : change;
 const ANTIALIAS_WORDS = { auto: 'Auto', on: 'On', off: 'Off' };
-export const liveRenderLabel = patch => Object.entries(patch).map(([key, value]) => key === 'foveation' ? `Foveation to ${value}`
-  : key === 'antialias' ? `Anti-aliasing to ${ANTIALIAS_WORDS[value] ?? value}` : `Render scale to ${Math.round(value * 100)}%`).join(' and ');
+export const liveRenderSettings = patch => Object.entries(patch).map(([key, value]) => key === 'foveation' ? ['Foveation', value]
+  : key === 'antialias' ? ['Anti-aliasing', ANTIALIAS_WORDS[value] ?? value] : ['Render scale', `${Math.round(value * 100)}%`]);
+export const liveRenderLabel = patch => liveRenderSettings(patch).map(([label, value]) => `${label} to ${value}`).join(' and ');
+export const renderSetting = patch => dialogSettings(...liveRenderSettings(patch)) || 'Render: Defaults';
 // The page reports a choice only with a layer drawn for it; Foveation can still differ from the choice on that layer.
 export const renderChosen = (reading, patch) => !!reading && Object.entries(patch).every(([key, value]) => reading.chosen?.[key] === value);
 export const renderDrawn = (reading, patch) => ('foveation' in patch ? !reading.foveationSupported || reading.foveation === patch.foveation : true)

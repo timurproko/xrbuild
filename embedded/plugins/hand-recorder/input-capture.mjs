@@ -13,7 +13,7 @@ const before = ms => { if(!(ms>0))return null;const v=new DataView(new ArrayBuff
 export function createInputCapture({workspace,capabilities={},settings=()=>({}),signal},{adapters,capabilityReason,unsupportedReason,deferredKinds=[]},deps={}) {
   const now=deps.now??(()=>performance.now()),interval=deps.setInterval??setInterval,cancelInterval=deps.clearInterval??clearInterval;
   const timeout=deps.setTimeout??setTimeout,cancelTimeout=deps.clearTimeout??clearTimeout,makeWriter=deps.createWriter??createCaptureWriter;
-  const targets=capabilities.inputCaptureTargetsV1,activity=capabilities.inputActivityV1;
+  const targets=capabilities.inputCaptureTargetsV1,activity=capabilities.inputActivityV1,log=capabilities.panelActivityV1?.version===1?capabilities.panelActivityV1:null;
   const registry=new Map(adapters.map(adapter=>[adapter.kind,adapter]));
   if(!registry.size||registry.size!==adapters.length)throw new Error('Invalid capture adapter registry');
   const supported=targets?.version===1&&activity?.version===1&&adapters.some(a=>a.supported);
@@ -270,6 +270,8 @@ export function createInputCapture({workspace,capabilities={},settings=()=>({}),
       finally{
         cancelTimeout(drainTimer);for(const r of t.readers){r.controlClose=true;r.handle?.close();}
         if(t.writer.status.cleanupVerified)t.lease.release();else{t.cleanupBlocked=true;error||='Writer cleanup is unverified; this workspace remains busy.';}
+        // A take can end without the person (the headset sleeps, the time limit, the app stops): Logs says how each one ended.
+        log?.append(`Recorder: take ${t.id} ended by ${reason} after ${(t.duration/1000).toFixed(1)} s (partial: ${t.partialReason??'none'})${t.phase==='error'?`; not saved: ${error}`:''}`,t.phase==='error'?'warn':'info');
       }
       return status();
     })();return t.finishWork;

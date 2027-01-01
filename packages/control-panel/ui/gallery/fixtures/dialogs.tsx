@@ -95,7 +95,7 @@ function debugTestWaiting() {
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   const part = { id: 'hands', name: 'Hands only' }, spec = { title: 'Headset Hands and Controllers', parts: [part] };
   const close = () => root.render(<Button onClick={debugTestWaiting}>Reopen sample</Button>);
-  const run = { part: part.id, current: part.id, canAdvance: true, prompt: null, instruction: 'The app is open on the headset but has not drawn an immersive frame yet. Put on the headset and wait for it to track you.' };
+  const run = { part: part.id, current: part.id, canAdvance: true, prompt: null, instruction: 'Put on the headset' };
   root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={close} />);
 }
 
@@ -111,6 +111,26 @@ function debugTest(initiallyBlocked: boolean) {
     root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={value => blocked && value === 'Retry preparation' ? open(false) : close()} />);
   };
   open(initiallyBlocked);
+}
+
+function debugTestLayout(status: string) {
+  const root = createRoot(document.body.appendChild(document.createElement('div')));
+  const render = status === 'render-scale', pointer = status === 'pointer';
+  const part = render ? { id:'live', name:'Anti-aliasing and Render scale while running' } : pointer ? {id:'pointer',name:'Live Pointer'} : { id:'offline', name:'Open the installed headset app and check that it still draws with Wi-Fi off' };
+  const spec = { title:render?'Headset Render variants':pointer?'Live Pointer and Input':'Embedded Headset package', parts:status === 'all' ? [part,{id:'library',name:'Open from library'}] : [part] };
+  const buildFailure = 'POST /api/projects/pc-headset-package-43a8e41f-e45a-4da0-8c8d-a5a2cac4daf1/package answered 409: The workspace packages no longer match its lockfile, so plugin packagers may not load. Press Rebuild to install them.';
+  const unexpected = 'POST /api/projects/sample/package answered 502: Packaging operation ended without a result.';
+  const instruction = status === 'conflict' ? buildFailure : status === 'failed' ? unexpected : status === 'done' ? 'Measurements recorded.' : render ? 'changing Render scale to 150% while the app runs.' : pointer ? 'Controller Off: the controller models should go, leaving their rays. When did it change?' : 'Building the embedded test package.';
+  const displayInstruction = render ? 'Render scale: 150%' : pointer ? 'When do the models disappear?' : undefined;
+  const prompt = pointer ? {id:'observe',question:displayInstruction!,choices:['Within a second','Took longer','Did not change','Could not tell'],settings:'Controller: Off'} : status === 'conflict' ? { id:'prepare',question:instruction,choices:['Retry preparation','Save failure'],recovery:true } : null;
+  const preparation = { steps:['Check Headset Setup','Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'],current:status === 'done' ? 4 : 2 };
+  const close = () => root.unmount();
+  const answer = (value: string) => {
+    if (status !== 'conflict' || value !== 'Retry preparation') return close();
+    const question = 'First launch: is the app immersive with hands?';
+    root.render(<RunModal spec={spec} run={{part:part.id,current:part.id,instruction:question,prompt:{id:'observation',question,choices:['Yes','No','Could not tell']}}} pending={false} stop={close} next={close} answer={close} />);
+  };
+  root.render(<RunModal spec={spec} run={{ part:status === 'all' ? 'all' : part.id, current:render||pointer?part.id:null, preparation, instruction, displayInstruction, prompt, diagnostic:status === 'failed' ? instruction : undefined, canAdvance:render }} pending={false} stop={close} next={close} answer={answer} />);
 }
 
 try {
@@ -160,6 +180,8 @@ try {
     debugTestWaiting();
   } else if (state === 'test-preparation' || state === 'test-observation') {
     debugTest(state === 'test-preparation');
+  } else if (state.startsWith('test-layout-')) {
+    debugTestLayout(state.slice('test-layout-'.length));
   } else if (state === 'widget-items') {
     openWidgetItemsDialog({ title: 'Hands widget', items: [{ key: 'fps', label: 'Frame rate' }, { key: 'latency', label: 'Latency' }, { key: 'joints', label: 'Tracked joints' }], hidden: ['latency'], onChange() {} });
   } else throw new Error('Unknown preview state.');

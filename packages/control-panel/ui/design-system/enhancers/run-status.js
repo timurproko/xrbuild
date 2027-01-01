@@ -11,6 +11,9 @@ export function lifecycleStatusLabel(phase, { startedMs = null, pageFps = null, 
 /** The run status tone from its lowercase lifecycle caption: live, busy, paused, stopping, warn, err or idle. */
 export function runStatusTone(label){const text=String(label??'');return /^(running|no hands|waiting)\b/i.test(text)?'live':/^(starting|cleanup|queued|installing|preparing|compiling|building)\b/i.test(text)?'busy':/^stopping\b/i.test(text)?'stopping':/^failed\b/i.test(text)?'err':/^paused\b/i.test(text)?'paused':/^(busy|stalled|dropped)\b/i.test(text)?'warn':'idle';}
 
+/** A recording's elapsed time as the run status counts it: 00:46, and 1:00:00 from an hour on. */
+export function recordingCounter(ms){const total=Math.max(0,Math.floor(ms/1000)),hours=Math.floor(total/3600),pad=n=>String(n).padStart(2,'0'),rest=`${pad(Math.floor(total%3600/60))}:${pad(total%60)}`;return hours?`${hours}:${rest}`:rest;}
+
 /** Writes a run control's status caption and tone; a detail such as the app or provider name is only in the hover text. */
 export function setRunStatus(element,label,detail=''){
  const text=String(label??''),title=detail?`${text} · ${detail}`:text;

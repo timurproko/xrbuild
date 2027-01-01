@@ -13,13 +13,13 @@
     "@xr-build/panel-bootstrap": "workspace:*",
     "@xr-build/pc-checks": "workspace:*",
     "@xr-build/vendored": "workspace:*",
-    "acorn": "8.15.0",
-    "esbuild": "0.25.12",
+    "acorn": "8.19.2",
+    "esbuild": "0.28.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "typescript": "7.1.2",
     "typescript-5": "npm:typescript@5.9.3",
-    "yaml": "2.8.3"
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@xr-build/plugin-api": "workspace:*",
@@ -29,9 +29,9 @@
     "@xr-build/test-runner": "workspace:*",
     "@xr-build/charts": "workspace:*",
     "@xr-build/ui-kit": "workspace:*",
-    "@types/react": "19.2.14",
-    "@types/react-dom": "19.2.3",
-    "vite": "6.4.3"
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "vite": "6.4.6"
   },
   "scripts": {
     "start": "node src/server.ts --open",

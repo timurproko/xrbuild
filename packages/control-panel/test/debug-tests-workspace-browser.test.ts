@@ -76,7 +76,7 @@ test('a long app name stays on one line inside a 390 px window and shows whole a
 });
 
 // The captain asked for a chevron on each Cases group header that folds its tests, right-aligned with the step counts.
-test('Case groups fold by click, Enter and Space, keep the selection, stay folded after reload and align the chevron with the counts', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+test('Case groups fold by click, Enter and Space, reveal the selected case on reload and align the chevron with the counts', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const server = await panel(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const header = (title: string) => `Array.from(document.querySelectorAll('[aria-label="Case catalog"] .ds-sidebar-list-fold')).find(b=>b.textContent.trim()===${JSON.stringify(title)})`;
@@ -104,12 +104,12 @@ test('Case groups fold by click, Enter and Space, keep the selection, stay folde
     assert.equal(await evaluate(`${rows('Desktop')}.getClientRects().length`), 0, 'a folded group hides its tests');
     assert.equal(await evaluate(`document.querySelector('[aria-label="Case catalog"] .ds-sidebar-list-item[aria-current="true"] code').textContent`), 'handpresets', 'folding keeps the selected test');
     await navigate(testsPage(server), `!!document.querySelector('[aria-label="Case catalog"] .ds-sidebar-list-fold')`);
-    assert.equal(await evaluate(`${header('Desktop')}.getAttribute('aria-expanded')`), 'false', 'the fold is remembered');
+    assert.equal(await evaluate(`${header('Desktop')}.getAttribute('aria-expanded')`), 'true', 'the selected case is revealed on return');
     await evaluate(`${header('Desktop')}.focus()`);
     await press('Enter', 'Enter', 13, '\r');
-    await until(evaluate, `${header('Desktop')}.getAttribute('aria-expanded')==='true'`);
-    await press(' ', 'Space', 32, ' ');
     await until(evaluate, `${header('Desktop')}.getAttribute('aria-expanded')==='false'`);
+    await press(' ', 'Space', 32, ' ');
+    await until(evaluate, `${header('Desktop')}.getAttribute('aria-expanded')==='true'`);
   });
 });
 

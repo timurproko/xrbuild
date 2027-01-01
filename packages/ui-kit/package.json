@@ -18,7 +18,7 @@
   "dependencies": {
     "@app/runtime": "workspace:*",
     "@xr-build/sdk": "workspace:*",
-    "lucide": "^1.54.0"
+    "lucide": "^1.96.0"
   },
   "peerDependencies": {
     "three": "0.188.0",
@@ -35,7 +35,7 @@
     "@xr-build/react": "workspace:*",
     "react": "19.3.1",
     "@react-three/fiber": "9.8.2",
-    "@types/react": "19.2.14",
-    "tsx": "4.20.6"
+    "@types/react": "19.3.4",
+    "tsx": "4.23.16"
   }
 }

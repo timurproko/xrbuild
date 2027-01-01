@@ -27,12 +27,8 @@ test('while a Debug test asks its question, the header camera takes a photo, the
   await fs.mkdir(path.join(source, 'dist'), { recursive: true });
   await fs.writeFile(path.join(source, 'xrb-project.json'), JSON.stringify({ name: 'Preview source', kind: 'app', target: 'host', entry: 'dist', display: 'desktop', inputs: ['mouse'] }));
   await fs.writeFile(path.join(source, 'dist', 'index.html'), '<!doctype html><title>Preview source</title>');
-  // New photos go to the user profile's .xrbuild, which the panel reads as it starts; Chrome needs the real profile back.
-  const profile = process.env.USERPROFILE;
-  process.env.USERPROFILE = path.join(root, 'profile');
-  let app: ReturnType<typeof createServer>;
-  try { app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(root, 'diagnostics'), port: await freePort() }); }
-  finally { process.env.USERPROFILE = profile; }
+  // New photos and the Recorder's Hands takes go to a disposable recordings root, so Recordings lists only this test's photo.
+  const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(root, 'diagnostics'), port: await freePort(), recordingsRoot: path.join(root, 'profile') });
   app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   app.panel.headsetStatus = async () => ({ tools: true, quest: null, reason: 'No Quest is connected over USB.', problem: false });
   await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
@@ -81,7 +77,7 @@ test('while a Debug test asks its question, the header camera takes a photo, the
     const status = 'footer.ds-status-bar', recordings = `${status} [data-console-item="plugin-bundled-hand-recorder-recordings"]`;
     const drawer = '#ds-console', close = '#ds-console .ds-console-close', tile = '#activity-plugin-bundled-hand-recorder-recordings .ds-media-card';
     const viewer = 'dialog.shot-viewer', copyImage = 'dialog.shot-viewer [aria-label="Copy image"]';
-    const asking = `!!document.querySelector('${dialog}[open]')?.querySelector('.ds-dialog-instruction')?.textContent.includes(${JSON.stringify(QUESTION)})`;
+    const asking = `!!document.querySelector('${dialog}[open]')?.querySelector('.ds-dialog-instruction')?.textContent.includes('Can you see the app?')`;
     // The scrim's top and bottom edges on screen, the top of the status bar or open drawer below it, and the dialog's box.
     const layout = () => evaluate(`(()=>{const d=document.querySelector('${dialog}'),b=getComputedStyle(d,'::backdrop'),r=e=>e.getBoundingClientRect(),open=document.querySelector('${drawer}:not([hidden])');
       return {scrimTop:parseFloat(b.top),scrimBottom:innerHeight-parseFloat(b.bottom),floor:open?r(open).top:r(document.querySelector('${status}')).top,header:r(document.querySelector('header.ds-app-bar')).bottom,dialogTop:r(d).top,dialogBottom:r(d).bottom};})()`) as Promise<Record<string, number>>;
