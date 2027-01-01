@@ -97,7 +97,7 @@ test('the package dialog keeps its pipeline (X/4) through the archive, names the
       assert.equal(await evaluate(`document.querySelector('#job-progress-message').textContent.includes('…')`), false, 'no ellipsis');
       // Asked for: a build its Cancel stopped reads Cancelled, never a success, and says how to start it again.
       const stopped = server.panel.jobs.start('package', null, 'build and package (Station): progress 0.1.1', ctx => new Promise<never>((_, reject) => ctx.signal!.addEventListener('abort', () => reject(new Error('stopped')), { once: true })));
-      await evaluate(`document.querySelector('#job-progress').close(); window.__packageJob = ${JSON.stringify({ id: stopped.id, instance: stopped.instance, kind: 'package', state: 'running', title: stopped.title })}; document.querySelector('#act-package').click()`);
+      await evaluate(`document.querySelector('#job-progress').close(); window.__packageJob = ${JSON.stringify({ ...stopped, lines: undefined })}; document.querySelector('#act-package').click()`);
       await until(`document.querySelector('#job-progress')?.open && !document.querySelector('#job-progress-cancel').disabled`, 'the running build offers Cancel');
       await evaluate(`document.querySelector('#job-progress-cancel').click()`);
       await shows('Cancelled', 'Stopped. Build again when ready.');
