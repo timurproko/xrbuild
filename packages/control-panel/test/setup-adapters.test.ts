@@ -31,7 +31,7 @@ test('packaged adapter accepts only bounded normalized host results and never ex
   assert.equal(adapter.canCancel, false, 'first-run exposes no cancellation control');
   assert.equal((await adapter.choose()).name, 'surface.zip');
   assert.equal((await adapter.install(selected, () => {})).done, true);
-  result = { state: 'failed' }; assert.deepEqual(await adapter.install(selected, () => {}), { done: false, retry: true, cancelled: false, message: 'Install failed. Choose a file and try again.', output: 'Install failed. Choose a file and try again.' });
+  result = { state: 'failed' }; assert.deepEqual(await adapter.install(selected, () => {}), { done: false, retry: true, cancelled: false, message: 'Choose a file and try again.', output: 'Install failed. Choose a file and try again.' });
   result = { state: 'cancelled' }; assert.equal((await adapter.install(selected, () => {})).cancelled, true);
   result = { state: 'candidate' }; await assert.rejects(adapter.install(selected, () => {}));
   selected = { ...selected, path: 'C:/archive.zip' }; await assert.rejects(adapter.choose());

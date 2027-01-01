@@ -9,6 +9,7 @@ import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import type { HeadsetStatus } from '../src/headset-adb.ts';
 
 // Intent: the captain's order for a test that needs installs: see what is missing under Prerequisites, accept its license
 // and install it there, then Play, and the test's window shows only the test. A failed install stays on its row.
@@ -28,7 +29,9 @@ test('Prerequisites install what the Embedded Headset package test needs before 
       await new Promise(resolve => io.signal.addEventListener('abort', resolve, { once: true }));
     },
   });
-  app.panel.headsetStatus = async () => ({ tools: true, quest: { name: 'Quest 3', transport: 'usb' }, reason: null, problem: false });
+  const usb: HeadsetStatus['quest'] = { name: 'Quest 3', transport: 'usb' };
+  let quest = usb;
+  app.panel.headsetStatus = async () => ({ tools: true, quest, reason: quest ? null : 'No Quest is connected over USB.', problem: false });
   // Every Headset setup row as the packager names it, ready but the Packaging library, whose install fails once.
   found.packager = { ...found.packager,
     async setupStatus(options) {
@@ -64,11 +67,21 @@ test('Prerequisites install what the Embedded Headset package test needs before 
       assert.fail(condition);
     };
     await viewport(1280, 900);
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.protocol === 'http:') { localStorage.setItem('panel.selected', 'bundled:ui-kit'); sessionStorage.setItem('debug.tests.case', 'headset-package'); }` });
+    const pick = (selected: string) => send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.protocol === 'http:') { localStorage.setItem('panel.selected', '${selected}'); sessionStorage.setItem('debug.tests.case', 'headset-package'); }` }) as Promise<{ identifier: string }>;
     const row = (id: string) => `document.querySelector('[aria-label="Before Play"] [data-prerequisite="${id}"]')`;
     const play = `document.querySelector('#test-run-controls .ds-run-button')`;
     const install = `${row('library')}?.querySelector('[data-prerequisite-install]')`;
-    await navigate(app.url + 'debug/#test', `!!${install}`);
+    // The wrong app: its notice sits right below the App dropdown that fixes it, in Run, and Prerequisites lists only what
+    // to install or connect. The right app: no notice.
+    const wrong = await pick('bundled:voice-assistant'), notice = `document.querySelector('.ds-notice-row')`;
+    await navigate(app.url + 'debug/#test', `!!${notice} && !!${install}`);
+    assert.deepEqual(await evaluate(`(() => { const n = ${notice}, text = 'Select UI Kit for the embedded package check.'; return [n.textContent.includes(text), n.closest('.card').querySelector('h2').textContent, !!n.previousElementSibling?.querySelector('[name="test-app"]'), document.querySelectorAll('[aria-label="Before Play"] .ds-notice-row').length, ${play}.dataset.tooltip === text]; })()`),
+      [true, 'Run', true, 0, true]);
+    await capture('wrong-app');
+    await send('Page.removeScriptToEvaluateOnNewDocument', wrong);
+    await pick('bundled:ui-kit');
+    await navigate(app.url + 'debug/?app=1#test', `!!${install}`);
+    assert.equal(await evaluate(`document.querySelectorAll('.ds-notice-row').length`), 0);
     // One line per item, in the page's Before Play list: the missing one with its license and Install, the rest Ready.
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[aria-label="Before Play"] [data-prerequisite]')].map(li => [li.querySelector('.ds-setup-label').textContent, li.querySelector('.state, button')?.textContent])`), [
       ['Java JDK', 'Ready'], ['Android SDK', 'Ready'], ['Gradle', 'Ready'], ["Meta's Android Browser Helper", 'Ready'], ['Packaging library', 'Install'],
@@ -77,7 +90,26 @@ test('Prerequisites install what the Embedded Headset package test needs before 
     assert.deepEqual(await evaluate(`[${install}.disabled, ${play}.disabled, ${play}.dataset.tooltip]`), [true, true, 'Install Packaging library first']);
     const heights = await evaluate(`[...new Set([...document.querySelectorAll('[aria-label="Before Play"] > li')].map(li => Math.round(li.getBoundingClientRect().height)))]`) as number[];
     assert.equal(heights.length, 1, `every row keeps one height: ${heights}`);
+    // Install is the Hands layer's setup button: as high as the Ready badges, its right edge on theirs.
+    const ends = await evaluate(`[...document.querySelectorAll('[aria-label="Before Play"] [data-prerequisite]')].map(li => { const end = li.querySelector('.state, button').getBoundingClientRect(); return [Math.round(end.height), Math.round(end.right)].join(); })`) as string[];
+    assert.equal(new Set(ends).size, 1, `Install and Ready share a height and a right edge: ${ends}`);
     await capture('one-missing');
+
+    // Folded, the heading counts the rows with a state and names the one state to act on that is not an install.
+    const fold = `document.querySelector('[data-collapse="test-prerequisites"]')`;
+    const summary = `[...document.querySelectorAll('[data-prerequisite-summary] .state')].map(pill => pill.textContent + ' ' + pill.classList[1]).join(', ')`;
+    await evaluate(`${fold}.click()`);
+    await wait(`${summary} === '7 of 8 Ready busy' && document.querySelector('#test-prerequisites-body').hidden`);
+    await capture('folded-one-missing');
+    quest = null;
+    await wait(`${summary} === '6 of 8 Ready busy, Disconnected busy'`);
+    await capture('folded-several');
+    quest = usb;
+    await wait(`${summary} === '7 of 8 Ready busy'`);
+    await navigate(app.url + 'debug/?fold=1#test', `!!document.querySelector('[data-prerequisite-summary]')`);
+    await wait(`${summary} === '7 of 8 Ready busy' && ${fold}.getAttribute('aria-expanded') === 'false'`);
+    await evaluate(`${fold}.click()`);
+    await wait(`!!${install}?.getClientRects().length`);
 
     // Nothing is accepted for the person: Install waits for their own tick. A failed install names its reason on its row.
     await evaluate(`${row('library')}.querySelector('[data-prerequisite-accept]').click()`);
@@ -98,6 +130,22 @@ test('Prerequisites install what the Embedded Headset package test needs before 
     await wait(`!${progress} && ${row('library')}?.querySelector('.state')?.textContent === 'Ready' && !${play}.disabled`);
     assert.equal(await evaluate(`${play}.dataset.tooltip`), 'Start');
     await capture('all-ready');
+
+    // Play wakes an asleep Quest, so Asleep does not read as a blocker; Disconnected holds Play, as in Apps.
+    await evaluate(`${fold}.click()`);
+    await wait(`${summary} === '8 of 8 Ready ok'`);
+    await capture('folded-all-ready');
+    quest = { ...usb, asleep: true };
+    await wait(`${summary} === '8 of 8 Ready ok, Asleep neutral'`);
+    assert.deepEqual(await evaluate(`[${play}.disabled, ${play}.dataset.tooltip]`), [false, 'Start']);
+    await capture('folded-asleep');
+    quest = null;
+    await wait(`${summary} === '7 of 8 Ready busy, Disconnected busy'`);
+    assert.deepEqual(await evaluate(`[${play}.disabled, ${play}.dataset.tooltip]`), [true, 'No Quest is connected over USB.']);
+    await capture('folded-disconnected');
+    quest = usb;
+    await wait(`${summary} === '8 of 8 Ready ok' && !${play}.disabled`);
+    await evaluate(`${fold}.click()`);
 
     // A test that needs nothing shows no Prerequisites block, heading included, and choosing a platform shows or hides it at once.
     const block = `[...document.querySelectorAll('h2')].some(h => h.textContent === 'Prerequisites')`;

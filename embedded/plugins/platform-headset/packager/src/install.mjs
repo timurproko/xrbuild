@@ -120,6 +120,14 @@ async function record(config, patch) {
 export {download} from './download.mjs';
 import {download} from './download.mjs';
 
+/**
+ * Counts an install's phases for the panel's window title, (2/3): each logs `Step 2 of 3: unpack` as it begins. Only the
+ * phases this run does are named, so the total stays the same once shown.
+ */
+function phases(log, names) {
+  return name => log(`Step ${names.indexOf(name) + 1} of ${names.length}: ${name}`);
+}
+
 async function extractZip(file, into) {
   // Windows ships bsdtar, which reads .zip; call it by full path so no PATH entry can replace it.
   const tar = path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32', 'tar.exe');
@@ -138,11 +146,13 @@ export async function installJdk(context, {log, fetchImpl = globalThis.fetch, ex
     await record(config, {jdk: {version: JDK.version, path: target}});
     return target;
   }
-  const work = path.join(root, `.jdk-${randomUUID()}`), archive = `${work}.zip`;
+  const work = path.join(root, `.jdk-${randomUUID()}`), archive = `${work}.zip`, step = phases(log, ['download', 'unpack']);
   await fs.mkdir(work);
   try {
+    step('download');
     log(`Downloading Eclipse Temurin JDK ${JDK.version} (${Math.round(JDK.size / 1048576)} MB)…`);
     await download(JDK.url, archive, {expected: JDK.sha256, size: JDK.size, log, fetchImpl, signal});
+    step('unpack');
     log('Checksum verified. Unpacking…');
     await extract(archive, work);
     const folders = (await fs.readdir(work, {withFileTypes: true})).filter(entry => entry.isDirectory());
@@ -196,11 +206,13 @@ export async function installPlatformTools(context, {log, fetchImpl = globalThis
     await record(config, {platformTools: {version: PLATFORM_TOOLS.version, path: target}});
     return target;
   }
-  const work = path.join(root, `.platform-tools-${randomUUID()}`), archive = `${work}.zip`;
+  const work = path.join(root, `.platform-tools-${randomUUID()}`), archive = `${work}.zip`, step = phases(log, ['download', 'unpack']);
   await fs.mkdir(work);
   try {
+    step('download');
     log(`Downloading Android platform-tools ${PLATFORM_TOOLS.version} (${Math.round(PLATFORM_TOOLS.size / 1048576)} MB)…`);
     await download(PLATFORM_TOOLS.url, archive, {expected: PLATFORM_TOOLS.sha256, size: PLATFORM_TOOLS.size, log, fetchImpl, signal});
+    step('unpack');
     log('Checksum verified. Unpacking…');
     await extract(archive, work);
     const folder = path.join(work, 'platform-tools');
@@ -280,12 +292,16 @@ export async function installAndroidSdk(context, {log, fetchImpl = globalThis.fe
   const root = toolsFolder(config), sdk = path.join(root, 'android-sdk'), tools = path.join(sdk, 'cmdline-tools', 'latest');
   await fs.mkdir(sdk, {recursive: true});
   await standardSdkLayout(sdk, log);
-  if (!await exists(path.join(tools, 'lib', 'sdkmanager-classpath.jar'))) {
+  const needsTools = !await exists(path.join(tools, 'lib', 'sdkmanager-classpath.jar')), needsPackages = !await sdkComplete(sdk);
+  const step = phases(log, [...needsTools ? ['download', 'unpack'] : [], ...needsPackages ? ['packages'] : []]);
+  if (needsTools) {
     const work = path.join(root, `.sdk-${randomUUID()}`), archive = `${work}.zip`;
     await fs.mkdir(work);
     try {
+      step('download');
       log(`Downloading Android CLI tools ${ANDROID_SDK.version} (${Math.round(ANDROID_SDK.size / 1048576)} MB)…`);
       await download(ANDROID_SDK.url, archive, {expected: ANDROID_SDK.sha256, size: ANDROID_SDK.size, log, fetchImpl, signal});
+      step('unpack');
       log('Checksum verified. Unpacking…');
       await extract(archive, work);
       if (!await exists(path.join(work, 'cmdline-tools', 'lib'))) throw Error('Unexpected command-line tools archive layout');
@@ -297,7 +313,8 @@ export async function installAndroidSdk(context, {log, fetchImpl = globalThis.fe
       await fs.rm(archive, {force: true});
     }
   }
-  if (!await sdkComplete(sdk)) {
+  if (needsPackages) {
+    step('packages');
     log(`Installing ${ANDROID_SDK.packages.join(', ')} (about ${Math.round(ANDROID_SDK.installedSize / 1048576)} MB)…`);
     const java = path.join(jdk.path, 'bin', process.platform === 'win32' ? 'java.exe' : 'java');
     await run({java, tools, sdk, userHome: path.join(root, 'android-user'), packages: [...ANDROID_SDK.packages], log, signal});
@@ -344,11 +361,13 @@ export async function installGradle(context, {log, fetchImpl = globalThis.fetch,
     return target;
   };
   if (await exists(gradleCommand(target))) { log(`Gradle ${GRADLE.version} is already installed.`); return done(); }
-  const work = path.join(root, `.gradle-${randomUUID()}`), archive = `${work}.zip`;
+  const work = path.join(root, `.gradle-${randomUUID()}`), archive = `${work}.zip`, step = phases(log, ['download', 'unpack']);
   await fs.mkdir(work);
   try {
+    step('download');
     log(`Downloading Gradle ${GRADLE.version} (${Math.round(GRADLE.size / 1048576)} MB)…`);
     await download(GRADLE.url, archive, {expected: GRADLE.sha256, size: GRADLE.size, log, fetchImpl, signal});
+    step('unpack');
     log('Checksum verified. Unpacking…');
     await extract(archive, work);
     const folder = path.join(work, `gradle-${GRADLE.version}`);
@@ -583,8 +602,10 @@ export async function installLibrary(context, {log, buildApk, serveIcon, verifyM
   const install = path.join(config, LIBRARIES, `${LIBRARY.version}-${randomUUID().slice(0, 8)}`), root = path.join(install, 'library');
   const readOnly = path.join(install, 'gradle-ro-cache'), next = path.join(config, `toolchain.next-${path.basename(install)}.json`);
   let files, switched = false;
+  const step = phases(log, ['library', 'gradle-cache', 'toolchain']);
   try {
     // 1. The library alone in its own new folder, from the reviewed lockfile. The copy builds use now stays untouched.
+    step('library');
     log(`Installing ${LIBRARY.name} ${LIBRARY.version} and its locked dependencies (about ${Math.round(LIBRARY.installedSize / 1048576)} MB)…`);
     log(`Source: ${LIBRARY.url}`);
     await fs.mkdir(root, {recursive: true});
@@ -609,6 +630,7 @@ export async function installLibrary(context, {log, buildApk, serveIcon, verifyM
 
     // 2. One online build of a throwaway project fills the Gradle cache; its dependencies become a read-only cache
     //    that real builds use with --offline.
+    step('gradle-cache');
     log('Warming the Gradle dependency cache with a throwaway build (first run downloads the Android build plugin)…');
     // Warm-up folders an earlier run could not delete (Windows keeps files locked while Gradle's daemon exits).
     for (const name of (await fs.readdir(tools)).filter(name => name.startsWith('.warmup-'))) await removeBestEffort(path.join(tools, name), log);
@@ -635,6 +657,7 @@ export async function installLibrary(context, {log, buildApk, serveIcon, verifyM
 
     // 3. The toolchain description the build reviews, checked in full before it replaces toolchain.json: that switch
     //    is the one step builds see, and everything before it leaves the copy they use in place.
+    step('toolchain');
     log('Recording every library file in toolchain.json…');
     files = await inventory(root);
     const descriptor = {version: 1, reviewed: true, root: path.relative(config, root).split(path.sep).join('/'),

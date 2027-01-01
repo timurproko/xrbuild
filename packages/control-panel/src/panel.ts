@@ -2196,10 +2196,13 @@ export class Panel {
           const state = await this.headsetRuntimeOn(link, serial, runtime);
           if (state.foreign) throw new HeadsetError(FOREIGN_RUNTIME);
           if (state.identity) return { installed: true };
+          // The window's title counts these, (1/2), as every install window does.
+          ctx.line('Step 1 of 2: prepare');
           const apk = await runtime.prepare(this.headsetRuntimeRoot(), { acceptTerms, log: ctx.line, signal: ctx.signal });
           ctx.signal?.throwIfAborted();
           if (this.runner.busy) throw new HeadsetError('XR Build Dev is ready on this PC. Stop the current Run and use Install again.');
           if (!headsetRuntimeIdentity(apk)) throw new HeadsetError('XR Build Dev did not produce a verified local APK');
+          ctx.line('Step 2 of 2: install');
           await link.installRuntime(serial, apk.apk);
           this.headsetRuntimeSigners.delete(serial);
           if (!(await this.headsetRuntimeOn(link, serial, runtime)).identity) throw new HeadsetError('XR Build Dev could not be verified after install');

@@ -753,7 +753,7 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-ds-error-dialog] button:not([hidden])')].map(e=>e.getAttribute('aria-label')||e.textContent)`),['Close','Copy error details','Close','Retry']);
     await openFixture('dialogs','state=loading',navigate,f.url);
     assert.deepEqual(await evaluate(`[document.querySelector('.ds-loading-card h3').textContent,document.querySelector('.ds-loading-card p').textContent]`),['Preparing workspace (3/4)','Compile the host and selected plugins.']);
-    for(const [state,title,icon] of [['progress','Installing desktop prerequisites','running'],['success','Setup complete','done'],['failure','Setup failed','failed']] as const){
+    for(const [state,title,icon] of [['progress','Installing','running'],['success','Installed','done'],['failure','Install failed','failed']] as const){
       await openFixture('dialogs',`state=${state}`,navigate,f.url);
       assert.deepEqual(await evaluate(`[document.querySelector('[data-ds-rebuild-dialog]').open,document.querySelector('[data-ds-rebuild-title]').textContent,document.querySelector('[data-ds-rebuild-status]').dataset.state]`),[true,title,icon],state);
     }

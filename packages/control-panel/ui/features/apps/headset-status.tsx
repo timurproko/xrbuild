@@ -1,7 +1,8 @@
 import { Badge, Flex, Icon, tip } from '../../design-system/components/index.ts';
 import { refreshCableConnection, useHeadset } from './headset-link.ts';
 
-function useQuest() {
+/** The Quest's connection as its badge words it (Connected, Asleep, Disconnected or Refreshing), with its tone. */
+export function useQuest() {
   const headset = useHeadset(), quest = headset.status?.quest;
   const label = !headset.status ? 'Refreshing' : quest?.asleep ? 'Asleep' : quest ? 'Connected' : 'Disconnected';
   return { ...headset, quest, label, tone: quest?.asleep ? 'warn' as const : quest ? 'ok' as const : 'neutral' as const };

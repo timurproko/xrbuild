@@ -66,6 +66,8 @@ export interface Job {
   step?: string | null;
   /** The package pipeline stage (its last `pipeline: <stage>` line), kept apart from the trimmed lines. */
   stage?: string | null;
+  /** An install's current counted step (its last `Step X of Y: name` line), kept because /api/jobs sends only the last lines. */
+  counted?: string | null;
   /** The current activity's count, from its latest progress line; null once that activity is done. */
   progress?: JobProgress | null;
   /** While queued: the title of the job it waits for (it starts by itself when that one ends). */
@@ -596,6 +598,7 @@ export class JobRunner extends EventEmitter {
       // A packager's per-entry lines keep one per whole percent; the progress below still reads every line.
       appendJobLine(job.lines, text, job.stage, MAX_LINES, this.now(), this.lineQuietMs);
       if (kind === 'update' && /^step [a-z]+$/.test(text)) job.step = text.slice('step '.length);
+      if (/^Step \d+ of \d+: [a-z][a-z0-9-]*$/.test(text)) job.counted = text;
       this.emit('line', job, text);
       const stage = pipelineStage(text), progress = lineProgress(text, stage ?? job.stage);
       if (stage && stage !== job.stage) { job.stage = stage; job.progress = null; clearTimeout(progressTimer); progressTimer = undefined; this.emit('change', job); return; }

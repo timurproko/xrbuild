@@ -139,8 +139,8 @@ so the person can see it is still working.
 To count the install in the dialog title, `plan()` may return `steps`: the install's step names in the order it reaches
 them, 1 to 16 distinct names, for example `['download', 'unpack', 'python', 'packages', 'self-check', 'receipt']`
 (include the core's `python` and `packages` steps where they run). Core logs `Step 2 of 6: unpack` when a later declared
-step starts and the title reads `Install prerequisites (2/6)`. The count never goes back, so a step reported again keeps
-it, and an undeclared step leaves it as it is. Without `steps` the title shows no counter.
+step starts and the title reads `Installing (2/6)`. The count never goes back, so a step reported again keeps
+it, and an undeclared step leaves it as it is. Without `steps` the title reads `Installing` alone.
 
 ## Offline package payloads
 

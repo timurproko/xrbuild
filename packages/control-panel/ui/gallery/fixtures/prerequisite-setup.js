@@ -32,12 +32,13 @@ try {
       else document.documentElement.dataset.simulatedHelp = 'true'; // Local alternate data grants no browser-opening target.
     },
     async install(file, update) {
-      update({ message: data.installing, output: data.details });
+      // The title counts the simulated install's steps, Installing (1/2), as a plugin that declares its steps does.
+      update({ message: data.installing, output: data.details, progress: { at: 1, total: 2 } });
       if (state === 'done') return { done: true, message: data.done };
       if (state === 'failed') return { done: false, retry: true, message: data.failed, output: data.failed };
       return new Promise(resolve => { finish = resolve; });
     },
-    cancel: async () => { finish?.({ done: false, retry: true, cancelled: true, message: 'Install cancelled.', output: data.details }); },
+    cancel: async () => { finish?.({ done: false, retry: true, cancelled: true, message: 'Install again to continue where it stopped.', output: data.details }); },
     hide: () => {}, error: () => ({ message: 'The simulated setup could not finish.', retry: true }),
   };
   void openSetupView({ adapter });

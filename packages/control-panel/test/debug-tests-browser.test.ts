@@ -65,6 +65,10 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     assert.equal(layout.resultsTop,layout.cardInnerTop,'The Test results strip must meet the card’s inner top edge');
     assert.ok(layout.catalogBottom <= layout.platformTop && layout.partLeft >= 0 && layout.partRight <= layout.viewport,
       'The approved narrow view stacks the catalog above setup and the selectable parts');
+    // Play waits for a Quest, as in Apps: it starts once one answers over the cable.
+    assert.deepEqual(await evaluate(`[document.querySelector('#test-run-controls .ds-run-button').disabled,document.querySelector('#test-run-controls .ds-run-button').dataset.tooltip]`),[true,'No Quest is connected over USB.']);
+    panel.panel.headsetStatus = async () => ({ tools: true, quest: { name: 'Quest 3', transport: 'usb' }, reason: null, problem: false });
+    await wait(evaluate,`${questRow}?.textContent==='Connected'`);
     await evaluate(`${button('Open with Wi-Fi off')}.click()`);
     assert.equal(await evaluate(`${button('Open with Wi-Fi off')}.getAttribute('aria-pressed')`),'true');
     assert.equal(await evaluate(`!!${button('All steps')}.querySelector('small')`),false,'All steps has no secondary description');

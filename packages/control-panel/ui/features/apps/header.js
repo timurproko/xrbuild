@@ -3,6 +3,8 @@ import { mountSectionPrerender } from '../shell/section-prerender.js';
 import { menuKeyboard, renderNavigationMenu, requestedNavigation, restartPanelInPlace, shouldReportNavigationError } from '../shell/navigation.js';
 import { activityText, displayJobLines, failureSummary, mergeJobSnapshot, progressText, queuedJobText, sameJobInstance } from '../../shared/models/job-lines.ts';
 import { setProgressTitle } from '../../design-system/design-system.js';
+import { INSTALL_TITLES, installedItem } from '../../shared/models/install-window.ts';
+import { CANCELLED, cancelledJob } from '../../shared/models/cancelled.ts';
 import { rebuildHostInPlace, updateInPlace, jobLineProgress } from '../console/rebuild-dialog.ts';
 import { followLog, installJobLogCopy, readJobLog } from '../../design-system/enhancers/job-log.js';
 import { $, state } from './core.js';
@@ -84,10 +86,12 @@ function publishedAddress(job) {
 
 function renderPublishProgress(job, running, failed) {
   const queued = queuedJobText(job), version = job?.result?.version ?? null, url = publishedAddress(job);
-  $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
-  setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running ? 'Publishing' : failed ? 'Publish failed' : 'Published', running ? jobLineProgress(job?.lines, job?.stage) : null);
+  // A publish Cancel stopped while it waited in the queue reads Cancelled, never Published.
+  const cancelled = !running && !failed && cancelledJob(job);
+  $('#job-progress-status-icon').dataset.state = running ? 'running' : failed || cancelled ? 'failed' : 'done';
+  setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running ? 'Publishing' : failed ? 'Publish failed' : cancelled ? CANCELLED : 'Published', running ? jobLineProgress(job?.lines, job?.stage) : null);
   $('#job-progress-message').textContent = state.progressError || queued || (running ? activityText(job) ?? progressText(job) ?? 'Preparing the app…'
-    : failed ? failureSummary(job?.error, 'See job output below.')
+    : failed ? failureSummary(job?.error, 'See job output below.') : cancelled ? 'Stopped. Publish again when ready.'
       // An address ends the message with no full stop after it, as in a question: copying it takes no punctuation.
       : `${version ? `Version ${version} is live` : 'The app is live'}${url ? ` at ${url}` : '.'}`);
   $('#job-progress-message').title = $('#job-progress-message').textContent;
@@ -108,9 +112,11 @@ function renderPublishProgress(job, running, failed) {
 
 function renderPublisherProgress(job, running, failed) {
   const text = state.progressPublisher ?? PUBLISHER_JOB_TEXT['sign-in'], queued = queuedJobText(job);
-  $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
-  setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running ? text.running : failed ? text.failed : text.done, null);
-  $('#job-progress-message').textContent = state.progressError || queued || (running ? text.message : failed ? failureSummary(job?.error, 'See job output below.') : text.success);
+  // An install names its item (from the job's name) under its title; whatever Cancel stopped reads Cancelled.
+  const cancelled = !running && !failed && cancelledJob(job), item = text.item ? installedItem(job?.title) : '';
+  $('#job-progress-status-icon').dataset.state = running ? 'running' : failed || cancelled ? 'failed' : 'done';
+  setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running ? text.running : failed ? text.failed : cancelled ? CANCELLED : text.done, running && text.item ? jobLineProgress(job?.lines, job?.stage, job?.counted) : null);
+  $('#job-progress-message').textContent = state.progressError || queued || (running ? item ? `${item}…` : text.message : cancelled ? item || 'Stopped.' : failed ? failureSummary(job?.error, 'See job output below.') : text.success);
   $('#job-progress-message').title = $('#job-progress-message').textContent;
   const output = followLog($('#job-progress-output'));
   if ($('#job-progress-output').dataset.job !== String(state.progressJobId)) { $('#job-progress-output').dataset.job = String(state.progressJobId); output.toEnd(); }
@@ -137,16 +143,21 @@ export function renderProgressDialog() {
   $('#job-progress-retry').disabled = runtime && headsetRuntimeInstalling();
   if (progressKind === 'publish') return renderPublishProgress(job, running, failed);
   if (progressKind === 'publisher') return renderPublisherProgress(job, running, failed);
-  $('#job-progress-status-icon').dataset.state = running ? 'running' : failed ? 'failed' : 'done';
+  // Whatever Cancel stopped reads Cancelled, never a success.
+  const cancelled = !running && !failed && cancelledJob(job);
+  $('#job-progress-status-icon').dataset.state = running ? 'running' : failed || cancelled ? 'failed' : 'done';
   // A running job's progress, from its own output, follows the title as in every progress dialog.
   const queued = queuedJobText(job);
-  setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running
-    ? (runtime ? 'Installing' : setup ? 'Setting up package tools' : source ? 'Exporting' : 'Building')
-    : failed ? (runtime ? 'Runtime install failed' : setup ? 'Package setup failed' : source ? 'Source export failed' : 'Package build failed')
-      : (runtime ? 'XR Build Dev installed' : setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built'), running ? jobLineProgress(job?.lines, job?.stage) : null);
+  setProgressTitle($('#job-progress-title'), queued ? 'Queued' : cancelled ? CANCELLED : setup ? INSTALL_TITLES[running ? 'running' : failed ? 'failed' : 'done'] : running
+    ? (source ? 'Exporting' : 'Building')
+    : failed ? (source ? 'Source export failed' : 'Package build failed')
+      : (source ? 'Source exported' : 'Package built'), running ? jobLineProgress(job?.lines, job?.stage, job?.counted) : null);
+  // Under an install's title, the line names what it installs.
+  const item = runtime ? 'XR Build Dev on the selected Quest' : setup ? installedItem(job?.title) || 'Package tools' : '';
   $('#job-progress-message').textContent = state.progressError || queued || (running
     // The description says what runs now (with its count), as the job's own lines report it; the log shows its progress.
-    ? (runtime ? 'Installing the development runtime on the selected Quest…' : setup ? 'Installing prerequisites…' : activityText(job) ?? progressText(job) ?? (source ? 'Preparing the source archive…' : 'Preparing the package…'))
+    ? (setup ? `${item}…` : activityText(job) ?? progressText(job) ?? (source ? 'Preparing the source archive…' : 'Preparing the package…'))
+    : cancelled ? item || (source ? 'Stopped. Export again when ready.' : 'Stopped. Build again when ready.')
     // A failure shows its short summary; the full error is the log's FAILED line.
     : job?.state === 'failed' ? failureSummary(job.error, 'See job output below.')
       : runtime ? 'Headset Run will use XR Build Dev automatically.' : setup ? 'You can build the package now.' : source ? 'The source archive is ready. Its output folder is open.' : 'The package is ready.');

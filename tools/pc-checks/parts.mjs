@@ -1,4 +1,5 @@
 import { MODE_PARTS } from './mode-matrix.mjs';
+import { buildNeedsFor } from './build-needs.mjs';
 const specs = {
   inputs: [['hands', 'Hands only'], ['controllers', 'Controllers only'], ['both', 'Both']],
   handlook: [['vr','Hands preset · VR'], ['mr','Hands preset · MR']],
@@ -44,13 +45,16 @@ export function preparationFor(check, part) {
   return check === 'record' ? [prep.workspace] : [prep.workspace, prep.copy];
 }
 /**
- * What a test needs installed before Play, each a group the panel lists under Prerequisites and holds Play on until it is
- * ready: 'headset-setup' (Headset setup's build tools and the test app's signing), 'adb' (the Android platform-tools the
- * panel reaches the Quest through) and 'xr-build-dev' (XR Build Dev on the Quest, for the steps that open the app in it).
- * A test never installs or accepts a license in its own window.
+ * What a test needs installed, built or brought by Update before Play, each a group the panel lists under Prerequisites
+ * and holds Play on until it is ready: 'headset-setup' (Headset setup's build tools and the test app's signing), 'adb'
+ * (the Android platform-tools the panel reaches the Quest through), 'xr-build-dev' (XR Build Dev on the Quest, for the
+ * steps that open the app in it), and the builds of buildNeedsFor (build-needs.mjs), which Rebuild or Update make ready.
+ * A test never installs, rebuilds, updates or accepts a license in its own window.
  */
 export function prerequisitesFor(check, platform, part = 'all') {
   if (check === 'headset-package') return ['headset-setup'];
+  const builds = buildNeedsFor(check, part);
+  if (builds.length) return builds;
   if (platform !== 'headset' || check === 'webxr-hands' && part === 'browser') return [];
   const runtime = check === 'mode' || check === 'eyes' || check === 'webxr-hands';
   return runtime ? ['adb', 'xr-build-dev'] : ['adb'];

@@ -6,6 +6,7 @@ import type { PluginContext, PluginDetailModel } from '../../state/models/plugin
 import { ApiError } from '../../shared/panel-api-error.js';
 import { openFloating, setPageIdentity } from '../../design-system/design-system.js';
 import { menuKeyboard } from '../shell/navigation.js';
+import { INSTALL_TITLES } from '../../shared/models/install-window.ts';
 import { toast } from '../../design-system/enhancers/toast.js';
 import { installShortcutCapture } from '../../shared/shortcut-ui.ts';
 import { pageLoading } from '../shell/page-loading.js';
@@ -363,7 +364,8 @@ function publisherBusy(name: string | null | undefined): PublisherAction | null 
 export const PUBLISHER_JOB_TEXT = {
   'sign-in': { running: 'Signing in', done: 'Signed in', failed: 'Sign-in failed', message: 'Finish the sign-in in the browser window that opened.', success: 'You are signed in. Choose where apps are published below.' },
   'sign-out': { running: 'Signing out', done: 'Signed out', failed: 'Sign-out failed', message: 'Signing out on this computer…', success: 'You are signed out on this computer.' },
-  'setup': { running: 'Installing', done: 'Installed', failed: 'Install failed', message: 'Installing the prerequisite…', success: 'The prerequisite is installed.' },
+  // An install window: its titles are every install's, and while it runs its line names the job's item.
+  'setup': { ...INSTALL_TITLES, message: 'The prerequisite…', success: 'The prerequisite is installed.', item: true },
 };
 
 /** Install, Sign in or Sign out from a plugin's Settings: a job in the shared progress dialog; the page reloads with its result. */

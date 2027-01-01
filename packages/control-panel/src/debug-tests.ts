@@ -12,6 +12,7 @@ import { catalog, executeCheck, headsetPackageIdentity, preparationFor, prerequi
 import { HttpError, readJson, sendJson } from './http.ts';
 import { runtimeBlock } from '../ui/shared/models/runtime-block.ts';
 import { brokenResult, missingResult, shareReading, stageOf } from './debug-test-readings.ts';
+import { BuildNeeds, type BuildPorts } from './debug-test-builds.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { copyWindowsFile, requireFileCopyHost } from './debug-test-clipboard.ts';
 import { diagnosticLog, diagnosticText } from './debug-test-diagnostics.ts';
@@ -56,7 +57,7 @@ export const shortReason = (text: string) => {
 const setupItem = ({ id, label, state, detail, installable, termsUrl, update }: PackagerSetupStep): TestPrerequisite => state === 'ready' ? { id, label, state }
   : { id, label, state, ...(detail && (update || !installable || state === 'blocked') ? { detail: update ? 'Needs update' : detail } : {}),
     ...(installable ? { installable } : {}), ...(termsUrl ? { termsUrl } : {}), ...(update ? { update } : {}) };
-type Ports = { prerequisites?: PrerequisitePorts; core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>;
+type Ports = { prerequisites?: PrerequisitePorts; /** Where a test's builds are read; without it, a test lists none. */ builds?: BuildPorts; core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>;
   /** Holds the host for a test; `browser` is where its Browser launches open. */ hold(browser?: string | null): () => void;
   /** The program holding the connection from a client port, or null when it cannot be read. */ requester?(clientPort: number): Promise<string | null>;
   /** The panel's Output lines since a time, for the report of a headset run. */ outputLines?(since: number): { at: number; line: string }[];
@@ -85,7 +86,8 @@ export class DebugTests {
   private saveError: string | null = null;
   private note: ((kind: string) => void) | null = null;
   private readonly runCheck: typeof executeCheck;
-  constructor(ports: Ports, runCheck = executeCheck) { this.ports = ports; this.runCheck = runCheck; }
+  private readonly builds: BuildNeeds | null;
+  constructor(ports: Ports, runCheck = executeCheck) { this.ports = ports; this.runCheck = runCheck; this.builds = ports.builds ? new BuildNeeds(ports.builds) : null; }
   async close() { this.closing = true; this.cancel?.abort(); await this.work; }
   private async pick() {
     if (process.platform !== 'win32') throw new HttpError(409, 'Choose an installed application on Windows.');
@@ -117,9 +119,10 @@ export class DebugTests {
     // started from. It is read now, while this request still holds its connection.
     const browser = clientPort && this.ports.requester ? this.ports.requester(clientPort) : Promise.resolve(null);
     try {
-      // Everything the test needs installed is ready before it starts; its window never installs or asks for a license.
-      const unmet = (await this.prerequisites(spec.id, platform, part)).items.find(item => item.state !== 'ready');
-      if (unmet) throw new HttpError(409, `${unmet.label} is not ready. Install it under Prerequisites.`);
+      // Everything the test needs installed or built is ready before it starts, read again now; its window never installs,
+      // rebuilds, updates or asks for a license.
+      const unmet = (await this.prerequisites(spec.id, platform, part, true)).items.find(item => item.state !== 'ready');
+      if (unmet) throw new HttpError(409, `${unmet.label} is not ready. ${unmet.fix === 'rebuild' ? 'Rebuild' : unmet.fix === 'update' ? 'Update' : 'Install'} it under Prerequisites.`);
       if (exe) {
         const stat = await fs.promises.lstat(exe.file);
         if (!stat.isFile() || stat.size !== exe.size || stat.mtimeMs !== exe.mtime) throw new HttpError(409, 'The installed app changed. Choose it again.');
@@ -141,9 +144,12 @@ export class DebugTests {
     } catch (error) { await lease?.release(); release?.(); throw error; }
     finally { this.pending = false; }
   }
-  /** The items the chosen test, platform and part need installed, each with its state, as Prerequisites lists them. */
-  private async prerequisites(check: string, platform: string, part: string): Promise<TestPrerequisites> {
-    const port = this.ports.prerequisites, groups = port ? prerequisitesFor(check, platform, part) : [];
+  /**
+   * The items the chosen test, platform and part need installed or built, each with its state, as Prerequisites lists
+   * them. `fresh` reads every build again rather than use a recent answer.
+   */
+  private async prerequisites(check: string, platform: string, part: string, fresh = false): Promise<TestPrerequisites> {
+    const port = this.ports.prerequisites, needs = prerequisitesFor(check, platform, part), groups = port ? needs : [];
     const items: TestPrerequisite[] = [], adbLabel = 'Android platform-tools (adb)';
     const rows = async (identity?: SetupIdentity) => (await port!.setup(identity).catch(() => null))?.steps ?? [];
     if (port && groups.includes('headset-setup')) {
@@ -167,6 +173,7 @@ export class DebugTests {
         : { id: RUNTIME, label, state: 'missing', installable: true, ...(runtime.termsUrl ? { termsUrl: runtime.termsUrl } : {}),
           ...(runtime.outdated ? { update: true, detail: 'Needs update' } : {}) });
     }
+    if (this.builds) items.push(...await this.builds.rows(needs, check, part, fresh));
     for (const item of items) {
       if (item.state === 'ready') this.failures.delete(item.id);
       const failed = this.failures.get(item.id);
@@ -201,7 +208,7 @@ export class DebugTests {
 
   /** The first item the run's test needs that is no longer ready, if any. */
   private async lost(run: CheckRun): Promise<TestPrerequisite | undefined> {
-    return (await this.prerequisites(run.check, run.platform, run.part)).items.find(item => item.state !== 'ready');
+    return (await this.prerequisites(run.check, run.platform, run.part, true)).items.find(item => item.state !== 'ready');
   }
 
   private async execute(run: CheckRun, exe: string | null, signal: AbortSignal) {
@@ -378,7 +385,7 @@ export class DebugTests {
     else if (route === '/prerequisites') {
       const { check, platform, part } = body, spec = choices.find(c => c.id === check);
       if (!spec || typeof platform !== 'string' || !spec.platforms.includes(platform) || typeof part !== 'string') throw new HttpError(400, 'Choose a test and platform.');
-      sendJson(res, 200, await this.prerequisites(spec.id, platform, part));
+      sendJson(res, 200, await this.prerequisites(spec.id, platform, part, body.fresh === true));
     } else if (route === '/install') {
       const job = await this.installPrerequisite(body);
       sendJson(res, 202, { ...job, lines: undefined });
