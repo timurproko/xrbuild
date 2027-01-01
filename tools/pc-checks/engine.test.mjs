@@ -126,6 +126,7 @@ test('a check that cannot reach the panel still writes its log, saying why it st
   assert.match(logs[0], /^pc-check-hands-\d{4}-\d{2}-\d{2}-\d{6}\.txt$/);
   const text = fs.readFileSync(path.join(out, logs[0]), 'utf8');
   assert.match(text, /Step 1 of 5: finding the XR Build control panel/);
+  assert.match(text, /Result: FAILED\.\nStopped: /);
   assert.match(text, new RegExp(`Stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.`));
   assert.match(text, new RegExp(`The check stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.\\nLocal file saved up to the stop:\\n`));
 });

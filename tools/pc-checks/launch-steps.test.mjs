@@ -100,3 +100,10 @@ test('a second press while launching is answered and reported, and the first lau
   assert.equal(panel.presses, 2);
   assert.match(notes.join('\n'), /The second press was answered without a refusal after \d+ ms\./);
 });
+
+// Source: a reported run where every Browser launch was refused ("node.exe asked for the Browser preview, but it is not a
+// browser") and Stop while launching still read as passed, because nothing started after Stop.
+test('Stop while launching fails when the launch was refused for a reason other than Stop', async () => {
+  const { run, probes, deps } = harness({ launchMs: 300, refuse: true });
+  await assert.rejects(launchCheck(run, { platform: 'browser', part: 'stop-launching' }, deps(['stop-launching']), probes), /Stop while launching: the launch never opened \(/);
+});

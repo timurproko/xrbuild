@@ -5,6 +5,10 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { once } from 'node:events';
 import { createServer } from '../src/server.ts';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { clientPortOf } from '../src/client-port.ts';
+import { requestingProgram } from '../src/preview-browser.ts';
 import { createPanelFront } from '../src/panel-front.ts';
 import { freePort } from '../src/host-runner.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -111,4 +115,25 @@ test('approved warm handoff forwards a WebSocket upgrade and messages through th
   const [event] = await message;
   assert.equal(event.data, 'ok');
   socket.close();
+});
+
+// Source: a reported run of Debug Tests > App launch on Browser where every launch was refused with "node.exe asked for the
+// Browser preview, but it is not a browser". The panel's front is a Node.js process between the browser and the worker, so
+// the worker read the front as the requester, for a Debug test's start and for Play on the Apps page alike.
+test('a request that came through the front names the program that made it, not the front', async t => {
+  const port = await freePort();
+  const front = createPanelFront(port);
+  let seen: Promise<string | null> | undefined;
+  const backend = http.createServer((req, res) => {
+    seen = requestingProgram(clientPortOf(req)!);
+    void seen.finally(() => res.end());
+  });
+  await new Promise<void>(resolve => backend.listen(0, '127.0.0.1', resolve));
+  onTeardown(t, async () => { await front.close(); await new Promise(resolve => backend.close(resolve)); });
+  await front.listen();
+  front.select((backend.address() as { port: number }).port);
+  // curl is a program that is neither the front (this process) nor a browser.
+  const curl = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'curl.exe');
+  await promisify(execFile)(curl, ['-s', '-H', 'x-xrb-client-port: 1', `http://127.0.0.1:${port}/`], { windowsHide: true });
+  assert.equal(path.basename((await seen) ?? '').toLowerCase(), 'curl.exe');
 });
