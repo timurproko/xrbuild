@@ -1,7 +1,12 @@
 ## ADDED Requirements
 
 ### Requirement: Every test window has one layout
-A Debug Test window SHALL show, from top to bottom: the test's name in small text, the step's name as the large title, the step count alone (such as `2 of 5`) with one unbroken row of dots for the whole test at its right, then one status line in regular weight that says what is going on now or, when something broke, what the problem is. A timed wait SHALL show its countdown in large monospaced digits at the right of the status line, with no label. The window SHALL show no second bold title, no numbered preparation list, no Running pill and no place pill; the corner dot keeps the run's state. A step that waits with nothing for the person to do SHALL show a spinner and `Nothing to do`.
+A Debug Test window SHALL show the test's name, the step's name as its title, the step count with one row of dots for the whole test, then one status line that says what is going on now or what broke. It SHALL show no second bold title, no numbered preparation list and no Running pill.
+
+#### Scenario: The rows
+- **WHEN** any test window opens
+- **THEN** the name is small at the top, the step is the large title, the count is alone (such as `2 of 5`) with the dots at its right, and the status line is regular weight at 18.4px
+- **AND** a timed wait shows a large monospaced countdown at the status line's right with no label, and a wait with nothing to do shows a spinner and `Nothing to do`
 
 #### Scenario: One status line
 - **WHEN** a step runs, waits, asks or fails
