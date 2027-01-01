@@ -26,5 +26,7 @@
 
 ## Measured against the plan
 
-- The first Play was measured at about 0.7 s on a 22 MB native take (1.2 s before), not the 0.5 s aimed for; the remaining cost
-  is the plugin API's copy of each recorded event, outside this change.
+- The first Play starts in about 0.7 s on a 22 MB JSON take for now (1.2 s before), not the 0.5 s first aimed for; the remaining cost
+  is the plugin API's copy of each recorded event, outside this change. It is still measured and reported, and the changed-file refusal
+  is kept. Reaching 0.5 s is a follow-up.
+- A very large recording is still delivered to the viewer in one response with every frame; delivering it in bounded batches is a follow-up.

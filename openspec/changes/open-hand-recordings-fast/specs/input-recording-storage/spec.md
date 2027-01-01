@@ -11,6 +11,7 @@ Opening a saved take SHALL read its raw file once, in blocks, to index it, run e
 #### Scenario: First Play
 - **WHEN** a take is played for the first time on a target
 - **THEN** its events are judged during the pass that opens it, and a later Play of the same file does not judge them again
+- **AND** replay into a running app starts in about 0.7 s for a 22 MB JSON take for now, measured and reported, and a file changed while it is opened is still refused
 
 #### Scenario: Reads beyond the one pass
 - **WHEN** a header or track descriptor follows its events, a table is asked for after a tile-only read has begun, or a take has just been linked into the library
