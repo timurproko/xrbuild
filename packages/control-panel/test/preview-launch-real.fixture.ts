@@ -3,6 +3,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import http from 'node:http';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { endTestBrowser } from '@xr-build/test-runner/browser';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { listMonitors } from '../src/monitors.ts';
 import { launchPreviewBrowser, previewPageCapture, previewWindowPlace } from '../src/preview-browser.ts';
@@ -47,8 +48,15 @@ async function asRequestingBrowser<T>(t: TestContext, body: (clientPort: number,
     response.writeHead(200); response.end('done'); finish();
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const asker = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${path.join(folder, 'asker')}`, `http://127.0.0.1:${(server.address() as { port: number }).port}/`], { stdio: 'ignore' });
-  try { await done; } finally { await kill(asker); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) }
+  const profile = path.join(folder, 'asker');
+  const asker = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`, `http://127.0.0.1:${(server.address() as { port: number }).port}/`], { stdio: 'ignore' });
+  try { await done; } finally {
+    // The folder is removed as soon as the test returns, and taskkill returns while the Chrome it ended may still hold its
+    // profile files open, which then refuse deletion (EBUSY on the hosted runner). endTestBrowser returns only once the
+    // asker and every process naming its profile have exited. The asker has no debugging connection to be asked to close.
+    try { await endTestBrowser(asker, { profile, graceMs: 0 }); }
+    finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  }
   if ('error' in outcome) throw outcome.error;
   return outcome.value;
 }
