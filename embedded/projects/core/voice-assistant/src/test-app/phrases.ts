@@ -1,9 +1,9 @@
-import type { RawCall } from '../types.ts';
+import { SPEECH_LANGUAGES, SPEECH_LANGUAGE_NAMES, type RawCall, type SpeechLanguage } from '../types.ts';
 import type { SceneId } from './spec.ts';
 
-export type Language = 'en' | 'ru' | 'uk' | 'pl' | 'de';
-export const LANGUAGES: readonly Language[] = ['en', 'ru', 'uk', 'pl', 'de'];
-export const LANGUAGE_NAMES: Record<Language, string> = { en: 'English', ru: 'Russian', uk: 'Ukrainian', pl: 'Polish', de: 'German' };
+export type Language = SpeechLanguage;
+export const LANGUAGES = SPEECH_LANGUAGES;
+export const LANGUAGE_NAMES = SPEECH_LANGUAGE_NAMES;
 
 export type CommandKind = 'press' | 'choose' | 'ambiguous' | 'set' | 'change' | 'switch' | 'dialog' | 'action' | 'compound';
 export const COMMAND_KINDS: readonly CommandKind[] = ['press', 'choose', 'ambiguous', 'set', 'change', 'switch', 'dialog', 'action', 'compound'];

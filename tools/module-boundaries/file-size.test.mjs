@@ -20,10 +20,10 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', '.artifacts', '.git'
 export const CEILINGS = {
   'packages/control-panel/src/panel.ts': { ceiling: 6039, reason: 'The composition root; open branches add code here until the panel server is split into feature modules.' },
   'packages/control-panel/src/server.ts': { ceiling: 1871, reason: 'Server start-up and routing; open branches add routes here until the feature modules take them.' },
-  'tools/pc-checks/engine.mjs': { ceiling: 2064, reason: 'Shared execution of the PC and headset diagnostics; its summaries moved to summaries.mjs to leave room.' },
+  'tools/pc-checks/engine.mjs': { ceiling: 2069, reason: 'Shared execution of the PC and headset diagnostics; its summaries moved to summaries.mjs to leave room, the voice check lives in voice-check.mjs with two lines left here to register it, and the headset first-frame wait shows the launching test\'s own text here.' },
   'packages/runtime/src/index.ts': { ceiling: 2152, reason: 'The runtime entry; its public surface grows with each API.' },
   'native/host/src/main.cpp': { ceiling: 1444, reason: 'The native host entry point.' },
-  'packages/control-panel/ui/design-system/design-system.css': { ceiling: 1455, reason: 'The design-system stylesheet; grows with each shared component, such as folding sidebar headings, card headers, output lists, floating dialogs with their drag handle and header band, lone field-grid dropdowns, the Update review list, field-height segmented tabs, the waiting run button, the in-place dropdown save spinner and the Timeline with its In and Out handles.' },
+  'packages/control-panel/ui/design-system/design-system.css': { ceiling: 1460, reason: 'The design-system stylesheet; grows with each shared component, such as folding sidebar headings, card headers, output lists with their time line, choice lists ending in a badge, floating dialogs with their drag handle and header band, lone field-grid dropdowns, the Update review list, field-height segmented tabs, the waiting run button, the in-place dropdown save spinner and the Timeline with its In and Out handles.' },
   'native/host/src/packaged_mesh.cpp': { ceiling: 1079, reason: 'Packaged mesh support in the native host.' },
   'native/prerequisite-tests/main.cpp': { ceiling: 951, reason: 'The prerequisite native test runner.' },
   'packages/control-panel/src/update.ts': { ceiling: 1000, reason: 'The update flow coordinates held-file review and backup-first application alongside existing checkout recovery, and lands the commit a person reviewed (the pin) in the same fetch.' },
@@ -31,6 +31,7 @@ export const CEILINGS = {
   'packages/control-panel/src/workspace-output-retention.ts': { ceiling: 910, reason: 'Retention rules for workspace output.' },
   'embedded/plugins/publisher-webxr/src/production.mjs': { ceiling: 893, reason: 'The publisher plugin production steps.' },
   'native/host/src/recorded_input_bridge.cpp': { ceiling: 862, reason: 'The recorded-input bridge in the native host.' },
+  'packages/control-panel/src/host-runner.ts': { ceiling: 841, reason: 'The Desktop host run: spawn, the wait for the first status line, exit reasons and the foreign-host stop share one run state; the exit and wait logic already lives in host-status.ts.' },
   'native/host/src/host_channel.cpp': { ceiling: 860, reason: 'The native host channel.' },
 };
 

@@ -5,6 +5,7 @@ export function preparationFor(check: string, part: string): string[];
 export const LIVE_LABELS: readonly string[];
 export const LIVE_SAVED_FIELDS: readonly string[];
 export function catalog(): CheckItem[];
+export function fileStamp(date: Date): string;
 export interface CheckIO {
   sessionHeader: string; signal: AbortSignal; ownedOnly: boolean;
   recover(reason: string): Promise<boolean>;

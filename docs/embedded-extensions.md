@@ -272,6 +272,8 @@ person unticks every one of them under Panels in More, core hides that owner's r
 describe the header's lifecycle, not raw-data eligibility or recorded-input admission. Stop/error or identity replacement aborts old mounts,
 clears overrides and fences delayed setters; a replacement with the same Running text still has a new generation.
 Target stop/error retains priority; `tone: "recording"` supplies the shared red status treatment.
+Core remembers each owner's console tabs and the drawing of its run controls. A page that a panel restart reloads shows
+them in place, disabled, until the owner mounts again, and takes them away once the new panel no longer serves the owner.
 
 `host.session.closed` reflects shared closed/restarting state; `unreachable` records failed transport until a reachable
 response. `isUnavailable(error)` shares core's network/503/preparation classification. `session.poll(read, options)`

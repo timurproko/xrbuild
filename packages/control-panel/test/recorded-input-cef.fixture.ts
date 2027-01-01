@@ -432,6 +432,16 @@ async function liveHandStep(f: Awaited<ReturnType<typeof setup>>, fields: object
   } while (performance.now() < end);
   assert.fail('Fresh synthetic live captures did not produce the required processed pose');
 }
+// After recorded input, a pinch presses only once the pointer barrier accepted a fresh open pose of that hand. One open
+// frame can coast or go stale, and a stale hand drops out so the barrier forgets it: a pinch sent before acceptance never
+// presses, because the barrier holds until the hand opens again. Stream the open pose until the barrier accepted it.
+async function liveHandRearmed(f: Awaited<ReturnType<typeof setup>>, handId: number, page = '/root') {
+  await liveHandStep(f, { handId }, () => {
+    const s = handSnapshot(f, page);
+    assert.notEqual(s.pointerRearmed, 'unreadable', 'the hands page reads the pointer re-arm state');
+    return s.hands[0]?.id === handId && s.hands[0]?.pinching === false && (s.pointerRearmed === null || s.pointerRearmed.includes(handId));
+  }, page);
+}
 async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: CleanupTrace, deadline = 500, mixed?: 'mouse' | 'hands' | 'both') {
   const f = await setup(t, false, false, !!mixed, {});
   if (mixed) await wait(() => f.snapshots.get('/root')?.painted === true);
@@ -534,14 +544,7 @@ async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: Clean
   const held = interleave !== 'navigation';
   await liveHandStep(f, { handId: 3, pinch: held, grab: held }, () => handSnapshot(f, page).hands[0]?.id === 3 && handSnapshot(f, page).hands[0]?.grabbing === held, page);
   assert.equal(handSnapshot(f, page).pointerDown, false, 'live input returned without an inherited press');
-  // The next pinch presses only once the pointer barrier accepted this open pose as fresh live evidence. Its first
-  // open frame can coast or go stale, and a pinch sent before acceptance never presses: the barrier holds until the
-  // hand opens again, so step 3 would wait out its whole budget.
-  await liveHandStep(f, { handId: 3 }, () => {
-    const s = handSnapshot(f, page);
-    assert.notEqual(s.pointerRearmed, 'unreadable', 'the hands page reads the pointer re-arm state');
-    return s.hands[0]?.id === 3 && s.hands[0]?.pinching === false && (s.pointerRearmed === null || s.pointerRearmed.includes(3));
-  }, page);
+  await liveHandRearmed(f, 3, page);
   await f.command('hands-clear-events', {}, page);
   await liveHandStep(f, { handId: 3, pinch: true, grab: true }, () => handSnapshot(f, page).pointerDown, page);
   if (receipt === 'late') {
@@ -782,6 +785,8 @@ async function recorder(t: any, f: Awaited<ReturnType<typeof setup>>, clip: Retu
     const value = await response.json(); if (!response.ok) throw new Error(value.error); return value;
   };
   const entry = (await call()).entries[0]; await call('select', entry);
+  // playback.positionMs copies the broker's clock on the recorder's 25 ms refresh, so a read just after the Out release
+  // can still hold the tick before Out. It is final once playback is no longer busy: dropping the lease reads it first.
   return { call, command: (action: string, fields = {}) => call(action, { id: entry.id, revision: entry.revision, ...fields }), state: async () => (await call()).playback };
 }
 function handsClip(observations: [number, Parameters<typeof handEvent>[2]][], durationMs = 1000, complete = true): ReturnType<typeof mouseClip> {
@@ -854,10 +859,11 @@ test('real CEF mixed writer: interleaved equal-time tracks reach Out with one cl
   assert.deepEqual(consumed.map(p => p.clipSequence), Array.from({ length: 12 }, (_, i) => i + 1));
   assert.equal((await r.state()).metrics.maxPending, 1);
   await drive(f, () => !handSnapshot(f).active, 'actual Out releases the mixed hand source');
-  assert.equal((await r.state()).positionMs, 200); assert.equal(handSnapshot(f).pointerDown, false);
+  assert.equal(handSnapshot(f).pointerDown, false);
   await f.command('hands-live', { handId: 7 }); await drive(f, async () => !(await r.state()).busy, 'Out completes after fresh capture');
-  await f.command('hands-clear-events'); await f.command('hands-live', { handId: 7, pinch: true, grab: true });
-  await wait(() => handSnapshot(f).pointerDown); await f.command('hands-live', { handId: 7 }); await wait(() => handSnapshot(f).dom.includes('click'));
+  assert.equal((await r.state()).positionMs, 200);
+  await liveHandRearmed(f, 7); await f.command('hands-clear-events'); await liveHandStep(f, { handId: 7, pinch: true, grab: true }, () => handSnapshot(f).pointerDown, '/root');
+  await liveHandStep(f, { handId: 7 }, () => handSnapshot(f).dom.includes('click'), '/root');
 });
 test('real CEF mixed writer: max-duration-finalized empty tail ends both holds at the verified file frontier', { skip: !enabled, timeout: 40000 }, async t => {
   const f = await setup(t, false, false, true, {}); await wait(() => f.snapshots.get('/root')?.painted === true);
@@ -868,9 +874,10 @@ test('real CEF mixed writer: max-duration-finalized empty tail ends both holds a
   await wait(() => f.broker.consumerClock(f.target().targetId, f.target().consumerEpoch)?.consumedSequence === 4);
   await f.command('hands-clear-events'); f.advance(5000 - (await r.state()).positionMs);
   await wait(() => !handSnapshot(f).active && !handSnapshot(f).pointerDown && !handSnapshot(f).hands.length);
-  assert.equal((await r.state()).positionMs, 5000); assert.equal(mixedMouse(f, 'click').length, 0);
+  assert.equal(mixedMouse(f, 'click').length, 0);
   assert.equal(handSnapshot(f).dom.includes('click'), false);
   await f.command('hands-live', { handId: 7 }); await drive(f, async () => !(await r.state()).busy, 'max-duration frontier releases the shared activity after fresh live proof');
+  assert.equal((await r.state()).positionMs, 5000);
 });
 test('real CEF hands writer round trip: current geometry once, paused seek has no historical actions, Stop clears holds without rendering', { skip: !enabled, timeout: 40000 }, async t => {
   const f = await setup(t, false, false, false, {}); await f.command('hands-profile', { x: 7 });
@@ -920,16 +927,19 @@ test('real CEF hands writer round trip: ordered cancellation state clears holds 
 });
 for (const ending of ['Out', 'lane-loss'] as const) test(`real CEF hands writer round trip: ${ending} cancels pinch/grab and later live interaction re-arms`, { skip: !enabled, timeout: 40000 }, async t => {
   const f = await setup(t, false, false, false, {});
-  const r = await recorder(t, f, handsClip([[0, {}], [16, { pinch: true, grabbing: true }]], ending === 'Out' ? 100 : 1000, false), true);
+  // While the test holds the broker clock after the pinch, the page's own playback clock keeps running in real time up
+  // to the next recorded event, or to Out when none is left. The held observation at 32 is that next event. Without it,
+  // lane-loss's Out at 1000 lets the pinch frame age past the pointer's 250 ms freshness and the 400 ms grace: the pinch
+  // never presses when the page renders late, and the hold drops out on its own before the lane is lost.
+  const r = await recorder(t, f, handsClip([[0, {}], [16, { pinch: true, grabbing: true }], [32, { pinch: true, grabbing: true }]], ending === 'Out' ? 100 : 1000, false), true);
   const state = await r.command('play'); assert.equal(state.integrity.complete, false);
   await firstRecordedHandHold(f); await f.command('hands-clear-events');
   if (ending === 'lane-loss') f.run.close();
   await drive(f, () => !handSnapshot(f).active && !handSnapshot(f).pointerDown && !handSnapshot(f).hands.length, 'cleanup retires actual Runtime holds');
   assert.equal(handSnapshot(f).dom.includes('click'), false);
-  await f.command('hands-live', { handId: 3 }); await wait(() => handSnapshot(f).hands[0]?.id === 3);
-  await f.command('hands-clear-events'); await f.command('hands-live', { handId: 3, pinch: true, grab: true });
-  await wait(() => handSnapshot(f).pointerDown); await f.command('hands-live', { handId: 3 });
-  await wait(() => handSnapshot(f).dom.includes('click')); assert.equal(handSnapshot(f).dom.filter((v: string) => v === 'click').length, 1);
+  await liveHandRearmed(f, 3); await f.command('hands-clear-events');
+  await liveHandStep(f, { handId: 3, pinch: true, grab: true }, () => handSnapshot(f).pointerDown, '/root');
+  await liveHandStep(f, { handId: 3 }, () => handSnapshot(f).dom.includes('click'), '/root'); assert.equal(handSnapshot(f).dom.filter((v: string) => v === 'click').length, 1);
 });
 
 test('real CEF mouse round trip: complete clip plays through the sole reader and backend with one activation; Hands stays reported', { skip: !enabled, timeout: 40000 }, async t => {

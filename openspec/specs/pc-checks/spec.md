@@ -464,7 +464,7 @@ The panel and CLI SHALL dispatch real checks through one registry. A check SHALL
 
 ### Requirement: The hand appearance check uses the app's Headset Hands preset
 
-Check 20, `handlook`, SHALL have two parts, the Hands preset in VR and in MR. Each SHALL launch the disposable copy with Hands as its only input and the part's mode, naming no preset, so the run uses the preset the app's Headset Hands tab shows. It SHALL log that preset's name locally, ask the wearer to compare the app's fingers and wrist edge with the Quest's own hands, and ask for a touch with each hand.
+Check 20, `handlook`, SHALL have two parts, the Hands preset in VR and in MR. Each SHALL launch the disposable copy with Hands as its only input and the part's mode, naming no preset, so the run uses the preset the app's Headset Hands tab shows. Once the app draws, it SHALL log that preset's name locally, ask the wearer to compare the app's fingers and wrist edge with the Quest's own hands, and ask for a touch with each hand.
 
 #### Scenario: Workspace without Hands presets
 
@@ -484,7 +484,12 @@ Check 20, `handlook`, SHALL have two parts, the Hands preset in VR and in MR. Ea
 #### Scenario: Reference and observations
 
 - **WHEN** a part runs
-- **THEN** the wearer is first asked to look at the Quest's own hands in the system menu, then how the app's fingers and wrist edge look next to them, then whether a touch with the left and the right hand responded
+- **THEN** its app draws before any question, and the wearer is then asked, each in one short sentence, to look at the Quest's own hands in the Quest menu, how the app's fingers and wrist edge look next to them, and whether a touch with the left and the right hand responded
+
+#### Scenario: Quest menu over the running app
+
+- **WHEN** the frame lease lapses while the wearer has the Quest menu open over the app
+- **THEN** the step goes on to its next question and keeps its answers, and the lapse is not a failure
 
 #### Scenario: Shareable reading
 
@@ -601,3 +606,42 @@ Debug Tests SHALL offer Headset stereo photos, one step per Cable and Wi-Fi, tha
 #### Scenario: A lane cannot run
 - **WHEN** the Quest is not reachable over a link
 - **THEN** the log names the lane and why it was skipped, and the test is not recorded as complete
+
+### Requirement: The headset stereo photos test logs whether the Quest syncs each photo to the Meta account
+
+Headset stereo photos SHALL log one `Media sync:` line under each photo the Quest's capture service took, saying what the headset said about media sync and whether an upload followed, with its seconds after the photo and whether it came before or after XR Build removed the headset's file. It SHALL read the window again at the end for late uploads and add a summary. It SHALL log only fixed words and change no headset setting.
+
+#### Scenario: Sync on with an upload
+- **WHEN** the headset says media sync is on and logs an upload after an MR photo
+- **THEN** the log says the photo uploaded to the headset's Meta account, how many seconds after the photo, and before or after the headset file was removed, and the gallery question is asked once
+
+#### Scenario: Sync off
+- **WHEN** the headset says media sync is off
+- **THEN** the log says it is off and not uploaded, and the gallery question is not asked
+
+#### Scenario: The headset says nothing
+- **WHEN** no media sync line is logged
+- **THEN** the log says the headset said nothing about media sync
+
+#### Scenario: The gallery question
+- **WHEN** an upload was logged
+- **THEN** the test asks once whether the MR photo is still at meta.com/gallery, with Yes, No and Did not look, and asks nothing when no upload was logged
+
+### Requirement: Headset tests replace the waiting text when the app draws
+
+While a headset Debug Test waits for its app, the dialog SHALL name the panel's start stage in a few plain words, such as "Put on the headset". The moment the panel confirms the app's first drawn frame, the dialog SHALL show the launching test's own short text instead, so no waiting text stays up over a drawing app. A text about a setting SHALL show only the setting's name and value. The log's start stage names SHALL stay as they are.
+
+#### Scenario: Render step draws
+
+- **WHEN** a Headset Render variants step's app draws its first frame
+- **THEN** the dialog shows that step's setting and value, such as "Anti-aliasing: On", in place of the waiting text
+
+#### Scenario: Render change while the app runs
+
+- **WHEN** the Render step that changes settings while the app runs makes a change
+- **THEN** the dialog shows only that setting and its new value, such as "Render scale: 150%"
+
+#### Scenario: Every headset test
+
+- **WHEN** any headset test that waits for its app through the panel's run state sees the first drawn frame
+- **THEN** its own text replaces the waiting text before the test reads, asks or records anything else
