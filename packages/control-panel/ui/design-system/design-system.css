@@ -373,12 +373,11 @@ button.ds-sidebar-list-item--details {
 .ds-sidebar-list-item--details .name { font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-base); display: flex; gap: var(--ds-space-6); align-items: center; }
 .ds-sidebar-list-item--details .meta { font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button.ds-sidebar-list-item:hover:not(:disabled), button.ds-media-card:hover:not(:disabled) { border-color: var(--ds-hover-line); }
-button.ds-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]) {
+button.ds-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]), button.ds-media-card[aria-current="true"] {
   border-color: color-mix(in srgb, var(--ds-interactive) 70%, var(--ds-border-default)); background: var(--ds-interactive-subtle); box-shadow: none;
 }
-/* A media card is the list card with its picture edge to edge under the border and its name and one fact below. Focus is
-   the app's button ring outside the card. Selected is a 2 px edge whole on every side, the border plus a 1 px line on a
-   layer over the picture and its marks, so it reads over a bright picture and a dark one alike. */
+/* A media card is the list card with its picture edge to edge under the border and its name and one fact below. Fill,
+   radius, hover and selected are the sidebar row's (above); focus is the app's button ring outside the card. */
 button.ds-media-card { display: flex; flex-direction: column; align-self: start; min-width: 0; padding: 0; color: var(--ds-text-primary); }
 .ds-media-card > .ds-media-card-picture { display: block; border: 0; border-radius: 0; }
 .ds-media-card-picture > img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -389,8 +388,6 @@ button.ds-media-card { display: flex; flex-direction: column; align-self: start;
 .ds-media-card-line { display: flex; align-items: center; gap: var(--ds-space-8); min-width: 0; padding: var(--ds-space-8) var(--ds-space-12); line-height: var(--ds-line-height-normal); }
 .ds-media-card-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-base); }
 .ds-media-card-meta { flex: none; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); color: var(--ds-text-secondary); }
-button.ds-media-card[aria-current="true"], button.ds-media-card[aria-current="true"]:hover:not(:disabled) { border-color: var(--ds-interactive); background: var(--ds-interactive-subtle); }
-button.ds-media-card[aria-current="true"]::after { content: ""; position: absolute; inset: 0; z-index: var(--ds-z-sticky); border-radius: calc(var(--ds-radius-lg) - 1px); box-shadow: var(--ds-shadow-selected); pointer-events: none; }
 /* Compact rows: a long list of names as plain one-line rows, the selected one filled, instead of a card per row. */
 .ds-sidebar-list--compact { --ds-sidebar-list-gap: var(--ds-space-4); scroll-padding-block: calc(var(--ds-space-16) * 2); }
 .ds-sidebar-list--compact .ds-sidebar-list-section > .ds-sidebar-list-label { background: var(--ds-surface-raised); }
@@ -448,10 +445,12 @@ body[data-app-run="active"]:not([data-test-run="active"]) #test-run-controls { d
 .menu-dot.rebuild { background: var(--ds-rebuild); }
 .menu-dot.update { background: var(--ds-info); }
 
-/* Compact inline navigation, without card/button chrome on every choice. */
+/* Compact inline navigation, without card/button chrome on every choice. A state badge ending a choice meets the list's
+   right edge, in line with the badges of a setup checklist (Debug Tests' Running and Done beside Prerequisites' Ready). */
 .ds-choice-list { display: grid; gap: var(--ds-space-2); }
 .ds-choice-list > button { --fill: transparent; --edge: transparent; --ink: var(--ds-text-secondary); padding: var(--ds-space-6) var(--ds-space-8); text-align: left; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
 .ds-choice-list > button[aria-pressed="true"] { --fill: var(--ds-interactive-subtle); --ink: var(--ds-text-primary); font-weight: var(--ds-font-weight-semibold); }
+.ds-choice-list > button:has(> .ds-flex > .state:last-child) { padding-right: 0; }
 
 /* Controls */
 button, .ds-button-link { --fill: var(--ds-surface-subtle); --edge: color-mix(in srgb, var(--ds-text-secondary) 45%, var(--ds-border-default)); --ink: var(--ds-text-primary); --tint: var(--ds-interactive); --tint-edge: var(--ds-interactive); font: inherit; font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); color: var(--ink); background: var(--fill); border: 1px solid var(--edge); border-radius: var(--ds-radius-md); padding: var(--ds-space-8) var(--ds-space-16); cursor: pointer; transition: background-color var(--ds-duration-fast), border-color var(--ds-duration-fast); }
@@ -482,6 +481,9 @@ button.ds-icon-button, a.ds-icon-button, button.app-debug-widget-settings-button
 .ds-inline-icons > .ds-icon-button { margin-left: 0; }
 button.ds-icon-button:hover:not(:disabled), a.ds-icon-button:hover, button.app-debug-widget-settings-button:hover:not(:disabled) { background: var(--ds-surface-subtle); border-color: transparent; color: var(--ds-text-primary); }
 .ds-icon-button:focus-visible, .app-debug-widget-settings-button:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
+/* A toggle that is on (IconButton pressed) takes the segmented control's chosen fill and ink. */
+button.ds-icon-button[aria-pressed="true"] { background: var(--ds-interactive-subtle); color: var(--ds-interactive); }
+button.ds-icon-button[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--ds-interactive) 12%, var(--ds-surface-subtle)); color: var(--ds-interactive); }
 .ds-icon-button.ds-icon-button-danger:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) { color: var(--ds-error); background: var(--ds-error-subtle); }
 .ds-icon-button svg, .app-debug-widget-settings-button svg { display: block; }
 .ds-tooltip { position: fixed; inset: auto; margin: 0; z-index: var(--ds-z-tooltip); width: max-content; white-space: pre-line; overflow-wrap: anywhere; max-width: min(260px, calc(100vw - 16px)); padding: var(--ds-space-6) var(--ds-space-8); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-sm); background: var(--ds-surface-subtle); color: var(--ds-text-primary); box-shadow: var(--ds-shadow-popover); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-regular); line-height: var(--ds-line-height-tight); pointer-events: none; }
@@ -584,20 +586,20 @@ button.ds-drag-handle:active, [data-dragging] button.ds-drag-handle { cursor: gr
 .ds-segmented.ds-segmented-fill { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; overflow: visible; }
 .ds-segmented.ds-segmented-fill > button { min-width: 0; }
 .ds-segmented.ds-segmented-locked > button[aria-pressed="true"]:disabled { opacity: 1; }
-.ds-switch { display: inline-flex; align-items: center; gap: var(--ds-space-10); font-size: var(--ds-font-size-md); color: var(--ds-text-primary); cursor: pointer; white-space: nowrap; }
+.ds-switch { display: inline-flex; align-items: center; gap: var(--ds-space-10); font-size: var(--ds-font-size-md); color: var(--ds-text-primary); cursor: default; white-space: nowrap; }
 .ds-field-label > .ds-switch { justify-self: start; }
-.ds-switch input[type="checkbox"] { position: relative; width: 40px; height: 24px; border-radius: var(--ds-radius-pill); background: var(--ds-surface-subtle); border: 1px solid var(--ds-border-default); transition: background-color var(--ds-duration-fast); }
+.ds-switch input[type="checkbox"] { position: relative; width: 40px; height: 24px; border-radius: var(--ds-radius-pill); background: var(--ds-surface-subtle); border: 1px solid var(--ds-border-default); cursor: pointer; transition: background-color var(--ds-duration-fast); }
 .ds-switch input[type="checkbox"]::before { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border: 0; border-radius: var(--ds-radius-round); background: var(--ds-switch-thumb); box-shadow: var(--ds-shadow-thumb); opacity: 1; transform: none; transition: transform var(--ds-duration-fast), background-color var(--ds-duration-fast); }
 .ds-switch input[type="checkbox"]:focus:not(:focus-visible) { outline: none; }
 .ds-switch input[type="checkbox"]:checked { background: var(--ds-interactive); border-color: var(--ds-interactive); }
-/* A switch takes the same hover border as fields, dropdowns and the colour picker, on or off. */
-.ds-switch:hover input[type="checkbox"]:not(:disabled), .ds-switch input[type="checkbox"]:hover:not(:disabled) { border-color: var(--ds-hover-line); }
+/* Only the track takes the pointer, never its words or row (components/switch.tsx); it lights like fields, on or off. */
+.ds-switch input[type="checkbox"]:hover:not(:disabled) { border-color: var(--ds-hover-line); }
 .ds-switch input[type="checkbox"]:checked::before { transform: translateX(16px); background: var(--ds-switch-thumb); }
 /* Four distinct states. Off: grey track, white thumb left. On: accent track, white thumb right. A disabled switch keeps
    its white thumb where it is, so on and off still read plainly; the whole control fades uniformly (track and thumb),
    loses the thumb shadow and its label mutes, with the default cursor every disabled control has (a disabled slider
    too), so it never looks like a usable one. */
-.ds-switch:has(input[type="checkbox"]:disabled) { color: var(--ds-text-secondary); cursor: default; }
+.ds-switch:has(input[type="checkbox"]:disabled) { color: var(--ds-text-secondary); }
 .ds-switch input[type="checkbox"]:disabled { opacity: var(--ds-opacity-disabled); cursor: default; }
 .ds-switch input[type="checkbox"]:disabled::before { background: var(--ds-switch-thumb); box-shadow: none; }
 /* Side labels (switchWithSides): each position named beside the control, subordinate to the field's title: smaller,
@@ -612,7 +614,7 @@ button.ds-drag-handle:active, [data-dragging] button.ds-drag-handle { cursor: gr
 .ds-switch.ds-switch-reversed input[type="checkbox"] { transform: scaleX(-1); }
 .ds-switch.ds-switch-reversed input[type="checkbox"]:not(:checked) { background: var(--ds-interactive); border-color: var(--ds-interactive); }
 .ds-switch.ds-switch-reversed input[type="checkbox"]:checked { background: var(--ds-surface-subtle); border-color: var(--ds-border-default); }
-.ds-switch.ds-switch-reversed:hover input[type="checkbox"]:not(:disabled), .ds-switch.ds-switch-reversed input[type="checkbox"]:hover:not(:disabled) { border-color: var(--ds-hover-line); }
+.ds-switch.ds-switch-reversed input[type="checkbox"]:hover:not(:disabled) { border-color: var(--ds-hover-line); }
 .ds-toggle-pill, .ds-select-pill > .dropdown-btn { min-height: 26px; margin: 0; padding: 0 var(--ds-space-10) 0 var(--ds-space-8); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-pill); background: var(--ds-surface-subtle); color: var(--ds-text-primary); }
 .ds-toggle-pill.ds-toggle-pill-compact, .ds-select-pill > .dropdown-btn { gap: var(--ds-space-6); align-self: center; font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); color: var(--ds-text-secondary); }
 /* Inside a pill the box has no outline of its own, at rest or on hover: the pill outlines as a whole. Its darker fill
@@ -1128,14 +1130,17 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .item details { position: relative; }
 .item details summary { cursor: pointer; font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); padding-right: var(--ds-space-32); }
 .item details .ds-copy-block { margin-top: var(--ds-space-6); }
-/* An output list (ItemList output: Jobs, Debug test results). A row's status pill and its actions share the value line at
-   the top, a neutral pill stands out from the row, an open output keeps the row's end padding below it, and the output's
-   time sits at the right of its summary line, so the title lines up with the pill and the row stays short. */
+/* An output list (ItemList output: Jobs, Debug test results, the Update review). A row's status pill or number and its
+   actions share the value line at the top, a neutral pill stands out from the row, an open output keeps the row's end
+   padding below it, and the time sits at the right of the output's summary line (alone on that line in a row without
+   output), so the title lines up with the pill and the row stays short. */
 .ds-output-list .item > .aside { align-self: start; }
 .ds-output-list .item .value { display: flex; align-items: center; gap: var(--ds-space-8); }
 .ds-output-list .state.neutral { background: var(--ds-surface-raised); }
 .ds-output-list .item:has(> .body > details[open]) { --ds-item-block-end: var(--ds-space-12); }
-.ds-output-list .item details > summary .job-time { position: absolute; top: 0; right: 0; font-family: var(--font-mono); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
+.ds-output-list .item .job-time { font-family: var(--font-mono); font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
+.ds-output-list .item details > summary .job-time { position: absolute; top: 0; right: 0; }
+.ds-output-list .item > .body > .job-time { display: block; text-align: right; }
 /* A row action shown while its row is hovered or holds focus (a delete); without hover (touch) it always shows. */
 .item .ds-item-reveal { opacity: 0; transition: opacity var(--ds-duration-fast); }
 .item:is(:hover, :focus-within) .ds-item-reveal { opacity: 1; }

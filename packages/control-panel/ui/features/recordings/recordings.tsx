@@ -3,11 +3,11 @@
 // Recorder's own route, each through an extension host.
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
 import { createPortal } from 'react-dom';
-import { Alert, Badge, Button, Grid, Icon, IconButton, Media, MediaCard, SecondaryTabs, Select, Slider, Timeline, type TimelineRange } from '../../design-system/components/index.ts';
+import { Alert, Badge, Button, Grid, Icon, IconButton, Media, MediaCard, ResizeHandle, SecondaryTabs, Select, Slider, Timeline, type TimelineRange } from '../../design-system/components/index.ts';
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
-import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, photoDetail, useStore, MEDIA_SYNC_NOTE, type Item, type Photo, type Store, type Take } from './model.ts';
+import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, liveTake, tileHint, useStore, MEDIA_SYNC_NOTE, type Item, type Photo, type Store, type Take } from './model.ts';
 
 type Eye = 'left' | 'right';
 type View = Eye | 'compare';
@@ -109,7 +109,7 @@ function Tile({ item, ctx, current, onOpen, onMenu }: { item: Item; ctx: Context
   const picture = photo
     ? broken ? null : <img className="rec-eye" data-layout={photo.layout} src={ctx.photos.assetUrl(`image?id=${photo.id}`)} alt="" draggable={false} style={photo.layout === 'sbs' ? eyeCrop(photo) : undefined} onError={() => setBroken(true)} />
     : skeleton && skeleton.poster !== null ? <Pose skeleton={skeleton} index={skeleton.poster} /> : null;
-  return <MediaCard current={current} onClick={onOpen} onContextMenu={onMenu} aria-label={`${item.title}, ${PLATFORM_LABELS[item.platform]}, ${FORMAT_LABELS[item.type]}`} title={photo ? photoDetail(photo) : undefined}
+  return <MediaCard current={current} onClick={onOpen} onContextMenu={onMenu} aria-label={`${item.title}, ${PLATFORM_LABELS[item.platform]}, ${FORMAT_LABELS[item.type]}`} data-tooltip={tileHint(item)}
     ratio={TILE_RATIO} picture={picture} empty={photo && broken ? 'Cannot be shown' : undefined}
     marks={<>{item.stereo ? <span role="img" aria-label="Stereo"><Icon name="stereo" /></span> : null}<Icon name={typeIcon[item.type]} /></>}
     name={item.title} meta={PLATFORM_LABELS[item.platform]} />;
@@ -144,20 +144,43 @@ function showCopied(button: HTMLButtonElement, ok: boolean) {
   if (tight) pill.setAttribute('data-below', '');
 }
 
-/** Compare: the right eye shows from the divider on; the handle is two chevron icons centred in a round raised shape. */
+/** The keys a slider answers, as the percent they move the divider to. */
+const WIPE_KEYS: Record<string, (at: number) => number> = { ArrowLeft: at => at - 1, ArrowDown: at => at - 1, ArrowRight: at => at + 1, ArrowUp: at => at + 1, PageDown: at => at - 10, PageUp: at => at + 10, Home: () => 0, End: () => 100 };
+const percent = (value: number) => Math.min(100, Math.max(0, value));
+
+/**
+ * Compare: each eye shows only on its own side of the divider, so one never shows through the other's transparent parts.
+ * The divider is the panel's resize handle, as wide as its round handle along the whole line: a drag on the line or the
+ * handle moves it by as much as the pointer moves, keeps moving it off the line, and moves nothing else.
+ */
 function Wipe({ photo, wipe, onWipe, children }: { photo: Photo; wipe: number; onWipe(value: number): void; children: React.ReactNode }) {
-  return <div className="cp-wipe" style={{ ['--wipe' as string]: `${wipe}%`, ...shape(photo) }}>
+  const box = useRef<HTMLDivElement>(null);
+  const drag = (event: ReactPointer<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    // No focus, text selection or image drag starts from the press; the viewer keeps focus for its arrow keys.
+    event.preventDefault();
+    const grip = event.currentTarget, viewer = grip.closest('dialog'), width = box.current!.getBoundingClientRect().width;
+    const startX = event.clientX, start = wipe;
+    grip.setPointerCapture(event.pointerId);
+    viewer?.setAttribute('data-resizing', '');
+    const move = (next: PointerEvent) => onWipe(percent(start + (next.clientX - startX) / width * 100));
+    // The release sets the divider too: Chrome can deliver a release before the last move of the same frame.
+    const end = (last: PointerEvent) => { if (last.type === 'pointerup') move(last); grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end); viewer?.removeAttribute('data-resizing'); };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+  };
+  return <div className="cp-wipe" ref={box} style={{ ['--wipe' as string]: `${wipe}%`, ...shape(photo) }}>
     {children}
     <span className="cp-wipe-tag" data-side="left">Left eye</span><span className="cp-wipe-tag" data-side="right">Right eye</span>
     <span className="cp-wipe-line" aria-hidden="true"><span className="cp-wipe-handle"><Icon name="chevron-left" size="sm" /><Icon name="chevron-right" size="sm" /></span></span>
-    <Slider className="cp-wipe-slider" fill={false} min={0} max={100} step={1} value={wipe} aria-label="Compare divider" onChange={event => onWipe(Number(event.target.value))} />
+    <ResizeHandle className="cp-wipe-grip" label="Compare divider" min={0} max={100} now={Math.round(wipe)} onPointerDown={drag}
+      onKeyDown={event => { const to = WIPE_KEYS[event.key]; if (!to) return; event.preventDefault(); onWipe(percent(to(Math.round(wipe)))); }} />
   </div>;
 }
 
 /** Where the open recording sits among those shown; `arrived` is the arrow (-1 or 1) a key pressed to open it, so the new viewer keeps focus on that arrow. */
 interface Place { index: number; total: number; arrived: number }
-/** Play, the timeline and the time; all times are milliseconds. */
-interface Transport { playing: boolean; onToggle(): void; at: number; length: number; step: number; onSeek(ms: number): void; range?: TimelineRange; disabled?: boolean }
+/** Play, Repeat, the timeline and the time; all times are milliseconds. */
+interface Transport { playing: boolean; onToggle(): void; repeat: boolean; onRepeat(): void; at: number; length: number; step: number; onSeek(ms: number): void; range?: TimelineRange; disabled?: boolean }
 interface ViewerProps {
   item: Item; place: Place; onStep(by: number, arrow?: boolean): void; onClose(): void;
   eyes?: { view: View; onView(view: View): void }; onCopy?(button: HTMLButtonElement): void; menu?: MenuRow[]; transport?: Transport; children: React.ReactNode;
@@ -193,7 +216,7 @@ function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu = [], transpo
       // Focus sits on a control only when Tab put it there (a pointer press hands focus back to the viewer), so the focused control owns its keys.
       const target = event.target instanceof Element ? event.target : null;
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        if (target?.matches('input[type="range"], [role="tab"]')) return;
+        if (target?.matches('input[type="range"], [role="tab"], [role="separator"]')) return;
         live.current.onStep(event.key === 'ArrowLeft' ? -1 : 1);
       } else if (event.key === ' ' && live.current.transport && !live.current.transport.disabled) {
         if (target?.matches('button, [role="tab"]')) return;
@@ -218,7 +241,7 @@ function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu = [], transpo
   return (
     <dialog className="ds-dialog shot-viewer" tabIndex={-1} aria-label={`${item.title} ${KIND_WORD[item.type]}`} ref={element => { dialog.current = element; if (element && !element.open) element.showModal(); }} onCancel={event => { event.preventDefault(); onClose(); }}>
       <div className="shot-bar">
-        <div className="shot-title"><strong title={item.title}>{item.title}</strong><Badge>{PLATFORM_LABELS[item.platform]}</Badge></div>
+        <div className="shot-title"><strong className="ds-brand" title={item.title}>{item.title}</strong><Badge>{PLATFORM_LABELS[item.platform]}</Badge></div>
         <div className="shot-eyes">{eyes ? <SecondaryTabs label="Eye" selected={eyes.view} onSelect={key => eyes.onView(key as View)} tabs={[{ key: 'left', label: 'Left' }, { key: 'right', label: 'Right' }, { key: 'compare', label: 'Compare' }]} /> : null}</div>
         <div className="shot-actions">
           {onCopy ? <IconButton icon="copy" label="Copy image" onClick={event => onCopy(event.currentTarget)} /> : null}
@@ -229,15 +252,18 @@ function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu = [], transpo
       <div className="shot-stage">
         {children}
         <div className="shot-overlay" data-transport={transport ? '' : undefined}>
-          {transport ? <Timeline at={transport.at} length={transport.length} step={transport.step} onSeek={transport.onSeek} range={transport.range} disabled={transport.disabled} time={clock} /> : null}
+          {transport ? <Timeline at={transport.at} length={transport.length} step={transport.step} onSeek={transport.onSeek} range={transport.range} disabled={transport.disabled} time={ms => clock(ms, transport.length)} /> : null}
           <div className="shot-overlay-row">
-            {transport ? <IconButton className="shot-play" icon={transport.playing ? 'pause' : 'play'} label={transport.playing ? 'Pause' : 'Play'} disabled={transport.disabled} onClick={transport.onToggle} /> : null}
+            {transport ? <div className="shot-transport">
+              <IconButton className="shot-play" icon={transport.playing ? 'pause' : 'play'} label={transport.playing ? 'Pause' : 'Play'} disabled={transport.disabled} onClick={transport.onToggle} />
+              <IconButton className="shot-repeat" icon="repeat" label="Repeat" pressed={transport.repeat} disabled={transport.disabled} onClick={transport.onRepeat} />
+            </div> : null}
             <div className="shot-nav" ref={arrows}>
               <IconButton icon="chevron-left" label="Previous recording" data-step="-1" disabled={place.index <= 0} onClick={event => onStep(-1, event.detail === 0)} />
               <span className="shot-count">{place.index + 1} of {place.total}</span>
               <IconButton icon="chevron-right" label="Next recording" data-step="1" disabled={place.index >= place.total - 1} onClick={event => onStep(1, event.detail === 0)} />
             </div>
-            {transport ? <span className="shot-time">{clock(transport.at)} / {clock(transport.length)}</span> : null}
+            {transport ? <span className="shot-time">{clock(transport.at, transport.length)} / {clock(transport.length, transport.length)}</span> : null}
           </div>
         </div>
       </div>
@@ -274,23 +300,35 @@ function PhotoViewer({ ctx, item, place, onStep, onClose, onDelete }: FormatView
 /** In and Out stay this far apart, so a trimmed take always has something to play. */
 const MIN_SPAN_MS = 100;
 
+const REPEAT_KEY = 'panel.recordingRepeat';
+/** Repeat is on until it is turned off, and the choice holds for every recording, as the eye choice does. */
+function useRepeat(): [boolean, () => void] {
+  const [repeat, setRepeat] = useState(() => { try { return localStorage.getItem(REPEAT_KEY) !== 'off'; } catch { return true; } });
+  const toggle = () => { const next = !repeat; setRepeat(next); try { localStorage.setItem(REPEAT_KEY, next ? 'on' : 'off'); } catch { /* the choice lasts until reload */ } };
+  return [repeat, toggle];
+}
+
 function HandsViewer({ ctx, item, place, onStep, onClose, onReveal, onDelete }: FormatViewerProps) {
   const take = item.take!, skeleton = useSkeleton(ctx.hands, take);
   const length = skeleton?.durationMs ?? take.duration * 1000;
   const [at, setAt] = useState(0), [playing, setPlaying] = useState(false);
   const [span, setSpan] = useState<[number, number]>([take.in * 1000, take.out * 1000]);
-  const position = useRef(0), bounds = useRef(span); bounds.current = span;
+  const [repeat, toggleRepeat] = useRepeat();
+  const position = useRef(0), bounds = useRef(span), looping = useRef(repeat); bounds.current = span; looping.current = repeat;
   const moveTo = (ms: number) => { position.current = ms; setAt(ms); };
-  // A take opens at its poster; a later read of the same take leaves the position where it is.
+  // A take opens playing from In; a later read of the same take leaves playback as it is.
   const opened = useRef(false);
-  useEffect(() => { if (!skeleton || opened.current) return; opened.current = true; if (skeleton.poster !== null) moveTo(skeleton.frames[skeleton.poster].t); }, [skeleton]);
-  // Play runs from In to Out and stops at Out.
+  useEffect(() => { if (!skeleton || opened.current) return; opened.current = true; if (skeleton.frames.length) { moveTo(bounds.current[0]); setPlaying(true); } }, [skeleton]);
+  // Play runs from In to Out. At Out it goes on from In while Repeat is on, and otherwise stops there.
   useEffect(() => {
     if (!playing) return;
     let last = performance.now(), handle = 0;
     const tick = (now: number) => {
-      const next = Math.min(bounds.current[1], position.current + now - last); last = now; moveTo(next);
-      if (next >= bounds.current[1]) setPlaying(false); else handle = requestAnimationFrame(tick);
+      const [start, end] = bounds.current, next = position.current + now - last; last = now;
+      if (next < end) moveTo(next);
+      else if (looping.current) moveTo(start);
+      else { moveTo(end); setPlaying(false); return; }
+      handle = requestAnimationFrame(tick);
     };
     handle = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(handle);
@@ -324,7 +362,7 @@ function HandsViewer({ ctx, item, place, onStep, onClose, onReveal, onDelete }: 
   const readable = !!skeleton?.frames.length;
   return (
     <Viewer item={item} place={place} onStep={onStep} onClose={onClose} onReveal={onReveal} onDelete={onDelete}
-      transport={{ playing, onToggle: toggle, at, length, step: 50, onSeek: ms => { setPlaying(false); moveTo(ms); }, range: { in: span[0], out: span[1], onChange: edge }, disabled: !readable }}>
+      transport={{ playing, onToggle: toggle, repeat, onRepeat: toggleRepeat, at, length, step: 50, onSeek: ms => { setPlaying(false); moveTo(ms); }, range: { in: span[0], out: span[1], onChange: edge }, disabled: !readable }}>
       {skeleton === null ? <EmptyState variant="plain">Cannot be played</EmptyState> : skeleton ? <Pose skeleton={skeleton} index={frameAt(skeleton, at)} /> : null}
     </Viewer>
   );
@@ -399,31 +437,39 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
 /** While a Debug Tests run is active its report notes each capture under the step it happened in; with no run active the panel answers 409 and nothing is noted. */
 const noteCapture = (kind: 'photo' | 'hands') => fetch('/api/debug/tests/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind }) }).catch(() => {});
 
-function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: string; tone?: string } | null): void }) {
+function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { recordingMs: number } | { saving: true } | null): void }) {
   const state = useStore(ctx.store);
   const [mode, setMode] = useState<'photo' | 'hands'>('photo');
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [taking, setTaking] = useState(false);
+  // The press whose request is still out: starting or stopping a take, or taking a photo.
+  const [pending, setPending] = useState<'start' | 'stop' | 'photo' | null>(null);
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null), held = useRef(false);
-  const capture = state.handsCapture, recording = !!capture?.take, saving = capture?.phase === 'saving';
+  const capture = state.handsCapture, take = liveTake(capture), recording = !!take || pending === 'start';
+  const saving = capture?.phase === 'saving' || pending === 'stop' || pending === 'photo', counting = capture?.phase === 'recording' && !take?.paused;
   // Hands is offered on its own: a run that also takes Mouse input still records Hands when only Hands is chosen.
   const target = capture?.targets.find(t => t.groups ? t.groups.hands === '' : t.eligible);
   // The poll reports elapsed time every 2 s; between polls the clock runs from the last reading so the status counts each second.
   const reading = useRef({ at: Date.now(), ms: 0 }), [, tick] = useState(0);
-  useEffect(() => { reading.current = { at: Date.now(), ms: capture?.take?.elapsedMs ?? 0 }; }, [capture?.take?.id, capture?.take?.elapsedMs]);
-  useEffect(() => { if (!recording) return; const timer = setInterval(() => tick(n => n + 1), 500); return () => clearInterval(timer); }, [recording]);
-  const elapsed = clock(reading.current.ms + (recording ? Date.now() - reading.current.at : 0));
-  useEffect(() => { setStatus?.(recording ? { text: saving ? 'Saving' : `Recording ${elapsed}`, tone: 'recording' } : taking ? { text: 'Saving' } : null); }, [recording, saving, taking, elapsed]);
-  const disabled = taking || saving || (mode === 'photo' ? !state.photoCapture.available || state.photoCapture.busy : !recording && !target);
+  useEffect(() => { reading.current = { at: Date.now(), ms: take?.elapsedMs ?? 0 }; }, [take?.id, take?.elapsedMs]);
+  useEffect(() => { if (!counting) return; const timer = setInterval(() => tick(n => n + 1), 500); return () => clearInterval(timer); }, [counting]);
+  // Readings reach the page after varying delays, so a fresh one can land a little behind the running estimate: within a take the shown time never steps back.
+  const shown = useRef({ id: '', ms: 0 });
+  if (shown.current.id !== (take?.id ?? '')) shown.current = { id: take?.id ?? '', ms: 0 };
+  shown.current.ms = Math.max(shown.current.ms, Math.min(take?.maxMs ?? Infinity, reading.current.ms + (counting ? Date.now() - reading.current.at : 0)));
+  const second = Math.floor(shown.current.ms / 1000);
+  useEffect(() => { setStatus?.(saving ? { saving: true } : recording ? { recordingMs: second * 1000 } : null); }, [recording, saving, second]);
+  const disabled = !!pending || capture?.phase === 'saving' || (recording ? false : mode === 'photo' ? !state.photoCapture.available || state.photoCapture.busy : !target);
   const fail = (error: unknown) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message: (error as Error).message || 'Could not capture', tone: 'warn' });
   const press = async () => {
     if (held.current) { held.current = false; return; }
-    setTaking(true);
+    const kind = take ? 'stop' : mode === 'photo' ? 'photo' : 'start';
+    setPending(kind);
     try {
-      if (recording) { await ctx.hands.request('capture-stop', { method: 'POST', body: { takeId: capture!.take!.id } }); await ctx.refresh(); }
-      else if (mode === 'photo') { await ctx.photos.request('capture', { method: 'POST', body: {} }); void noteCapture('photo'); await ctx.refresh(); }
-      else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch, only: 'hands' } }); void noteCapture('hands'); await ctx.refresh(); }
-    } catch (error) { fail(error); } finally { setTaking(false); }
+      if (kind === 'stop') await ctx.hands.request('capture-stop', { method: 'POST', body: { takeId: take!.id } });
+      else if (kind === 'photo') { await ctx.photos.request('capture', { method: 'POST', body: {} }); void noteCapture('photo'); }
+      else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch, only: 'hands' } }); void noteCapture('hands'); }
+      await ctx.refresh();
+    } catch (error) { fail(error); } finally { setPending(null); }
   };
   const openMenu = (x: number, y: number) => { if (!recording) setMenu({ x, y }); };
   const label = recording ? 'Stop recording' : mode === 'hands' ? 'Record hands' : 'Take photo';
@@ -455,8 +501,14 @@ export default {
     const tab = hands.consoleTabs.register({ id: 'recordings', label: 'Recordings' });
     const base = createStore();
     const ctx: Context = { photos, hands, store: base, refresh };
+    // The poll's reads and a press's read overlap and can land out of order: a read begun earlier never replaces what a
+    // later one showed, or a take that just ended would show as recording again until the next poll.
+    let begun = 0, applied = 0;
     async function refresh() {
+      const order = ++begun;
       const [shots, state] = await Promise.all([photos.request('list').catch(() => null), hands.request('state').catch(() => null)]);
+      if (order < applied) return;
+      applied = order;
       const patch: Record<string, unknown> = {};
       if (shots) { patch.photos = shots.screenshots; patch.photoCapture = shots.capture; patch.mediaSyncNote = shots.mediaSyncNote === true; }
       if (state) { patch.takes = state.entries; patch.handsCapture = state.capture; }

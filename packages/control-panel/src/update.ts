@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { JobCancelled, JobFailure, LineSplitter, killTree, throwIfJobCancelled, type JobContext } from './jobs.ts';
 import { rebuildUpdatedSources, rebuildUpdatedServices, setupUpdatedCore, updatedSourceOutputsReady } from './update-runtime.ts';
-import { backupRef, checkoutFetchedCommit, resumeProtectedCheckout, CheckoutRefusal, keptWorkspacePath } from './update-checkout.ts';
+import { backupRef, checkoutFetchedCommit, resumeProtectedCheckout, CheckoutRefusal, keptWorkspacePath, unfinishedOperationCheck } from './update-checkout.ts';
 import { heldContents } from './update-backup.ts';
 import { finishUpdateWork, type BuildScope, type FollowupStep } from './update-followup.ts';
 import { adoptMergedWork, type Adoption, type Reach } from './update-adopt.ts';
@@ -455,17 +455,13 @@ export async function fastForward(dir: string, ctx: JobContext, options: FastFor
       throw fail('check', 'Cannot inspect branch tracking; check Git configuration and retry Update.');
     return remote.code === 0 && merge.code === 0 && remote.output.trim() === 'origin' && merge.output.trim() === defaultRef;
   };
+  const unfinishedOperation = unfinishedOperationCheck(dir, args => checked(args, 'check', true));
   const ensureUnchanged = async () => {
     if (await readBranch() !== branch || await head() !== before)
       throw fail('check', 'HEAD changed during Update; finish other Git work and retry Update.');
-    for (const state of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer', 'BISECT_START']) {
-      const file = await checked(['rev-parse', '--git-path', state]);
-      const exists = await fs.lstat(path.resolve(dir, file)).then(() => true, error => {
-        if (error.code === 'ENOENT') return false;
-        throw fail('check', 'Cannot inspect other Git operations; inspect Git status and retry Update.');
-      });
-      if (exists) throw fail('check', 'Another Git operation is in progress; finish or abort it yourself before retrying Update.');
-    }
+    const unfinished = await unfinishedOperation();
+    if (unfinished === null) throw fail('check', 'Cannot inspect other Git operations; inspect Git status and retry Update.');
+    if (unfinished) throw fail('check', 'Another Git operation is in progress; finish or abort it yourself before retrying Update.');
   };
   const downloaded = new Set<string>();
   const prepareLfs = async (commit: string) => {

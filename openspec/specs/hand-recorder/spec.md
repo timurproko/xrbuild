@@ -20,7 +20,7 @@ The recorder SHALL be a core-owned embedded plugin owning library UI, codecs, bo
 
 ### Requirement: Honest staged recording controls
 
-Record SHALL sit immediately after Pause, red only for a running target with at least one enabled Mouse or Hands kind and compatible available sources for every enabled non-deferred kind, otherwise grey. Keyboard/text SHALL remain deferred and excluded, not recorded. During capture it SHALL be pressed with plain red Recording; finalization SHALL show plain Saving. Tooltip SHALL remain Record. Eligibility SHALL NOT start a provider or rely on running flags alone.
+Record SHALL sit immediately after Pause, red only for a running target with at least one enabled Mouse or Hands kind and compatible sources for every enabled non-deferred kind, otherwise grey. Keyboard/text SHALL remain deferred and excluded. During capture it SHALL be pressed and the status SHALL show only a red counter (00:46); finalization SHALL show red Saving. Tooltip SHALL remain Record. Eligibility SHALL NOT start a provider or rely on running flags alone.
 
 #### Scenario: Existing live target without capture support
 - **WHEN** a managed app or Hands session runs but no compatible recording backend is available
@@ -33,6 +33,18 @@ Record SHALL sit immediately after Pause, red only for a running target with at 
 #### Scenario: Deferred keyboard alongside Mouse
 - **WHEN** a capture-ready Mouse app also enables keyboard and delivers physical keys, text or composition records
 - **THEN** only enabled Mouse and Hands tracks are captured, keyboard/text is dropped before persistence and a keyboard-only app remains unavailable
+
+#### Scenario: Counting a take
+- **WHEN** a Hands take records
+- **THEN** the run status shows only the elapsed time in the recording red as 00:00 in equal-width digits, or 1:00:00 from an hour on, screen readers and the status tooltip read Recording with that time, and no header button moves
+
+#### Scenario: Saving a take or a photo
+- **WHEN** a take stops and is being saved, or a photo is being saved
+- **THEN** the run status shows Saving in the same red, and the run's own status returns once it is saved
+
+#### Scenario: The time stops with the take
+- **WHEN** a take ends or its target's Pause is acknowledged
+- **THEN** the counter stops at the take's last reading instead of counting on
 
 ### Requirement: Standard duration configuration
 
@@ -428,19 +440,25 @@ A photo's full-screen viewer SHALL show the panel's copy icon button just before
 
 ### Requirement: A one-line viewer header
 
-The full-screen viewer's header SHALL be one row 45 px tall on every format at every width: the recording's name and platform, a stereo photo's eye switch and the actions, with no line under them. A photo's one-eye reason or App scene only SHALL stay in its tile's hint in the drawer. The viewer's accessible name SHALL say the recording's name and kind.
+The full-screen viewer's header SHALL be one row with the main header's height on every format at every width: the
+recording's name and platform, a stereo photo's eye switch and the actions, with no line under them. A photo's one-eye
+reason or App scene only SHALL stay in its card's tooltip in the drawer. The viewer's accessible name SHALL say the
+recording's name and kind.
 
 #### Scenario: Any recording at any width
 - **WHEN** a person opens a Hands take, a stereo photo or a one-eye photo at a wide or a phone window
-- **THEN** the header is one 45 px row with the name and platform, and nothing under it
+- **THEN** the header is one row of the main header's height with the name and platform, and nothing under it
 
 #### Scenario: Headset photo with one eye
-- **WHEN** a person points at a one-eye headset photo's tile
-- **THEN** its hint says Mono and why
+- **WHEN** a person points at a one-eye headset photo's card
+- **THEN** its tooltip says Mono and why
 
 ### Requirement: One viewer frame for every format
 
-Every recording SHALL open in one viewer frame: the header, the recording edge to edge under it with no frame of its own, and one bar floating over its lower edge with the arrows and the count, and for a take Play, one timeline and the time. The bar and the pointer SHALL leave after 2.5 seconds without input and return on any input, never while a menu is open, the pointer is on the bar or keyboard focus is in it.
+Every recording SHALL open in one viewer frame: the header, the recording edge to edge under it with no frame of its
+own, and one bar floating over its lower edge with the arrows and the count, and for a take Play, Repeat, one timeline
+and the time. The bar and the pointer SHALL leave after 2.5 seconds without input and return on any input, never while
+a menu is open, the pointer is on the bar or keyboard focus is in it.
 
 #### Scenario: A photo
 - **WHEN** a person opens a photo
@@ -452,27 +470,37 @@ Every recording SHALL open in one viewer frame: the header, the recording edge t
 
 ### Requirement: A take's timeline with In and Out handles
 
-A Hands take's viewer SHALL show its position, In and Out on one timeline, In and Out as handles on the position's track that a drag or their own keys move in 100 ms steps, at least 100 ms apart. Each move SHALL save through the take's range request with the revision the last save returned. Play SHALL run from In to Out and stop at Out, starting from In when the position is outside them.
+A Hands take's viewer SHALL show its position, In and Out on one timeline, In and Out as handles on the position's
+track that a drag or their own keys move in 100 ms steps, at least 100 ms apart. Each move SHALL save through the take's
+range request with the revision the last save returned. Play SHALL run from In to Out and, with Repeat off, stop at Out,
+starting from In when the position is outside them. A take shorter than 10 seconds SHALL show its time in tenths.
 
 #### Scenario: Trim with a drag
 - **WHEN** a person drags In along the track
 - **THEN** In moves in 100 ms steps and every save is accepted with the take's newest revision
 
 #### Scenario: Play stops at Out
-- **WHEN** a person presses Space with the position before In
-- **THEN** play starts at In and stops at Out
+- **WHEN** Repeat is off and a person presses Space with the position before In
+- **THEN** play starts at In and stops at Out, where the time reads Out
+
+#### Scenario: Short take
+- **WHEN** a 1 second take is halfway through
+- **THEN** the time reads 0:00.5 / 0:01.0
 
 ### Requirement: Viewer keys and focus
 
-The viewer SHALL take focus when it opens, and SHALL take it back after a pointer press on one of its controls, except inside an open menu, and after a menu row runs. Left and Right SHALL step recordings unless a slider or the eye switch has focus, Space SHALL play or pause unless a button or tab has focus, and Escape SHALL close an open menu first, then the viewer. Tab SHALL walk the header, the stage, the timeline, Play and the arrows in that order.
+The viewer SHALL take focus when it opens, and SHALL take it back after a pointer press on one of its controls, except
+inside an open menu, and after a menu row runs. Left and Right SHALL step recordings unless a slider, the eye switch or
+the Compare divider has focus, Space SHALL play or pause unless a button or tab has focus, and Escape SHALL close an
+open menu first, then the viewer. Tab SHALL walk the header, the stage, the timeline, Play, Repeat and the arrows.
 
 #### Scenario: Keys after a click
 - **WHEN** a person presses the eye switch and then Left
 - **THEN** the previous recording opens
 
 #### Scenario: Tab order
-- **WHEN** a person presses Tab in a Hands take's viewer
-- **THEN** focus walks Close, Position, In, Out, Play, Previous and Next
+- **WHEN** a person presses Tab in a playing Hands take's viewer
+- **THEN** focus walks More actions, Close, Position, In, Out, Pause, Repeat, Previous and Next
 
 ### Requirement: Save opens the system's save dialog
 
@@ -508,11 +536,14 @@ Each recording in the Recordings drawer SHALL be one card in the app's list card
 
 ### Requirement: The recording opened last stays selected
 
-The recording whose viewer is open, and after the viewer closes the one opened last, SHALL be selected with a 2 px edge in the interactive colour on every side, drawn over the picture and kept under the pointer, until another recording opens. Stepping in the viewer SHALL move it. Keyboard focus SHALL be the app's button ring outside the card.
+The recording whose viewer is open, and after the viewer closes the one opened last, SHALL have a selected sidebar app
+row's edge colour, width, fill and corner radius until another recording opens, and a pointed card a sidebar row's
+hover look, neither moving its picture in either theme. Stepping in the viewer SHALL move the selection. Keyboard focus
+SHALL be the app's button ring outside the card.
 
 #### Scenario: Close the viewer
 - **WHEN** a person opens a photo, closes its viewer and points at its card
-- **THEN** the card keeps a 2 px edge in the interactive colour on every side
+- **THEN** the card keeps the selected app row's look
 
 #### Scenario: Step to another recording
 - **WHEN** a person steps to the previous recording in the viewer and closes it
@@ -587,3 +618,88 @@ After a headset capture whose reading says media sync is on, Recordings SHALL sh
 #### Scenario: The note's words
 - **WHEN** the note shows
 - **THEN** its title is "Your headset keeps a copy in your Meta account" and its text says Sync photos and videos is on, that deleting in XR Build does not delete the copy, how to turn it off in the headset's Settings > Camera, and that copies can be removed at meta.com/gallery
+
+### Requirement: Compare's divider drags like a resize handle
+
+A stereo photo's Compare divider SHALL be a focusable separator with the sidebar's two-way resize cursor and its resize
+handle's hover and pressed looks. A person SHALL drag it by its line or its handle with the mouse or by touch through a
+grab area wider than the line, and the drag SHALL follow the pointer off the line without panning or changing the
+photo. With the divider focused, the arrow keys, Home and End SHALL move it.
+
+#### Scenario: Drag the line
+- **WHEN** a person presses on the line of a stereo photo in Compare and drags it to the right
+- **THEN** the divider follows the pointer, the resize cursor shows throughout, and the photo stays where it was
+
+#### Scenario: Keys
+- **WHEN** a person focuses the divider and presses Home, then End
+- **THEN** the divider moves to the left edge, then to the right edge
+
+### Requirement: Compare shows each eye on its own side
+
+Each side of the Compare divider SHALL show only its own eye, also on a photo with transparent pixels, and the line
+SHALL pass behind the viewer's bar.
+
+#### Scenario: Transparent photo
+- **WHEN** a person compares a stereo photo whose pixels are partly transparent
+- **THEN** the left of the divider shows only the left eye and the right of it only the right eye
+
+#### Scenario: Line under the bar
+- **WHEN** the divider crosses the bar over the photo's lower edge
+- **THEN** the bar covers the line
+
+### Requirement: A take opens playing and repeats
+
+A Hands take SHALL open playing from In, also when reached with the viewer's arrows, without a request to the Recorder.
+A Repeat toggle beside Play, on until a person turns it off and remembered across recordings and reloads, SHALL go on
+from In when play reaches Out.
+
+#### Scenario: Open a take
+- **WHEN** a person opens a Hands take, or reaches one with Next
+- **THEN** it plays from In with Repeat pressed, and no running app receives anything
+
+#### Scenario: Repeat goes round
+- **WHEN** Repeat is on and play reaches Out
+- **THEN** play goes on from In
+
+#### Scenario: Choice remembered
+- **WHEN** a person turns Repeat off and reloads the panel
+- **THEN** the next take opens with Repeat off
+
+### Requirement: A card's tooltip is when its recording was made
+
+Pointing at a recording's card in the Recordings drawer SHALL show the date and time the recording was made, in the
+panel's date and time format and local time, followed by a photo's one fact when it has one. A photo or take saved
+without that time SHALL be dated by its file's time. The kind SHALL stay in the card's accessible name.
+
+#### Scenario: New take
+- **WHEN** a person points at the card of a take made on 31 December 2026 at 17:45 local time in an English (US) panel
+- **THEN** its tooltip reads Dec 31, 2026, 5:45 PM
+
+#### Scenario: Older take
+- **WHEN** the drawer lists a take saved before takes kept the time they were made
+- **THEN** its tooltip gives its file's date and time
+
+### Requirement: The viewer header lines up with the main header
+
+The viewer's name SHALL have the app name's text style and start at its left edge and baseline, a long name SHALL end
+in an ellipsis before the eye switch, and the header's actions SHALL end at the main header's right edge.
+
+#### Scenario: Long name
+- **WHEN** a person opens a stereo photo with a name longer than the room before the eye switch
+- **THEN** the name ends in an ellipsis before Left, Right and Compare, and the photo and the bar still fit
+
+### Requirement: A saved take frees the capture button
+
+The Recorder keeps its last take after saving it; a take SHALL count as running only while it is arming, recording or saving. Once a take is saved, whichever way it ended, the capture button SHALL be ready and the next photo or take SHALL start without restarting XR Build. Each ended take SHALL add one line to Logs with its id, why it ended, its length and its partial reason.
+
+#### Scenario: Stopped with the button
+- **WHEN** a person presses the pressed capture button during a Hands take
+- **THEN** the take is saved, the button returns to Record hands, and Logs reads that the take ended by user with its length
+
+#### Scenario: Ended without the person
+- **WHEN** a take ends because the headset sleeps, the time limit passes or the app stops
+- **THEN** the button is no longer pressed, the next take or photo starts, and Logs names source-stale, maximum or target-stopped as the reason
+
+#### Scenario: Cleaning up after Debug Tests
+- **WHEN** Debug Tests ends its captures while the Recorder holds an already saved take
+- **THEN** no stop request is sent for that take

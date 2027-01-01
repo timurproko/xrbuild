@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { reportsReady } from './host-stand-in.ts';
 import { encodeSetCameras, encodeSetProjection, encodeSetView, HostRunner, hostLaunchArgs, parseHostLine, taskkill } from '../src/host-runner.ts';
 
 // Intent (docs/debug.md): Stop closes the hidden host through normal window shutdown rather than waiting for forced termination.
@@ -48,8 +49,8 @@ for (const held of ['lane', 'reservation']) test(`Stop pending old ${held} clean
   const root = await temporaryDirectory(t, { prefix: 'native-stop' }), end = path.join(root, 'end-old');
   await fs.writeFile(path.join(root, 'index.html'), 'fixture');
   const old = path.join(root, 'old.mjs'), fresh = path.join(root, 'fresh.mjs');
-  await fs.writeFile(old, `import fs from 'node:fs'; setInterval(() => { if (fs.existsSync(${JSON.stringify(end)})) process.exit(0); }, 10);`);
-  await fs.writeFile(fresh, 'setInterval(() => {}, 1000);');
+  await fs.writeFile(old, reportsReady(`import fs from 'node:fs'; setInterval(() => { if (fs.existsSync(${JSON.stringify(end)})) process.exit(0); }, 10);`));
+  await fs.writeFile(fresh, reportsReady('setInterval(() => {}, 1000);'));
   const kills: number[] = [], closed: string[] = [];
   const runner = new HostRunner(async () => [], async pid => {
     kills.push(pid);
@@ -85,7 +86,7 @@ for (const held of ['lane', 'reservation']) test(`Stop pending old ${held} clean
 test('Stop publishes stopping before the hand input cleanup finishes', { timeout: 15000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'stop-announce' }), script = path.join(root, 'host.mjs');
   await fs.writeFile(path.join(root, 'index.html'), 'fixture');
-  await fs.writeFile(script, 'setInterval(() => {}, 1000);');
+  await fs.writeFile(script, reportsReady('setInterval(() => {}, 1000);'));
   const runner = new HostRunner(async () => [], async pid => {
     const child = (runner as any).host, childClosed = new Promise<void>(resolve => child.once('close', resolve));
     process.kill(pid); await childClosed;
@@ -116,10 +117,10 @@ test('parses host stdout: channel, status, log', () => {
 });
 
 /** A fake host: a Node script that prints like app-host and exits on its own or when "closed". */
-async function fakeHost(t: TestContext, script: string): Promise<string> {
+async function fakeHost(t: TestContext, script: string, quiet = false): Promise<string> {
   const dir = await temporaryDirectory(t, { prefix: 'panel-host' });
   const file = path.join(dir, 'fake-host.mjs');
-  await fs.writeFile(file, script);
+  await fs.writeFile(file, quiet ? script : reportsReady(script));
   return file;
 }
 
@@ -331,20 +332,18 @@ test('stop: gentle first, forced after the grace period, with a warning', async 
 test('exit code 3 right after start: another host is running', async t => {
   const entry = await temporaryDirectory(t, { prefix: 'panel-entry' });
   await fs.writeFile(path.join(entry, 'index.html'), 'x');
-  const host = await fakeHost(t, `process.exit(3);`);
+  const host = await fakeHost(t, `process.exit(3);`, true);
   const runner = new HostRunner(async () => [{ pid: 4242, exe: 'C:\\Station\\Apps\\Demo App\\0.1.1\\Demo App.exe' }], async () => {});
-  const exited = new Promise((r) => runner.once('exit', r));
-  await runner.start({ projectId: 'apps/a', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry, hostArgs: [host] });
-  await exited;
+  await assert.rejects(runner.start({ projectId: 'apps/a', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry, hostArgs: [host] }), /another host is already running: Demo App\.exe \(pid 4242\)/);
   const st = runner.state();
   assert.match(st.warning!, /another host is already running: Demo App\.exe \(pid 4242\)/);
   assert.equal(st.foreign.length, 1);
 });
 
 /** Runs one fake host that must prove its screen; `script` can print with `say(record)` and knows its own launch token. */
-async function placementRun(t: TestContext, script: string, limitMs = 8000) {
+async function placementRun(t: TestContext, script: string, limitMs = 8000, quiet = false) {
   const entry = await temporaryDirectory(t, { prefix: 'panel-entry' }); await fs.writeFile(path.join(entry, 'index.html'), 'x');
-  const host = await fakeHost(t, `const launch = process.env.APP_MONITOR_PLACEMENT, say = (record, to = process.stdout) => to.write('@monitor-placement ' + JSON.stringify(record) + '\\n');\n${script}`);
+  const host = await fakeHost(t, `const launch = process.env.APP_MONITOR_PLACEMENT, say = (record, to = process.stdout) => to.write('@monitor-placement ' + JSON.stringify(record) + '\\n');\n${script}`, quiet);
   const kills: number[] = [], runner = new HostRunner(async () => [], async pid => { kills.push(pid); try { process.kill(pid); } catch { /* already gone */ } });
   runner.placementTimeoutMs = limitMs; onTeardown(t, () => runner.stop(10));
   const start = (placement: { label?: string } | undefined = { label: 'Right screen' }) => runner.start({ projectId: 'apps/a', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry, hostArgs: [host], ...(placement ? { placement } : {}) });
@@ -372,7 +371,7 @@ test('a refused, missing or unusable answer about the screen ends only that host
     await assert.rejects(f.start(), (error: any) => { assert.match(error.message, reason, script); assert.equal(error.status, 409); assert.ok(!error.message.includes('secret')); return true; });
     const state = f.runner.state(); assert.equal(state.phase, 'idle'); assert.equal(state.pid, null); assert.match(state.warning!, reason); assert.ok(f.kills.length <= 1);
   }
-  const busy = await placementRun(t, 'process.exit(3);'); await assert.rejects(busy.start(), /another host is already running/);
+  const busy = await placementRun(t, 'process.exit(3);', 8000, true); await assert.rejects(busy.start(), /another host is already running/);
 });
 test('Stop before the host has answered cancels the start; a late answer reaches neither it nor the next run', async t => {
   const f = await placementRun(t, `console.log('@channel ws://127.0.0.1:1/?token=t'); process.on('message', () => {}); setTimeout(() => say({ v: 1, launch, ok: true }), 1500); ${alive}`);

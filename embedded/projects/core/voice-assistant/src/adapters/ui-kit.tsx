@@ -20,6 +20,15 @@ function mergeRefs<T>(...refs: Array<Ref<T> | undefined>) {
   return (value: T | null) => { for (const ref of refs) { if (typeof ref === 'function') ref(value); else if (ref) (ref as { current: T | null }).current = value; } };
 }
 
+const SET_BY_VOICE = 'Set by voice';
+const before = new WeakMap<object, string>();
+/** Marks a control voice just changed with its own status line, which the kit draws for every control, and puts the old line back. */
+const markedByVoice = (ref: { current: Kit.Control | null }) => (on: boolean) => {
+  const status = ref.current?.status;
+  if (!status) return;
+  if (on) { if (!before.has(status)) before.set(status, status.value); status.set(SET_BY_VOICE); } else if (before.has(status)) { status.set(before.get(status)!); before.delete(status); }
+};
+
 const stateOf = (control: Kit.Control | null, props: { enabled?: boolean; visible?: boolean }, value?: ControlState['value']): ControlState =>
   ({ value, enabled: props.enabled ?? true, visible: props.visible !== false, hover: control?.pointedAt ?? false });
 
@@ -30,6 +39,7 @@ const toNorm = (value: number, range: ControlRange) => (value - range.min) / (ra
 export function VoiceButton({ voiceId, voiceLabel, voiceAliases, ...props }: ButtonProps & VoiceProps) {
   const ref = useRef<Kit.Button>(null);
   useVoiceControl({ id: voiceId, kind: 'button', label: voiceLabel ?? props.text ?? props.title, aliases: voiceAliases,
+    highlight: markedByVoice(ref),
     read: () => stateOf(ref.current, props),
     perform: action => { if (action.type === 'activate') raise(ref.current, 'click', {}); } });
   return <Button {...props} ref={mergeRefs(ref, props.ref)} />;
@@ -38,6 +48,7 @@ export function VoiceButton({ voiceId, voiceLabel, voiceAliases, ...props }: But
 export function VoiceSwitch({ voiceId, voiceLabel, voiceAliases, ...props }: SwitchProps & VoiceProps) {
   const ref = useRef<Kit.Switch>(null);
   useVoiceControl({ id: voiceId, kind: 'toggle', label: voiceLabel ?? props.title, aliases: voiceAliases,
+    highlight: markedByVoice(ref),
     read: () => stateOf(ref.current, props, ref.current?.isOn ?? props.initialOn ?? false),
     perform: action => { if (action.type === 'toggle') ref.current?.set(action.on, 'code'); } });
   return <Switch {...props} ref={mergeRefs(ref, props.ref)} />;
@@ -48,6 +59,7 @@ export function VoiceSegmented({ voiceId, voiceLabel, voiceAliases, values, opti
   const ref = useRef<Kit.Segmented>(null);
   const options: ControlOption[] = props.options.map((label, i) => ({ value: values?.[i] ?? label, label, aliases: optionAliases?.[i] }));
   useVoiceControl({ id: voiceId, kind: 'choice', label: voiceLabel ?? props.title, aliases: voiceAliases, options,
+    highlight: markedByVoice(ref),
     read: () => stateOf(ref.current, props, options[ref.current?.index ?? props.initialIndex ?? 0]?.value),
     perform: action => { if (action.type === 'choose') ref.current?.select(options.findIndex(option => option.value === action.option), 'code'); } });
   return <Segmented {...props} ref={mergeRefs(ref, props.ref)} />;
@@ -74,6 +86,7 @@ export function VoiceSlider({ voiceId, voiceLabel, voiceAliases, range, values, 
     raise(slider, 'change', { value, step: slider.step });
   };
   useVoiceControl({ id: voiceId, kind: options ? 'choice' : 'slider', label: voiceLabel ?? props.title, aliases: voiceAliases, options, range: options ? undefined : span,
+    highlight: markedByVoice(ref),
     read: () => {
       const slider = ref.current;
       const norm = slider?.value ?? props.value ?? 0;
@@ -90,6 +103,7 @@ export function VoiceDial({ voiceId, voiceLabel, voiceAliases, range, ...props }
   const ref = useRef<Kit.Dial>(null);
   const span: ControlRange = range ?? { min: 0, max: 1 };
   useVoiceControl({ id: voiceId, kind: 'slider', label: voiceLabel ?? props.title, aliases: voiceAliases, range: span,
+    highlight: markedByVoice(ref),
     read: () => stateOf(ref.current, props, toUnits(ref.current?.value ?? 0, span)),
     perform: action => {
       const dial = ref.current;
@@ -109,6 +123,7 @@ const AXES: ControlOption[] = [{ value: 'free', label: 'Full' }, { value: 'x', l
 export function VoiceTrackball({ voiceId, voiceLabel, voiceAliases, onAxis, ...props }: TrackballProps & VoiceProps & { onAxis?(axis: string): void }) {
   const ref = useRef<Kit.Trackball>(null);
   useVoiceControl({ id: voiceId, kind: 'choice', label: voiceLabel ?? props.title, aliases: voiceAliases, options: AXES,
+    highlight: markedByVoice(ref),
     read: () => stateOf(ref.current, props, ref.current?.axis ?? props.axis ?? 'free'),
     perform: action => {
       if (action.type !== 'choose' || !ref.current) return;
@@ -121,6 +136,7 @@ export function VoiceTrackball({ voiceId, voiceLabel, voiceAliases, onAxis, ...p
 export function VoiceDialog({ voiceId, voiceLabel, voiceAliases, ...props }: DialogProps & VoiceProps) {
   const ref = useRef<Kit.Dialog>(null);
   useVoiceControl({ id: voiceId, kind: 'dialog', label: voiceLabel ?? props.title ?? voiceId, aliases: voiceAliases,
+    highlight: markedByVoice(ref),
     read: () => stateOf(ref.current, props, ref.current?.isOpen ?? false),
     perform: action => { if (action.type === 'open') ref.current?.open('code'); else if (action.type === 'close') ref.current?.close('code'); } });
   return <Dialog {...props} ref={mergeRefs(ref, props.ref)} />;
@@ -139,6 +155,7 @@ export function VoiceGlassCard({ voiceId, voiceAliases, ...props }: GlassCardPro
 
 function CardAction({ id, label, aliases, card, index, enabled, visible }: { id: string; label: string; aliases?: readonly string[]; card: { current: Kit.GlassCard | null }; index: number; enabled?: boolean; visible?: boolean }) {
   useVoiceControl({ id, kind: 'button', label, aliases,
+    highlight: markedByVoice({ get current() { return card.current?.actions[index] ?? null; } }),
     read: () => stateOf(card.current?.actions[index] ?? null, { enabled, visible }),
     perform: action => { if (action.type === 'activate') raise(card.current?.actions[index], 'click', {}); } });
   return null;

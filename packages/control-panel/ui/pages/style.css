@@ -451,8 +451,10 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .hands-adjust-dialog .hands-adjust-spinner { position: absolute; left: calc(50% - 14px); top: calc(50% - 14px); display: none; }
 .hands-adjust-dialog .hands-adjust-body.is-loading .hands-adjust-spinner { display: block; }
 .hands-adjust-dialog .hands-adjust-body.is-loading #hands-adjust-root { visibility: hidden; }
-/* The app's in-app Debug overlay switch: a Settings field like the others, the switch under its title at the column start. */
-.settings-debug-switch { display: flex; align-items: center; justify-content: flex-start; min-height: 36px; }
+/* A Runtime switch (Fullscreen, Camera, the Debug overlay, Dot): a Settings field like the others, the switch under its
+   title at the column start, centred in a row as tall as a dropdown. The class is the switch's own, so the row adds no
+   hover or tooltip area beside it. */
+.settings-debug-switch { min-height: 36px; }
 /* Runtime > Mouse, row 1: the Cursor dropdown fills the first column up to a regular gap before the preview's slot (a
    square one dropdown high), which ends on the column's right edge, so nothing moves between options or scales; Scale (number
    field and slider) fills the second column. Row 2, only for a cursor with options of its own (Ring's Dot), starts under
