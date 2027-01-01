@@ -32,6 +32,16 @@ test('Headset and Desktop use the same short statuses, but Headset controls need
   assert.equal(appRunPresentation({...loaded,phase:'stopping'})?.disabled,true);
 });
 
+// Asked for (XR2-1271): the panel stops saying a plain Running when a person must press Enter in the headset.
+test('a headset page that needs Enter is not called Running',async()=>{
+  const {runStatusTone}=await import('../ui/features/shell/run-status.js');
+  const run={phase:'running',projectId:'launcher',startedMs:1,headset:{stage:'enter',pageLoaded:true,frameReady:false,enterBlocked:true}};
+  const view=appRunPresentation(run);
+  assert.equal(view?.status,'Enter in headset');
+  assert.equal(runStatusTone(view.status),'warn');
+  assert.equal(appRunStatusLabel({...run,headset:{...run.headset,enterBlocked:undefined}}),'Running');
+});
+
 test('every page other than Apps mounts the running app header',async()=>{
   const root=path.resolve(import.meta.dirname,'..');
   const [navigation,app,css,header]=await Promise.all(['ui/features/shell/navigation.js','ui/pages/app.js','ui/design-system/design-system.css','ui/features/apps/app-run-header.js'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(root,file),'utf8')));

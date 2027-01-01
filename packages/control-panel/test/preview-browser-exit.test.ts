@@ -8,11 +8,12 @@ import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { launchPreviewBrowser, removeOldPreviewProfiles, scrubbedBrowserLine } from '../src/preview-browser.ts';
+import { chromiumInstall } from './fixtures/chromium-install.ts';
 
 // The reported bug (browser launch refused with "the browser exited before its window appeared"): the scripted browser is Chrome
 // as measured on a PC where the panel runs as administrator - it ends with code 13 and one stderr line, before any window.
 const refusalLine = '[0101/120000.000:ERROR:chrome_main_delegate.cc(1)] Remote debugging pipe file descriptors are not open. C:\\Users\\someone\\AppData\\x http://127.0.0.1:5181/a';
-const screens = JSON.stringify({ executable: 'C:\\Chrome\\chrome.exe', elevated: true, screens: [
+const screens = JSON.stringify({ executable: chromiumInstall(), elevated: true, screens: [
   { device: '\\\\.\\DISPLAY1', primary: true, x: 0, y: 0, width: 1920, height: 1080 }, { device: '\\\\.\\DISPLAY2', primary: false, x: 1920, y: 0, width: 1920, height: 1080 }] });
 const targetKey = 'b'.repeat(64);
 const monitors = async () => [{ index: 1, device: '\\\\.\\DISPLAY2', name: 'Screen 2', primary: false, width: 1920, height: 1080, targetKey }, { index: 0, device: '\\\\.\\DISPLAY1', name: 'Screen 1', primary: true, width: 1920, height: 1080, targetKey: 'a'.repeat(64) }] as any;

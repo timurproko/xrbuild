@@ -84,58 +84,45 @@ test('a Headset app\'s Render shows Anti-aliasing, Render scale and Foveation, a
   });
 });
 
-// XR2-876: the Headset preview reflects unsaved Foveation edits and marks the Render scale without resampling the room.
-test('the Headset preview coarsens only the edges during a live Foveation edit and moves only the Render scale frame', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
+// XR2-1266: the approved room stays fixed while Render scale changes the inset and Foveation's edges.
+test('the Headset preview keeps the room fixed and redraws its pixel inset and coarse edges live', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
   await withHeadsetRender(t, {}, async ({ evaluate, until, saved, pick }) => {
     const canvas = `document.querySelector('.render-preview .render-preview-canvas')`;
-    const sample = (body: string) => `(() => {
-      const c = ${canvas}, x = c.getContext('2d'), w = c.clientWidth, h = c.clientHeight;
-      const sx = c.width / w, sy = c.height / h;
-      const region = (rx, ry, rw, rh) => x.getImageData(Math.round(rx * sx), Math.round(ry * sy), Math.round(rw * sx), Math.round(rh * sy)).data;
-      const centre = () => region(w / 2 - 8, h / 2 - 8, 16, 16).join();
-      ${body}
+    await until(`${canvas}?.clientWidth > 100 && ${canvas}.width > 100`);
+    const sample = `(() => {
+      const c = ${canvas}, x = c.getContext('2d'), w = c.width, h = c.height;
+      const region = (x0, y0, rw, rh) => [...x.getImageData(x0, y0, rw, rh).data].join();
+      return { centre: region(Math.round(w * .47), Math.round(h * .42), 16, 16),
+        edge: region(0, h - 48, 64, 48), inset: region(w - 90, 0, 90, 90), width: c.clientWidth, height: c.clientHeight };
     })()`;
-    await until(`(() => { const c = ${canvas}; return c?.clientWidth > 100 && c.clientHeight > 80 && c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3] === 255; })()`);
-    // Compare the same mounted canvas in one turn so a card redraw cannot restore the saved value between an input and its readback.
-    const { sharp, coarse } = await evaluate(sample(`
-      const n = document.querySelector('input[type="number"][name="rendering.foveation"]');
-      const slider = n.closest('.ds-number-slider').querySelector('input[type="range"]');
-      const original = n.value;
-      const read = value => {
-        n.value = value;
-        n.dispatchEvent(new Event('input', { bubbles: true }));
-        const edge = region(8, h / 4, 16, 24);
-        const colours = new Set();
-        for (let i = 0; i < edge.length; i += 4) colours.add(edge[i] * 65536 + edge[i + 1] * 256 + edge[i + 2]);
-        return { colours: colours.size, centre: centre(), slider: slider.value };
-      };
-      try { return { sharp: read('0'), coarse: read('1') }; }
-      finally { read(original); }
-    `));
-    assert.equal(sharp.slider, '0', 'the slider reflects the typed 0 before save');
-    assert.equal(coarse.slider, '1', 'the slider reflects the typed 1 before save');
-    assert.ok(coarse.colours < sharp.colours, `the edge has fewer distinct colours at Foveation 1 than at 0 (${coarse.colours} vs ${sharp.colours})`);
-    assert.equal(coarse.centre, sharp.centre, 'the centre stays at full detail at Foveation 1');
+    const before = await evaluate(sample);
+    assert.ok(Math.abs(before.width / before.height - 16 / 9) < .02, 'the preview is 16:9');
+    const { sharp, coarse } = await evaluate(`(() => {
+      const n = document.querySelector('input[type="number"][name="rendering.foveation"]'), old = n.value;
+      const read = value => { n.value = value; n.dispatchEvent(new Event('input', { bubbles: true })); return ${sample}; };
+      try { return { sharp: read('0'), coarse: read('1') }; } finally { read(old); }
+    })()`);
+    assert.equal(sharp.centre, coarse.centre, 'Foveation leaves the centre sharp');
+    assert.notEqual(sharp.edge, coarse.edge, 'Foveation changes the edge before save');
     await saved(undefined);
+    await pick('renderScale', '50%'); await saved({ renderScale: 0.5 });
+    const half = await evaluate(sample);
+    await pick('renderScale', '200%'); await saved({ renderScale: 2 });
+    const double = await evaluate(sample);
+    assert.equal(half.centre, double.centre, 'Render scale does not move or resize the room');
+    assert.notEqual(half.inset, double.inset, 'the inset changes with Render scale');
+    assert.notEqual(half.edge, double.edge, 'Foveation edge detail changes with Render scale');
+    await pick('antialias', 'Off');
+    const off = await evaluate(sample);
+    assert.notEqual(double.inset, off.inset, 'Anti-aliasing changes the inset');
+  });
+});
 
-    const frame = sample(`
-      const p = document.createElement('i'); p.style.color = 'var(--ds-interactive)'; document.body.append(p);
-      const accent = getComputedStyle(p).color.match(/\\d+/g).map(Number); p.remove();
-      const accentPixels = left => {
-        const px = region(left, 0, 3, h);
-        let count = 0;
-        for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 200 && Math.abs(px[i] - accent[0]) < 12 && Math.abs(px[i + 1] - accent[1]) < 12 && Math.abs(px[i + 2] - accent[2]) < 12) count++;
-        return count;
-      };
-      return { outer: accentPixels(0), inset: accentPixels(w / 4 - 1), centre: centre() };
-    `);
-    const full = await evaluate(frame);
-    assert.ok(full.outer > 5 * full.inset, `at 100% the dashed frame is on the eye edge (${full.outer} vs ${full.inset} accent pixels)`);
-    await pick('renderScale', '50%');
-    await saved({ renderScale: 0.5 });
-    const half = await evaluate(frame);
-    assert.ok(half.inset > 5 * half.outer, `at 50% the dashed frame is a quarter of the width inward (${half.inset} vs ${half.outer} accent pixels)`);
-    assert.equal(half.centre, full.centre, 'Render scale never changes the centre of the picture');
+// XR2-1274: the field hint describes the saving, subtle edge detail and live application.
+test('the Headset Foveation hint describes the effect and its live application', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
+  await withHeadsetRender(t, {}, async ({ evaluate }) => {
+    const hint = await evaluate(`document.querySelector('input[name="rendering.foveation"]').getAttribute('data-ds-tooltip-title')`);
+    assert.equal(hint, 'Draws far edges with less detail to save GPU time: 0 is sharp everywhere, 1 coarsest. Hard to see except on fine detail and text near edges. Changes the running app at once.');
   });
 });
 

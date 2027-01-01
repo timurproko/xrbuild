@@ -43,7 +43,7 @@ import { type HandsState } from '../../hands-state.ts';
 import { buildTargetOf, defaultEntry, selectionOf, type Manifest, type Project } from '../../projects.ts';
 import { listMonitors } from '../../monitors.ts';
 import { RunSettings } from '../../run-settings-api.ts';
-import { launchPreviewBrowser } from '../../preview-browser.ts';
+import { launchPreviewBrowser, type PreviewRequester } from '../../preview-browser.ts';
 import type { MonitorPlacement } from '../../run-local-bindings.ts';
 import { type AdmittedRunSettings, type RunOperation } from '../../run-operation-snapshot.ts';
 import type { DeliveryAdmission } from '../publishing/contracts.ts';
@@ -128,7 +128,7 @@ export class RunLaunch<Precheck = unknown> {
   constructor(ports: RunLaunchPorts<Precheck>) { this.ports = ports; }
 
   /** Starts one panel-owned standalone WebXR browser preview and returns its app URL. */
-  async preview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: number; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset }, prepared?: JobContext): Promise<string | Job> {
+  async preview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: PreviewRequester; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset }, prepared?: JobContext): Promise<string | Job> {
     const h = this.ports;
     try { return await this.startPreview(p, mode, token, options, prepared); }
     catch (error) { throw this.loggedLaunchRefusal(p, !!options.connection, error); }
@@ -140,7 +140,7 @@ export class RunLaunch<Precheck = unknown> {
     log(`[panel] ${headset ? 'Headset' : 'Browser'} launch of ${p.id} refused (${typeof reason === 'string' ? reason : 'error'}): ${typeof details?.log === 'string' ? details.log : (error as Error).message}`);
     return error;
   }
-  async startPreview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: number; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset }, prepared?: JobContext): Promise<string | Job> {
+  async startPreview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: PreviewRequester; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset }, prepared?: JobContext): Promise<string | Job> {
     const h = this.ports;
     // A headset run is a preview whose page opens in Quest Browser instead of a window on this PC.
     const { connection, timing } = options, settings = await h.admitLaunch(p, connection ? 'headset-run' : 'browser-preview', options), launch = { clientPort: options.clientPort, settings, connection, timing };
@@ -167,7 +167,7 @@ export class RunLaunch<Precheck = unknown> {
     }
     finally { if (warm && !options.warmed) h.retireHeadsetWarm(warm); h.preparingPreview = false; h.startQueuedUpdate(); }
   }
-  async preparePreview(p: Project, mode: RunMode, settings: AdmittedRunSettings, token: string, clientPort: number, connection?: HeadsetConnection, timing?: HeadsetRunTiming, warm?: WarmHeadset): Promise<string> {
+  async preparePreview(p: Project, mode: RunMode, settings: AdmittedRunSettings, token: string, clientPort: PreviewRequester, connection?: HeadsetConnection, timing?: HeadsetRunTiming, warm?: WarmHeadset): Promise<string> {
     const h = this.ports;
     const m = await headsetStep(timing, 'launch manifest', () => h.launchDescription.launchManifest(p, settings)), projection = settings.flat ? 'orthographic' : 'perspective', { fullscreen } = settings, placement = settings.bindings.monitor ?? { kind: 'primary' };
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
