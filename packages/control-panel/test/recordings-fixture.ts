@@ -129,9 +129,11 @@ export async function drawer({ navigate, evaluate, send }: Session, url: string,
     await press(`${MENU}.find(i => i.textContent === ${JSON.stringify(label)})`);
   };
   const OK = `document.querySelector('dialog.ask[open] [data-confirm-ok]')`;
-  const remove = async (name: string) => {
+  /** `beforeConfirm` runs while the confirmation is open, after the person chose Delete and before they confirm it. */
+  const remove = async (name: string, beforeConfirm?: () => Promise<void>) => {
     await choose(name, 'Delete');
     await until(`!!${OK}`, `the Delete dialog opens for ${name}`);
+    await beforeConfirm?.();
     await press(OK);
   };
   await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
