@@ -2846,13 +2846,23 @@ export class Panel {
 
   /** Routes under /api/projects/<id>/... ; true when handled. */
   async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse, trace?: { received: number; wall: number; backgroundThrough: number; projectLookup: number; projectResolved: number }): Promise<boolean> {
+    if (rest.length === 2 && rest[0] === 'voice-models' && rest[1] === 'open-folder' && method === 'POST') {
+      if (!p.manifest || !Object.hasOwn(p.manifest.componentLibraries ?? {}, 'bundled:voice-assistant')) throw new HttpError(404, 'This app does not use Voice Assistant');
+      const folder = voiceStoreRoot(this.workspace);
+      assertWritablePath(this.repo, this.workspace, folder);
+      const folderStat = await fs.stat(folder).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+      if (!folderStat?.isDirectory()) throw new HttpError(409, 'Download voice models before opening their folder');
+      projectOpenInShell(folder);
+      sendJson(res, 200, { opened: true });
+      return true;
+    }
     if (rest.length === 1 && rest[0] === 'voice-models' && (method === 'GET' || method === 'POST')) {
       if (!p.manifest || !Object.hasOwn(p.manifest.componentLibraries ?? {}, 'bundled:voice-assistant')) throw new HttpError(404, 'This app does not use Voice Assistant');
       const files = await this.requiredVoiceFiles(p.manifest);
       if (method === 'GET') {
         const missing = await missingVoiceFiles(this.repo, this.workspace, files);
         const job = this.jobs.list().findLast(item => item.kind === 'voice-model-download' && item.projectId === p.id && ['queued', 'running'].includes(item.state));
-        sendJson(res, 200, { size: files.reduce((sum, file) => sum + file.size, 0), missing: missing.map(file => file.id), job: job ? jobSummary(job) : null });
+        sendJson(res, 200, { size: files.reduce((sum, file) => sum + file.size, 0), files: files.map(({ id, size, languages }) => ({ id, size, languages })), missing: missing.map(file => file.id), job: job ? jobSummary(job) : null });
       } else {
         const body = await readJson<{ acceptTerms?: unknown }>(req);
         if (body.acceptTerms !== true) throw new HttpError(400, 'Accept the Gemma Terms of Use before downloading');

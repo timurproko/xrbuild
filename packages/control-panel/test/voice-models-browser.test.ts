@@ -13,8 +13,8 @@ test('approved Models dialog requires acceptance and keeps settings available wh
   const f = await componentSettingsFixture(t, { launcher: { inputs: ['mouse', 'keyboard'], componentLibraries: voice.componentLibraries }, libraries: { 'voice-assistant': voice.componentLibrary } });
   const data = await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/test/speech/clips/en-color-blue.wav'));
   const url = 'https://huggingface.co/test/recorded-english';
-  const file = { id: 'recorded-english', url, path: 'speech-models/en-color-blue.wav', size: 61518,
-    sha256: '5bc09bf170d94138bb20cefd6b2bef8da91d24085ba4f7e789f0d38a62c41086', license: 'fixture' };
+  const file = { id: 'speech-en-ru-uk', url, path: 'speech-models/en-color-blue.wav', size: 61518,
+    sha256: '5bc09bf170d94138bb20cefd6b2bef8da91d24085ba4f7e789f0d38a62c41086', license: 'fixture', languages: ['en', 'ru', 'uk'] };
   const catalogue = path.join(f.core, 'embedded/projects/core/voice-assistant/voice-files.json');
   await fs.mkdir(path.dirname(catalogue), { recursive: true });
   await fs.writeFile(catalogue, JSON.stringify({ version: 1, files: [file] }));
@@ -41,11 +41,14 @@ test('approved Models dialog requires acceptance and keeps settings available wh
       const models = `document.querySelector('[aria-label="Models"]')`;
       await until(`${models}?.textContent.includes('Prerequisite')`);
       await evaluate(`${models}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      assert.match(await evaluate(`${models}.textContent`), /Speech packs 0\.1 MB/);
       await capture('voice-models-fixture-missing.png');
       await evaluate(`(() => { const original = window.fetch; window.voicePosts = 0; window.fetch = (...args) => { if (String(args[0]).endsWith('/voice-models') && args[1]?.method === 'POST') window.voicePosts++; return original(...args); }; })()`);
       await evaluate(`${models}.querySelector('button').click()`);
       await until(`!!Array.from(document.querySelectorAll('dialog')).find(d => d.open && d.textContent.includes('Download voice models?'))`);
       assert.equal(await evaluate(`document.querySelector('dialog[open] a').href`), 'https://ai.google.dev/gemma/terms');
+      assert.match(await evaluate(`document.querySelector('dialog[open]').textContent`), /en-ru-uk \(0\.1 MB\)/);
+      assert.match(await evaluate(`document.querySelector('dialog[open]').textContent`), /TinyASR is Apache-2\.0/);
       await capture('voice-models-fixture-terms.png');
       await evaluate(`Array.from(document.querySelectorAll('dialog[open] button')).find(b => b.textContent.trim() === 'Cancel').click()`);
       await until(`!document.querySelector('dialog[open]')`);
@@ -64,7 +67,12 @@ test('approved Models dialog requires acceptance and keeps settings available wh
       assert.ok(await evaluate(`${models}.textContent.includes('Downloading voice models')`));
       release();
       await until(`${models}.textContent.includes('On this PC')`);
+      assert.match(await evaluate(`${models}.textContent`), /Speech packs 0\.1 MB/);
+      assert.equal(await evaluate(`${models}.querySelector('button').getAttribute('aria-label')`), 'Open models folder');
       await capture('voice-models-fixture-ready.png');
+      await evaluate(`(() => { const original = window.fetch; window.folderPosts = 0; window.fetch = (...args) => { if (String(args[0]).endsWith('/voice-models/open-folder') && args[1]?.method === 'POST') { window.folderPosts++; return Promise.resolve(new Response('{}', { status: 200 })); } return original(...args); }; })()`);
+      await evaluate(`${models}.querySelector('button').click()`);
+      assert.equal(await evaluate('window.folderPosts'), 1);
       assert.deepEqual(await fs.readFile(path.join(f.workspace, 'models/voice-assistant', file.path)), data);
     } finally { release(); }
   });

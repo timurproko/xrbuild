@@ -16,6 +16,19 @@ async function voiceFixture(t: TestContext) {
   return { ...f, route: `/api/projects/${encodeURIComponent(project.id)}` };
 }
 
+test('approved Models row reports selected catalogue sizes and refuses opening a missing store', async t => {
+  const f = await voiceFixture(t);
+  const status = await f.request('GET', `${f.route}/voice-models`);
+  assert.equal(status.status, 200);
+  assert.equal(status.json.size, 725340374);
+  assert.deepEqual(status.json.files.filter((file: { languages?: string[] }) => file.languages).map((file: { id: string; size: number }) => [file.id, file.size]), [
+    ['speech-en-ru-uk', 33400935], ['speech-pl-cs-sk', 31813763], ['speech-fr-de', 32274593],
+  ]);
+  const opened = await f.request('POST', `${f.route}/voice-models/open-folder`);
+  assert.equal(opened.status, 409);
+  assert.equal(opened.json.error, 'Download voice models before opening their folder');
+});
+
 test('approved download requires acceptance before the loopback fixture is stored', async t => {
   const f = await voiceFixture(t);
   const data = await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/test/speech/clips/en-color-blue.wav'));

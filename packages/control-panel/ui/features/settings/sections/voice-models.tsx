@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Badge, Button, Flex } from '../../../design-system/components/index.ts';
+import { Alert, Badge, Button, Flex, IconButton } from '../../../design-system/components/index.ts';
 import { projectUrl } from '../../apps/app-icon.ts';
 import { askIn } from '../../apps/ask-dialog-controller.js';
 
@@ -9,9 +9,24 @@ interface Job {
   progress?: { at: number; total: number | null } | null;
   error?: string | null;
 }
-interface ModelStatus { size: number; missing: string[]; job: Job | null }
+interface ModelFile { id: string; size: number; languages?: string[] }
+interface ModelStatus { size: number; files: ModelFile[]; missing: string[]; job: Job | null }
 const saved = new Map<string, ModelStatus>();
 const bytes = (size: number) => `${(size / 1_000_000).toFixed(1)} MB`;
+const packNames: Record<string, string> = { 'speech-en-ru-uk': 'en-ru-uk', 'speech-pl-cs-sk': 'pl-cs-sk', 'speech-fr-de': 'fr-de' };
+const packList = (files: ModelFile[]) => files.filter(file => file.languages?.length).map(file => `${packNames[file.id] ?? file.languages!.join(', ')} (${bytes(file.size)})`);
+const breakdown = (files: ModelFile[]) => {
+  const sum = (pick: (file: ModelFile) => boolean) => files.filter(pick).reduce((total, file) => total + file.size, 0);
+  const groups: [string, number][] = [
+    ['Speech packs', sum(file => !!file.languages?.length)],
+    ['Language detection', sum(file => file.id === 'speech-lid')],
+    ['Voice detection', sum(file => file.id === 'speech-vad')],
+    ['Commands model and tokenizer', sum(file => file.id.startsWith('commands-'))],
+    ['Commands runtime', sum(file => file.id === 'transformers' || file.id.startsWith('onnx-'))],
+    ['Speech runtime', sum(file => file.id.startsWith('speech-wasm'))],
+  ];
+  return groups.filter(([, size]) => size > 0).map(([label, size]) => `${label} ${bytes(size)}`).join(' · ');
+};
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
@@ -57,7 +72,7 @@ export function VoiceModels({ projectId, onAttention }: { projectId: string; onA
     if (!status) return;
     const accepted = await askIn(selector => document.querySelector<HTMLElement>(selector), {
       title: 'Download voice models?',
-      message: `${bytes(status.size)} for this app. The files are shared by voice apps on this PC. Accept the Gemma Terms of Use to download the commands model.`,
+      message: `${bytes(status.size)} for this app's settings.\n\nSpeech packs: ${packList(status.files).join('; ') || 'none selected'}. Voice and language detection and the FunctionGemma 270M commands model are included.\n\nThe files are shared by voice apps on this PC. TinyASR is Apache-2.0; FunctionGemma is provided under the Gemma Terms of Use. Accept the terms to download the commands model.`,
       link: 'https://ai.google.dev/gemma/terms', ok: 'Accept and download', cancel: 'Cancel',
     });
     if (!accepted) return;
@@ -75,6 +90,10 @@ export function VoiceModels({ projectId, onAttention }: { projectId: string; onA
     try { await json(`/api/jobs/${jobId}/cancel`, { method: 'POST' }); }
     catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
   };
+  const openFolder = async () => {
+    try { await json(`${url}/open-folder`, { method: 'POST' }); setProblem(''); }
+    catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
+  };
   const progress = status?.job?.progress;
   const percent = progress?.total ? Math.min(100, Math.floor(progress.at * 100 / progress.total)) : 0;
   return <section className="ds-stack settings-subgroup ds-section-divider" aria-label="Models">
@@ -84,10 +103,11 @@ export function VoiceModels({ projectId, onAttention }: { projectId: string; onA
       borderInlineStart: `3px solid ${status.job ? 'var(--ds-interactive)' : 'var(--ds-success)'}`,
     } : undefined}><Flex align="center" justify="between" gap={12}>
       {status?.job ? <span>Downloading voice models: {percent}% of {bytes(status.size)}</span>
-        : status ? <span><Badge tone={status.missing.length ? 'warn' : 'ok'}>{status.missing.length ? 'Prerequisite' : 'On this PC'}</Badge> {status.missing.length ? 'Voice models for this app are not on this PC: ' : ''}{bytes(status.size)}</span>
+        : status ? <span><Badge tone={status.missing.length ? 'warn' : 'ok'}>{status.missing.length ? 'Prerequisite' : 'On this PC'}</Badge> {status.missing.length ? 'Voice models for this app are not on this PC: ' : ''}{bytes(status.size)}{breakdown(status.files) ? ` · ${breakdown(status.files)}` : ''}</span>
           : <span>Voice models</span>}
       {status?.job ? <Button size="sm" onClick={() => void cancel()}>Cancel</Button>
-        : <Button size="sm" disabled={!status || !status.missing.length} onClick={() => void download()}>{status ? 'Download' : 'Refreshing'}</Button>}
+        : status && !status.missing.length ? <IconButton size="sm" icon="folder" label="Open models folder" tooltip="Open models folder" onClick={() => void openFolder()} />
+          : <Button size="sm" disabled={!status} onClick={() => void download()}>{status ? 'Download' : 'Refreshing'}</Button>}
     </Flex></Alert>
     {problem ? <Alert tone="error" role="alert">{problem}</Alert> : null}
   </section>;
