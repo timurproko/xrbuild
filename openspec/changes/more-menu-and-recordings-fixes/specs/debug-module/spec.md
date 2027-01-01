@@ -31,9 +31,14 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 - **THEN** the dots stay as they were, and after a relaunch only the dots of the substeps it runs again turn back to still to come
 
 #### Scenario: A long title beside the header buttons
-- **WHEN** a step with a long title, such as Each connected monitor in turn, runs in a wide or narrow window
-- **THEN** no buttons sit beside the title: it uses the header's full width, because Next, Stop test and every answer sit in one row at the dialog's foot in the answers' size and style, in a fixed order with Stop test last
-- **AND** that row stays in view without scrolling in a short or narrow window while the dialog's body scrolls
+- **WHEN** a step with a long title, such as the longest of every test, Foveation 0, then 1 · Anti-aliasing On, layer without depth, runs in a wide or narrow window
+- **THEN** no buttons sit beside the title: it uses the header's full width, because the dialog holds only the answers, Other and Record below the instruction, and Stop and Next step sit in the page header's run control
+
+#### Scenario: Stop and Next step in the page header
+- **WHEN** a test runs, in any state, preparation and Not ready included, on any platform
+- **THEN** the page header's run control shows Stop, then Next step, then the camera and Running, each visible and pressable above the hidden page and reached by keyboard
+- **AND** Stop ends the test, and Next step, with the tooltip Next step, ends the wait or measurement the step is in; it is enabled only while the step can move on and no question is open, and otherwise disabled in its place
+- **AND** between tests the run control shows Start with no Next step
 
 #### Scenario: Incompatible platform
 - **WHEN** the selected test cannot start because something the person must do or have is missing
@@ -74,7 +79,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 
 #### Scenario: Move the test dialog
 - **WHEN** a person drags the running test's dialog by its header band or its handle and the next step or question appears
-- **THEN** the dialog stays where it was dropped, the header's Stop and capture stay visible and usable, and the dialog's answers stay reachable by keyboard
+- **THEN** the dialog stays where it was dropped, the header's Stop, Next step and capture stay visible and usable, and the dialog's answers stay reachable by keyboard
 - **AND** a smaller window moves the dialog back between the header and the status bar or open drawer, while a confirmation such as deleting a result still dims the page
 
 #### Scenario: App icons in the App list

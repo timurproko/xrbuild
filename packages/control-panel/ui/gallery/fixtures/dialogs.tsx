@@ -94,9 +94,8 @@ function agentsKey(replace: boolean, hasKeyPage: boolean) {
 function debugTestWaiting() {
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   const part = { id: 'hands', name: 'Hands only' }, spec = { title: 'Headset Hands and Controllers', parts: [part] };
-  const close = () => root.render(<Button onClick={debugTestWaiting}>Reopen sample</Button>);
   const run = { part: part.id, current: part.id, canAdvance: true, prompt: null, instruction: 'Put on the headset' };
-  root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={close} />);
+  root.render(<RunModal spec={spec} run={run} pending={false} answer={() => {}} />);
 }
 
 // Quest connection's Wi-Fi step on its sleep question, after the setup question it asks when this PC remembers no Quest
@@ -107,28 +106,25 @@ function debugTestSubsteps() {
   const close = () => root.render(<Button onClick={debugTestSubsteps}>Reopen sample</Button>);
   const instruction = 'Unplug the USB cable, take the headset off and set it down. Do not touch it again until asked. Continue when its screen is dark.';
   const run = { part: 'all', current: 'wifi', canAdvance: true, instruction, prompt: { id: 'observation', question: instruction, recovery: false, choices: ['Screen is dark'] }, substeps: { count: 4, current: 1 } };
-  root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={close} />);
+  root.render(<RunModal spec={spec} run={run} pending={false} answer={close} />);
 }
 
-// The longest step name, Headset Render variants' last step, while it waits for the app's first frame and offers Next.
+// The longest step name of every test, Headset Render variants' eighth step, while it waits for the app's first frame.
 function debugTestLongTitle() {
   const root = createRoot(document.body.appendChild(document.createElement('div')));
-  const names = ['Defaults', 'Anti-aliasing On', 'Anti-aliasing Off', 'Render scale 150%', 'Foveation 0 at startup, then 1 and 0 while running', 'Foveation 1', 'Anti-aliasing and Render scale while running'];
+  const names = ['Defaults', 'Anti-aliasing On', 'Anti-aliasing Off', 'Render scale 150%', 'Foveation 0 at startup, then 1 and 0 while running', 'Foveation 1', 'Foveation 0, then 1 · Anti-aliasing Off', 'Foveation 0, then 1 · Anti-aliasing On, layer without depth', 'Anti-aliasing and Render scale while running'];
   const spec = { title: 'Headset Render variants', parts: names.map((name, i) => ({ id: `part-${i}`, name })) };
-  const close = () => root.render(<Button onClick={debugTestLongTitle}>Reopen sample</Button>);
-  const run = { part: 'all', current: 'part-6', canAdvance: true, prompt: null, instruction: 'The app is open on the headset but has not drawn an immersive frame yet. Put on the headset and wait for it to track you.' };
-  root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={close} />);
+  const run = { part: 'all', current: 'part-7', canAdvance: true, prompt: null, instruction: 'The app is open on the headset but has not drawn an immersive frame yet. Put on the headset and wait for it to track you.' };
+  root.render(<RunModal spec={spec} run={run} pending={false} answer={() => {}} />);
 }
 
-// App launch's last step on Browser while it moves the app from monitor to monitor and offers Next: the step name that
-// wrapped onto three lines beside the buttons when they sat in the header.
+// App launch's last step on Browser while it moves the app from monitor to monitor.
 function debugTestAppLaunch() {
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   const names = ['Open app', 'Relaunch app', 'Stop while the app is launching', 'A second press while the app is launching', 'Each connected monitor in turn'];
   const spec = { title: 'App launch', parts: names.map((name, i) => ({ id: `part-${i}`, name })) };
-  const close = () => root.render(<Button onClick={debugTestAppLaunch}>Reopen sample</Button>);
   const run = { part: 'all', current: 'part-4', canAdvance: true, prompt: null, instruction: 'Moving the app to monitor 2 of 2.' };
-  root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={close} />);
+  root.render(<RunModal spec={spec} run={run} pending={false} answer={() => {}} />);
 }
 
 function debugTest(initiallyBlocked: boolean) {
@@ -141,7 +137,7 @@ function debugTest(initiallyBlocked: boolean) {
     // The observation is this step's one substep, so it shows no dots.
     const run = { part: part.id, current: blocked ? null : part.id, instruction, prompt, ...(blocked ? {} : { substeps: { count: 1, current: 0 } }),
       preparation: { steps: ['Check Headset Setup','Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'], current: 1 } };
-    root.render(<RunModal spec={spec} run={run} pending={false} stop={close} next={close} answer={value => blocked && value === 'Retry preparation' ? open(false) : close()} />);
+    root.render(<RunModal spec={spec} run={run} pending={false} answer={value => blocked && value === 'Retry preparation' ? open(false) : close()} />);
   };
   open(initiallyBlocked);
 }
@@ -161,9 +157,9 @@ function debugTestLayout(status: string) {
   const answer = (value: string) => {
     if (status !== 'conflict' || value !== 'Retry preparation') return close();
     const question = 'First launch: is the app immersive with hands?';
-    root.render(<RunModal spec={spec} run={{part:part.id,current:part.id,instruction:question,prompt:{id:'observation',question,choices:['Yes','No','Could not tell']}}} pending={false} stop={close} next={close} answer={close} />);
+    root.render(<RunModal spec={spec} run={{part:part.id,current:part.id,instruction:question,prompt:{id:'observation',question,choices:['Yes','No','Could not tell']}}} pending={false} answer={close} />);
   };
-  root.render(<RunModal spec={spec} run={{ part:status === 'all' ? 'all' : part.id, current:render||pointer?part.id:null, preparation, instruction, displayInstruction, prompt, diagnostic:status === 'failed' ? instruction : undefined, canAdvance:render }} pending={false} stop={close} next={close} answer={answer} />);
+  root.render(<RunModal spec={spec} run={{ part:status === 'all' ? 'all' : part.id, current:render||pointer?part.id:null, preparation, instruction, displayInstruction, prompt, diagnostic:status === 'failed' ? instruction : undefined, canAdvance:render }} pending={false} answer={answer} />);
 }
 
 try {

@@ -76,7 +76,10 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
     assert.equal(await evaluate(`document.querySelector('dialog[open] strong.ds-dialog-title').textContent`),'Prepare test');
     const preparation = await evaluate(`Array.from(document.querySelectorAll('dialog [aria-label="Preparation progress"] li'),li=>li.textContent)`);
     assert.deepEqual(preparation,['1. Check Headset SetupNot ready','2. Prepare UI Kit and check USB','3. Build the headset package','4. Transfer and install','5. Verify the installed package']);
-    assert.equal(await evaluate(`document.querySelector('dialog .ds-dialog-actions > button:last-child').textContent`),'Stop test');
+    // The captain's ask: "lets not have stop next button here". The dialog holds only the answers; Stop and Next step are
+    // in the header's run control, Next disabled while the preparation question waits for its answer.
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('dialog[open] button:not(.ds-drag-handle)'),b=>b.textContent)`),['Retry preparation','Save failure']);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#test-run-controls .ds-run-control > .ds-run-button'),b=>[b.getAttribute('aria-label'),b.disabled,!!b.getClientRects().length])`),[['Stop',false,true],['Next step',true,true]]);
   });
   // Rejoining from a fresh browser has no prior user activation, so Chrome may send a non-cancelable close request.
   await withBrowser(async({navigate,evaluate,send})=>{
@@ -119,9 +122,10 @@ test('Debug Test: choose a later part and stop in its preparation dialog without
         surface:s.backgroundColor===getComputedStyle(document.body).backgroundColor,select:s.userSelect,cursor:s.cursor,fullWidth:Math.round(r(head).width)===d.clientWidth};})()`);
     assert.deepEqual(band,{centre:0,aboveTitle:true,inBand:true,grip:true,label:'Move the test dialog; use arrow keys',surface:true,select:'none',cursor:'grab',fullWidth:true});
     assert.deepEqual(await evaluate(`[${stopButton}.getAttribute('aria-label'),document.querySelector('#test-run-controls [role=status]').textContent,Array.from(${header}.querySelectorAll('.ds-run-pause')).filter(b=>b.getClientRects().length).length]`),['Stop','Running',0]);
-    // The captain's ask for capture during a test: the shared capture slot sits in this control, between Stop and the status.
+    // The captain's ask for capture during a test: the shared capture slot sits in this control, between Stop and Next step
+    // and the status.
     await wait(evaluate,`!!document.querySelector('#test-run-controls .ds-run-extension .shot-camera')`);
-    assert.deepEqual(await evaluate(`(()=>{const parts=Array.from(document.querySelector('#test-run-controls .ds-run-control').children);return [parts[0]===${stopButton},parts.at(-1).matches('.ds-run-status'),parts.slice(1,-1).every(p=>p.matches('.ds-run-extension')),!!document.querySelector('#test-run-controls .shot-camera').getClientRects().length];})()`),[true,true,true,true]);
+    assert.deepEqual(await evaluate(`(()=>{const parts=Array.from(document.querySelector('#test-run-controls .ds-run-control').children);return [parts[0]===${stopButton},parts[1].getAttribute('aria-label')==='Next step',parts.at(-1).matches('.ds-run-status'),parts.slice(2,-1).every(p=>p.matches('.ds-run-extension')),!!document.querySelector('#test-run-controls .shot-camera').getClientRects().length];})()`),[true,true,true,true,true]);
     // Dragged by its title, the dialog follows the pointer and keeps that place when its content changes.
     const title = await rect(`${dialog}.querySelector('h3')`), from = {x:Math.round(title.left+10),y:Math.round(title.y)};
     await send('Input.dispatchMouseEvent',{type:'mouseMoved',...from});

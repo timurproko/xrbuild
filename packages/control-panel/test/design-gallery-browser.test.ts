@@ -751,7 +751,7 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     const blocked=sample('Blocked preparation');
     await evaluate(`Array.from(${blocked}.querySelectorAll('button')).find(b=>b.textContent==='Retry preparation').click()`);
     await until(evaluate,`${blocked}.querySelector('.ds-dialog-instruction')?.textContent==='Can you see the app and your hands?'`);
-    await evaluate(`Array.from(${blocked}.querySelectorAll('.ds-dialog-actions button')).find(b=>b.textContent==='Stop test').click()`);
+    await evaluate(`Array.from(${blocked}.querySelectorAll('dialog button')).find(b=>b.textContent==='Yes').click()`);
     await until(evaluate,`!${blocked}.querySelector('dialog[open]')`);
     await openFixture('dialogs','state=icon-studio',navigate,f.url);
     assert.deepEqual(await evaluate(`[document.querySelector('#studio').open,document.querySelector('#studio-title').textContent,document.querySelector('#studio-pick').hidden,document.querySelector('#studio-take').hidden]`),[true,'Upload image',false,true],'the studio opens in its upload mode');

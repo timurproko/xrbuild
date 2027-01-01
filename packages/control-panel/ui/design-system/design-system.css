@@ -1182,13 +1182,6 @@ dialog.ds-dialog-floating > .ds-dialog-frame { gap: var(--ds-space-section); }
    while the body scrolls. */
 dialog.ds-dialog-floating .ds-dialog-header { --ds-dialog-corner-top: 0px; flex-wrap: wrap; position: sticky; top: calc(-1 * var(--ds-space-20)); z-index: var(--ds-z-raised); margin: calc(-1 * var(--ds-space-20)) calc(-1 * var(--ds-space-20)) 0; padding: var(--ds-space-32) var(--ds-space-20) var(--ds-space-16); background: var(--ds-surface-page); border-bottom: 1px solid var(--ds-border-default); cursor: grab; touch-action: none; user-select: none; }
 dialog.ds-dialog-floating[data-dragging] .ds-dialog-header { cursor: grabbing; }
-/* Its actions are one band at its foot, kept in view while the body scrolls as the header is at the top, so they can be
-   pressed in a short window too: every control in one row in a fixed order, the large buttons at their own size, the last
-   one (the way out) at the right end, and a typed answer's field on a line of its own above them. */
-dialog.ds-dialog-floating > .ds-dialog-frame > .ds-dialog-actions { position: sticky; bottom: calc(-1 * var(--ds-space-20)); z-index: var(--ds-z-raised); justify-content: flex-start; gap: var(--ds-space-8); margin: 0 calc(-1 * var(--ds-space-20)) calc(-1 * var(--ds-space-20)); padding: var(--ds-space-16) var(--ds-space-20) var(--ds-space-20); background: var(--ds-surface-raised); border-top: 1px solid var(--ds-border-default); }
-dialog.ds-dialog-floating > .ds-dialog-frame > .ds-dialog-actions > button.ds-button-large { min-height: 44px; padding: var(--ds-space-8) var(--ds-space-16); line-height: inherit; }
-dialog.ds-dialog-floating > .ds-dialog-frame > .ds-dialog-actions > button:last-child { margin-inline-start: auto; }
-dialog.ds-dialog-floating > .ds-dialog-frame > .ds-dialog-actions > form { flex: 1 0 100%; }
 dialog.ds-dialog-small.is-stacked::backdrop { background: var(--ds-surface-page); }
 .ds-dialog-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-stack); }
 .ds-dialog-description, .ds-dialog-error-line { margin: 0; overflow-wrap: anywhere; }
@@ -1216,8 +1209,9 @@ dialog.ds-progress-dialog:focus, dialog.ds-progress-dialog:focus-visible { outli
 .ds-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-16); }
 .ds-dialog-header > :is(h1, h2, h3) { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 /* A title with a status line under it (Flex direction="column"), as the running test dialog's step count and Running
-   pill. It takes the room the header's buttons leave, all of it in a header without buttons, so a status line spread
-   across it (justify between) puts its label under the title's text and its pill on the edge of the body's pills. */
+   pill. It takes the room the header's buttons leave, all of it in a header without buttons, as the running test
+   dialog's, so a status line spread across it (justify between) puts its label under the title's text and its pill on
+   the edge of the body's pills. */
 .ds-dialog-header > .ds-flex[data-direction="column"] { flex: 1 1 0; }
 .ds-dialog-header > .ds-flex > :is(h1, h2, h3) { margin: 0; overflow-wrap: break-word; }
 .ds-dialog-header.ds-dialog-header-compact { align-items: flex-start; gap: var(--ds-space-12); }

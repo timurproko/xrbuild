@@ -44,11 +44,13 @@ state, from the shared component. No change to what the controls do, to the dots
 - A take saved earlier does not record its app, so it keeps its saved name; guessing from its time would be wrong for
   a take made while a different app ran.
 
-- The dialog's controls move into its `DialogActions`, after the body: the answers, Other, Next and Stop test, in that
-  order. In the floating dialog that row is a band at the foot, sticky as the header band is, so it is in view
-  without scrolling when the window is short; the drawn scrollbar ends above it. Stop test, the way out, is last and
-  pushed to the row's right end, so it keeps one place whatever the answers are. Other's field takes its own line
-  above the buttons.
+- Stop test and Next leave the dialog. The page header's run control already held Stop, which ended the test the same
+  way, so Next joins it as a `skip-forward` icon button right after Stop, named and tooltipped Next step. Capture
+  contributions follow a run control's last run button, so Next is always rendered, hidden between tests and disabled
+  in place while the step cannot move on (no `canAdvance`, or a question open), and the camera never lands between Stop
+  and Next. The run control is a small component, `TestRunControl`, so the Design gallery draws the same markup. The
+  header stays live while a test runs (the floating dialog makes only the page inert), so both are pressed by pointer
+  or keyboard in every state. The answers, Other and Record stay in the dialog's body under the instruction.
 - The status line is spread across the header: the step count (All steps, the chosen step or Step N of M) under the
   title's text and the Running pill at the right. The header's padding equals the body's, so the pill ends on the edge
   of the step rows' pills.
@@ -66,4 +68,4 @@ state, from the shared component. No change to what the controls do, to the dots
 - A person who relied on the hover text to learn that Rebuild rebuilds everything no longer sees it; the label and the
   rebuild dialog still say what runs.
 - Nothing in the panel says any more that a Quest with Sync photos and videos on keeps its own copy of a capture.
-- The dialog's foot band takes room from its body, so a short window scrolls the body sooner.
+- Next step is an icon without a word, as Stop is; its tooltip and accessible name say Next step.

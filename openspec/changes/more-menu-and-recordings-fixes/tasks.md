@@ -14,7 +14,7 @@
 ## 4. Debug test dialog layout
 
 - [x] 4.1 The running test dialog's title takes the header's full width, with the step count at the left under it and Running at the right; the dialog layout browser test reads both edges
-- [x] 4.2 The answers, Other, Next and Stop test sit in one row at the dialog's foot, Stop test last, in view in a short or narrow window; the dialog browser test reads the row and the Design gallery shows App launch
+- [x] 4.2 The dialog holds only the answers, Other and Record; Stop and Next step sit in the page header's run control, Next step disabled in place while the step cannot move on and hidden between tests; the dialog browser test reads the title's full width with the longest step name, a header browser test presses both by keyboard in every test state, and the Design gallery shows App launch, the longest step name and the run control
 
 ## 5. Debug test step results
 
