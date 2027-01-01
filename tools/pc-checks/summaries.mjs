@@ -82,12 +82,16 @@ export function eyeWidthResults({ full, panel, report, verdict }) {
   else if (report.shown >= report.page) out.push(`This display shows each eye at the page's whole width (${report.page} px), so Panel draws the same as Full here.`);
   else {
     out.push(`The display shows ${report.shown} of each ${report.page}-pixel eye, so Panel draws ${Math.round((100 * report.shown) / report.page)}% of the pixels Full draws.`);
-    const width = Number(drawn.panel?.split('x')[0]);
-    if (width >= report.page) out.push(`Panel did not take effect: the page kept drawing ${drawn.panel} per eye.`);
+    if (panelIgnored(panel, report)) out.push(`Panel did not take effect: the page kept drawing ${drawn.panel} per eye.`);
   }
   out.push(verdict === null ? 'What you saw at Panel: not asked (unattended run).' : `What you saw at Panel: ${verdict}`);
   return out;
 }
+
+/** Whether Panel drew the page's whole eye width on a display that shows less of it, so the setting did not take effect. */
+const panelIgnored = (panel, report) => !!report && !!panel && report.shown < report.page && Number(drawnSize(panel)?.split('x')[0]) >= report.page;
+/** The Eye width check's own failures, for the run's outcome. */
+export const eyeWidthFaults = ({ panel, report }) => panelIgnored(panel, report) ? ['Panel did not take effect.'] : [];
 
 // The present check: the same hand timeline read with the host's present option off and on.
 
@@ -241,6 +245,16 @@ export const INPUT_VARIANTS = [
   { name: 'Both', inputs: null, hands: true, controllers: true, cue: 'put the controllers down and touch a button with a hand, pick one up, then hold one controller and touch with the other hand.' },
 ];
 
+/** What the session reported although its Input tick was off. */
+function inputsWrong(v) {
+  const seen = v.reading?.seen ?? [];
+  if (!seen.length) return [];
+  const most = key => Math.max(...seen.map(r => r[key]));
+  return [!v.hands && most('hands') > 0 ? 'a hand was drawn although Hands is off' : '', !v.controllers && most('controllers') + most('tracked') > 0 ? 'a controller was read although Controllers is off' : ''].filter(Boolean);
+}
+/** The Hands and Controllers check's own failures, for the run's outcome. */
+export const inputsFaults = variants => variants.flatMap(v => inputsWrong(v).map(wrong => `${v.name}: ${wrong}.`));
+
 /**
  * One line per Input choice: the distinct readings the page's session reported, in order, as hands drawn : active controllers :
  * controllers only tracked, and whether they match the ticks. Hand and controller at once is reported, never required: it depends
@@ -252,8 +266,7 @@ export function inputsResults(variants) {
     const seen = v.reading?.seen;
     if (!seen) { lines.push(`  ${v.name}: no reading`); continue; }
     if (!seen.length) { lines.push(`  ${v.name}: the page reported no inputs`); continue; }
-    const most = key => Math.max(...seen.map(r => r[key]));
-    const wrong = [!v.hands && most('hands') > 0 ? 'a hand was drawn although Hands is off' : '', !v.controllers && most('controllers') + most('tracked') > 0 ? 'a controller was read although Controllers is off' : ''].filter(Boolean);
+    const wrong = inputsWrong(v);
     lines.push(`  ${v.name}: ${seen.map(r => `${r.hands}:${r.controllers}:${r.tracked}`).join('  ')}  (hands:controllers:tracked)  ${wrong.length ? `WRONG: ${wrong.join('; ')}` : 'matches the ticks'}${v.reading.stillRunning ? '' : ', but the run had ended when it was read'}`);
     if (v.hands && v.controllers) {
       const together = seen.some(r => r.hands > 0 && r.controllers > 0);

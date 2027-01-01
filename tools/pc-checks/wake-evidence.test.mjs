@@ -33,6 +33,16 @@ test('a hand-back before any page, or a page that only a retry or fallback opene
   assert.match(retried.reason, /admitted only after 2 launches/);
 });
 
+// XR2-1204: a hand-back the panel logged as failed is the attempt's own result broken, which fails the run; a missing one is not.
+test('a hand-back the panel logged as failed after the admitted page is marked failed, and one not logged is not', () => {
+  const page = [...sleptThenWoke, timing('VIEW sent', 3912), timing('manual page ready', 6120)];
+  const failed = wakeAttempt([...page, timing('proximity hand-back failed', 6305)]);
+  assert.deepEqual([failed.qualified, failed.handBackFailed, failed.reason], [false, true, 'the hand-back after the admitted page failed']);
+  const missing = wakeAttempt(page);
+  assert.deepEqual([missing.qualified, missing.handBackFailed], [false, false]);
+  assert.equal(wakeAttempt([...page, timing('proximity sensor handed back', 6305)]).handBackFailed, false);
+});
+
 test('a wearer\'s answer stays in the survival result when the run ends after it', () => {
   const line = survivalLine({ waitS: 240, endedAtS: null, phase: 'running', lease: false, wearer: 'yes', sensor: 'handed back' }, 'idle');
   assert.match(line, /^Survival after hand-back: after a timed 4-minute wait/);

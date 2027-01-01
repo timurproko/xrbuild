@@ -5,13 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { askObservation, collectAppearance, collectInputs, inputSteps } from './observations.mjs';
-import { collectLive, liveResults } from './live.mjs';
+import { collectLive, liveFaults, liveResults } from './live.mjs';
 import { headsetWaitProgress, headsetWaitText, LaunchEnded, launchHeadset, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
 import { switchHeadsetModes as switchModes } from './mode-check.mjs';
 import { runHeadsetLane as runLane } from './mode-lane.mjs';
 import { MODE_LANES, NATIVE_STEP, matrixResults } from './mode-matrix.mjs';
-import { liveSwitchUnavailableReason, renderChosen, renderDrawn, renderPatch, renderResults, renderSetting } from './render-results.mjs';
+import { liveSwitchUnavailableReason, renderChosen, renderDrawn, renderFaults, renderPatch, renderResults, renderSetting } from './render-results.mjs';
 import { dialogSettings } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
 import { HEADSET_LAUNCH_PARTS, partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
@@ -26,8 +26,8 @@ import { randomUUID } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { ENGINE_NAMES, parseTable, sweepRows, tuneVerdicts } from './tune.mjs';
-import { analyseTimeline, fmt, median, pct, timelineReport } from './timeline.mjs';
+import { ENGINE_NAMES, parseTable, replayFaults, sweepRows, tuneVerdicts } from './tune.mjs';
+import { analyseTimeline, fmt, median, pct, timelineReading, timelineReport } from './timeline.mjs';
 import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
 import { wakeCheck } from './wake.mjs';
@@ -36,7 +36,7 @@ import { recordingsCheck } from './recordings-check.mjs';
 import { eyesCheck } from './eyes-check.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
 import { CAMERA_IMAGES, INPUT_VARIANTS, SETTLE_S, SHAKE_SYNC, SHAKE_VARIANTS, SMOOTHING, lowest, pacingSummary, phaseSummary, sampleTable, settledTimeline, signed,
-  eyeWidthResults, inputsResults, presentResults, shakeResults, RENDER_VARIANTS } from './summaries.mjs';
+  eyeWidthFaults, eyeWidthResults, inputsFaults, inputsResults, presentResults, shakeResults, RENDER_VARIANTS } from './summaries.mjs';
 export { INPUT_VARIANTS, RENDER_VARIANTS, SHAKE_VARIANTS, eyeWidthResults, inputsResults, pacingSummary, presentReadings, presentResults, sampleTable, settledTimeline, shakeReadings, shakeResults } from './summaries.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
 export { preparationFor } from './parts.mjs';
@@ -779,7 +779,7 @@ export class AppRun {
     }
   }
 
-  /** Waits for the 60-second hand timeline of this run to finish and returns it; null when there is none. */
+  /** Waits for the 60-second hand timeline of this run to finish and returns it; null when there is none or it did not open. */
   async timelineTrace() {
     for (let i = 0; i < 30 && this.timeline.phase === 'capturing'; i++) {
       await sleep(1000);
@@ -787,14 +787,14 @@ export class AppRun {
       if (t && t.projectId === this.project.id) { this.timeline.id = t.id; this.timeline.phase = t.phase; }
     }
     if (this.timeline.phase !== 'ready') return null;
-    return api(this.port, 'GET', `/api/projects/${this.id}/hand-timeline/${this.timeline.id}`).catch(() => null);
+    return api(this.port, 'GET', `/api/projects/${this.id}/hand-timeline/${this.timeline.id}`).catch(error => { this.timeline.error = error.message; return null; });
   }
 
   /** Waits for the hand timeline and saves it beside the log. */
   async saveTimeline(file) {
     const trace = await this.timelineTrace();
-    // The timeline's verdicts reach only the log; without the export they are missing, and the report says so.
-    context().reading?.({ label: 'Hand timeline', stored: !!trace, ...(trace ? {} : { reason: `No hand timeline export (${this.timeline?.phase ?? 'none started'}).` }) });
+    // The timeline's verdicts reach only the log; without the export they are missing or broken, and the report says so.
+    context().reading?.(timelineReading(this.timeline, trace));
     if (!trace) return null;
     fs.writeFileSync(file, JSON.stringify({ meta: { app: this.label, savedAt: new Date().toISOString(), host: this.first }, ...trace }));
     return trace;
@@ -871,7 +871,7 @@ const RUNNERS = {
       step(`${part.name}: starting ${run.label} on the Quest over the cable. Put on the headset, keep both controllers near you and answer each question.`);
       rows.push(...await collectLive(run, part.id, observationIO(run, step)));
     }
-    return { phases: [], results: liveResults(rows) };
+    return { phases: [], results: liveResults(rows), faults: liveFaults(rows) };
   },
   'voice-microphone': async (run, options, step) => (await import('./voice-check.mjs')).voiceMicrophoneCheck(run, step, observationIO(run, step), () => begin(options, 'headset')),
   recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE, wants: part => wants(options, part), begin: part => begin(options, part), reading: context().reading }),
@@ -1060,7 +1060,7 @@ const RUNNERS = {
       step(`${variant.name}: starting ${run.label} on the Quest over the cable. Put on the headset and look at edges, then at the whole view.`);
       variants.push({ ...variant, ...await withRelaunch(run, () => run.runHeadsetRender(variant.render, variant.live, seconds, step)) });
     }
-    return { phases: [], results: renderResults(variants) };
+    return { phases: [], results: renderResults(variants), faults: renderFaults(variants) };
   },
 
   // Each lane starts the app again, so a refusal or fallback in one never reaches the next. A lane this Quest cannot run is skipped and named.
@@ -1113,7 +1113,7 @@ const RUNNERS = {
       }
       variants.push({ ...variant, reading: await run.runHeadsetInputs(variant.inputs, seconds) });
     }
-    return { phases: [], results: inputsResults(variants) };
+    return { phases: [], results: inputsResults(variants), faults: inputsFaults(variants) };
   },
 
   async shake(run, options, step) {
@@ -1170,7 +1170,7 @@ const RUNNERS = {
     step(`replaying the recording ${total} times: ${TURN_ENGINES.map(e => ENGINE_NAMES[e]).join(', then ')}, each with the turn wait off, then on. You can stop moving: each run shows the app on the display for about a minute, after the graphics card cools. Leave this window open.`);
     const tag = tagOf(options);
     const replay = await replayComparison(run, 'turn', { args: replayArgs('turn', folder, tag, needs, `--engines ${engines.join(',')}`), total, tag });
-    return { phases: [], results: turnResults({ recording: { folder, ...folderSize(folder) }, table: replay.table, runs: replay.runs, saved: replay.saved }), appendix: runReports(replay.runs) };
+    return { phases: [], results: turnResults({ recording: { folder, ...folderSize(folder) }, table: replay.table, runs: replay.runs, saved: replay.saved }), appendix: runReports(replay.runs), faults: replay.faults };
   },
 
   // One recording, every comparison. The turn and fresh frames replays and one sweep per engine run one after another,
@@ -1196,7 +1196,7 @@ const RUNNERS = {
       if (!choice) throw new Error('Unavailable benchmark part.');
       if (choice.missing) throw new Error(choice.missing);
       const result = await replayComparison(run, command, { args: replayArgs(command, folder, tag, needs, command === 'sweep' ? choice.extra : `--engines ${engine}`), total: command === 'sweep' ? SWEEP_RUNS : 2, tag, engine });
-      return { results: comparisonSection({ ...choice, ...result }), appendix: runReports(result.runs) };
+      return { results: comparisonSection({ ...choice, ...result }), appendix: runReports(result.runs), faults: result.faults };
     }
     const replays = wanted.filter(w => !w.missing).reduce((sum, w) => sum + w.total, 0);
     step(`replaying the recording ${replays} times: turn wait, fresh frames, then the second-hand search, depth sample and smoothing variants on TensorRT and CUDA. You can stop moving: each run shows the app on the display for about a minute, after the graphics card cools. Leave this window open for about ${CHECKS.find(c => c.id === 'tune').minutes} minutes.`);
@@ -1220,7 +1220,7 @@ const RUNNERS = {
       'Verdicts, one per setting, keep or change with the numbers behind it:',
       ...verdicts,
     ];
-    return { phases: [], results, appendix: done.filter(d => d.command !== 'sweep').flatMap(d => runReports(d.runs ?? [])), closing: ['Verdicts, one per setting:', ...verdicts] };
+    return { phases: [], results, appendix: done.filter(d => d.command !== 'sweep').flatMap(d => runReports(d.runs ?? [])), closing: ['Verdicts, one per setting:', ...verdicts], faults: done.flatMap(d => d.faults ?? []) };
   },
 
   // Both Eye widths run in one app run, switched for that run only, so the two readings differ by Eye width alone.
@@ -1242,7 +1242,7 @@ const RUNNERS = {
     step('what you saw. The app stays at Panel while you look and answer.');
     const verdict = await askEyeWidthVerdict(run);
     if (!phases.full) return { results: [`Observation: ${verdict ?? 'not recorded'}`] };
-    return { phases: [phases.full, phases.panel], results: eyeWidthResults({ full: phases.full, panel: phases.panel, report, verdict }) };
+    return { phases: [phases.full, phases.panel], results: eyeWidthResults({ full: phases.full, panel: phases.panel, report, verdict }), faults: eyeWidthFaults({ panel: phases.panel, report }) };
   },
 
   // Each level runs in its own start of the app, switched for that run only: the hand timeline covers 60 s from the
@@ -1774,7 +1774,7 @@ async function replayComparison(run, command, { args, total, tag, engine }) {
     const sides = measured.map(r=>command==='turn'?r.turnWait:r.freshFrames);
     if (command==='sweep' ? new Set(measured.map(r=>`${r.trackingFps}:${r.name}`)).size===SWEEP_RUNS : sides.includes(true) && sides.includes(false)) io.completed?.(part);
   }
-  return { table, lines: bench.lines, saved, runs };
+  return { table, lines: bench.lines, saved, runs, faults: replayFaults(runs) };
 }
 
 /** The result files of a sweep, found from the table file its `wrote <table>.md` line names; the sweep's json sits beside it. */

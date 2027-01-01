@@ -8,7 +8,7 @@ import { recordingTake, takeLength as shown } from './webxr-hands-check.mjs';
 
 const FORMAT_NAMES = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1' };
 
-/** The Photo and Hands results also reach the report as readings that say whether each was stored and opened again. */
+/** The Photo and Hands results also reach the report as readings that say whether each was stored and opened again, so a stored file that did not open again reads as failed and one not stored as incomplete. */
 export async function recordingsCheck(run, { step, api, sleep, move, wants = () => true, begin = () => {}, reading = () => {} }) {
   const recorder = '/api/panel-extensions/bundled%3Ahand-recorder/';
   step(`starting ${run.label} with its saved settings. The first start after an update can take a few minutes.`);

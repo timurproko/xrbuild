@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { eyeResults, eyesCheck, mediaSyncLine, mediaSyncSummary, photoLines } from './eyes-check.mjs';
+import { eyeFaults, eyeResults, eyesCheck, mediaSyncLine, mediaSyncSummary, photoLines, photoReading } from './eyes-check.mjs';
 import { partsFor } from './parts.mjs';
 
 const stereo = (mode, over = {}) => ({ width: 3360, height: 1760, layout: 'sbs', scene: 'app', mode, mono: null, bytes: 90000,
@@ -51,6 +52,42 @@ test('one view drawn twice, a box in the wrong eye, or the wrong session is not 
   const wrong = photoLines('vr', stereo('mr'));
   assert.equal(wrong.passed, false);
   assert.match(wrong.lines.join('\n'), /stored as mr session \(asked for vr: WRONG\)/);
+});
+
+// XR2-1204: a photo that shows the product wrong fails the run: two app eyes in MR, the wrong session, one view drawn twice or
+// a box in the wrong eye. A photo not taken, a mono fallback with its reason and boxes the app hid are only not passed.
+test('a photo that shows the product wrong is a fault, and one not taken or a mono fallback is not', () => {
+  const faults = (asked, photo) => photoLines(asked, photo).faults;
+  assert.deepEqual([faults('vr', stereo('vr')), faults('mr', roomShot())], [[], []]);
+  assert.deepEqual(faults('mr', stereo('mr')), ['Two app eyes, not the room.']);
+  assert.deepEqual(faults('vr', stereo('mr')), ['Stored as mr session, not vr.']);
+  assert.deepEqual(faults('vr', stereo('vr', { halves: { eyeWidth: 1680, eyeHeight: 1760, differing: 0, transparentLeft: 0, transparentRight: 0 } })), ['One view drawn twice.']);
+  assert.deepEqual(faults('vr', stereo('vr', { markers: { magentaLeft: 10, cyanLeft: 0, magentaRight: 10, cyanRight: 0, verdict: 'a box showed in the wrong eye or only one box showed' } })), ['A box showed in the wrong eye.']);
+  assert.deepEqual(faults('vr', stereo('vr', { markers: { magentaLeft: 0, cyanLeft: 0, magentaRight: 0, cyanRight: 0, verdict: 'neither box was visible (the app may hide them, or it is not the app scene)' } })), []);
+  assert.deepEqual(faults('mr', roomShot({ mode: null, mono: 'The headset session was paused' })), []);
+  assert.deepEqual(faults('vr', { error: 'the photo was not taken (POST /api/screenshots/capture answered 409: No headset run is drawing)' }), []);
+  assert.deepEqual(faults('vr', null), []);
+});
+
+// XR2-1204: a photo the panel took whose image it then did not give back was taken and lost, so it did not open again and
+// the run fails. The stand-in panel answers the three routes photoReading calls, the image route as a removed photo.
+test('a photo whose image does not come back did not open again, and the run fails with it', async t => {
+  const server = http.createServer((req, res) => {
+    const send = (status, value) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+    if (req.url === '/api/screenshots/capture') return send(200, { id: 'shot-1', width: 1920, height: 1080, layout: 'single', scene: null, mode: 'mr', mono: null, mediaSync: null });
+    if (req.url?.startsWith('/api/screenshots/image')) return send(404, { error: 'No such photo' });
+    if (req.url === '/api/screenshots/delete') return send(200, { deleted: 'shot-1' });
+    send(404, { error: `no ${req.url}` });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const api = async (port, method, route, body) => (await fetch(`http://127.0.0.1:${port}${route}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+  const reading = await photoReading({ port: server.address().port }, api);
+  assert.deepEqual([reading.bytes, reading.opened, reading.error], [0, false, 'the photo did not open again (the panel answered 404)']);
+  const { passed, lines, faults } = photoLines('mr', reading);
+  assert.deepEqual([passed, lines, faults], [false, ['      the photo did not open again (the panel answered 404)'], ['Photo did not open again.']]);
+  assert.deepEqual(eyeFaults([lane('Cable · XR Build Dev · Dev server', [{ name: 'MR', mode: 'mr', reading }, { name: 'VR (back)', mode: 'vr', reading: stereo('vr') }])]),
+    ['Cable MR: Photo did not open again.']);
 });
 
 test('a mono system photo is logged with its case, as mono, and is never a pass', () => {
@@ -115,7 +152,7 @@ async function runCheck(t, readings, late, answers) {
   const result = await eyesCheck(run, {}, { step: () => {}, begin: (_options, part) => part === 'cable', withRelaunch: (_run, action) => action(), seconds: 1,
     api: async (_port, _method, route) => { reads.push(route); return { mediaSync: late.shift() }; },
     ask: answers ? async question => { questions.push(question); return answers; } : null });
-  return { text: result.results.join('\n'), reads, questions };
+  return { text: result.results.join('\n'), faults: result.faults, reads, questions };
 }
 
 test('the end re-reads each photo window and asks the gallery question once, only after an upload was logged', async t => {
@@ -131,8 +168,9 @@ test('the end re-reads each photo window and asks the gallery question once, onl
 });
 
 test('with sync off nothing is uploaded and the gallery question is never asked', async t => {
-  const { text, questions } = await runCheck(t, [roomShot({ mediaSync: sync('off') })], [sync('off')], 'Yes');
+  const { text, faults, questions } = await runCheck(t, [roomShot({ mediaSync: sync('off') })], [sync('off')], 'Yes');
   assert.deepEqual(questions, []);
+  assert.deepEqual(faults, []);
   assert.match(text, /said media sync is off; not uploaded/);
   assert.doesNotMatch(text, /Gallery:/);
 });

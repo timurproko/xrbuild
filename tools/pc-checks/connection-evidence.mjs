@@ -140,7 +140,14 @@ export function drops(samples) {
   return count;
 }
 
-/** The answers the check exists for, each with the readings behind it. */
+// Each answer as the failed run states it when the readings answered no.
+const NO = { stayed: 'Stays Connected while plugged in: no.', asleepRight: 'Asleep only when asleep: no.', playRight: 'Play blocked only on a real unplug: no.',
+  wifiOpened: 'Wi-Fi Play opened the app: no.', recovered: 'Cable back after Wi-Fi without replugging: no.' };
+
+/**
+ * The answers the check exists for, each with the readings behind it, and `faults`: each answer the readings gave as no,
+ * which makes the run failed. A recovery with no miss to recover from answers nothing.
+ */
 export function connectionVerdicts({ samples = [], plays = {}, wifi = null, recovery = null }) {
   const cable = samples.filter(s => s.connection === 'cable');
   const plugged = cable.filter(s => PLUGGED_LEGS.includes(s.leg));
@@ -183,5 +190,6 @@ export function connectionVerdicts({ samples = [], plays = {}, wifi = null, reco
       : `Cable back after Wi-Fi without replugging: the miss did not recur (Cable read Connected ${recovery.connectedBy}), so its cause and recovery are unverified.`);
     if (recovery.played && !recovery.tcpip) lines.push('The Wi-Fi Play in Recovery found ADB over Wi-Fi already on, so it did not restart the Quest\'s ADB: the leg that caused the miss was not exercised.');
   }
-  return { lines, answers };
+  const faults = Object.keys(NO).filter(key => answers[key] === false || key === 'recovered' && recovery?.miss && !recovery.recovered).map(key => NO[key]);
+  return { lines, answers, faults };
 }

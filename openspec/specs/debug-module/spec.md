@@ -1154,9 +1154,17 @@ Results SHALL present finalized runs by test with Jobs outcome colours and show 
 - **AND** a run that finishes or is deleted, from this panel or another, appears or disappears in Results on the next read
 
 #### Scenario: A recorded result did not open
-- **WHEN** a check reports a photo or take that was not stored or not opened again, a Hands lane that drew nothing or a missing hand timeline export
+- **WHEN** a check reports a photo or take that was not stored, a Hands lane that drew nothing or a missing hand timeline export
 - **THEN** report.json holds that reading with its reason and the run's outcome is incomplete
 - **AND** a Hands source that refused, with its reason, is a result and does not make the run incomplete
+
+#### Scenario: A result stored but broken
+- **WHEN** a check reports a photo or take it stored, or a hand timeline export the panel made ready, that did not open again
+- **THEN** report.json holds that reading with its reason and the run's outcome is failed, with a reason naming what did not open, such as `Hands take did not open again.`
+
+#### Scenario: A check finds its own result wrong
+- **WHEN** a check ends and names what it found wrong in what it tested, such as a setting that did not take effect or an answer of no to its own question
+- **THEN** the run's outcome is failed and its reason is those findings in a few words each, while a run with a missing result and none wrong stays incomplete
 
 ### Requirement: Concise Debug Tests presentation
 Debug Tests SHALL show concise, human-readable running and error messages while retaining technical diagnostics in saved evidence. Settings SHALL use a shared name-and-value format.

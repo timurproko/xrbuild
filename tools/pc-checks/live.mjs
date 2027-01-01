@@ -93,7 +93,18 @@ export async function collectLive(run, part, io) {
 const DIAGNOSTIC = /^diagnostic:\d+:[atx]{4}:(\w+):(\w+):([01]):(-?\d+)(?::(-?\d+))?$/;
 // A healthy dot is drawn 1 mm in front of the hit its beam ends at; past 5 mm, the default dot's radius, it leaves the tip.
 const DOT_TIP_LIMIT_MM = 5;
-const tipGap = mm => mm === undefined || mm === '-1' ? '' : `, drawn ${mm} mm from the ray's tip${Number(mm) > DOT_TIP_LIMIT_MM ? ' (WRONG: away from the tip)' : ''}`;
+const awayFromTip = mm => mm !== undefined && mm !== '-1' && Number(mm) > DOT_TIP_LIMIT_MM;
+const tipGap = mm => mm === undefined || mm === '-1' ? '' : `, drawn ${mm} mm from the ray's tip${awayFromTip(mm) ? ' (WRONG: away from the tip)' : ''}`;
+/**
+ * The Live Pointer check's own failures, for the run's outcome: a saved value a live change wrote, temporary settings kept after
+ * Stop, and a dot drawn away from its ray's tip, once at its farthest since every row after a stray draw reads it again.
+ */
+export function liveFaults(rows) {
+  const saved = rows.find(row => row.saved)?.saved;
+  const away = rows.map(row => DIAGNOSTIC.exec(row.diagnostic ?? '')?.[5]).filter(awayFromTip).map(Number);
+  return [saved?.changed.length ? 'Saved settings changed.' : '', saved && !saved.temporaryCleared ? 'Temporary settings kept after Stop.' : '',
+    away.length ? `Dot ${Math.max(...away)} mm from the ray's tip.` : ''].filter(Boolean);
+}
 /** One line per answer with the page's counts and controller diagnostic, and whether the saved values held after Stop. */
 export function liveResults(rows) {
   const lines = ['Live Pointer and Input (the answers are in the report; these are the page\'s readings after each answer):'];
