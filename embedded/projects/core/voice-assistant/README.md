@@ -20,14 +20,15 @@ and `executor` runs the same handler a click calls. One sentence is one undo ste
 `fixed-phrases` reads common commands in English, Russian, Ukrainian, Polish and German before the model is asked, from
 the labels and aliases the app declared; a sentence it does not fully understand goes to the model, and a value several
 controls offer is left to the validator to ask about. The model (FunctionGemma 270M, half-precision weights, 570 MB) runs
-in a Web Worker so the page keeps drawing. Its runtime (transformers.js and ONNX Runtime Web) is fetched when the model
-loads and checked against the SHA-256 digests in `src/model/runtime.ts`; no npm package carries it.
+in a Web Worker so the page keeps drawing. Its runtime (transformers.js and ONNX Runtime Web) is checked against the
+SHA-256 digests in `src/model/runtime.ts`; no npm package carries it. Managed runs use XR Build's verified workspace store,
+while published pages fetch it from the public host.
 
 ## Speech
 
 `src/speech` captures the microphone at 16 kHz (an AudioWorklet), recognises it with TinyASR and finds the language with
-TinyLID, each in its own Web Worker. The WebAssembly runtime and models are fetched from their public hosts when listening
-first starts and each file is checked against a pinned SHA-256; the models are never committed. Only a finished sentence
+TinyLID, each in its own Web Worker. Managed runs use the verified workspace files; offline packages carry their selected
+files, and published pages fetch from the public hosts. Each file is checked against a pinned SHA-256; the models are never committed. Only a finished sentence
 reaches the assistant. Settings: Voice, Microphone (System default, or one of the microphones of the computer showing Settings, chosen by name and applied without a restart; one that is not connected falls back to the system default and the status line says so; the name is never logged or packaged), Listening (Continuous starts with the app; Push to talk listens while the microphone
 button, the V key or the `push-to-talk` controller action is held), Captions, Action feedback, Languages, Spoken language and
 Speech accuracy. With a text control focused, sentences fill it and "done" returns to commands. Debug topics: Voice and

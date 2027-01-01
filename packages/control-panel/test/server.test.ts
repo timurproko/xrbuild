@@ -1384,6 +1384,7 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
     let previewed: any = null;
     const originalStartPreview = previewRunner.startPreview;
     const originalEnsureInstalled = panel.panel.ensureInstalled;
+    const originalRequiredVoiceFiles = panel.panel.requiredVoiceFiles;
     previewRunner.startPreview = async (options, mode, launch) => {
       previewed = { ...options, mode };
       await launch('http://127.0.0.1:54321/');
@@ -1409,12 +1410,15 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
       await request('POST', '/api/run/stop', { body: '{}' });
       await write('projects/Apps/browser-run/xrb-project.json', JSON.stringify({ name: 'browser-run', kind: 'app', entry: 'dist', target: 'webxr', scripts: { dev: 'dev' }, inputs: ['keyboard'], display: 'desktop', cursor: 'ring', componentLibraries: { 'bundled:voice-assistant': { props: {} } } }));
       await client.choose('browser-run', {});
+      // voice-model-routes.test.ts covers the missing-model refusal.
+      panel.panel.requiredVoiceFiles = async () => [];
       const voice = await client.act('browser-run', 'preview', { mode: 'dev', token: 'voice-preview-token-1234' });
       assert.equal(voice.status, 200, JSON.stringify(voice.json));
       assert.equal(new URL(launched.url).searchParams.get('microphone'), '1', 'an app declaring Voice Assistant may ask for the microphone in its frame');
     } finally {
       previewRunner.startPreview = originalStartPreview;
       panel.panel.ensureInstalled = originalEnsureInstalled;
+      panel.panel.requiredVoiceFiles = originalRequiredVoiceFiles;
     }
   } finally {
     panel.panel.launchBrowser = originalLaunchBrowser;

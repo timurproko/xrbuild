@@ -39,6 +39,9 @@ import { type DiscoverySnapshot } from './plugin-discovery.ts';
 import { cleanWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput } from './project-build.ts';
 import { assertUserRoot, assertWritablePath } from './project-access.ts';
+import { downloadVoiceFiles, missingVoiceFiles, requireVoiceFiles, selectVoiceFiles, voiceFiles, voiceStoreRoot } from './voice-model-store.ts';
+import { acceptGemmaTerms, gemmaTermsAccepted } from './voice-terms.ts';
+import { projectComponentGroups } from './component-settings.ts';
 import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, editedCoreCopies, refreshCoreCopies } from './core-copies.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { saveProjectRunSettings } from './project-run-settings.ts';
@@ -137,7 +140,7 @@ import { clientPortOf } from './client-port.ts';
 import { launchPreviewBrowser, type PreviewRequester } from './preview-browser.ts';
 import type { MonitorPlacement } from './run-local-bindings.ts';
 import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
-import { type AdmittedRunSettings, type RunDisplay, type RunOperation } from './run-operation-snapshot.ts';
+import { projectRunOperation, type AdmittedRunSettings, type RunDisplay, type RunOperation } from './run-operation-snapshot.ts';
 import { assertProjectIdle as projectAssertIdle, deleteProject as projectDelete, editableManifest as projectEditableManifest, entryOf as projectEntryOf, manifestOf as projectManifestOf, migrateRuntime as projectMigrateRuntime, moveProject as projectMove, openInShell as projectOpenInShell, prepareProject as projectPrepare, ProjectWorkingCopyRefresh, reloadPreparedProject as projectReloadPrepared, updateManifest as projectUpdateManifest, writableRoot as projectWritableRootOf } from './features/projects/service.ts';
 import { openJobStage, recoverJobStages, stagingRoot, type JobStage, type StageKind, type StagingCleanup } from './job-staging.ts';
 import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
@@ -480,6 +483,7 @@ export class Panel {
   readonly repo: string;
   /** the private integration workspace (plugins, dependencies, packages and generated state) */
   readonly workspace: string;
+  voiceTermsDirectory = dataDir();
   /** project repository root (projects, layout and app package workspace) */
   readonly projects: string;
   /** User workspaces created by the panel may create their initial lockfile on first install. */
@@ -1862,14 +1866,16 @@ export class Panel {
   preview(...args: Parameters<RunLaunch<HeadsetPrecheck>['preview']>) { return this.runLaunch.preview(...args); }
   private loggedLaunchRefusal(...args: Parameters<RunLaunch<HeadsetPrecheck>['loggedLaunchRefusal']>) { return this.runLaunch.loggedLaunchRefusal(...args); }
   /** The settings a launch uses, taken once. While plugins are exchanged nothing can be judged, so that is waited for or refused first. */
-  private admitLaunch(p: Project, operation: RunOperation, { settings, receipt }: RunAdmission): Promise<AdmittedRunSettings> {
-    return runAdmitLaunch(settings, {
+  private async admitLaunch(p: Project, operation: RunOperation, { settings, receipt }: RunAdmission): Promise<AdmittedRunSettings> {
+    const admitted = await runAdmitLaunch(settings, {
       refuseDuringUpdate: () => this.refuseDuringUpdate(),
       refuseCaptureConflict: () => this.refuseCaptureConflict(),
       waitForPluginChange: () => this.waitForPluginChange(undefined, () => this.changingPlugins),
       refuseIfLaunchBlocked: () => this.refuseIfLaunchBlocked(p, { restartPending: this.restartPending, changingPlugins: this.changingPlugins, maintainingCache: this.maintainingCache }),
       captureRunSettings: () => this.runSettings.capture(p, operation, receipt),
     });
+    await this.refuseMissingVoiceFiles(projectRunOperation(this.manifestOf(p), admitted));
+    return admitted;
   }
   private refuseDuringUpdate(): void { updateAdmissionRefusal(this.jobs); }
 
@@ -2827,8 +2833,51 @@ export class Panel {
 
 
 
+  async requiredVoiceFiles(manifest: Manifest) {
+    if (!Object.hasOwn(manifest.componentLibraries ?? {}, 'bundled:voice-assistant')) return [];
+    const group = (await projectComponentGroups(this.repo, this.workspace, this.projects, manifest)).find(item => item.id === 'bundled:voice-assistant');
+    if (!group) throw new HttpError(409, 'Voice Assistant settings are unavailable');
+    return selectVoiceFiles(await voiceFiles(this.repo), String(group.values.languages ?? 'en|ru|uk|pl|de').split('|'));
+  }
+
+  private async refuseMissingVoiceFiles(manifest: Manifest): Promise<void> {
+    await requireVoiceFiles(this.repo, this.workspace, await this.requiredVoiceFiles(manifest), manifest.name);
+  }
+
   /** Routes under /api/projects/<id>/... ; true when handled. */
   async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse, trace?: { received: number; wall: number; backgroundThrough: number; projectLookup: number; projectResolved: number }): Promise<boolean> {
+    if (rest.length === 2 && rest[0] === 'voice-models' && rest[1] === 'open-folder' && method === 'POST') {
+      if (!p.manifest || !Object.hasOwn(p.manifest.componentLibraries ?? {}, 'bundled:voice-assistant')) throw new HttpError(404, 'This app does not use Voice Assistant');
+      const folder = voiceStoreRoot(this.workspace);
+      assertWritablePath(this.repo, this.workspace, folder);
+      const folderStat = await fs.stat(folder).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
+      if (!folderStat?.isDirectory()) throw new HttpError(409, 'Download voice models before opening their folder');
+      projectOpenInShell(folder);
+      sendJson(res, 200, { opened: true });
+      return true;
+    }
+    if (rest.length === 1 && rest[0] === 'voice-models' && (method === 'GET' || method === 'POST')) {
+      if (!p.manifest || !Object.hasOwn(p.manifest.componentLibraries ?? {}, 'bundled:voice-assistant')) throw new HttpError(404, 'This app does not use Voice Assistant');
+      const files = await this.requiredVoiceFiles(p.manifest);
+      if (method === 'GET') {
+        const missing = await missingVoiceFiles(this.repo, this.workspace, files);
+        const job = this.jobs.list().findLast(item => item.kind === 'voice-model-download' && item.projectId === p.id && ['queued', 'running'].includes(item.state));
+        sendJson(res, 200, { size: files.reduce((sum, file) => sum + file.size, 0), missingSize: missing.reduce((sum, file) => sum + file.size, 0), files: files.map(({ id, size, languages }) => ({ id, size, languages })), missing: missing.map(file => file.id), termsAccepted: await gemmaTermsAccepted(this.voiceTermsDirectory), job: job ? jobSummary(job) : null });
+      } else {
+        const body = await readJson<{ acceptTerms?: unknown }>(req);
+        if (body.acceptTerms === true) await acceptGemmaTerms(this.voiceTermsDirectory);
+        else if (!await gemmaTermsAccepted(this.voiceTermsDirectory)) throw new HttpError(400, 'Accept the Gemma Terms of Use before downloading');
+        const job = this.startJob('voice-model-download', p.id, 'Download voice models', async ctx => {
+          let lastPercent = -1;
+          await downloadVoiceFiles(this.repo, this.workspace, files, { signal: ctx.signal, progress: event => {
+            const percent = Math.floor(event.loaded * 100 / event.total);
+            if (percent !== lastPercent) { lastPercent = percent; ctx.line(`stage: downloading voice models [${event.loaded}/${event.total}] ${event.file}`); }
+          } });
+        });
+        sendJson(res, 202, jobSummary(job));
+      }
+      return true;
+    }
     if (await packagingProjectRoute(packagingProjectPort(this), method, p, rest, req, res)) return true;
     if (await publishingProjectRoute(this.publishing, method, p, rest, req, res)) return true;
     if (rebuildProjectRoute(this.rebuild, method, p, rest, req, res)) return true;

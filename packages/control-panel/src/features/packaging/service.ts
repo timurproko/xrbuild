@@ -200,6 +200,7 @@ export async function packageBuild(port: PackagingBuildPort, project: Project, b
   // The Domain a package freezes is the admitted Desktop value, which may replace app.json's (already checked) one.
   try { checkedDomain(manifest.domain); }
   catch (error) { throw new HttpError(400, (error as Error).message); }
+  await port.voicePackageInput?.(manifest);
   await port.checkHandPackageSupport(settings);
   const prepare = () => port.withPluginServices(async () => preparePackageBuild(port, await port.prepareProject(project), body, admission));
   if (waiting) return port.startPackageJob(project.id, `Build package: ${manifest.name}`, async context => (await prepare()).work(context));
@@ -319,6 +320,7 @@ export async function preparePackageBuild(port: PackagingBuildPort, project: Pro
       ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
       handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed,
       ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
+      ...(embed !== false && !publication.content ? { voice: await port.voicePackageInput?.(m) } : {}),
       appSettings: embed !== false && !publication.content && m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
       icon: packageIcon, iconColor: m.iconColor, signal: context.signal, ...renderDeliveryOptions(m),
       ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), ...(relay.config ? { ai: relay.config } : {}),

@@ -99,6 +99,7 @@ export interface PackagingBuildPort {
   prepareForPackage(context: JobContext, native: boolean): Promise<unknown>;
   prepareDelivery(context: JobContext, options: PackagerBuildOptions): Promise<unknown>;
   deliveryDebug(settings: AdmittedRunSettings): Promise<PackagerBuildOptions['debug']>;
+  voicePackageInput?(manifest: Manifest): Promise<PackagerBuildOptions['voice']>;
   readAppDataFolder(): Promise<string>;
   relayStamp(projectId: string, target: AppAiConfig['platform']): Promise<{ note: string; config: AppAiConfig | null }>;
   withStage<T>(kind: 'package', line: (text: string) => void, use: (stage: JobStage) => Promise<T>): Promise<T>;

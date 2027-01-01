@@ -1,9 +1,8 @@
 import type { CommandsModel, VoiceContext, ToolDeclaration } from '../types.ts';
 import { SYSTEM_PROMPT } from '../assistant.ts';
-import { loadRuntime } from './runtime.ts';
+import { configureGemmaEnvironment, loadRuntime, MODEL_ID } from './runtime.ts';
 
-/** The commands model: Google's FunctionGemma 270M, converted for ONNX Runtime. */
-export const MODEL_ID = 'onnx-community/functiongemma-270m-it-ONNX';
+export { MODEL_ID } from './runtime.ts';
 
 export interface GemmaOptions {
   /** Every device runs the half-precision weights (570 MB): the 4-bit files (446 and 821 MB) answer with garbage calls. */
@@ -17,6 +16,7 @@ export interface GemmaOptions {
   localModelPath?: string;
   /** A server holding the model files under `<model id>/resolve/main/`; a test or a mirror uses it in place of the public model host. */
   modelHost?: string;
+  useBrowserCache?: boolean;
   maxNewTokens?: number;
 }
 
@@ -25,10 +25,7 @@ const DEVICE_DTYPE = { webgpu: 'fp16', wasm: 'fp16' } as const;
 /** Loads the model in this thread (a worker) and answers sentences. */
 export async function loadGemma(options: GemmaOptions): Promise<CommandsModel & { device: string }> {
   const { transformers: { env, AutoTokenizer, AutoModelForCausalLM }, wasm } = await loadRuntime(options.runtimeHost);
-  if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = wasm;
-  if (options.cacheDir) env.cacheDir = options.cacheDir;
-  if (options.localModelPath) { env.localModelPath = options.localModelPath; env.allowLocalModels = true; env.allowRemoteModels = false; }
-  if (options.modelHost) env.remoteHost = options.modelHost;
+  configureGemmaEnvironment(env, options, wasm);
   const dtype = options.dtype ?? DEVICE_DTYPE[options.device];
   const tokenizer = await AutoTokenizer.from_pretrained(MODEL_ID);
   const model = await AutoModelForCausalLM.from_pretrained(MODEL_ID, { dtype, device: options.device, progress_callback: options.progress });
