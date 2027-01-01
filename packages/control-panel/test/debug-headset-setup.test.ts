@@ -9,6 +9,7 @@ import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import type { CheckRun, TestPrerequisites, TestState } from '../ui/shared/models/debug-tests.ts';
+import { instantTestPackage, prepareDebugTest } from './helpers/debug-test-preparation.ts';
 
 const PACKAGE = { check: 'headset-package', platform: 'headset', part: 'offline' };
 type Runner = NonNullable<Parameters<typeof createServer>[0]['debugTestRunner']>;
@@ -22,7 +23,8 @@ async function panelWith(t: TestContext, runner?: Runner) {
   await fs.writeFile(path.join(config, 'installed.json'), JSON.stringify({ androidSdk: { path: sdk } }));
   const packagers = await discoverPackagers(REPO, workspace), found = packagerFor(packagers, 'headset');
   assert.ok(found?.packager.setupStatus, packagers.problems.join('; '));
-  const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port: await freePort(), ...(runner ? { debugTestRunner: runner } : {}) });
+  const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port: await freePort(), debugTestPreparation: instantTestPackage(),
+    ...(runner ? { debugTestRunner: runner } : {}) });
   app.panel.packagers = packagers;
   onTeardown(t, () => app.close());
   await new Promise<void>((resolve, reject) => app.server.once('error', reject).listen(app.port, '127.0.0.1', resolve));
@@ -54,7 +56,7 @@ test('a Debug Test lists what it needs installed and refuses Play until every it
   const items = await listed(PACKAGE);
   assert.deepEqual(items.items.map(item => [item.label, item.state]), [
     ['Java JDK', 'missing'], ['Android SDK', 'missing'], ['Gradle', 'missing'], ["Meta's Android Browser Helper", 'missing'], ['Packaging library', 'missing'],
-    ['Android platform-tools (adb)', 'ready'], ['App signing identity', 'ready'],
+    ['Android platform-tools (adb)', 'ready'], ['App signing identity', 'ready'], ['Test app package', 'missing'], ['Test app on the Quest', 'blocked'],
   ]);
   assert.equal(items.ready, false);
   assert.equal(items.items.find(item => item.id === 'library')?.detail, 'Install Java JDK, Android SDK and Gradle first', 'an item that needs another first says so');
@@ -64,12 +66,12 @@ test('a Debug Test lists what it needs installed and refuses Play until every it
   assert.equal(app.panel.jobs.list().length, 0, 'nothing installs on its own');
 
   // Each headset test lists the adb the panel reaches the Quest through, the ones that open the app in XR Build Dev list
-  // it too, with its own license; a Browser or Desktop test lists nothing.
+  // it too, with its own license; every test that opens an app lists its test copy, which needs the app chosen first.
   app.panel.headsetStatus = async () => ({ tools: true, quest: { name: 'Quest 3', transport: 'usb' }, reason: null, problem: false,
     runtime: { installed: false, termsUrl: 'https://example.com/meta-license' } });
-  assert.deepEqual((await listed({ check: 'inputs', platform: 'headset', part: 'all' })).items, [{ id: 'platform-tools', label: 'Android platform-tools (adb)', state: 'ready' }]);
+  assert.deepEqual((await listed({ check: 'inputs', platform: 'headset', part: 'all' })).items, [{ id: 'platform-tools', label: 'Android platform-tools (adb)', state: 'ready' }, { id: 'app-copy', label: 'Test copy of the app', state: 'blocked', detail: 'Choose an app under Run first' }]);
   assert.deepEqual((await listed({ check: 'mode', platform: 'headset', part: 'all' })).items.map(item => [item.label, item.state, item.installable, item.termsUrl]), [
-    ['Android platform-tools (adb)', 'ready', undefined, undefined], ['XR Build Dev on the Quest', 'missing', true, 'https://example.com/meta-license'],
+    ['Android platform-tools (adb)', 'ready', undefined, undefined], ['Test copy of the app', 'blocked', undefined, undefined], ['XR Build Dev on the Quest', 'missing', true, 'https://example.com/meta-license'],
   ]);
   // XR Build Dev that could not be checked offers no Install: its row names the reason and the fix, and holds Play.
   app.panel.headsetStatus = async () => ({ tools: true, quest: { name: 'Quest 3', transport: 'usb' }, reason: null, problem: false,
@@ -77,8 +79,8 @@ test('a Debug Test lists what it needs installed and refuses Play until every it
   const unverified = await listed({ check: 'mode', platform: 'headset', part: 'all' }), runtime = unverified.items.find(item => item.id === 'xr-build-dev');
   assert.deepEqual([runtime?.state, runtime?.installable, runtime?.detail, unverified.ready],
     ['blocked', undefined, 'XR Build Dev could not be checked: Java JDK is not installed. Install what is missing under Headset setup', false]);
-  assert.deepEqual((await listed({ check: 'webxr-hands', platform: 'headset', part: 'browser' })).items, []);
-  assert.deepEqual((await listed({ check: 'launch', platform: 'desktop', part: 'all' })).items, []);
+  assert.deepEqual((await listed({ check: 'webxr-hands', platform: 'headset', part: 'browser' })).items, [{ id: 'app-copy', label: 'Test copy of the app', state: 'blocked', detail: 'Choose an app under Run first' }]);
+  assert.deepEqual((await listed({ check: 'launch', platform: 'desktop', part: 'all' })).items, [{ id: 'app-copy', label: 'Test copy of the app', state: 'blocked', detail: 'Choose an app under Run first' }]);
 });
 
 // Intent: an install that fails shows on its own row with a short reason and Retry, and Play stays refused.
@@ -106,7 +108,7 @@ test('a failed install stays on its Prerequisites row with a short reason', asyn
 // whether the test checks it before use or fails while using it.
 test('an item lost after Play ends the run with a short reason and no question', async t => {
   let jdk = true, lose: 'check' | 'use' = 'check';
-  const { post, state, status, packager } = await panelWith(t, async (_run, io) => {
+  const { app, post, state, status, packager } = await panelWith(t, async (_run, io) => {
     jdk = false;
     if (lose === 'check') await io.prerequisites?.();
     throw new Error('Android command failed: install.');
@@ -117,6 +119,7 @@ test('an item lost after Play ends the run with a short reason and no question',
       return { state: jdk ? 'ready' : 'setup-required', steps: read.steps?.map(step => ({ ...step, state: jdk || step.id !== 'jdk' ? 'ready' : 'missing' })) };
     },
   });
+  await prepareDebugTest(app.url, { ...PACKAGE, app: 'bundled:ui-kit' });
   for (const way of ['check', 'use'] as const) {
     jdk = true; lose = way;
     const started = await post<CheckRun>('start', { ...PACKAGE, app: 'bundled:ui-kit' });

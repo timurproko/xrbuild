@@ -9,6 +9,7 @@ import { freePort } from '../src/host-runner.ts';
 import type { CheckRun, TestState } from '../ui/shared/models/debug-tests.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { prepareDebugTest } from './helpers/debug-test-preparation.ts';
 
 test('Debug Tests saves an Other answer (typed in What did you see?) from the dialog in the displayed Output and the saved text', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS+60000}, async t => {
   const workspace=await temporaryDirectory(t,{prefix:'debug-test-other'}), diagnosticsDir=path.join(workspace,'diagnostics');
@@ -20,6 +21,7 @@ test('Debug Tests saves an Other answer (typed in What did you see?) from the di
   }});
   await new Promise<void>(resolve=>server.server.listen(server.port,'127.0.0.1',resolve)); t.after(()=>server.close());
   const post=(route:string,body:object)=>fetch(server.url+'api/debug/tests/'+route,{method:'POST',headers:{origin:new URL(server.url).origin,'content-type':'application/json'},body:JSON.stringify(body)});
+  await prepareDebugTest(server.url,{check:'launch',part:'open',platform:'browser',app:'bundled:ui-kit'});
   const started=await post('start',{check:'launch',part:'open',platform:'browser',app:'bundled:ui-kit'}); assert.equal(started.status,202);
   const {id}=await started.json() as CheckRun;
   const wait=async(evaluate:(value:string)=>Promise<unknown>,condition:string)=>{for(const end=Date.now()+20000;Date.now()<end;){if(await evaluate(condition))return;await sleep(50);}assert.fail(condition);};

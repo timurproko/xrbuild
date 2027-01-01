@@ -53,6 +53,7 @@ import { isRetiredHandsPath } from '../ui/shared/models/hands-routes.ts';
 import { HandsTools } from './hands-tools.ts';
 import { DebugTests } from './debug-tests.ts';
 import { testPreparationPorts } from './debug-test-preparation-ports.ts';
+import type { PreparationPorts } from './debug-test-preparation.ts';
 import { setupReads } from './debug-test-setup-reads.ts';
 import { readHandPresetsState } from './hands-presets-state.ts';
 import { panelBuildPorts, type BuildPorts } from './debug-test-builds.ts';
@@ -100,6 +101,8 @@ export interface ServerOptions {
   debugTestPrerequisites?: null;
   /** Reads that stand in for the panel's own when Debug Tests list what a test needs built. */
   debugTestBuilds?: Partial<BuildPorts>;
+  /** Stands in for parts of Debug Tests' preparation, such as the test package's build and the Quest it is installed on. */
+  debugTestPreparation?: Partial<PreparationPorts>;
   /** Where earlier versions kept Debug Tests results; set only by a real launch, so its results move once. */
   legacyDiagnosticsDir?: string;
   port?: number;
@@ -433,7 +436,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       wait: async job => { const current = panel.jobs.get(job.id); return current ? panel.jobs.wait(current) : job; },
     } }),
     // What a test copies, builds, installs or verifies before Play, each from its own Prerequisites row.
-    ...(opts.debugTestPrerequisites === null ? {} : { preparation: testPreparationPorts({ panel, core, port, workspace, projects, findProject }) }),
+    ...(opts.debugTestPrerequisites === null ? {} : { preparation: { ...testPreparationPorts({ panel, core, port, workspace, projects, findProject }), ...opts.debugTestPreparation } }),
     outputLines: since => panel.headsetOutputLines(since),
     endCaptures: async () => {
       const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { phase?: string; take?: { id: string } | null } } | undefined;
