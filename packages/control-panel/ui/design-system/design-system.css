@@ -1187,9 +1187,7 @@ dialog.ds-dialog-floating .ds-dialog-header { --ds-dialog-corner-top: 0px; flex-
 dialog.ds-dialog-floating[data-dragging] .ds-dialog-header { cursor: grabbing; }
 dialog.ds-dialog-small.is-stacked::backdrop { background: var(--ds-surface-page); }
 .ds-dialog-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-stack); }
-/* A list that scrolls inside a dialog reaches the dialog's right edge, so its bar sits in the dialog's side padding and
-   never over the rows, as a sidebar's list does. */
-dialog .ds-scroll-area { margin-right: calc(-1 * var(--ds-dialog-inline)); padding-right: var(--ds-dialog-inline); }
+/* A list scrolling in a dialog reaches its right edge: the bar runs in the side padding, off the rows. */ dialog .ds-scroll-area { margin-right: calc(-1 * var(--ds-dialog-inline)); padding-right: var(--ds-dialog-inline); }
 .ds-dialog-description, .ds-dialog-error-line { margin: 0; overflow-wrap: anywhere; }
 .ds-dialog-description { white-space: pre-wrap; }
 .ds-dialog-frame [hidden] { display: none; }
@@ -1258,8 +1256,7 @@ dialog.ds-rebuild-dialog, dialog.ds-job-progress-dialog { width: min(660px, calc
 /* The job log keeps one fixed height while output streams in, so the dialog never grows with it. */
 .ds-rebuild-dialog > .ds-copy-block > .log, .ds-job-progress-dialog > .ds-copy-block > .log { height: var(--ds-dialog-log-h); max-height: none; border: 0; outline: none; }
 .ds-rebuild-dialog > .ds-copy-block:has(> .log[hidden]) { min-height: 36px; }
-/* Update's review lists what is coming in the log's place, in no log frame, at the log's size: pressing Update keeps the
-   dialog's size, and a longer list or an open Details scrolls inside it. */
+/* Update's review lists what is coming in the log's place and size, unframed: pressing Update keeps the dialog's size. */
 .ds-update-changes:not([hidden]) { display: grid; align-content: start; gap: var(--ds-space-16); height: var(--ds-dialog-log-h); }
 .ds-update-changes .item .title { white-space: normal; overflow-wrap: anywhere; }
 /* Centred on the title and description, raised slightly so it reads level with the title block. */
