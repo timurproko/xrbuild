@@ -293,7 +293,10 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   gives it 10 s to exit by itself: Chrome ended from outside while it starts an unsandboxed helper leaves that helper
   suspended for good, outside Chrome's job and naming the profile, because Chromium adds a helper to its job only
   after creating it. A browser that does not exit in time, or exits with a failure, is ended with its process tree,
-  and on Windows so is every process whose `--user-data-dir` is its profile. A browser whose test never reached its
+  and on Windows so is every process whose `--user-data-dir` is its profile. At each limit Windows is asked whether the
+  browser still runs, because a test process kept busy past a limit runs the limit before the exit it missed; a browser
+  still running 30 s after its tree was ended fails its file's cleanup with taskkill's answer and what Windows holds of
+  the process: its threads' states, CPU time and handles. A browser whose test never reached its
   own ending, as one stopped at its time limit, is ended that way when its file ends. Chrome's helper processes keep
   the profile open after the browser exits, on a loaded runner for over a minute, so each test file waits for them and
   removes the profiles after its last test.
