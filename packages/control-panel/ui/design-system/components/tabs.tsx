@@ -121,7 +121,8 @@ export function Tabs({ label, stripId, stripClass = 'ds-tabs', className, tabCla
 export interface SecondaryTabsProps {
   /** The strip's accessible name. */
   label: string;
-  tabs: Array<Pick<TabModel, 'key' | 'label' | 'panelId' | 'id' | 'disabled' | 'tooltip'>>;
+  /** Per tab, `dot` draws a status dot after the label, as `Tabs` does, and `dotLabel` says what it means. */
+  tabs: Array<Pick<TabModel, 'key' | 'label' | 'panelId' | 'id' | 'disabled' | 'tooltip' | 'dot' | 'dotLabel'>>;
   selected: string;
   onSelect(key: string): void;
   idPrefix?: string;
@@ -131,7 +132,7 @@ export interface SecondaryTabsProps {
 /**
  * A small switch between the views of one section, such as Left and Right, under a card's own tabs. It is drawn like the
  * status bar's console tabs: muted labels, the chosen one on a subtle filled pill, no underline. Its tabs keep the order the
- * owner gives (data-ds-tab-pinned: never dragged); arrow keys select, Home and End jump.
+ * owner gives (data-ds-tab-pinned: never dragged); arrow keys select, Home and End jump. A tab may carry a status dot.
  */
 export function SecondaryTabs({ label, tabs, selected, onSelect, idPrefix, className }: SecondaryTabsProps) {
   const keydown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -146,8 +147,8 @@ export function SecondaryTabs({ label, tabs, selected, onSelect, idPrefix, class
         return (
           <button key={tab.key} type="button" className="ds-secondary-tab" id={tab.id ?? (idPrefix ? `${idPrefix}${tab.key}` : undefined)} data-tab={tab.key} data-ds-tab-pinned=""
             role="tab" aria-controls={tab.panelId} aria-selected={isSelected} tabIndex={isSelected ? 0 : -1} disabled={tab.disabled} data-tooltip={tab.tooltip}
-            onClick={() => onSelect(tab.key)}>
-            {tab.label}
+            data-dot={tab.dot ?? undefined} aria-description={tab.dot ? tab.dotLabel : undefined} onClick={() => onSelect(tab.key)}>
+            {tab.dot ? <span className="ds-tab-label">{tab.label}</span> : tab.label}
           </button>
         );
       })}

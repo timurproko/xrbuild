@@ -1,7 +1,9 @@
 import { type ReactNode } from 'react';
-import { Card, CardHeading, FoldingTabControls, Grid, Help, Icon, Section, Switch, packFields } from '../../../design-system/components/index.ts';
+import { Card, CardHeading, FoldingTabControls, Grid, Help, Icon, SecondaryTabs, Section, Switch, packFields } from '../../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { useFoldingTabs } from '../folding-tabs.ts';
+import { useStoredValue } from '../../../shared/storage.ts';
+import { librarySubtabs, ownerDot, shownSubtab, subtabDot, type SubtabDot } from '../../../shared/models/app-subtabs.ts';
 import type { SettingsModel } from '../../../state/types.ts';
 import type { AppControl, LibraryField } from '../../../state/types.ts';
 import { AI_LOCAL_ONLY, AiSettings, useAiSettings } from './ai.tsx';
@@ -12,7 +14,7 @@ const appProperty = (control: AppControl): Property => control.kind === 'text' ?
 
 type SectionFrame = { id: string; className: string; hidden: boolean; role?: 'tabpanel'; 'aria-labelledby'?: string; 'data-app-section': string };
 
-interface AppSection { key: string; title: string; draw(frame: SectionFrame, first: boolean, headingAction?: ReactNode): ReactNode }
+interface AppSection { key: string; title: string; dot?: SubtabDot | null; draw(frame: SectionFrame, first: boolean, headingAction?: ReactNode): ReactNode }
 
 const APP_TITLE = 'App';
 
@@ -29,11 +31,52 @@ function libraryGroups(fields: LibraryField[]) {
 /** A library's ID in an element ID and a tab's key: anything but letters, digits, `_` and `-` becomes `-`. */
 const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
 
+/** A library's fields as drawn: the ungrouped ones, then each sub-heading over its settings with a line above all but the first. */
+function LibraryGroups({ libraryId, fields }: { libraryId: string; fields: LibraryField[] }) {
+  return <>{libraryGroups(fields).map((group, index) => {
+    const grid = <Grid className="settings-grid">{group.fields.map(field => <PropertyField key={field.kind === 'select' ? field.select.name : field.name} property={field} />)}</Grid>;
+    if (!group.heading) return <div key={`ungrouped-${index}`} className="settings-library-group">{grid}</div>;
+    const id = `${libraryKey(libraryId)}-${group.heading.name}`;
+    return (
+      <section key={group.heading.name} className={`ds-stack settings-subgroup settings-library-group${index > 0 ? ' ds-section-divider' : ''}`} aria-labelledby={id}>
+        <h3 className="ds-section-label" id={id} data-settings-heading={group.heading.name}>{group.heading.label}</h3>
+        {grid}
+      </section>
+    );
+  })}</>;
+}
+
+/**
+ * A section's small tabs (the strip, then a panel per tab), keyed within the section `section`. Every panel stays drawn and
+ * the unselected ones are hidden, so their fields save, take live changes, lock for the next start and return at Stop as
+ * shown ones do. A person's pick is kept in this browser under `storageKey`; a kept tab that is gone shows the first,
+ * and stays kept.
+ */
+function Subtabs({ label, section, storageKey, tabs }: { label: string; section: string; storageKey: string; tabs: Array<{ key: string; title: string; dot: SubtabDot | null; content: ReactNode }> }) {
+  const [stored, store] = useStoredValue(storageKey);
+  const shown = shownSubtab(tabs.map(tab => tab.key), stored);
+  return <>
+    <SecondaryTabs label={label} idPrefix={`app-subtab-${section}-`} selected={shown ?? ''} onSelect={store}
+      tabs={tabs.map(tab => ({ key: tab.key, label: tab.title, panelId: `app-subpanel-${section}-${tab.key}`, ...(tab.dot ?? {}) }))} />
+    {tabs.map(tab => (
+      <div key={tab.key} id={`app-subpanel-${section}-${tab.key}`} role="tabpanel" aria-labelledby={`app-subtab-${section}-${tab.key}`}
+        className="ds-stack settings-subgroup" data-app-subtab={tab.key} hidden={tab.key !== shown}>{tab.content}</div>
+    ))}
+  </>;
+}
+
+/** The app's own settings of one section or small tab, packed two or three to a row. */
+const ownGrid = (controls: AppControl[]) => <Grid className="settings-grid">{packFields(controls.map(control => ({
+  key: control.kind === 'select' ? control.select.name : control.name, compact: control.kind === 'boolean' || control.kind === 'number', node: <PropertyField property={appProperty(control)} />,
+})))}</Grid>;
+
 /**
  * The App card, always present, under Runtime: the app's own settings, then each section its app.json
  * declares (such as Sound), the settings of each library it exposes (UI Kit's Theme) and its AI tab. Expanded, every section shows under its heading; folded, one shows and their tabs sit
- * on the header row, like Runtime's. Each setting keeps its own storage and live behaviour; none is a Run value. An app
- * with none of them says so.
+ * on the header row, like Runtime's. Sections its app.json marks `subtab`, and a library's headings marked `subtab`, are
+ * small tabs at the top of their section, under a library's settings that come before them, with a dot on the small tab
+ * and on its section's tab for a setting that needs a look. Each setting keeps its own storage and live behaviour; none is
+ * a Run value. An app with none of them says so.
  */
 export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
   const { own, libraries } = model.app;
@@ -49,30 +92,28 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
     <a className="ds-icon-button" id="app-ai-settings" aria-label="AI settings" data-ai-settings="" href={configureHref} target={AI_SETTINGS_TARGET}><Icon name="settings" /></a>
   </> : aiSwitch;
   const sections: AppSection[] = [];
-  for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (
-    <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
-      {!first ? <h3 className="ds-section-label">{index === 0 ? APP_TITLE : section.title}</h3> : null}
-      <Grid className="settings-grid">{packFields(section.controls.map(control => ({
-        key: control.kind === 'select' ? control.select.name : control.name, compact: control.kind === 'boolean' || control.kind === 'number', node: <PropertyField property={appProperty(control)} />,
-      })))}</Grid>
-    </section>
-  ) });
-  for (const library of libraries) sections.push({ key: libraryKey(library.id), title: library.title, draw: (frame, first) => (
-    <section key={library.id} {...frame} data-settings-library={library.id}>
-      {!first ? <h3 className="ds-section-label">{library.title}</h3> : null}
-      {libraryGroups(library.fields).map((group, index) => {
-        const grid = <Grid className="settings-grid">{group.fields.map(field => <PropertyField key={field.kind === 'select' ? field.select.name : field.name} property={field} />)}</Grid>;
-        if (!group.heading) return <div key={`ungrouped-${index}`} className="settings-library-group">{grid}</div>;
-        const id = `${libraryKey(library.id)}-${group.heading.name}`;
-        return (
-          <section key={group.heading.name} className={`ds-stack settings-subgroup settings-library-group${index > 0 ? ' ds-section-divider' : ''}`} aria-labelledby={id}>
-            <h3 className="ds-section-label" id={id} data-settings-heading={group.heading.name}>{group.heading.label}</h3>
-            {grid}
-          </section>
-        );
-      })}
-    </section>
-  ) });
+  for (const [index, section] of own.entries()) {
+    const title = index === 0 ? APP_TITLE : section.title;
+    const subtabs = section.subtabs?.map(subtab => ({ key: subtab.key, title: subtab.title, fields: subtab.controls }));
+    sections.push({ key: section.key, title, dot: subtabs ? ownerDot(subtabs) : null, draw: (frame, first) => (
+      <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
+        {!first ? <h3 className="ds-section-label">{title}</h3> : null}
+        {subtabs ? <Subtabs label={`${title} settings`} section={section.key} storageKey="panel.appSubtab.own"
+          tabs={subtabs.map(subtab => ({ key: subtab.key, title: subtab.title, dot: subtabDot(subtab.fields), content: ownGrid(subtab.fields) }))} /> : ownGrid(section.controls)}
+      </section>
+    ) });
+  }
+  for (const library of libraries) {
+    const key = libraryKey(library.id), { pinned, subtabs } = librarySubtabs(library.fields);
+    sections.push({ key, title: library.title, dot: ownerDot(subtabs), draw: (frame, first) => (
+      <section key={library.id} {...frame} data-settings-library={library.id}>
+        {!first ? <h3 className="ds-section-label">{library.title}</h3> : null}
+        <LibraryGroups libraryId={library.id} fields={pinned} />
+        {subtabs.length ? <Subtabs label={`${library.title} settings`} section={key} storageKey={`panel.appSubtab.${library.id}`}
+          tabs={subtabs.map(subtab => ({ key: subtab.key, title: subtab.title, dot: subtabDot(subtab.fields), content: <LibraryGroups libraryId={library.id} fields={subtab.fields} /> }))} /> : null}
+      </section>
+    ) });
+  }
   if (model.ai) {
     const { projectId } = model.ai;
     sections.push({ key: 'ai', title: 'AI', draw: (frame, first, headingAction) => (
@@ -96,7 +137,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
       <CardHeading className="settings-owner-heading">
         <h2 id="app-settings-title" className={collapsed ? 'ds-visually-hidden' : undefined}>{shown[0]?.title ?? APP_TITLE}</h2>
         <FoldingTabControls label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-"
-          tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}`,
+          tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}`, ...(section.dot ?? {}),
             ...(section.key === 'ai' && packagingWarning ? { dot: 'warning' as const, dotLabel: AI_LOCAL_ONLY } : {}) }))} selected={active} onSelect={select}
           collapseName="app" collapseLabel="application" collapsed={collapsed} onToggle={toggle}>
           {aiInCardHeading ? aiActions : null}

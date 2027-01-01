@@ -92,6 +92,20 @@ test('declarations that cannot be saved as strings are refused', () => {
   assert.deepEqual(bad('c', { type: 'choice', label: 'C', default: 'a', lock: 'always', options: [{ value: 'a', label: 'A' }] }), ['componentLibrary.parameters.c']);
 });
 
+// A heading marked `subtab` is a small tab of the library in the App card: always shown, only on a heading, at most 8.
+test('subtab is accepted only as true on a heading without when, at most 8 per library', () => {
+  const heading = { type: 'heading', label: 'Audio', subtab: true };
+  assert.deepEqual(componentMetadataErrors({ componentLibrary: { parameters: { ...kinds.componentLibrary!.parameters, audio: heading as never } } }), []);
+  const bad = (name: string, parameter: object) => componentMetadataErrors({ componentLibrary: { parameters: { ...kinds.componentLibrary!.parameters, [name]: parameter as never } } }).map(e => e.field);
+  assert.deepEqual(bad('a', { ...heading, subtab: false }), ['componentLibrary.parameters.a']);
+  assert.deepEqual(bad('a', { ...heading, subtab: 'yes' }), ['componentLibrary.parameters.a']);
+  assert.deepEqual(bad('a', { ...heading, when: { several: 'on' } }), ['componentLibrary.parameters.a']);
+  assert.deepEqual(bad('a', { type: 'toggle', label: 'A', default: 'on', subtab: true }), ['componentLibrary.parameters.a']);
+  const tabs = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`tab${i}`, { ...heading, label: `Tab ${i}` }]));
+  assert.deepEqual(componentMetadataErrors({ componentLibrary: { parameters: tabs(8) as never } }), []);
+  assert.deepEqual(componentMetadataErrors({ componentLibrary: { parameters: tabs(9) as never } }).map(e => e.field), ['componentLibrary.parameters.tab8']);
+});
+
 test('several-of values split on the bar and toggles read on or off', () => {
   assert.deepEqual(componentSeveralValues('a|b'), ['a', 'b']);
   assert.deepEqual(componentSeveralValues(''), []);
