@@ -59,8 +59,10 @@
       const settledBy = root.getAttribute('data-background-swap');
       let observer = null, drawnTold = false, readyTold = false;
       const update = nonce.startsWith('update:');
+      // An Update's page can switch once drawn from the values the page before it knew (data-restart-drawn), or once its
+      // own reads have loaded and the restart handoff is gone.
       const drawn = () => document.readyState === 'complete' && !!document.body && !document.body.hasAttribute('data-page-shell-pending')
-        && (!update || root.dataset.restartHandoff !== 'update');
+        && (!update || root.dataset.restartHandoff !== 'update' || root.hasAttribute('data-restart-drawn'));
       const check = () => {
         if (readyTold || !document.prerendering) { observer?.disconnect(); return; }
         if (!drawn()) return;
@@ -84,7 +86,7 @@
         if (readyTold || !document.prerendering) return;
         observer = new MutationObserver(check);
         observer.observe(document.body, { attributes: true, attributeFilter: ['data-page-shell-pending', settledBy].filter(Boolean) });
-        if (update) observer.observe(root, { attributes: true, attributeFilter: ['data-restart-handoff'] });
+        if (update) observer.observe(root, { attributes: true, attributeFilter: ['data-restart-handoff', 'data-restart-drawn'] });
       }, { once: true });
       addEventListener('pagehide', () => { if (document.prerendering) tell('gone'); });
     }

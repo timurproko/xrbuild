@@ -147,10 +147,34 @@ export async function loadProjects(afterDiscovery = false) {
   await projectReads.afterChange(afterDiscovery);
 }
 
+let heldForUpdate = false, reloadHeld = false;
+
 /** Loads the projects again for an event or a timer; a read already under way still shows what it read. */
 export async function reloadProjectsInBackground(afterDiscovery = false) {
+  if (heldForUpdate) { reloadHeld = true; return; }
   await projectReads.inBackground(afterDiscovery);
 }
+
+/**
+ * From the moment an Update changes the files until the panel restarts, the panel that answers still runs the code from
+ * before the Update and reads the updated files with it: an app whose manifest uses something new would show as broken.
+ * Meanwhile the list keeps the apps it last read, and a reload an event asks for waits. Letting go reloads once if one was
+ * asked for; a page that carries on with the new panel reads it anyway (live-events.js).
+ */
+export function holdProjectReloads(held) {
+  heldForUpdate = held;
+  if (held || !reloadHeld) return;
+  reloadHeld = false;
+  reloadProjectsInBackground().catch(report);
+}
+
+let showedLive;
+/** Resolves once the page has shown a project list the panel answered, not one it knew from before a restart. */
+export const liveProjectsShown = new Promise(resolve => { showedLive = resolve; });
+
+let lastAnswer = null;
+/** The last project list the panel answered and the page showed: what an Update's new page draws before it reads (last-known.js). */
+export const knownProjectsAnswer = () => lastAnswer;
 
 /** How long the first load waits for a panel that is still starting or restarting before it shows the failure. */
 const PROJECTS_UNAVAILABLE_WAIT_MS = 30000;
@@ -164,7 +188,7 @@ async function firstProjectsAnswer(afterDiscovery) {
   for (;;) {
     try { return await api('GET', afterDiscovery ? '/api/projects?afterDiscovery=1' : '/api/projects'); }
     catch (error) {
-      if (state.projectsLoaded || !isPanelUnavailable(error) || Date.now() - started > PROJECTS_UNAVAILABLE_WAIT_MS) throw error;
+      if (state.projectsLoaded && !state.lastKnown || !isPanelUnavailable(error) || Date.now() - started > PROJECTS_UNAVAILABLE_WAIT_MS) throw error;
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
@@ -185,6 +209,21 @@ async function loadProjectsOnce(afterDiscovery) {
     throw error;
   }
   if (sequence !== projectsLoadSequence) return;
+  // A list read while the files changed under the panel (holdProjectReloads) is not kept for the new page.
+  if (!heldForUpdate) lastAnswer = r;
+  await showProjects(r, { sequence, orderEpoch, previousSelection });
+}
+
+/**
+ * Draws the apps an Update's new page knew from the page before it, at once: the selected app's Run and Build views come
+ * seeded (last-known.js), so nothing waits for the panel. The panel's own answer replaces them when it comes.
+ */
+export function showKnownProjects(r) {
+  const sequence = ++projectsLoadSequence;
+  return showProjects(r, { sequence, orderEpoch: platformFlow.orderEpoch(), previousSelection: selected()?.id ?? null, known: true });
+}
+
+async function showProjects(r, { sequence, orderEpoch, previousSelection, known = false }) {
   state.projectsLoaded = true; state.projectsLoadError = null;
   const incomingProjects = [...r.projects, ...(r.archived ?? [])];
   const restoredProjects = new Set();
@@ -225,7 +264,7 @@ async function loadProjectsOnce(afterDiscovery) {
   // Normally the first render already has Run settings. A provisional inventory must not hide the workspace
   // while the portable Run view waits for fresh capabilities. Its existing change callback redraws on arrival.
   const shown = selected();
-  if (shown?.manifest?.kind === 'app') {
+  if (shown?.manifest?.kind === 'app' && !known) {
     const runView = Promise.all([runSettings, buildSettings].map((store) => store.reload(shown.id).catch(() => {})));
     if (!provisionalViews.has('/api/projects')) await runView;
   }
@@ -235,6 +274,7 @@ async function loadProjectsOnce(afterDiscovery) {
   renderRun();
   syncEmptyProjectUi();
   $('#dashboard').removeAttribute('data-loading');
+  if (!known) showedLive();
 }
 
 
@@ -318,11 +358,12 @@ export function keepKnownServices(served, { whole = false } = {}) {
 export const componentsPending = p => !!(state.host?.componentsNeedRebuild || p?.componentsNeedRebuild);
 
 /**
- * Why Build and Publish wait: the panel is reloading its plugin services. The card stays drawn with the last known values
- * meanwhile; only the actions that need those services are disabled. A pending component rebuild is no wait: Build and
+ * Why Build and Publish wait: the panel is reloading its plugin services, or an Update's new page shows what the page before
+ * it knew and has not read the panel yet. The card stays drawn with the last known values meanwhile; only the actions that
+ * need those services are disabled. A pending component rebuild is no wait: Build and
  * Publish prepare what they need in their own job.
  */
-export const servicesWait = p => backgroundWorkOnly() ? null : p?.pluginServicesAbsent ? 'refreshing' : null;
+export const servicesWait = p => state.lastKnown ? 'refreshing' : backgroundWorkOnly() ? null : p?.pluginServicesAbsent ? 'refreshing' : null;
 
 /**
  * Only the panel's own background rebuild is working: its service reload must not disable Build and Publish, because a

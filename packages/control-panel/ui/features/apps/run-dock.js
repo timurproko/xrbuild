@@ -67,9 +67,11 @@ export function syncRunDock(p) {
   const runnable = m?.kind === 'app' && displayChoices.length > 0;
   const available = !onRunChoice || !isHeadset(m) || p.entryExists || !!m?.scripts?.build || (p.canDev && (!p.entryExists || devMode(p)));
   const blocker = running ? null : headsetRun ? headsetRunBlocker(p) : runBlocker(p);
-  const title = running ? 'Stop' : noQuest ?? blocker ?? 'Start';
+  // Drawn from what the page before an Update knew (state.lastKnown), the run state and the app may have changed: the control
+  // waits for the panel's answer.
+  const title = state.lastKnown ? 'Refreshing' : running ? 'Stop' : noQuest ?? blocker ?? 'Start';
   updateRunDock({ running, hidden: !running && !runnable, title,
-    disabled: pending || (!running && (busy || !runnable || !available || !!noQuest || !!blocker)),
+    disabled: state.lastKnown || pending || (!running && (busy || !runnable || !available || !!noQuest || !!blocker)),
     paused: !!state.run?.paused, pauseEnabled: running && frames && !!state.run?.channelUrl });
   state.runDockVisible = true;
   dock.hidden = false;

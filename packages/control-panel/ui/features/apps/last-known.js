@@ -1,0 +1,60 @@
+// What the Apps page knew when an Update restarted the panel, handed to the page the restart loads. The new panel's first
+// reads wait for its plugin discovery, which takes seconds after a restart; the new page draws the apps, the run and the
+// selected app's settings from these values at once, shows, and replaces them as the panel answers. Start, Build and
+// Publish show Refreshing meanwhile (state.lastKnown), and Restarting stays up until the reads have loaded.
+import { buildSettings, runSettings } from './api.js';
+import { state } from './core.js';
+import { knownProjectsAnswer, showKnownProjects } from './loading.js';
+
+const KEY = 'panel.lastKnownApps';
+// As long as a restart handoff is honoured (page-loading.js): an older one belongs to another restart.
+const MAX_AGE_MS = 120000;
+
+/**
+ * Kept in sessionStorage before the page leaves: a page loaded out of sight gets a copy of it when its load begins
+ * (background-swap.js), and a page loaded the held way reads the tab's own.
+ */
+export function keepLastKnown(view = window) {
+  const projects = knownProjectsAnswer();
+  if (!projects) return;
+  const selected = state.selected;
+  const known = { at: Date.now(), repo: state.repo, workspace: state.workspace, projects, run: state.run, packages: state.packages, selected,
+    views: selected ? { run: runSettings.view(selected) ?? null, build: buildSettings.view(selected) ?? null } : null };
+  try { view.sessionStorage.setItem(KEY, JSON.stringify(known)); } catch { /* Without it the new page waits for its reads, as before. */ }
+}
+
+/** Taken once: the values are for the one page the restart loads. */
+export function takeLastKnown(view = window) {
+  try {
+    const known = JSON.parse(view.sessionStorage.getItem(KEY) ?? 'null');
+    view.sessionStorage.removeItem(KEY);
+    return known && Date.now() - known.at < MAX_AGE_MS && known.projects ? known : null;
+  } catch { return null; }
+}
+
+/** Drops what a page loaded out of sight took from its copy but the tab still holds once that page shows. */
+export function dropLastKnown(view = window) {
+  try { view.sessionStorage.removeItem(KEY); } catch { /* Nothing kept. */ }
+}
+
+/** Draws the page from the values the page before it knew. False when they cannot be drawn: the page then waits for its reads. */
+export async function showLastKnown(known) {
+  try {
+    state.repo = known.repo ?? state.repo;
+    state.workspace = known.workspace ?? state.workspace;
+    state.packages = known.packages ?? state.packages;
+    state.run = known.run ?? null;
+    state.status = state.run?.status ?? null;
+    if (known.selected && known.views) {
+      if (known.views.run) runSettings.seed(known.selected, known.views.run);
+      if (known.views.build) buildSettings.seed(known.selected, known.views.build);
+    }
+    state.lastKnown = true;
+    await showKnownProjects(known.projects);
+    return true;
+  } catch (error) {
+    console.warn('The values the page before the restart knew could not be drawn; waiting for the panel', error);
+    state.lastKnown = false;
+    return false;
+  }
+}

@@ -168,14 +168,16 @@ test('Update restart tolerates a dropped in-flight Apps inventory refresh and re
       try {
         // Chrome may retry an idempotent GET after a socket reset, so fail the request at Chrome's network boundary.
         await send('Fetch.enable', { patterns: [{ urlPattern: inventory, requestStage: 'Request' }] });
-        checkpoint = 'Update and the inventory refresh';
-        await f.start();
-        // Update's own end no longer announces a change (the restart ends the old view); another change still can.
+        checkpoint = 'the inventory refresh';
+        // From the Update on, a change leaves the apps as they are until the restart; one just before it reads them, and that
+        // read is still under way when the panel restarts.
         f.original.hub.send('projects-changed', {});
         await until(() => paused, 'a project change triggered a real GET /api/projects refresh');
         assert.ok(paused);
         assert.equal(paused.request.method, 'GET');
         assert.equal(paused.request.url, inventory);
+        checkpoint = 'Update';
+        await f.start();
         checkpoint = 'the status-bar restart announcement';
         await until(async () => restarting && await evaluate(labelShown), 'Update restart was announced by the label');
         checkpoint = 'the original panel to close';
@@ -470,6 +472,79 @@ test('a plugin an Update removed goes once the new panel has loaded', options, a
   assert.deepEqual(withoutCards(before), STATION_BUILD, 'the Build tab before the Update');
   assert.deepEqual(withoutCards(after), gone, 'the Build tab once the new panel has loaded');
   assert.deepEqual(underline, { selected: 'Build', under: 'Build' }, 'the selected-tab underline sits under the selected tab');
+});
+
+const DEMO_APP = { name: 'Demo', kind: 'app', entry: '.', appSettings: [{ id: 'caption', label: 'Caption', type: 'text', default: 'Example' }] };
+async function writeDemoApp(workspace: string, manifest: object = DEMO_APP) {
+  await writeWorkspaceFile(workspace, 'projects/unsorted/demo/app.json', manifest);
+  await writeWorkspaceFile(workspace, 'projects/unsorted/demo/index.html', '<html><body>fixture</body></html>');
+}
+const demoCaption = `document.querySelector('[name="appSettings.caption"]')`;
+const startControl = `document.querySelector('#run-dock button:not([data-run-pause])')`;
+
+// The owner asked that after an Update the new page shows at once, drawn from the values the page before it knew, while the
+// new panel's first reads run: only the affected control shows Refreshing, and Start never shows ready on those values.
+test('after an Update the new page shows the app it knew while the new panel reads, with Start refreshing', options, async t => {
+  const projectsRead = Promise.withResolvers<void>();
+  let projectsAsked = false;
+  const f = await activationFixture(t, {
+    async prepareReplacement(server) {
+      interceptReads(server, (route, response, forward) => {
+        if (route?.split('?')[0] !== '/api/projects') return false;
+        projectsAsked = true;
+        void projectsRead.promise.then(() => { if (!response.destroyed) forward(); });
+        return true;
+      });
+    },
+  });
+  try {
+    await writeDemoApp(f.workspace.checkout);
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'demo');` });
+      const ready = `${demoCaption}?.value === 'Example' && !${startControl}.disabled && ${startControl}.title === 'Start'`;
+      await navigate(f.url, `document.body.hasAttribute('data-panel-loaded') && ${ready}`);
+      await evaluate(`window.__beforeUpdate = true; ${olderFiles}`);
+      await until(() => f.original.hub.size > 0, 'Apps connected before Update');
+      await f.start();
+      await until(() => projectsAsked, 'the new page asked the new panel for its apps');
+      await until(() => evaluate(`!window.__beforeUpdate && !document.body.hasAttribute('data-page-shell-pending') && ${demoCaption}?.value === 'Example'`),
+        'the new page shows the app and its settings while the read runs');
+      assert.deepEqual(await evaluate(`({ restarting: ${labelShown}, disabled: ${startControl}.disabled, title: ${startControl}.title })`),
+        { restarting: true, disabled: true, title: 'Refreshing' }, 'Start waits for the new panel under Restarting');
+      projectsRead.resolve();
+      await until(() => evaluate(`${label}?.hidden && ${ready}`), 'Start is ready once the restart is over');
+    });
+  } finally { projectsRead.resolve(); }
+});
+
+// The owner's picture showed an app as broken while XR Build restarted after an Update: the panel still answering ran the code
+// from before the Update and read the updated manifest with it. Until the restart the page keeps the apps it knew.
+test('after an Update the page keeps the apps it knew until the restart instead of the old panel reading the updated files', options, async t => {
+  const f = await activationFixture(t);
+  f.original.panel.onRestart = () => {};
+  const reads = { projects: 0, packages: 0 };
+  interceptReads(f.original, route => {
+    const at = route?.split('?')[0];
+    if (at === '/api/projects') reads.projects++;
+    if (at === '/api/packages') reads.packages++;
+    return false;
+  });
+  await writeDemoApp(f.workspace.checkout);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'demo');` });
+    await navigate(f.url, `${appsReady} && ${demoCaption}?.value === 'Example'`);
+    await until(() => f.original.hub.size > 0, 'Apps connected before Update');
+    await f.start();
+    // What the Update brought that the running code cannot read: a setting of a kind it does not know.
+    await writeDemoApp(f.workspace.checkout, { ...DEMO_APP, appSettings: [{ id: 'caption', label: 'Caption', type: 'newer-kind' }] });
+    const before = { ...reads };
+    f.original.hub.send('projects-changed', {});
+    // The same change reads the packages right after the apps (live-events.js): once they are read, an apps read would have been too.
+    await until(() => reads.packages > before.packages, 'the page acted on the change');
+    assert.equal(reads.projects, before.projects, 'the page did not read the apps from the panel that runs the code from before the Update');
+    assert.deepEqual(await evaluate(`({ caption: ${demoCaption}?.value ?? null, errors: document.querySelector('#detail .errors')?.textContent ?? null })`),
+      { caption: 'Example', errors: null });
+  });
 });
 
 // Found by an intermittent CI failure: a status bar read begun before the disconnect answered after it and closed the notice.
