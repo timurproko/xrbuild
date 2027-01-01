@@ -106,9 +106,16 @@ function restartFailed(message,origin,code){
     : {title:'Restart failed',message,action:{label:'Restart',sendsToPanel:true,onClick:()=>{void restartPanelInPlace(origin).catch(()=>{});}}};
   toast({id:'panel-restart-failed',tone:'err',timeoutMs:0,...notice});
 }
+/** A restart the panel started itself that did not come back: the page shows Session closed, saying the restart failed. */
+function selfRestartFailed(message,origin){
+  const bar=document.xrbStatusBar;
+  if(!bar?.closeSession){restartFailed(message,origin);return;}
+  endAway(document);bar.closeSession({restartFailed:true});
+}
 /** The old panel stays usable until its transfer event; ping also detects transfer if the stream was lost. */
-async function finishRestart(safe,previous,{preparing=null, release=watchRestart(document)}={}){
+async function finishRestart(safe,previous,{preparing=null, release=watchRestart(document), selfStarted=false}={}){
   if (!release) return 'restarting';
+  const failed = selfStarted ? selfRestartFailed : restartFailed;
   const away = () => beginAway(document);
   const transfer = event => { if (event.detail?.instanceId === previous?.instanceId) away(); };
   document.addEventListener('ds-restart-transfer', transfer);
@@ -116,10 +123,21 @@ async function finishRestart(safe,previous,{preparing=null, release=watchRestart
     if (preparing) beginAway(document, preparationMessage(preparing));
     else if (previous?.restarting && !previous.restartPreparing) away();
     const outcome=await waitForRestart(safe,previous,{preparing:!!preparing,onAway:away,onPreparing:state=>beginAway(document,preparationMessage(state))});
-    if(outcome.state!=='ready'){restartFailed(outcome.message,safe,outcome.code);return;}
+    if(outcome.state!=='ready'){failed(outcome.message,safe,outcome.code);return;}
     return await swapPage(safe,outcome.ping);
-  } catch(error){restartFailed(error instanceof Error?error.message:String(error),safe);}
+  } catch(error){failed(error instanceof Error?error.message:String(error),safe);}
   finally { document.removeEventListener('ds-restart-transfer', transfer); release(); }
+}
+/** XR Build restarts by itself (an Update, the background Rebuild, a plugin change, a full restart after its own code
+ * changed) and tells its pages as it stops serving: the page keeps what it shows with the Restarting label until the new
+ * panel answers, then takes it up once. One that does not answer within the restart wait ends as Session closed, saying
+ * the restart failed. Resolves 'restarting' when another restart is already followed here. */
+export async function followPanelRestart(origin=location.origin,previous={}){
+  const safe=panelOrigin(origin); if(!safe) throw new Error('Invalid local panel origin');
+  if(document.xrbPanelRestarting)return 'restarting';
+  const release=watchRestart(document);
+  if(!release)return 'restarting';
+  return finishRestart(safe,{...previous,restarting:true,restartPreparing:false},{release,selfStarted:true});
 }
 /** force:false never stops a running app or active panel work: a busy panel resolves 'busy' and nothing changes.
  * A panel that is being prepared (a launcher refresh or relaunch from outside the browser) is not a failure: the

@@ -3,7 +3,10 @@
 import { requireConsoleViews } from './console-views.js';
 
 export const SESSION_CLOSED_TITLE = 'Session closed';
-export const sessionClosedMessage = origin => new URL(origin).origin;
+/** What Session closed says when a restart the panel started itself did not come back. */
+export const RESTART_FAILED_MESSAGE = 'Restart failed';
+export const sessionClosedMessage = (origin, { restartFailed = false } = {}) =>
+  restartFailed ? `${RESTART_FAILED_MESSAGE} · ${new URL(origin).origin}` : new URL(origin).origin;
 
 /** Native modal focus/cancel behavior also handles a dialog with no interactive descendants. */
 export function sessionClosedDialog(doc = document) {
@@ -20,9 +23,9 @@ export function sessionClosedDialog(doc = document) {
   return dialog;
 }
 
-export function showSessionClosed(doc = document, origin = doc.defaultView.location.origin) {
+export function showSessionClosed(doc = document, origin = doc.defaultView.location.origin, { restartFailed = false } = {}) {
   const dialog = sessionClosedDialog(doc);
-  dialog.querySelector('[data-ds-session-closed-message]').textContent = sessionClosedMessage(origin);
+  dialog.querySelector('[data-ds-session-closed-message]').textContent = sessionClosedMessage(origin, { restartFailed });
   if (!dialog.open) dialog.showModal();
   return dialog;
 }
