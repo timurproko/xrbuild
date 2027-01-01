@@ -7,6 +7,8 @@ import { MODE_LANES } from './mode-matrix.mjs';
 
 const RECORDER = '/api/panel-extensions/bundled%3Ahand-recorder/';
 const LINKS = [['cable', 'Cable'], ['wifi', 'Wi-Fi']];
+/** The take still recording: the Recorder keeps its last take after saving it, so the take alone does not say it runs. */
+export const recordingTake = capture => ['arming', 'recording'].includes(capture?.phase) ? capture.take : null;
 const share = frames => {
   const joints = frames.flatMap(frame => frame.hands.flatMap(hand => hand.k));
   return joints.length ? Math.round(100 * joints.filter(Boolean).length / joints.length) : null;
@@ -22,7 +24,7 @@ export async function handsTake(run, { step, api, sleep, move }, label, seconds,
   step(`${label}: recording Hands for ${seconds} seconds. ${move}`);
   await api(run.port, 'POST', RECORDER + 'capture-start', { commandId: randomUUID(), headerId: target.headerId, targetEpoch: target.targetEpoch, only: 'hands' });
   await sleep(seconds * 1000);
-  const active = (await state()).capture?.take;
+  const active = recordingTake((await state()).capture);
   if (!active) return [`${label}: the recording ended before it was stopped.`];
   await api(run.port, 'POST', RECORDER + 'capture-stop', { takeId: active.id });
   const take = await listed(state, sleep, active.id);
@@ -34,7 +36,7 @@ export async function handsTake(run, { step, api, sleep, move }, label, seconds,
   if (!again || again.groups?.hands !== '') return [...lines, `${label}: a second recording was not offered (${again?.groups?.hands || again?.reason || 'no target'}).`];
   await api(run.port, 'POST', RECORDER + 'capture-start', { commandId: randomUUID(), headerId: again.headerId, targetEpoch: again.targetEpoch, only: 'hands' });
   await sleep(3000);
-  const second = (await state()).capture?.take;
+  const second = recordingTake((await state()).capture);
   await run.stopRun(); run.started = false;
   const ended = second ? await listed(state, sleep, second.id, true) : null;
   return [...lines, ended ? await described(run, api, label, ended, 'the run ended during the take') : `${label}: ending the run during a take saved no recording.`];

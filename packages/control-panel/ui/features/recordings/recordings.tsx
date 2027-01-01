@@ -7,7 +7,7 @@ import { Alert, Badge, Button, Grid, Icon, IconButton, Media, MediaCard, ResizeH
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
-import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, tileHint, useStore, MEDIA_SYNC_NOTE, type HandsCapture, type Item, type Photo, type PhotoCapture, type RecordingsState, type Store, type Take } from './model.ts';
+import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, liveTake, tileHint, useStore, MEDIA_SYNC_NOTE, type HandsCapture, type Item, type Photo, type PhotoCapture, type RecordingsState, type Store, type Take } from './model.ts';
 
 type Eye = 'left' | 'right';
 type View = Eye | 'compare';
@@ -453,33 +453,41 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
 /** While a Debug Tests run is active its report notes each capture under the step it happened in; with no run active the panel answers 409 and nothing is noted. */
 const noteCapture = (kind: 'photo' | 'hands') => fetch('/api/debug/tests/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind }) }).catch(() => {});
 
-function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { text: string; tone?: string } | null): void }) {
+function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { recordingMs: number } | { saving: true } | null): void }) {
   const state = useStore(ctx.store);
   const [mode, setMode] = useState<'photo' | 'hands'>('photo');
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [taking, setTaking] = useState(false);
+  // The press whose request is still out: starting or stopping a take, or taking a photo.
+  const [pending, setPending] = useState<'start' | 'stop' | 'photo' | null>(null);
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null), held = useRef(false);
-  const capture = state.handsCapture, recording = !!capture?.take, saving = capture?.phase === 'saving';
+  const capture = state.handsCapture, take = liveTake(capture), recording = !!take || pending === 'start';
+  const saving = capture?.phase === 'saving' || pending === 'stop' || pending === 'photo', counting = capture?.phase === 'recording' && !take?.paused;
   // Hands is offered on its own: a run that also takes Mouse input still records Hands when only Hands is chosen.
   const target = capture?.targets.find(t => t.groups ? t.groups.hands === '' : t.eligible);
   // The poll reports elapsed time every 2 s; between polls the clock runs from the last reading so the status counts each second.
   const reading = useRef({ at: Date.now(), ms: 0 }), [, tick] = useState(0);
-  useEffect(() => { reading.current = { at: Date.now(), ms: capture?.take?.elapsedMs ?? 0 }; }, [capture?.take?.id, capture?.take?.elapsedMs]);
-  useEffect(() => { if (!recording) return; const timer = setInterval(() => tick(n => n + 1), 500); return () => clearInterval(timer); }, [recording]);
-  const elapsed = clock(reading.current.ms + (recording ? Date.now() - reading.current.at : 0));
-  useEffect(() => { setStatus?.(recording ? { text: saving ? 'Saving' : `Recording ${elapsed}`, tone: 'recording' } : taking ? { text: 'Saving' } : null); }, [recording, saving, taking, elapsed]);
-  const disabled = taking || saving || (mode === 'photo' ? !state.photoCapture.available || state.photoCapture.busy : !recording && !target);
+  useEffect(() => { reading.current = { at: Date.now(), ms: take?.elapsedMs ?? 0 }; }, [take?.id, take?.elapsedMs]);
+  useEffect(() => { if (!counting) return; const timer = setInterval(() => tick(n => n + 1), 500); return () => clearInterval(timer); }, [counting]);
+  // Readings reach the page after varying delays, so a fresh one can land a little behind the running estimate: within a take the shown time never steps back.
+  const shown = useRef({ id: '', ms: 0 });
+  if (shown.current.id !== (take?.id ?? '')) shown.current = { id: take?.id ?? '', ms: 0 };
+  shown.current.ms = Math.max(shown.current.ms, Math.min(take?.maxMs ?? Infinity, reading.current.ms + (counting ? Date.now() - reading.current.at : 0)));
+  const second = Math.floor(shown.current.ms / 1000);
+  useEffect(() => { setStatus?.(saving ? { saving: true } : recording ? { recordingMs: second * 1000 } : null); }, [recording, saving, second]);
+  const disabled = !!pending || capture?.phase === 'saving' || (recording ? false : mode === 'photo' ? !state.photoCapture.available || state.photoCapture.busy : !target);
   const fail = (error: unknown) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message: (error as Error).message || 'Could not capture', tone: 'warn' });
   const press = async () => {
     if (held.current) { held.current = false; return; }
-    setTaking(true);
+    const kind = take ? 'stop' : mode === 'photo' ? 'photo' : 'start';
+    setPending(kind);
     try {
-      if (recording) { await ctx.hands.request('capture-stop', { method: 'POST', body: { takeId: capture!.take!.id } }); await ctx.refreshHands().catch(() => {}); }
-      else if (mode === 'photo') { ctx.addPhoto(await ctx.photos.request('capture', { method: 'POST', body: {} })); void noteCapture('photo'); }
-      else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch, only: 'hands' } }); void noteCapture('hands'); await ctx.refreshHands().catch(() => {}); }
+      if (kind === 'stop') await ctx.hands.request('capture-stop', { method: 'POST', body: { takeId: take!.id } });
+      else if (kind === 'photo') { ctx.addPhoto(await ctx.photos.request('capture', { method: 'POST', body: {} })); void noteCapture('photo'); }
+      else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch, only: 'hands' } }); void noteCapture('hands'); }
+      if (kind !== 'photo') await ctx.refreshHands().catch(() => {});
     } catch (error) { fail(error); } finally {
-      setTaking(false);
-      if (!recording && mode === 'photo') void ctx.refreshCapture().catch(() => {});
+      setPending(null);
+      if (kind === 'photo') void ctx.refreshCapture().catch(() => {});
     }
   };
   const openMenu = (x: number, y: number) => { if (!recording) setMenu({ x, y }); };
@@ -516,7 +524,7 @@ export default {
     };
     const photoList = orderedReading<{ screenshots: Photo[]; mediaSyncNote: boolean }>(() => photos.request('list'), shots => update({ photos: shots.screenshots, mediaSyncNote: shots.mediaSyncNote === true }));
     const handList = orderedReading<{ entries: Take[]; capture: HandsCapture }>(() => hands.request('state'), state => update({ takes: state.entries, handsCapture: state.capture }));
-    const capture = orderedReading<PhotoCapture>(() => photos.request('capture-state'), photoCapture => update({ photoCapture }));
+    const capture = orderedReading<PhotoCapture>(() => photos.request('state'), photoCapture => update({ photoCapture }));
     const ctx: Context = {
       photos, hands, store: base,
       refreshPhotos: photoList.refresh, refreshHands: handList.refresh, refreshCapture: capture.refresh,

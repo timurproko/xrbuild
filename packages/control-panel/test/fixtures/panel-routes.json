@@ -703,13 +703,6 @@
   },
   {
     "method": "GET",
-    "path": "screenshots/capture-state",
-    "feature": "screenshots",
-    "discovery": "independent",
-    "passive": true
-  },
-  {
-    "method": "GET",
     "path": "screenshots/image",
     "feature": "screenshots",
     "discovery": "wait"
@@ -725,6 +718,13 @@
     "path": "screenshots/media-sync",
     "feature": "screenshots",
     "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "screenshots/state",
+    "feature": "screenshots",
+    "discovery": "independent",
+    "passive": true
   },
   {
     "method": "GET",

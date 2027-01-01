@@ -16,7 +16,7 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       return record;
     };
     const key = `${method} ${rest.join('/')}`;
-    if (key === 'GET capture-state') { sendJson(res, 200, service.captureState()); return { handled: true }; }
+    if (key === 'GET state') { sendJson(res, 200, service.captureState()); return { handled: true }; }
     if (key === 'GET list') { sendJson(res, 200, await service.list()); return { handled: true }; }
     if (key === 'GET image') {
       const record = await named(), bytes = await fs.readFile(service.store.imagePath(record));
@@ -58,7 +58,7 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
     }
     throw new HttpError(404, 'not found');
   };
-  return [defineRoute('GET', 'screenshots/capture-state', 'screenshots', 'independent', true, handle),
+  return [defineRoute('GET', 'screenshots/state', 'screenshots', 'independent', true, handle),
     defineRoute('GET', 'screenshots/list', 'screenshots', 'wait', false, handle),
     defineRoute('GET', 'screenshots/media-sync', 'screenshots', 'wait', false, handle),
     defineRoute('POST', 'screenshots/media-sync-note-ack', 'screenshots', 'sync', false, handle),
