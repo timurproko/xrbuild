@@ -11,7 +11,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isPlatformTabSurface, platformSlotsFor, type PlatformTabSurface } from '../ui/shared/models/platform-order.ts';
-import { ARCHIVE, discoverProjects, heldByAnotherProgram, liveFolderRefusal, liveId, moveProject, MoveRefused, PROJECTS, removeIfEmpty, replaceFile, retryHeldRename, sectionFolders, sectionNameProblem, UNSORTED, type Project } from './projects.ts';
+import { heldByAnotherProgram, retryHeldRename } from './held-rename.ts';
+import { ARCHIVE, discoverProjects, liveFolderRefusal, liveId, moveProject, MoveRefused, PROJECTS, removeIfEmpty, replaceFile, sectionFolders, sectionNameProblem, UNSORTED, type Project } from './projects.ts';
 
 export const LAYOUT_FILE = 'xrb-panel.json';
 
