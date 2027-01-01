@@ -827,7 +827,7 @@ button.state[aria-busy="true"] .ds-icon svg { animation: ds-spin var(--ds-durati
 /* Countdown: the time left of a timed wait. The time keeps one width so the line never moves while it counts. */
 .ds-countdown { display: inline-flex; flex: none; align-items: baseline; gap: var(--ds-space-6); white-space: nowrap; }
 .ds-countdown-time { min-width: 5ch; text-align: right; font-family: var(--font-mono); font-size: var(--ds-font-size-lg); font-variant-numeric: tabular-nums; }
-.ds-countdown-large .ds-countdown-time { min-width: 0; font-size: 28px; line-height: 1.1; font-weight: var(--ds-font-weight-semibold); color: var(--ds-text-primary); }
+.ds-countdown-large .ds-countdown-time { font-size: 28px; line-height: 1.1; font-weight: var(--ds-font-weight-semibold); color: var(--ds-text-primary); }
 .ds-countdown-label { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); }
 
 /* Menus */
