@@ -277,7 +277,7 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings, re
       <AuthorizationActions url={relay.authorizationUrl} busy={!!busy} cancel={() => { cancelAuthorization(); void run('relay/cancel-authorize', {}, 'relay/cancel-authorize'); }} />
     </span> : <>
     {ready ? <Badge tone="ok">Ready</Badge> : null}
-    <Switch bare aria-label="Packaged apps relay" checked={made || !!settingUp} disabled={!!busy || !!settingUp} onChange={() => void (made ? remove() : setUp())} />
+    <Switch aria-label="Packaged apps relay" checked={made || !!settingUp} disabled={!!busy || !!settingUp} onChange={() => void (made ? remove() : setUp())} />
   </>}>
     {made && relay.problem ? relay.state === 'starting'
       ? <Help as="p" role="status">{relay.problem}</Help>

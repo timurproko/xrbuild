@@ -14,3 +14,9 @@ export function Badge({ tone = 'neutral', variant, className, children, action, 
     onClick={() => { if (!action.busy) action.run(); }}>{children}</button>;
   return <span className={classes} {...rest}>{children}</span>;
 }
+
+/** A count after a heading or tab label, such as Archive's: the small round pill the tab strip, folding sections, tables
+ * and the Update list's headings share. */
+export function Count({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
+  return <span className={join('ds-tab-count', className)} {...rest} />;
+}

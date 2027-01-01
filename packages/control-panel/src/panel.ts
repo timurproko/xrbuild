@@ -24,6 +24,8 @@ import { effectiveProjectOutput } from './embedded-project-output.ts';
 import { DebugTools } from './debug-tools.ts';
 import { PanelExtensions } from './panel-extensions.ts';
 import { stagePackagerInputs } from './package-staging.ts';
+import { packageDataFolder, type PackageDataFolder } from './package-data-folder.ts';
+import type { PackageStorage } from './package-storage.ts';
 import { stageControllerModels } from './controller-models.ts';
 import { pendingDeliveryRuntimes, prepareDeliveryRuntimes } from './delivery-runtime-setup.ts';
 import { checkUsedDependency, prepareDeliveryDependencies, usedPluginDependencies } from './delivery-dependency-setup.ts';
@@ -2808,6 +2810,9 @@ export class Panel {
 
   /** Opens a folder in Explorer or a file in its default app, in front of the browser (open-folder.ps1). */
   openInShell(target: string): void { projectOpenInShell(target); }
+
+  /** The folder the Domain field's Open folder button shows, and whether it exists; tests give their own known folders here. */
+  packageDataFolder(storage: PackageStorage): Promise<PackageDataFolder> { return packageDataFolder(storage); }
 
   /** Explicitly migrate an independent workspace app, retaining the diff in its job. */
   migrateRuntime(p: Project): Job {

@@ -12,7 +12,7 @@ import { menuKeyboard } from '../../design-system/enhancers/menu-keyboard.js';
 import { requireConsoleViews } from './console-views.js';
 import { hideSessionClosed, showSessionClosed } from './session-closed.js';
 import { observeUpdateActivation } from './update-activation.js';
-import { autoRestartsAfter } from './rebuild-dialog.ts';
+import { autoRestartsAfter, reviewTitle } from './rebuild-dialog.ts';
 import { announceUpdateNotice, showCarriedUpdateNotice } from './update-notice.js';
 import { toast } from '../../design-system/enhancers/toast.js';
 import { watchBackgroundFailures } from './background-failure.js';
@@ -88,11 +88,6 @@ export function maintenanceBlockers(activeKinds = [], { appRunning = false, appS
 
 /** Whether each action is needed, from the panel's own status routes. Reasons are short phrases, like the tooltips. */
 export const restartReason = panel => panel?.pluginRestartNeeded ? 'Restart the panel to load plugin services' : panel?.outdated ? 'Panel code changed' : '';
-export function updateReason(status) {
-  if (!status?.available) return '';
-  const roles = ['core', 'workspace'].filter(role => status[role]?.available);
-  return `New commits on ${roles.join(' and ') || 'the remote'}`;
-}
 
 /** Restart availability in More does not hide Update while the panel is idle. */
 export function visibleMaintenance({ update = false } = {}) { return update ? ['update'] : []; }
@@ -241,10 +236,21 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     repaint();
   };
   repaint();
-  let timer = 0, source = null, activation = null, updateRead = 0;
+  let timer = 0, source = null, activation = null, updateRead = 0, titled = { offer: '', title: '' }, titleRead = 0;
+  // Update's tooltip is the header its dialog opens on ("3 new changes"), from the list that dialog opens with; each offer's
+  // list is read once.
   const showUpdate = status => {
-    if (status.devSnapshot) doc.xrbUpdateUnavailable = true;
-    set('update', { needed: !!status.available, reason: updateReason(status) });
+    if (status?.devSnapshot) doc.xrbUpdateUnavailable = true;
+    if (!status?.available) { ++titleRead; set('update', { needed: false, reason: '' }); return; }
+    const offer = JSON.stringify(['core', 'workspace'].map(role => status[role]?.available ? status[role].tip ?? role : null)), known = titled.offer === offer ? titled.title : '';
+    set('update', { needed: true, reason: known || reviewTitle(null) });
+    if (known) return;
+    const reading = ++titleRead;
+    void (source ? read('/api/update/incoming') : Promise.resolve(null)).then(listed => {
+      if (reading !== titleRead) return;
+      if (listed?.ready) titled = { offer, title: reviewTitle(listed) };
+      set('update', { needed: true, reason: reviewTitle(listed) });
+    });
   };
   const read = (route, signal) => fetch(new URL(route, source), { cache: 'no-store', signal }).then(response => response.ok ? response.json() : null).catch(() => null);
   const readSession = (route, timeoutMs) => Promise.all([
@@ -411,7 +417,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   };
   let mounts = 0;
   const remove = () => { clearConnectionNotice(); clearInterval(timer); clearInterval(recoverTimer); activation?.dispose(); doc.removeEventListener('ds-events', watchStream); extensions?.dispose(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); resized.disconnect(); barView.dispose(); moreMenu.remove(); bar.remove(); doc.body.classList.remove('ds-has-status-bar'); delete doc.xrbStatusBar; };
-  const api = { bar, set, refresh, configure, syncBlocked, closeSession, connectionLost, noteRestartingUpdate, refreshExtensions,
+  const api = { bar, set, showUpdate, refresh, configure, syncBlocked, closeSession, connectionLost, noteRestartingUpdate, refreshExtensions,
     /** Whether the panel stopped and the page shows Session closed. */
     get sessionClosed() { return closed; },
     /** The console mounted with this bar (null until the bar knows the panel's origin). */

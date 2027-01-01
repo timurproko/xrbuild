@@ -83,7 +83,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   const ai = useAiSettings(model.ai?.projectId, model.ai?.locked || model.ai?.agentsEnabled === false);
   const aiDisabled = ai.locked;
   const packagingWarning = model.ai?.packageable && model.ai.agentsEnabled !== false && ai.enabled && !ai.services.servicesAbsent ? ai.liveAnswer?.packagingWarning : null;
-  const aiSwitch = ai.hasProviders ? <Switch bare name="ai-enabled" aria-label="AI" hint={aiDisabled ? undefined : ai.enabled ? 'Disable AI' : 'Enable AI'} keepHintOnClick checked={ai.enabled} disabled={aiDisabled}
+  const aiSwitch = ai.hasProviders ? <Switch name="ai-enabled" aria-label="AI" hint={aiDisabled ? undefined : ai.enabled ? 'Disable AI' : 'Enable AI'} keepHintOnClick checked={ai.enabled} disabled={aiDisabled}
     onChange={event => ai.setEnabled(event.currentTarget.checked)} /> : null;
   const configureHref = model.ai && model.ai.agentsEnabled !== false ? aiSettingsHref(ai.settings.storage ?? 'this-pc') : undefined;
   // Configure is the only link in the unconfigured state. Cached paint alone cannot show the header link on load.

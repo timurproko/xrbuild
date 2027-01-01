@@ -2,7 +2,6 @@
 import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runView } from '../../shared/models/run-page-model.ts';
 import { platformChoiceOf, selectPlatform, switchRunSettings } from '../../shared/models/platform-choice.ts';
 import { runEntryFor } from '../../shared/models/run-model.ts';
-import { toast } from '../../design-system/enhancers/toast.js';
 import { runFieldValues, runGroupValues } from '../../shared/models/run-settings-state.ts';
 import { saveRunChoice } from './run-params/run-edit.js';
 import { runPlatformOn } from '../../shared/models/portable-run-adapter.ts';
@@ -82,13 +81,9 @@ settingsActions = {
   },
   afterRender: (card) => watchStatusFields(card),
   restartPanel: () => { void restartPanel().catch(report); },
-  // A package makes its data folder on its first start, so before that the panel opens the nearest folder above it.
-  openDomainFolder(folder) {
-    const leaf = (path) => path.split('\\').filter(Boolean).at(-1) ?? path;
-    void api('POST', '/api/packages/open-data-folder', folder).then(({ folder: wanted, opened }) => {
-      if (opened !== wanted) toast({ id: 'domain-folder', title: 'Folder not created yet', message: `${leaf(wanted)} is created when the built app first starts. Opened ${leaf(opened)} instead.` });
-    }).catch(report);
-  },
+  // A built app makes its folder on its first start; until then the button is disabled and a press opens nothing.
+  checkDomainFolder: (folder) => api('GET', `/api/packages/data-folder?${new URLSearchParams({ domain: folder.domain, packageId: folder.packageId })}`).then(({ exists }) => exists, () => null),
+  openDomainFolder: (folder) => api('POST', '/api/packages/open-data-folder', folder).then(({ exists }) => exists, (e) => { report(e); return null; }),
 };
 
 previewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('app-preview-projection');

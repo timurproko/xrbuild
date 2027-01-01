@@ -101,7 +101,7 @@ export async function saveSettings(p, form, changedName, field = null) {
       const bounded = Math.min(range.max, Math.max(range.min, typed));
       patch = { cursorScale: Number((Math.round(bounded / range.step) * range.step).toFixed(1)) };
     } else {
-      // Ring with Dot on is the runtime's ring-dot; Dot's choice is remembered for when Ring comes back.
+      // Ring with dot (cursorDot on) is the runtime's ring-dot; the choice is remembered for when Ring comes back.
       const style = get('cursor'), dot = changedName === 'cursorDot' ? form.get('cursorDot') === 'on' : style === 'ring' && (form.has('cursorDot') ? form.get('cursorDot') === 'on' : rememberedCursorDot(p));
       if (changedName === 'cursorDot' || style === 'ring') rememberCursorDot(p, dot);
       patch = { cursor: style === 'ring' && dot ? 'ring-dot' : style };

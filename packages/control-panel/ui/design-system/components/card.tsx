@@ -1,4 +1,5 @@
 import type { HTMLAttributes, ReactNode } from 'react';
+import { Count } from './badge.tsx';
 import { join } from './types.ts';
 
 export interface CollapseButtonProps {
@@ -73,7 +74,7 @@ export function Collapsible({ name, label, headingId, bodyId, className, hidden,
   return (
     <section className={className} aria-labelledby={headingId} data-collapsible="" data-collapsed={collapsed ? '' : undefined} hidden={hidden}>
       <div className="collapse-heading" data-collapse-heading="">
-        <h2 id={headingId}>{heading}{count === undefined ? null : <>{' '}<span className="ds-tab-count" id={countId}>{count}</span></>}</h2>
+        <h2 id={headingId}>{heading}{count === undefined ? null : <>{' '}<Count id={countId}>{count}</Count></>}</h2>
         <CollapseButton name={name} controls={bodyId} collapsed={collapsed} onToggle={onToggle} label={label} />
       </div>
       {children}

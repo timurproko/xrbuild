@@ -25,17 +25,17 @@ const TEXT_LINES = `el => { const range = document.createRange(); range.selectNo
 // The type the time is drawn in: everything that decides how its text looks.
 const TYPE = `el => { const s = getComputedStyle(el); return { fontFamily: s.fontFamily, fontSize: s.fontSize, fontWeight: s.fontWeight, fontStyle: s.fontStyle, color: s.color, fontVariantNumeric: s.fontVariantNumeric, letterSpacing: s.letterSpacing, lineHeight: s.lineHeight, textTransform: s.textTransform }; }`;
 
-interface Row { group: string; name: string; hasTime: boolean; lines: number; valueOnFirstLine: boolean; hasDetails: boolean; detailsBaseline: number | null; timeBaseline: number; timeRight: number; valueRight: number; timeBelowTitle: boolean; timeOnSummary: boolean; timeAboveCode: boolean | null }
+interface Row { group: string; name: string; hasTime: boolean; lines: number; hasValue: boolean; hasDetails: boolean; detailsBaseline: number | null; timeBaseline: number; timeRight: number; rowRight: number; titleRight: number; gap: number; timeBelowTitle: boolean; timeOnSummary: boolean; timeAboveCode: boolean | null }
 const ROWS = `(() => {
   const baseline = ${BASELINE}, lines = ${TEXT_LINES};
   return Array.from(document.querySelectorAll('dialog[open] .ds-update-changes .list'), list => Array.from(list.querySelectorAll(':scope > .item'), item => {
     const title = item.querySelector('.title'), value = item.querySelector('.value'), time = item.querySelector('.job-time'), summary = item.querySelector('details > summary');
     if (!time) return { group: list.getAttribute('aria-label'), name: title.textContent, hasTime: false };
-    const titleLines = lines(title), first = titleLines[0], valueBox = lines(value)[0], timeBox = lines(time).at(-1), code = item.querySelector('details[open] .ds-copy-block');
+    const titleLines = lines(title), timeBox = lines(time).at(-1), code = item.querySelector('details[open] .ds-copy-block'), style = getComputedStyle(item);
     return { group: list.getAttribute('aria-label'), name: title.textContent, hasTime: true, lines: titleLines.length,
-      valueOnFirstLine: valueBox.top + valueBox.height / 2 > first.top && valueBox.top + valueBox.height / 2 < first.bottom,
+      hasValue: !!value, rowRight: item.getBoundingClientRect().right - parseFloat(style.paddingRight), titleRight: title.getBoundingClientRect().right, gap: parseFloat(style.columnGap),
       hasDetails: !!summary, detailsBaseline: summary ? baseline(summary) : null, timeBaseline: baseline(time),
-      timeRight: timeBox.right, valueRight: valueBox.right, timeBelowTitle: timeBox.top >= titleLines.at(-1).bottom - 1,
+      timeRight: timeBox.right, timeBelowTitle: timeBox.top >= titleLines.at(-1).bottom - 1,
       timeOnSummary: !!summary && time.parentElement === summary,
       timeAboveCode: code ? timeBox.bottom <= code.getBoundingClientRect().top : null };
   })).flat();
@@ -46,21 +46,25 @@ function assertJobsRows(rows: Row[], width: number) {
   for (const row of rows) {
     const at = `${width} px, ${row.name}`;
     assert.ok(row.hasTime, `${at}: the time is drawn as a Jobs time`);
-    assert.ok(row.valueOnFirstLine, `${at}: the number shares the title's first line`);
-    assert.ok(Math.abs(row.timeRight - row.valueRight) <= 1, `${at}: the time ends at the number's right edge (${row.timeRight} against ${row.valueRight})`);
+    assert.equal(row.hasValue, false, `${at}: nothing stands at the right of the title`);
+    assert.ok(row.rowRight - row.titleRight <= row.gap + 1, `${at}: the title runs across the row (${row.titleRight} against ${row.rowRight})`);
+    assert.ok(Math.abs(row.timeRight - row.rowRight) <= 1, `${at}: the time ends at the row's right edge (${row.timeRight} against ${row.rowRight})`);
     assert.ok(row.timeBelowTitle, `${at}: the time is on the line under the title`);
     if (row.hasDetails) {
       assert.ok(row.timeOnSummary, `${at}: the time is on the Details line`);
       assert.ok(Math.abs(row.timeBaseline - row.detailsBaseline!) < 0.5, `${at}: Details and the time share a baseline (${row.detailsBaseline} against ${row.timeBaseline})`);
     }
   }
+  // The captain's ask: "make name shown as #XXX {title}". The number leads the title in its own line and type; a change
+  // without a pull request shows its name alone.
+  assert.deepEqual(rows.map(row => row.name.match(/^#\d+ /)?.[0] ?? row.name), ['#101 ', '#99 ', '#12 ', 'chore(example): rename the sample folder'], `${width} px: each number leads its title`);
   // The fixture's Workspace changes have no Details, so their time stands alone on the second line.
   assert.ok(rows.some(row => row.hasDetails) && rows.some(row => !row.hasDetails), `${width} px: rows with and without Details`);
   assert.ok(rows.some(row => row.lines > 1), `${width} px: a long title wraps`);
 }
 
 // The captain's ask for the Update review: "Make alignment for min ago with details as we have in drawe and make it uses
-// same text style as in jobs seconds". Each change is a Jobs row: its number on the title's first line, Details and how long
+// same text style as in jobs seconds". Each change is a Jobs row: its number leading its title, Details and how long
 // ago it merged on the next, the time at the right edge in the very type the Jobs drawer draws a job's seconds in.
 test('each Update change is laid out as a Jobs row, its time on the Details line in the Jobs time type, wide and narrow', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const base = await panelUrl(t);

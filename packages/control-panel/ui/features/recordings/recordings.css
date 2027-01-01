@@ -101,4 +101,3 @@ button.ds-run-button.shot-camera:is([data-mode="hands"], .recorder-record) svg {
 /* The console header uses max-content sides, which would push the middle slot off center; equal sides keep the filters centered on the header. */
 .ds-console > .ds-tab-toolbar:has(> .ds-tab-toolbar-center > [id$="-recordings-center"]:not([hidden]):not(:empty)) { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
 
-.rec-capture-menu button[aria-checked="true"]::after { content: '✓'; color: var(--ds-interactive); margin-left: var(--ds-space-12); }

@@ -4,10 +4,10 @@ import { standaloneEnvironment, windowsKnownFolder } from '@xr-build/pc-checks/i
 import type { PackageStorage } from './package-storage.ts';
 
 export interface PackageDataFolder {
-  /** Where the package keeps its data. */
+  /** The folder the Domain field's Open folder button shows. */
   folder: string;
-  /** The folder to show: `folder` itself, or the nearest folder above it that exists. */
-  opened: string;
+  /** Whether it exists; a missing folder is never made or replaced by a folder above it. */
+  exists: boolean;
 }
 
 export type KnownFolder = (low: boolean) => Promise<string>;
@@ -28,14 +28,13 @@ const cachedKnownFolder: KnownFolder = low => {
 const isDirectory = (folder: string) => fs.stat(folder).then(stat => stat.isDirectory(), () => false);
 
 /**
- * The data folder of a new Windows package, laid out as the host lays it out (knownStorageDir in native/host/src/log.cpp),
- * and the nearest of it and its parents that exists. Nothing is created: the host makes the folder, with its ownership
- * marker, on the package's first start.
+ * The folder the Domain field's Open folder button shows, laid out as the host lays out a new Windows package's data
+ * (knownStorageDir in native/host/src/log.cpp): the Domain's own folder, which holds each of its apps' folders, or the
+ * package's folder under Apps where it has no Domain. Nothing is created: the host makes the package's folder, with its
+ * ownership marker, on the package's first start.
  */
 export async function packageDataFolder(storage: PackageStorage, knownFolder: KnownFolder = cachedKnownFolder): Promise<PackageDataFolder> {
   const base = await knownFolder(storage.domain !== null);
-  const folder = path.join(base, storage.domain ?? 'Apps', storage.packageId);
-  let opened = folder;
-  while (opened !== base && !await isDirectory(opened)) opened = path.dirname(opened);
-  return { folder, opened };
+  const folder = storage.domain === null ? path.join(base, 'Apps', storage.packageId) : path.join(base, storage.domain);
+  return { folder, exists: await isDirectory(folder) };
 }

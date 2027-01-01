@@ -3,7 +3,7 @@ import {openFloating} from '../../design-system/design-system.js';
 import {isRetiredHandsTool} from '../../shared/models/hands-routes.ts';
 import {rebuildHostInPlace,updateInPlace} from '../console/rebuild-dialog.ts';
 import {mountAppRunHeader} from '../apps/app-run-header.js';
-import {mountStatusBar,updateReason} from '../console/status-bar.js';
+import {mountStatusBar} from '../console/status-bar.js';
 import {isPanelUnavailable} from '../../shared/models/panel-availability.ts';
 import { waitForRestart } from './restart-wait.js';
 import { beginAway, endAway, watchRestart, watchingRestart } from './panel-away.js';
@@ -91,7 +91,7 @@ export function renderNavigationMenu(menu,{origin,tools=[],current='projects',in
 }
 /** Shared advisory indicator: the status bar's Update shows in its colour while new commits are available. */
 export function renderRemoteUpdate(menu, status) {
-  menu.ownerDocument.xrbStatusBar?.set('update', { needed: !!status?.available, reason: updateReason(status) });
+  menu.ownerDocument.xrbStatusBar?.showUpdate(status);
 }
 const readRestartPing = safe => fetch(new URL('/api/ping', safe), { cache: 'no-store', signal: AbortSignal.timeout(2000) })
   .then(r => r.ok ? r.json() : null).catch(() => null);

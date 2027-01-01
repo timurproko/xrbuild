@@ -32,7 +32,7 @@ function ControllerSwitch({ f }: { f: NonNullable<PointerModel['controller']> })
   // Each redraw shows the saved value, so a save that fails puts the switch back.
   useLayoutEffect(() => { if (input.current) input.current.checked = f.checked; });
   const hint = 'Draws a model of each controller, its buttons moving. Its ray is chosen in Ray pointer, Mode.';
-  return <Switch bare ref={input} {...f.attributes} aria-label={f.label} aria-description={hint} hint={hint} defaultChecked={f.checked} disabled={f.disabled} />;
+  return <Switch ref={input} {...f.attributes} aria-label={f.label} aria-description={hint} hint={hint} defaultChecked={f.checked} disabled={f.disabled} />;
 }
 
 function Pointer({ model }: SectionProps) {
