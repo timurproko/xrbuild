@@ -40,7 +40,7 @@ export default definePage({
   ],
   usage: {
     import: "import { mountPresetMenu } from '/features/shell/preset-menu.js';\nimport { PresetActions, PresetList, PresetMenu, PresetNotice, PresetSave } from '/design-system/composites/index.ts';",
-    code: "// mountPresetMenu draws <PresetMenu> with <PresetList> or <PresetNotice> for its rows, <PresetActions> for a right-clicked row\n// and <PresetSave> in its Save preset dialog\nmountPresetMenu(slot, { load, mutate, reset, protectedId: 'default', label: 'Run presets' });",
+    code: "// Built-in rows can be save targets without being renameable or deletable.\n// A built-in row with workspaceOverride offers Restore shipped preset in its row menu.\nmountPresetMenu(slot, { load, mutate, reset, protectedId: 'default', label: 'Run presets' });",
     live: <Presets selected="default" />,
   },
 });

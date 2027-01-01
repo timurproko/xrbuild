@@ -204,7 +204,7 @@ let showedLive;
 export const liveProjectsShown = new Promise(resolve => { showedLive = resolve; });
 
 let lastAnswer = null;
-/** The last project list the panel answered and the page showed: what an Update's new page draws before it reads (last-known.js). */
+/** The last project list the panel answered and the page showed: what an Update's new page draws before it reads (last-known.ts). */
 export const knownProjectsAnswer = () => lastAnswer;
 
 /** How long the first load waits for a panel that is still starting or restarting before it shows the failure. */
@@ -247,7 +247,7 @@ async function loadProjectsOnce(afterDiscovery) {
 
 /**
  * Draws the apps an Update's new page knew from the page before it, at once: the selected app's Run and Build views come
- * seeded (last-known.js), so nothing waits for the panel. The panel's own answer replaces them when it comes.
+ * seeded (last-known.ts), so nothing waits for the panel. The panel's own answer replaces them when it comes.
  */
 export function showKnownProjects(r) {
   const sequence = ++projectsLoadSequence;

@@ -80,9 +80,10 @@ highlights an input on hover and focus, opens its menu when the drawn input is c
 same Display card through `showSettingsCard` and that call, with a sample headset app. It shows Output and Input before the
 Controller section; the Running sample leaves those dropdowns available while the bindings are read-only.
 
-`mountPresetMenu()` also takes `readOnlyIds` (presets that cannot be renamed, deleted or moved), `customValues: false`
-(no Custom row, Save preset or Reset) and `confirmText(id)` for the delete confirmation; the controller presets use only `confirmText`, since every preset is
-editable.
+`mountPresetMenu()` takes `readOnlyIds` for records that cannot be renamed, deleted or overwritten, `customValues: false`
+for menus without Custom, Save preset or Reset, and `confirmText(id)` for the delete confirmation. The shared menu keeps
+reordering available for protected rows. Built-in Run rows can be overwritten, and a row with a `workspaceOverride`
+offers Restore shipped preset in place of Delete.
 
 ## Names, presets and portable controls
 
@@ -191,7 +192,7 @@ before `hands.ts` runs. `#hands-app` is `display: contents`, so the header and w
 
 - `Toast`: one notice (`div.ds-toast`, tone, title, message, up to two actions, Dismiss). `enhancers/toast.js` keeps the layer, the timers, de-duplication by `id` and the `toast()`, `closeToast()` and `listenForToasts()` calls the panel's scripts use, and draws each notice with `Toast`.
 - `ContextMenu`: a floating `Menu` placed at a point, closed by an outside press or Escape, in the host a modal dialog or fullscreen element needs (the Hands view display menu). The Apps version menu and the preset row actions are `Menu` and `PresetActions`, placed by the same floating code.
-- `PresetMenu`, `PresetList`, `PresetNotice`, `PresetActions`, `PresetSave`: the Presets button, its rows, the loading or failure notice with Retry, the Rename, Duplicate and Delete actions, and the Save preset form. `mountPresetMenu()` keeps the state and persistence and draws a snapshot with them, so Run presets, Hands, Debug and Controllers share one menu.
+- `PresetMenu`, `PresetList`, `PresetNotice`, `PresetActions`, `PresetSave`: the Presets button, its rows, the loading or failure notice with Retry, the row actions (Rename, Duplicate, Delete or Restore shipped preset), and the Save preset form. `mountPresetMenu()` keeps the state and draws a snapshot with them, so Run presets, Hands and Debug share one menu.
 - `LoadingStatus` and `ReloadingItems`: the content of the page Loading card (shown only for a load that outlasts the shared delay) and of the status bar's Reloading label. The page HTML declares both so they paint before React loads, and React takes them over afterwards.
 - `Dependencies`: the Desktop setup checklist of steps and one build-tools group with a single Install or Repair button; `desktopChecklistRows(status)` in `desktop-setup.js` turns the host's status into its rows.
 - `ErrorDialog`: the body of the shared error dialog (title, message, bounded copyable details, Close, Retry, Restart); `error-dialog.js` keeps the queue and the `<dialog>`.

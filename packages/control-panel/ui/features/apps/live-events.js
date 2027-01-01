@@ -8,7 +8,7 @@ import { renderRun } from './host-run.js';
 import { activePublicationJob, finishPublicationJob, handPresetStatus, hydrateRunOverrides, lockSavedSettingsWhileRunning, platformFlow, publicationJobTarget, releaseRunSurfacePins, reportPublicationFailure, selected, setPublicationJobView } from './detail.js';
 import { renderDetail } from './workflow.js';
 import { allProjects, endUpdateHold, heldForUpdate, holdForUpdate, liveProjectsShown, loadHost, loadMonitors, loadPackages, loadPanelFreshness, loadPlugins, loadProjects, loadRun, reloadProjectsInBackground, loadWorkspace, quietJobs, updateRestartPhase } from './loading.js';
-import { dropLastKnown, keepLastKnown, showLastKnown, takeLastKnown } from './last-known.js';
+import { dropLastKnown, keepLastKnown, showLastKnown, takeLastKnown } from './last-known.ts';
 import { renderProjects } from './projects-list.js';
 import { loadManagedPlugins, renderSettingsViews, showPage } from '../plugins/plugin-manager.ts';
 import { finishPackageSetup, showProgressDialog, loadNavigation, openJobInActivity, rebuildHost, restartPanel, updateBoth } from './header.js';

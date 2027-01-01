@@ -4,9 +4,10 @@
 // and replaces them as the panel answers. Start, Build and Publish show Refreshing meanwhile (state.lastKnown), so do Output
 // and Input until their own lists are read (state.knownLists), and Restarting stays up until the reads have loaded.
 import { activity, buildSettings, knownProjectIcons, runSettings, seedProjectIcons } from './api.js';
-import { state } from './core.js';
+import { state as panelState } from './core.js';
 import { knownProjectsAnswer, showKnownProjects } from './loading.js';
 
+const state: any = panelState;
 const KEY = 'panel.lastKnownApps';
 // As long as a restart handoff is honoured (page-loading.js): an older one belongs to another restart.
 const MAX_AGE_MS = 120000;
@@ -15,7 +16,7 @@ const MAX_AGE_MS = 120000;
  * Kept in sessionStorage before the page leaves: a page loaded out of sight gets a copy of it when its load begins
  * (background-swap.js), and a page loaded the held way reads the tab's own.
  */
-export function keepLastKnown(view = window) {
+export function keepLastKnown(view: Window = window) {
   const projects = knownProjectsAnswer();
   if (!projects) return;
   // Without the values (a full quota, an icon the canvas refuses) the new page waits for its reads, as before.
@@ -31,7 +32,7 @@ export function keepLastKnown(view = window) {
 }
 
 /** Taken once: the values are for the one page the restart loads. */
-export function takeLastKnown(view = window) {
+export function takeLastKnown(view: Window = window): any {
   try {
     const known = JSON.parse(view.sessionStorage.getItem(KEY) ?? 'null');
     view.sessionStorage.removeItem(KEY);
@@ -40,12 +41,12 @@ export function takeLastKnown(view = window) {
 }
 
 /** Drops what a page loaded out of sight took from its copy but the tab still holds once that page shows. */
-export function dropLastKnown(view = window) {
+export function dropLastKnown(view: Window = window) {
   try { view.sessionStorage.removeItem(KEY); } catch { /* Nothing kept. */ }
 }
 
 /** Draws the page from the values the page before it knew. False when they cannot be drawn: the page then waits for its reads. */
-export async function showLastKnown(known) {
+export async function showLastKnown(known: any) {
   try {
     state.repo = known.repo ?? state.repo;
     state.workspace = known.workspace ?? state.workspace;

@@ -13,18 +13,20 @@ import { isRunPlatform, plainList, plainRecord, pluginBlockId, portablePluginReg
 import { parsePortableRunValues, type PortableRunValues, type RunPlatform } from './portable-run-values.ts';
 import { liveId } from './projects.ts';
 
-/** `builtIn`: only its id can be saved in the order; its name, values and identity are always supplied by the panel. */
-export interface PortableRunPreset<P extends RunPlatform = RunPlatform> { id: string; name: string; values: PortableRunValues<P>; builtIn?: true }
+export interface PortableRunPreset<P extends RunPlatform = RunPlatform> {
+  id: string; name: string; values: PortableRunValues<P>; builtIn?: true; workspaceOverride?: true;
+}
 export type PortableRunLists = { [P in RunPlatform]: PortableRunPreset<P>[] };
 type RunOrder = Record<RunPlatform, string[]>;
+type RunOverrides = Record<RunPlatform, Record<string, PortableRunValues>>;
 /** A detached snapshot. The presentation order never changes which equal-valued preset wins a match. */
-export interface PortableRunLibrary { version: 1; revision: string; lists: PortableRunLists; order: RunOrder; matchOrder: RunOrder }
+export interface PortableRunLibrary { version: 1; revision: string; lists: PortableRunLists; overrides: RunOverrides; order: RunOrder; matchOrder: RunOrder }
 /** Edit values stay unknown until checked. `overwrite` replaces values only; `reorder` needs every id of the platform's list once. */
 export type LibraryEdit =
   | { action: 'add'; name: unknown; values: unknown }
   | { action: 'overwrite'; id: string; values: unknown }
   | { action: 'rename'; id: string; name: unknown }
-  | { action: 'delete'; id: string }
+  | { action: 'delete' | 'restore'; id: string }
   | { action: 'reorder'; order: readonly string[] };
 
 const MAX_PRESETS = 64, MAX_ORDER = MAX_PRESETS + 64, LIBRARY_BYTES = 256 * 1024;
@@ -42,12 +44,11 @@ function platformOf<P extends RunPlatform>(platform: P): P {
 function revisionOf(value: unknown, field: string): string {
   return typeof value === 'string' ? value : invalid(`${field} revision required`);
 }
-/** A stored preset's id: the only kind a library edit names. */
+/** An ordinary workspace preset has a different identity from a shipped row, even when it copies that row's values. */
 function presetId(value: unknown): string {
-  if (typeof value === 'string' && BUILT_IN_RUN_PRESET_ID.test(value)) return invalid('A built-in Run preset cannot be changed; duplicate it to make one of your own');
+  if (typeof value === 'string' && BUILT_IN_RUN_PRESET_ID.test(value)) return invalid('A built-in Run preset cannot be renamed or deleted');
   return typeof value === 'string' && PRESET_ID.test(value) ? value : invalid('Run preset id is invalid');
 }
-/** A stored or a built-in preset's id: what an Apply or a working copy's hint may name. */
 function anyPresetId(value: unknown): string {
   return typeof value === 'string' && BUILT_IN_RUN_PRESET_ID.test(value) ? value : presetId(value);
 }
@@ -120,16 +121,28 @@ function parseLibrary(raw: Record<string, unknown>) {
     // Unknown ids from removed built-ins drop out. Newly available presets follow the saved order.
     return [...saved.filter(id => known.includes(id)), ...known.filter(id => !saved.includes(id))];
   });
-  return { lists, order };
+  const stored = raw.overrides === undefined ? {} : plainRecord(raw.overrides, 'Overrides', RUN_PLATFORMS);
+  const overrides = platforms(platform => {
+    const entries = stored[platform] === undefined ? [] : Object.entries(plainRecord(stored[platform], 'Preset overrides'));
+    if (entries.length > MAX_ORDER) return invalid('Too many built-in Run preset overrides');
+    const own: RunOverrides[RunPlatform] = {};
+    // Keep well-formed overrides of retired ids without displaying them, in case a later version ships those ids again.
+    for (const [id, value] of entries) {
+      if (!BUILT_IN_RUN_PRESET_ID.test(id)) return invalid('Built-in Run preset id is invalid');
+      own[id] = parseSavedValues(platform, value);
+    }
+    return own;
+  });
+  return { lists, order, overrides };
 }
-const libraryOf = (file: PortableFile, bytes: Buffer | null) => bytes ? decode(file, bytes, parseLibrary, ['lists', 'order'])
-  : { lists: { browser: [], desktop: [], headset: [] } as PortableRunLists, order: platforms(platform => builtInRunPresets(platform).map(preset => preset.id)) };
-function libraryView(revision: string, { lists, order }: ReturnType<typeof libraryOf>): PortableRunLibrary {
+const libraryOf = (file: PortableFile, bytes: Buffer | null) => bytes ? decode(file, bytes, parseLibrary, ['lists', 'order', 'overrides'])
+  : parseLibrary({ lists: { browser: [], desktop: [], headset: [] } });
+function libraryView(revision: string, { lists, order, overrides }: ReturnType<typeof libraryOf>): PortableRunLibrary {
   const own = <P extends RunPlatform>(platform: P): PortableRunLists[P] => {
     const byId = new Map(lists[platform].map(preset => [preset.id, preset]));
     return order[platform].flatMap(id => byId.has(id) ? [byId.get(id)!] : []) as PortableRunLists[P];
   };
-  return { version: 1, revision, lists: { browser: own('browser'), desktop: own('desktop'), headset: own('headset') }, order,
+  return { version: 1, revision, lists: { browser: own('browser'), desktop: own('desktop'), headset: own('headset') }, order, overrides,
     matchOrder: platforms(platform => [...builtInRunPresets(platform), ...lists[platform]].map(preset => preset.id)) };
 }
 
@@ -138,20 +151,24 @@ export async function readPortableRunLibrary(core: string, workspace: string): P
   const file = libraryFile(core, workspace), { bytes, revision } = await readPortableFile(file);
   return libraryView(revision, libraryOf(file, bytes));
 }
+function effectivePreset(preset: PortableRunPreset, overrides: RunOverrides[RunPlatform]): PortableRunPreset {
+  const values = preset.builtIn ? overrides[preset.id] : undefined;
+  return values === undefined ? preset : { ...preset, values, workspaceOverride: true };
+}
 export function portableRunPresets(library: PortableRunLibrary, platform: RunPlatform): PortableRunPreset[] {
   const byId = new Map<string, PortableRunPreset>([...builtInRunPresets(platform), ...library.lists[platform]].map(preset => [preset.id, preset]));
-  return library.order[platform].map(id => byId.get(id)!);
+  return library.order[platform].map(id => effectivePreset(byId.get(id)!, library.overrides[platform]));
 }
 
 type CheckedEdit = { action: LibraryEdit['action']; name?: string; values?: PortableRunValues; id?: string; order?: string[] };
 function checkEdit(platform: RunPlatform, edit: LibraryEdit): CheckedEdit {
-  const keys = { add: ['name', 'values'], overwrite: ['id', 'values'], rename: ['id', 'name'], delete: ['id'], reorder: ['order'] };
+  const keys = { add: ['name', 'values'], overwrite: ['id', 'values'], rename: ['id', 'name'], delete: ['id'], restore: ['id'], reorder: ['order'] };
   const { action } = plainRecord(edit, 'Run preset edit');
   if (typeof action !== 'string' || !Object.hasOwn(keys, action)) return invalid('Run preset action is invalid');
   const expected = keys[action as LibraryEdit['action']], source = plainRecord(edit, 'Run preset edit', ['action', ...expected]);
   return {
     action: action as LibraryEdit['action'],
-    ...(expected.includes('id') ? { id: presetId(source.id) } : {}),
+    ...(expected.includes('id') ? { id: (action === 'overwrite' || action === 'restore' ? anyPresetId : presetId)(source.id) } : {}),
     ...(expected.includes('name') ? { name: nameOf(source.name) } : {}),
     ...(expected.includes('values') ? { values: parsePortableRunValues(platform, source.values) } : {}),
     ...(expected.includes('order') ? { order: plainList(source.order, 'Order', MAX_ORDER).map(anyPresetId) } : {}),
@@ -178,24 +195,34 @@ function applyEdit(platform: RunPlatform, list: PortableRunPreset[], edit: Check
  * One edit of one platform's list against the current revision; other lists and every app's working copy stay as they are. Without
  * a registry no new or changed plugin value is accepted, while untouched blocks of unavailable owners are kept.
  */
-export async function mutatePortableRunLibrary<P extends RunPlatform>(core: string, workspace: string, platform: P,
+export async function mutatePortableRunLibrary(core: string, workspace: string, platform: RunPlatform,
   revision: string, edit: LibraryEdit, registry: PortablePluginRegistry = NO_PLUGINS): Promise<PortableRunLibrary & { createdId?: string }> {
   const checked = input(() => { platformOf(platform); revisionOf(revision, 'Run preset library'); return checkEdit(platform, edit); });
   const file = libraryFile(core, workspace);
   let createdId: string | undefined, saved: ReturnType<typeof libraryOf>;
   const committed = await replacePortableFile([{ file, revision }], ([current]) => {
-    const { lists, order } = libraryOf(file, current);
+    const { lists, order, overrides } = libraryOf(file, current);
     // The checked action, never the caller's object: it may change while this call waits for the lock.
     if (checked.action === 'reorder') {
       const next = checked.order!, known = new Set(order[platform]);
       if (next.length !== known.size || new Set(next).size !== next.length || !next.every(id => known.has(id))) throw new HttpError(400, 'Order must contain every preset of this platform exactly once');
       order[platform] = next;
+    } else if (checked.action === 'restore' || checked.id && BUILT_IN_RUN_PRESET_ID.test(checked.id)) {
+      const id = checked.id!, shipped = builtInRunPreset(platform, id), own = overrides[platform];
+      if (!shipped) throw new HttpError(404, 'Built-in Run preset is missing from this platform');
+      if (checked.action === 'restore') {
+        if (!Object.hasOwn(own, id)) throw new HttpError(404, 'The Run preset has no workspace override');
+        delete own[id];
+      } else {
+        authorizePlugins(platform, checked.values!, own[id] ?? shipped.values, registry);
+        own[id] = checked.values!;
+      }
     } else {
       createdId = applyEdit(platform, lists[platform] as PortableRunPreset[], checked, registry);
       if (createdId) order[platform].push(createdId);
       if (checked.action === 'delete') order[platform] = order[platform].filter(id => id !== checked.id);
     }
-    const bytes = encode({ lists, order });
+    const bytes = encode({ lists, order, ...(Object.values(overrides).some(own => Object.keys(own).length) ? { overrides } : {}) });
     saved = libraryOf(file, bytes); // checked, and detached from the caller, before anything is written
     return bytes;
   });
@@ -341,8 +368,8 @@ export async function writePortableRunWorkingCopy<P extends RunPlatform>(workspa
 /**
  * Apply a saved preset: copy its values, as stored, to the same platform of this app. Both revisions must be current, and the library
  * stays locked until the copy is committed. This is the only way to store plugin blocks whose owner is unavailable, because they come
- * from the checked library and not from the caller; it does not admit them for running or shipping. A built-in preset of the
- * platform is copied without the library, which it is not part of; only the working revision must be current then.
+ * from the checked library and not from the caller; it does not admit them for running or shipping. Built-ins use the same
+ * library revision because a workspace override may have changed since the row was shown.
  */
 export async function copyPortableRunPresetToWorkingCopy<P extends RunPlatform>(workspace: string, app: PortableRunAppScope, platform: P,
   source: { presetId: string; libraryRevision: string }, workingRevision: string): Promise<PortableRunWorkingCopy> {
@@ -351,18 +378,12 @@ export async function copyPortableRunPresetToWorkingCopy<P extends RunPlatform>(
     const { presetId: id, libraryRevision } = plainRecord(source, 'Run preset source', ['presetId', 'libraryRevision']);
     return { id: anyPresetId(id), revision: revisionOf(libraryRevision, 'Run preset library') };
   });
-  if (BUILT_IN_RUN_PRESET_ID.test(from.id)) {
-    const preset = builtInRunPreset(platform, from.id);
-    if (!preset) throw new HttpError(404, 'Run preset is missing from this platform');
-    return commitEntries(workspace, scope, workingRevision, [], entries => {
-      (entries as Partial<Record<RunPlatform, PortableRunEntry>>)[platform] = { values: preset.values, previousPresetId: preset.id };
-    });
-  }
   const library = libraryFile(scope.core, workspace);
   return commitEntries(workspace, scope, workingRevision, [{ file: library, revision: from.revision }], (entries, [bytes]) => {
-    const preset = (libraryOf(library, bytes).lists[platform] as PortableRunPreset[]).find(entry => entry.id === from.id);
+    const { lists, overrides } = libraryOf(library, bytes);
+    const preset = builtInRunPreset(platform, from.id) ?? (lists[platform] as PortableRunPreset[]).find(entry => entry.id === from.id);
     if (!preset) throw new HttpError(404, 'Run preset is missing from this platform');
-    (entries as Partial<Record<RunPlatform, PortableRunEntry>>)[platform] = { values: preset.values, previousPresetId: preset.id };
+    (entries as Partial<Record<RunPlatform, PortableRunEntry>>)[platform] = { values: effectivePreset(preset, overrides[platform]).values, previousPresetId: preset.id };
   });
 }
 

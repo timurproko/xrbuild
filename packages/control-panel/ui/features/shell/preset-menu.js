@@ -8,7 +8,8 @@ const { bindPresetReorder, drawPresetMenu, drawPresetSave } = typeof document ==
  * the button shows a dot. Presets are overwritten only through Save preset, whose dialog calls `mutate('save', { id })`
  * for an existing preset or `mutate('save', { name })` for a new one.
  * `readOnlyIds` (a Set), and listed presets marked `readOnly: true`, cannot be renamed, deleted or overwritten by
- * Save preset; they can be chosen and duplicated. `protectedId` cannot be renamed or deleted. Every listed preset can be reordered. With
+ * Save preset; they can be chosen and duplicated. `protectedId` and `builtIn` rows cannot be renamed or deleted, but can be
+ * overwritten. A `workspaceOverride` on a built-in row can be restored. Every listed preset can be reordered. With
  * `customValues: false` the menu only chooses and manages presets: no Custom row, Save preset… or Reset to defaults.
  * `confirmText(id)` words a preset's delete confirmation (default "Confirm delete").
  * With `bound`, an action acts on exactly what was shown when it was taken: a row on the list it was drawn from, the Save
@@ -26,7 +27,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   // The components are drawn with the same name every time: after this draw the script alone keeps the button's label,
   // tooltip and state attributes (sync), and an unchanged prop makes React write nothing over them.
   const initialName = name(), drawMenu = drawPresetMenu(slot);
-  let notice = null, contextView = null;
+  let notice = null, contextView = null, contextSnapshot = null;
   const view = () => {
     const edit = editing, pending = menu && edit ? menu.querySelector('[data-preset-id]') ?? menu : null;
     return { classPrefix, name: initialName, content: notice ?? (state ? 'rows' : 'none'), selected: state?.selected, custom: isCustom(), withActions: customValues,
@@ -49,8 +50,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   const reorder = bindPresetReorder(menu, { ids: () => shown?.presets.map(preset => preset.id) ?? [], allowed: () => !busy && !editing && !menu.hidden,
     begin: () => { context.hidden = true; }, commit: move => perform('reorder', move), signal });
   const isCustom = () => customValues && !!state && !state.presets.some(p => p.id === state.selected);
-  const readOnly = id => readOnlyIds.has(id) || !!state?.presets.find(p => p.id === id)?.readOnly;
-  const locked = id => id === protectedId || readOnly(id);
+  const readOnly = preset => readOnlyIds.has(preset.id) || !!preset.readOnly;
   /** The button's dot and label follow custom values; the last preset in use is where Save preset starts. */
   function sync() {
     if (state && !isCustom()) origin = state.selected; else if (origin && !state?.presets.some(p => p.id === origin)) origin = null;
@@ -74,7 +74,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   }
   const placement = () => ({ anchor: button, align: 'end' });
   const uniqueName = base => { let name = base.slice(0, maxName), n = 2; while (state.presets.some(p => p.name === name)) { const suffix = ` ${n++}`; name = base.slice(0, maxName - suffix.length) + suffix; } return name; };
-  function close() { reorder.clear(); menu.hidden = context.hidden = true; editing = null; contextId = null; button.setAttribute('aria-expanded', 'false'); }
+  function close() { reorder.clear(); menu.hidden = context.hidden = true; editing = null; contextId = contextSnapshot = null; button.setAttribute('aria-expanded', 'false'); }
   function syncScope() {
     const next = scope();
     if (next === scopedTo) return false;
@@ -172,8 +172,11 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   menu.addEventListener('keydown', event => { if (!reorder.key(event)) keys(event, menu); }, { signal });
   menu.addEventListener('contextmenu', event => {
     const item = event.target.closest('[data-preset-id]'); if (!item || busy) return;
-    event.preventDefault(); contextId = item.dataset.presetId;
-    contextView = { locked: locked(contextId) }; draw();
+    event.preventDefault(); contextId = item.dataset.presetId; contextSnapshot = shown;
+    const preset = shown.presets.find(p => p.id === contextId); if (!preset) return;
+    const readonly = readOnly(preset);
+    contextView = { locked: contextId === protectedId || !!preset.builtIn || readonly,
+      restoreShipped: !!preset.builtIn && !!preset.workspaceOverride && !readonly }; draw();
     context.hidden = false; positionFloating(context, { x: event.clientX, y: event.clientY }); context.querySelector('button:not(:disabled):not([hidden])')?.focus();
   }, { signal });
   context.addEventListener('keydown', event => keys(event, context), { signal });
@@ -183,6 +186,8 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     if (operation === 'delete' && confirmDelete && item.dataset.confirmed === undefined) { contextView = { ...contextView, confirmText: confirmText(id) }; draw(); return; }
     const preset = state.presets.find(p => p.id === id); if (!preset) return;
     context.hidden = true; contextId = null;
+    const snapshot = contextSnapshot; contextSnapshot = null;
+    if (operation === 'restore') { void perform(operation, { id, context: snapshot }); return; }
     if (operation === 'rename') { const source = [...menu.querySelectorAll('[data-preset-id]')].find(row => row.dataset.presetId === id), style = doc.defaultView.getComputedStyle(source); editing = { mode: 'rename', id, value: preset.name, font: {fontSize:style.fontSize,fontFamily:style.fontFamily,lineHeight:style.lineHeight,letterSpacing:style.letterSpacing}, width: menu.getBoundingClientRect().width, height: [...menu.querySelectorAll('[data-preset-id]')].find(row => row.dataset.presetId === id)?.getBoundingClientRect().height }; render(); }
     else void perform(operation, { id, ...(operation === 'duplicate' ? { name: uniqueName(`${preset.name.slice(0, maxName - 5)} copy`) } : {}) });
   }, { signal });
@@ -192,7 +197,8 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     closeSave?.(false);
     const dialog = saveDialog = doc.createElement('dialog');
     dialog.className = `ds-dialog ds-dialog-small ds-preset-save ${classPrefix}-preset-save`;
-    const title = 'Save preset', opened = state, targets = state.presets.filter(p => !readOnly(p.id)), start = isCustom() ? origin : state.selected;
+    const title = 'Save preset', opened = shown ?? state, targets = opened.presets.filter(p => !readOnly(p));
+    const start = isCustom() ? origin : opened.selected;
     dialog.setAttribute('aria-label', title);
     const disposeForm = drawPresetSave(dialog, { title, targets: targets.map(p => ({ id: p.id, name: p.name })), start: targets.some(p => p.id === start) ? start : null, maxName });
     doc.body.append(dialog);

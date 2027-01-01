@@ -8,3 +8,8 @@ export declare function ask(options: {
   cancel: string;
   validate(value: string): Promise<string> | string;
 }): Promise<string | null>;
+export declare let activity: any;
+export declare let runSettings: any;
+export declare let buildSettings: any;
+export declare function knownProjectIcons(): unknown;
+export declare function seedProjectIcons(known: unknown): void;

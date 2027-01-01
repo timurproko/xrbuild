@@ -7,7 +7,7 @@ import { buildDelivery } from '../../build-pipeline.ts';
 import { packageOutput } from '../../packages.ts';
 import { compareVersions, nextVersion, buildTargetOf, headsetInputsOf, selectionOf, type Manifest, type Project } from '../../projects.ts';
 import { checkPublishedAddress, withoutObsoleteEmbed } from '../../package-embed.ts';
-import { packagerFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerBuildOptions, type PackagerDiscovery, type PackagerSetupStatus } from '../../packagers.ts';
+import { packagerFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type Packager, type PackagerBuildOptions, type PackagerDiscovery, type PackagerSetupStatus } from '../../packagers.ts';
 import { projectRunOperation, type AdmittedRunSettings, type RunOperation } from '../../run-operation-snapshot.ts';
 import type { PortableRunValuesByPlatform } from '../../portable-run-values.ts';
 import { resolveRunControllerMapping } from '../../controller-mappings-state.ts';
@@ -23,7 +23,7 @@ import { isCursorScale, isCursorStyle, resolveAppSettings } from '@app/runtime';
 import { meshChoice } from '../../hand-mesh-state.ts';
 import { handProfile } from '@app/runtime/core';
 import type { PackagingDeliveryAdmission, PackagingDeliveryInputs, PackagingDeliveryPort, PackagingSourceExportPort, PackageBuildRequest, Packaging, PackagingBuildPort, PackagingIconPort, PackagingSetupPort, PreparedPackageBuild } from './contracts.ts';
-import type { Job } from '../../jobs.ts';
+import type { Job, JobContext } from '../../jobs.ts';
 import { throwIfJobCancelled } from '../../jobs.ts';
 import { HttpError } from '../../http.ts';
 import { checkedDomain, checkedPackageStorage, checkedWindowsPackageTitle } from '../../package-storage.ts';
@@ -348,23 +348,7 @@ export async function preparePackageSetup(port: PackagingSetupPort, project: imp
   const manifest = await port.deliveryManifest(project), packager = selectedPackager(manifest, port.registry);
   if (!packager.setup || !packager.setupStatus) throw new HttpError(409, 'this packager does not offer setup');
   const status = await port.setupStatus(project, manifest);
-  // Only install an explicit missing step the packager marked installable, after its own license is accepted.
-  if (step !== undefined) {
-    const target = status.steps?.find(item => item.id === step);
-    if (!target || !target.installable || target.state !== 'missing') throw new HttpError(409, 'this setup step cannot be installed now; refresh the checklist');
-    if (target.termsUrl && !acceptTerms) throw new HttpError(409, 'accept the license before installing', { termsUrl: target.termsUrl });
-    return port.startJob(project.id, `Install ${target.label} (${packager.name})`, async context => {
-      // Cancel must reach each packager's downloads and installer processes.
-      try { await packager.setup!({ log: context.line, acceptTerms, step, signal: context.signal }); }
-      catch (error) { throwIfJobCancelled(context); throw error; }
-      // Setup may alter plugin configuration, so the shared discovery gate can reject a nested status check here.
-      const raw = await packager.setupStatus!();
-      const after = validSetupStatus(raw) ? raw.steps?.find(item => item.id === step) : undefined;
-      if (after?.state !== 'ready') throw new Error(`${target.label} is not ready after installing`);
-      context.line(`${target.label} is ready.`);
-      return { platform: packager.name, step };
-    });
-  }
+  if (step !== undefined) return installPackagerStep(packager, status, step, acceptTerms, (title, work) => port.startJob(project.id, title, work));
   if (status.state !== 'setup-required') throw new HttpError(409, status.reason ?? `packager is ${status.state}; setup is not available`);
   if (status.termsUrl && !acceptTerms) throw new HttpError(409, 'acknowledge the packager terms before setup', { termsUrl: status.termsUrl });
   return port.startJob(project.id, `Set up package tools (${packager.name})`, async context => {
@@ -378,14 +362,34 @@ export async function preparePackageSetup(port: PackagingSetupPort, project: imp
 }
 
 
+export function installPackagerStep(packager: Packager, status: PackagerSetupStatus, step: string, acceptTerms: boolean,
+  start: (title: string, work: (context: JobContext) => Promise<unknown>) => Job): Job {
+  const target = status.steps?.find(item => item.id === step);
+  if (!packager.setup || !packager.setupStatus || !target?.installable || target.state !== 'missing') throw new HttpError(409, 'this setup step cannot be installed now; refresh the checklist');
+  if (target.termsUrl && !acceptTerms) throw new HttpError(409, 'accept the license before installing', { termsUrl: target.termsUrl });
+  return start(`Install ${target.label} (${packager.name})`, async context => {
+    try { await packager.setup!({ log: context.line, acceptTerms, step, signal: context.signal }); }
+    catch (error) { throwIfJobCancelled(context); throw error; }
+    // Setup can alter plugin configuration; a recheck inside its job cannot pass through the discovery gate.
+    const raw = await packager.setupStatus!();
+    const after = validSetupStatus(raw) ? raw.steps?.find(item => item.id === step) : undefined;
+    if (after?.state !== 'ready') throw new Error(`${target.label} is not ready after installing`);
+    context.line(`${target.label} is ready.`);
+    return { platform: packager.name, step };
+  });
+}
 
 export async function packageSetupStatus(manifest: Manifest, registry: PackagerDiscovery): Promise<PackagerSetupStatus> {
   const packaging = packagingOf(manifest, registry);
   if (!packaging.available) throw new HttpError(409, `packaging unavailable: ${packaging.reason}`);
   const packager = packagerFor(registry, packaging.platform)!.packager;
+  return readPackagerSetup(packager, packageIdentityOf(manifest, packaging.platform, packager.identityFields, publishedOnly(packager)));
+}
+
+export async function readPackagerSetup(packager: Packager, identity: Readonly<Record<string, string>>): Promise<PackagerSetupStatus> {
   if (!packager.setupStatus) return { state: 'ready' };
   let status: unknown;
-  try { status = await packager.setupStatus({ identity: Object.freeze(packageIdentityOf(manifest, packaging.platform, packager.identityFields, publishedOnly(packager))) }); }
+  try { status = await packager.setupStatus({ identity: Object.freeze(identity) }); }
   catch { return { state: 'unavailable', reason: 'Could not check packaging prerequisites. Try again later.' }; }
   if (!validSetupStatus(status)) return { state: 'unavailable', reason: 'Packager returned an invalid prerequisite status.' };
   const { state, reason, termsUrl, steps } = status;

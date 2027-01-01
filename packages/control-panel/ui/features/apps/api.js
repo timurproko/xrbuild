@@ -260,7 +260,7 @@ export function keepProjectIcons(nav) {
 // inside sessionStorage's quota, which would otherwise refuse the whole handoff.
 const KNOWN_ICON_PX = 128, KNOWN_ICONS_BUDGET = 1_500_000;
 
-/** The app icons this page has loaded, small, for the page an Update restart loads to show before its panel serves them (last-known.js). */
+/** The app icons this page has loaded, small, for the page an Update restart loads to show before its panel serves them (last-known.ts). */
 export function knownProjectIcons() {
   const known = {};
   let size = 0;
