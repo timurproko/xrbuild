@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-01-voice-model-store/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-01-voice-model-store/acceptance.md",
   "finalizedDate": "2027-01-01",
-  "specBaseSha": "1085540effc09317fdefd3110dc4aae5278ea64e",
+  "specBaseSha": "a4c008255d67e8453558f8ba57395fcedc87d753",
   "acceptanceScenarios": [
     "Models are downloaded once and verified before a managed Run or Build can use them.",
     "A voice-enabled package contains its selected models and runs speech with the network blocked.",
     "The current terms acceptance is remembered for each user across applications and workspaces."
   ],
   "archiveDigest": "d8e4515840792e9aaf280fab72d5c354b4ebea8a49862195a1927c67466c5957",
-  "specDigest": "f0c6fbea9069b5a61d84bf2ca4f69058669675fc9a5e8303ff1fb6f4c53ed0ad",
+  "specDigest": "e788a24a698cadb8759fdec869bf9b3534caff42ac4fd5bd3cac46b1069b6ae7",
   "tasksDigest": "b689736b7c1dc7f116d08a9cca85577550b5038933fec8e0d22f9d5cf363fa7d",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
