@@ -44,6 +44,8 @@ import { CAMERA_IMAGES, INPUT_VARIANTS, SETTLE_S, SHAKE_SYNC, SHAKE_VARIANTS, SM
 export { INPUT_VARIANTS, RENDER_VARIANTS, SHAKE_VARIANTS, eyeWidthResults, inputsResults, pacingSummary, presentReadings, presentResults, sampleTable, settledTimeline, shakeReadings, shakeResults } from './summaries.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
 export { ADB_MISSING, preparationFor, prerequisitesFor } from './parts.mjs';
+import { ascendisBuild, BENCH_EXE, benchCommands, benchExeFolder, findBenchExe, hasBench, rebuildNeeded, smoothingAvailable, trackerBuilds } from './build-needs.mjs';
+export { ascendisBuild, benchCommands, benchCommandsFor, findBenchExe, hasBench, readBenchUsage, smoothingAvailable, trackerBuilds } from './build-needs.mjs';
 export { headsetPackageIdentity } from './headset-package.mjs';
 export { LIVE_LABELS, LIVE_SAVED_FIELDS, LIVE_STEPS } from './live.mjs';
 export { APPEARANCE } from './observations.mjs'; export { VOICE_STEPS } from './voice-check.mjs';
@@ -777,7 +779,7 @@ export class AppRun {
     if (typeof presetId !== 'string' || !presetId.startsWith('run:')) throw new Error(`XR Build gave ${this.label} no run-only hand settings (${presetId ?? 'none'}), so the check cannot set its layers. ${stale}`);
     const route = `/api/hands/correction?presetId=${encodeURIComponent(presetId)}`;
     const view = await api(this.port, 'GET', route);
-    if (smoothing && !view.plugins.some(p => p.owner === SMOOTHING.owner && p.id === SMOOTHING.id && p.available)) throw new Error('Smoothing is not available in this XR Build. Use Update, then Rebuild in the panel, and run this again.');
+    if (smoothing && !smoothingAvailable(view.plugins)) throw new Error('Smoothing is not available in this XR Build. Use Update, then Rebuild in the panel, and run this again.');
     let revision = view.revision;
     // The panel refuses a save while it prepares hands; that passes within seconds.
     const save = async body => {
@@ -1686,36 +1688,15 @@ async function recordStep(run, options, step) {
   return folder;
 }
 
-const hasBench = workspace => !!readJson(path.join(workspace ?? '', 'package.json'))?.scripts?.['bench:hands'];
-
-const BENCH_EXE = 'input-tracker-bench.exe';
-const benchExeFolder = workspace => path.join(workspace ?? '', 'plugins', 'input-tracker', 'bin');
-
-/**
- * The hand tracker's camera recorder that `bench:hands record` runs. The places and their order are those of
- * findBenchExe in the workspace's tools/bench-hands/lib/record.mjs, given no --bench-exe: the file XRB_TRACKER_BENCH_EXE
- * names (bench:hands inherits this script's environment), then the plugin's bin folder, where a development build of
- * the tracker copies it. Throws, naming the step to take, when neither holds it.
- */
+/** The hand tracker's camera recorder that `bench:hands record` runs (findBenchExe). Throws, naming the step to take, when it is missing. */
 function requireBenchExe(workspace) {
-  const exe = [process.env.XRB_TRACKER_BENCH_EXE, path.join(benchExeFolder(workspace), BENCH_EXE)].filter(Boolean).find(file => fs.existsSync(file));
+  const exe = findBenchExe(workspace);
   if (!exe) throw new Error(`The hand tracker has no ${BENCH_EXE} in ${benchExeFolder(workspace)}, and bench:hands records the cameras with it. Use Update in the panel menu, then press Rebuild in the panel to rebuild the hand tracker, then run this again.`);
   return exe;
 }
 
 // The engines the turn check compares, in the order bench:hands runs them; each runs with the wait off, then on.
 const TURN_ENGINES = ['tensorrt', 'cuda'];
-
-// The panel lists each CMake project of a plugin: input-tracker and input-tracker/<part>.
-const trackerBuilds = host => (host.plugins ?? []).filter(p => String(p.dir ?? '').split('/')[0] === 'input-tracker');
-
-/** Why the host or its hand tracker needs Rebuild, from the panel's GET /api/host; null when both builds are current. */
-function rebuildNeeded(host) {
-  if (!host.exists) return `XR Build's host is not built${host.hostProblem ? ` (${host.hostProblem})` : ''}. Press Rebuild in the panel, then run this again.`;
-  const stale = trackerBuilds(host).find(p => !p.built || p.outdated);
-  if (stale) return `The hand tracker plugin needs Rebuild${stale.newestSource ? ` (${stale.newestSource} changed since it was built)` : stale.problem ? ` (${stale.problem})` : ''}. Press Rebuild in the panel, then run this again.`;
-  return null;
-}
 
 /**
  * Checks what the bench:hands replays need before the person records, so a missing piece stops the check before they
@@ -1736,13 +1717,12 @@ async function benchPreflight(run, { requires = [], anyOf = [] }) {
     if (host.outdated) run.note(`The panel says another part needs Rebuild (${host.newestSource ?? 'unknown'}); the replays use the builds as they are.`);
   }
   run.note(`Camera recorder: ${requireBenchExe(workspace)}`);
-  const appDir = path.join(workspace, 'projects', 'apps', 'ascendis', 'dist');
+  const appDir = ascendisBuild(workspace);
   if (!fs.existsSync(path.join(appDir, 'index.html'))) throw new Error(`Ascendis has no build in ${appDir}, and the replays show Ascendis. Run Ascendis once in XR Build so it builds, then run this again.`);
   run.note(`Ascendis build: ${appDir}`);
   const usage = await runBench(workspace, '', run.log, { quiet: true });
   if (usage.code !== 0) throw new Error(`bench:hands did not run (code ${usage.code}): ${usage.lines.slice(-3).join(' | ')}`);
-  const has = name => usage.lines.some(line => new RegExp(`^\\s*${name}\\s`).test(line));
-  const commands = { turn: has('turn'), fresh: has('fresh'), sweep: has('sweep'), latencyVariants: usage.lines.some(line => /^\s*sweep\s.*--latency-variants/.test(line)) };
+  const commands = benchCommands(usage.lines);
   for (const name of requires) if (!commands[name]) throw new Error(`This workspace's bench:hands has no ${name} command. Use Update in the panel menu, then run this again.`);
   if (anyOf.length && !anyOf.some(name => commands[name])) throw new Error(`This workspace's bench:hands has none of the ${anyOf.join(', ')} commands. Use Update in the panel menu, then run this again.`);
   const present = ['turn', 'fresh', 'sweep'].filter(name => commands[name]);

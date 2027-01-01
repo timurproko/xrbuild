@@ -52,6 +52,7 @@ import { within } from './plugin-reload.ts';
 import { isRetiredHandsPath } from '../ui/shared/models/hands-routes.ts';
 import { HandsTools } from './hands-tools.ts';
 import { DebugTests } from './debug-tests.ts';
+import { panelBuildPorts, type BuildPorts } from './debug-test-builds.ts';
 import { requestingProgram } from './preview-browser.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { dataDir } from './env.ts';
@@ -94,6 +95,8 @@ export interface ServerOptions {
   debugTestRunner?: ConstructorParameters<typeof DebugTests>[1];
   /** `null`: Debug Tests list no prerequisites, for tests of what a run does after Play in a workspace with no tools. */
   debugTestPrerequisites?: null;
+  /** Reads that stand in for the panel's own when Debug Tests list what a test needs built. */
+  debugTestBuilds?: Partial<BuildPorts>;
   /** Where earlier versions kept Debug Tests results; set only by a real launch, so its results move once. */
   legacyDiagnosticsDir?: string;
   port?: number;
@@ -403,6 +406,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     hold: browser => panel.acquireTestCapture(browser), requester: requestingProgram,
     // A test's installs run from its Prerequisites before Play, through the same Headset setup rows and XR Build Dev
     // install as the Build and Headset tabs, with the license acceptance given on each row.
+    // What a test needs built is read where GET /api/host, the checks' bench:hands and the Hands page read it.
+    ...(opts.debugTestPrerequisites === null ? {} : { builds: { ...panelBuildPorts(core, workspace), ...opts.debugTestBuilds } }),
     ...(opts.debugTestPrerequisites === null ? {} : { prerequisites: {
       setup: identity => panel.headsetPackageSetupStatus(identity),
       install: (identity, step, acceptTerms) => panel.installHeadsetPackageTool(identity, step, acceptTerms),

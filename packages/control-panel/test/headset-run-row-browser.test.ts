@@ -199,7 +199,7 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     await evaluate(`document.querySelector('#ask-ok').click()`);
     const retry = `document.querySelector('#job-progress-retry')`;
     try {
-      await until(`document.querySelector('#job-progress').open && document.querySelector('#job-progress-title').textContent === 'Runtime install failed'`);
+      await until(`document.querySelector('#job-progress').open && document.querySelector('#job-progress-title').textContent === 'Install failed'`);
       assert.equal(await evaluate(`document.querySelector('#job-progress-output').textContent`), '[Quest] The Quest disconnected.');
       assert.deepEqual(await evaluate(`[${retry}.hidden, ${retry}.disabled]`), [false, true], 'Retry is visible but cannot act before cable status refreshes');
       await save('runtime-failure');

@@ -189,7 +189,7 @@ can be cancelled. Repeated actions share that same pending operation rather than
 Cancel stops the active owned Git, package-manager or build command and its descendants, including during
 **Apply latest changes… (4/6)**. It prevents later repositories/steps from starting.
 After a click, only the Cancel button is disabled: its label, dialog title and subtitle stay unchanged until the
-command and cleanup have stopped. The dialog then closes and reports **Update cancelled** or **Rebuild cancelled**.
+command and cleanup have stopped. The dialog then closes and its pop-up reads **Cancelled**, the one title every cancelled job's window shows.
 The Jobs card, status filter and job log classify it as **cancelled**, separately from a failure. A rejected request stays visible
 and Cancel can be retried. Cancelling never restarts the panel or stops unrelated processes.
 

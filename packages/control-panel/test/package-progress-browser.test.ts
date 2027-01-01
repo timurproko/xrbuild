@@ -10,7 +10,7 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('the package dialog keeps its pipeline (X/4) through the archive and names the current activity with its count', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('the package dialog keeps its pipeline (X/4) through the archive, names the current activity with its count and reads Cancelled after a Cancel', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'package-progress-browser' });
   const project = path.join(workspace, 'projects/Apps/progress');
@@ -39,7 +39,7 @@ test('the package dialog keeps its pipeline (X/4) through the archive and names 
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         const originalFetch = window.fetch;
         window.fetch = async (...args) => String(args[0]).endsWith('/package') && args[1]?.method === 'POST'
-          ? new Response(JSON.stringify(${JSON.stringify({ id: job.id, instance: job.instance, kind: 'package', state: 'running', title: job.title })}), { status: 202, headers: { 'content-type': 'application/json' } })
+          ? new Response(JSON.stringify(window.__packageJob ?? ${JSON.stringify({ id: job.id, instance: job.instance, kind: 'package', state: 'running', title: job.title })}), { status: 202, headers: { 'content-type': 'application/json' } })
           : originalFetch(...args);
       ` });
       const until = async (expression: string, message: string) => {
@@ -95,6 +95,13 @@ test('the package dialog keeps its pipeline (X/4) through the archive and names 
       await shows('Package build failed', 'Could not create package archive');
       await until(`${output}.includes(${JSON.stringify(`FAILED: ${failWith}`)})`, 'the full error stays in the log');
       assert.equal(await evaluate(`document.querySelector('#job-progress-message').textContent.includes('…')`), false, 'no ellipsis');
+      // Asked for: a build its Cancel stopped reads Cancelled, never a success, and says how to start it again.
+      const stopped = server.panel.jobs.start('package', null, 'build and package (Station): progress 0.1.1', ctx => new Promise<never>((_, reject) => ctx.signal!.addEventListener('abort', () => reject(new Error('stopped')), { once: true })));
+      await evaluate(`document.querySelector('#job-progress').close(); window.__packageJob = ${JSON.stringify({ ...stopped, lines: undefined })}; document.querySelector('#act-package').click()`);
+      await until(`document.querySelector('#job-progress')?.open && !document.querySelector('#job-progress-cancel').disabled`, 'the running build offers Cancel');
+      await evaluate(`document.querySelector('#job-progress-cancel').click()`);
+      await shows('Cancelled', 'Stopped. Build again when ready.');
+      assert.equal(server.panel.jobs.list().find(item => item.id === stopped.id)!.state, 'cancelled');
     });
   } finally { finish?.(); await server.close(); }
 });

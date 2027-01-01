@@ -972,6 +972,11 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
    The card's 12px stack gap plus the end margin puts the body 16px below the divider. */
 :is(.ds-card, .card) > .ds-card-heading { display: flex; align-items: center; gap: var(--ds-space-8); margin-block-end: var(--ds-space-4); border-bottom: 1px solid var(--ds-border-default); color: var(--ds-text-secondary); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); letter-spacing: .08em; text-transform: uppercase; }
 :is(.ds-card, .card) > .ds-card-heading > h2 { margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+/* A card that folds to its heading (ds-card-fold): a summary, then the chevron, at the right; folded, no divider below. */
+.ds-card-fold > .ds-card-heading > .ds-card-heading-summary { margin-left: auto; text-transform: none; letter-spacing: normal; }
+.ds-card-fold > .ds-card-heading > .card-collapse { margin-inline: auto var(--ds-edge-icon-pull); }
+.ds-card-fold > .ds-card-heading > .ds-card-heading-summary + .card-collapse { margin-left: 0; }
+:is(.ds-card, .card).ds-card-fold[data-collapsed] > .ds-card-heading { margin-block-end: calc(-1 * var(--card-block)); border-bottom-color: transparent; }
 .ds-focus-inset:focus-visible { outline-offset: -3px; }
 /* One toolbar owns tab navigation, centered contextual filters, and trailing actions. */
 .ds-tab-toolbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(28px, 1fr); align-items: center; gap: var(--ds-space-8); min-height: 43px; margin: calc(-1 * var(--card-block)) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); border-bottom: 1px solid var(--ds-border-default); }

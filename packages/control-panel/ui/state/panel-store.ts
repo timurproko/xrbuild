@@ -129,7 +129,7 @@ function createPanelState(initialNavigationRequest: { page: string | null }) {
     progressJobId: null as string | null,
     progressError: null as any,
     publishRetryOperation: 'publish',
-    progressPublisher: null as { running: string; done: string; failed: string; message: string; success: string; retry?: () => Promise<void> } | null,
+    progressPublisher: null as { running: string; done: string; failed: string; cancelled?: string; message: string; success: string; item?: boolean; retry?: () => Promise<void> } | null,
   };
 }
 
