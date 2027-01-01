@@ -1,7 +1,6 @@
 # Voice Assistant
 
-A library app that turns a typed sentence into checked actions on the controls an app really shows. This first piece takes
-typed commands only; the microphone, speech recognition and language detection come later.
+A library app that turns a typed or spoken sentence into checked actions on the controls an app really shows.
 
 ## Using it in an app
 
@@ -24,6 +23,17 @@ controls offer is left to the validator to ask about. The model (FunctionGemma 2
 in a Web Worker so the page keeps drawing. Its runtime (transformers.js and ONNX Runtime Web) is fetched when the model
 loads and checked against the SHA-256 digests in `src/model/runtime.ts`; no npm package carries it.
 
+## Speech
+
+`src/speech` captures the microphone at 16 kHz (an AudioWorklet), recognises it with TinyASR and finds the language with
+TinyLID, each in its own Web Worker. The WebAssembly runtime and models are fetched from their public hosts when listening
+first starts and each file is checked against a pinned SHA-256; the models are never committed. Only a finished sentence
+reaches the assistant. Settings: Voice, Microphone (System default, or one of the microphones of the computer showing Settings, chosen by name and applied without a restart; one that is not connected falls back to the system default and the status line says so; the name is never logged or packaged), Listening (Continuous starts with the app; Push to talk listens while the microphone
+button, the V key or the `push-to-talk` controller action is held), Captions, Action feedback, Languages, Spoken language and
+Speech accuracy. With a text control focused, sentences fill it and "done" returns to commands. Debug topics: Voice and
+Voice timing (words only with Keep transcripts in logs on). `npx tsx test/speech/measure.mjs` prints word error and latency
+per language on the recorded clips in `test/speech/clips`, which `test/speech/generate.mjs` renders with neural voices.
+
 ## Test app and developer view
 
 `src/test-app` is a two-state app (Design and Review) made only from UI Kit's existing controls, set in a grid that
@@ -36,7 +46,8 @@ phrases (12 further intents) that were written after tuning and never used for i
 
 ## Tests
 
-`pnpm test` in this project runs the parser, context, validator, assistant, settings and the typed-commands browser-level
-test. The typed-commands test needs `XRB_CORE` to point at the core checkout. The layout test draws both states in
-Chrome at three window shapes and checks that nothing is cut off or overlaps; it also needs `XRB_PLUGIN_API` and
-`XRB_TEST_BROWSER`, and is skipped without a browser.
+`pnpm test` in this project runs the parser, context, validator, assistant, settings, speech input (recorded speech through the
+real recogniser) and the typed-commands browser-level test. The typed-commands test needs `XRB_CORE` to point at the core checkout.
+The layout test draws both states in Chrome at three window shapes and checks that nothing is cut off or overlaps; it also needs
+`XRB_PLUGIN_API` and `XRB_TEST_BROWSER`, and is skipped without a browser. The boot test starts the app through `src/main.tsx`
+in Chrome, as a window does, and fails if start-up throws or the test app is not drawn; it needs the same two variables.

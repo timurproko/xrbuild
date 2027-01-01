@@ -13,6 +13,10 @@ const SHAPES = [
   { name: 'a wide window', width: 1600, height: 700 },
   { name: 'a narrow window', width: 700, height: 780 },
 ];
+// The speech lines under the grid: the microphone button and the status line, and, when a long sentence is heard and a question is
+// asked, the heard words, the question and its three answers.
+const SPEECH = ['Microphone on', 'Listening · English, detected'];
+const SPEAKING = ['Microphone on', 'Ribbon silk', 'Ribbon satin', 'Ribbon paper twist'];
 const DESIGN = ['Design a gift', 'red, size 40%, silk ribbon, not wrapped, glow 50%', 'Color', 'Ribbon', 'Gift wrap', 'Size', 'Glow', 'Turn', 'Next'];
 const REVIEW = ['Review the order', '1 x red gift', 'Quantity', 'Gift card', 'Back', 'Order'];
 
@@ -49,12 +53,18 @@ test('both states of the test app fit whole, without overlaps, in a window of an
         }
         assert.deepEqual(await evaluate('[innerWidth, innerHeight]'), [width, height]);
       };
-      const check = async (state, expected) => {
+      const check = async (state, expected, busy) => {
+        await evaluate(`window.layout.speak(${busy})`);
         for (const shape of SHAPES) {
           await resize(shape);
           const parts = await evaluate('window.layout.measure()');
           const where = `${state} in ${shape.name}: ${JSON.stringify(parts.map(({ name, ...rect }) => [name, ...Object.values(rect).map(Math.round)]))}`;
-          assert.deepEqual(parts.map(part => part.name).sort(), [...expected].sort(), where);
+          const names = parts.map(part => part.name);
+          if (!busy) assert.deepEqual([...names].sort(), [...expected, ...SPEECH].sort(), where);
+          else {
+            for (const name of [...expected, ...SPEAKING]) assert.ok(names.includes(name), `${name} is drawn; ${where}`);
+            assert.equal(names.length, expected.length + SPEAKING.length + 3, `the status, heard and question lines are drawn; ${where}`);
+          }
           for (const part of parts) {
             assert.ok([part.left, part.top, part.right, part.bottom].every(Number.isFinite), `${part.name} is drawn; ${where}`);
             assert.ok(part.left >= 0 && part.top >= 0 && part.right <= shape.width && part.bottom <= shape.height, `${part.name} is whole; ${where}`);
@@ -64,10 +74,12 @@ test('both states of the test app fit whole, without overlaps, in a window of an
       };
       await send('Emulation.setDeviceMetricsOverride', { ...SHAPES[0], deviceScaleFactor: 1, mobile: false });
       await navigate(`http://127.0.0.1:${server.address().port}/`, '!!window.layout && window.layout.frames() > 3');
-      await check('the design state', DESIGN);
+      await check('the design state', DESIGN, false);
+      await check('the design state with speech', DESIGN, true);
       await evaluate('window.layout.next()');
       for (let waited = 0; await evaluate('window.layout.scene()') !== 'review'; waited += 20) { assert.ok(waited < 5000, 'Next opens the review state'); await sleep(20); }
-      await check('the review state', REVIEW);
+      await check('the review state', REVIEW, false);
+      await check('the review state with speech', REVIEW, true);
     });
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
