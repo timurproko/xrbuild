@@ -14,7 +14,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 const APP = 'bundled:ui-kit';
 const UI_KIT = path.join(REPO, 'embedded/projects/core/ui-kit');
 const questions = [
-  { check: 'inputs', part: 'hands', choice: 'Controller also worked' },
+  { check: 'inputs', part: 'hands', choice: 'Yes' },
   { check: 'handlook', part: 'vr', choice: 'Yes' },
 ] as const;
 

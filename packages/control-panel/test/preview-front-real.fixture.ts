@@ -62,8 +62,8 @@ test('Play on the Apps page and App launch on Browser open the app in the browse
     let run: CheckRun | undefined;
     for (const until = Date.now() + 150_000; !run && Date.now() < until; await delay(300)) {
       const state = (await call('GET', '/api/debug/tests')).body as { active: CheckRun | null; history: CheckRun[] };
-      // The test asks whether the new browser view is visible; the opened Chrome is there, so the answer is Visible.
-      if (state.active?.prompt) await call('POST', '/api/debug/tests/answer', { run: runId, prompt: state.active.prompt.id, answer: 'Visible' });
+      // The test asks whether the new browser view is visible; the opened Chrome is there, so the answer is Yes.
+      if (state.active?.prompt) await call('POST', '/api/debug/tests/answer', { run: runId, prompt: state.active.prompt.id, answer: 'Yes' });
       run = state.active ? undefined : state.history.find(item => item.id === runId);
     }
     assert.ok(run, 'the test ended');
