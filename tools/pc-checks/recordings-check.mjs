@@ -37,9 +37,9 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
       await recordOne(name, shown.status, format);
     }
     if (reached) await lossAndEnd();  // a display that never reached a view records nothing
-    // Saving ends by itself once the owned clip settles; only a phase that outlasts the wait is a recorder left running.
-    let left = phaseOf(await listed());
-    for (let i = 0; i < 10 && left !== 'idle' && left !== 'not read'; i++) { await sleep(500); left = phaseOf(await listed()); }
+    // Saving ends by itself once the clip settles; one 5 s budget covers every read and sleep, and a read that misses it is 'not read', never a live recorder; the last phase it did read stands.
+    const settleBy = Date.now() + 5000, budget = () => Math.max(1, settleBy - Date.now());  let left = phaseOf(await listed(budget()));
+    while (left !== 'idle' && left !== 'not read' && Date.now() < settleBy) { await sleep(Math.min(500, budget())); const seen = phaseOf(await listed(budget())); if (seen !== 'not read') left = seen; }
     if (left !== 'idle' && left !== 'not read') faults.push(`Video teardown: the recorder is still ${left}.`);
     results.push(`Video teardown: ${left === 'idle' ? 'no recording is left running' : left === 'not read' ? 'not checked, the library could not be read' : `still ${left}`}.`);
   }
@@ -162,7 +162,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   }
 
   // The library as the panel lists it, or null when it could not be read: an unread library is never taken for an empty one.
-  async function listed() { return api(run.port, 'GET', '/api/screenshots/list').catch(() => null); }
+  async function listed(timeoutMs) { return api(run.port, 'GET', '/api/screenshots/list', undefined, timeoutMs).catch(() => null); }
   function phaseOf(library) { return library === null ? 'not read' : library.video?.phase ?? 'idle'; }
 
   // A clip id the panel already gave out is not a new clip: the check says so instead of reading the old one as this recording's.
