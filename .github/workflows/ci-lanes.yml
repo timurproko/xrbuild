@@ -220,6 +220,10 @@ jobs:
       - if: inputs.lane == 'files'
         run: cmake --build .artifacts/mesh-supervisor --config Release
       - if: inputs.lane == 'files'
+        run: cmake -S native/dev-launcher -B .artifacts/dev-launcher -A x64
+      - if: inputs.lane == 'files'
+        run: cmake --build .artifacts/dev-launcher --config Release
+      - if: inputs.lane == 'files'
         run: corepack install
       - name: Run the named test files back to back
         if: inputs.lane == 'files'
@@ -230,6 +234,7 @@ jobs:
           ROUNDS: ${{ inputs.rounds }}
           XRB_TEST_BROWSER: 'C:/Program Files/Google/Chrome/Application/chrome.exe'
           XRB_TEST_MESH_SUPERVISOR: ${{ github.workspace }}/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe
+          XRB_TEST_DEV_LAUNCHER: ${{ github.workspace }}/.artifacts/dev-launcher/Release/xrb-dev-launcher.exe
           XRB_TEST_ROOT: ${{ runner.temp }}/control-panel
           XRB_TEST_FILE_LIMIT_MS: '480000'
           XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/control-panel-browser-failures

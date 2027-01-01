@@ -50,7 +50,8 @@
         "templates/**",
         "embedded/**",
         "native/plugin-sdk/**",
-        "native/mesh-supervisor/**"
+        "native/mesh-supervisor/**",
+        "native/dev-launcher/**"
       ],
       "tests": [
         "packages/control-panel/test/**/*.test.ts"
