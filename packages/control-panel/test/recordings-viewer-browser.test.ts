@@ -278,3 +278,51 @@ test('a tile\'s hint is when the recording was made in local time, and an older 
     assert.ok(await evaluate(`[...document.querySelectorAll('.ds-tooltip')].filter(t => t.checkVisibility()).every(t => t.textContent.trim())`), 'no tooltip shown is empty');
   });
 });
+
+// Intent: opening a very large recording cannot stall the panel: its frames arrive in bounded batches over the real request
+// path while the viewer stays usable, and the painted pose is the take's, in the canvas the still was drawn in.
+test('a Hands take whose frames are over the production batch limit arrives in bounded responses without stalling the panel, and is then painted in the same canvas', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 240000 }, async t => {
+  const { panel } = await fixture(t, { large: { name: 'Huge', frames: 18000 } });
+  await withBrowser(async session => {
+    const { send, evaluate } = session;
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.skeletonResponses = []; window.longTasks = []; window.frameGaps = []; window.batchedSeen = false;
+      new PerformanceObserver(list => list.getEntries().forEach(e => window.longTasks.push(Math.round(e.duration)))).observe({ entryTypes: ['longtask'] });
+      { let last = performance.now(); const tick = now => { window.frameGaps.push(Math.round(now - last)); last = now; requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
+      const nativeFetch = window.fetch;
+      window.fetch = async (...args) => { const route = new URL(args[0], location.href).pathname, response = await nativeFetch(...args);
+        if (route.endsWith('hand-recorder/skeleton')) { const text = await response.clone().text(); window.skeletonResponses.push(text.length); if (text.includes('"batched"')) window.batchedSeen = true; }
+        return response; };` });
+    const ui = await drawer(session, panel.url, 1);
+    await ui.press(tile('Huge'));
+    const CANVAS = `${VIEWER}.querySelector('.shot-stage > canvas.rec-skeleton')`;
+    // While the frames are on their way the viewer answers real presses and the page keeps painting.
+    let presses = 0; const started = Date.now();
+    while (!(await evaluate(`window.framesDone === true`)) && presses < 400) {
+      const done = await evaluate(`window.skeletonResponses.length >= 3 && ${PLAY} === 'Pause'`);
+      if (done) break;
+      const began = Date.now();
+      await ui.press(`${VIEWER}?.querySelector('.shot-eyes [role="tab"]') ?? document.body`);
+      assert.ok(Date.now() - began < 2000, 'a press is answered within 2 s while frames arrive');
+      presses++;
+      if (Date.now() - started > 200000) assert.fail('the frames never arrived');
+    }
+    await ui.until(`${PLAY} === 'Pause'`, 'the take plays');
+    const seen = await evaluate(`({ responses: window.skeletonResponses, batched: window.batchedSeen, longTasks: window.longTasks, gaps: window.frameGaps.slice(1) })`) as { responses: number[]; batched: boolean; longTasks: number[]; gaps: number[] };
+    assert.equal(seen.batched, true, 'the take was answered in parts');
+    assert.ok(seen.responses.length >= 3, `the first answer and at least two parts: ${JSON.stringify(seen.responses)}`);
+    assert.ok(Math.max(...seen.responses) < 1.6 * 1024 * 1024, `no response is larger than a 1 MiB part in base64: ${JSON.stringify(seen.responses)}`);
+    const worst = Math.max(0, ...seen.longTasks), gap = Math.max(...seen.gaps);
+    console.log(JSON.stringify({ proof: 'batched-panel-responsiveness', presses, responses: seen.responses.length, responseBytesMax: Math.max(...seen.responses), responseBytesTotal: seen.responses.reduce((a, b) => a + b, 0), longTaskMaxMs: worst, longTaskCount: seen.longTasks.length, frameGapMaxMs: gap }));
+    assert.ok(worst <= 400, `no long task over 400 ms: ${JSON.stringify(seen.longTasks)}`);
+    // The pose painted after the handoff is a hand in the canvas the viewer already had.
+    const painted = `(() => { const c = ${CANVAS}, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n; })()`;
+    assert.ok((await evaluate(painted) as number) > 50, 'a hand is painted once the frames have arrived');
+    const dir = process.env.XRB_PROOF_PICS;
+    if (dir) for (const [name, width, height] of [['laptop-1366x768', 1366, 768], ['narrow-390x844', 390, 844]] as const) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await new Promise(resolve => setTimeout(resolve, 600));
+      const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+      await fs.writeFile(path.join(dir, `huge-take-${name}.png`), Buffer.from(data, 'base64'));
+    }
+  });
+});
