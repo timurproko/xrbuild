@@ -19,8 +19,7 @@ test('Embedded Headset package installs on press and resumes through the test wi
   const record = path.join(config, 'installed.json');
   const packagers = await discoverPackagers(REPO, workspace);
   const found = packagerFor(packagers, 'headset');
-  assert.ok(found?.packager.setupStatus, packagers.problems.join('
-'));
+  assert.ok(found?.packager.setupStatus, packagers.problems.join('; '));
   const realStatus = found.packager.setupStatus.bind(found.packager);
   const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port: await freePort(),
     debugTestRunner: async (_run, io) => {
@@ -57,9 +56,25 @@ test('Embedded Headset package installs on press and resumes through the test wi
   const { id } = await started.json() as CheckRun;
   const modal = `document.querySelector('dialog[open][aria-labelledby="test-run-title"]')`;
   const install = `${modal}.querySelector('[data-package-install="platform-tools"]')`;
-  await withBrowser(async ({ navigate, evaluate }) => {
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const proof = process.env.XRB_PROOF_DIR;
+    const viewport = (width: number, height: number) => send('Emulation.setDeviceMetricsOverride', { width, height, mobile: false, deviceScaleFactor: 1 });
+    const capture = async (name: string) => {
+      if (!proof) return;
+      await evaluate(`(async () => { await document.fonts.ready; await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); })()`);
+      await fs.mkdir(proof, { recursive: true });
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(proof, `headset-setup-${name}.png`), Buffer.from(data, 'base64'));
+    };
+    if (proof) await viewport(1200, 900);
     await navigate(app.url + 'debug/#test', `!!${modal}?.querySelector('[data-package-install="platform-tools"]')`);
     assert.equal(await evaluate(`${install}.disabled`), true);
+    if (proof) {
+      await capture('waiting');
+      await viewport(390, 844);
+      await capture('waiting-narrow');
+      await viewport(1200, 900);
+    }
     assert.equal((await post('headset-setup', { run: id, step: 'platform-tools', acceptTerms: false })).status, 409);
     await evaluate(`${modal}.querySelector('[data-package-accept="platform-tools"]').click()`);
     assert.equal(await evaluate(`${install}.disabled`), false);
@@ -89,6 +104,7 @@ test('Embedded Headset package installs on press and resumes through the test wi
     const list = `document.querySelector('dialog[data-package-setup][open]')`;
     const fallbackInstall = `${list}.querySelector('[data-package-install="platform-tools"]')`;
     await wait(`!!${list}?.querySelector('[data-package-accept="platform-tools"]') && !${list}.querySelector('[data-package-accept="platform-tools"]').disabled`);
+    await capture('checklist');
     await assert.rejects(fs.stat(record), { code: 'ENOENT' });
     await evaluate(`${list}.querySelector('[data-package-accept="platform-tools"]').click()`);
     await assert.rejects(fs.stat(record), { code: 'ENOENT' });
@@ -100,6 +116,7 @@ test('Embedded Headset package installs on press and resumes through the test wi
     assert.equal(await evaluate(`${modal}?.querySelector('.ds-dialog-instruction')?.textContent`), 'The Android Browser Helper is missing or changed');
     assert.equal(await evaluate(`document.querySelector('#job-progress').open`), false);
     assert.equal(await evaluate(`!!${list}`), false);
+    await capture('later-failure');
     assert.equal((await state()).active?.id, id);
     assert.equal((await state()).active?.preparation?.current, 2);
     assert.equal((await state()).active?.attempt, 1);

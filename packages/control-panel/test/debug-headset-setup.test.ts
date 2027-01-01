@@ -19,8 +19,7 @@ test('Embedded Headset package waits for all Setup rows when adb already exists'
   await fs.writeFile(path.join(tools, process.platform === 'win32' ? 'adb.exe' : 'adb'), 'Not executed by this check');
   await fs.writeFile(path.join(config, 'installed.json'), JSON.stringify({ platformTools: { version: 'fixture', path: tools } }));
   const packagers = await discoverPackagers(REPO, workspace);
-  assert.ok(packagerFor(packagers, 'headset'), packagers.problems.join('
-'));
+  assert.ok(packagerFor(packagers, 'headset'), packagers.problems.join('; '));
   const app = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port: await freePort() });
   app.panel.packagers = packagers;
   onTeardown(t, () => app.close());
