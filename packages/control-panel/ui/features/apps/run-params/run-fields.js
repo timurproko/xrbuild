@@ -122,7 +122,7 @@ export function selectModel(name, value, opts = {}) {
 const fromKnownLists = () => state.knownLists && (!state.monitorsLoaded || !state.pluginsLoaded);
 
 export const runDropdownModel = (f) => {
-  // A list drawn from what the page before an Update knew keeps its value while it refreshes, disabled, with Refreshing beside it.
+  // A list drawn from what the page before an Update knew keeps its value while it refreshes, disabled, and reads Refreshing.
   const known = f.refreshing && fromKnownLists();
   return { label: f.label, ...selectModel(f.dom.name, f.value, { options: f.options.map((option) => option.value),
     optionLabels: { ...Object.fromEntries(f.options.map((option) => [option.value, option.label])), ...(f.valueLabel !== undefined ? { [f.value]: f.valueLabel } : {}) }, raw: true, multiple: f.control === 'multi-select',

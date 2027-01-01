@@ -104,10 +104,10 @@ class Readings {
   /** The Debug Tests dialog shows a label only as display text; an instruction alone shows as Test in progress. */
   show(text) { this.instruction(text, text); }
   /** `shown` names the observation on screen for the wait, so the last answer's text does not stay there through it. */
-  async hold(leg, seconds, connection, shown) { this.set(leg, connection); if (shown) this.show(`${shown}, ${seconds} s`); await this.pause(seconds * 1000); }
+  async hold(leg, seconds, connection, shown) { this.set(leg, connection); if (shown) this.show(`${shown}, ${seconds}s`); await this.pause(seconds * 1000); }
   /** The first read from now on that passes `test`, or null after `seconds`. */
   async until(test, seconds, shown) {
-    if (shown) this.show(`${shown}, up to ${seconds} s`);
+    if (shown) this.show(`${shown}, up to ${seconds}s`);
     const from = this.samples.length, end = Date.now() + seconds * 1000;
     for (;;) {
       const hit = this.samples.slice(from).find(test);

@@ -519,9 +519,9 @@ const FIXTURE_MONITORS = JSON.stringify({ monitors: [{ index: 0, name: 'Fixture 
 function answerMonitors(response: ServerResponse) { response.writeHead(200, { 'content-type': 'application/json' }); response.end(FIXTURE_MONITORS); }
 
 // The owner asked that after an Update the new page shows at once, drawn from the values the page before it knew, while the
-// new panel's first reads run: only the affected control shows Refreshing, and Start never shows ready on those values. The
-// rest stays as it was, the Debug settings, the app's icon and the Output and Input values included, so nothing moves when
-// the reads answer.
+// new panel's first reads run: only the affected controls show Refreshing (Start, and Output and Input inside their
+// dropdowns), and Start never shows ready on those values. The rest stays as it was, the Debug settings and the app's icon
+// included, so nothing moves when the reads answer.
 test('after an Update the new page shows the app it knew while the new panel reads, with Start refreshing', options, async t => {
   const reads = Promise.withResolvers<void>();
   let projectsAsked = false;
@@ -566,8 +566,8 @@ test('after an Update the new page shows the app it knew while the new panel rea
       await snap('during');
       assert.deepEqual(await evaluate(`({ restarting: ${labelShown}, disabled: ${startControl}.disabled, tooltip: ${startControl}.dataset.tooltip, debug: ${debugSection} })`),
         { restarting: true, disabled: true, tooltip: 'Refreshing', debug: true }, 'Start waits for the new panel under Restarting; Debug stays');
-      assert.deepEqual(await evaluate(runLists), { output: { ...lists.output, detail: 'Refreshing', disabled: true }, input: { ...lists.input, detail: 'Refreshing', disabled: true } },
-        'Output and Input keep their values and wait for the new panel');
+      assert.deepEqual(await evaluate(runLists), { output: { label: 'Refreshing', detail: null, disabled: true }, input: { label: 'Refreshing', detail: null, disabled: true } },
+        'Output and Input read Refreshing and wait for the new panel');
       reads.resolve();
       await until(() => evaluate(`${label}?.hidden && ${ready} && ${debugSection}`), 'Start is ready once the restart is over');
       await until(async () => JSON.stringify(await evaluate(runLists)) === JSON.stringify(lists), 'Output and Input are ready once the new panel answered them');

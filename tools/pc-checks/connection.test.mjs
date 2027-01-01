@@ -176,16 +176,16 @@ test('each answer in the Cable step is followed on screen by the Cable observati
     ask: async (question, choices) => { shown.push(`? ${question}`); return choices[0]; } }, { readers, times });
   assert.deepEqual(shown, [
     '? Plug the Quest into this PC by USB. Leave it off your head and wake its screen.',
-    'Cable: settling, 0.05 s', 'Cable: idle, 0.2 s',
+    'Cable: settling, 0.05s', 'Cable: idle, 0.2s',
     '? Leave the cable in. Continue when the screen goes dark.',
-    'Cable: asleep, 1 s',
+    'Cable: asleep, 1s',
     '? Wake the screen without putting on the headset.',
-    'Cable: settling, 0.05 s', 'Cable: awake, 1 s', 'Cable: Play with the cable in',
-    'Cable: headset off, 0 s', '? Put on the headset, then continue.',
+    'Cable: settling, 0.05s', 'Cable: awake, 1s', 'Cable: Play with the cable in',
+    'Cable: headset off, 0s', '? Put on the headset, then continue.',
     '? Unplug the USB cable from the Quest. Continue once it is out.',
-    'Cable: unplugged, up to 1 s', 'Cable: Play unplugged',
+    'Cable: unplugged, up to 1s', 'Cable: Play unplugged',
     '? Plug the USB cable back into the Quest. Continue once it is in.',
-    'Cable: replugged, up to 1 s',
+    'Cable: replugged, up to 1s',
   ]);
 });
 

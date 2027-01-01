@@ -25,7 +25,7 @@ async function fixture(t: TestContext, realRepo = false) {
 const ready = `['jobs','log','debug'].every(id=>document.querySelector('.ds-status-bar [data-console-item="'+id+'"]')) && !!document.xrbConsole`;
 const items = `[...document.querySelectorAll('.ds-status-bar > button, .ds-status-bar [role=tablist] > [role=tab]')].map(b=>b.dataset.statusMenu??b.dataset.statusItem??b.dataset.consoleItem)`;
 
-test('Jobs put Cancel after the status tag and keep all five states on two lines', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
+test('Jobs put Cancel before the status tag and keep all five states on two lines', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const panel = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -73,7 +73,7 @@ test('Jobs put Cancel after the status tag and keep all five states on two lines
     assert.deepEqual(metrics.map(info=>info.tag), Array(5).fill(done.tag));
     assert.deepEqual(metrics.map(info=>[info.top, info.stripe, info.contrasting]), Array(5).fill([done.top, [0, 0], true]));
     assert.deepEqual(metrics.map(info=>info.hasCancel), [true, true, false, false, false]);
-    assert.deepEqual(metrics.map(info=>info.tagInset), [40, 40, 12, 12, 12], 'moving Cancel does not shift any status tag');
+    assert.deepEqual(metrics.map(info=>info.tagInset), Array(5).fill(12), 'every status tag ends at the row\'s right edge, with or without Cancel');
     assert.equal(cancelled.titleY, done.titleY);
     for (const info of metrics) {
       assert.deepEqual([info.height, info.outputY, info.timeY, info.timeEdge],
@@ -95,14 +95,22 @@ test('Jobs put Cancel after the status tag and keep all five states on two lines
       const gaps = await evaluate(`[...document.querySelectorAll('#jobs [data-job-cancel]')].map(button=>{
         const row=button.closest('.item'), box=row.getBoundingClientRect(), tag=row.querySelector('.state').getBoundingClientRect();
         const square=button.getBoundingClientRect();
-        return [square.left-tag.right, box.right-square.right, box.right-tag.right, box.right-row.querySelector('.job-time').getBoundingClientRect().right, box.height];
+        return [tag.left-square.right, box.right-tag.right, box.right-row.querySelector('.job-time').getBoundingClientRect().right, box.height];
       })`);
       assert.equal(gaps.length, 2);
-      for (const [left, right, tagInset, timeInset, height] of gaps) {
-        assert.ok(left > 0 && Math.abs(left-right) <= 1, `${width}px: Cancel has ${left}px before and ${right}px after`);
-        assert.deepEqual([tagInset, timeInset, height], [40, 12, done.height]);
+      for (const [gap, tagInset, timeInset, height] of gaps) {
+        assert.ok(gap > 0, `${width}px: Cancel ends ${gap}px before the status tag`);
+        assert.deepEqual([tagInset, timeInset, height], [12, 12, done.height]);
       }
     }
+    await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
+    // When a job ends its Cancel goes, and its status tag and time keep their right edges.
+    const edges = () => evaluate(`(()=>{const row=${row(104)}, box=row.getBoundingClientRect(), edge=s=>box.right-row.querySelector(s).getBoundingClientRect().right;
+      return {label:row.querySelector('.state').textContent, tag:edge('.state'), time:edge('.job-time'), cancel:!!row.querySelector('[data-job-cancel]')};})()`);
+    const running = await edges();
+    await evaluate(`sampleJob('done',104)`);
+    for (let i=0; i<30 && (await edges()).label !== 'done'; i++) await sleep(20);
+    assert.deepEqual([running, await edges()], [{ label: 'running', tag: 12, time: 12, cancel: true }, { label: 'done', tag: 12, time: 12, cancel: false }]);
     await evaluate(`document.querySelector('[data-job="102"] summary').click()`);
     for (let i=0; i<30 && !await evaluate(`${row(102)}.querySelector('pre').textContent.includes('CANCELLED: Rebuild cancelled')`); i++) await sleep(20);
     assert.match(await evaluate(`${row(102)}.querySelector('pre').textContent`), /CANCELLED: Rebuild cancelled/);
