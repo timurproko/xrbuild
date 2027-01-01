@@ -1,7 +1,7 @@
 // Shared source-only snapshots and frozen installation for trusted embedded package code.
 import { pluginApiPath } from './plugin-api-location.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, lstatSync, readFileSync } from 'node:fs';
+import { constants, lstatSync, readFileSync, type Stats } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { canonicalFuturePath, nativeDirectory } from './plugin-artifacts.ts';
@@ -57,15 +57,19 @@ export async function embeddedDeclaration(core: string, workspaceRoot?: string) 
   return { root, declaration, packageManager: declaration.packageManager as string, patterns: patterns as string[] };
 }
 
+type ObserveInput = (file: string, stat: Stats | null) => void;
+
 /** Length-delimited digest. No symlinks; hardlinks require an explicit closed-link auditor (source export only). */
-export async function buildInventory(root: string, filtered = false, excluded: string | string[] = [], validateLinkedFile?: (file: string) => Promise<void>, includePath?: (relative: string) => boolean) {
+export async function buildInventory(root: string, filtered = false, excluded: string | string[] = [], validateLinkedFile?: (file: string) => Promise<void>, includePath?: (relative: string) => boolean, observe?: ObserveInput) {
   const exclusions = typeof excluded === 'string' ? [excluded] : excluded;
   const rootStat = await fs.lstat(root);
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('Build tree root must be a plain directory');
+  observe?.(root, rootStat);
   const files: string[] = [], directories: string[] = [], hashes: Record<string, string> = Object.create(null), digest = createHash('sha256');
   const locate = async (next: string) => {
     const file = await containedPath(root, next), stat = await fs.lstat(file);
     if (stat.isSymbolicLink() || (stat.isFile() && stat.nlink !== 1 && !validateLinkedFile) || (!stat.isFile() && !stat.isDirectory())) throw new Error('Build tree contains a link or unsupported entry');
+    observe?.(file, stat);
     return { next, file, stat };
   };
   type Entry = Awaited<ReturnType<typeof locate>>;
@@ -154,16 +158,19 @@ export interface InputPackage { name: string; relative: string; dependencies: re
  * checked against it while it is copied. With `packages`, `shared` covers what belongs to no package and `units` holds
  * one fingerprint per package (see RebuildScope); in `whole` scope both equal `fingerprint`.
  */
-export async function embeddedInputs(core: string, excluded: string | string[] = [], packages: readonly InputPackage[] = [], scope: RebuildScope = rebuildScope()) {
+export async function embeddedInputs(core: string, excluded: string | string[] = [], packages: readonly InputPackage[] = [], scope: RebuildScope = rebuildScope(), observe?: ObserveInput) {
   const root = await containedPath(canonicalFuturePath(core), 'embedded');
-  const tree = await buildInventory(root, true, excluded), sdk: string[] = [], digests = new Map<string, string>();
+  const tree = await buildInventory(root, true, excluded, undefined, undefined, observe), sdk: string[] = [], digests = new Map<string, string>();
   for (const relative of CORE_TREES) {
     const source = await containedPath(canonicalFuturePath(core), relative).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-    sdk.push(source ? (await buildInventory(source)).fingerprint : 'missing'); digests.set(relative, sdk.at(-1)!);
+    if (!source) observe?.(path.join(core, relative), null);
+    sdk.push(source ? (await buildInventory(source, false, [], undefined, undefined, observe)).fingerprint : 'missing'); digests.set(relative, sdk.at(-1)!);
   }
   for (const relative of CORE_FILES) {
     const file = await containedPath(canonicalFuturePath(core), relative).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
-    if (file && (await fs.lstat(file)).nlink !== 1) throw new Error('Core build input uses a hard link');
+    const stat = file ? await fs.lstat(file) : null;
+    if (stat && stat.nlink !== 1) throw new Error('Core build input uses a hard link');
+    observe?.(file ?? path.join(core, relative), stat);
     sdk.push(file ? inputHash(await fs.readFile(file, 'utf8')) : 'missing'); digests.set(relative, sdk.at(-1)!);
   }
   const fingerprint = inputHash([tree.fingerprint, ...sdk].join('\0'));
