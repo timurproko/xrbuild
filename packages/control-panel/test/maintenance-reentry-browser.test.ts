@@ -26,7 +26,6 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
   });
   const f = await fixture(t);
   server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   let checks = 0, phases = 0;
   server.panel.desktopSetup = { isBusy: async () => false, check: async () => {
     checks++; await preflight.wait; return { canBuild: true, busy: false, steps: [] };

@@ -14,7 +14,6 @@ test('standalone View job links still open retained jobs without holding up the 
   const workspace=await temporaryDirectory(t,{prefix:'view-job'}),port=await freePort();
   const panel=createServer({repo:root,workspace,port});
   onTeardown(t,()=>panel.close());
-  panel.panel.remoteUpdates.git=async()=>({code:1,output:''});
   const job=panel.panel.jobs.start('web-build',null,'Retained job',async ctx=>{ctx.line('Retained output');});
   await panel.panel.jobs.wait(job);
   await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));

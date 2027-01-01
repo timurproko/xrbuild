@@ -35,7 +35,6 @@ async function activationFixture(t: TestContext, { coreAdvances = true, prepareR
   let oldRestarts = 0, replacementRestarts = 0, replacement: ReturnType<typeof createServer> | undefined;
   const make = () => {
     const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port, developerMode: true });
-    server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
     // The page's Update reads the desktop setup checklist first; a ready one lets it start.
     server.panel.desktopSetup = { isBusy: async () => false, check: async () => ({ canBuild: true }) } as never;
     server.panel.updateDeps = { git: f.runner, outputsReady: async scope => builds.includes(scope),

@@ -12,7 +12,6 @@ test('a job log shows every line, follows only at its end, and scrolled up offer
   const workspace = await temporaryDirectory(t, { prefix: 'log-follow' }), port = await freePort();
   const panel = createServer({ repo: root, workspace, port, developerMode: true });
   onTeardown(t, () => panel.close());
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(panel.url, `!!document.querySelector('#jobs')`);
@@ -52,7 +51,6 @@ test('a job log filled while its card or the console is closed opens at its late
   const workspace = await temporaryDirectory(t, { prefix: 'log-open' }), port = await freePort();
   const panel = createServer({ repo: root, workspace, port, developerMode: true });
   onTeardown(t, () => panel.close());
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(panel.url, `!!document.querySelector('#jobs')`);

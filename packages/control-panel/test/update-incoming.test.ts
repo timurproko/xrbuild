@@ -132,7 +132,6 @@ test('a list read that fails while its dialog still waits answers 500 and is log
   const f = await fixture(t);
   const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
   onTeardown(t, () => server.close());
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   // The panel writes its log through console.log: the test keeps each line and still prints it.
   const logged: string[] = [], print = console.log;
@@ -155,7 +154,7 @@ test('an Update that fails before it moves either checkout keeps the list read b
   let offline = false;
   const runner: GitRunner = async (args, cwd, opts) => offline && args[0] === 'fetch'
     ? { code: 128, output: 'fatal: unable to access origin: Could not resolve host' } : f.runner(args, cwd, opts);
-  const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
+  const server = createServer({ askOrigin: true, repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
   onTeardown(t, () => server.close());
   server.panel.updateDeps = { git: runner, outputsReady: async () => true };
   await server.panel.remoteUpdates.check();
@@ -190,7 +189,7 @@ test('the conflict review\'s replan stops the background list read and waits for
       return await f.runner(args, cwd, opts);
     } finally { listing--; }
   };
-  const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
+  const server = createServer({ askOrigin: true, repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
   onTeardown(t, () => server.close());
   server.panel.updateDeps = { git: runner, outputsReady: async () => true };
   // Listening starts the check XR Build runs at start, which reads the list before it offers the change.

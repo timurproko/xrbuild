@@ -15,7 +15,6 @@ test('every page offers Update for new remote commits and sends one Update reque
   const port = await freePort();
   const panel = createServer({ repo: root, workspace, port, developerMode: true });
   onTeardown(t, () => panel.close());
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   await withBrowser(async ({ send, navigate, evaluate }) => {
     // Rebuild takes priority over Update. A fresh host keeps this journey independent of local build outputs.

@@ -19,7 +19,6 @@ export async function handPresetStatusFixture(workspace: string, uiDir?: string)
   await saveHandsState(REPO, workspace, source, (await readHandsState(REPO, workspace)).revision);
   const app = createServer({ repo: REPO, workspace, port: await freePort(), developerMode: true, uiDir });
   const panel = app.panel as any;
-  panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   panel.nativeProviders = async () => ({ providers: [{ name: 'desktop', role: 'display', builtin: true }, { name: 'simulated', role: 'input', builtin: true, version: '1' }], rejected: [], error: null });
   const close = async () => {
     if (panel.runner.busy) panel.runner.set({ phase: 'idle', status: null });

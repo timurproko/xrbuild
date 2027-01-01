@@ -53,7 +53,6 @@ async function components(t: TestContext, options: { reload?: string | null; pub
   // Update discovery starts with the listener and, once origin has a newer commit, its list read fetches origin's default
   // branch into the remote-tracking ref these tests' own pulls and direct runUpdate calls fetch. Git refuses the second of
   // two fetches of one ref ("cannot lock ref"). An Update job pauses discovery first; these tests reach Git directly.
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   const request = async (route: string, method = 'POST', body?: unknown) => {
     body = await withReceipt(server.url, method, route, body as object);
