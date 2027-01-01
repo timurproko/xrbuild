@@ -64,6 +64,7 @@
     },
     "embedded": {
       "name": "Embedded public boundaries",
+      "retry_whole": true,
       "inputs": [
         "packages/**",
         "tools/**",
