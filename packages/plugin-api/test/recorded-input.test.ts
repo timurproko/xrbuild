@@ -94,3 +94,18 @@ test('test-only clock and consumer driving are distinct and oracle mismatches fa
   await assert.rejects(harness.run(order), /Conformance mismatch/);
   assert.throws(() => harness.advanceWall(-1));
 });
+
+// Intent: XR2-1127 extras, Play's preflight judges a verified parsed event with the codec's own checks and copies nothing it discards.
+test('check() refuses what event() refuses and accepts what it accepts, without building a copy', () => {
+  const e = events[1], t = recordedInputTrack(fixture.tracks[1]);
+  const changes: any[] = [{}, { trackSequence: 0 }, { clipSequence: 1.5 }, { offsetMs: -1 }, { originalCaptureMs: 10, originalPublishMs: 9 }, { secret: 1 }, { data: { ...e.data, location: 9 } }, { data: { ...e.data, code: 'x'.repeat(70000) } }, { data: { ...e.data, key: 'k'.repeat(70000) } }, { data: { ...e.data, x: NaN } }, { data: { ...e.data, nest: JSON.parse('{"__proto__":1}') } }];
+  for (const change of changes) {
+    const value = { ...e, ...change }; let byEvent = true, byCheck = true;
+    try { codecs.event(value, t); } catch { byEvent = false; }
+    try { assert.equal(codecs.check(value, t), undefined); } catch { byCheck = false; }
+    assert.equal(byCheck, byEvent, JSON.stringify(change).slice(0, 80));
+  }
+  assert.ok(Object.isFrozen(codecs.event(e, t).data), 'event() still returns its frozen copy, which check() never builds');
+  let deep: any = { a: 1 }; for (let i = 0; i < 40; i++) deep = { a: deep };
+  assert.throws(() => codecs.check({ ...e, data: deep }, t), 'the depth bound holds for a value nobody copies');
+});

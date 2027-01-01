@@ -170,6 +170,24 @@ function recordedInputStateRecord(d: unknown): d is RecordedInputStateRecord {
 }
 export interface RecordedInputCodec { kind: string; schema: string; maxBytes: number; validate(data: unknown): boolean }
 /** A registry never creates a target or starts a device. Future kinds register independently. */
+/** The bounds of recordedInputCopy for a value already parsed from JSON (plain data, no getters): the same limits, nothing copied or frozen. */
+function recordedInputMeasure(input: unknown, maxBytes: number): void {
+  let nodes = 0, chars = 0, scalars = 0;
+  function walk(v: any, depth: number): void {
+    recordedInputAssert(++nodes <= 150000 && depth <= 32, 'input-bound');
+    if (v === null || typeof v === 'boolean') { scalars += 5; return; }
+    if (typeof v === 'number') { recordedInputAssert(finite(v)); scalars += 26; return; }
+    if (typeof v === 'string') { chars += v.length; scalars += 2; recordedInputAssert(chars <= maxBytes && v.length <= maxBytes, 'input-bound'); return; }
+    if (Array.isArray(v)) { recordedInputAssert(v.length <= 150000); for (let i = 0; i < v.length; i++) walk(v[i], depth + 1); return; }
+    recordedInputAssert(obj(v)); const names = Object.keys(v);
+    for (let i = 0; i < names.length; i++) {
+      const k = names[i]; recordedInputAssert(k !== '__proto__' && k !== 'constructor' && k !== 'prototype');
+      chars += k.length; scalars += 3; recordedInputAssert(chars <= maxBytes, 'input-bound'); walk(v[k], depth + 1);
+    }
+  }
+  walk(input, 0);
+  if (chars * 6 + scalars + nodes * 4 > maxBytes) recordedInputAssert(new TextEncoder().encode(JSON.stringify(input)).byteLength <= maxBytes, 'input-bound');
+}
 export class RecordedInputCodecs {
   private entries = new Map<string, RecordedInputCodec>();
   constructor() { for (const [kind, validate] of [['hands', hands], ['mouse', mouse], ['keyboard', keyboard]] as const) this.register({ kind, ...RECORDED_INPUT_CODECS[kind], validate }); }
@@ -178,8 +196,20 @@ export class RecordedInputCodecs {
   event(value: unknown, track: RecordedInputTrack): RecordedInputEvent {
     const codec = this.get(track.kind, track.schema); recordedInputAssert(codec, 'unsupported-schema');
     const e = recordedInputCopy(value, codec.maxBytes) as RecordedInputEvent;
-    recordedInputAssert(obj(e) && keys(e, ['trackId','trackSequence','clipSequence','offsetMs','sourceSequence','originalCaptureMs','originalPublishMs','arrivalMs','uncertaintyMs','origin','data']) && e.trackId === track.trackId && uint(e.trackSequence) && e.trackSequence > 0 && uint(e.clipSequence) && e.clipSequence > 0 && finite(e.offsetMs) && e.offsetMs >= 0 && (e.sourceSequence === null || uint(e.sourceSequence)) && [e.originalCaptureMs,e.originalPublishMs,e.arrivalMs,e.uncertaintyMs].every(v => v === null || finite(v) && v >= 0) && (e.originalCaptureMs === null || e.originalPublishMs === null || e.originalPublishMs >= e.originalCaptureMs) && ['source','boundary','derived','replay','cleanup'].includes(e.origin) && (e.data?.type === 'state' ? track.stateRecords === 1 && !!recordedInputCopy(e.data, RECORDED_INPUT_LIMITS.checkpointBytes) && recordedInputStateRecord(e.data) : e.data?.type === 'gap' ? obj(e.data) && keys(e.data, ['type','throughSequence','reason']) && uint(e.data.throughSequence) && e.data.throughSequence >= e.trackSequence && id(e.data.reason) : codec.validate(e.data)));
+    this.judge(e, track, codec, (v, max) => { recordedInputCopy(v, max); });
     return e;
+  }
+  /**
+   * The same judgement as event() for an event already parsed from a verified file, when the caller keeps only the verdict:
+   * the bounds are measured in place instead of copying and freezing a result that is then discarded. Throws as event() does.
+   */
+  check(value: unknown, track: RecordedInputTrack): void {
+    const codec = this.get(track.kind, track.schema); recordedInputAssert(codec, 'unsupported-schema');
+    recordedInputMeasure(value, codec.maxBytes);
+    this.judge(value as RecordedInputEvent, track, codec, recordedInputMeasure);
+  }
+  private judge(e: RecordedInputEvent, track: RecordedInputTrack, codec: RecordedInputCodec, measured: (value: unknown, maxBytes: number) => void): void {
+    recordedInputAssert(obj(e) && keys(e, ['trackId','trackSequence','clipSequence','offsetMs','sourceSequence','originalCaptureMs','originalPublishMs','arrivalMs','uncertaintyMs','origin','data']) && e.trackId === track.trackId && uint(e.trackSequence) && e.trackSequence > 0 && uint(e.clipSequence) && e.clipSequence > 0 && finite(e.offsetMs) && e.offsetMs >= 0 && (e.sourceSequence === null || uint(e.sourceSequence)) && [e.originalCaptureMs,e.originalPublishMs,e.arrivalMs,e.uncertaintyMs].every(v => v === null || finite(v) && v >= 0) && (e.originalCaptureMs === null || e.originalPublishMs === null || e.originalPublishMs >= e.originalCaptureMs) && ['source','boundary','derived','replay','cleanup'].includes(e.origin) && (e.data?.type === 'state' ? track.stateRecords === 1 && (measured(e.data, RECORDED_INPUT_LIMITS.checkpointBytes), recordedInputStateRecord(e.data)) : e.data?.type === 'gap' ? obj(e.data) && keys(e.data, ['type','throughSequence','reason']) && uint(e.data.throughSequence) && e.data.throughSequence >= e.trackSequence && id(e.data.reason) : codec.validate(e.data)));
   }
 }
 export function recordedInputTrack(value: unknown): RecordedInputTrack {

@@ -71,16 +71,19 @@ export function playbackNormalizer(api, reader, target, policies = playbackPolic
   }
   const kinds = new Set(admitted.map(id => descriptors.get(id).kind));
   if (kinds.size > 1 && (target.inputFrontiers !== 1 || target.kindResults !== 1)) throw Error('Mixed supported input kinds require negotiated frontiers and kind results');
-  function event(record) {
+  function envelope(record) {
     const track = descriptors.get(record.trackId); if (!track || !admitted.includes(record.trackId)) throw Error('Unadmitted recording event');
     const stored = reader.tracks.find(t => t.trackId === record.trackId);
     const data = registrations.get(`${stored.kind}/${stored.schema.id}/${stored.schema.version}`).normalize(record.data);
     const origin = record.origin === 'physical' ? 'source' : record.origin;
     if (origin !== 'source' && !(data.type === 'gap' && origin === 'boundary') && !(data.type === 'state' && (origin === 'boundary' || origin === 'cleanup' && data.action === 'cancel'))) throw Error('Recording action origin is not replayable');
-    return codecs.event({ trackId: record.trackId, trackSequence: record.trackSequence, clipSequence: record.clipSequence, offsetMs: record.offsetMs,
+    return { trackId: record.trackId, trackSequence: record.trackSequence, clipSequence: record.clipSequence, offsetMs: record.offsetMs,
       sourceSequence: record.sourceSequence, originalCaptureMs: record.clocks.captureMs, originalPublishMs: record.clocks.publishMs,
-      arrivalMs: record.clocks.arrivalMs, uncertaintyMs: record.uncertaintyMs, origin, data }, track);
+      arrivalMs: record.clocks.arrivalMs, uncertaintyMs: record.uncertaintyMs, origin, data };
   }
+  const event = record => codecs.event(envelope(record), descriptors.get(record.trackId));
+  // The verdict of event() alone, for events the reader already parsed and verified; nothing is copied for a result nobody keeps.
+  const judge = record => (codecs.check ?? codecs.event).call(codecs, envelope(record), descriptors.get(record.trackId));
   function frontiers(offsets) {
     const result = {};
     for (const [id, offset] of Object.entries(offsets)) {
@@ -90,7 +93,7 @@ export function playbackNormalizer(api, reader, target, policies = playbackPolic
     return result;
   }
   // kind is retained for existing readers of this diagnostic; orchestration uses only plans.
-  return { tracks, admitted, unsupported, kind: kinds.size === 1 ? [...kinds][0] : null, plans, frontiers, event };
+  return { tracks, admitted, unsupported, kind: kinds.size === 1 ? [...kinds][0] : null, plans, frontiers, event, judge };
 }
 // Declared mouse bridge convention (docs/recorded-input.md): storage modifier bits 1/2/4/8/16 are
 // Shift/Control/Alt/Meta/CapsLock; held checkpoint labels are button:0..4. NumLock is never fabricated.

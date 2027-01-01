@@ -2,13 +2,14 @@ import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { LibraryError, handsPlace } from './library.mjs';
 import { RecordingLibraries } from './library-set.mjs';
 import { clipLimit } from './format.mjs';
 import { INPUT_LIMITS } from './input-format.mjs';
 import { RecordingPlayback } from './playback.mjs';
 import { createRecorderCapture } from './recorder-capture.mjs';
-import { encodeFrameTable, frameTableBuilder } from './frame-table.mjs';
+import { describeTable, encodeFrameTable, frameTableBuilder, tableBytes, tablePart, tableParts } from './frame-table.mjs';
 import { boundIdentity, readStill, removeVerifiedJournal, stillAnswer, stillCollector, writeStill } from './take-still.mjs';
 
 export async function createPanelExtension(context) {
@@ -42,6 +43,9 @@ export async function createPanelExtension(context) {
   // can hold (a hand takes at least 128 bytes of JSON). Once the open is done, a table that does not fit the kept set's budget is
   // served but not kept.
   const MAX_ENTRIES = context.maxTableEntries ?? Math.floor(INPUT_LIMITS.bytes / 128), FRAME_CHARS = 64 * 1024 * 1024, tablesPending = new Map(), tablesDone = new Map();
+  // A table of at most BATCH_BYTES goes out whole in one answer. A larger one is described by its first answer and then sent in parts
+  // of at most PART_BYTES each, cut from the one build that answer named and held for a short while, so no answer is larger than a part.
+  const BATCH_BYTES = context.batchBytes ?? 4 * 1024 * 1024, PART_BYTES = Math.min(BATCH_BYTES, 1024 * 1024), HOLD_MS = context.batchHoldMs ?? 120000, MAX_HOLDS = 2, holds = new Map();
   let tableChars = 0, tableQueue = Promise.resolve();
   const identityKey = (id, s) => `${id}:${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
   const makeRoom = need => {
@@ -74,7 +78,7 @@ export async function createPanelExtension(context) {
       if (builder) {
         // Reserved by file size for the kept set before anything is encoded.
         holds = makeRoom(Math.ceil(reader.identity.size / 3));
-        body = encodeFrameTable(builder.result(reader.header.durationMs)); chars = (body.tracks ?? [body]).reduce((sum, part) => sum + part.times.length + part.offsets.length + part.ids.length + part.joints.length, 0);
+        body = builder.result(reader.header.durationMs); chars = Math.ceil(tableBytes(body) / 3) * 4;
       }
       const finished = collected ? await finishStill(id, raw, reader, collected) : null, value = finished ? finished.value : saved;
       if (finished?.cleaned) tidied.add(key);
@@ -98,7 +102,7 @@ export async function createPanelExtension(context) {
   async function skeleton(id) {
     const entry = await library.entry(id), raw = library.rawFile(entry), key = identityKey(entry.id, await fs.lstat(raw));
     const kept = tablesDone.get(key);
-    if (kept) { tablesDone.delete(key); tablesDone.set(key, kept); return { id: entry.id, ...kept.body }; }
+    if (kept) { tablesDone.delete(key); tablesDone.set(key, kept); return deliver(entry.id, key, kept.body); }
     if (!tablesPending.has(key)) {
       const work = tableQueue.then(async () => {
         let job = coldJob(entry.id, raw, key, entry.sha256);
@@ -111,7 +115,27 @@ export async function createPanelExtension(context) {
       tablesPending.set(key, work);
       work.then(() => {}, () => {}).then(() => tablesPending.delete(key));
     }
-    return { id: entry.id, ...await tablesPending.get(key) };
+    return deliver(entry.id, key, await tablesPending.get(key));
+  }
+  function release(build) { const hold = holds.get(build); if (hold) { clearTimeout(hold.timer); holds.delete(build); } }
+  function deliver(id, key, table) {
+    if (tableBytes(table) <= BATCH_BYTES) return { id, ...encodeFrameTable(table) };
+    while (holds.size >= MAX_HOLDS) release(holds.keys().next().value);
+    const build = randomUUID(), hold = { id, key, table, timer: null };
+    hold.timer = setTimeout(() => holds.delete(build), HOLD_MS); hold.timer.unref();
+    holds.set(build, hold);
+    return { id, batched: { build, parts: tableParts(table, PART_BYTES), partBytes: PART_BYTES }, ...describeTable(table) };
+  }
+  // One part of a table a first answer described. It is cut from that answer's own build, and only while the take is still the file it was built from.
+  async function skeletonPart(id, build, part) {
+    const entry = await library.entry(id), hold = holds.get(build);
+    if (!hold || hold.id !== entry.id || hold.key !== identityKey(entry.id, await fs.lstat(library.rawFile(entry)))) throw new LibraryError('Recording changed; reload', 409);
+    const parts = tableParts(hold.table, PART_BYTES);
+    if (!Number.isInteger(part) || part < 0 || part >= parts) throw new LibraryError('Unknown part of the recording', 400);
+    hold.timer.refresh();
+    const data = tablePart(hold.table, part, PART_BYTES);
+    if (part === parts - 1) release(build);
+    return { id: entry.id, build, part, data };
   }
   // A tile reads only the small saved still, at once. A take with none (one saved before stills existed, or whose file has
   // changed) is read once to make it, one take at a time, and that one read also removes its redundant journal folder; a
@@ -159,7 +183,7 @@ export async function createPanelExtension(context) {
             playbackAvailable: !capture.busy && !!currentTarget(), playback: state,
             entries: entries.map(entry => state?.selected?.id === entry.id && playback?.rangeDraft ? { ...entry, in: state.selected.in, out: state.selected.out } : entry) };
         }
-        if (action === 'skeleton' && method === 'POST') return await skeleton(body?.id);
+        if (action === 'skeleton' && method === 'POST') return body?.build === undefined ? await skeleton(body?.id) : await skeletonPart(body?.id, body.build, body.part);
         if (action === 'still' && method === 'POST') return await still(body?.id);
         // Only a listed take has a file to show: the library refuses an unknown ID, a linked file or one outside its folders.
         if (action === 'file' && method === 'POST') { const entry = await library.entry(body?.id); return { id: entry.id, file: library.rawFile(entry) }; }
@@ -187,6 +211,6 @@ export async function createPanelExtension(context) {
       }
     },
     busy() { return capture.busy || (playback?.busy ?? false); },
-    async close() { closed = true; await Promise.all([capture.close(), playback?.close()]); },
+    async close() { closed = true; for (const build of [...holds.keys()]) release(build); await Promise.all([capture.close(), playback?.close()]); },
   };
 }

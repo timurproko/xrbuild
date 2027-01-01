@@ -773,3 +773,55 @@ test('the viewer routes show a binary take as they show a JSON one: its still, e
   await fs.writeFile(raw, bytes); await fs.utimes(raw, before.atime, before.mtime);
   await assert.rejects(extension.request('skeleton', 'POST', { id: entry.id }), /damaged|checksum|inflate|Malformed|match/);
 });
+
+// Intent: XR2-1127 extras, "the Hands viewer receives very large recordings in byte-bounded batches from one verified build over the
+// existing request path, keeping float32 and every frame, with ordinary recordings on the fast path".
+const arrayBytes = table => (table.tracks ?? [table]).flatMap(own => ['times', 'offsets', 'ids', 'joints'].map(name => Buffer.from(own[name], 'base64')));
+/** A take with two hand tracks, the second one updating often, so a part can end inside one array and go on in the next. */
+async function twoTracks(userHome) {
+  const a = track('hands', 'a'), b = track('hands', 'b'), writer = await createCaptureWriter(handsPlace(userHome), { tracks: [a, b] });
+  let ordinal = 0;
+  for (let i = 0; i < 60; i++) {
+    writer.enqueue(candidate(event(a, i * 10, i + 1, ++ordinal, { type: 'publication', sample: frameAt(i + 1, i * 10, usual(i)) })), ordinal);
+    writer.enqueue(candidate(event(b, i * 10 + 5, i + 1, ++ordinal, { type: 'publication', sample: frameAt(i + 1, i * 10 + 5, [hand(3, 1, 2 + i / 100)]) })), ordinal);
+    if (i % 20 === 19) await writer.checkpoint(i * 10 + 5);
+  }
+  await writer.checkpoint(610);
+  return writer.finish(610);
+}
+for (const [name, makeTake] of [['one hand track', async home => (await save(home, 120)).entry], ['two hand tracks', twoTracks]]) {
+  test(`a table larger than one batch (${name}) is sent in parts of bounded size from one build, and its bytes are the whole table's, float32 and every frame`, { skip: !apiFile }, async t => {
+    const userHome = await scratch(t), entry = await makeTake(userHome), raw = rawOf(userHome, entry.id), LIMIT = 4096;
+    const whole = await (await service(t, userHome)).request('skeleton', 'POST', { id: entry.id });
+    assert.equal(whole.batched, undefined, 'an ordinary take is answered whole, as before'); assert.equal(typeof (whole.tracks?.[0] ?? whole).joints, 'string');
+    const extension = await service(t, userHome, { batchBytes: LIMIT }), expected = Buffer.concat(arrayBytes(whole)); assert.ok(expected.length > 3 * LIMIT, 'the fixture needs several parts');
+    const parts = []; let first;
+    const { opens } = await reading(raw, async () => {
+      first = await extension.request('skeleton', 'POST', { id: entry.id });
+      for (let part = 0; part < first.batched.parts; part++) parts.push(await extension.request('skeleton', 'POST', { id: entry.id, build: first.batched.build, part }));
+    });
+    assert.equal(opens, 1, 'the take is read once for the answer and all its parts');
+    assert.equal(first.batched.partBytes, LIMIT); assert.equal(first.batched.parts, Math.ceil(expected.length / LIMIT));
+    assert.equal(first.joints, undefined, 'the first answer carries no frames');
+    for (const key of ['durationMs', 'count', 'entries', 'view']) assert.deepEqual(first[key], whole[key], key);
+    assert.deepEqual((first.tracks ?? [first]).map(own => own.sizes), (whole.tracks ?? [whole]).map(own => ['times', 'offsets', 'ids', 'joints'].map(field => Buffer.from(own[field], 'base64').length)));
+    for (const [i, reply] of parts.entries()) { assert.equal(reply.part, i); assert.ok(Buffer.from(reply.data, 'base64').length <= LIMIT, 'no part is larger than the bound'); }
+    assert.ok(Buffer.concat(parts.map(reply => Buffer.from(reply.data, 'base64'))).equals(expected), 'the parts laid end to end are the whole table, byte for byte');
+    await assert.rejects(extension.request('skeleton', 'POST', { id: entry.id, build: first.batched.build, part: 0 }), /Recording changed/, 'a build is let go after its last part');
+  });
+}
+
+test('a part of a large table is refused for an unknown, expired or wrong-range build, and when the take changed, never served from another file', { skip: !apiFile }, async t => {
+  const userHome = await scratch(t), { entry } = await save(userHome, 120), raw = rawOf(userHome, entry.id);
+  const extension = await service(t, userHome, { batchBytes: 4096, batchHoldMs: 40 }), ask = (body = {}) => extension.request('skeleton', 'POST', { id: entry.id, ...body });
+  await assert.rejects(ask({ build: 'no-such-build', part: 0 }), /Recording changed/);
+  let first = await ask();
+  await assert.rejects(ask({ build: first.batched.build, part: first.batched.parts }), /Unknown part/, 'a part past the last');
+  await assert.rejects(ask({ build: first.batched.build, part: 1.5 }), /Unknown part/);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  await assert.rejects(ask({ build: first.batched.build, part: 0 }), /Recording changed/, 'an expired build');
+  first = await ask(); assert.equal((await ask({ build: first.batched.build, part: 0 })).part, 0);
+  const before = await fs.stat(raw), bytes = await fs.readFile(raw); bytes[Math.floor(bytes.length / 2)] ^= 0xff;
+  await fs.writeFile(raw, bytes); await fs.utimes(raw, before.atime, before.mtime);
+  await assert.rejects(ask({ build: first.batched.build, part: 1 }), /Recording changed|damaged|checksum|inflate|Malformed|match/, 'a take changed after the answer');
+});
