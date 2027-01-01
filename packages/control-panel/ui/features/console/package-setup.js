@@ -11,8 +11,9 @@ export function packageChecklistHtml(status, accepted = new Set()) {
   };
   // One card per prerequisite, like Desktop setup: a missing one offers Install, others show their state.
   // A licensed step installs only after its acceptance box is ticked.
+  // A step whose installed copy is older than the one pinned offers Update instead.
   const install = step => step.installable
-    ? `<button type="button" class="ds-setup-install" data-package-install="${esc(step.id)}" ${step.termsUrl && !accepted.has(step.id) ? 'disabled' : ''}><span>Install</span></button>`
+    ? `<button type="button" class="ds-setup-install" data-package-install="${esc(step.id)}" ${step.termsUrl && !accepted.has(step.id) ? 'disabled' : ''}><span>${step.update ? 'Update' : 'Install'}</span></button>`
     : `<button type="button" class="ds-setup-install" disabled data-tooltip="Follow the instructions shown for this prerequisite"><span>Install</span></button>`;
   return `<ol class="ds-setup-list">${steps.map(step => {
     const terms = step.state === 'missing' && step.installable && step.termsUrl

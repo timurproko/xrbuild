@@ -30,7 +30,8 @@ test('Prerequisites has equal centered rows and even outer gaps at both supporte
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(location.protocol==='http:')localStorage.setItem('panel.selected','bundled:ui-kit');` });
     for (const width of [390, 1440]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, mobile: false, deviceScaleFactor: 1 });
-      await navigate(testsPage(server), `document.querySelector('[aria-label="Before Play"] [data-headset-status]')?.textContent==='Disconnected'`);
+      // The Prerequisites rows arrive with their own read, after the Quest's status.
+      await navigate(testsPage(server), `document.querySelector('[aria-label="Before Play"] [data-headset-status]')?.textContent==='Disconnected' && !!document.querySelector('[aria-label="Before Play"] [data-prerequisite="platform-tools"]')`);
       const geometry = await evaluate(`(() => {
         const list = document.querySelector('[aria-label="Before Play"]'), card = list.parentElement, rows = [...list.children];
         const r = e => e.getBoundingClientRect(), center = e => (r(e).top+r(e).bottom)/2;
@@ -44,7 +45,8 @@ test('Prerequisites has equal centered rows and even outer gaps at both supporte
       })()`) as { before:{heights:number[];tops:number[];gaps:number[];offsets:number[]}; absent:{heights:number[];tops:number[]}; changed:{heights:number[];tops:number[]}; footer:boolean };
       const { before, absent, changed, footer } = geometry;
       assert.equal(footer,false,`${width}px: no footer after the checklist`);
-      assert.equal(before.heights.length,4);
+      // Android platform-tools from the test's Prerequisites, then the page's own four needs.
+      assert.equal(before.heights.length,5);
       assert.equal(new Set(before.heights).size,1,`${width}px row heights: ${before.heights}`);
       assert.ok(Math.abs(before.gaps[0]-before.gaps[1])<=1,`${width}px gaps: ${before.gaps}`);
       assert.ok(before.offsets.every(offset=>offset<=1),`${width}px center offsets: ${before.offsets}`);

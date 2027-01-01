@@ -1761,15 +1761,15 @@ export class Panel {
     return packager;
   }
 
-  headsetPackageSetupStatus(identity: Readonly<Record<string, string>>): Promise<PackagerSetupStatus> {
+  /** Headset setup's rows; with an app identity, also that app's signing. */
+  headsetPackageSetupStatus(identity?: Readonly<Record<string, string>>): Promise<PackagerSetupStatus> {
     return this.withPluginServices(() => readPackagerSetup(this.headsetSetupPackager(), identity));
   }
 
-  installHeadsetPackageTool(identity: Readonly<Record<string, string>>, step: string, acceptTerms: boolean, signal: AbortSignal): Promise<Job> {
+  installHeadsetPackageTool(identity: Readonly<Record<string, string>> | undefined, step: string, acceptTerms: boolean): Promise<Job> {
     return this.withPluginServices(async () => {
       const packager = this.headsetSetupPackager();
       const status = await readPackagerSetup(packager, identity);
-      if (signal.aborted) throw new HttpError(409, 'This test is no longer waiting for Headset Setup.');
       return installPackagerStep(packager, status, step, acceptTerms, (title, work) => this.startJob('packager-setup', null, title, work));
     });
   }

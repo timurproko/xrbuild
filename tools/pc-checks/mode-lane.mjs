@@ -1,6 +1,7 @@
 import { switchHeadsetModes } from './mode-check.mjs';
 import { liveSwitchUnavailableReason } from './render-results.mjs';
 import { framesBetween } from './mode-matrix.mjs';
+import { questReason } from './parts.mjs';
 
 // A current document can still have old stats. Count only new frame reports inside the worn hold.
 async function sampleHold(run, document, seconds, next) {
@@ -25,9 +26,9 @@ export async function runHeadsetLane(run, lane, seconds, step, { api, launchHead
   const device = await api(run.port, 'GET', `/api/headset/device?connection=${lane.connection}`);
   // Play wakes a remembered Wi-Fi Quest that is not answering yet.
   if (device.problem || device.setup || !device.quest && !(lane.connection === 'wifi' && device.waiting))
-    return { ...row, skipped: `${device.reason ?? `no Quest is ready over ${lane.connection === 'wifi' ? 'Wi-Fi' : 'the cable'}`}` };
-  if (lane.entry === 'runtime' && device.runtime?.unverified) return { ...row, skipped: `${device.runtime.reason}. Open Headset Setup and install what is missing.` };
-  if (lane.entry === 'runtime' && device.runtime?.installed === false) return { ...row, skipped: device.runtime.reason ? `${device.runtime.reason}. Reinstall XR Build Dev under Headset.` : 'XR Build Dev is not installed on this Quest (Install under Headset in the panel).' };
+    return { ...row, skipped: questReason(device, `no Quest is ready over ${lane.connection === 'wifi' ? 'Wi-Fi' : 'the cable'}`) };
+  if (lane.entry === 'runtime' && device.runtime?.unverified) return { ...row, skipped: `${device.runtime.reason}. See Prerequisites.` };
+  if (lane.entry === 'runtime' && device.runtime?.installed === false) return { ...row, skipped: device.runtime.reason ?? 'XR Build Dev is not installed on this Quest.' };
   await run.stopAny();
   const view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
   run.started = true;

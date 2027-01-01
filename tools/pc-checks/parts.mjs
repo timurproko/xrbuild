@@ -29,16 +29,31 @@ export const HEADSET_LAUNCH_PARTS = ['open', 'reopen'];
 export const platformsFor = id => id === 'launch' ? ['desktop','browser','headset'] : [headset.has(id) ? 'headset' : 'desktop'];
 export function partsFor(id) { return specs[id].map(([id, name]) => ({ id, name })); }
 export const prep = {
-  workspace: 'Find the workspace', setup: 'Check Headset Setup', copy: 'Prepare the disposable app',
+  workspace: 'Find the workspace', copy: 'Prepare the disposable app',
   fixture: 'Prepare UI Kit and check USB', build: 'Build the headset package', install: 'Transfer and install',
   verify: 'Verify the installed package', exe: 'Verify the Windows executable', bench: 'Check the camera benchmark', recording: 'Prepare a camera recording',
 };
 export function preparationFor(check, part) {
-  if (check === 'headset-package') return [prep.setup, prep.fixture, prep.build, prep.install, prep.verify];
+  if (check === 'headset-package') return [prep.fixture, prep.build, prep.install, prep.verify];
   if (check === 'installed-package') return [prep.exe];
   if (['turn','tune'].includes(check)) return part === 'all' || part === 'capture' ? [prep.bench] : [prep.bench, prep.recording];
   return check === 'record' ? [prep.workspace] : [prep.workspace, prep.copy];
 }
+/**
+ * What a test needs installed before Play, each a group the panel lists under Prerequisites and holds Play on until it is
+ * ready: 'headset-setup' (Headset setup's build tools and the test app's signing), 'adb' (the Android platform-tools the
+ * panel reaches the Quest through) and 'xr-build-dev' (XR Build Dev on the Quest, for the steps that open the app in it).
+ * A test never installs or accepts a license in its own window.
+ */
+export function prerequisitesFor(check, platform, part = 'all') {
+  if (check === 'headset-package') return ['headset-setup'];
+  if (platform !== 'headset' || check === 'webxr-hands' && part === 'browser') return [];
+  const runtime = check === 'mode' || check === 'eyes' || check === 'webxr-hands';
+  return runtime ? ['adb', 'xr-build-dev'] : ['adb'];
+}
+/** Why a headset check cannot use the Quest it read: without Android platform-tools it names them, never an install. */
+export const ADB_MISSING = 'Android platform-tools (adb) are missing.';
+export const questReason = (device, fallback) => device.setup ? ADB_MISSING : device.reason ?? fallback;
 export function selectedParts(check, part = 'all') {
   const parts = partsFor(check), selected = part === 'all' ? parts : parts.filter(p => p.id === part);
   if (!selected.length) throw new Error(`Unknown part for ${check}: ${part}`);

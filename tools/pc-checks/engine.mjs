@@ -17,7 +17,7 @@ import { gpuTraceLine, openGpuProfiler } from './gpu-profiler.mjs';
 import { liveSwitchUnavailableReason, renderChosen, renderDrawn, renderFaults, renderGaps, renderPatch, renderResults, renderSetting } from './render-results.mjs';
 import { dialogSettings } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
-import { HEADSET_LAUNCH_PARTS, partsFor, platformsFor, prep, selectedParts } from './parts.mjs';
+import { HEADSET_LAUNCH_PARTS, partsFor, platformsFor, prep, questReason, selectedParts } from './parts.mjs';
 import { launchCheck } from './launch-steps.mjs';
 import * as launchReadings from './launch-readings.mjs';
 import { clock, logFileFor, RunLog, shownPath } from './run-log.mjs';
@@ -31,7 +31,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { ENGINE_NAMES, parseTable, replayFaults, sweepRows, tensorrtGaps, tuneVerdicts } from './tune.mjs';
 import { analyseTimeline, fmt, median, pct, timelineReading, timelineReport } from './timeline.mjs';
-import { headsetPackageAdb, headsetPackageCheck, headsetPackageIdentity } from './headset-package.mjs';
+import { headsetPackageAdb, headsetPackageCheck } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
 import { wakeCheck } from './wake.mjs';
 import { connectionCheck, panelAdb } from './connection.mjs';
@@ -42,7 +42,8 @@ import { CAMERA_IMAGES, INPUT_VARIANTS, SETTLE_S, SHAKE_SYNC, SHAKE_VARIANTS, SM
   eyeWidthFaults, eyeWidthGaps, eyeWidthResults, inputsFaults, inputsGaps, inputsResults, presentGaps, presentResults, shakeResults, shakeSyncGap, RENDER_VARIANTS } from './summaries.mjs';
 export { INPUT_VARIANTS, RENDER_VARIANTS, SHAKE_VARIANTS, eyeWidthResults, inputsResults, pacingSummary, presentReadings, presentResults, sampleTable, settledTimeline, shakeReadings, shakeResults } from './summaries.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
-export { preparationFor } from './parts.mjs';
+export { ADB_MISSING, preparationFor, prerequisitesFor } from './parts.mjs';
+export { headsetPackageIdentity } from './headset-package.mjs';
 export { LIVE_LABELS, LIVE_SAVED_FIELDS, LIVE_STEPS } from './live.mjs';
 export { APPEARANCE } from './observations.mjs'; export { VOICE_STEPS } from './voice-check.mjs';
 export { analyseTimeline, drawnJitter, HAND_HOLD_MS, handLosses, jitterReadings, poseAges, poseJitter, queuedAhead, refreshRepeats, SPEED_BINS, timelineReport, wristResiduals, wristSteps } from './timeline.mjs';
@@ -374,7 +375,7 @@ export class AppRun {
     if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
     const device = await api(this.port, 'GET', `/api/headset/device?connection=${connection}`);
     // `waiting`: a remembered Wi-Fi Quest that does not answer yet; only Play waits for it, so the check lets Play try.
-    if (device.problem || device.setup || !device.quest && !(options.waiting && device.waiting)) throw new Error(device.reason ?? `No Quest is ready over ${connection}`);
+    if (device.problem || device.setup || !device.quest && !(options.waiting && device.waiting)) throw new Error(questReason(device, `No Quest is ready over ${connection}`));
     this.note(`Quest for ${connection}: ${device.quest ? `${device.quest.name} (${device.quest.transport})` : 'the remembered Quest, not answering yet'}. ${options.beforeStart ? 'Leave the headset asleep: Play wakes it.' : 'Leave the headset off until asked.'}`);
     await options.beforeStart?.();
     context().signal?.throwIfAborted();
@@ -507,7 +508,7 @@ export class AppRun {
     await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: { ...view.values, render } });
     view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
-    if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
+    if (device.problem || device.setup || !device.quest) throw new Error(questReason(device, 'No Quest is ready over the cable'));
     this.started = true;
     const next = movable(context().advance, context().signal);
     const readback = async () => {
@@ -585,7 +586,7 @@ export class AppRun {
     await api(this.port, 'PUT', `/api/projects/${this.id}/portable-run`, { action: 'write', platform: 'headset', revision: view.workingRevision, values: { ...view.values, general: inputs ? { ...general, inputs } : general } });
     view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     const device = await api(this.port, 'GET', '/api/headset/device?connection=cable');
-    if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? 'No Quest is ready over the cable');
+    if (device.problem || device.setup || !device.quest) throw new Error(questReason(device, 'No Quest is ready over the cable'));
     this.started = true;
     try {
       await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, 600000);
@@ -1966,8 +1967,8 @@ async function captureCheck(options) {
     let packageAdb = null;
     if (check.id === 'headset-package') {
       if (context().ownedOnly && options.app !== panel.project.id) throw new Error('Select the bundled UI Kit for the embedded package check.');
-      context().instruction?.('Checking Headset Setup in the selected workspace.', prep.setup);
-      await context().prepareHeadsetPackage?.(headsetPackageIdentity);
+      // Installs and licenses are prerequisites the panel asked for before Play; this only confirms they are still there.
+      await context().prerequisites?.();
       context().signal?.throwIfAborted();
       packageAdb = await headsetPackageAdb(panel.workspace);
     }

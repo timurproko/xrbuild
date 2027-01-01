@@ -28,7 +28,7 @@ type Reading = {
   title: string; titleLines: number; header: Box; headerContent: { left: number; right: number }; heading: Box;
   status: { box: Box; text: string } | null; headerButtons: string[]; controls: string[]; answers: Box | null;
   headerOverflow: number;
-  dots: { box: Box; states: string[]; looks: { width: number; height: number; color: string }[]; spoken: string; beforeInstruction: boolean } | null; instruction: Box;
+  dots: { box: Box; states: string[]; looks: { width: number; height: number; color: string; ring: number; ringGap: number; ringColor: string }[]; spoken: string; beforeInstruction: boolean } | null; instruction: Box;
 };
 
 // Everything the assertions read from the open dialog, in one pass after two painted frames.
@@ -50,7 +50,7 @@ const READ = `(async () => {
     controls: [...dialog.querySelectorAll('button')].map(button => button.textContent.trim()).filter(Boolean), answers: first ? box(first) : null,
     headerOverflow: header.scrollWidth - header.clientWidth,
     dots: row ? { box: box(row), states: [...row.querySelectorAll('.ds-step-dot')].map(dot => dot.dataset.state ?? 'to come'),
-      looks: [...row.querySelectorAll('.ds-step-dot')].map(dot => { const r = dot.getBoundingClientRect(); return { width: r.width, height: r.height, color: getComputedStyle(dot).backgroundColor }; }),
+      looks: [...row.querySelectorAll('.ds-step-dot')].map(dot => { const r = dot.getBoundingClientRect(); const look = getComputedStyle(dot); return { width: r.width, height: r.height, color: look.backgroundColor, ring: look.outlineStyle === 'none' ? 0 : parseFloat(look.outlineWidth), ringGap: parseFloat(look.outlineOffset), ringColor: look.outlineColor }; }),
       spoken: row.querySelector('.ds-visually-hidden')?.textContent ?? '', beforeInstruction: !!(row.compareDocumentPosition(instruction) & Node.DOCUMENT_POSITION_FOLLOWING) } : null,
     instruction: box(instruction),
   };
@@ -85,10 +85,16 @@ test('the running test dialog shows the step count under its full-width title, t
     assert.ok(wifi.dots, 'the step\'s substeps show as dots');
     assert.deepEqual(wifi.dots.states, ['done', 'current', 'to come', 'to come']);
     assert.equal(wifi.dots.spoken, 'Part 2 of 4');
-    // The current part is a round dot the size of the others, never a wider pill, told apart by colour alone.
+    // The current part is a round dot the size of the others, never a wider pill, told apart by colour and a ring.
     assert.ok(wifi.dots.looks.every(dot => dot.width === wifi.dots!.looks[0].width && dot.height === dot.width), `every dot is round and the same size: ${JSON.stringify(wifi.dots.looks)}`);
     const [done, current, toCome] = wifi.dots.looks.slice(0, 3).map(dot => dot.color);
     assert.ok(done !== current && done !== toCome && current !== toCome, `done, current and to come have their own colours: ${done}, ${current}, ${toCome}`);
+    // Only the current dot wears a thin ring of its own colour, with a gap, drawn inside the space between the dots so
+    // the row keeps its spacing as the current dot moves.
+    const ringed = wifi.dots.looks[1], gap = (wifi.dots.box.right - wifi.dots.box.left - wifi.dots.looks.length * ringed.width) / (wifi.dots.looks.length - 1);
+    assert.ok(ringed.ring > 0 && ringed.ringGap > 0 && ringed.ringColor === ringed.color, `the current dot has a ring with a gap: ${JSON.stringify(ringed)}`);
+    assert.ok(ringed.ring + ringed.ringGap < gap, `the ring clears the next dot: ${ringed.ring + ringed.ringGap} px in a ${gap} px gap`);
+    assert.deepEqual([0, 2, 3].map(part => wifi.dots!.looks[part].ring), [0, 0, 0], 'the other dots have no ring');
     assert.ok(wifi.dots.beforeInstruction && wifi.dots.box.bottom <= wifi.instruction.top, 'the dots sit above the instruction');
     assert.ok(wifi.dots.box.top >= wifi.header.bottom, 'the dots belong to the step, below the header');
     onlyAnswers(wifi, ['Screen is dark', 'Other'], 'a question');

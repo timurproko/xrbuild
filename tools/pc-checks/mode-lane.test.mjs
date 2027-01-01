@@ -47,7 +47,7 @@ async function laneWith({ runtime, launchHeadset }) {
 
 test('an XR Build Dev that could not be verified is refused before any launch, with its reason', async () => {
   const { row, actions } = await laneWith({ runtime: { installed: false, unverified: true, reason: 'XR Build Dev could not be checked: Java JDK is not installed' } });
-  assert.match(row.skipped, /Java JDK is not installed\. Open Headset Setup/);
+  assert.match(row.skipped, /Java JDK is not installed\. See Prerequisites/);
   assert.deepEqual(actions, []);
 });
 

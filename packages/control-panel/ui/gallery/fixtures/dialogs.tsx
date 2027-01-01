@@ -136,7 +136,7 @@ function debugTest(initiallyBlocked: boolean) {
     const prompt = { id: blocked ? 'preparation' : 'observation', question: instruction, recovery: blocked, choices: blocked ? ['Retry preparation','Save failure'] : ['Yes','No','Could not tell'] };
     // The observation is this step's one substep, so it shows no dots.
     const run = { part: part.id, current: blocked ? null : part.id, instruction, prompt, ...(blocked ? {} : { substeps: { count: 1, current: 0 } }),
-      preparation: { steps: ['Check Headset Setup','Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'], current: 1 } };
+      preparation: { steps: ['Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'], current: 0 } };
     root.render(<RunModal spec={spec} run={run} pending={false} answer={value => blocked && value === 'Retry preparation' ? open(false) : close()} />);
   };
   open(initiallyBlocked);
@@ -152,7 +152,7 @@ function debugTestLayout(status: string) {
   const instruction = status === 'conflict' ? buildFailure : status === 'failed' ? unexpected : status === 'done' ? 'Measurements recorded.' : render ? 'changing Render scale to 150% while the app runs.' : pointer ? 'Controller Off: the controller models should go, leaving their rays. When did it change?' : 'Building the embedded test package.';
   const displayInstruction = render ? 'Render scale: 150%' : pointer ? 'When do the models disappear?' : undefined;
   const prompt = pointer ? {id:'observe',question:displayInstruction!,choices:['Within a second','Took longer','Did not change','Could not tell'],settings:'Controller: Off'} : status === 'conflict' ? { id:'prepare',question:instruction,choices:['Retry preparation','Save failure'],recovery:true } : null;
-  const preparation = { steps:['Check Headset Setup','Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'],current:status === 'done' ? 4 : 2 };
+  const preparation = { steps:['Prepare UI Kit and check USB','Build the headset package','Transfer and install','Verify the installed package'],current:status === 'done' ? 3 : 1 };
   const close = () => root.unmount();
   const answer = (value: string) => {
     if (status !== 'conflict' || value !== 'Retry preparation') return close();

@@ -137,7 +137,8 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
  assert.equal(Object.hasOwn(descriptor,'embeddedWebViewVersion'),false);
  assert.deepEqual(saved,[{toolchainConfigured:true,toolchainFile:'toolchain.json'}]);
  const status=await p.setupStatus();
- assert.deepEqual(status.steps.map(s=>s.state),['ready','ready','ready','ready','ready','missing'],'platform-tools is the one step not installed here');
+ // The panel runs the Android SDK's adb when no separate platform-tools are recorded, so the row agrees with it.
+ assert.deepEqual(status.steps.map(s=>s.state),['ready','ready','ready','ready','ready','ready'],'the Android SDK\'s adb makes platform-tools ready');
  await installPlatformTools(f.context,{log(){},fetchImpl:async()=>body(Buffer.from('not platform-tools')),extract:async(archive,into)=>{await fs.mkdir(path.join(into,'platform-tools'),{recursive:true});await fs.writeFile(path.join(into,'platform-tools','adb.exe'),'');await fs.writeFile(path.join(into,'platform-tools','adb'),'');}}).catch(error=>assert.match(error.message,/does not match the pinned SHA-256/));
  assert.equal(await installedPlatformTools(f.context),null,'a download that fails its checksum installs nothing');
  for(const name of ['adb.exe','adb']){await fs.mkdir(path.join(f.config,'tools',`platform-tools-${PLATFORM_TOOLS.version}`),{recursive:true});await fs.writeFile(path.join(f.config,'tools',`platform-tools-${PLATFORM_TOOLS.version}`,name),'');}
@@ -145,6 +146,11 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
  const done=await p.setupStatus();
  assert.equal(done.state,'ready');assert.deepEqual(done.steps.map(s=>s.state),['ready','ready','ready','ready','ready','ready']);
  assert.equal(done.steps.at(-1).id,'platform-tools');assert.equal(done.steps.at(-1).termsUrl,PLATFORM_TOOLS.license);
+ // A tool recorded at another version than the one pinned counts as missing, and its row offers an update.
+ const installed=JSON.parse(await fs.readFile(path.join(f.config,'installed.json'),'utf8'));
+ await fs.writeFile(path.join(f.config,'installed.json'),JSON.stringify({...installed,platformTools:{...installed.platformTools,version:'35.0.2'}}));
+ const older=(await p.setupStatus()).steps.at(-1);
+ assert.deepEqual([older.state,older.update,older.detail],['missing',true,`Needs update to ${PLATFORM_TOOLS.version}`]);
  assert.ok(lines.some(l=>/Offline Gradle cache ready/.test(l)));
 });
 

@@ -16,4 +16,6 @@ export interface PackagerSetupStep {
   installable?: boolean;
   /** HTTPS license to acknowledge before installing this step. */
   termsUrl?: string;
+  /** A missing step whose installed copy is older than the one pinned: its install is an update. */
+  update?: boolean;
 }

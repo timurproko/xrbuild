@@ -36,6 +36,9 @@ button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 /
 .ds-setup-even > .ds-setup-step, .ds-setup-status { min-block-size: calc(var(--ds-header-control-h) + 1px); padding-block: var(--ds-space-4); align-items: center; box-sizing: border-box; }
 .ds-setup-even > .ds-setup-step > :first-child { overflow-wrap: anywhere; }
 .ds-setup-even > .ds-setup-step > :nth-child(2) { justify-self: end; }
+/* A row's short note (what it needs first, why an install failed) stays on the row's one line, so every row keeps its height. */
+.ds-setup-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-setup-step:has(> * > .ds-setup-note) .ds-setup-label { flex: none; }
 .ds-setup-status { border-bottom: 0; align-items: center; }
 .ds-setup-status > :last-child { justify-self: end; }
 .ds-setup-even > .ds-setup-step:last-child { border-bottom: 1px solid transparent; padding-bottom: var(--ds-space-4); }
@@ -712,7 +715,9 @@ input.ds-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-
 .ds-step-dots { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-6); }
 .ds-step-dot { flex: none; width: var(--ds-space-8); height: var(--ds-space-8); border-radius: var(--ds-radius-pill); background: var(--ds-border-hover); transition: background-color var(--ds-duration-base); }
 .ds-step-dot[data-state="done"] { background: var(--ds-hover-line); }
-.ds-step-dot[data-state="current"] { background: var(--ds-interactive); }
+/* The current dot also wears a thin ring with a gap, easy to find at a glance and in a headset. An outline takes no
+   layout space, so the row never moves as the current dot changes, and it clears the neighbours inside their gap. */
+.ds-step-dot[data-state="current"] { background: var(--ds-interactive); outline: calc(var(--ds-space-1) * 1.5) solid var(--ds-interactive); outline-offset: var(--ds-space-2); }
 @media (prefers-reduced-motion: reduce) { .ds-step-dot { transition: none; } }
 /* A busy action keeps its label and is disabled; one small spinner follows the last button of its row (busyAfter()), as
    tall as the button, so nothing in the row moves when work starts or ends. */
