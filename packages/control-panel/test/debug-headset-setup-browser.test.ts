@@ -150,7 +150,7 @@ test('Prerequisites install what the Embedded Headset package test needs before 
     // A test that needs nothing shows no Prerequisites block, heading included, and choosing a platform shows or hides it at once.
     const block = `[...document.querySelectorAll('h2')].some(h => h.textContent === 'Prerequisites')`;
     const frame = (condition: string) => evaluate(`new Promise(resolve => requestAnimationFrame(() => resolve(${condition})))`);
-    const pickCase = (id: string) => evaluate(`[...document.querySelectorAll('nav[aria-label="Case catalog"] code')].find(code => code.textContent === '${id}').closest('button').click()`);
+    const pickCase = (id: string) => evaluate(`document.querySelector('nav[aria-label="Case catalog"] [data-case="${id}"]').click()`);
     const pickPlatform = (name: string) => evaluate(`[...document.querySelectorAll('.platform-options button')].find(button => button.textContent === '${name}').click()`);
     await pickCase('launch');
     await pickPlatform('Browser');

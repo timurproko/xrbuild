@@ -98,11 +98,11 @@ test('Case groups fold by click, Enter and Space, reveal the selected case on re
     }
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[aria-label="Case catalog"] .ds-sidebar-list-fold')).map(b=>[b.textContent.trim(),b.getAttribute('aria-expanded')])`),
       [['Headset', 'true'], ['Desktop', 'true'], ['Cross-platform', 'true']], 'groups start open');
-    await evaluate(`Array.from(document.querySelectorAll('[aria-label="Case catalog"] .ds-sidebar-list-item')).find(b=>b.querySelector('code').textContent==='handpresets').click()`);
+    await evaluate(`Array.from(document.querySelectorAll('[aria-label="Case catalog"] .ds-sidebar-list-item')).find(b=>b.dataset.case==='handpresets').click()`);
     await evaluate(`${header('Desktop')}.click()`);
     assert.equal(await evaluate(`${header('Desktop')}.getAttribute('aria-expanded')`), 'false');
     assert.equal(await evaluate(`${rows('Desktop')}.getClientRects().length`), 0, 'a folded group hides its tests');
-    assert.equal(await evaluate(`document.querySelector('[aria-label="Case catalog"] .ds-sidebar-list-item[aria-current="true"] code').textContent`), 'handpresets', 'folding keeps the selected test');
+    assert.equal(await evaluate(`document.querySelector('[aria-label="Case catalog"] .ds-sidebar-list-item[aria-current="true"]').dataset.case`), 'handpresets', 'folding keeps the selected test');
     await navigate(testsPage(server), `!!document.querySelector('[aria-label="Case catalog"] .ds-sidebar-list-fold')`);
     assert.equal(await evaluate(`${header('Desktop')}.getAttribute('aria-expanded')`), 'true', 'the selected case is revealed on return');
     await evaluate(`${header('Desktop')}.focus()`);
@@ -120,7 +120,7 @@ test('Platform follows the selected test and keeps the last cross-platform choic
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, mobile: false, deviceScaleFactor: 1 });
     await navigate(testsPage(server), `!!document.querySelector('[aria-label="Case catalog"] .ds-sidebar-list-item')`);
-    const choose = (title: string) => evaluate(`Array.from(document.querySelectorAll('[aria-label="Case catalog"] .ds-sidebar-list-item')).find(b=>b.querySelector('code').previousElementSibling.textContent===${JSON.stringify(title)}).click()`);
+    const choose = (title: string) => evaluate(`Array.from(document.querySelectorAll('[aria-label="Case catalog"] .ds-sidebar-list-item')).find(b=>b.querySelector('span').textContent===${JSON.stringify(title)}).click()`);
     const platforms = () => evaluate(`Array.from(document.querySelectorAll('[aria-label="Platform"] button')).map(b=>[b.textContent,b.getAttribute('aria-pressed'),b.disabled])`);
     await choose('Hands');
     await until(evaluate, `document.querySelector('[aria-label="Platform"] button[aria-pressed="true"]')?.textContent==='Desktop'`);
