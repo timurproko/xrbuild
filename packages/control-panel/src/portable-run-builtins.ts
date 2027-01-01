@@ -1,5 +1,5 @@
 // Run presets the panel ships. Their initial order precedes the workspace's own, but the menu may reorder them.
-// Their names and values are read-only: never renamed, deleted or overwritten, only applied or duplicated.
+// A workspace override replaces the offered values, never these shipped definitions or their identities.
 // Headset has one per shipped controller schema of the runtime (Default, Left-handed mirror, Trigger only). Each carries that
 // schema's bindings and leaves the block's other values unset, so applying it is a whole Run choice: the bindings with the
 // block's defaults.

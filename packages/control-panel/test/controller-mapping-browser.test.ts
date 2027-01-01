@@ -16,7 +16,7 @@ import { checkedRunPreset, runSettingsClient } from './run-settings.client.ts';
 // Intent: Headset's whole first settings block, Controllers included, is one Run preset system as on Desktop: the block's Run
 // presets menu is the only preset menu, and controller bindings are Headset Run values it saves, applies and resets.
 // Left and Right are secondary tabs of Controllers, so one hand's bindings show at a time instead of one long list. The menu
-// always offers the shipped controller schemas as built-in Headset Run presets, though this workspace kept no schema store.
+// always offers the shipped controller schemas as Headset Run presets. The request to save over Default also requires a way back to its shipped values.
 test('App > Controllers: headset apps only; bindings are Headset Run values that the block\'s one Run presets menu saves, applies and resets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'ctrl-mapping-browser' });
@@ -48,6 +48,7 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
         const mappings = ${JSON.stringify(mappings)}, runRoute = ${JSON.stringify(runRoute)};
         window.__schemaReads = 0;
         window.__runWrites = [];
+        window.__presetEdits = [];
         window.__otherWrites = [];
         window.__runSettingsShown = new Set();
         document.addEventListener('run-settings-shown', e => window.__runSettingsShown.add(e.detail.id));
@@ -65,6 +66,8 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
             // A held answer: the panel has saved the edit, and the page has not heard so yet.
             if (window.__holdRunWrite && body.action === 'write') { window.__holdRunWrite = false; await new Promise(resolve => window.__releaseRunWrite = resolve); }
             window.__runWrites.push({ status: response.status, body });
+          } else if (method === 'PUT' && route === '/api/portable-presets') {
+            window.__presetEdits.push({ status: response.status, action: JSON.parse(init.body).edit.action });
           } else if (method !== 'GET' && (route.startsWith(mappings) || route === '/api/projects/headset-proof/manifest')) window.__otherWrites.push(method + ' ' + route);
           return response;
         };
@@ -101,6 +104,14 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
         await until(`!!${runMenu}?.querySelector('[data-presets-button]:not(:disabled)')`);
         await evaluate(`${runMenu}.querySelector('[data-presets-button]').click()`);
         await until(`!!${runMenu}.querySelector('.ds-preset-menu:not([hidden]) [data-preset-reset]')`);
+      };
+      const selectRunPreset = async (id: string) => {
+        await openRunMenu();
+        const applies = `window.__runWrites.filter(write => write.body.action === 'apply')`;
+        const index = await evaluate(`${applies}.length`);
+        await evaluate(`${runMenu}.querySelector('[data-preset-id="${id}"]').click()`);
+        await until(`${applies}.length > ${index} && !!${runMenu}?.querySelector('[data-presets-button]:not(:disabled)')`);
+        assert.equal(await evaluate(`${applies}[${index}].status`), 200, `Apply ${id} reached the workspace`);
       };
       const press = async (key: string) => {
         await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key });
@@ -216,12 +227,8 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
       await until(`window.__runWrites.some(write => write.body.action === 'clear')`);
       assert.equal((await client.view('headset-proof')).values.controllers, undefined);
 
-      // Choosing the preset in the same menu brings the bindings back.
-      await openRunMenu();
-      await evaluate(`${runMenu}.querySelector('[data-preset-id="${preset!.id}"]').click()`);
+      await selectRunPreset(preset!.id);
       await until(`${shown('right.face-lower')} === 'Fire' && ${shown('right.stick-vertical')} === 'Zoom'`);
-      // The page shows a choice at once; it is saved when the panel answers, and a reload must not cut that answer off.
-      for (let i = 0; i < 100 && JSON.stringify((await client.view('headset-proof')).values) !== JSON.stringify({ controllers: second.controllers }); i++) await sleep(50);
       assert.deepEqual((await client.view('headset-proof')).values, { controllers: second.controllers }, 'choosing the preset saved its bindings');
 
       // A reload shows what was saved.
@@ -230,32 +237,70 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
       await until(`${showControllers} && ${shown('right.face-lower')} === 'Fire' && ${shown('right.stick-vertical')} === 'Zoom'`);
       assert.deepEqual(await evaluate(handTabs), [['Left', 'false'], ['Right', 'true']], 'the chosen hand is kept after a reload');
 
-      // An action the app does not declare is kept and marked.
-      await client.choose('headset-proof', { controllers: { ...second.controllers, right: { ...second.controllers.right, trigger: 'jump' } } });
+      const override = { controllers: { ...second.controllers, right: { ...second.controllers.right, trigger: 'jump' } } };
+      await client.choose('headset-proof', override);
       await until(`${card}?.querySelector('[data-slot="right.trigger"] .dropdown-btn')?.textContent.includes('Not declared by this app')`);
 
-      // The shipped schemas lead the block's Run presets menu, read-only, and choosing one sets both controllers.
+      const defaultId = 'builtin:default';
+      const context = (id: string) => evaluate(`${runMenu}.querySelector('[data-preset-id="${id}"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }))`);
+      const contextActions = `.ds-preset-context:not([hidden]) [data-preset-action]:not([hidden])`;
+      const rowNames = `[...${runMenu}.querySelectorAll('[data-preset-id]')].map(row => row.dataset.presetName)`;
       await openRunMenu();
       assert.deepEqual(await evaluate(`[...${runMenu}.querySelectorAll('[data-preset-id]')].map(e=>[e.dataset.presetName, e.draggable, getComputedStyle(e.querySelector('.ds-preset-grip')).visibility])`),
         [['Default', true, 'visible'], ['Left-handed mirror', true, 'visible'], ['Trigger only', true, 'visible'], ['Fire and zoom', true, 'visible']], 'every row can reorder without changing names or values');
-      await evaluate(`${runMenu}.querySelector('[data-preset-id="builtin:default"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }))`);
-      assert.deepEqual(await evaluate(`[...${runMenu}.querySelectorAll('.ds-preset-context:not([hidden]) [data-preset-action]:not([hidden])')].map(e=>e.textContent)`), ['Duplicate'], 'a shipped preset can only be duplicated');
+      await context(defaultId);
+      assert.deepEqual(await evaluate(`[...${runMenu}.querySelectorAll('${contextActions}')].map(e=>e.textContent)`), ['Duplicate'], 'the original does not offer a restore or delete action');
       await press('Escape');
       await until(`!!${runMenu}.querySelector('.ds-preset-menu[hidden]')`);
+
+      const { libraryRevision, presets } = await client.view('headset-proof');
+      const reordered = await client.request('PUT', '/api/portable-presets', { platform: 'headset', revision: libraryRevision,
+        edit: { action: 'reorder', order: [preset!.id, ...presets.filter((p: { id: string }) => p.id !== preset!.id).map((p: { id: string }) => p.id)] } });
+      assert.equal(reordered.status, 200);
+      const names = ['Fire and zoom', 'Default', 'Left-handed mirror', 'Trigger only'];
       await openRunMenu();
+      await until(`${rowNames}[0] === 'Fire and zoom'`);
       await evaluate(`${runMenu}.querySelector('[data-preset-store]').click()`);
-      await until(`!!document.querySelector('[data-preset-save-target]')`);
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-preset-save-target] option')].map(o=>o.textContent)`), ['New preset…', 'Fire and zoom'], 'Save preset never overwrites a shipped preset');
-      await evaluate(`document.querySelector('[data-preset-save-cancel]').click()`);
+      const saveTarget = `document.querySelector('[data-preset-save-target]')`;
+      await until(`!!${saveTarget}`);
+      await evaluate(`${saveTarget}.closest('label').querySelector('.dropdown-btn').click()`);
+      const targets = `[...document.querySelectorAll('.dropdown-list [role=option]')]`;
+      assert.deepEqual(await evaluate(`${targets}.map(option => option.textContent.trim())`), ['New preset…', ...names], 'Save to mirrors the reordered named presets');
+      await evaluate(`${targets}.find(option => option.textContent.trim() === 'Default').click()`);
+      await evaluate(`document.querySelector('[data-preset-save-ok]').click()`);
+      await until(`window.__presetEdits.some(edit => edit.action === 'overwrite')`);
+      assert.equal(await evaluate(`window.__presetEdits.find(edit => edit.action === 'overwrite').status`), 200);
+      await until(`!!${runMenu}?.querySelector('[data-presets-button]:not(:disabled)')`);
+
+      await loadPage();
+      await open('headset-proof');
       await openRunMenu();
-      await evaluate(`${runMenu}.querySelector('[data-preset-id="builtin:left-handed"]').click()`);
+      assert.deepEqual(await evaluate(rowNames), names, 'overriding Default kept its name and position after reload');
+      assert.equal(await evaluate(`${runMenu}.querySelector('[data-preset-id="${defaultId}"]').getAttribute('aria-checked')`), 'true');
+      await press('Escape');
+      await selectRunPreset('builtin:left-handed');
       await until(`${shown('right.stick-vertical')} === 'Panel nearer / farther' && ${shown('right.stick-press')} === 'Recenter panel'`);
-      for (let i = 0; i < 100 && (await client.view('headset-proof')).choice?.id !== 'builtin:left-handed'; i++) await sleep(50);
       assert.deepEqual((await client.view('headset-proof')).values, { controllers: {
         left: { trigger: 'press', squeeze: 'grab', 'thumbstick-up': 'step-up', 'thumbstick-right': 'step-up', 'thumbstick-down': 'step-down', 'thumbstick-left': 'step-down' },
         right: { trigger: 'press', squeeze: 'grab', 'thumbstick-y': 'move-panel', 'thumbstick-click': 'recenter-panel' },
       } }, 'the mirror swaps the Default hands, and only the bindings are set');
       assert.equal(await evaluate(checkedRunPreset()), 'builtin:left-handed');
+      await selectRunPreset(defaultId);
+      assert.deepEqual((await client.view('headset-proof')).values, override, 'applying Default copies the saved workspace values');
+
+      await openRunMenu();
+      await context(defaultId);
+      assert.deepEqual(await evaluate(`[...${runMenu}.querySelectorAll('${contextActions}')].map(e=>e.textContent)`), ['Duplicate', 'Restore shipped preset']);
+      await evaluate(`${runMenu}.querySelector('[data-preset-action="restore"]').click()`);
+      await until(`window.__presetEdits.some(edit => edit.action === 'restore') && !!${runMenu}?.querySelector('[data-presets-button]:not(:disabled)')`);
+      assert.equal(await evaluate(`window.__presetEdits.find(edit => edit.action === 'restore').status`), 200);
+      assert.deepEqual((await client.view('headset-proof')).values, override, 'restoring the library does not write the app’s settings');
+      await press('Escape');
+      await selectRunPreset(defaultId);
+      assert.deepEqual((await client.view('headset-proof')).values, { controllers: {
+        left: { trigger: 'press', squeeze: 'grab', 'thumbstick-y': 'move-panel', 'thumbstick-click': 'recenter-panel' },
+        right: { trigger: 'press', squeeze: 'grab', 'thumbstick-up': 'step-up', 'thumbstick-right': 'step-up', 'thumbstick-down': 'step-down', 'thumbstick-left': 'step-down' },
+      } }, 'applying the restored Default copies the shipped bindings');
 
       assert.deepEqual(await evaluate(`window.__otherWrites`), [], 'nothing wrote the controller store or the app');
       assert.equal(await fs.readFile(path.join(headset, 'app.json'), 'utf8'), manifestBytes);

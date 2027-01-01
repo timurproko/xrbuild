@@ -28,7 +28,7 @@ export interface PresetMenuView {
   custom: boolean;
   withActions: boolean;
   editing: PresetEditing | null;
-  context: { locked: boolean; confirmText?: string } | null;
+  context: { locked: boolean; confirmText?: string; restoreShipped?: boolean } | null;
 }
 
 function View(view: PresetMenuView) {
@@ -39,7 +39,7 @@ function View(view: PresetMenuView) {
           <NameEditor key={editing.id} value={editing.value} label="Preset name" maxLength={editing.maxName} type={editing.type} anchorLeft={editing.anchorLeft} alignText={false}
             rowStyle={{ height: `${editing.height - 8 > 24 ? editing.height - 8 : 24}px` }} attributes={{ input: { 'data-preset-input': '' }, apply: { 'data-preset-apply': '' }, cancel: { 'data-preset-cancel': '' } }} onFinish={editing.onFinish} /> } : null} />
     : view.content === 'none' ? null : <PresetNotice kind={view.content} />;
-  return <PresetMenu classPrefix={classPrefix} name={view.name} menu={menu} context={view.context ? <PresetActions locked={view.context.locked} confirmText={view.context.confirmText} /> : null} />;
+  return <PresetMenu classPrefix={classPrefix} name={view.name} menu={menu} context={view.context ? <PresetActions {...view.context} /> : null} />;
 }
 
 /** Draws the Presets button and its menus in `slot`; the returned function draws the newest snapshot, and `dispose` takes the view away. */

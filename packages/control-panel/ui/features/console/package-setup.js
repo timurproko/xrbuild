@@ -25,12 +25,37 @@ export function packageChecklistHtml(status, accepted = new Set()) {
   }).join('')}</ol>`;
 }
 
+export function drawPackageSetupRows(host, status, accepted, locked, install) {
+  host.innerHTML = packageChecklistHtml(status, accepted);
+  const buttons = [...host.querySelectorAll('[data-package-install]')];
+  const refreshButtons = () => {
+    for (const button of buttons) {
+      const step = status?.steps?.find(item => item.id === button.dataset.packageInstall);
+      button.disabled = locked || !step?.installable || !!step.termsUrl && !accepted.has(step.id);
+    }
+  };
+  for (const box of host.querySelectorAll('[data-package-accept]')) {
+    box.disabled = locked;
+    box.addEventListener('change', () => {
+      const id = box.dataset.packageAccept;
+      if (box.checked) accepted.add(id); else accepted.delete(id);
+      refreshButtons();
+    });
+  }
+  for (const button of buttons) button.addEventListener('click', () => {
+    const step = status?.steps?.find(item => item.id === button.dataset.packageInstall);
+    if (step && !button.disabled) install(step, accepted.has(step.id));
+  });
+  refreshButtons();
+}
+
 /**
  * Shows the checklist until closed. `refresh()` re-reads status; Build is enabled once status is ready and resolves `true`.
  * Resolves `false` on Close or Escape.
  */
-export async function openPackageSetupChecklist({label, status, refresh, install, refreshOnOpen = false, document: doc = globalThis.document}) {
+export async function openPackageSetupChecklist({label, status, refresh, install, refreshOnOpen = false, untilAborted, document: doc = globalThis.document}) {
   const { drawSetupHeader } = await import('./status-dialogs.tsx');
+  if (untilAborted?.aborted) return false;
   return new Promise(resolve => {
     const dialog = doc.createElement('dialog');
     dialog.className = 'ds-dialog ds-progress-dialog ds-rebuild-dialog';
@@ -41,7 +66,7 @@ export async function openPackageSetupChecklist({label, status, refresh, install
     const header = dialog.querySelector('[data-setup-header]');
     // The header is a React root of its own inside the checklist's stack; it takes no box of its own in the layout.
     header.style.display = 'contents';
-    drawSetupHeader(header, { title: `${label} setup`, titleId: 'package-setup-title', message: 'Install missing prerequisites, then build the package.', messageId: 'package-setup-message',
+    drawSetupHeader(header, { title: `${label} setup`, titleId: 'package-setup-title', message: untilAborted ? 'Install missing tools to resume the test.' : 'Install missing prerequisites, then build the package.', messageId: 'package-setup-message',
       refresh: { 'data-package-refresh': '' }, close: { 'data-dialog-x': '' } });
     doc.body.append(dialog);
     let latest = status, checking = false, ended = false;
@@ -61,22 +86,16 @@ export async function openPackageSetupChecklist({label, status, refresh, install
       if (!ended && next.state !== 'ready') retry = setTimeout(() => { if (!ended && !checking && !working) refreshButton.click(); }, 3000);
     };
     const render = () => {
-      steps.innerHTML = packageChecklistHtml(latest, accepted);
-      steps.querySelectorAll('[data-package-accept]').forEach(box => box.addEventListener('change', () => {
-        box.checked ? accepted.add(box.dataset.packageAccept) : accepted.delete(box.dataset.packageAccept);
-        render();
-      }));
-      steps.querySelectorAll('[data-package-install]').forEach(button => {
-        const step = latest?.steps?.find(item => item.id === button.dataset.packageInstall);
-        button.disabled = checking || working || !!step?.termsUrl && !accepted.has(step.id);
-        button.addEventListener('click', () => void installStep(button.dataset.packageInstall));
-      });
+      drawPackageSetupRows(steps, latest, accepted, checking || working, step => void installStep(step.id));
       build.disabled = checking || latest?.state !== 'ready';
       refreshButton.disabled = checking;
       const label = checking ? 'Checking...' : 'Refresh';
       refreshButton.setAttribute('aria-label', label); refreshButton.dataset.tooltip = label; refreshButton.setAttribute('aria-busy', String(checking)); refreshButton.toggleAttribute('data-spin', checking);
     };
-    const finish = value => { if (ended) return; ended = true; clearTimeout(retry); if (dialog.open) dialog.close(); dialog.remove(); resolve(value); };
+    const finish = value => { if (ended) return; ended = true; clearTimeout(retry); untilAborted?.removeEventListener('abort', abort); if (dialog.open) dialog.close(); dialog.remove(); resolve(value); };
+    const abort = () => finish(false);
+    untilAborted?.addEventListener('abort', abort, { once: true });
+    build.hidden = !!untilAborted;
     dialog.querySelector('[data-package-close]').addEventListener('click', () => finish(false));
     dialog.querySelector('[data-dialog-x]').addEventListener('click', () => finish(false));
     dialog.addEventListener('cancel', () => finish(false));

@@ -129,7 +129,9 @@ frames a second come from the last 30 s of each run's hand timeline. Before it s
 says to press **Rebuild** when the host or the hand tracker is not built from the current source.
 When no panel answers, the check opens XR Build with its Start menu shortcut, except for `headset-package`.
 
-For Embedded Headset package, open **XR Build Dev** first. The check looks for the development panel from this checkout on port 5181 or 5192 and never opens the installed app. If both answer, close the one you do not want. The check logs the selected port and workspace. If Headset Setup is missing or has no usable Android platform-tools in that workspace, it stops before copying UI Kit. Finish or repair **Build → Headset → Setup** in the selected panel, then rerun the test. Setup in another workspace does not count.
+In **Debug → Tests → Headset → Embedded Headset package**, preparation checks **Build → Headset → Setup** in the panel's own workspace before copying UI Kit. If tools are missing, the test window shows Setup's rows. Review the licence where required, then press **Install** on the row. If installation cannot start in the test window, use **Open Headset Setup** to open the checklist. Starting the test, opening the checklist, or ticking a licence does not download tools. The same test continues when every row is ready; another workspace's Setup does not count. A later preparation failure shows a short reason in the window and keeps the detailed diagnostic in the report.
+
+The legacy `headset-package` console check uses XR Build Dev only. It stops before copying if it cannot find the workspace's recorded Android platform-tools.
 
 Once the app runs, a panel hand check waits for its hand tracking to run before it records, and the window shows what the hand
 tracker reports meanwhile. The first start on TensorRT after an update builds the hand models for 1.5 to 4 minutes:

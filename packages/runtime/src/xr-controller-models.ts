@@ -5,6 +5,7 @@
 // remote. A controller without a match, or whose model fails, keeps the simple ray.
 import * as THREE from 'three';
 import type { Vec3 } from './protocol.ts';
+import { outsideCrop } from './stereo.ts';
 
 /** The built app's folder for controller models (the control panel stages the same name). */
 export const CONTROLLER_MODELS_FOLDER = 'xr-controllers';
@@ -292,7 +293,11 @@ export class ControllerModels extends THREE.Group {
           const responses = Object.values(loaded.profile.layouts?.[hand]?.components ?? {}).reduce((n, comp) => n + Object.keys(comp.visualResponses ?? {}).length, 0);
           if (responses > 0 && bound.length === 0) throw new Error('no animation nodes found');
           root.matrixAutoUpdate = false;
-          root.traverse((o) => { o.raycast = () => {}; });
+          root.traverse((o) => {
+            o.raycast = () => {};
+            const material = (o as THREE.Mesh).material;
+            for (const m of Array.isArray(material) ? material : material ? [material] : []) outsideCrop(m);
+          });
           root.visible = false;
           this.holder.add(root);
           slot.shown = { key: `${profile.id}:${hand}`, source: profile.id, root, bound };

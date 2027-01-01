@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { Interactor } from './interaction/core/interactor.ts';
 import { RING_DOT_RATIO, RING_HOVER_SCALE, RING_INNER_RATIO } from './interaction/core/cursor-drawing.ts';
 import { controllerDotOn, DEFAULT_POINTER_LOOK, resolvePointerLook, type PointerDotStyle, type PointerLook } from './pointer-look.ts';
-import { clearOverlayDepth } from './stereo.ts';
+import { clearOverlayDepth, outsideCrop } from './stereo.ts';
 
 /** Sizes in metres; the colours are the defaults of `PointerLook`. */
 export const CONTROLLER_RAY_LOOK = { beamRadius: 0.0012, length: 0.6, cursorRadius: 0.005, color: DEFAULT_POINTER_LOOK.rayColor, hitColor: DEFAULT_POINTER_LOOK.dotColor } as const;
@@ -116,7 +116,7 @@ export class ControllerRays extends THREE.Group {
   private drawnOf(id: number): Drawn {
     let d = this.drawn.get(id);
     if (!d) {
-      const look = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
+      const look = (color: string, opacity: number) => outsideCrop(new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
       d = { hit: false, tipGap: null, beam: new THREE.Mesh(this.beamGeometry, look(this.look.rayColor, BEAM_OPACITY)), cursor: new THREE.Mesh(this.dotGeometries[this.look.dotStyle], look(this.look.dotColor, DOT_OPACITY)) };
       for (const m of [d.beam, d.cursor]) { m.raycast = () => {}; m.renderOrder = 1001; m.visible = false; m.name = `controller-${id}`; }
       d.cursor.material.depthTest = false;

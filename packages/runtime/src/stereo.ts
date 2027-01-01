@@ -111,6 +111,23 @@ export function panelCropPlanes(panel: PanelFrame, display: DisplayInfo): THREE.
   ].map((plane) => plane.applyMatrix4(panel.toWorld));
 }
 
+const CLIPPING_CHUNKS = /#include <clipping_planes(?:_pars)?_(?:vertex|fragment)>/g;
+function withoutClipping(shader: { vertexShader: string; fragmentShader: string }): void {
+  shader.vertexShader = shader.vertexShader.replace(CLIPPING_CHUNKS, '');
+  shader.fragmentShader = shader.fragmentShader.replace(CLIPPING_CHUNKS, '');
+}
+const outsideCropKey = () => 'app-outside-crop';
+
+/**
+ * Leaves a material out of the panel crop: it draws whole past the panel's edges while the app's content is cropped,
+ * in the same pass and draw order. For the runtime's hands, rays, controller models and cursor.
+ */
+export function outsideCrop<T extends THREE.Material>(material: T): T {
+  material.onBeforeCompile = withoutClipping;
+  material.customProgramCacheKey = outsideCropKey;
+  return material;
+}
+
 /** Clear only the current eye/target. WebGL masks even clears after a depthWrite: false draw. */
 export function clearOverlayDepth(renderer: THREE.WebGLRenderer): void {
   renderer.state.buffers.depth.setMask(true);

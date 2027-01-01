@@ -14,9 +14,12 @@ this store.
 
 They are also built-in **Headset Run presets** (`src/portable-run-builtins.ts`): the Headset Run presets menu lists
 Default, Left-handed mirror and Trigger only first in a fresh workspace, with or without a store. Each carries only that
-schema's bindings, so choosing one sets both controllers and returns the block's other values to their defaults. Choose
-one or **Duplicate** it to make your own. You can move these rows with your saved presets; the library stores their order,
-not their payloads. Built-ins cannot be renamed, overwritten or deleted, and their names are reserved.
+schema's bindings until you save your own version. **Save preset… → Save to** lists the same named presets in the same
+order. Save to **Default**, for example, to keep the current Headset settings under that name and in that position. The
+workspace version survives reloads and XR Build updates; it does not edit the shipped preset or controller schema store.
+To remove your version, right-click the row and choose **Restore shipped preset**. Apply the row again to copy the shipped
+bindings and reset the block's other values to their defaults. Restoring the row does not change any app's working settings.
+Shipped rows can be moved and duplicated, but cannot be renamed or deleted; their names remain reserved.
 
 | Id | Name | Left hand | Right hand |
 | --- | --- | --- | --- |

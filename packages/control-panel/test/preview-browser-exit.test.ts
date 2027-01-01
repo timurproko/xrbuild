@@ -188,8 +188,16 @@ test('old preview profiles that no running process names are removed, and one a 
   const root = await temporaryDirectory(t, { prefix: 'preview-profiles' });
   const old = path.join(root, `xr-build-preview-${randomUUID()}`), named = path.join(root, `xr-build-preview-${randomUUID()}`), unlike = path.join(root, 'xr-build-preview-notes');
   for (const dir of [old, named, unlike]) { mkdirSync(path.join(dir, 'Default'), { recursive: true }); writeFileSync(path.join(dir, 'Default', 'History'), 'x'); }
-  const browser = await running([`--user-data-dir=${named}`]);
-  onTeardown(t, () => stop(browser));
-  assert.deepEqual(await removeOldPreviewProfiles(root), { removed: [path.basename(old)], failed: [] });
+  // The real read of the running programs (PowerShell) once took past its 15 s limit on a busy CI runner, and the clean-up
+  // then rightly removed nothing. It answers here as it does while a browser runs with the named profile.
+  const browser = `"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --user-data-dir=${named} --no-first-run http://127.0.0.1:1/`;
+  const renderer = `"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --type=renderer --user-data-dir="${named}" --lang=en-US`;
+  const reads: string[] = [];
+  const execute = ((file: string, args: string[], _options: unknown, done: (error: null, out: string) => void) => {
+    reads.push(`${file} ${args.join(' ')}`);
+    done(null, JSON.stringify([browser, renderer]));
+  }) as any;
+  assert.deepEqual(await removeOldPreviewProfiles(root, { execute }), { removed: [path.basename(old)], failed: [] });
+  assert.deepEqual(reads.map(read => /^powershell\.exe .*Win32_Process/.test(read)), [true], 'the running programs were read once, from Windows');
   assert.deepEqual(readdirSync(root).sort(), [path.basename(named), path.basename(unlike)].sort());
 });

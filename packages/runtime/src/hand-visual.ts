@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { HAND_APPEARANCE_DEFAULTS, type HandAppearance } from './hand-profile.ts';
 import type { Hand } from './hands.ts';
-import { clearOverlayDepth, type PanelFrame } from './stereo.ts';
+import { clearOverlayDepth, outsideCrop, type PanelFrame } from './stereo.ts';
 import { HANDS_RENDER_ORDER, HandMeshVisual } from './hand-mesh-visual.ts';
 import type { MeshDrawSurface } from './hand-mesh-protocol.ts';
 
@@ -288,8 +288,8 @@ export class HandVisual extends THREE.Group {
     this.style = { ...DEFAULT_HAND_STYLE, ...style };
     this.baseStyle = { ...this.style, jointColor: new THREE.Color(this.style.jointColor), boneColor: new THREE.Color(this.style.boneColor) };
     const mat = (color: THREE.ColorRepresentation, roughness: number) =>
-      new THREE.MeshStandardMaterial({ color, transparent: true, opacity: this.style.opacity, roughness, metalness: 0, depthWrite: false,
-        envMap: handStudioEnvironment(), envMapIntensity: this.style.shininess });
+      outsideCrop(new THREE.MeshStandardMaterial({ color, transparent: true, opacity: this.style.opacity, roughness, metalness: 0, depthWrite: false,
+        envMap: handStudioEnvironment(), envMapIntensity: this.style.shininess }));
     const [jointRoughness, boneRoughness] = skeletonRoughness(this.style.shininess);
     this.joints = new THREE.InstancedMesh(new THREE.SphereGeometry(0.5, 16, 12), mat(this.style.jointColor, jointRoughness), MAX_HANDS * 21);
     this.bones = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 12, 1, true), mat(this.style.boneColor, boneRoughness), MAX_HANDS * BONES.length);
@@ -298,7 +298,7 @@ export class HandVisual extends THREE.Group {
       mesh.renderOrder = HANDS_RENDER_ORDER + 20;
     }
     for (let i = 0; i < MAX_HANDS; i++) {
-      const p = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 14), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 }));
+      const p = new THREE.Mesh(new THREE.SphereGeometry(0.5, 20, 14), outsideCrop(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 })));
       p.visible = false;
       p.renderOrder = HANDS_RENDER_ORDER + 21;
       this.pinchSpheres.push(p);

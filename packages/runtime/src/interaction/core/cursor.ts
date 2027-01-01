@@ -7,7 +7,7 @@
 //          `system` shows it where the operating system's pointer is not part of the 3D picture.
 // Every one of them is sized by the cursor scale.
 import * as THREE from 'three';
-import { clearOverlayDepth, type PanelFrame } from '../../stereo.ts';
+import { clearOverlayDepth, outsideCrop, type PanelFrame } from '../../stereo.ts';
 import { nearestSurface, type Interactor } from './interactor.ts';
 import { resolveCursorScale, resolveCursorStyle, resolveEffectiveStyle, type CursorStyle, type EffectiveCursorStyle } from '../../cursor-style.ts';
 import { ARROW_PIXEL_HEIGHT, ARROW_TEXTURE_METRES, ARROW_TEXTURE_SIZE, ARROW_TIP, POINTER_TIP, RING_DOT_RATIO, RING_HOVER_SCALE, RING_INNER_RATIO, RING_OPACITY, RING_RADIUS_METRES, drawArrow, drawPointer } from './cursor-drawing.ts';
@@ -69,10 +69,10 @@ function tipGeometry(tip: readonly [number, number]): THREE.PlaneGeometry {
 /** A quad lying on the panel with a drawn cursor; without a usable 2D canvas, an untextured quad of `fallback` colour. */
 function drawnQuad(draw: (ctx: CanvasRenderingContext2D) => void, tip: readonly [number, number], fallback: string): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
   const map = cursorTexture(draw);
-  return new THREE.Mesh(tipGeometry(tip), new THREE.MeshBasicMaterial({
+  return new THREE.Mesh(tipGeometry(tip), outsideCrop(new THREE.MeshBasicMaterial({
     map, color: map ? '#ffffff' : fallback, transparent: true, premultipliedAlpha: true,
     depthTest: false, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
-  }));
+  })));
 }
 
 export class MouseCursor extends THREE.Group {
@@ -104,8 +104,8 @@ export class MouseCursor extends THREE.Group {
     this._scale = resolveCursorScale(options.scale);
     this.hideAfterOption = options.hideAfterMs;
     const color = options.color ?? '#ffffff';
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(RING_INNER_RATIO, 1, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: RING_OPACITY, depthTest: false, depthWrite: false }));
-    this.dot = new THREE.Mesh(new THREE.CircleGeometry(RING_DOT_RATIO, 24), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: RING_OPACITY, depthTest: false, depthWrite: false }));
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(RING_INNER_RATIO, 1, 40), outsideCrop(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: RING_OPACITY, depthTest: false, depthWrite: false })));
+    this.dot = new THREE.Mesh(new THREE.CircleGeometry(RING_DOT_RATIO, 24), outsideCrop(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: RING_OPACITY, depthTest: false, depthWrite: false })));
     // Without a DOM (tests, workers) the quads are plain; the page always has the drawn textures.
     this.arrow = drawnQuad(drawArrow, ARROW_TIP, '#000000');
     this.pointer = drawnQuad(drawPointer, POINTER_TIP, '#ffffff');

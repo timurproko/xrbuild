@@ -131,12 +131,13 @@ export function PresetNotice({ kind }: { kind: 'loading' | 'error' }) {
     : <><div role="status">Could not load presets.</div><button type="button" role="menuitem" data-preset-retry="">Retry</button></>;
 }
 
-/** The actions of a right-clicked preset row. A locked preset (a shipped or read-only one) can only be duplicated. */
-export function PresetActions({ locked, confirmText }: { locked: boolean; confirmText?: string }) {
+export function PresetActions({ locked, confirmText, restoreShipped }: { locked: boolean; confirmText?: string; restoreShipped?: boolean }) {
   return <>
     <button type="button" role="menuitem" data-preset-action="rename" hidden={locked}>Rename</button>
     <button type="button" role="menuitem" data-preset-action="duplicate">Duplicate</button>
-    <button type="button" role="menuitem" className={confirmText ? 'danger-item' : undefined} data-preset-action="delete" data-confirmed={confirmText ? '' : undefined} hidden={locked}>{confirmText ?? 'Delete'}</button>
+    {restoreShipped
+      ? <button type="button" role="menuitem" data-preset-action="restore">Restore shipped preset</button>
+      : <button type="button" role="menuitem" className={confirmText ? 'danger-item' : undefined} data-preset-action="delete" data-confirmed={confirmText ? '' : undefined} hidden={locked}>{confirmText ?? 'Delete'}</button>}
   </>;
 }
 

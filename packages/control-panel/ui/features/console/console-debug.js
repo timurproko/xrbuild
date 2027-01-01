@@ -198,7 +198,7 @@ export function createConsoleDebug({ origin, elements }) {
     configure(next) { hooks = { ...hooks, ...next }; render(); },
     get available() { return !!view.status?.available; },
     get loaded() { return view.loaded; },
-    /** What an Update's new page draws the app's Debug settings from before it reads the panel (apps/last-known.js). */
+    /** What an Update's new page draws the app's Debug settings from before it reads the panel (apps/last-known.ts). */
     known: () => view.loaded && view.status?.available && view.library && view.presetsModule
       ? { status: view.status, library: view.library, order: compositionOrder(view.presets).map(preset => preset.id) } : null,
     /** Draws from what the page before knew until this page's own load; the widgets wait for it, as they need the module. */

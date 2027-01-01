@@ -1,5 +1,5 @@
-// Intent: the Headset Run presets menu always offers default controller presets, even in a workspace that never kept a
-// controller schema store: Default, Left-handed mirror and Trigger only are whole Run presets, read-only like other built-ins.
+// Intent: controller-mappings specifies that Headset always offers the shipped controller presets, even without a schema
+// store. The request to save over Default allows workspace values without changing the shipped names or definitions.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -50,16 +50,27 @@ test('choosing a built-in preset sets both controllers\' bindings with the block
   assert.deepEqual([reset.values, reset.choice], [{}, { kind: 'custom' }], 'Reset to defaults leaves the app\'s own mapping, which no preset names');
 });
 
-test('a built-in preset cannot be renamed, overwritten, deleted or named again, and can be duplicated', async t => {
-  const f = await headset(t), view = await f.ok('GET', 'portable-run'), revision = view.libraryRevision;
-  const edit = (change: object, at = revision) => ({ platform: 'headset', revision: at, edit: change });
-  for (const change of [{ action: 'rename', id: 'builtin:default', name: 'Mine' }, { action: 'overwrite', id: 'builtin:default', values: {} }, { action: 'delete', id: 'builtin:trigger-only' }])
-    assert.match((await f.refused(400, 'PUT', '/api/portable-presets', edit(change))).error, /built-in|invalid/i, JSON.stringify(change));
-  assert.match((await f.refused(400, 'PUT', '/api/portable-presets', edit({ action: 'add', name: 'Trigger only', values: {} }))).error, /already used/);
-  const copy = await f.ok('PUT', '/api/portable-presets', edit({ action: 'add', name: 'Default copy', values: { controllers: DEFAULT.bindings } }));
+test('overwriting a shipped preset stores only workspace values and guards its identity and revision', async t => {
+  const f = await headset(t), view = await f.ok('GET', 'portable-run'), id = 'builtin:default';
+  const edit = (change: object, revision = view.libraryRevision) => ({ platform: 'headset', revision, edit: change });
+  const values = { general: { handRay: true }, controllers: { left: { trigger: 'press' }, right: { trigger: 'press' } } };
+  const saved = await f.ok('PUT', '/api/portable-presets', edit({ action: 'overwrite', id, values }));
+  const file = path.join(f.workspace, LIBRARY), bytes = await fs.readFile(file, 'utf8');
+  const doc = JSON.parse(bytes);
+  assert.deepEqual(doc.overrides.headset, { [id]: values });
+  assert.deepEqual(doc.lists.headset, [], 'an override does not persist a second preset or the shipped definitions');
+  await assert.rejects(fs.stat(path.join(f.workspace, 'config/controllers')), { code: 'ENOENT' });
+
+  await f.refused(409, 'PUT', '/api/portable-presets', edit({ action: 'restore', id }));
+  await f.refused(409, 'PUT', 'portable-run', { action: 'apply', platform: 'headset', revision: view.workingRevision, presetId: id, libraryRevision: view.libraryRevision });
+  assert.equal((await f.ok('GET', 'portable-run')).workingRevision, view.workingRevision, 'a stale Apply did not change the app');
+  for (const change of [{ action: 'rename', id, name: 'Mine' }, { action: 'delete', id }])
+    assert.match((await f.refused(400, 'PUT', '/api/portable-presets', edit(change, saved.revision))).error, /built-in/i);
+  assert.match((await f.refused(400, 'PUT', '/api/portable-presets', edit({ action: 'add', name: 'Trigger only', values: {} }, saved.revision))).error, /already used/);
+  assert.equal(await fs.readFile(file, 'utf8'), bytes, 'the refused edits leave the override unchanged');
+
+  const copy = await f.ok('PUT', '/api/portable-presets', edit({ action: 'add', name: 'Default copy', values }, saved.revision));
   assert.match((await f.refused(400, 'PUT', '/api/portable-presets', edit({ action: 'rename', id: copy.createdId, name: 'Default' }, copy.revision))).error, /already used/);
-  assert.deepEqual((await f.ok('GET', 'portable-run')).presets.map((preset: any) => [preset.name, preset.builtIn ?? false]),
-    [['Default', true], ['Left-handed mirror', true], ['Trigger only', true], ['Default copy', false]]);
 });
 
 test('mixed Headset order persists, does not change equal-value selection, and appends entries absent from the saved order', async t => {
