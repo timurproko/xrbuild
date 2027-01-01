@@ -176,6 +176,20 @@ test('a reviewed supplier record admits only the exact bytes and the exact scan 
   assert.ok(!Object.hasOwn(REVIEWED_RUNTIME_PATH_HASHES, 'runtime/avcodec-63.dll'), 'no FFmpeg file keeps a whole-file exception');
 });
 
+test('the verification key a receipt records is the SHA-256 of fixed JSON: the verifier, the roots in their order, the reviewed hashes and the supplier records sorted by path', () => {
+  // The text is written by hand and the hash was computed outside Node (Python hashlib over its UTF-8 bytes). The inputs
+  // pin the format: roots out of alphabetical order, one with backslashes and a non-ASCII letter, and reviewed and supplier
+  // tables given out of path order.
+  const text = String.raw`{"verifier":7,"roots":["D:/Dependencies/third_party","C:\\Users\\Exämple\\checkouts"],"reviewed":[["runtime/dxil.dll","22"],["runtime/libcef.dll","11"]],"suppliers":[["runtime/alpha.dll",{"sha256":"aa","archive":"zip one","member":"bin/alpha.dll","findings":{"count":2,"sha256":"bb"},"credentials":[{"offset":5,"encoding":"latin1","sha256":"cc"}],"reason":"first"}],["runtime/omega.dll",{"sha256":"dd","archive":"zip two","member":"bin/omega.dll","findings":{"count":1,"sha256":"ee"},"credentials":[],"reason":"second"}]]}`;
+  const expected = '1dc1009065324454a56699a1c8f1a38014c44688072c2b72d673e49ec45bc555';
+  assert.equal(createHash('sha256').update(text, 'utf8').digest('hex'), expected, 'the written text is the one that was hashed');
+  const suppliers = {
+    'runtime/omega.dll': { sha256: 'dd', archive: 'zip two', member: 'bin/omega.dll', findings: { count: 1, sha256: 'ee' }, credentials: [], reason: 'second' },
+    'runtime/alpha.dll': { sha256: 'aa', archive: 'zip one', member: 'bin/alpha.dll', findings: { count: 2, sha256: 'bb' }, credentials: [{ offset: 5, encoding: 'latin1' as const, sha256: 'cc' }], reason: 'first' },
+  };
+  assert.equal(portableVerificationKey(['D:/Dependencies/third_party', 'C:\\Users\\Exämple\\checkouts'], suppliers, { 'runtime/libcef.dll': '11', 'runtime/dxil.dll': '22' }, 7), expected);
+});
+
 test('verification skips only files verified with the same path, bytes, roots, reviewed hashes and verifier', async t => {
   const root = await scratch(t);
   const runtime = path.join(root, 'r-second'), rootA = 'C:/Users/Build-Author/checkouts/engine', rootB = 'D:/Dependencies/third_party';
