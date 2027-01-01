@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { createHandoffSupervisor } from '../src/panel-handoff.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -213,5 +214,99 @@ test('approved warm handoff shows preparation failure while the old panel stays 
     const after = await fetch(`${origin}/api/ping`).then(response => response.json());
     assert.equal(after.instanceId, before.instanceId);
     assert.equal((await fetch(`${origin}/api/panel`)).status, 200);
+  });
+});
+
+const waitFor = async (evaluate: (js: string) => Promise<any>, js: string, ms: number) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    try { if (await evaluate(js)) return; } catch (error) { if (!String(error).includes('context')) throw error; }
+    if (Date.now() > end) assert.fail(js);
+    await sleep(50);
+  }
+};
+
+// A restart the panel starts itself (Update, the background Rebuild, a plugin change) after its front's own code changed
+// closes the port until a new front process listens.
+async function selfRestartingPanel(t: TestContext, name: string, { relaunchMs }: { relaunchMs: number | null }) {
+  const root = await temporaryDirectory(t, { prefix: name });
+  const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`, core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  await stageBrowserCore(core, root);
+  const frontFile = path.join(root, 'panel-front.ts');
+  await fs.copyFile(new URL('../src/panel-front.ts', import.meta.url), frontFile);
+  const config = { port, repo: core, workspace, projects: workspace };
+  let next: ReturnType<typeof createHandoffSupervisor> | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+  const relaunch = () => { next = createHandoffSupervisor(config, [frontFile]); return next.start(); };
+  // The launcher starts the new front process some time after the old one closed; none starts when relaunchMs is null.
+  const supervisor = createHandoffSupervisor(config, [frontFile], async () => { if (relaunchMs !== null) timer = setTimeout(() => void relaunch(), relaunchMs); });
+  onTeardown(t, async () => { clearTimeout(timer); await supervisor.close(); await next?.close(); });
+  await supervisor.start();
+  return {
+    origin, relaunch,
+    /** The panel restarts by itself with its front's code changed, as after an Update of that code. */
+    async restart() {
+      await fs.appendFile(frontFile, '\n');
+      const coldRestart = once(supervisor.events, 'cold-restart');
+      const response = await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
+      assert.equal(response.status, 200);
+      await coldRestart;
+    },
+  };
+}
+
+// What a page showed, kept in sessionStorage so it outlasts a reload.
+const recordSeen = `(() => { const seen = what => { const list = JSON.parse(sessionStorage.getItem('seen') || '[]'); if (!list.includes(what)) sessionStorage.setItem('seen', JSON.stringify([...list, what])); };
+  const look = () => { if (document.querySelector('[data-ds-session-closed][open]')) seen('closed'); const label = document.querySelector('[data-status-reloading]'); if (label && !label.hidden) seen(label.textContent.trim()); };
+  addEventListener('DOMContentLoaded', () => { new MutationObserver(look).observe(document.documentElement, { subtree: true, childList: true, attributes: true }); look(); });
+})()`;
+const pageReady = (doc = 'document') => `typeof ${doc}.xrbPanelResume === 'function' && !!${doc}.xrbStatusBar && ${doc}.xrbConsole?.events?.readyState === EventSource.OPEN`;
+
+test('a restart the panel starts itself keeps two open pages through a slow full restart, with Restarting and no Session closed', options, async t => {
+  const panel = await selfRestartingPanel(t, 'self-restart', { relaunchMs: 5000 });
+  await withBrowser(async ({ send, navigate, evaluate }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: recordSeen });
+    await navigate(panel.origin, pageReady());
+    // A second open page of the same panel, with its own event stream and status bar.
+    await evaluate(`(() => { const frame = document.createElement('iframe'); frame.id = 'second-page'; frame.src = '/'; frame.style.cssText = 'width:900px;height:600px'; document.body.append(frame); })()`);
+    const second = `document.getElementById('second-page').contentWindow`;
+    await waitFor(evaluate, pageReady(`${second}.document`), 20000);
+    await evaluate(`sessionStorage.removeItem('seen'); window.__samePage = true; ${second}.__samePage = true;
+      const press = document.createElement('button'); press.dataset.sendsToPanel = ''; press.id = 'press'; press.textContent = 'Send';
+      press.addEventListener('click', () => { window.__sent = true; }); document.body.append(press); void 0`);
+    const before = await fetch(`${panel.origin}/api/ping`).then(response => response.json());
+    await panel.restart();
+    await waitFor(evaluate, `!!document.xrbPanelRestarting && !!${second}.document.xrbPanelRestarting`, 5000);
+    // The port is closed now: a press is refused on the control itself, never sent and dropped.
+    assert.deepEqual(await evaluate(`(() => { const press = document.getElementById('press'); press.click(); return [!!window.__sent, press.getAttribute('aria-disabled'), press.dataset.tooltip]; })()`),
+      [false, 'true', 'Waiting for the panel to reload']);
+    await waitFor(evaluate, `!document.xrbPanelRestarting && !${second}.document.xrbPanelRestarting && document.querySelector('[data-status-reloading]').hidden`, 30000);
+    const after = await fetch(`${panel.origin}/api/ping`).then(response => response.json());
+    assert.notEqual(after.instanceId, before.instanceId, 'a new panel took over');
+    assert.deepEqual(JSON.parse(await evaluate(`sessionStorage.getItem('seen')`)), [RESTARTING_LABEL], 'the pages showed Restarting and never Session closed');
+    assert.equal(await evaluate(`!!document.querySelector('dialog[open]') || !!${second}.document.querySelector('dialog[open]')`), false);
+    // The new panel serves the same files: both pages carry on in place, and the press works again.
+    assert.deepEqual(await evaluate(`[window.__samePage, ${second}.__samePage, document.getElementById('press').getAttribute('aria-disabled')]`), [true, true, null]);
+  });
+});
+
+test('a restart the panel starts itself that does not come back within the restart wait ends as Session closed saying the restart failed', options, async t => {
+  const panel = await selfRestartingPanel(t, 'self-restart-failed', { relaunchMs: null });
+  await withBrowser(async ({ send, navigate, evaluate }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: recordSeen });
+    await navigate(panel.origin, pageReady());
+    await evaluate(`sessionStorage.removeItem('seen'); window.__samePage = true; window.__advance = 0; const actualNow = Date.now; Date.now = () => actualNow() + __advance; void 0`);
+    await panel.restart();
+    await waitFor(evaluate, `!!document.xrbPanelRestarting`, 5000);
+    await sleep(3000);
+    assert.equal(await evaluate(`!!document.querySelector('[data-ds-session-closed][open]')`), false, 'no Session closed while the restart may still come back');
+    // The restart wait (30 s since the panel last answered) runs out.
+    await evaluate(`__advance = 31000`);
+    await waitFor(evaluate, `!!document.querySelector('[data-ds-session-closed][open]')`, 5000);
+    assert.deepEqual(await evaluate(`[document.querySelector('[data-ds-session-closed-message]').textContent, !!document.xrbPanelRestarting, document.querySelector('[data-status-reloading]').hidden]`),
+      [`Restart failed · ${panel.origin}`, false, true]);
+    // A panel that comes back later still brings the page back by itself.
+    await panel.relaunch();
+    await waitFor(evaluate, `!window.__samePage && document.readyState === 'complete' && !!document.xrbStatusBar && !document.querySelector('dialog[open]')`, 20000);
   });
 });

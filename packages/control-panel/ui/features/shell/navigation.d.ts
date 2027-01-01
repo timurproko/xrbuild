@@ -18,6 +18,7 @@ export function renderRemoteUpdate(menu:HTMLElement,status:import('../../../src/
 export function isReplacementPanel(previous:{pid?:number;instanceId?:string}|null|undefined,ping:{app?:string;pid?:number;instanceId?:string}|null|undefined):boolean;
 export function restartPanelInPlace(origin?:string,options?:{force?:boolean}):Promise<'resumed'|'reloading'|'restarting'|'busy'|'closed'|undefined>;
 export function followPanelPreparation(origin?:string,state?:unknown):Promise<'resumed'|'reloading'|false|undefined>;
+export function followPanelRestart(origin?:string,previous?:{instanceId?:string}):Promise<'resumed'|'reloading'|'restarting'|undefined>;
 export function rebuildHostInPlace(origin?:string):Promise<void>;
 export function updateInPlace(origin?:string):Promise<void>;
 export function mountToolNavigation(button:HTMLElement,menu:HTMLElement,options:{origin:string;tools?:readonly ToolLink[];current:string;maintenance?:boolean;discover?:boolean}):(()=>void)&{setTools(tools:readonly ToolLink[]):void};
