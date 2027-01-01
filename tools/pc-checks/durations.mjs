@@ -52,7 +52,8 @@ export function declaredWaits(id) {
  * readings, replays and wearer answers measured or estimated from its last runs.
  */
 export const EXPECTED_S = {
-  hands: 85, delay: 89, sync: 127, record: 40, eyewidth: 140, turn: 300, 'turn-cuda': 300, tune: 5440, scene: 203, cameraview: 175, present: 177,
+  hands: 85, delay: 89, sync: 127, record: 40, eyewidth: 140, turn: 300, 'turn-cuda': 300, tune: 300, 'tune-fresh-cuda': 300,
+  'tune-sweep-tensorrt': 2120, 'tune-sweep-cuda': 2120, scene: 203, cameraview: 175, present: 177,
   headset: 95, shake: 181, 'shake-smoothing': 269, handpresets: 133, render: 176, 'render-foveation': 168, wake: 258, 'headset-package': 250, mode: 79, inputs: 235,
   'installed-package': 85, recordings: 38, eyes: 95, 'webxr-hands': 144, handlook: 177, launch: 138, connection: 178, 'connection-wifi': 227,
   'voice-microphone': 63, 'pointer-input': 234, 'pointer-models': 161,
@@ -62,6 +63,8 @@ export const EXPECTED_S = {
  * The tests whose All steps still take longer than LIMIT_S, each with the split that brings every part under it. Each is
  * split in its own change; a test leaves this list when it is, and durations.test.mjs fails while one here fits already.
  */
+const SWEEP_SPLIT = 'Split by variant and tracking rate once bench:hands sweep can run chosen ones: it runs its 7 variants at both rates in one call, about 150 s a run, and one variant against the shipped settings at one rate is two runs.';
 export const OVER_LIMIT = {
-  tune: 'Split by engine and setting: each TensorRT or CUDA comparison runs on its own, from one kept recording.',
+  'tune-sweep-tensorrt': SWEEP_SPLIT,
+  'tune-sweep-cuda': SWEEP_SPLIT,
 };

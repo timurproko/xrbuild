@@ -195,3 +195,66 @@ Turn wait SHALL be one test per engine, TensorRT and CUDA. Each SHALL replay the
 #### Scenario: No kept recording
 - **WHEN** no Camera recording result keeps its recording
 - **THEN** Prerequisites shows Camera recording with Run Camera recording first, and Play does not start the test
+
+#### Scenario: An app running at Play
+- **WHEN** XR Build runs an app when the test is about to replay
+- **THEN** the test asks whether to close it, so the replays have the graphics card to themselves, and No ends the test before it replays
+
+### Requirement: The tune check compares every tracker setting from one recording
+
+Tracker tuning SHALL be a test per engine for fresh frames and a test per engine for the sweep's second-hand search, depth sample and smoothing variants. Each SHALL replay the newest recording a Camera recording result keeps with the workspace's `pnpm bench:hands` `fresh` or `sweep --latency-variants` on its engine. Its log SHALL end with a keep or change line per setting it compared, with the numbers behind it, and on TensorRT whether the hand models ran on it.
+
+#### Scenario: Every comparison from one recording
+- **WHEN** the person runs a Tracker tuning test in Debug Tests with a Camera recording kept
+- **THEN** the test records nothing, runs its one `bench:hands` call on the newest kept recording unattended, and the last lines of the log are the verdict line of each setting it compared and, on TensorRT, the TensorRT line
+
+#### Scenario: Command the workspace does not have
+- **WHEN** the workspace's `bench:hands` has no `fresh` command, or its `sweep` has no `--latency-variants` option
+- **THEN** Prerequisites lists bench:hands with Update for the test that uses it, and a test started without it stops before it closes any app, its log saying in plain words what to do
+
+#### Scenario: One comparison stops
+- **WHEN** the test's `bench:hands` call exits with an error
+- **THEN** the test stops and its log names the call and its last lines
+
+#### Scenario: No replay command at all
+- **WHEN** the workspace's `bench:hands` has none of `turn`, `fresh` and `sweep`
+- **THEN** the test stops before it closes any app and its log names the step to take
+
+#### Scenario: No kept recording
+- **WHEN** no Camera recording result keeps its recording
+- **THEN** Prerequisites shows Camera recording with Run Camera recording first, and Play does not start the test
+
+#### Scenario: An app running at Play
+- **WHEN** XR Build runs an app when the test is about to replay
+- **THEN** the test asks whether to close it, so the replays have the graphics card to themselves, and No ends the test before it replays
+
+#### Scenario: Hand models fell back to CUDA
+- **WHEN** a TensorRT test's replay reports that the hand models ran on CUDA
+- **THEN** the TensorRT line says no, with the benchmark's note, and the run reads incomplete for want of a TensorRT reading
+
+### Requirement: Debug Tests fail on their own broken result
+A Debug Test SHALL give the run each finding that shows its own result broken, in a few words, so the run fails: a result it made that did not open again, a stereo photo drawn wrong, a setting that did not take effect, an input read while unticked, a Live Pointer change kept after Stop or a dot off its ray's tip, a failed Wake hand-back, a benchmark comparison that stopped, or an answer of no to the test's own question.
+
+#### Scenario: A Quest connection answer of no
+- **WHEN** the Quest connection test reads Disconnected with the cable in
+- **THEN** the run fails with `Stays Connected while plugged in: no.`
+
+#### Scenario: A stray Live Pointer dot
+- **WHEN** the page draws the dot 475 mm from its ray's tip
+- **THEN** the run fails with `Dot 475 mm from the ray's tip.`, once however many rows read it
+
+#### Scenario: A live change the layer did not take
+- **WHEN** Render scale 150% while running gives the session's layer no new size
+- **THEN** the run fails with `Anti-aliasing and Render scale while running: Render scale 150% did not reach the layer.`
+
+#### Scenario: A comparison that stops
+- **WHEN** the fresh frames replay of a Tracker tuning test stops
+- **THEN** the run fails with `bench:hands fresh stopped with code 1` and the call's last lines as its reason
+
+#### Scenario: The app stopped drawing after the wait
+- **WHEN** the wearer answers No to whether the app still draws after the Play on a sleeping headset wait
+- **THEN** the run fails with `App stopped drawing after the wait.`
+
+#### Scenario: A photo or result that is only missing
+- **WHEN** a photo was not taken, or a mono photo names why
+- **THEN** that alone does not fail the run

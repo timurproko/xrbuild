@@ -13,7 +13,8 @@ const specs = {
   sync: [['on','Sync on'], ['off','Sync off']], record: [['capture','Record cameras']],
   eyewidth: [['full','Full'], ['panel','Panel'], ['visual','Visual comparison']],
   turn: [['trt','TensorRT: turn wait off and on'], ['cuda','CUDA: turn wait off and on']],
-  tune: [['capture','Record cameras'], ...['Turn wait','Fresh frames','Second-hand search, depth and smoothing'].flatMap((name, i) => [['tensorrt','TensorRT'], ['cuda','CUDA']].map(([key,title]) => [`${i}-${key}`, `${name} · ${title}`]))],
+  // The step ids keep the numbers they had while Turn wait was step 0 of this test, so the steps of results saved then still read.
+  tune: [['Fresh frames', 1], ['Second-hand search, depth and smoothing', 2]].flatMap(([name, i]) => [['tensorrt','TensorRT'], ['cuda','CUDA']].map(([key,title]) => [`${i}-${key}`, `${name} · ${title}`])),
   scene: ['High','Medium','Low'].map(name => [name.toLowerCase(),name]), cameraview: [['off','Camera view off'],['on','Camera view on']],
   present: [['off','Next-refresh present off'], ['on','Next-refresh present on']],
   shake: [['no-layer','No correction layer, Sync off'], ['sync-on','No correction layer, Sync on'], ...[0,50,100].map(n => [`smoothing-${n}`,`Smoothing, Prediction ${n}%`])],

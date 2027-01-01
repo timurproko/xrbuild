@@ -83,7 +83,7 @@ export const CHECKS = withSplits([
   { id: 'record', title: 'Camera recording', seconds: 20, about: s => `records the cameras for ${s} s for the Turn wait and Tracker tuning tests to replay; no app runs`, minutes: 2 },
   { id: 'eyewidth', title: 'Eye width Full and Panel', about: () => `Full for ${EYE_WIDTH_S} s, then Panel for ${EYE_WIDTH_S} s, then asks what you saw`, minutes: 3 },
   { id: 'turn', title: 'Turn wait', about: () => 'replays the newest Camera recording with the turn wait off and on', minutes: 10 },
-  { id: 'tune', title: 'Tracker tuning', seconds: 20, about: s => `records the cameras for ${s} s, then compares turn wait, fresh frames, second-hand search, depth sample and smoothing on TensorRT and CUDA`, minutes: 90 },
+  { id: 'tune', title: 'Tracker tuning', about: () => 'replays the newest Camera recording to compare fresh frames, second-hand search, depth sample and smoothing on TensorRT and CUDA', minutes: 80 },
   { id: 'scene', title: 'Scene detail High, Medium and Low', about: () => `${SCENE_S} s at each level while you move a hand; the app restarts for each level`, minutes: 6 },
   { id: 'cameraview', title: 'Camera view off and on', about: () => `the hands check with the camera view off, then on, ${CAMERA_VIEW_S} s each; records tracking fps and each camera's frames a second`, minutes: 4 },
   { id: 'present', title: 'Present at the next refresh', about: () => 'Sync off with the option off, then on, 60 s each, with the hand timeline; compares the present path and the delay to the display', minutes: 4 },
@@ -109,7 +109,6 @@ export const CHECKS = withSplits([
 export const numberOf = (c, i) => c.number ?? i + 1;
 function captureSeconds(test, part) {
   const check = { ...test, id: familyOf(test.id) };
-  if (check.id === 'tune') return part === 'capture' ? check.seconds : undefined;
   if (check.id === 'eyewidth') return part === 'visual' ? undefined : EYE_WIDTH_S;
   if (check.id === 'sync') return part === 'on' ? 60 : 40;
   if (check.id === 'headset-package') return part === 'three-min' ? SERVING_S : undefined;
@@ -1200,55 +1199,31 @@ const RUNNERS = {
     return { phases: [], results: turnResults({ recording, table: replay.table, runs: replay.runs, saved: replay.saved }), appendix: runReports(replay.runs), faults: replay.faults, missing: replay.missing };
   },
 
-  // One recording, every comparison. The turn and fresh frames replays and one sweep per engine run one after another,
-  // each on its own, so a command this workspace lacks, or one that stops, leaves the others to finish.
+  // Each Tracker tuning test replays the kept Camera recording in one bench:hands call on its engine: fresh frames off,
+  // then on, or the sweep's variants at both tracking rates. bench:hands has no option to run one setting's variants, so
+  // the second-hand search, depth sample and smoothing share a test per engine.
   async tune(run, options, step) {
-    step('checking that this PC has what the comparisons need');
-    const needs = await benchPreflight(run, { requires: [], anyOf: ['turn', 'fresh', 'sweep'] });
-    begin(options, 'capture');
-    const folder = await recordStep(run, options, step);
+    const [index, engine] = selectedParts(options.check, options.part)[0].id.split('-');
+    const command = ['turn', 'fresh', 'sweep'][Number(index)], sweep = command === 'sweep';
+    step('checking that this PC has what the comparison needs');
+    const needs = await benchPreflight(run, { requires: [command] });
+    if (sweep && !needs.commands.latencyVariants) throw new Error("This workspace's bench:hands sweep has no --latency-variants option. Use Update in the panel menu, then run this again.");
+    const recording = keptRecording(run, options);
+    await closeRunningApp(run, step, 'the replays have the graphics card to themselves');
+    const total = sweep ? SWEEP_RUNS : 2, minutes = CHECKS.find(c => c.id === options.check).minutes;
+    step(`replaying the recording ${sweep ? `${total} times on ${ENGINE_NAMES[engine]}: the second-hand search, depth sample and smoothing variants at two tracking rates` : `twice on ${ENGINE_NAMES[engine]}, with fresh frames off, then on`}. You can stop moving: each run shows the app on the display for about a minute, after the graphics card cools. Leave this window open for about ${minutes} minutes.`);
     const tag = tagOf(options);
-    const sweepMissing = !needs.commands.sweep ? 'bench:hands has no sweep command' : !needs.commands.latencyVariants ? 'bench:hands sweep has no --latency-variants option' : null;
-    const engines = `--engines ${TURN_ENGINES.join(',')}`;
-    if (options.part === 'capture') return { results: [`Recording: ${folder}`] };
-    const wanted = [
-      { command: 'turn', name: 'turn wait', extra: engines, total: 4, missing: needs.commands.turn ? null : 'bench:hands has no turn command' },
-      { command: 'fresh', name: 'fresh frames', extra: engines, total: 4, missing: needs.commands.fresh ? null : 'bench:hands has no fresh command' },
-      ...TURN_ENGINES.map(engine => ({ command: 'sweep', engine, name: `the sweep variants on ${ENGINE_NAMES[engine]}`, extra: `--inference ${engine} --latency-variants`, total: SWEEP_RUNS, missing: sweepMissing })),
-    ];
-    if (options.part && options.part !== 'all') {
-      const [index, engine] = options.part.split('-');
-      const command = ['turn','fresh','sweep'][Number(index)];
-      const choice = wanted.find(w => w.command === command && (!w.engine || w.engine === engine));
-      if (!choice) throw new Error('Unavailable benchmark part.');
-      if (choice.missing) throw new Error(choice.missing);
-      const result = await replayComparison(run, command, { args: replayArgs(command, folder, tag, needs, command === 'sweep' ? choice.extra : `--engines ${engine}`), total: command === 'sweep' ? SWEEP_RUNS : 2, tag, engine });
-      return { results: comparisonSection({ ...choice, ...result }), appendix: runReports(result.runs), faults: result.faults, missing: result.missing };
-    }
-    const replays = wanted.filter(w => !w.missing).reduce((sum, w) => sum + w.total, 0);
-    step(`replaying the recording ${replays} times: turn wait, fresh frames, then the second-hand search, depth sample and smoothing variants on TensorRT and CUDA. You can stop moving: each run shows the app on the display for about a minute, after the graphics card cools. Leave this window open for about ${CHECKS.find(c => c.id === 'tune').minutes} minutes.`);
-    const done = [];
-    for (const w of wanted) {
-      if (w.missing) { run.note(`Not compared, ${w.name}: ${w.missing}. Use Update in the panel menu, then run this again to include it.`); done.push({ ...w, unavailable: `${w.missing}; use Update in the panel menu` }); continue; }
-      run.log.say(`[${clock()}] Comparing ${w.name}.`);
-      try { done.push({ ...w, ...await replayComparison(run, w.command, { args: replayArgs(w.command, folder, tag, needs, w.extra), total: w.total, tag, engine: w.engine }) }); }
-      // A comparison that stops fails the run as it fails the part run alone; a command this workspace lacks only leaves it out.
-      catch (error) { run.note(`Not compared, ${w.name}: ${error.message}`); done.push({ ...w, unavailable: error.message, faults: [`${w.name[0].toUpperCase()}${w.name.slice(1)}: ${error.message.split(': ')[0].replace(/( \(.*\))?\.$/, '')}.`] }); }
-    }
-    const of = command => done.find(d => d.command === command);
-    const comparison = d => (d.unavailable ? { unavailable: d.unavailable } : { table: d.table });
-    const sweeps = Object.fromEntries(done.filter(d => d.command === 'sweep').map(d => [ENGINE_NAMES[d.engine], d.unavailable ? { unavailable: d.unavailable } : { rows: sweepRows(d.table) }]));
-    const finished = done.flatMap(d => (d.runs ?? []).map(r => ({ engine: r.engine ?? d.engine, notes: r.result?.notes ?? [] })));
-    const verdicts = tuneVerdicts({ turn: comparison(of('turn')), fresh: comparison(of('fresh')), sweeps, runs: finished });
-    const { files, bytes } = folderSize(folder);
+    const replay = await replayComparison(run, command, { args: replayArgs(command, recording.folder, tag, needs, sweep ? `--inference ${engine} --latency-variants` : `--engines ${engine}`), total, tag, engine });
+    const runs = replay.runs.map(r => ({ engine: r.engine ?? engine, notes: r.result?.notes ?? [] }));
+    const verdicts = tuneVerdicts(sweep ? { sweeps: { [ENGINE_NAMES[engine]]: { rows: sweepRows(replay.table) } }, runs } : { fresh: { table: replay.table }, runs });
     const results = [
-      `Recording: ${folder} (${files} files, ${(bytes / 1e9).toFixed(2)} GB). It holds camera images and stays on this PC: keep the raw files local.`,
-      ...done.flatMap(comparisonSection),
+      `Recording: ${recording.folder} (${recording.files} files, ${(recording.bytes / 1e9).toFixed(2)} GB). It holds camera images and stays on this PC: keep the raw files local.`,
+      ...comparisonSection({ command, engine, ...replay }),
       '',
       'Verdicts, one per setting, keep or change with the numbers behind it:',
       ...verdicts,
     ];
-    return { phases: [], results, appendix: done.filter(d => d.command !== 'sweep').flatMap(d => runReports(d.runs ?? [])), closing: ['Verdicts, one per setting:', ...verdicts], faults: done.flatMap(d => d.faults ?? []), missing: [...new Set(done.flatMap(d => d.missing ?? []))] };
+    return { phases: [], results, appendix: sweep ? [] : runReports(replay.runs), closing: ['Verdicts, one per setting:', ...verdicts], faults: replay.faults, missing: replay.missing };
   },
 
   // Both Eye widths run in one app run, switched for that run only, so the two readings differ by Eye width alone.
@@ -1673,7 +1648,7 @@ async function runBench(workspace, args, log, { quiet = false, onLine, tick } = 
   return { code, lines };
 }
 
-/** Closes any app, once the person agrees, and records the cameras into a folder named after the log, for the record and tune checks. */
+/** Closes any app, once the person agrees, and records the cameras into a folder named after the log, for Camera recording. */
 async function recordStep(run, options, step) {
   const seconds = secondsOf(options.check, options);
   await closeRunningApp(run, step, 'the recorder can open the cameras');
@@ -1814,11 +1789,10 @@ function sweepRuns(lines, engine) {
 
 const runReports = runs => runs.filter(r => r.report).flatMap(r => ['', `bench:hands report of ${r.label}:`, ...r.report.split(/\r?\n/)]);
 
-/** One comparison's part of the tune log: its table and runs, or why it was not compared. */
+/** A Tracker tuning test's comparison in its log: its table and, for fresh frames, its runs. */
 function comparisonSection(d) {
-  const title = { turn: 'Turn wait, off and on', fresh: 'Fresh frames, off and on', sweep: `Second-hand search, depth sample and smoothing variants, ${ENGINE_NAMES[d.engine]}` }[d.command];
-  if (d.unavailable) return ['', `${title}: not compared. ${d.unavailable}.`];
-  const runLines = d.command === 'turn' ? d.runs.map(turnRunLine) : d.command === 'fresh' ? d.runs.map(freshRunLine) : [];
+  const title = { fresh: `Fresh frames, off and on, ${ENGINE_NAMES[d.engine]}`, sweep: `Second-hand search, depth sample and smoothing variants, ${ENGINE_NAMES[d.engine]}` }[d.command];
+  const runLines = d.command === 'fresh' ? d.runs.map(freshRunLine) : [];
   const reproduction = d.lines.filter(line => /shipped settings/.test(line));
   return ['', `${title}:`, ...reproduction, ...d.table, ...(runLines.length ? ['', ...runLines] : [])];
 }
@@ -1882,7 +1856,7 @@ function readJson(file) {
 
 // A full run's numbered steps: finding the panel, closing the app and the results, and the check's own. Mode: its lane's start, three worn holds and two live switches; Embedded package: checking the prepared package, restoring Wi-Fi and the forward, one put-on for its library and Wi-Fi off steps, the Wi-Fi off step's own and, for the 3-minute step, its wait (with a put-on, a launch and a second instruction when it runs alone); Microphone: its start and the headset's Stop;
 // Input choices: each start, and when the person answers, what collectInputs numbers; App launch: Open, Relaunch and, on Browser and Desktop, Stop while launching, a second press and each monitor (one step for all monitors), which with finding the panel, closing and the results make 8 on Browser and Desktop and 5 on Headset; Recorder photo and Hands: its five; Headset stereo photos: on each link, its start and four live switches; WebXR Hands: the Browser's start, App launch's Open, its take and its ending, and on each link its start, two live switches and two takes. A relaunch repeats steps, so the total grows rather than being passed.
-const STEP_COUNTS = { wake: 5, connection: (_, options) => 3 + selectedParts(options.check, options.part).length, 'headset-package': (_, options) => { const ids = selectedParts('headset-package', options.part).map(part => part.id), worn = ids.includes('library') || ids.includes('offline'); return 3 + (worn ? 1 : 0) + (ids.includes('offline') ? 1 : 0) + (ids.includes('three-min') ? (worn ? 1 : 3) : 0) + (ids.some(id => id !== 'library') ? 1 : 0); }, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 6, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: (_, options) => 3 + 2 * selectedParts(options.check, options.part).length, render: (_, options) => 3 + RENDER_VARIANTS.filter((v, i) => wants(options, stepsOf('render')[i].id)).reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 9, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: (_, options) => 3 + selectedParts('handlook', options.part).reduce((n, part) => n + (part.id === 'vr' ? 4 : 1), 0), 'pointer-input': (_, options) => 3 + 2 * selectedParts(options.check, options.part).length, launch: (_, options) => options.platform === 'headset' ? 5 : 8, recordings: 8, eyes: (_, options) => 3 + 5 * selectedParts('eyes', options.part).length, 'webxr-hands': (_, options) => 3 + selectedParts('webxr-hands', options.part).reduce((n, part) => n + (part.id === 'browser' ? 4 : 5), 0), 'voice-microphone': 5 };
+const STEP_COUNTS = { wake: 5, connection: (_, options) => 3 + selectedParts(options.check, options.part).length, 'headset-package': (_, options) => { const ids = selectedParts('headset-package', options.part).map(part => part.id), worn = ids.includes('library') || ids.includes('offline'); return 3 + (worn ? 1 : 0) + (ids.includes('offline') ? 1 : 0) + (ids.includes('three-min') ? (worn ? 1 : 3) : 0) + (ids.some(id => id !== 'library') ? 1 : 0); }, 'installed-package': 5, hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 6, tune: 6, scene: 6, cameraview: 6, present: 7, headset: 7, handpresets: 5, shake: (_, options) => 3 + 2 * selectedParts(options.check, options.part).length, render: (_, options) => 3 + RENDER_VARIANTS.filter((v, i) => wants(options, stepsOf('render')[i].id)).reduce((n, v) => n + 1 + (v.live?.length ?? 0), 0), mode: 9, inputs: answered => 3 + INPUT_VARIANTS.reduce((n, v) => n + 1 + (answered ? inputSteps(v) : 0), 0), handlook: (_, options) => 3 + selectedParts('handlook', options.part).reduce((n, part) => n + (part.id === 'vr' ? 4 : 1), 0), 'pointer-input': (_, options) => 3 + 2 * selectedParts(options.check, options.part).length, launch: (_, options) => options.platform === 'headset' ? 5 : 8, recordings: 8, eyes: (_, options) => 3 + 5 * selectedParts('eyes', options.part).length, 'webxr-hands': (_, options) => 3 + selectedParts('webxr-hands', options.part).reduce((n, part) => n + (part.id === 'browser' ? 4 : 5), 0), 'voice-microphone': 5 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the saved local files, or throws after logging why it stopped. */
@@ -1975,8 +1949,8 @@ async function captureCheck(options) {
       }
     }
     run.wear = context().wear;
-    // A Turn wait test's one step begins when its replay does (replayComparison).
-    if (!['record', 'mode', 'turn'].includes(family) && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
+    // A Turn wait or Tracker tuning test's one step begins when its replay does (replayComparison).
+    if (!['record', 'mode', 'turn', 'tune'].includes(family) && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
     outcome = await RUNNERS[family](run, options, step);
     context().signal?.throwIfAborted();
   };

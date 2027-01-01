@@ -19,7 +19,7 @@ Pointer and Input 6:30, Headset Render variants 5:39, Hand shake by speed 7:25, 
   recording makes it.
 - Tracker tuning: one test per engine for fresh frames and for the sweep settings, each replaying the kept recording;
   its turn wait comparison is the Turn wait tests. The sweep tests stay listed over the limit: bench:hands runs every
-  sweep variant at both tracking rates in one call and cannot yet run one setting's variants alone.
+  sweep variant at both tracking rates in one call and cannot yet run chosen variants alone.
 - Camera recording, Turn wait and Tracker tuning ask before closing an app running at Play; No ends the test and keeps
   the app open.
 
@@ -31,6 +31,6 @@ Pointer and Input 6:30, Headset Render variants 5:39, Hand shake by speed 7:25, 
 
 ## Impact
 
-`tools/pc-checks` (a new `splits.mjs`, parts, build-needs, substeps, engine, wake, durations), the control panel's Debug
+`tools/pc-checks` (a new `splits.mjs` and `camera-tests.mjs`, parts, build-needs, substeps, engine, tune, wake, durations), the control panel's Debug
 Tests (`debug-tests.ts`, the test archive's kept recording, the Debug Tests list and needs), `docs/pc-checks.md` and
 their tests.

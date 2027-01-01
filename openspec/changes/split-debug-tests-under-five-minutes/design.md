@@ -17,8 +17,8 @@ declared waits and the tests still over five minutes, with the split that brings
 **Non-Goals:**
 
 - Changing what a step measures or how its results read.
-- Changing bench:hands, which lives in the workspace: a sweep of one setting's variants alone needs a new bench:hands
-  option there.
+- Changing bench:hands, which lives in the workspace: a sweep of chosen variants, which a test per setting needs to fit
+  in five minutes, needs a new bench:hands option there.
 
 ## Decisions
 

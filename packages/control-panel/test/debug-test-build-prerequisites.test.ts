@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { TestArchive } from '../src/debug-test-archive.ts';
 import type { BuildPorts, HostBuilds } from '../src/debug-test-builds.ts';
 import { DebugTests } from '../src/debug-tests.ts';
@@ -28,14 +28,15 @@ async function debugTests(t: TestContext, builds: Partial<BuildPorts> & { worksp
     async (options, io) => { started++; await check(options, io); return { outcome: 'pass', steps: [] } as never; });
   const server = createHttpServer((req, res) => void tests.handle(req, res, req.url ?? '').catch(error => sendJson(res, error instanceof HttpError ? error.status : 500, { error: error instanceof Error ? error.message : String(error) })));
   await new Promise<void>(resolve => server.listen(port, '127.0.0.1', resolve));
-  t.after(async () => { await tests.close(); await new Promise<void>(resolve => server.close(() => resolve())); });
+  // A run started here still writes into the archive as it ends, so it is closed before the archive folder is removed.
+  onTeardown(t, async () => { await tests.close(); await new Promise<void>(resolve => server.close(() => resolve())); });
   const post = async (route: string, body: object) => {
     const response = await fetch(`http://127.0.0.1:${port}${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return { status: response.status, body: await response.json() };
   };
   const rows = async (check: string, part = 'all', fresh = false) => ((await post('/prerequisites', { check, platform: 'desktop', part, ...fresh ? { fresh } : {} })).body as TestPrerequisites).items
     .map(({ id, state, detail, fix }) => [id, state, ...detail ? [detail] : [], ...fix ? [fix] : []]);
-  return { rows, start: (check: string) => post('/start', { check, platform: 'desktop', part: 'all', app: ['record', 'turn', 'turn-cuda', 'tune'].includes(check) ? '' : 'bundled:launcher' }), started: () => started };
+  return { rows, start: (check: string) => post('/start', { check, platform: 'desktop', part: 'all', app: /^(record|turn|tune)\b/.test(check) ? '' : 'bundled:launcher' }), started: () => started };
 }
 
 /** A workspace with what the camera tests need built: bench:hands, the tracker's recorder and Ascendis's build. */
@@ -111,9 +112,10 @@ test('bench:hands names a missing command, is read once a minute, and read again
   assert.deepEqual(await bench('turn', 'all', true), ['bench-hands', 'ready'], 'a fresh read after Update');
   assert.equal(reads, 2);
   lines = USAGE.slice(0, 3);
-  assert.deepEqual(await start('tune'), { status: 409, body: { error: 'bench:hands is not ready. Update it under Prerequisites.' } });
+  assert.deepEqual(await start('tune-sweep-tensorrt'), { status: 409, body: { error: 'bench:hands is not ready. Update it under Prerequisites.' } });
   assert.equal(reads, 3, 'the start reads it again');
-  assert.deepEqual(await bench('tune'), ['bench-hands', 'missing', 'No sweep command', 'update']);
+  assert.deepEqual(await bench('tune-sweep-tensorrt'), ['bench-hands', 'missing', 'No sweep command', 'update']);
+  assert.deepEqual(await bench('tune'), ['bench-hands', 'ready'], 'the fresh frames test needs no sweep');
 });
 
 test('a skeleton layer test lists Smoothing', async t => {

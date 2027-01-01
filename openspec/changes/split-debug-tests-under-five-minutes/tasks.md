@@ -32,6 +32,6 @@
 
 ## 7. Tracker tuning
 
-- [ ] 7.1 Tracker tuning is one test per engine for fresh frames and for the sweep settings, each replaying the kept recording
-- [ ] 7.2 Test: each Tracker tuning test replays the kept recording once with its own command and engine
+- [x] 7.1 Tracker tuning is one test per engine for fresh frames and for the sweep settings, each replaying the kept recording
+- [x] 7.2 Test: each Tracker tuning test replays the kept recording once with its own command and engine
 
