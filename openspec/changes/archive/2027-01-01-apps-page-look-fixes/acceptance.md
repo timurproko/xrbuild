@@ -8,6 +8,7 @@ The maintainer integration decision accepts these scenarios:
 - Theme's Color has no label or column of its own: its swatch follows the Theme dropdown inside its field, named Choose color
 - Under a drawer tall enough to unpin the Apps list, each of its section headings stays at the top of its section
 - The render rate's tooltip reads Rendering in the Apps header, and its first line reads Rendering on Hands
+- The capture menu shows the camera before Photo and the hand before Hands in each row's colour, with Photo's check at the right, at the same width as before
 
 ```openspec-delivery
 {
@@ -24,11 +25,12 @@ The maintainer integration decision accepts these scenarios:
     "UI Kit's App card shows the tabs App and AI, and another app that uses UI Kit shows UI Kit and AI",
     "Theme's Color has no label or column of its own: its swatch follows the Theme dropdown inside its field, named Choose color",
     "Under a drawer tall enough to unpin the Apps list, each of its section headings stays at the top of its section",
-    "The render rate's tooltip reads Rendering in the Apps header, and its first line reads Rendering on Hands"
+    "The render rate's tooltip reads Rendering in the Apps header, and its first line reads Rendering on Hands",
+    "The capture menu shows the camera before Photo and the hand before Hands in each row's colour, with Photo's check at the right, at the same width as before"
   ],
-  "archiveDigest": "04334839e275eca2dd8cb524273f5e6adcfc0e84dd35c3a87568c31f9547091f",
-  "specDigest": "fe7e67de2d2120999aad41880e7ca9f181f7f62675de38a0ee29fedfa58100d9",
-  "tasksDigest": "2ebbefee880b2565c7b057bbbab785e9601157137aeba8ee7efc9893217f8804",
+  "archiveDigest": "cd6a64a7e439bb2bba3c801aa91462202b5c9f96ff5eddf771d2603f810aeb48",
+  "specDigest": "b477c68ba219502886c097a7f39b4185a605ddb43a0b70eee504114cc8daf56e",
+  "tasksDigest": "0b1413fc5e81acafd4e045ac2ff0a8fc9be0ca64cdbeff4fb4e3934e4e7a72b1",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
