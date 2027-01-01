@@ -12,6 +12,7 @@ Every control in the tabs of an app's Run settings block (Display, Render, Debug
 #### Scenario: Desktop's Output follows a preset
 - **WHEN** the person chooses a Desktop Run preset saved with another Output and screen
 - **THEN** Output shows that display and screen, and a screen that is not connected shows as not available and Run refuses until another is chosen
+- **AND** a connected screen first chosen after the page listed the screens, on this page or another, shows by its name while the page reads the list again, never as not available
 
 #### Scenario: A preset saved before
 - **GIVEN** a Run preset saved before Overlay and Close button were Run values

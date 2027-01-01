@@ -8,3 +8,4 @@
 ## 2. Every setting of the tabs
 
 - [x] 2.1 A test fails when a control of the Run settings tabs is not a Run value on a platform that draws it
+- [x] 2.2 A preset's Output shows a screen first chosen after the page listed the screens by its name, never as not available
