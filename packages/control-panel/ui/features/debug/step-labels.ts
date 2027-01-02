@@ -1,13 +1,11 @@
 import type { Tone } from '../../design-system/components/types.ts';
+import { RUN_OUTCOME_STATUS } from '../../design-system/status-words.ts';
 import type { CheckItem, CheckRun } from '../../shared/models/debug-tests.ts';
 
 export interface StepLabel { word: string; tone: Tone }
 
 /** The badge of a result, the same in the step list and in Results. */
-export const OUTCOME: Record<CheckRun['outcome'], StepLabel> = {
-  recorded: { word: 'Done', tone: 'ok' }, failed: { word: 'Failed', tone: 'err' }, interrupted: { word: 'Interrupted', tone: 'err' },
-  incomplete: { word: 'Incomplete', tone: 'warn' }, stopped: { word: 'Stopped', tone: 'neutral' }, running: { word: 'Running', tone: 'run' },
-};
+export const OUTCOME: Record<CheckRun['outcome'], StepLabel> = RUN_OUTCOME_STATUS;
 
 /**
  * What one run says about a row of the step list: its label, null when the run reached the row but holds no result for

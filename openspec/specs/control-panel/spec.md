@@ -1003,11 +1003,15 @@ Update and host Rebuild SHALL offer Cancel and stop only their owned process tre
 
 ### Requirement: Capitalised status captions
 
-Rebuild and Update in the status bar, the manual Restart action in More and every run status SHALL use capitalised captions.
+Every label SHALL start with a capital letter and continue in lowercase unless a name. Values such as ids, file names, units and addresses keep their spelling. Rebuild and Update in the status bar, the manual Restart action in More and every run status SHALL use capitalised captions, and each state SHALL read one word and tone from the design system's status list.
 
 #### Scenario: Outdated panel
 - **WHEN** the panel's server code changed after it started
 - **THEN** More offers Restart, and no Restart badge appears in the status bar
+
+#### Scenario: A job's state
+- **WHEN** Jobs shows a queued, running, done, failed or cancelled job
+- **THEN** its pill reads Queued, Running, Done, Failed or Cancelled, and Running is green
 
 ### Requirement: Rate widgets stay in the header
 
@@ -6451,7 +6455,7 @@ Before opening the app, Play over the cable or Wi-Fi SHALL read the headset's po
 
 #### Scenario: Sleeping headset over Wi-Fi
 
-- **WHEN** a person presses Play with WiFi chosen and the remembered Quest answers after a wait, then reads as asleep
+- **WHEN** a person presses Play with Wi-Fi chosen and the remembered Quest answers after a wait, then reads as asleep
 - **THEN** that Quest is sent the put-on and the app opens once, after the awake reading
 
 #### Scenario: Awake or unreadable headset
@@ -6506,7 +6510,7 @@ One owner per verified headset SHALL hold the sensor through a cross-process loc
 
 ### Requirement: Wi-Fi Play waits for its remembered Quest
 
-With WiFi chosen, Play SHALL wait for the Quest this PC last reached over Wi-Fi while its link is offline, listed but not ready, or drops before the run holds the Quest. It SHALL try connect, the browser and XR Build Dev lookups and the first reverse mappings again about once a second until Stop, at that address and on that same Quest only. A refused authorization, any other refusal or a different Quest at the address SHALL end Play at once.
+With Wi-Fi chosen, Play SHALL wait for the Quest this PC last reached over Wi-Fi while its link is offline, listed but not ready, or drops before the run holds the Quest. It SHALL try connect, the browser and XR Build Dev lookups and the first reverse mappings again about once a second until Stop, at that address and on that same Quest only. A refused authorization, any other refusal or a different Quest at the address SHALL end Play at once.
 
 #### Scenario: Quest answers later
 
@@ -7034,3 +7038,11 @@ When a full restart closes the front, each press the front still holds and never
 #### Scenario: A read held when the front closes
 - **WHEN** a read or event stream is held or open when a full restart closes the front
 - **THEN** it closes without an answer and the page reads again or reconnects once the panel is back
+
+### Requirement: One small opener
+
+Every small opener with a chevron, such as Output, Report, Details and Advanced, SHALL be the shared Disclosure component: a capitalised word after one chevron, with the same size, colour and spacing.
+
+#### Scenario: An opener
+- **WHEN** a row offers Output, Report or Details
+- **THEN** it draws the shared chevron and a capitalised word, closed pointing right and open pointing down

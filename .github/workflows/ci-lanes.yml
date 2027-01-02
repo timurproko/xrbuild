@@ -3,8 +3,8 @@ name: CI lanes
 # Manual only. Runs one lane on the chosen branch and publishes no CI required check: the pull request's own CI stays the
 # merge gate. The native lane runs the same steps as the nightly host job in ci.yml (keep the two in step; the policy test
 # compares every step and the job env of both, in both directions). The files lane runs the named test files back to back, the given number of rounds,
-# in one job; use it for repeat rounds of an edited or flaky test, embedded plugin owner tests and the hand-tracking sample's
-# tests included.
+# in one job, each the way its own job runs it; use it for repeat rounds of an edited or flaky test, embedded plugin owner
+# tests and the hand-tracking sample's tests included. Embedded project tests, which need the Embedded job's workspace, are refused.
 on:
   workflow_dispatch:
     inputs:
@@ -250,7 +250,8 @@ jobs:
           for file in $FILES; do test -f "$file" || { echo "missing test file: $file" >&2; exit 1; }; done
           for round in $(seq 1 "$ROUNDS"); do
             echo "Round $round of $ROUNDS"
-            # The shards' runner, started by its root pnpm script: embedded plugin panel fixtures launch the core's test
-            # server with the pnpm named in npm_execpath, which only a pnpm script sets, and refuse to start without it.
-            pnpm test:focus -- --test-concurrency=2 $FILES
+            # Each file runs the way its own job runs it: tsx files with their package's tsx, the rest through the shards'
+            # runner. Started by its root pnpm script: embedded plugin panel fixtures launch the core's test server with the
+            # pnpm named in npm_execpath, which only a pnpm script sets, and refuse to start without it.
+            pnpm test:files -- $FILES
           done

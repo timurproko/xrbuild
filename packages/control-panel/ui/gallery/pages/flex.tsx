@@ -1,7 +1,7 @@
 import { Badge, Flex } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
-const three = [<Badge key="a" tone="ok">start</Badge>, <Badge key="b" tone="run">middle</Badge>, <Badge key="c" tone="err">end</Badge>];
+const three = [<Badge key="a" tone="ok">Start</Badge>, <Badge key="b" tone="run">Middle</Badge>, <Badge key="c" tone="err">End</Badge>];
 
 export default definePage({
   description: 'A row of children with the alignment and gap a page asks for.',

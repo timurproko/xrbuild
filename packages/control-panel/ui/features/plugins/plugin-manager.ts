@@ -10,7 +10,7 @@ import { INSTALL_TITLES } from '../../shared/models/install-window.ts';
 import { toast } from '../../design-system/enhancers/toast.js';
 import { installShortcutCapture } from '../../shared/shortcut-ui.ts';
 import { pageLoading } from '../shell/page-loading.js';
-import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, isAgentsPlugin, managerName, managerType, runtimeSettingShown, settingsFilters, shownConfigFields, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.ts';
+import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, isAgentsPlugin, managerName, managerType, typeLabel, runtimeSettingShown, settingsFilters, shownConfigFields, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.ts';
 import { pluginConfigDrafts, notifyPluginUi, settingsSaving, SETTINGS_SAVING_DELAY_MS } from './plugin-ui.ts';
 import { isAiStorage, readAgentsWorkspace, setAgentsStorageView, setAgentsTab } from './agents/storage-picker.ts';
 import { mergePluginAvailability } from './plugin-availability.ts';
@@ -335,9 +335,9 @@ function renderGlobalSettings() {
     history.replaceState(null, '', url);
   }
   const rows = [
-    ...(plugins.length ? [{ id: 'all', name: 'All', meta: 'settings', icon: { symbol: '⚙️' } }] : []),
-    { id: 'control-panel', name: 'Apps', meta: 'core', icon: { symbol: APPS_GLYPH, detailed: true } },
-    ...plugins.map((plugin) => ({ id: plugin.id, name: managerName(plugin), meta: managerType(plugin), icon: { plugin }, enabled: plugin.enabled, custom: plugin.origin !== 'bundled' })),
+    ...(plugins.length ? [{ id: 'all', name: 'All', meta: 'Settings', icon: { symbol: '⚙️' } }] : []),
+    { id: 'control-panel', name: 'Apps', meta: 'Core', icon: { symbol: APPS_GLYPH, detailed: true } },
+    ...plugins.map((plugin) => ({ id: plugin.id, name: managerName(plugin), meta: typeLabel(managerType(plugin)), icon: { plugin }, enabled: plugin.enabled, custom: plugin.origin !== 'bundled' })),
   ];
   showSettingsFilters({ rows, selected: state.settingsFilter, onSelect: selectSettingsFilter });
   const shownPlugins = state.settingsFilter === 'all' ? plugins : plugins.filter((plugin) => plugin.id === state.settingsFilter);
@@ -425,7 +425,7 @@ async function savePluginConfig(form: HTMLFormElement) {
     for (const [key, value] of Object.entries(values)) if (draft[key] === value) delete draft[key];
     if (Object.keys(draft).length) pluginConfigDrafts.set(plugin.id, draft); else pluginConfigDrafts.delete(plugin.id);
     notifyPluginUi();
-    if (status) { status.hidden = false; status.className = 'state ok'; status.textContent = 'saved'; }
+    if (status) { status.hidden = false; status.className = 'state ok'; status.textContent = 'Saved'; }
     // Services refreshed: the destination's ready/not configured chip may have changed.
     await loadManagedPlugins().catch(() => {});
     renderSettingsViews();
@@ -503,7 +503,7 @@ async function savePluginSettings(form: HTMLFormElement) {
     }
     status.hidden = false;
     status.className = 'state ok';
-    status.textContent = 'saved';
+    status.textContent = 'Saved';
     pluginSettingsTimers.set(timerKey, setTimeout(() => {
       status.hidden = true;
       status.textContent = '';
@@ -513,7 +513,7 @@ async function savePluginSettings(form: HTMLFormElement) {
     clearTimeout(pluginSettingsTimers.get(timerKey));
     status.hidden = false;
     status.className = 'state err';
-    status.textContent = 'save failed';
+    status.textContent = 'Save failed';
     throw error;
   } finally {
     form.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input[name],button').forEach((control) => { if (!control.form || control.form === form) control.disabled = false; });

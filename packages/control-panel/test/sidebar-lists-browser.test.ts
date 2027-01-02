@@ -129,7 +129,7 @@ test('left list sidebars share Apps geometry without sharing selection or search
     await evaluate(`document.querySelector('.ds-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`);
     await until(`!!document.querySelector('.hero-tag .state')`);
     assert.deepEqual(await tone(`document.querySelector('#projects .pill .state')`), ['Archived', true, false, true], 'the label keeps its shape on the selected row');
-    assert.deepEqual(await tone(`document.querySelector('.hero-tag .state')`), ['archived', true, false, true], 'its card marks it archived with the same grey label');
+    assert.deepEqual(await tone(`document.querySelector('.hero-tag .state')`), ['Archived', true, false, true], 'its card marks it archived with the same grey label');
     await search('beta');
     assert.equal(await evaluate(`${projectRow}.draggable`), false, 'search results are not draggable');
     await evaluate(`document.querySelector('.ds-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`);

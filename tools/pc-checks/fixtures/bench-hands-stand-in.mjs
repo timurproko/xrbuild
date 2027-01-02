@@ -102,11 +102,14 @@ function fresh() {
   }
   const file = path.join(results, `fresh-${today()}${v.tag ? `-${v.tag}` : ''}.json`);
   fs.writeFileSync(file, JSON.stringify({ entries }, null, 2));
+  const rows = {
+    tensorrt: '| tensorrt | 31.2 / 58.0 | 24.6 / 49.1 | 41.0 | 47.5 | 1800 | yes |',
+    cuda: '| cuda | 40.1 / 71.3 | 39.8 / 70.9 | 38.0 | 38.6 | 1800 | no: age falls 0.3 / 0.4 ms, tracking 0.6 fps |',
+  };
   console.log([
     '| Engine | Pose age p50 / p95 ms, off | Pose age p50 / p95 ms, on | Tracking fps, off | Tracking fps, on | Passes that waited | Setting helps |',
     '|---|---|---|---|---|---|---|',
-    '| tensorrt | 31.2 / 58.0 | 24.6 / 49.1 | 41.0 | 47.5 | 1800 | yes |',
-    '| cuda | 40.1 / 71.3 | 39.8 / 70.9 | 38.0 | 38.6 | 1800 | no: age falls 0.3 / 0.4 ms, tracking 0.6 fps |',
+    ...(v.engines ?? 'tensorrt,cuda').split(',').map(engine => rows[engine]),
   ].join('\n'));
   console.log(`saved ${file}`);
 }

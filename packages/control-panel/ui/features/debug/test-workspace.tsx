@@ -18,7 +18,8 @@ import { APP_ICON_FALLBACK, appIconSrc, type IconProject } from '../apps/app-ico
 import { ConfirmDeleteAll, PathDialog, testApi, TestHistory } from './test-files.tsx';
 import { keepSummary, keptSummary, prefetchPrerequisites, PrerequisiteRows, QuestReader, usePrerequisites, type QuestState } from './prerequisites.tsx';
 import { freeBadge, prerequisiteSummary, type SummaryPill, type SummaryRow } from './prerequisite-summary.ts';
-import { camera, testNeeds, wifiOnly } from './test-needs.ts';
+import { testNeeds, usesCameras, wifiOnly } from './test-needs.ts';
+import { inCaseOrder } from './case-order.ts';
 
 type Project = { id: string; icon?: IconProject['icon']; manifest?: { kind?: string; name?: string; iconColor?: string; iconShape?: string; scripts?: {dev?:string}; appSettings?: {id:string;type:string}[] } };
 type Props = { initial: TestState; projects: Project[]; host: HTMLElement; overlay: HTMLElement; controls: HTMLElement; notify(text: string): void };
@@ -47,7 +48,7 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
   const {needs,warnings}=testNeeds(spec,platform,part,selectedApp,state.exe), history=state.history.filter(r=>r.check === spec.id);
   // What the test needs installed or built holds Play until it is ready; the test's window never installs, rebuilds, updates
   // or asks for a license.
-  const usesApp=!camera.includes(spec.id) && spec.id!=='installed-package', selection={check:spec.id,platform,part,...(usesApp?{app}:{})}, prerequisites=usePrerequisites(selection,!!run), unmet=prerequisites.list?.items.find(item=>item.state!=='ready');
+  const usesApp=!usesCameras(spec) && spec.id!=='installed-package', selection={check:spec.id,platform,part,...(usesApp?{app}:{})}, prerequisites=usePrerequisites(selection,!!run), unmet=prerequisites.list?.items.find(item=>item.state!=='ready');
   // A test, platform and app that need nothing show no Prerequisites block. Its rows draw together once the panel's are
   // known, remembered or named, so none moves when the others arrive. A step over Wi-Fi alone ends on the panel's Wi-Fi row,
   // where the cable row ends the others.
@@ -133,16 +134,16 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
   const stop=()=>void action(()=>testApi('/stop',{run:run?.id}),true);
   // Next ends the wait or measurement the step is in; a question is answered in the test dialog instead.
   const next=()=>void action(()=>testApi('/next',{run:run?.id}),true);
-  const play=()=>void action(async()=>{const active=await testApi<CheckRun>('/start',{check:spec.id,part,platform,app:camera.includes(spec.id)||spec.id==='installed-package'?'':app,exe:state.exe?.id});consoleDrawer()?.hide();shown.current=++revision.current;setState(s=>({...s,active}));});
+  const play=()=>void action(async()=>{const active=await testApi<CheckRun>('/start',{check:spec.id,part,platform,app:usesCameras(spec)||spec.id==='installed-package'?'':app,exe:state.exe?.id});consoleDrawer()?.hide();shown.current=++revision.current;setState(s=>({...s,active}));});
   const query=(search??'').trim().toLowerCase(), filtered=state.catalog.filter(c=>[c.title,c.id,...c.platforms,...c.parts.map(p=>p.name)].join(' ').toLowerCase().includes(query));
   const pick=(c:CheckItem)=>{choose(c.id);setPart('all');setTab('steps');};
   return <>{createPortal(<Select compact name="debug-mode" value={showing?'test':'overlay'} options={['overlay','test']} labels={{overlay:'Overlay',test:'Tests'}} disabled={!!run || pending} buttonAttributes={{'aria-label':'Debug workspace'}} onChange={v=>{setMode(v);sessionStorage.setItem('debug.mode',v);}} />,document.getElementById('debug-mode')!)}
     {showing && createPortal(<TestRunControl running={running} pending={pending} start={{disabled:state.busy || !!warnings.length || !!held || !!questBlock || !!linkError,tooltip:warnings[0] ?? held ?? questBlock ?? 'Start'}} canAdvance={!!run?.canAdvance && !run.prompt} state={stateLabel} onStart={play} onStop={stop} onNext={next} controlRef={runControl} badgeRef={badge} />,document.getElementById('test-run-controls')!)}
     {showing && <>
       <Sidebar as="nav" aria-label="Case catalog" ref={searchBar}>{search!==null ? <SearchBar label="Search cases" value={search} onSearch={setSearch} onClose={()=>setSearch(null)} /> : <Tabs label="Case inventory" className="nav-tabs ds-tabs-compact" selected="catalog" tabs={[{key:'catalog',label:'Cases',count:state.catalog.length}]}><IconButton icon="search" label="Search cases" onClick={()=>setSearch('')} /></Tabs>}
-      <SidebarList compact ref={caseList}>{groups.map(title=>{const rows=filtered.filter(c=>group(c)===title).sort((a,b)=>a.id==='inputs'?-1:b.id==='inputs'?1:a.number-b.number);return rows.length ? <SidebarSection key={title} heading={title} fold={{collapsed:!query && folded.has(title),onToggle:()=>fold(title),bodyId:`test-group-${title.toLowerCase()}`}}>{rows.map(c=><SidebarItem key={c.id} className={c.id===spec.id?'selected':''} aria-current={c.id===spec.id} onClick={()=>pick(c)}><Flex as="span" wrap={false} justify="between"><Flex as="span" direction="column" gap={0}><span>{c.title}</span><code className="muted">{c.id}</code></Flex><small className="muted" aria-label={`${c.parts.length} steps`}>{c.parts.length}</small></Flex></SidebarItem>)}</SidebarSection>:null;})}{!filtered.length && <EmptyState>No matching cases.</EmptyState>}</SidebarList></Sidebar>
+      <SidebarList compact ref={caseList}>{groups.map(title=>{const rows=inCaseOrder(filtered.filter(c=>group(c)===title),state.catalog);return rows.length ? <SidebarSection key={title} heading={title} fold={{collapsed:!query && folded.has(title),onToggle:()=>fold(title),bodyId:`test-group-${title.toLowerCase()}`}}>{rows.map(c=><SidebarItem key={c.id} data-case={c.id} className={c.id===spec.id?'selected':''} aria-current={c.id===spec.id} onClick={()=>pick(c)}><Flex as="span" wrap={false} justify="between"><span>{c.title}</span><small className="muted" aria-label={`${c.parts.length} steps`}>{c.parts.length}</small></Flex></SidebarItem>)}</SidebarSection>:null;})}{!filtered.length && <EmptyState>No matching cases.</EmptyState>}</SidebarList></Sidebar>
       <Stack className="ds-card-stack"><Card><CardHeading><h2>Run</h2></CardHeading><Stack><Field as="div" label="Platform"><Segmented label="Platform" className="platform-options" locked={spec.platforms.length===1 || !!run}>{Object.entries(targets).map(([v,label])=><SegmentedButton key={v} selected={platform===v} disabled={spec.platforms.length===1 || !!run || !spec.platforms.includes(v)} onClick={()=>setPlatformChoice(v)}>{label}</SegmentedButton>)}</Segmented></Field>
-      {!camera.includes(spec.id) && spec.id!=='installed-package' && <Grid><SelectField name="test-app" label="App" value={selectedApp?.id ?? ''} options={projects.map(p=>p.id)} labels={Object.fromEntries(projects.map(p=>[p.id,p.manifest?.name ?? p.id]))} icons={Object.fromEntries(projects.map(p=>[p.id,appIconSrc(p)]))} iconFallback={APP_ICON_FALLBACK} placeholder="Choose an app" searchable onChange={setApp} /></Grid>}
+      {!usesCameras(spec) && spec.id!=='installed-package' && <Grid><SelectField name="test-app" label="App" value={selectedApp?.id ?? ''} options={projects.map(p=>p.id)} labels={Object.fromEntries(projects.map(p=>[p.id,p.manifest?.name ?? p.id]))} icons={Object.fromEntries(projects.map(p=>[p.id,appIconSrc(p)]))} iconFallback={APP_ICON_FALLBACK} placeholder="Choose an app" searchable onChange={setApp} /></Grid>}
       {spec.id==='installed-package' && <Grid><SelectField name="installed-test-app" label="Installed Windows app" value={state.exe?.id ?? ''} placeholder="Choose an .exe" options={[...(state.exe?[state.exe.id]:[]),'pick']} labels={{...(state.exe?{[state.exe.id]:state.exe.name}:{}),pick:'Browse for an .exe…'}} disabled={pending} onChange={v=>{if(v==='pick')void action(()=>testApi('/pick',{}));}} /></Grid>}
       {warnings.map(text=><Notice key={text} message={text}/>)}</Stack></Card>
       {needsQuest && <QuestReader onChange={setQuest}/>}
@@ -157,7 +158,7 @@ function Workspace({initial,projects,host,overlay,controls,notify}:Props) {
     </>}
     {running && <RunModal run={run} spec={spec} pending={pending} clock={clock} answer={answer=>void action(()=>testApi('/answer',{run:run.id,prompt:run.prompt?.id,answer}),true)} />}
     {finished && <RunModal run={finished} spec={state.catalog.find(c=>c.id===finished.check) ?? spec} pending={false} answer={()=>{}} result={{outcome:finished.outcome as RunResult['outcome'],close:()=>setClosedRun(finished.id)}} />}
-    {deleteAll && <ConfirmDeleteAll count={history.length} test={spec.title} close={()=>setDeleteAll(false)} confirm={()=>{setDeleteAll(false);void action(async()=>{const {failed}=await testApi<{failed:{run:string;reason:string}[]}>('/delete-all',{check:spec.id});if(failed.length)notify(`${failed.length} ${failed.length===1?'result':'results'} could not be deleted and stay listed: ${failed.map(f=>f.reason).join('; ')}`);});}}/>}
+    {deleteAll && <ConfirmDeleteAll close={()=>setDeleteAll(false)} confirm={()=>{setDeleteAll(false);void action(async()=>{const {failed}=await testApi<{failed:{run:string;reason:string}[]}>('/delete-all',{check:spec.id});if(failed.length)notify(`${failed.length} ${failed.length===1?'result':'results'} could not be deleted and stay listed: ${failed.map(f=>f.reason).join('; ')}`);});}}/>}
     {pathMenu && <PathDialog runs={history} close={()=>setPathMenu(false)}/>}
   </>;
 }

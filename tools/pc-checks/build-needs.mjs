@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SHAKE_VARIANTS, SMOOTHING } from './summaries.mjs';
+import { familyOf, runsStep, SPLITS } from './splits.mjs';
 
 export const BENCH_EXE = 'input-tracker-bench.exe';
 export const benchExeFolder = workspace => path.join(workspace ?? '', 'plugins', 'input-tracker', 'bin');
@@ -53,16 +54,16 @@ export function readBenchUsage(workspace, timeoutMs = 60000) {
 export const smoothingAvailable = plugins => plugins.some(p => p.owner === SMOOTHING.owner && p.id === SMOOTHING.id && p.available);
 
 /**
- * The bench:hands commands a part uses: every one in `all`, or at least one of `any`. The turn and tune checks read them
- * before they record, whichever part runs; All steps of tune compares with each of them.
+ * The bench:hands commands a test's step uses: every one in `all`, or at least one of `any`. The Turn wait and Tracker
+ * tuning tests read them before they replay.
  */
 export function benchCommandsFor(check, part = 'all') {
-  if (check === 'turn') return { all: ['turn'], any: [] };
-  if (check !== 'tune') return { all: [], any: [] };
-  const each = [['turn'], ['fresh'], ['sweep', 'latencyVariants']];
-  if (part === 'all') return { all: each.flat(), any: [] };
-  if (part === 'capture') return { all: [], any: ['turn', 'fresh', 'sweep'] };
-  return { all: each[Number(part.split('-')[0])] ?? [], any: [] };
+  if (familyOf(check) === 'turn') return { all: ['turn'], any: [] };
+  if (familyOf(check) !== 'tune') return { all: [], any: [] };
+  // A Tracker tuning step's id starts with its comparison: 1 is fresh frames, 2 the sweep.
+  const each = { 1: ['fresh'], 2: ['sweep', 'latencyVariants'] };
+  const steps = part === 'all' ? SPLITS[check].parts : [part];
+  return { all: [...new Set(steps.flatMap(id => each[id.split('-')[0]] ?? []))], any: [] };
 }
 
 /**
@@ -71,9 +72,10 @@ export function benchCommandsFor(check, part = 'all') {
  * Ascendis) and 'smoothing' (the Smoothing layer, for the shake variants that run it).
  */
 export function buildNeedsFor(check, part = 'all') {
-  if (check === 'cameraview') return ['host', 'hand-tracker'];
-  if (check === 'record') return ['camera-recorder', 'bench-hands'];
-  if (check === 'turn' || check === 'tune') return ['host', 'hand-tracker', 'camera-recorder', 'bench-hands', 'ascendis'];
-  if (check === 'shake' && SHAKE_VARIANTS.some(v => v.layer && (part === 'all' || v.file === part))) return ['smoothing'];
+  const family = familyOf(check);
+  if (family === 'cameraview') return ['host', 'hand-tracker'];
+  if (family === 'record') return ['camera-recorder', 'bench-hands'];
+  if (family === 'turn' || family === 'tune') return ['host', 'hand-tracker', 'camera-recorder', 'bench-hands', 'ascendis'];
+  if (family === 'shake' && SHAKE_VARIANTS.some(v => v.layer && runsStep(check, v.file) && (part === 'all' || v.file === part))) return ['smoothing'];
   return [];
 }

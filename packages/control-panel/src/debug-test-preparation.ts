@@ -9,8 +9,11 @@ type Log = (line: string) => void;
 export type PreparedCopy = { id: string; dir: string; folder: string; label: string };
 export type PreparedPackage = { apk: string; sha256: string; version: string };
 export type PreparedExe = { file: string; id: string; size: number; mtime: number };
-/** What a check is handed at Play, each item ready under Prerequisites for this very selection. */
-export type Prepared = { copy?: PreparedCopy; package?: PreparedPackage; exe?: unknown };
+/**
+ * What a check is handed at Play, each item ready under Prerequisites for this very selection; `recording`, the newest
+ * kept Camera recording's folder, comes from the test results rather than from a preparation.
+ */
+export type Prepared = { copy?: PreparedCopy; package?: PreparedPackage; exe?: unknown; recording?: string };
 /** A row's name. A step that runs over Wi-Fi alone ends on the Wi-Fi row, so it says how that Quest is connected. */
 const labelOf = (id: string, selection: PreparationSelection) => id === 'quest-wifi' && wifiOnly(selection.check, selection.part) ? 'Quest connected over Wi-Fi' : PREPARATION[id as keyof typeof PREPARATION] ?? id;
 

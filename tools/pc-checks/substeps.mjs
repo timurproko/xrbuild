@@ -6,7 +6,8 @@
 import { LIVE_STEPS } from './live.mjs';
 import { MODE_PARTS } from './mode-matrix.mjs';
 import { APPEARANCE, stylesOf } from './observations.mjs';
-import { partsFor, selectedParts } from './parts.mjs';
+import { partsFor, selectedParts, stepsOf } from './parts.mjs';
+import { familyOf } from './splits.mjs';
 import { INPUT_VARIANTS } from './summaries.mjs';
 
 const say = (start, flags = {}) => ({ start, ...flags });
@@ -16,8 +17,8 @@ const STYLES = { realistic: 'Realistic', simple: 'Simple ray', off: 'Off' };
 const BROWSER_OPEN = 'Is the newly opened app visible and drawing?';
 
 const switchTo = mode => skippable(`switching live to ${mode}`);
-// The camera recording of record, turn and tune: the recording's start, then its cue for each third (recordingCue), which a
-// recorder that ends early never reaches.
+// Camera recording's one step: the recording's start, then its cue for each third (recordingCue), which a recorder that
+// ends early never reaches.
 const RECORDING = [say('recording the cameras for '), ...['Hold your hand still', 'Now move your hand slowly.', 'Now move your hand fast'].map(skippable)];
 
 const LISTS = {
@@ -51,16 +52,14 @@ const LISTS = {
     recovery: [say('Recovery: Cable'), say('Recovery: WiFi Play with the cable in'), skippable('Recovery: pressing the Disconnected')],
     wifi: [say('Unplug the USB cable from the Quest'), say('Wi-Fi: waiting for sleep'), say('Wi-Fi: app open, nobody wearing it'), say('Put on the headset'), say('Wi-Fi: plug the USB cable back into the Quest')],
   })[part],
-  'pointer-input': part => [say(`${partsFor('pointer-input').find(p => p.id === part).name}: starting`), ...LIVE_STEPS[part].map(step => say(step.question))],
+  'pointer-input': part => [say(`${stepsOf('pointer-input').find(p => p.id === part).name}: starting`), ...LIVE_STEPS[part].map(step => say(step.question))],
   record: part => part === 'capture' ? RECORDING : [],
-  turn: part => part === 'capture' ? RECORDING : [],
-  tune: part => part === 'capture' ? RECORDING : [],
   eyewidth: part => part === 'visual' ? [say('Do thin edges, small text and your hand look the same')] : [],
 };
 
 /** The substeps of one step of a check, for the run's options (the platform decides App launch's). */
 export function substepsFor(check, part, options = {}) {
-  return LISTS[check]?.(part, options) ?? [];
+  return LISTS[familyOf(check)]?.(part, options) ?? [];
 }
 
 /** Whether a question or instruction is this substep. */
