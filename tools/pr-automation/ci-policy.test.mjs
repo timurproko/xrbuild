@@ -589,9 +589,11 @@ test('control-panel selection has no smoke list', () => {
 
 const workflowHome = process.env.XRB_WORKFLOW_HOME;
 
+// Every CI job that runs this file provides the planner, so there a missing checkout fails rather than passing unseen.
 test('the shared planner keeps checks and chooses only suites whose tests are reached', {
-  skip: !workflowHome && 'requires the shared planner checkout provided by Node CI',
+  skip: !workflowHome && !process.env.CI && 'requires the shared planner checkout in XRB_WORKFLOW_HOME, which CI provides',
 }, async () => {
+  assert.ok(workflowHome, 'CI runs this test with the shared planner checkout in XRB_WORKFLOW_HOME');
   const { planCi } = await import(pathToFileURL(path.resolve(workflowHome, 'scripts/ci-plan-core.mjs')).href);
   const toolTest = 'tools/pr-automation/ci-policy.test.mjs';
   const nodeTest = 'packages/runtime/test/ai-client.test.ts';

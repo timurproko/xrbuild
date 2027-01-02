@@ -98,9 +98,18 @@ jobs:
       - run: pnpm check:types
       - run: node tools/test-runner/check-temp-usage.mjs
       - run: node tools/test-runner/run.mjs -- tools/module-boundaries/file-size.test.mjs tools/module-boundaries/scan.test.mjs tools/module-boundaries/entries.test.mjs
+      # The shared planner, as Node tests checks it out: ci-policy.test.mjs plans changes with it and fails in CI without it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: timurproko/MyWorkflows
+          ref: main
+          path: .artifacts/workflow
+          persist-credentials: false
       # Folder-reading tests the Node tests job no longer covers run here on every pull request, so a change to what they read
       # never runs that whole job. The runtime tests run with tsx, as the runtime package's own test script runs them.
       - run: node tools/test-runner/run.mjs -- tools/pc-checks/answers.test.mjs tools/pr-automation/ci-policy.test.mjs tools/public-history/boundary.test.mjs packages/ui-kit/test/jsx-runtime.test.ts packages/sdk/test/gestures.test.ts packages/sdk/test/hand-signal.test.ts
+        env:
+          XRB_WORKFLOW_HOME: ${{ github.workspace }}/.artifacts/workflow
       - run: pnpm --dir packages/runtime exec tsx --test test/entries.test.ts test/controller-models.test.ts
       # The shared delivery workflow pins the one OpenSpec version; this runs that version, the same as finalization.
       - if: ${{ !cancelled() }}
@@ -123,7 +132,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      # The shared delivery workflow: the pr-automation tests validate OpenSpec scaffolds with the version it pins.
+      # The shared planner: ci-policy.test.mjs plans changes with it and fails in CI without it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: timurproko/MyWorkflows
