@@ -7,13 +7,13 @@ import { VARIANTS } from './voices.mjs';
 export const QUICK_VARIANT = VARIANTS[0];
 
 export const QUICK = [
-  { id: 'en.captain-next', speech: 'pass', typed: 'pass' },
-  { id: 'en.captain-card-style', speech: 'fail', typed: 'pass' },
-  { id: 'en.captain-city-gdynia', speech: 'fail', typed: 'fail' },
-  { id: 'en.captain-biggest-size', speech: 'fail', typed: 'fail' },
-  { id: 'en.captain-quantity-10', speech: 'pass', typed: 'pass' },
-  { id: 'en.captain-cancel-window', speech: 'pass', typed: 'pass' },
-  { id: 'en.captain-step-three', speech: 'fail', typed: 'fail' },
+  { id: 'en.reported-next', speech: 'pass', typed: 'pass' },
+  { id: 'en.reported-card-style', speech: 'fail', typed: 'pass' },
+  { id: 'en.reported-city-gdynia', speech: 'fail', typed: 'fail' },
+  { id: 'en.reported-biggest-size', speech: 'fail', typed: 'fail' },
+  { id: 'en.reported-quantity-10', speech: 'pass', typed: 'pass' },
+  { id: 'en.reported-cancel-window', speech: 'pass', typed: 'pass' },
+  { id: 'en.reported-step-three', speech: 'fail', typed: 'fail' },
   { id: 'en.gift.gift.bear.1', speech: 'pass', typed: 'pass' },
   { id: 'en.customize.color.blue.2', speech: 'pass', typed: 'pass' },
   { id: 'en.customize.decoration.off.1', speech: 'pass', typed: 'pass' },

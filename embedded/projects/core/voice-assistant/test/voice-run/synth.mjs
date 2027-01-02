@@ -19,15 +19,19 @@ const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 async function pinned({ url, sha256 }) {
   const stored = path.join(models, sha256);
   if (fs.existsSync(stored) && sha(fs.readFileSync(stored)) === sha256) return stored;
-  let bytes;
-  // A voice is tens of megabytes; a dropped connection is tried again twice before the run gives up.
-  for (let attempt = 1; !bytes; attempt++) {
+  // A voice is tens of megabytes and the host may drop the connection part way: the download goes on from where it broke.
+  const parts = [];
+  let received = 0, done = false;
+  for (let attempt = 1; !done; attempt++) {
     try {
-      const response = await fetch(url);
+      const response = await fetch(url, { headers: received ? { Range: `bytes=${received}-` } : {} });
       if (!response.ok) throw new Error(`${url}: ${response.status}`);
-      bytes = Buffer.from(await response.arrayBuffer());
-    } catch (error) { if (attempt === 3) throw error; }
+      if (received && response.status !== 206) { parts.length = 0; received = 0; }
+      for await (const chunk of response.body) { parts.push(chunk); received += chunk.length; }
+      done = true;
+    } catch (error) { if (attempt === 8) throw error; }
   }
+  const bytes = Buffer.concat(parts);
   if (sha(bytes) !== sha256) throw new Error(`${url} is not the pinned file`);
   fs.mkdirSync(models, { recursive: true });
   fs.writeFileSync(stored, bytes);
@@ -87,7 +91,8 @@ export async function render(lines, { onProgress } = {}) {
       for (const job of jobs) {
         const { samples, rate } = readWavFile(job.raw);
         writeWavFile(job.file, resample(samples, rate, RATE));
-        onProgress?.(++done);
+        done++;
+        onProgress?.(done);
       }
     }
   } finally { fs.rmSync(work, { recursive: true, force: true }); }

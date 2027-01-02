@@ -1,7 +1,7 @@
 // The voice run: says every case to the real Gift Workshop with synthesized voices, or types it, and saves what happened.
 //   pnpm voice-run                      every case, spoken and typed
-//   pnpm voice-run --only captain       cases whose id, group, step, control or scenario matches
-//   pnpm voice-run --case en.captain-next   one case again (repeat the flag for more)
+//   pnpm voice-run --only reported      cases whose id, group, step, control or scenario matches
+//   pnpm voice-run --case en.reported-next  one case again (repeat the flag for more)
 //   pnpm voice-run --failed             the cases that failed in the run before
 //   pnpm voice-run --quick              the small set pull requests run
 // Other flags: --mode speech|typed|both, --set tuning|held-out|all, --language en, --variants one|all,

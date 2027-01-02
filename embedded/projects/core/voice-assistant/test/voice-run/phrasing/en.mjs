@@ -36,14 +36,14 @@ export default {
   ordinary: ['What a lovely day.', 'Hmm, let me think about it.', 'I am not sure yet.'],
 
   cases: [
-    // What the captain said on 2027-01-02 and the app got wrong.
-    { id: 'captain-next', group: 'captain', scene: 'customize', say: ['Next.'], do: [['continue', 'activate']] },
-    { id: 'captain-card-style', group: 'captain', scene: 'card', say: ['Card style festive.'], do: [['card-style', 'choose', 'festive']] },
-    { id: 'captain-city-gdynia', group: 'captain', scene: 'delivery', say: ['The city of Gdynia.'], do: [['city', 'fill', 'Gdynia']] },
-    { id: 'captain-biggest-size', group: 'captain', scene: 'customize', say: ['The biggest size.'], do: [['size', 'set', 10]] },
-    { id: 'captain-quantity-10', group: 'captain', scene: 'review', say: ['Quantity 10.'], do: [] },
-    { id: 'captain-cancel-window', group: 'captain', scene: 'review-dialog', say: ['Cancel.'], do: [['order-cancel', 'activate']] },
-    { id: 'captain-step-three', group: 'captain', scene: 'review', say: ['Step number three.'], do: [['steps-card', 'activate']] },
+    // Sentences the app got wrong in hand testing on 2027-01-02.
+    { id: 'reported-next', group: 'reported', scene: 'customize', say: ['Next.'], do: [['continue', 'activate']] },
+    { id: 'reported-card-style', group: 'reported', scene: 'card', say: ['Card style festive.'], do: [['card-style', 'choose', 'festive']] },
+    { id: 'reported-city-gdynia', group: 'reported', scene: 'delivery', say: ['The city of Gdynia.'], do: [['city', 'fill', 'Gdynia']] },
+    { id: 'reported-biggest-size', group: 'reported', scene: 'customize', say: ['The biggest size.'], do: [['size', 'set', 10]] },
+    { id: 'reported-quantity-10', group: 'reported', scene: 'review', say: ['Quantity 10.'], do: [] },
+    { id: 'reported-cancel-window', group: 'reported', scene: 'review-dialog', say: ['Cancel.'], do: [['order-cancel', 'activate']] },
+    { id: 'reported-step-three', group: 'reported', scene: 'review', say: ['Step number three.'], do: [['steps-card', 'activate']] },
 
     // Free speech that fills the forms.
     { id: 'form-delivery-sentence', group: 'form', form: true, scene: 'delivery', say: ['Send it to Anna Nowak, 12 Oak Street, Gdynia, Poland.'], expect: { values: { 'recipient-name': 'Anna Nowak', 'street-address': '12 Oak Street', city: 'Gdynia', country: 'Poland' } } },
