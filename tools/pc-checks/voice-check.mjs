@@ -44,8 +44,6 @@ export async function voiceMicrophoneCheck(run, step, io, begin) {
 
 /** Quest 2's frame budget at 72 Hz, in ms. */
 export const FRAME_BUDGET_MS = 13.9;
-/** What the wearer is asked before the spoken part, worded so that Yes starts it. */
-export const WEARER_QUESTION = 'Put on the headset. Are you ready to say the three phrases it shows?';
 const AUTOMATIC_WAIT_S = 200, SPOKEN_WAIT_S = 75, KEEP_AWAKE_S = 20;
 
 const valueText = reading => `${reading.value}${reading.unit ? ` ${reading.unit}` : ''}`;
@@ -112,14 +110,14 @@ export async function voiceQuestCheck(run, io, { begin, wants }) {
   };
   let awake = null;
   try {
+    awake = setInterval(() => { void quest.keepAwake(); }, KEEP_AWAKE_S * 1000); void quest.keepAwake();
     await relaunch(() => observeHeadset(run, { general: { inputs: ['hand', 'controller'] } }, api, sleep, step, async (read, settings, stop) => {
-      awake = setInterval(() => { void quest.keepAwake(); }, KEEP_AWAKE_S * 1000); void quest.keepAwake();
       const done = await until('Automatic part', AUTOMATIC_WAIT_S);
       memory['Free memory after load'] = has('Page memory after load') ? await quest.free() : null;
       if (!done) gaps.push(`The app did not finish its automatic readings in ${AUTOMATIC_WAIT_S} s.`);
       if (!wants('spoken') || stop.moved()) return;
       begin('spoken');
-      const answer = await ask(WEARER_QUESTION, YES_NO, { question: 'Put on the headset: ready to say three phrases?' });
+      const answer = await ask('In the headset, are you ready to say three phrases?', YES_NO, { question: 'In the headset, are you ready to say three phrases?' });
       if (!isYes(answer)) { gaps.push('The wearer did not start the spoken part.'); return; }
       await api(run.port, 'POST', '/api/app-measurements/request', { go: true });
       if (!await until('Spoken part', SPOKEN_WAIT_S)) gaps.push(`The spoken part did not finish in ${SPOKEN_WAIT_S} s.`);

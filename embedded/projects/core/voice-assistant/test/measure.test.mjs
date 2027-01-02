@@ -10,13 +10,13 @@ test('the percentile takes the nearest rank', () => {
 });
 
 /** A page whose clock runs 200 times faster than the real one: a wait of 8 s takes 40 ms, and work that is ready wins a race against a wait. */
-function page({ released = true, heard = true } = {}) {
+function page({ released = true, heard = true, drawn = true } = {}) {
   const SPEED = 200, t0 = performance.now();
   let listeners = [], pushed = 0, real = false;
   const turn = { type: 'turn', turn: { text: 'continue', outcome: { status: 'ran', descriptions: ['press Continue'], refused: [] } } };
   const readings = [], prompts = [];
   const frames = new FrameClock();
-  const sleep = ms => new Promise(resolve => setTimeout(() => { for (let i = 0; i < Math.round(ms / 16.7); i++) frames.tick(11 + (i % 20 === 0 ? 5 : 0)); resolve(); }, ms / SPEED));
+  const sleep = ms => new Promise(resolve => setTimeout(() => { for (let i = 0; drawn && i < Math.round(ms / 16.7); i++) frames.tick(11 + (i % 20 === 0 ? 5 : 0)); resolve(); }, ms / SPEED));
   const clip = new Float32Array(16000);
   const deps = {
     report: list => readings.push(...list), released: async () => released,
@@ -61,4 +61,16 @@ test('a clip with no result says so, and a wearer who never starts leaves the sp
   assert.equal(byName(readings, 'Reply time en').value, 'no result');
   assert.equal(byName(readings, 'Spoken part').value, 'not started');
   assert.equal(prompts.length, 0);
+});
+
+test('a headset that draws no frames says so at once, skips the frame numbers and still reads the rest', async () => {
+  const { deps, readings } = page({ drawn: false });
+  await measureQuest(deps);
+  assert.equal(readings[0].name, 'Frames');
+  assert.equal(readings[0].value, 'none drawn, frame times skipped');
+  assert.ok(!readings.some(r => r.name.startsWith('Frame time')));
+  assert.equal(byName(readings, 'Commands model load').value, 4200);
+  assert.equal(byName(readings, 'Page memory after load').value, 312);
+  assert.equal(byName(readings, 'Reply time en').unit, 'ms');
+  assert.equal(byName(readings, 'Automatic part').value, 'done');
 });

@@ -20,6 +20,10 @@ The automatic step SHALL record the Gift Workshop's load times, memory, model de
 - **WHEN** the automatic step ends
 - **THEN** the log holds the load time of the speech models and of FunctionGemma, page memory after load, the device the model ran on, frame time median and 95th percentile idle, while listening and while the model reads a sentence, the time from the end of a recorded clip to its result in English, Russian, Ukrainian, Polish and German, and the Quest's free memory before, after load and after the app closes
 
+#### Scenario: The headset draws no frames
+- **WHEN** nobody wears the Quest and the app draws no frames
+- **THEN** the log says within a few seconds that no frames were drawn, the frame times are left out, and the load, memory and reply readings still come
+
 #### Scenario: A number over its budget
 - **WHEN** a frame time is above 13.9 ms
 - **THEN** its log line says it is over the 72 Hz budget and the run is not failed, and reply times carry no budget

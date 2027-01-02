@@ -13,7 +13,7 @@ export const SPOKEN_PHRASES = ['Select the teddy bear.', "Let's continue.", 'Go 
 export const CLIP_ORDER: readonly SpeechLanguage[] = ['en', 'ru', 'uk', 'pl', 'de'];
 
 const RATE = 16000, CHUNK = 1600;
-const MODEL_WAIT_MS = 120_000, FRAME_WINDOW_MS = 8000, REPLY_WAIT_MS = 16_000, PHRASE_WAIT_MS = 15_000, RELEASE_WAIT_MS = 90_000;
+const MODEL_WAIT_MS = 120_000, FRAME_WINDOW_MS = 8000, NO_FRAMES_WAIT_MS = 3000, REPLY_WAIT_MS = 16_000, PHRASE_WAIT_MS = 15_000, RELEASE_WAIT_MS = 90_000;
 
 /**
  * The microphone of the measurement: scripted chunks for the automatic part, so nobody has to answer a permission prompt, and
@@ -63,8 +63,9 @@ async function within<T>(deps: MeasureDeps, work: Promise<T>, limitMs: number): 
 }
 
 /** Reports the frame times of one window, while `during` (if any) keeps the page busy the way the label says. */
-async function frames(deps: MeasureDeps, label: string, during?: () => Promise<void>): Promise<void> {
+async function frames(deps: MeasureDeps, label: string, drawn: boolean, during?: () => Promise<void>): Promise<void> {
   const work = during?.();
+  if (!drawn) { await work; return; }
   const times = await deps.frames.sample(FRAME_WINDOW_MS, deps.sleep);
   await work;
   deps.report([{ name: `Frames ${label}`, value: times.length },
@@ -100,6 +101,9 @@ function nextTurn(deps: MeasureDeps) {
 export async function measureQuest(deps: MeasureDeps): Promise<void> {
   const { report } = deps;
   const started = deps.now();
+  // An unworn Quest can draw nothing: say so at once, skip the frame numbers and still read the rest.
+  const drawn = (await deps.frames.sample(NO_FRAMES_WAIT_MS, deps.sleep)).length > 0;
+  if (!drawn) report([{ name: 'Frames', value: 'none drawn, frame times skipped' }]);
   // ---- loading ----
   const model = await within(deps, deps.loadModel(), MODEL_WAIT_MS);
   report(model?.state === 'ready'
@@ -113,11 +117,12 @@ export async function measureQuest(deps: MeasureDeps): Promise<void> {
 
   // ---- frames ----
   await deps.sleep(1000);
-  await frames(deps, 'idle');
+  if (!drawn) await deps.sleep(FRAME_WINDOW_MS);
+  await frames(deps, 'idle', drawn);
   await deps.speech.enable();
-  await frames(deps, 'listening', async () => { for (let end = deps.now() + FRAME_WINDOW_MS; deps.now() < end;) { deps.microphone.push(new Float32Array(CHUNK)); await deps.sleep(100); } });
+  await frames(deps, 'listening', drawn, async () => { for (let end = deps.now() + FRAME_WINDOW_MS; deps.now() < end;) { deps.microphone.push(new Float32Array(CHUNK)); await deps.sleep(100); } });
   let sentences = 0;
-  await frames(deps, 'reading', async () => { for (let end = deps.now() + FRAME_WINDOW_MS; deps.now() < end;) { await deps.assistant.handle('go back', 'typed'); sentences++; } });
+  await frames(deps, 'reading', drawn, async () => { for (let end = deps.now() + FRAME_WINDOW_MS; deps.now() < end;) { await deps.assistant.handle('go back', 'typed'); sentences++; } });
   if (sentences) report([{ name: 'Sentence read', value: round(FRAME_WINDOW_MS / sentences, 0), unit: 'ms' }]);
 
   // ---- reply times ----
