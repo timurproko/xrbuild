@@ -24,6 +24,10 @@ The automatic step SHALL record the Gift Workshop's load times, memory, model de
 - **WHEN** nobody wears the Quest and the app draws no frames
 - **THEN** the log says within a few seconds that no frames were drawn, the frame times are left out, and the load, memory and reply readings still come
 
+#### Scenario: The page never loads
+- **WHEN** nobody wears the Quest and the page has not loaded 60 seconds after the launch
+- **THEN** the run ends at once and says the page did not load
+
 #### Scenario: A number over its budget
 - **WHEN** a frame time is above 13.9 ms
 - **THEN** its log line says it is over the 72 Hz budget and the run is not failed, and reply times carry no budget

@@ -44,7 +44,7 @@ export async function voiceMicrophoneCheck(run, step, io, begin) {
 
 /** Quest 2's frame budget at 72 Hz, in ms. */
 export const FRAME_BUDGET_MS = 13.9;
-const AUTOMATIC_WAIT_S = 200, SPOKEN_WAIT_S = 75, KEEP_AWAKE_S = 20;
+const NO_FRAME_WAIT_S = 60, AUTOMATIC_WAIT_S = 200, SPOKEN_WAIT_S = 75, KEEP_AWAKE_S = 20;
 
 const valueText = reading => `${reading.value}${reading.unit ? ` ${reading.unit}` : ''}`;
 /** A reading as the dialog shows it while the test runs: a name and a value. */
@@ -108,6 +108,12 @@ export async function voiceQuestCheck(run, io, { begin, wants }) {
     await poll();
     return has(name);
   };
+  // A Quest nobody wears may draw no frame: once the page itself reports, the launch wait ends and the readings go on.
+  const undrawn = async () => {
+    await poll();
+    if (readings.length) return true;
+    throw new Error(`The page did not load in ${NO_FRAME_WAIT_S} s, so nothing was measured.`);
+  };
   let awake = null;
   try {
     awake = setInterval(() => { void quest.keepAwake(); }, KEEP_AWAKE_S * 1000); void quest.keepAwake();
@@ -121,7 +127,7 @@ export async function voiceQuestCheck(run, io, { begin, wants }) {
       if (!isYes(answer)) { gaps.push('The wearer did not start the spoken part.'); return; }
       await api(run.port, 'POST', '/api/app-measurements/request', { go: true });
       if (!await until('Spoken part', SPOKEN_WAIT_S)) gaps.push(`The spoken part did not finish in ${SPOKEN_WAIT_S} s.`);
-    }, advance, 'App open'));
+    }, advance, 'App open', { undrawn, undrawnMs: NO_FRAME_WAIT_S * 1000 }));
   } finally {
     clearInterval(awake);
     await quest.release();

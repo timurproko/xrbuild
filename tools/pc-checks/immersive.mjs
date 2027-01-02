@@ -68,6 +68,8 @@ export class LaunchEnded extends Error {}
 // `job` is the panel's launch answer, or a function returning it while the launch request is still pending.
 // `wait.pending()` is true while that request has not answered; `wait.failure()` is its error; `wait.moved()` is true once the person pressed Next,
 // which ends the wait and resolves to null. Each wait stage is said through `run.waiting`, never as a numbered step of the check.
+// `wait.undrawn` (with `wait.undrawnMs`, 60 s by default) lets a test that reads the page itself go on without a drawn frame: once that long has passed
+// it is asked each half second, and answers true to go on (the wait resolves to `{ undrawn: true }`), or throws to end the run.
 // `wait.drawn` is the launching test's own text, said the moment the app draws: no waiting text may stay up over a drawing app.
 export async function freshImmersion(run, job, api, sleep, previous, wait = {}) {
   if (!wait.drawn) throw new TypeError('A headset launch needs the text the dialog shows once its app draws.');
@@ -76,6 +78,7 @@ export async function freshImmersion(run, job, api, sleep, previous, wait = {}) 
   let outcome = 'ended before the first drawn frame';
   try { return await watchForFrame(); } finally { run.log?.record?.(timer.line(wait.over, outcome)); }
   async function watchForFrame() {
+    const began = Date.now();
     let deadline = Date.now() + 240000, enteredAt = 0, admitted = false, shown = '', inEnter = false;
     for (;;) {
       if (wait.moved?.()) { outcome = 'moved on before the first drawn frame'; return null; }
@@ -116,6 +119,7 @@ export async function freshImmersion(run, job, api, sleep, previous, wait = {}) 
         const status = await api(run.port, 'GET', `/api/jobs/${launch.id}`);
         if (['failed','cancelled','done'].includes(status.state)) throw new LaunchEnded(status.error || state.warning || 'The launch ended without an immersive frame.');
       }
+      if (wait.undrawn && now > began + (wait.undrawnMs ?? 60000) && await wait.undrawn()) { outcome = 'no frame drawn, the page reports'; return { undrawn: true }; }
       if (now > (inEnter ? enteredAt + 120000 : deadline)) throw new Error(inEnter ? 'Manual entry did not produce an immersive frame.' : 'The headset did not report a fresh immersive frame.');
       await sleep(500);
     }
@@ -135,7 +139,9 @@ export async function launchHeadset(run, body, api, sleep, previous, wait = {}) 
   // A request still open when the wait ends is cancelled by the caller's Stop; its rejection is already handled above.
   let head = null, thrown = null;
   try { head = await freshImmersion(run, () => launch, api, sleep, previous, { over: body.connection, ...wait, pending: () => pending, failure: () => failure }); } catch (error) { thrown = error; }
-  if (!head) {
+  const undrawn = head?.undrawn === true;
+  if (undrawn) head = null;
+  if (!head && !undrawn) {
     // Next or Stop before the first frame: the panel is asked to cancel this attempt, and its answer (not the request's) says whether
     // the launch can still start. The waits here ignore the check's stop signal, which is already set when Stop is what ended the wait.
     const settle = wait.settle ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
@@ -166,7 +172,7 @@ export async function launchHeadset(run, body, api, sleep, previous, wait = {}) 
 }
 
 // `shown`: what the dialog shows once the app draws (freshImmersion's `wait.drawn`).
-export async function observeHeadset(run, values, api, sleep, step, observe, advance, shown) {
+export async function observeHeadset(run, values, api, sleep, step, observe, advance, shown, launchWait = {}) {
   await run.stopAny();
   let view = await api(run.port, 'GET', `/api/projects/${run.id}/portable-run`);
   if (view.platform !== 'headset') view = await run.runOnDesktop(view, 'headset');
@@ -180,7 +186,7 @@ export async function observeHeadset(run, values, api, sleep, step, observe, adv
   // Next stays offered through the wait and the measuring that follows, and once pressed it stays pressed for this step.
   const next = movable(advance), moved = next.moved;
   try {
-    const { head: drawn } = await launchHeadset(run, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, previous, { moved, drawn: shown });
+    const { head: drawn } = await launchHeadset(run, { receipt: view.receipt, mode: 'dev', connection: 'cable' }, api, sleep, previous, { moved, drawn: shown, ...launchWait });
     if (drawn) run.wear?.begin();
     const read = async () => {
       if (!drawn) return {};
