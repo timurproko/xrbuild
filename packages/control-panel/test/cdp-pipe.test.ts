@@ -63,3 +63,13 @@ test('a silent browser times the request out', async () => {
   const { pipe } = browser(() => null);
   await assert.rejects(pipe.send('A', {}, undefined, 20), /did not answer A/);
 });
+
+test('events keep their session and stop reaching an unsubscribed listener', async () => {
+  const toBrowser = new PassThrough(), fromBrowser = new PassThrough();
+  const pipe = new CdpPipe(toBrowser, fromBrowser), events: unknown[] = [];
+  const unsubscribe = pipe.onEvent(event => events.push(event));
+  fromBrowser.write('{"method":"Page.screencastFrame","sessionId":"owned","params":{"sessionId":3}}\0');
+  unsubscribe();
+  fromBrowser.write('{"method":"Page.screencastFrame","sessionId":"other","params":{"sessionId":4}}\0');
+  assert.deepEqual(events, [{ method: 'Page.screencastFrame', sessionId: 'owned', params: { sessionId: 3 } }]);
+});

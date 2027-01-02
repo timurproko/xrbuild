@@ -20,6 +20,7 @@ import { checkPublishedAddress } from '../src/package-embed.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { REPO } from '../src/env.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
+import { surfacePackageFixturePaths } from './native-package-paths.fixture.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { inspectZip } from '../src/artifact-zip.ts';
@@ -246,18 +247,18 @@ test('real CEF isolates published mesh to the admitted top-frame context and ret
   }
   await fs.writeFile(policyFile, JSON.stringify(policy));
   nativeMode = true; action = '';
-  const app = path.join(root, 'app'), sourceRoot = path.join(root, 'layer'), generation = path.join(root, 'user/plugins/surface/g1');
+  const { app, sourceRoot, generation, generationId, userRoot } = surfacePackageFixturePaths(root);
   for (const dir of [app, sourceRoot, generation]) await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(app, 'index.html'), '<!doctype html><title>Published hand fixture</title><script type="module" src="fixture.js"></script>');
   await fs.writeFile(path.join(app, 'fixture.js'), sdkScript.replaceAll('__APP_MODE__', 'normal'));
   await fs.writeFile(path.join(sourceRoot, 'xrb-mesh-payload.json'), JSON.stringify({ version: 2, notices: ['NOTICE.txt'], files: [{ from: 'runtime', include: ['worker.exe', 'NOTICE.txt'], redistributable: true }] }));
   await fs.copyFile(path.join(runtime!, 'mesh-fixture.exe'), path.join(generation, 'worker.exe')); await fs.writeFile(path.join(generation, 'NOTICE.txt'), 'Native test fixture. No model or device data.');
-  const declaration = handMeshDeclaration({ version: 2, id: 'surface', label: 'Fixture surface', program: 'worker.exe', args: ['--worker'], runtime: { id: 'surface', generation: 'g1' }, packagePolicy: { version: 1 }, capabilities: [], settingsVersion: 1, preparationTimeoutMs: 10000 });
+  const declaration = handMeshDeclaration({ version: 2, id: 'surface', label: 'Fixture surface', program: 'worker.exe', args: ['--worker'], runtime: { id: 'surface', generation: generationId }, packagePolicy: { version: 1 }, capabilities: [], settingsVersion: 1, preparationTimeoutMs: 10000 });
   const owner = { key: 'workspace:fixture', sourceRoot, dependencyRoot: root, meta: { handMesh: declaration } };
   await fs.writeFile(path.join(generation, MESH_RUNTIME_RECEIPT), JSON.stringify(await meshRuntimeReceipt({ owner: owner.key, sourceRoot, declaration }, generation)));
   const selection = { input: 'simulated', inputs: ['simulated'], display: 'desktop', platform: '' };
   const built = await packager.build({ app, runtimeDir: runtime!, plugins: [], selection, config: { ...selection, plugins: {} }, handProfile: handProfile(), handPolicy: 'native', embed: false, launchUrl: policy.url, publication: { publisher: 'fixture', id: 'surface' },
-    mesh: { catalog: { selected: [owner] } as any, userRoot: path.join(root, 'user'), choice: { version: 1, selected: { owner: owner.key, id: 'surface' }, settings: {} } },
+    mesh: { catalog: { selected: [owner] } as any, userRoot, choice: { version: 1, selected: { owner: owner.key, id: 'surface' }, settings: {} } },
     projectName: 'Published hand fixture', identity: { id: 'published-surface', title: 'Published hand fixture', version: '1.0.0' }, out: path.join(root, 'output'), workDir: path.join(root, 'work'), log: message => t.diagnostic(message) });
   const packageRoot = path.join(root, 'package'); await fs.mkdir(packageRoot);
   await inspectZip(built.file, async (name, bytes) => {

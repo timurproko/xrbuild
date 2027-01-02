@@ -21,6 +21,7 @@ export interface ScreenshotPorts {
   openFolder(path: string, file?: string): Promise<void>;
   /** The display host's video recorder; without it video is unavailable on every platform. */
   videoHost?: VideoHostPort;
+  videoBrowser?: VideoHostPort;
   /** The Recorder's Video format setting. */
   videoFormat?: () => Promise<VideoFormat>;
   /** The formats this PC's GPU records, for callers that choose one per clip. */
@@ -42,6 +43,7 @@ export class ScreenshotService implements ScreenshotRoutePort {
     this.video = new VideoService({
       userRoot: ports.userRoot, run: ports.run, pollMs: ports.videoPollMs, format: ports.videoFormat ?? (async () => DEFAULT_VIDEO_FORMAT), offered: ports.videoFormats && (async () => (await this.ports.videoFormats!()).formats),
       host: ports.videoHost ?? { owner: () => null, writerPid: () => null, availability: () => 'This build cannot record video.', start: () => { throw new Error('This build cannot record video.'); } },
+      browser: ports.videoBrowser,
       freeBytes: ports.videoFreeBytes ?? freeBytesOf,
     });
   }
