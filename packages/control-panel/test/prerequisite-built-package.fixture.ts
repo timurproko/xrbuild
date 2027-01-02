@@ -18,6 +18,7 @@ import { assertPrerequisiteHost } from '../src/prerequisite-support.ts';
 import { prerequisiteProducerFingerprint, REVIEWED_PREREQUISITE_PRODUCER } from '../src/prerequisite-producer.ts';
 import { buildPrerequisiteResources } from '../src/prerequisite-resources.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
+import { surfacePackageFixturePaths } from './native-package-paths.fixture.ts';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
 import { handProfile } from '@app/runtime/core';
 import { packager, desktopArtifact } from '@xr-build/desktop-package/testing';
@@ -151,7 +152,7 @@ test('real built Desktop and station packages provision once, activate and recov
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
   onTeardown(t, async () => { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); });
   const launchUrl = `https://localhost:${(server.address() as net.AddressInfo).port}/surface/`;
-  const app = path.join(root, 'app'), sourceRoot = path.join(root, 'layer'), generation = path.join(root, 'user/plugins/surface/g1');
+  const { app, sourceRoot, generation, generationId, userRoot } = surfacePackageFixturePaths(root);
   for (const dir of [app, sourceRoot, generation]) await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(app, 'index.html'), html); await fs.writeFile(path.join(app,'fixture.css'),pageCss); await fs.writeFile(path.join(app, 'fixture.js'), bundled.outputFiles[0].text);
   await fs.copyFile(converter!, path.join(generation, 'tool.exe')); await fs.copyFile(worker!, path.join(generation, 'processor.exe')); await fs.writeFile(path.join(generation, 'NOTICE.txt'), 'Synthetic fixture components. No user data ships.');
@@ -160,7 +161,7 @@ test('real built Desktop and station packages provision once, activate and recov
     helpLink: { text: 'Download here', url: 'https://example.org/models' },
     check: { version: 1, program: 'tool.exe', cwd: '.', args: ['--check', { capability: 'user-store' }] },
     install: { version: 1, program: 'tool.exe', cwd: '.', args: ['--convert-package', { capability: 'input-file' }, { capability: 'user-store' }, { capability: 'scratch' }] } };
-  const declaration = handMeshDeclaration({ version: 2, id: 'surface', label: 'Surface fixture', program: 'processor.exe', args: ['--processor',childName], runtime: { id: 'surface', generation: 'g1' }, packagePolicy: { version: 1, prerequisite }, capabilities: [], settingsVersion: 1 });
+  const declaration = handMeshDeclaration({ version: 2, id: 'surface', label: 'Surface fixture', program: 'processor.exe', args: ['--processor',childName], runtime: { id: 'surface', generation: generationId }, packagePolicy: { version: 1, prerequisite }, capabilities: [], settingsVersion: 1 });
   const owner = { key: 'workspace:surface', sourceRoot, dependencyRoot: root, meta: { handMesh: declaration } };
   await fs.writeFile(path.join(generation, MESH_RUNTIME_RECEIPT), JSON.stringify(await meshRuntimeReceipt({ owner: owner.key, sourceRoot, declaration }, generation)));
   const selection = { input: 'simulated', inputs: ['simulated'], display: 'desktop', platform: '' };
@@ -175,7 +176,7 @@ test('real built Desktop and station packages provision once, activate and recov
     assert.equal(await fs.stat(folder).then(() => true, () => false), false, 'never adopt an existing package storage root');
     storageRoots.push({ folder, group, id });
     const options = { app, runtimeDir: hp.releaseDir, plugins: [], selection, config: { ...selection, plugins: {}, packageStorage: { version: 1, domain, packageId: id } }, handPolicy: 'native' as const, handProfile: handProfile(), embed, launchUrl, publication: { publisher: 'fixture', id: 'surface' },
-      mesh: { catalog: { selected: [owner] } as any, userRoot: path.join(root, 'user'), choice: { version: 1, selected: { owner: owner.key, id: 'surface' }, settings: {} } },
+      mesh: { catalog: { selected: [owner] } as any, userRoot, choice: { version: 1, selected: { owner: owner.key, id: 'surface' }, settings: {} } },
       projectName: 'Prerequisite fixture', identity: { id, title: 'Prerequisite fixture', version: '1.0.0' }, out: path.join(root, id, 'out'), workDir: path.join(root, id, 'work'), log(message: string) { t.diagnostic(`${id}: ${message}`); } };
     const result = format === 'desktop' ? await packager.build(options) : await buildDelivery(station, options, path.join(root, id, 'inputs'));
     const extracted = path.join(root, id, 'extracted'); await fs.mkdir(extracted, { recursive: true });
