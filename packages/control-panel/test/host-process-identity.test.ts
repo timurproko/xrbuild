@@ -1,21 +1,28 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { endProcessByIdentity, endProcessScript, processSnapshot } from '../src/host-process.ts';
 
 const sleeper = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
 
-/** A disposable child with an exit promise that also fails on a spawn error, and a reap that ends it and fails by name if it is not gone within the bound. */
-function owned(name: string, child: ChildProcess) {
+/** A disposable child. Its kill-and-join is idempotent and registered with the test's own teardown as soon as the child exists, so a test timeout or cancellation ends and joins it too. */
+function owned(t: TestContext, name: string, child: ChildProcess) {
   const exited = new Promise<void>((resolve, reject) => { child.once('exit', () => resolve()); child.once('error', error => reject(new Error(`${name} could not run: ${error.message}`))); });
   exited.catch(() => {});
-  const reap = async () => {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
+  const within = async (ms: number, what: string) => {
     let timer: NodeJS.Timeout | undefined;
-    try { await Promise.race([exited, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${name} (pid ${child.pid}) did not exit`)), 10_000); })]); }
+    try { await Promise.race([exited, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`${name} (pid ${child.pid}) ${what}`)), ms); })]); }
     finally { clearTimeout(timer); }
   };
-  return { child, exited, reap };
+  let reaping: Promise<void> | undefined;
+  const reap = () => reaping ??= (async () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await within(10_000, 'did not exit');
+  })();
+  /** Only watches: fails by name if the process has not exited by itself within the bound. */
+  const exitsWithin = (ms: number) => within(ms, 'was still running after it was reported ended');
+  t.after(() => reap());
+  return { child, exited, reap, exitsWithin };
 }
 
 /** Runs the test body, then always reaps every owned child; an unconfirmed exit is reported beside the body's own failure. */
@@ -37,8 +44,8 @@ function scriptAnswer(script: string): Promise<string> {
 }
 
 // A real disposable process: the start time the listing reports is the one the handle check accepts, and a different one is left alone.
-test('a process is ended only through the start time the process list reported for it', { skip: process.platform !== 'win32', timeout: 60_000 }, async () => {
-  const target = owned('the target process', sleeper());
+test('a process is ended only through the start time the process list reported for it', { skip: process.platform !== 'win32', timeout: 60_000 }, async (t) => {
+  const target = owned(t, 'the target process', sleeper());
   const pid = target.child.pid!;
   await withOwned([target], async () => {
     const rows = await processSnapshot();
@@ -47,17 +54,17 @@ test('a process is ended only through the start time the process list reported f
     assert.equal(await endProcessByIdentity(pid, row.created + 1n, 20_000), 'mismatch');
     assert.equal(target.child.exitCode, null, 'a process with another start time is still running');
     assert.equal(await endProcessByIdentity(pid, row.created, 20_000), 'ended');
-    await target.reap();
+    await target.exitsWithin(10_000);
     assert.equal(await endProcessByIdentity(pid, row.created, 20_000), 'gone');
   });
 });
 
 // Another program holds a handle to a process that has ended: the process object outlives the process, so the list is read while it does.
-test('an ended process that another program still holds a handle to is not listed, and is reported ended (not failed) by its own start time', { skip: process.platform !== 'win32', timeout: 90_000 }, async () => {
-  const target = owned('the target process', sleeper());
+test('an ended process that another program still holds a handle to is not listed, and is reported ended (not failed) by its own start time', { skip: process.platform !== 'win32', timeout: 90_000 }, async (t) => {
+  const target = owned(t, 'the target process', sleeper());
   const pid = target.child.pid!;
   // The holder lives until it is ended (its stdin stays open), so it outlasts every observation below.
-  const holder = owned('the handle holder', spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$p = [Diagnostics.Process]::GetProcessById(${pid}); $null = $p.Handle; [Console]::Out.WriteLine('held'); [Console]::Out.Flush(); [void][Console]::In.ReadLine()`], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }));
+  const holder = owned(t, 'the handle holder', spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$p = [Diagnostics.Process]::GetProcessById(${pid}); $null = $p.Handle; [Console]::Out.WriteLine('held'); [Console]::Out.Flush(); [void][Console]::In.ReadLine()`], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }));
   await withOwned([target, holder], async () => {
     let seen = '';
     await Promise.race([
