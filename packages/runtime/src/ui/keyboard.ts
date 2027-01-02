@@ -8,7 +8,7 @@ import { boxVisual } from './default-visuals.ts';
 import { Label } from './label.ts';
 import { play } from './sound.ts';
 import { COLORS, approach, material } from './theme.ts';
-import { focusedTextField } from './text-field.ts';
+import { focusedTextField, keepTextFocus } from './text-field.ts';
 import type { ThemeOptions } from './visual-theme.ts';
 
 export interface KeyboardOptions extends ThemeOptions {
@@ -50,6 +50,8 @@ export class Keyboard extends Control {
   private readonly options: KeyboardOptions;
   private level = 0;
   private open = false;
+  /** Typing on the keyboard, keys or tray, keeps the field it types into. */
+  private readonly unkeep = keepTextFocus(this);
 
   constructor(options: KeyboardOptions = {}) {
     super('Keyboard', 0);
@@ -135,5 +137,10 @@ export class Keyboard extends Control {
       k.mat.color.set(lit ? COLORS.accent : isChar(k.id) ? COLORS.capDark : SPECIAL_CAP).lerp(LIGHTEN, k.hover * 0.18);
     }
     this.fade(dt);
+  }
+
+  override dispose(): void {
+    this.unkeep();
+    super.dispose();
   }
 }

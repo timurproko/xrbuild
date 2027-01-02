@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { Mic, MicOff, PenLine } from 'lucide';
 import { PokeTarget, type Interactor } from '@app/runtime';
-import { Button, Control, Icon, Label, material, play, puck, roundedBox, type UiKitTheme } from '@app/runtime/ui';
+import { Button, Control, Icon, Label, keepTextFocus, material, play, puck, roundedBox, type UiKitTheme } from '@app/runtime/ui';
 import type { PillMode } from './model.ts';
 
 export type { PillMode } from './model.ts';
@@ -94,6 +94,8 @@ export class VoicePill extends THREE.Group {
   private progressValue = 0;
   onMicDown?: () => void;
   onMicUp?: () => void;
+  /** A press on the pill, its mic and its answers included, keeps the text field being written in. */
+  private readonly unkeep = keepTextFocus(this);
 
   constructor(theme: UiKitTheme, interactor: Interactor) {
     super();
@@ -217,6 +219,7 @@ export class VoicePill extends THREE.Group {
   }
 
   dispose() {
+    this.unkeep();
     this.clearChoices();
     this.mic.dispose();
     for (const mesh of [this.body, this.chip, this.langChip, this.progress, this.progressTrack, this.ring, ...this.bars]) mesh.geometry.dispose();
