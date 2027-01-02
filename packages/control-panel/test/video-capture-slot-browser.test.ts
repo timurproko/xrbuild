@@ -221,8 +221,9 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await shoot('slot-menu-browser-off');
     await narrowMenu('slot-menu-browser-off', 'Photo,Video,Hands');
     // The slot and shared store serve an admitted Browser writer exactly as they do the display host.
-    const browserRunner = runner as typeof runner & { browserVideoOwner(): object | null; startBrowserVideo: VideoHostPort['start'] };
+    const browserRunner = runner as typeof runner & { browserVideoOwner(): object | null; browserVideoAvailability(): string | null; startBrowserVideo: VideoHostPort['start'] };
     browserRunner.browserVideoOwner = () => host;
+    browserRunner.browserVideoAvailability = () => null;
     browserRunner.startBrowserVideo = (file, format, owner, fileId) => fake.start(file, format, owner, fileId);
     for (let i = 0; i < 300; i++) {
       if (!(await evaluate(`!!document.querySelector('[role=menu]:not([hidden])')`))) await rightClick();

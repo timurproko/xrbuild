@@ -16,9 +16,13 @@ The capture slot's context menu SHALL offer Video beside Photo and Hands. While 
 - **WHEN** the bound preview navigates, closes or can no longer be verified
 - **THEN** recording ends without capturing another page and the existing store keeps any playable whole fragments
 
-#### Scenario: Unsupported browser
-- **WHEN** the running Browser preview does not have a verified capture route
+#### Scenario: Unsupported browser or unreported layout
+- **WHEN** the running Browser preview does not have a verified capture route or cannot report a safe current video layout
 - **THEN** Video is disabled and its reason says why
+
+#### Scenario: The Browser layout changes
+- **WHEN** the app's reported layout changes or its canvas is replaced during a Browser recording
+- **THEN** recording ends and the existing store keeps any playable whole fragments
 
 ### Requirement: Stereo video records one eye
 

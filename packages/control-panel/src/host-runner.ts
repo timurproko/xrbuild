@@ -8,7 +8,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { compatibleLaunchUrl } from './launch-aliases.ts';
 import { randomUUID } from 'node:crypto';
 import { ownedPreview, previewPageCapture } from './preview-browser.ts';
-import { startBrowserVideo } from './browser-video.ts';
+import { checkBrowserVideoPreview, startBrowserVideo } from './browser-video.ts';
 import type { InputCaptureTargetState } from './capture-targets.ts';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
@@ -706,6 +706,20 @@ export class HostRunner extends EventEmitter {
   browserVideoOwner(): ChildProcess | null {
     const child = this.preview;
     return this.s.phase === 'running' && this.s.platform === 'browser' && child && ownedPreview(child) ? child : null;
+  }
+
+  private browserVideoCheck: { owner: ChildProcess; checked: number; checking: boolean; reason: string | null } | null = null;
+
+  browserVideoAvailability(): string | null {
+    const child = this.browserVideoOwner();
+    if (!child) return 'This browser cannot provide a verified preview for video. Use a managed Chromium preview.';
+    if (this.browserVideoCheck?.owner !== child) this.browserVideoCheck = { owner: child, checked: 0, checking: false, reason: 'Checking whether this preview can record video.' };
+    const state = this.browserVideoCheck;
+    if (!state.checking && Date.now() - state.checked >= 1000) {
+      state.checking = true; state.checked = Date.now();
+      void ownedPreview(child)!.then(checkBrowserVideoPreview).then(() => { state.reason = null; }, error => { state.reason = (error as Error).message; }).finally(() => { state.checking = false; });
+    }
+    return state.reason;
   }
 
   startBrowserVideo(file: string, format: VideoFormat, owner: object | null, fileId: string, encoder: () => Promise<{ exe: string; vendor: number }>): HostClip {

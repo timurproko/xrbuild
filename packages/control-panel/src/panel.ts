@@ -3068,7 +3068,7 @@ export class Panel {
         start: (file, format, owner, fileId) => this.runner.startHostVideo(file, format, owner, fileId),
       },
       videoBrowser: {
-        availability: () => this.runner.browserVideoOwner() ? null : 'This browser cannot provide a verified preview for video. Use a managed Chromium preview.',
+        availability: () => this.runner.browserVideoAvailability(),
         owner: () => this.runner.browserVideoOwner(),
         writerPid: () => process.pid,
         start: (file, format, owner, fileId) => this.runner.startBrowserVideo(file, format, owner, fileId, async () => {

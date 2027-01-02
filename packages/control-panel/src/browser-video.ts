@@ -73,7 +73,7 @@ export const WATCH_LAYOUT = `(() => {
   const canvases = [...document.querySelectorAll('canvas[data-xrb-video-layout]')];
   if (canvases.length !== 1) return null;
   const canvas = canvases[0], state = { canvas, changed: false };
-  const changed = records => { if (records.some(r => r.type === 'attributes' && r.target === canvas || r.type === 'childList' && [...r.removedNodes].some(n => n === canvas || n.contains?.(canvas)))) state.changed = true; };
+  const changed = records => { if (records.some(r => r.type === 'attributes' && (r.target === canvas || r.attributeName === 'data-xrb-video-layout' && r.target.tagName === 'CANVAS') || r.type === 'childList' && ([...r.removedNodes].some(n => n === canvas || n.contains?.(canvas)) || [...r.addedNodes].some(n => n.matches?.('canvas[data-xrb-video-layout]') || n.querySelector?.('canvas[data-xrb-video-layout]'))))) state.changed = true; };
   const observer = new MutationObserver(changed);
   observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-xrb-video-layout', 'style', 'class', 'width', 'height'] });
   globalThis.__xrbVideoWatch = { state, observer, changed };
@@ -89,12 +89,54 @@ export const READ_LAYOUT = `(() => {
 const FULL_FRAME = `(() => { const frames = [...document.querySelectorAll('iframe')]; if (frames.length !== 1) return false;
   const r = frames[0].getBoundingClientRect(); return Math.abs(r.left) <= 1 && Math.abs(r.top) <= 1 && Math.abs(r.right - innerWidth) <= 1 && Math.abs(r.bottom - innerHeight) <= 1; })()`;
 
+async function verifyTarget(preview: OwnedPreview, address: string, current: () => boolean): Promise<FrameTree> {
+  const [tree, target, targets] = await Promise.all([
+    preview.pipe.send<{ frameTree: FrameTree }>('Page.getFrameTree', {}, preview.sessionId),
+    preview.pipe.send<{ targetInfo: { targetId: string; type: string; url: string } }>('Target.getTargetInfo', { targetId: preview.targetId }),
+    preview.pipe.send<{ targetInfos: { type: string }[] }>('Target.getTargets'),
+  ]);
+  if (target.targetInfo.targetId !== preview.targetId || target.targetInfo.type !== 'page' || target.targetInfo.url !== address
+    || frameAddress(tree.frameTree.frame) !== address || !current() || targets.targetInfos.some(item => item.type === 'iframe'))
+    throw new Error('The preview target or route could not be verified.');
+  return tree.frameTree;
+}
+
+/** Read-only admission: an unknown or immersive layout is not offered as verified video. */
+export async function checkBrowserVideoPreview(preview: OwnedPreview): Promise<void> {
+  const tree = await verifyTarget(preview, preview.url, () => true), children = tree.childFrames ?? [];
+  if (children.length > 1 || children[0]?.childFrames?.length) throw new Error('The preview layout cannot be verified.');
+  const evaluate = async <T>(contextId: number, expression: string): Promise<T> => {
+    const answer = await preview.pipe.send<{ result: { value?: T }; exceptionDetails?: unknown }>('Runtime.evaluate', { contextId, expression, returnByValue: true }, preview.sessionId);
+    if (answer.exceptionDetails || answer.result.value === undefined) throw new Error('The preview layout cannot be verified.');
+    return answer.result.value;
+  };
+  const context = async (frameId: string) => (await preview.pipe.send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId, worldName: 'xr-build-video-check' }, preview.sessionId)).executionContextId;
+  let app = tree.frame;
+  if (children.length) {
+    const wrapper = new URL(preview.url);
+    if (wrapper.pathname !== '/pages/fullscreen-preview.html' || new URL(wrapper.hash.slice(1)).href !== frameAddress(children[0].frame) || !await evaluate<boolean>(await context(tree.frame.id), FULL_FRAME))
+      throw new Error('The preview app frame cannot be verified.');
+    app = children[0].frame;
+  }
+  const appContext = await context(app.id);
+  if (!await evaluate<boolean>(appContext, WATCH_LAYOUT)) throw new Error('The app does not report its video layout.');
+  try {
+    const layout = await evaluate<LayoutReading | null>(appContext, READ_LAYOUT);
+    if (!layout || layout.changed || !['mono', 'stereo'].includes(layout.layout) || layout.layout === 'stereo' && !layout.full)
+      throw new Error('The app cannot verify its video layout.');
+    if (!sameFrameTree(tree, await verifyTarget(preview, preview.url, () => true))) throw new Error('The preview navigated or was replaced.');
+  } finally {
+    await preview.pipe.send('Runtime.evaluate', { contextId: appContext, expression: 'globalThis.__xrbVideoWatch?.observer.disconnect(); delete globalThis.__xrbVideoWatch' }, preview.sessionId, 1500).catch(() => {});
+  }
+}
+
 export interface BrowserVideoOptions {
   preview: Promise<OwnedPreview>;
   file: string;
   fileId: string;
   format: VideoFormat;
   encoder: Promise<{ exe: string; vendor: number }> | { exe: string; vendor: number };
+  spawnEncoder?: typeof spawn;
   /** The current run and its exact expected top-level address. */
   address(): string | null;
 }
@@ -128,17 +170,7 @@ export function startBrowserVideo(options: BrowserVideoOptions): HostClip {
       handle = await fs.open(options.file, 'r+');
       const stats = await handle.stat({ bigint: true });
       if (`${stats.dev}:${stats.ino}` !== options.fileId || stats.size !== 0n) throw new Error('The reserved video was replaced.');
-      const proof = async () => {
-        const [tree, target, targets] = await Promise.all([
-          preview.pipe.send<{ frameTree: FrameTree }>('Page.getFrameTree', {}, preview.sessionId),
-          preview.pipe.send<{ targetInfo: { targetId: string; type: string; url: string } }>('Target.getTargetInfo', { targetId: preview.targetId }),
-          preview.pipe.send<{ targetInfos: { type: string }[] }>('Target.getTargets'),
-        ]);
-        if (target.targetInfo.targetId !== preview.targetId || target.targetInfo.type !== 'page' || target.targetInfo.url !== address
-          || frameAddress(tree.frameTree.frame) !== address || options.address() !== address || targets.targetInfos.some(item => item.type === 'iframe'))
-          throw new Error('The preview target or route could not be verified.');
-        return tree.frameTree;
-      };
+      const proof = () => verifyTarget(preview, address, () => options.address() === address);
       const tree = await proof(), children = tree.childFrames ?? [];
       if (children.length > 1 || children[0]?.childFrames?.length) throw new Error('The preview layout cannot be verified.');
       const evaluate = async <T>(contextId: number, expression: string): Promise<T> => {
@@ -190,7 +222,7 @@ export function startBrowserVideo(options: BrowserVideoOptions): HostClip {
               firstSize = size;
               const crop = stereo ? 'crop=trunc(iw/4)*2:trunc(ih/2)*2:0:0,' : '';
               const filter = `${crop}scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30`;
-              child = spawn(selectedEncoder.exe, ['-hide_banner', '-loglevel', 'error', '-analyzeduration', '0', '-probesize', '32', '-f', 'matroska', '-i', 'pipe:0', '-an', '-vf', filter, '-fps_mode', 'passthrough', '-c:v', `${options.format}_${suffix}`, '-pix_fmt', 'yuv420p', '-movflags', 'empty_moov+default_base_moof+frag_keyframe', '-frag_duration', '1000000', '-f', 'mp4', 'pipe:1'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+              child = (options.spawnEncoder ?? spawn)(selectedEncoder.exe, ['-hide_banner', '-loglevel', 'error', '-analyzeduration', '0', '-probesize', '32', '-f', 'matroska', '-i', 'pipe:0', '-an', '-vf', filter, '-fps_mode', 'passthrough', '-c:v', `${options.format}_${suffix}`, '-pix_fmt', 'yuv420p', '-movflags', 'empty_moov+default_base_moof+frag_keyframe', '-frag_duration', '1000000', '-f', 'mp4', 'pipe:1'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
               writerClosed = new Promise<void>(resolve => child!.once('close', code => { finishEncoder(code); resolve(); }));
               child.on('error', () => stop('The hardware video encoder could not be started.'));
               child.stdin!.on('error', () => stop('The hardware video encoder stopped accepting frames.'));
@@ -246,7 +278,7 @@ export function startBrowserVideo(options: BrowserVideoOptions): HostClip {
         if (event.method === 'Browser.pipeClosed') return stop('The preview connection ended.');
         if (event.method === 'Target.detachedFromTarget' && event.params?.sessionId === preview.sessionId) return stop('The preview page was closed.');
         if (event.sessionId !== preview.sessionId) return;
-        if (['Page.frameStartedNavigating', 'Page.frameNavigated', 'Page.frameDetached', 'Page.frameAttached'].includes(event.method)) return stop('The preview navigated or was replaced.');
+        if (['Page.frameStartedNavigating', 'Page.frameNavigated', 'Page.navigatedWithinDocument', 'Page.frameDetached', 'Page.frameAttached'].includes(event.method)) return stop('The preview navigated or was replaced.');
         if (event.method !== 'Page.screencastFrame') return;
         const params = event.params as { data?: string; sessionId?: number; metadata?: { timestamp?: number } } | undefined;
         if (!params || typeof params.sessionId !== 'number') return stop('The preview sent an invalid frame.');
