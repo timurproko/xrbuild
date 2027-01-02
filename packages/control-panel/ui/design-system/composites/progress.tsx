@@ -57,6 +57,7 @@ export interface ProgressDialogProps {
   state?: ProgressState;
   title: ReactNode;
   message: ReactNode;
+  notice?: ReactNode;
   output: string;
   outputLabel?: string;
   /** Where Autoclose on finish is kept; none keeps it for the page. Every progress dialog shares the one choice. */
@@ -74,12 +75,13 @@ export interface ProgressDialogProps {
  * buttons. Their order is the same in every dialog: Cancel, Retry, Restart, Update (a review only), Close. A controller adopts the nodes by
  * `parts` and keeps their text, visibility and state current as the job runs.
  */
-export function ProgressDialog({ parts, state = 'running', title, message, output, outputLabel = 'Build output', storage, closeTooltip = 'Close (the job keeps running)', retry, restart, review }: ProgressDialogProps) {
+export function ProgressDialog({ parts, state = 'running', title, message, notice, output, outputLabel = 'Build output', storage, closeTooltip = 'Close (the job keeps running)', retry, restart, review }: ProgressDialogProps) {
   const autoclose = useAutoclose(storage ?? null);
   return <>
     <ProgressStatus state={state} idleIcon={review ? 'arrow-down-circle' : undefined} iconAttributes={parts.status} title={title} titleAttributes={parts.title} message={message} messageAttributes={parts.message} messageRole="status">
       <DialogClose attributes={{ ...parts.close, 'data-tooltip': closeTooltip }} />
     </ProgressStatus>
+    {notice}
     <CodeBlock variant="log" aria-label={outputLabel} {...(parts.output as object)} copy={{ label: 'Copy job log', ...(parts.copy as object) }}>{output}</CodeBlock>
     {review ? <ScrollArea hidden tabIndex={0} aria-label="Changes Update brings" {...(parts.changes as object)} className="ds-update-changes" /> : null}
     <DialogActions className={join('ask-buttons', state === 'running' && 'is-building')} {...(parts.actions as object)}>

@@ -337,7 +337,7 @@ test('Camera recording asks before it closes a running app, and No ends it with 
     const run = runCheck(optionsFor(['record', '--port', String(panel.port), '--out', out, '--seconds', '10']), { answer: async question => { asked.push(question); return reply; } });
     if (reply === 'No') await assert.rejects(run, /Ascendis is still running: the test needs it closed\./);
     else await run;
-    assert.deepEqual(asked, ['Close Ascendis so the recorder can open the cameras? Save your work in it first.']);
+    assert.deepEqual(asked, ['Save your work first. Close Ascendis?']);
     assert.deepEqual(panel.stops, reply === 'Yes' ? [{ projectId: 'apps/ascendis', startedMs: 1 }] : []);
     assert.equal(fs.readdirSync(out).some(name => name.endsWith('-recording')), reply === 'Yes');
   }
@@ -355,7 +355,7 @@ test('a Tracker tuning test asks before it closes a running app, and No ends it 
     const run = runCheck({ ...optionsFor(['tune-fresh-cuda', '--port', String(panel.port), '--out', out]), prepared: { recording } }, { answer: async question => { asked.push(question); return reply; } });
     if (reply === 'No') await assert.rejects(run, /Ascendis is still running: the test needs it closed\./);
     else await run;
-    assert.deepEqual(asked, ['Close Ascendis so the replays have the graphics card to themselves? Save your work in it first.']);
+    assert.deepEqual(asked, ['Save your work first. Close Ascendis?']);
     assert.deepEqual(panel.stops, reply === 'Yes' ? [{ projectId: 'apps/ascendis', startedMs: 1 }] : []);
     const log = fs.readFileSync(path.join(out, fs.readdirSync(out).find(name => name.endsWith('.txt'))), 'utf8');
     assert.equal(log.includes('corepack pnpm bench:hands fresh'), reply === 'Yes');
@@ -1466,6 +1466,18 @@ for (const streamed of [true, false]) test(`the cameraview check reports each ru
   assert.deepEqual(outcome.missing, [...(streamed ? [] : [{ part: 'on', text: 'View on: camera images not streamed.' }]), { part: 'off', text: 'View off: no tracking rate.' }, { part: 'on', text: 'View on: no tracking rate.' }]);
 });
 
+test('the cameraview check keeps existing builds and logs a failed host preflight', async t => {
+  const panel = await standInCameraPanel(t, { host: null, cameras: on => [200, { cameraView: on }] });
+  const out = await temporaryDirectory(t, { prefix: 'pc-checks-out' });
+  setEnv(t, { LOCALAPPDATA: out });
+  const [log] = await runCheck({ ...optionsFor(['cameraview', '--app', 'Ascendis', '--port', String(panel.port), '--out', out]), holdSeconds: 0 });
+  assert.match(fs.readFileSync(log, 'utf8'), /Using existing builds: GET \/api\/host answered 404: not found/);
+  assert.deepEqual(posts(panel.requests).filter(line => line !== 'POST /api/run/stop'), [
+    'POST /api/projects/apps/ascendis/run', 'POST /api/run/cameras',
+    'POST /api/projects/apps/ascendis/run', 'POST /api/run/cameras',
+  ]);
+});
+
 test('the cameraview check stops before starting the app when the hand tracker needs Rebuild', async t => {
   const changed = 'plugins/input-tracker/src/camera_capture.cpp';
   const host = { ...builtHost, plugins: [{ dir: 'input-tracker', built: true, outdated: true, newestSource: changed }] };
@@ -2330,7 +2342,7 @@ test('while XR Build Dev has not drawn, the dialog names each stage, ending with
   assert.ok(at(/^Opening the app on the headset$/) > at(/^Starting the app$/));
   assert.ok(at(/^Put on the headset$/) > at(/^Opening the app on the headset$/));
   assert.deepEqual(displayed.slice(0, 5), ['Preparing the app', 'Starting the app', 'Opening the app on the headset', 'Put on the headset', 'Input: Hands only']);
-  assert.equal(questions.length, 1);
+  assert.deepEqual(questions, ['Raise your hands. Can you see them?', 'Press a trigger. Does the app ignore it?']);
 });
 
 // A headset test said each of these wait stages as a numbered step, so a full run's log read like "Step 14 of 8" and its reader could
@@ -2379,12 +2391,9 @@ test('Next ends the wait before a frame: the step still asks its questions and i
     answer: async (question, choices) => { questions.push(question); return choices[0]; },
     reading: row => readings.push(row),
   });
-  assert.deepEqual(questions, ['Raise your hands, then press a controller trigger. Did only the hands work?']);
-  assert.equal(readings.length, 1);
-  assert.equal(readings[0].movedOn, true);
-  assert.equal(readings[0].document, null);
-  assert.equal(readings[0].hands, null);
-  assert.equal(readings[0].diagnostic, null);
+  assert.deepEqual(questions, ['Raise your hands. Can you see them?', 'Press a trigger. Does the app ignore it?']);
+  assert.equal(readings.length, 2);
+  for (const reading of readings) assert.deepEqual([reading.movedOn, reading.document, reading.hands, reading.diagnostic], [true, null, null, null]);
 });
 
 // Nothing measures after an answer any more (XR2-1282): Next pressed once the app draws still asks the question and keeps
@@ -2491,9 +2500,8 @@ test('Headset Hands and Controllers reaches each step\'s substeps in order: its 
   const panel = await questPanel(t, { launch: 'immediate', check: 'inputs', part: 'all', states: [QUEST_DRAWN] });
   const watch = watchSubsteps('inputs', { platform: 'headset' }, { answer: answerFirst, reading: () => {} });
   await panel.run(watch.io);
-  // Hands only: start, one question. Controllers only: start, then per Controller Style two questions. Both: start, then two
-  // questions. Each is read while it shows, so no step measures after an answer.
-  assert.deepEqual(watch.verify(), [{ part: 'hands', count: 2, reached: 2 }, { part: 'controllers', count: 7, reached: 7 }, { part: 'both', count: 3, reached: 3 }]);
+  // Hands only and Both each have a start and two questions; Controllers only asks twice per style.
+  assert.deepEqual(watch.verify(), [{ part: 'hands', count: 3, reached: 3 }, { part: 'controllers', count: 7, reached: 7 }, { part: 'both', count: 3, reached: 3 }]);
 });
 
 test('Headset VR and MR asks in MR, switches to VR and back, and reaches each substep in order', async t => {
@@ -2501,8 +2509,8 @@ test('Headset VR and MR asks in MR, switches to VR and back, and reaches each su
   const panel = await questPanel(t, { launch: 'immediate', check: 'mode', part: 'all', seconds: 0, states: [drawn] });
   const watch = watchSubsteps('mode', { platform: 'headset' }, { answer: answerFirst, reading: () => {} });
   await panel.run(watch.io);
-  assert.deepEqual(watch.verify(), [{ part: 'cable-xr-dev', count: 5, reached: 5 }]);
-  assert.deepEqual(watch.positions('cable-xr-dev'), [0, 1, 2, 3, 4]);
+  assert.deepEqual(watch.verify(), [{ part: 'cable-xr-dev', count: 6, reached: 6 }]);
+  assert.deepEqual(watch.positions('cable-xr-dev'), [0, 1, 2, 3, 4, 5]);
 });
 
 test('Hand appearance reaches each mode\'s substeps in order: a mesh preset\'s Meta hands and four questions, a skeleton preset\'s three', async t => {
@@ -2874,15 +2882,19 @@ test('Live Input selected by itself starts one run and makes only its own change
   assert.deepEqual(readings.find(row => row.label === 'Controllers removed').verdict, { state: 'confirmed', answer: 'No', expectedSeen: false });
 });
 
-// The ask: a Debug Tests check on the Quest for a Voice Assistant app, where only the wearer can say whether the microphone
-// opened and whether spoken words reached the app. It asks three questions on one run of the test copy and changes nothing.
-test('Voice microphone in the headset starts one run, asks what the status line says and whether speech and Push to talk worked, and keeps its copy', async t => {
+test('Voice microphone in the headset starts one run, records speech and navigation separately, and keeps its copy', async t => {
   const { starts, puts, events, choices, readings, copyLeft } = await liveCheck(t, { check: 'voice-microphone', part: 'headset' });
   assert.equal(starts.length, 1);
   assert.deepEqual(puts, [], 'the check changes no setting while the app runs');
-  assert.deepEqual(events.filter(line => line.startsWith('ask ')).map(line => line.slice(4).split(/[.?]/)[0]), ['Allow the microphone if the headset asks', 'Say "continue" aloud', 'Hold the V key or the microphone button on the panel and say "go back"']);
-  assert.deepEqual([...choices['Allow the microphone if the headset asks. Does the status line under the panel say Listening?']], ['Yes', 'No', 'Other']);
-  assert.deepEqual(readings.map(row => row.label), ['Microphone', 'Speech', 'Push to talk']);
+  const questions = [
+    'Allow the microphone if the headset asks. Does the status line under the panel say Listening?',
+    'Say "continue". Did the words appear?',
+    'Did the app move to the next step?',
+    'Hold the V key or the microphone button on the panel and say "go back". Did it go back while you held it?',
+  ];
+  assert.deepEqual(events.filter(line => line.startsWith('ask ')), questions.map(question => `ask ${question}`));
+  assert.deepEqual(questions.map(question => [...choices[question]]), [['Yes', 'No', 'Other'], ['Yes', 'No'], ['Yes', 'No'], ['Yes', 'No']]);
+  assert.deepEqual(readings.map(row => row.label), ['Microphone', 'Speech', 'Continue', 'Push to talk']);
   assert.equal(copyLeft, true, 'the test copy is kept for the next run');
 });
 

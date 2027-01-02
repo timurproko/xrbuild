@@ -29,6 +29,7 @@ export interface RebuildJob {
   lines?: string[];
 }
 export interface RebuildPresentation {
+  warning?: string;
   state: 'running' | 'done' | 'failed';
   step?: 'check' | 'fetch' | 'lfs' | 'pull' | 'setup' | 'rebuild';
   title: string;

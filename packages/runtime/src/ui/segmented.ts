@@ -73,8 +73,10 @@ export class Segmented extends Control {
   }
 
   private showStatus(): void {
-    this.status.set(`Selected: ${this.options[this.index]}`);
+    this.status.set(this.titleLayout === 'above' ? String(this.options[this.index]) : `Selected: ${this.options[this.index]}`);
   }
+
+  protected override titleLayoutChanged(): void { this.showStatus(); }
 
   update(dt: number): void {
     this.segments.forEach((s, i) => {

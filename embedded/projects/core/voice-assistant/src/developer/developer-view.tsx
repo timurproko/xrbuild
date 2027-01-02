@@ -17,7 +17,7 @@ interface Entry { at: number; event: VoiceEvent }
 
 /**
  * The developer view: type a command, see the context, the model's words, the calls, the check and what ran, and replay the
- * 120 phrases of the test app against the model to get accuracy per language and kind of command. Off unless the app turns
+ * 150 phrases of the test app against the model to get accuracy per language and kind of command. Off unless the app turns
  * the setting on; an app that does not declare Voice Assistant never loads it.
  */
 export function DeveloperView({ assistant, model: source, onClose }: { assistant: VoiceAssistant; model?: ModelStatusSource; onClose?: () => void }) {

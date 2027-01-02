@@ -37,11 +37,13 @@ per language on the recorded clips in `test/speech/clips`, which `test/speech/ge
 
 ## Test app and developer view
 
-`src/test-app` is a two-state app (Design and Review) made only from UI Kit's existing controls, set in a grid that
-shrinks to the part of the panel the window shows (`runtime.visibleDisplay()`), so neither state is cut off or
-overlaps in a window of any shape. Its controls hide their status lines; the summary states every value. Start the app with
+`src/test-app` is the Gift Workshop, made only from UI Kit's controls: a step bar over six steps (Gift, Customize, Card,
+Delivery, Review, Done) with Back and Continue on each, a live gift, card and shipping label drawn in code, a simulated
+order and a headset Keyboard under the voice pill. It scales to the part of the panel the window shows
+(`runtime.visibleDisplay()`), so no step is cut off or overlaps in a window of any shape. Every control and step is
+declared to Voice Assistant with names in five languages; each works by press or poke too. Start the app with
 `?voice-developer` on a loopback address, or turn Developer view on in Settings, to get typed input, a log, the commands
-model's status as it changes (loading with its percentage, ready or failed), the declared controls and **Replay**, which runs 120 phrases (24 intents in English, Russian, Ukrainian, Polish and German) and
+model's status as it changes (loading with its percentage, ready or failed), the declared controls and **Replay**, which runs 150 phrases (30 intents in English, Russian, Ukrainian, Polish and German) and
 shows accuracy per language and command kind against 90% for English and 80% for the others. A second button replays 60
 phrases (12 further intents) that were written after tuning and never used for it, so the two results stay apart.
 

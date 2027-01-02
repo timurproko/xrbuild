@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { VOICE_CLIP } from './voice-clip.fixture.ts';
 
 async function voiceFixture(t: TestContext, anotherApp = false) {
   const voice = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/app.json'), 'utf8'));
@@ -31,10 +32,10 @@ test('approved Models row reports selected catalogue sizes and refuses opening a
 
 test('approved download requires acceptance before the loopback fixture is stored', async t => {
   const f = await voiceFixture(t);
-  const data = await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/test/speech/clips/en-color-blue.wav'));
+  const { data } = VOICE_CLIP;
   const url = 'https://huggingface.co/test/recorded-english';
-  const file = { id: 'recorded-english', url, path: 'speech-models/en-color-blue.wav', size: 61518,
-    sha256: '5bc09bf170d94138bb20cefd6b2bef8da91d24085ba4f7e789f0d38a62c41086', license: 'fixture' };
+  const file = { id: 'recorded-english', url, path: 'speech-models/en-color-blue.wav', size: VOICE_CLIP.size,
+    sha256: VOICE_CLIP.sha256, license: 'fixture' };
   const present = { ...file, id: 'existing-recording', path: 'speech-models/existing.wav' };
   await fs.writeFile(path.join(f.core, 'embedded/projects/core/voice-assistant/voice-files.json'), JSON.stringify({ version: 1, files: [present, file] }));
   const existing = path.join(f.workspace, 'models/voice-assistant', present.path);
@@ -42,8 +43,8 @@ test('approved download requires acceptance before the loopback fixture is store
   await fs.writeFile(existing, data);
   const status = await f.request('GET', `${f.route}/voice-models`);
   assert.equal(status.json.termsAccepted, false);
-  assert.equal(status.json.size, 123036);
-  assert.equal(status.json.missingSize, 61518);
+  assert.equal(status.json.size, 2 * VOICE_CLIP.size);
+  assert.equal(status.json.missingSize, VOICE_CLIP.size);
   assert.deepEqual(status.json.missing, ['recorded-english']);
   const host = createServer((_req, res) => res.end(data));
   await new Promise<void>(resolve => host.listen(0, '127.0.0.1', resolve));
@@ -85,9 +86,9 @@ test('approved download requires acceptance before the loopback fixture is store
 
 for (const failure of ['fetch', 'stream', 'aggregate-code', 'aggregate-inner'] as const) test(`voice download explains a ${failure} failure and preserves finished files`, async t => {
   const f = await voiceFixture(t);
-  const data = await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/test/speech/clips/en-color-blue.wav'));
+  const { data } = VOICE_CLIP;
   const file = { id: 'recorded-english', url: 'https://huggingface.co/test/recorded-english', path: 'speech-models/en-color-blue.wav', size: data.length,
-    sha256: '5bc09bf170d94138bb20cefd6b2bef8da91d24085ba4f7e789f0d38a62c41086', license: 'fixture' };
+    sha256: VOICE_CLIP.sha256, license: 'fixture' };
   const present = { ...file, id: 'finished-recording', path: 'speech-models/finished.wav' };
   await fs.writeFile(path.join(f.core, 'embedded/projects/core/voice-assistant/voice-files.json'), JSON.stringify({ version: 1, files: [present, file] }));
   const folder = path.join(f.workspace, 'models/voice-assistant/speech-models');
