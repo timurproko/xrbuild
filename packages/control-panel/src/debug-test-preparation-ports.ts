@@ -7,6 +7,8 @@ import { localDependencyFingerprint, type BuildInputs } from './build-inputs.ts'
 import type { HeadsetConnection, HeadsetLink, HeadsetStatus } from './headset-adb.ts';
 import type { Job, JobRunner } from './jobs.ts';
 import type { Manifest, Project } from './projects.ts';
+import { buildEnvironmentPackage } from './environment-preparation.ts';
+import type { RunSettingsReceipt } from './run-operation-snapshot.ts';
 import type { PreparationPorts } from './debug-test-preparation.ts';
 
 const exec = promisify(execFile);
@@ -15,7 +17,8 @@ const UI_KIT = 'bundled:ui-kit';
 type PanelParts = {
   editableManifest(p: Project): Manifest;
   rebuild: { browserBuild: { buildInputsOf(p: Project, m: Manifest): Promise<BuildInputs> } };
-  jobs: Pick<JobRunner, 'on' | 'off'>;
+  jobs: Pick<JobRunner, 'on' | 'off' | 'wait' | 'cancel'>;
+  packageBuild(project: Project, options: { receipt: RunSettingsReceipt; version: string; testEnvironment?: import('@app/runtime/core').EnvironmentPresetId }): Promise<Job>;
   headsetStatus(connection: HeadsetConnection, fresh?: boolean): Promise<HeadsetStatus>;
   headsetAdb(): Promise<HeadsetLink>;
   startJob(...args: Parameters<JobRunner['start']>): Job;
@@ -53,6 +56,7 @@ export function testPreparationPorts({ panel, core, port, workspace, projects, f
     },
     copy: (app, log) => prepareAppCopy({ port, app, log }),
     build: log => buildTestPackage({ port, workspace, projectsRoot: projects, log, watchPackage }),
+    buildEnvironment: (app, source, pair, variant, log, signal) => buildEnvironmentPackage({ port, workspace, findProject, digest, build: (project, options) => panel.packageBuild(project, options), jobs: panel.jobs }, app, source, pair, variant, log, signal),
     sha256: file => fileSha256(file).catch(() => null),
     quest: async () => usbQuest(await adb()),
     installed: async serial => installedTestVersion(await adb(), serial),
@@ -66,6 +70,6 @@ export function testPreparationPorts({ panel, core, port, workspace, projects, f
     },
     setUpWifi: async log => { await (await panel.headsetAdb()).connect('wifi', log); },
     identify: file => verifyInstalledPackage(file),
-    job: (title, work) => panel.startJob('test-preparation', null, title, async ctx => { await work(line => ctx.line(line)); }),
+    job: (title, work) => panel.startJob('test-preparation', null, title, async ctx => { await work(line => ctx.line(line), ctx.signal); }),
   };
 }

@@ -16,6 +16,8 @@ const reserve = port => new Promise((resolve, reject) => {
 process.once('message', async value => {
   if (!value || value.activate !== true) { process.exitCode = 1; process.disconnect(); return; }
   // Play has admitted the run. Only now touch the app's executable dependencies, Vite config and plugins.
+  if (value.environmentAssets) process.env.XRB_ENVIRONMENT_ASSETS = value.environmentAssets;
+  else delete process.env.XRB_ENVIRONMENT_ASSETS;
   if (value.controllerAssets) process.env.XRB_CONTROLLER_ASSETS = value.controllerAssets;
   else delete process.env.XRB_CONTROLLER_ASSETS;
   const dir = process.env.XRB_HEADSET_VITE_ROOT;

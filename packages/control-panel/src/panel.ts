@@ -1822,7 +1822,7 @@ export class Panel {
   /** The Run declarations of the platforms discovered now: the built-ins and each available owner's checked one. */
   runRegistry(): RunRegistry { return runRegistryOf(this.packagers.found); }
 
-  packageBuild(p: Project, body: { version?: string; confirm?: string[] } & RunAdmission): Promise<Job> {
+  packageBuild(p: Project, body: import('./features/packaging/contracts.ts').PackageBuildRequest): Promise<Job> {
     return buildPackage(packagingBuildPort(this), p, body);
   }
 
@@ -2951,9 +2951,10 @@ export class Panel {
       }
       case 'preview': case 'headset-run': {
         const headsetRun = rest[0] === 'headset-run';
-        const { receipt, mode, token, connection, clickedAt, sentAt, clientSteps, lane, attempt: attemptId } = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[]; lane?: string; attempt?: string }>(await readJson(req), headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps', 'lane', 'attempt'] : ['mode', 'token']);
+        const { receipt, mode, token, connection, clickedAt, sentAt, clientSteps, lane, testEnvironment, attempt: attemptId } = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[]; lane?: string; testEnvironment?: string; attempt?: string }>(await readJson(req), headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps', 'lane', 'attempt', 'testEnvironment'] : ['mode', 'token']);
         if (attemptId !== undefined && (!headsetRun || typeof attemptId !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(attemptId))) throw new HttpError(400, 'attempt must be an id of a headset launch');
         const attempt = attemptId === undefined ? undefined : this.launchAttempt(attemptId, p.id, true);
+        if (testEnvironment !== undefined && (!headsetRun || !this.testLaunchOwner() || !isTestCopy(p.id) || !['color', 'studio', 'overcast', 'coast'].includes(testEnvironment))) throw new HttpError(400, 'Invalid test Environment');
         if (headsetRun) this.metaBrowserOnly = lane === 'meta-browser' && this.debugTestHeld;
         if (headsetRun && !isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
         if (mode !== 'dev' && mode !== 'built') throw new HttpError(400, 'standalone preview mode must be built or dev');
@@ -2980,7 +2981,7 @@ export class Panel {
             ]);
           }
           const admitted = { settings: await headsetStep(timing, 'Run receipt admitted', () => this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt }).catch(error => { throw this.loggedLaunchRefusal(p, headsetRun, error); })), clientPort: this.previewRequester(req),
-            ...(headsetRun ? { connection: connection as HeadsetConnection, timing, preflightChecked: true } : {}) };
+            ...(headsetRun ? { connection: connection as HeadsetConnection, timing, preflightChecked: true, ...(testEnvironment ? { testEnvironment: testEnvironment as 'color' | import('@app/runtime/core').EnvironmentPresetId } : {}) } : {}) };
           const unlessCancelled = () => { if (attempt?.cancelled) throw new HttpError(409, 'The launch was cancelled before it started.'); };
           unlessCancelled();
           const launch = (ctx?: JobContext) => {

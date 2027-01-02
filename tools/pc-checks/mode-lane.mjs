@@ -5,30 +5,33 @@ import { questReason } from './parts.mjs';
 import { countDown } from './waits.mjs';
 
 // A current document can still have old stats. Count only new frame reports inside the worn hold.
-async function sampleHold(run, document, seconds, next, then) {
+export async function sampleHold(run, document, seconds, next, then, session = null) {
   let baseline = null, drops = null, lastDrops = null, lastSeen = null;
   const reports = [], end = Date.now() + seconds * 1000, count = countDown(seconds, then);
-  while (Date.now() < end && !next.moved()) {
-    const state = await run.state();
-    if (state.projectId !== run.project.id || state.startedMs !== run.startedMs || state.phase !== 'running' || !state.headset?.frameReady || state.headset.frameDocument !== document) throw new Error('The headset stopped drawing during the lane measurement.');
-    const frames = state.headset.frames;
-    lastDrops = state.headset.frameDrops ?? null; drops ??= lastDrops ?? { count: 0 };
-    lastSeen = frames?.seq ?? null;
-    if (frames) {
-      baseline ??= frames.seq;
-      if ((reports.at(-1)?.seq ?? baseline) < frames.seq) reports.push(frames);
+  try {
+    while (Date.now() < end && !next.moved()) {
+      const state = await run.state();
+      if (state.projectId !== run.project.id || state.startedMs !== run.startedMs || state.phase !== 'running' || !state.headset?.frameReady || state.headset.frameDocument !== document || session !== null && state.headset.environmentSession !== session) throw new Error('The headset stopped drawing during the lane measurement.');
+      const frames = state.headset.frames;
+      lastDrops = state.headset.frameDrops ?? null; drops ??= lastDrops ?? { count: 0 };
+      lastSeen = frames?.seq ?? null;
+      if (frames) {
+        baseline ??= frames.seq;
+        if ((reports.at(-1)?.seq ?? baseline) < frames.seq) reports.push(frames);
+      }
+      await next.pause(Math.min(1000, Math.max(0, end - Date.now())));
     }
-    await next.pause(Math.min(1000, Math.max(0, end - Date.now())));
-  }
-  count.end();
+  } finally { count.end(); }
   // What the hold saw of the reports, so a missing reading can name which link lost them.
   const seen = { first: reports[0]?.seq ?? null, last: reports.at(-1)?.seq ?? null, received: reports.length, lastSeen,
     dropped: (lastDrops?.count ?? 0) - (drops?.count ?? 0), largest: lastDrops?.largest ?? 0, limit: lastDrops?.limit ?? null };
-  return { frames: reports.length > 1 ? framesBetween(reports[0], reports.at(-1)) : null, seen };
+  const first = reports[0], last = reports.at(-1);
+  const frames = reports.length > 1 && (!first.frameRate || !last.frameRate || first.frameRate === last.frameRate) ? framesBetween(first, last) : null;
+  return { frames: frames && frames.counts.every(count => count >= 0) ? frames : null, seen };
 }
 
 /** A disposable session starts in MR and changes appearance live. Capture steps do not report performance. */
-export async function runHeadsetLane(run, lane, seconds, step, { api, launchHeadset, sleep, movable, context, during, ready, finish, measure = false, targets = ['vr', 'mr'] }) {
+export async function runHeadsetLane(run, lane, seconds, step, { api, launchHeadset, sleep, movable, context, during, ready, finish, measure = false, targets = ['vr', 'mr'], launch = {}, offHead = false, cleanup = work => work() }) {
   const row = { id: lane.id, name: lane.name, lane: lane.lane, phases: [] };
   const device = await api(run.port, 'GET', `/api/headset/device?connection=${lane.connection}`);
   // Play wakes a remembered Wi-Fi Quest that is not answering yet.
@@ -41,13 +44,15 @@ export async function runHeadsetLane(run, lane, seconds, step, { api, launchHead
   run.started = true;
   const next = movable(context().advance, context().signal);
   try {
-    const request = { receipt: view.receipt, mode: lane.server, connection: lane.connection };
-    const launched = await launchHeadset(run, request, api, sleep, undefined, { moved: next.moved, drawn: 'Mode: MR', automaticOnly: measure && lane.entry === 'runtime' })
+    const request = { receipt: view.receipt, mode: lane.server, connection: lane.connection, ...launch };
+    const launchAt = performance.now();
+    const launched = await launchHeadset(run, request, api, sleep, undefined, { moved: next.moved, drawn: 'Mode: MR', automaticOnly: (measure || offHead) && lane.entry === 'runtime', offHead, cleanup })
       .catch(error => { if (error.fellBack) return { fellBack: error.message }; throw error; });
     if (launched.fellBack) return { ...row, skipped: launched.fellBack };
     const { head: drawn } = launched;
     if (!drawn) { context().reading?.({ label: 'Output', movedOn: true }); return { ...row, drawn: false, movedOn: true }; }
-    run.wear?.begin();
+    const launchMs = Math.round(performance.now() - launchAt);
+    if (!offHead) run.wear?.begin();
     const through = drawn.automatic ? 'XR Build Dev' : 'Meta Browser';
     if (measure && through !== lane.lane) return { ...row, skipped: 'Entry fell back to Meta Browser; no XR Build Dev timings were measured.' };
     const start = await run.state(), now = start.headset;
@@ -58,7 +63,7 @@ export async function runHeadsetLane(run, lane, seconds, step, { api, launchHead
     const hold = async (name, mode) => {
       if (next.moved()) return;
       if (worn) step(`${row.name}: holding ${mode.toUpperCase()} for ${seconds} s.`);
-      const reading = await during?.(mode, name);
+      const reading = await during?.(mode, name, next);
       const held = worn ? await sampleHold(run, drawn.frameDocument, seconds, next, name === 'MR (back)' ? 'Stopping the app.' : 'Switching the mode.') : null;
       row.phases.push({ name, mode, ...(reading ? { reading } : {}), samples: [], frames: held?.frames ?? null, ...(held ? { reports: held.seen } : {}) });
     };
@@ -73,13 +78,15 @@ export async function runHeadsetLane(run, lane, seconds, step, { api, launchHead
     const measured = worn && stillRunning && !next.moved() && switches.length === targets.length && row.phases.every(phase => phase.frames?.counts.some(count => count > 0));
     if (measured) for (const change of switches) context().reading?.({ label: 'Live Output', lane: through, document: drawn.frameDocument, ...change });
     const gap = row.phases.map(phase => phase.frames ? '' : reportGap(phase.reports)).find(Boolean);
-    return { ...row, drawn: true, through, ...(measured || !gap ? {} : { gap }), switches: measured ? switches : [], fellBack: !!now.mrFallback, measured,
+    return { ...row, drawn: true, through, launchMs, ...(measured || !gap ? {} : { gap }), switches: measured ? switches : [], fellBack: !!now.mrFallback, measured,
       unavailable: available ? null : now.mrFallback ? 'MR fell back to VR.' : liveSwitchUnavailableReason(now.modeUnavailableReason ?? 'not reported'),
       stillRunning, ...(next.moved() ? { movedOn: true } : {}) };
   } finally {
     next.end();
-    const active = await run.state();
-    if (active.projectId === run.project.id && active.phase !== 'idle') await run.stopRun();
-    run.started = false;
+    await cleanup(async () => {
+      const active = await run.state();
+      if (active.projectId === run.project.id && run.startedMs != null && active.startedMs === run.startedMs && active.phase !== 'idle') await run.stopRun();
+      run.started = false;
+    });
   }
 }

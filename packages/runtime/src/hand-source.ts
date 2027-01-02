@@ -3,7 +3,7 @@ import { DEFAULT_DISPLAY_LEAD_MS } from './display-lead.ts';
 import { HandCorrectionStage, type CorrectionContext, type CorrectionState, type CorrectionBudget } from './hand-correction-stage.ts';
 import { HAND_CORRECTION_ALLOWANCE_MS, type HandCorrectionModule, type CorrectionReset } from './hand-correction.ts';
 import { handProfile, type HandProfile } from './hand-profile.ts';
-import { resolveEnvironment, type EnvironmentChoice } from './xr-environment.ts';
+import { ENVIRONMENT_PRESETS, resolveEnvironment, type EnvironmentChoice, type HdrEnvironmentChoice } from './xr-environment.ts';
 import { handDotOn, resolvePointerLook, type PointerLook } from './pointer-look.ts';
 import { ALL_CAPABILITIES, type Vec3, type HandCapabilities, type HandsMessage } from './protocol.ts';
 
@@ -33,7 +33,7 @@ export interface HeadsetInputs {
   /** what the session shows behind the app; absent on a page the panel did not stamp, which keeps the app's own `xr.mode` */
   mode?: 'vr' | 'mr';
   /** the Color VR shows behind the app; absent keeps the app's own background */
-  environment?: EnvironmentChoice;
+  environment?: EnvironmentChoice | HdrEnvironmentChoice;
 }
 /**
  * A headset build's declared inputs (`__APP_XR_INPUTS__`, stamped with the hand policy). Hands need the WebXR hand
@@ -44,9 +44,12 @@ export interface HeadsetInputs {
 export function headsetInputs(policy: HandSourcePolicy, declared?: unknown): HeadsetInputs {
   const d = declared && typeof declared === 'object' && !Array.isArray(declared) ? declared as Record<string, unknown> : {};
   const hands = policy === 'webxr' && d.hands !== false;
+  const saved = resolveEnvironment(d.environment);
+  const preset = ENVIRONMENT_PRESETS.find(item => item.id === d.testEnvironment);
+  const environment = preset ? { view: 'hdr' as const, preset: preset.id, ...saved } : saved;
   const controllerModels = d.controllerModels === 'realistic' || d.controllerModels === 'off' ? d.controllerModels : 'simple';
   return { hands, controllers: d.controllers !== false, handRay: hands && d.handRay === true, controllerModels, controllerRay: controllerRayOn(controllerModels, d.controllerRay),
-    live: d.live === true, ...(d.mode === 'vr' || d.mode === 'mr' ? { mode: d.mode } : {}), ...(resolveEnvironment(d.environment) ? { environment: resolveEnvironment(d.environment) } : {}), pointer: resolvePointerLook(d.pointer) };
+    live: d.live === true, ...(d.mode === 'vr' || d.mode === 'mr' ? { mode: d.mode } : {}), ...(environment ? { environment } : {}), pointer: resolvePointerLook(d.pointer) };
 }
 /** A controller's beam: `simple` is the beam alone and `off` neither model nor beam; only a realistic model drops it, with `controllerRay: false`. */
 export function controllerRayOn(controllerModels: HeadsetInputs['controllerModels'], controllerRay: unknown): boolean {

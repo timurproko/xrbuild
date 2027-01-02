@@ -46,6 +46,7 @@ import { videoCheck } from './video-check.mjs';
 export { playClock, until } from './play-clock.mjs';
 import { until } from './play-clock.mjs';
 import { eyesCheck } from './eyes-check.mjs';
+import { environmentCheck } from './environment-check.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
 import { CAMERA_IMAGES, INPUT_VARIANTS, SETTLE_S, SHAKE_SYNC, SHAKE_VARIANTS, SMOOTHING, lowest, pacingSummary, phaseSummary, sampleTable, settledTimeline, signed,
   eyeWidthFaults, eyeWidthGaps, eyeWidthResults, inputsFaults, inputsGaps, inputsResults, presentGaps, presentResults, shakeResults, shakeSyncGap, RENDER_VARIANTS } from './summaries.mjs';
@@ -97,6 +98,7 @@ export const CHECKS = withSplits([
   { id: 'render', title: 'Headset Render variants', headsetRenderComparison: true, seconds: 2, about: s => `starts the test copy of the app on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s, then changes Anti-aliasing and Render scale while one copy runs`, minutes: 13 },
   { id: 'wake', title: 'Play on a sleeping headset', about: () => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off with the app open until adb has read it asleep for a minute, at most 3 minutes, and reports whether the run is still going`, minutes: 4 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'opens the prepared UI Kit package on the Quest, reopens it with Wi-Fi off and checks its server after 3 minutes off-head', minutes: 5 },
+  { id: 'environment', number: 38, debugOnly: true, title: 'VR Environment: Color and HDR', seconds: 8, minutes: 5, about: () => 'compares Color and HDR on the Quest with prepared packages and off-head frame readings' },
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 8, about: s => `starts in MR over cable with XR Build Dev and the Dev server, checks VR, then returns to MR; up to two minutes worn, with ${s} s per appearance`, minutes: 5 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts the test copy of the app on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
   { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
@@ -598,7 +600,7 @@ export class AppRun {
   }
 
   /** One lane of the Headset VR and MR matrix (mode-lane.mjs); `native` holds a page that keeps VR native instead of switching. */
-  runHeadsetLane(lane, seconds, step, options = {}) { return runLane(this, lane, seconds, step, { api, launchHeadset, sleep, movable, context, ...options }); }
+  runHeadsetLane(lane, seconds, step, options = {}) { return runLane(this, lane, seconds, step, { api, launchHeadset, sleep, movable, context, cleanup: work => execution.run({ ...context(), signal: context().play?.cleanup ?? context().signal }, work), ...options }); }
 
   /**
    * One Input choice on the Quest, by itself: the disposable app saves the ticks (`inputs`, the Display > Input list; null keeps
@@ -998,6 +1000,10 @@ const RUNNERS = {
     }
     return { results };
   },
+  async environment(run, options, step) {
+    return environmentCheck(run, options, { step, begin, withRelaunch, ask, answer: context().answer, signal: context().signal });
+  },
+
   async headset(run, options, step) {
     const seconds = Math.min(2, secondsOf('headset', options)), results = [];
     if (begin(options, 'cable')) {
@@ -1944,7 +1950,7 @@ async function captureCheck(options) {
     }
     run.wear = context().wear;
     // A Turn wait or Tracker tuning step begins at its replay, after the setup checks.
-    if (!['record', 'mode', 'turn', 'tune'].includes(family) && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
+    if (!['record', 'mode', 'turn', 'tune', 'environment'].includes(family) && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
     outcome = await RUNNERS[family](run, options, step);
   };
   const io = context(), headset = (options.platform ?? platformsFor(check.id)[0]) === 'headset';
@@ -1968,7 +1974,7 @@ async function captureCheck(options) {
     }
     if (outcome) context().measurements?.(outcome);
     const logs = await run?.close().catch(error => { failure ??= error; return null; }) ?? { panelLines: [], hostLines: null };
-    const putBack = !['headset', 'render', 'wake', 'mode', 'eyes', 'inputs', 'connection', 'pointer-input', 'voice-microphone'].includes(family) && run ? await run.restorePlatform() : null;
+    const putBack = !['headset', 'render', 'wake', 'mode', 'environment', 'eyes', 'inputs', 'connection', 'pointer-input', 'voice-microphone'].includes(family) && run ? await run.restorePlatform() : null;
     if (page) { try { fs.writeFileSync(page.file, page.text); } catch (error) { failure ??= error; log.record(`Could not restore the test copy's page: ${error.message}`); } }
     step('results');
     log.say(LINE);
