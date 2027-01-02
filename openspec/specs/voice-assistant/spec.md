@@ -52,23 +52,11 @@ The model runtime SHALL be loaded only when its files match the SHA-256 digests 
 
 ### Requirement: Developer view replays phrases
 
-When the Developer view setting is on, the app SHALL offer typed input, a log, the declared controls and a replay of about 120 phrases in five languages that reports accuracy per language and command kind against 90% for English and 80% for the others.
+When the Developer view setting is on, the app SHALL offer typed input, a log, the declared controls and a replay of about 150 phrases in five languages that reports accuracy per language and command kind against 90% for English and 80% for the others.
 
 #### Scenario: Replay
 - **WHEN** the replay runs
 - **THEN** a table of accuracy per language and command kind and the model time per sentence is shown
-
-### Requirement: The test app fits its window
-
-The test app SHALL lay out each state as an aligned grid of UI Kit controls that fits whole inside the part of the panel the window shows, at any window shape, with no two parts overlapping. Its controls SHALL show no status line, and each SHALL start at the value the summary states.
-
-#### Scenario: A window of another shape than the display
-- **WHEN** the test app runs in a window about 4:3, much wider or narrower than the display
-- **THEN** its title, summary and every control of either state are drawn whole and apart
-
-#### Scenario: Glow agrees with the summary
-- **WHEN** the test app opens with glow at 50%
-- **THEN** the Glow dial stands at 50%
 
 ### Requirement: Its settings tab reads Voice
 
@@ -282,3 +270,19 @@ VoiceSwatches and VoiceOptionTiles SHALL be choice controls whose options accept
 #### Scenario: Going to a step not reached
 - **WHEN** "go to done" is said and that step is not reached
 - **THEN** the step bar stays where it is and the request is declined
+
+### Requirement: The test app is the Gift Workshop
+
+The test app SHALL be the Gift Workshop: six steps (Gift, Customize, Card, Delivery, Review, Done) made only from UI Kit controls, each declared to Voice Assistant in five languages and usable without voice. It SHALL fit whole inside the part of the panel the window shows, at any window shape, with no two parts overlapping.
+
+#### Scenario: A window of another shape than the display
+- **WHEN** the test app runs in a window about 4:3, much wider or narrower than the display
+- **THEN** every step, the order question and the completion are drawn whole and apart
+
+#### Scenario: A field by voice
+- **WHEN** a text field is focused by press or by voice
+- **THEN** the voice pill says Writing in it and Done leaves it
+
+#### Scenario: Continue without a gift
+- **WHEN** Continue is pressed on the Gift step with no gift picked
+- **THEN** the step stays and the hint says to choose a gift first
