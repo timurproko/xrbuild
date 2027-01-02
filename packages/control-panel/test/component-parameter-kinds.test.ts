@@ -45,7 +45,10 @@ test('while the app runs, a next-start setting keeps its value and the others ch
   assert.deepEqual(refused.json.fields.map((field: { field: string }) => field.field), [`componentSettings.${KINDS}.device`]);
   assert.equal((await live({ early: 'on' })).status, 400, 'a locked toggle is held too');
 
-  assert.equal((await live({ device: 'gpu', quiet: 'off', languages: 'uk' })).status, 200, 'the same value of a locked setting passes with an unlocked change');
   const endpoint = '/api/component-settings?project=launcher&route=/preview/launcher/&token=token&session=session';
-  assert.deepEqual((await f.request('GET', endpoint)).json[KINDS], { quiet: 'off', languages: 'uk', device: 'gpu', early: 'off', microphone: 'default' });
+  assert.equal((await live({ spoken: 'ru' })).status, 200);
+  assert.equal((await f.request('GET', endpoint)).json[KINDS].spoken, 'ru');
+  assert.equal((await live({ device: 'gpu', quiet: 'off', languages: 'uk', spoken: 'ru' })).status, 200, 'the same value of a locked setting passes with an unlocked change');
+  // Russian is no longer chosen, so the run gets Spoken language's default rather than a language that is off.
+  assert.deepEqual((await f.request('GET', endpoint)).json[KINDS], { quiet: 'off', languages: 'uk', spoken: 'auto', device: 'gpu', early: 'off', microphone: 'default' });
 });

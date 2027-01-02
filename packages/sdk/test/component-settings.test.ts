@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsEndpoint, connectComponentSettings } from '../src/component-settings-client.ts';
-import { componentMetadataErrors, componentSeveralValues, componentToggleOn, resolveComponentGroups, type ComponentMetadata } from '../src/component-settings.ts';
+import { componentMetadataErrors, componentOptionsOffered, componentSeveralValues, componentToggleOn, componentValuesOffered, resolveComponentGroups, type ComponentMetadata } from '../src/component-settings.ts';
 const metadata: ComponentMetadata = { componentLibraries: { 'bundled:ui-kit': { props: { theme: 'theme' }, defaults: { theme: 'default' } } } };
 const href = 'https://app.local/index.html?app-panel=http://127.0.0.1:5486/&app-project=launcher&app-hand-profile-run=run-1';
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -118,6 +118,37 @@ test('a consuming app gets settings for every kind with a value and none for hea
   const [group] = resolveComponentGroups(consumer, new Map([['bundled:voice-assistant', { name: 'Voice Assistant', componentLibrary: kinds.componentLibrary }]]));
   assert.deepEqual(group.values, { several: 'off', load: 'a|b', model: 'gpu' });
   assert.ok('understanding' in group.parameters);
+});
+
+// A choice may offer only what a several-of sibling has chosen (Spoken language among the chosen Languages).
+const following = { parameters: {
+  languages: { type: 'several', label: 'Languages', default: 'en|ru|uk', options: [{ value: 'en', label: 'English' }, { value: 'ru', label: 'Russian' }, { value: 'uk', label: 'Ukrainian' }] },
+  spoken: { type: 'choice', label: 'Spoken language', default: 'auto', optionsFrom: 'languages',
+    options: [{ value: 'auto', label: 'Detect automatically' }, { value: 'en', label: 'English' }, { value: 'ru', label: 'Russian' }, { value: 'uk', label: 'Ukrainian' }] },
+} } as const;
+
+test('a choice that follows a several-of offers only its chosen values, and a value it no longer holds reads as the default', () => {
+  const offered = (values: Record<string, string>) => componentOptionsOffered(following.parameters, 'spoken', values).map(o => o.value);
+  assert.deepEqual(offered({ languages: 'en|ru|uk' }), ['auto', 'en', 'ru', 'uk']);
+  assert.deepEqual(offered({ languages: 'uk|en' }), ['auto', 'en', 'uk'], 'in the choice\'s own order, with the option the sibling does not declare');
+  assert.deepEqual(offered({}), ['auto', 'en', 'ru', 'uk'], 'no value yet reads as the sibling\'s default');
+  assert.deepEqual(componentOptionsOffered(following.parameters, 'languages', { languages: 'en' }).map(o => o.value), ['en', 'ru', 'uk']);
+  assert.deepEqual(componentValuesOffered(following.parameters, { languages: 'en|ru', spoken: 'uk' }), { languages: 'en|ru', spoken: 'auto' });
+  assert.deepEqual(componentValuesOffered(following.parameters, { languages: 'en|ru', spoken: 'ru' }), { languages: 'en|ru', spoken: 'ru' });
+  const consumer: ComponentMetadata = { componentLibraries: { 'bundled:voice-assistant': { props: {} } }, componentSettings: { 'bundled:voice-assistant': { languages: 'en', spoken: 'uk' } } };
+  const [group] = resolveComponentGroups(consumer, new Map([['bundled:voice-assistant', { name: 'Voice Assistant', componentLibrary: following }]]));
+  assert.deepEqual(group.values, { languages: 'en', spoken: 'auto' });
+});
+
+test('optionsFrom is accepted only on a choice naming a several-of sibling, with a default that sibling does not declare', () => {
+  assert.deepEqual(componentMetadataErrors({ componentLibrary: following }), []);
+  const other = { type: 'choice', label: 'Other', default: 'a', options: [{ value: 'a', label: 'A' }] };
+  const bad = (spoken: object) => componentMetadataErrors({ componentLibrary: { parameters: { ...following.parameters, other, spoken: { ...following.parameters.spoken, ...spoken } } as never } }).map(e => e.field);
+  assert.deepEqual(bad({ optionsFrom: 'missing' }), ['componentLibrary.parameters.spoken']);
+  assert.deepEqual(bad({ optionsFrom: 'spoken' }), ['componentLibrary.parameters.spoken']);
+  assert.deepEqual(bad({ optionsFrom: 'other' }), ['componentLibrary.parameters.spoken'], 'only a several-of holds chosen values');
+  assert.deepEqual(bad({ default: 'en' }), ['componentLibrary.parameters.spoken'], 'a default the sibling may drop cannot be the fallback');
+  assert.deepEqual(bad({ type: 'several', default: 'auto' }), ['componentLibrary.parameters.spoken'], 'only a choice follows another setting');
 });
 
 test('a library\'s own label names its settings for a consuming app, and its app name does without one', () => {

@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import { resolveAppSettings } from '@app/runtime';
-import { componentParameterLocked, type ComponentParameter } from '@app/runtime/core';
+import { componentParameterLocked, componentValuesOffered, type ComponentParameter } from '@app/runtime/core';
 import { defineFeature, type RouteContext } from '../../platform/routes.ts';
 import { HttpError, readJson, sendJson } from '../../http.ts';
 import { projectComponentGroups } from '../../component-settings.ts';
@@ -56,7 +56,8 @@ async function componentSettings({ url, res }: RouteContext, port: SettingsRoute
   if (!port.service.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'Component settings scope is not active');
   res.setHeader('cache-control', 'no-store');
   const runtime = port.service.runtimeSettings(project.id)?.componentSettings ?? {};
-  sendJson(res, 200, Object.fromEntries(groups.map(group => [group.id, { ...group.values, ...runtime[group.id] }])));
+  // A value changed during the run may leave a choice that follows it outside what it offers: the app gets its default then.
+  sendJson(res, 200, Object.fromEntries(groups.map(group => [group.id, componentValuesOffered(group.parameters, { ...group.values, ...runtime[group.id] } as Record<string, string>)])));
   return { handled: true };
 }
 
