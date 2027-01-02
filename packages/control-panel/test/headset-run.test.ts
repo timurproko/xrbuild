@@ -2105,6 +2105,28 @@ test('a launch held during preparation and cancelled by its attempt never reserv
   assert.equal((await state(f)).phase, 'idle');
 });
 
+test('a named Headset attempt never attaches to a queued launch, and an unnamed repeat of the queued Play still does', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { panel } = f;
+  await withRuntime(f);
+  panel.preparationNeeded = async () => true;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  panel.jobs.start('web-build', 'launcher', 'rebuild: launcher', () => gate);
+  const view = await f.client.view('launcher');
+  const press = (attempt?: string) => f.f.request('POST', '/api/projects/launcher/headset-run', { receipt: view.receipt, mode: 'built', token: 'headset-token-1234567890', connection: 'cable', ...(attempt ? { attempt } : {}) });
+  try {
+    const queued = await press();
+    assert.equal(queued.status, 202);
+    const named = await press('attempt-queue-identity-1');
+    assert.equal(named.status, 409, 'a named attempt is its own launch');
+    assert.equal(named.json.details?.reason, 'launch-in-progress');
+    const repeat = await press();
+    assert.equal(repeat.status, 202);
+    assert.equal(repeat.json.id, queued.json.id, 'an unnamed repeat attaches to the queued launch');
+    assert.equal((await f.f.request('POST', `/api/jobs/${queued.json.id}/cancel`)).status, 200);
+  } finally { release(); }
+});
+
 test('a cancel during the live-runtime read just before the runner call says not started, opens nothing, writes no failure line and leaves Play free', { timeout: 25_000 }, async t => {
   const f = await headsetFixture(t), { adb, panel } = f;
   await withRuntime(f);
@@ -2130,6 +2152,31 @@ test('a cancel during the live-runtime read just before the runner call says not
   await Promise.race([again, new Promise((_, no) => setTimeout(() => no(new Error('a fresh Play did not open the app')), 15_000))]);
   await stop(f);
   await next?.status;
+});
+
+test('Jobs Cancel of a queued Headset launch held just before the runner call ends only that launch, not the whole panel Stop', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  panel.preparationNeeded = async () => true;
+  const original = panel.launchDescription.liveRuntime.bind(panel.launchDescription);
+  let reached!: () => void, release!: () => void, held = false;
+  const atRead = new Promise<void>(resolve => { reached = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+  panel.launchDescription.liveRuntime = async (...args: Parameters<typeof original>) => { if (!held && panel.previewProjection) { held = true; reached(); await gate; } return original(...args); };
+  let stops = 0; const stopRun = panel.stopRun.bind(panel);
+  panel.stopRun = (...args: unknown[]) => { stops++; return (stopRun as any)(...args); };
+  const view = await f.client.view('launcher');
+  const queued = await f.f.request('POST', '/api/projects/launcher/headset-run', { receipt: view.receipt, mode: 'built', token: 'headset-token-1234567890', connection: 'cable' });
+  assert.equal(queued.status, 202);
+  try {
+    await Promise.race([atRead, new Promise((_, no) => setTimeout(() => no(new Error('the launch never reached the runtime read')), 15_000))]);
+    assert.equal((await f.f.request('POST', `/api/jobs/${queued.json.id}/cancel`)).status, 200);
+  } finally { release(); }
+  const done = await f.f.request('GET', `/api/jobs/${queued.json.id}`);
+  await until(async () => ['cancelled', 'failed', 'done'].includes((await f.f.request('GET', `/api/jobs/${queued.json.id}`)).json.state), 'the cancelled job to end');
+  assert.equal(stops, 0, 'a launch that reserved nothing never enters the whole panel Stop');
+  assert.equal(panel.runner.busy, false);
+  assert.equal(launches(adb).length, 0, 'the runner never opened the app');
+  void done;
 });
 
 test('a cancel that arrives after the runner is reserved is not a confirmed cancel, and Stop is what ends the Run', { timeout: 25_000 }, async t => {

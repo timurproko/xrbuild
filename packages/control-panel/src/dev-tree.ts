@@ -83,9 +83,9 @@ export class DevTrees {
     return null;
   }
   /**
-   * Ends the tracked descendants that are still the very processes first seen (same id and start time). Each one is ended through a handle
-   * whose start time is checked against the one first seen, and the list is read again before the next, so an id that another program
-   * took is left alone when its start time differs. Returns what still ran at the deadline, or null when the process list could not be read.
+   * Ends the tracked descendants that are still the very processes first seen (same id and start time). Every live one not yet signalled is ended
+   * at once, each through its own handle whose start time is checked against the one first seen, and the list is read again after the batch,
+   * so an id that another program took is left alone when its start time differs. Returns what still ran at the deadline, or null when the process list could not be read.
    */
   async endMembers(tree: DevTree, until: number): Promise<number[] | null> {
     const ended = new Set<number>();

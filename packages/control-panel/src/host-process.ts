@@ -106,7 +106,7 @@ try {
   $c = 0; $e = 0; $k = 0; $u = 0
   if (-not [Own.Proc]::GetProcessTimes($h, [ref]$c, [ref]$e, [ref]$k, [ref]$u)) { 'error' }
   elseif ($c -ne ${created}) { 'mismatch' }
-  elseif (-not [Own.Proc]::TerminateProcess($h, 1)) { 'error' }
+  elseif (-not [Own.Proc]::TerminateProcess($h, 1)) { if ([Own.Proc]::WaitForSingleObject($h, 0) -eq 0) { 'ended' } else { 'error' } }
   elseif ([Own.Proc]::WaitForSingleObject($h, ${Math.max(1, Math.floor(timeoutMs) - 1_000)}) -eq 0) { 'ended' } else { 'timeout' }
 } finally { [void][Own.Proc]::CloseHandle($h) }`;
   return new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: timeoutMs }, (error, stdout) => {
@@ -146,8 +146,6 @@ public static class Snap {
       uint parent = e.parent;
       if (h != IntPtr.Zero) {
         if (!GetProcessTimes(h, out c, out x, out k, out u)) c = 0;
-        // An ended process stays listed while any program still holds a handle to it; it is not running, so it is left out.
-        else if (x != 0) { CloseHandle(h); continue; }
         // The parent is read from the same handle as the start time, so both describe one lifetime even if the id is reused after the listing.
         PBI b = new PBI(); int n;
         if (c != 0 && NtQueryInformationProcess(h, 0, ref b, Marshal.SizeOf(typeof(PBI)), out n) == 0) parent = (uint)b.parent.ToInt64(); else c = 0;

@@ -10,7 +10,7 @@ A Play press on Browser, Desktop or Headset SHALL take the launch lock before ru
 
 #### Scenario: The same Play repeated while its launch waits in the job queue
 - **WHEN** the same Play (same app, platform and options) is pressed again while its launch waits in the job queue
-- **THEN** the press attaches to that job without reading settings, and a press with other options is refused with `launch-in-progress`
+- **THEN** the press attaches to that job without reading settings, and a press with other options is refused with `launch-in-progress`; options compare as admitted, and a Headset Play that names an attempt is one-use, so it is never attached as a repeat
 
 #### Scenario: A refused launch is pressed again
 - **WHEN** a launch is refused before it acquired anything, or is stopped and its cleanup was shown complete

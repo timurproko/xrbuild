@@ -751,7 +751,7 @@ test('an ordinary and an owned Stop over HTTP with a failed runner shutdown and 
 
 
 
-test('a queued Play is matched only by an identical Play: a named attempt never matches, and the admitted eye marker is part of the key', () => {
+test('the queued-Play keys differ for a named attempt and for the admitted eye marker (route wiring is covered over HTTP)', () => {
   let n = 0; const unique = () => `u${n++}`;
   const play = { runMode: 'built', token: 't', connection: 'c', lane: 'l' };
   assert.equal(browserLaunchKey(play, unique), browserLaunchKey({ ...play }, unique), 'a true repeat matches');
@@ -761,4 +761,35 @@ test('a queued Play is matched only by an identical Play: a named attempt never 
   const desk = { jobKey: 'k', cameraView: 'v', versionFrom: 'f' };
   assert.equal(desktopLaunchKey(desk, false), desktopLaunchKey({ ...desk }, false));
   assert.notEqual(desktopLaunchKey(desk, true), desktopLaunchKey(desk, false), 'a marked Play never attaches to an unmarked job, or the reverse');
+});
+
+// Through the real route: a Desktop Play queued behind another job is matched by the eye marker as admitted (a Debug Tests launch of a test copy), not as asked.
+test('a queued Desktop Play is attached only by an identical Play: the admitted eye marker differs, an out-of-scope one is ignored', { timeout: 30_000 }, async t => {
+  const f = await runOperationFixture(t), copy = 'pc-test-0123456789ab', gate = barrier();
+  const dir = path.join(f.workspace, 'projects/unsorted', copy);
+  await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'xrb-project.json'), JSON.stringify({ name: copy, kind: 'app', entry: 'dist', inputs: ['mouse', 'keyboard'] }));
+  await fs.writeFile(path.join(dir, 'dist/index.html'), '<html><head></head><body>fixture</body></html>');
+  f.panel.preparationNeeded = async () => true;
+  const held = f.panel.jobs.start('web-build', copy, `rebuild: ${copy}`, () => gate.opened);
+  const play = (id: string, body: object = {}) => f.client.act(id, 'run', { mode: 'built', ...body });
+  try {
+    // Out of scope (not a Debug Tests launch): the marker is ignored, so the repeat is the same Play.
+    const plain = await play(copy);
+    assert.equal(plain.status, 202);
+    assert.equal((await play(copy, { videoEyeMarker: true })).json.id, plain.json.id, 'no test owner: the marker is not admitted, so it does not distinguish');
+    f.panel.testLaunchOwner = () => ({});
+    const refused = await play(copy, { videoEyeMarker: true });
+    assert.equal(refused.status, 409, 'an admitted marker beside an unmarked queued Play is another launch');
+    assert.equal(refused.json.details?.reason, 'launch-in-progress');
+    assert.equal((await play(copy)).json.id, plain.json.id, 'a true repeat still attaches');
+    assert.equal((await f.client.request('POST', `/api/jobs/${plain.json.id}/cancel`)).status, 200);
+    await f.done(plain.json.id);
+    // The reverse: a marked Play queued, then an unmarked one.
+    const marked = await play(copy, { videoEyeMarker: true });
+    assert.equal(marked.status, 202);
+    assert.equal((await play(copy)).status, 409, 'an unmarked Play is not the queued marked one');
+    assert.equal((await play(copy, { videoEyeMarker: true })).json.id, marked.json.id);
+    assert.equal((await f.client.request('POST', `/api/jobs/${marked.json.id}/cancel`)).status, 200);
+  } finally { gate.open(); await f.done(held.id).catch(() => {}); }
 });

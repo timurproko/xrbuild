@@ -83,7 +83,8 @@ noted when it reaches the panel, before any background wait: a second press whil
 unqueued is answered there with `launch-in-progress`, and Stop cancels every press still on its way. The launch lock itself is
 taken at the route's door, before the body, the run settings or any screen is read. The one exception to a refusal is the same
 Play (same platform, mode, token, connection and options) repeated while its launch still waits in the job queue, which attaches to
-that job; a repeat whose job has started, ended or differs is refused, never started as a new Play.
+that job. Options compare as admitted (the Desktop eye marker counts only for a Debug Tests launch of a test copy), and a Headset Play
+that names an attempt is one-use, so it is never a repeat. A repeat whose job has started, ended or differs is refused, never started as a new Play.
 Stop ends the launch at any step (including before its door, admission and the queue) and answers when the launch's own work has
 ended; the lock stays until the run's shutdown (host, Dev server, browser profile cleanup, mesh child, projection and controller
 cleanup) ends. A launch stopped while its plugin update runs, and a Stop that cancelled a Play before its door, answer only once the

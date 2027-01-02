@@ -204,7 +204,6 @@ export class RunLaunch<Precheck = unknown> {
     // Settings/provider reads yielded: another request may have reserved the runner meanwhile.
     if (h.runner.busy) throw new HttpError(409, 'stop the running app first');
     if (attempt?.cancelled) throw new LaunchStopped('The launch was cancelled before it started.');
-    launch.startedRunner = true;
     h.activeRun = { projectId: p.id, manifest: m };
     h.previewProjection = { route, token, session, fullscreen, projection,
       projectId: p.id, handPolicy: selection.handPolicy === 'off' ? 'off' : 'webxr', headset, builtDocument };
@@ -234,6 +233,8 @@ export class RunLaunch<Precheck = unknown> {
       h.refuseExpiredTestLaunch?.();
       // The reservation is the runner call itself: nothing awaits between this mark and it.
       if (attempt?.cancelled) throw new LaunchStopped('The launch was cancelled before it started.');
+      // Only from here is the runner this launch's own: a Jobs Cancel before it ends this launch alone, never the whole panel's Stop.
+      launch.startedRunner = true;
       if (attempt) attempt.reserved = true;
       await h.runner.startPreview({ launch: launch.progress, screenshotPlatform: connection ? 'headset' : 'browser', captureInputKinds:[...new Set([...(selection.inputs??[]).filter(n=>n!=='none'),...(selection.handPolicy==='off'?[]:['webxr-hands'])])], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(h.repo, h.projects, p) ?? h.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime, flat: settings.flat,
         ...(headset ? { headsetTiming: timing, headsetCleanup: () => h.headsetCleanup,
