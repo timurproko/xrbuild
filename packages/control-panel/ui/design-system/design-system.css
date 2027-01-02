@@ -1248,7 +1248,7 @@ dialog.ds-dialog-small { width: min(420px, calc(100vw - 32px)); }
 /* A floating dialog (use-floating-dialog.ts) sits in the top layer, above the page's drawn scrollbars, sticky headings and
    fades, placed by the top and left it sets. Its opaque backdrop covers the page only between the header and the status
    bar or open drawer, so those stay usable: the hook sets those edges as --ds-dialog-floating-top and -bottom. */
-dialog.ds-dialog-floating { position: fixed; inset: auto; margin: 0; }
+dialog.ds-dialog-floating { position: fixed; inset: auto; margin: 0; max-height: var(--ds-dialog-max-height, calc(100dvh - 32px)); }
 dialog.ds-dialog-floating::backdrop { inset: var(--ds-dialog-floating-top, 0px) 0 var(--ds-dialog-floating-bottom, 0px); background: var(--ds-surface-page); }
 dialog.ds-dialog-floating > .ds-dialog-frame { gap: var(--ds-space-section); }
 /* Its header is the band it moves by: the page's darker surface across the dialog's full width, divided from the body by
@@ -1257,8 +1257,8 @@ dialog.ds-dialog-floating > .ds-dialog-frame { gap: var(--ds-space-section); }
 dialog.ds-dialog-floating .ds-dialog-header { --ds-dialog-corner-top: 0px; flex-wrap: wrap; position: sticky; top: calc(-1 * var(--ds-space-20)); z-index: var(--ds-z-raised); margin: calc(-1 * var(--ds-space-20)) calc(-1 * var(--ds-space-20)) 0; padding: var(--ds-space-32) var(--ds-space-20) var(--ds-space-16); background: var(--ds-surface-page); border-bottom: 1px solid var(--ds-border-default); cursor: grab; touch-action: none; user-select: none; }
 dialog.ds-dialog-floating[data-dragging] .ds-dialog-header { cursor: grabbing; }
 /* Scroll inside the frame so the shared corner grip can straddle the window edge. */
-dialog.ds-dialog-resizable[open] { display: grid; grid-template-rows: minmax(0, auto); padding: 0; overflow: visible; }
-dialog.ds-dialog-resizable > .ds-dialog-frame { overflow: auto; overscroll-behavior: contain; border-radius: inherit; padding: var(--ds-space-20) var(--ds-dialog-inline); }
+dialog.ds-dialog-resizable { padding: 0; overflow: visible; }
+dialog.ds-dialog-resizable > .ds-dialog-frame { max-height: max(0px, calc(var(--ds-dialog-max-height) - 2px)); overflow: auto; overscroll-behavior: contain; border-radius: inherit; padding: var(--ds-space-20) var(--ds-dialog-inline); }
 button.ds-corner-resize { position: absolute; inset-inline-end: calc(-1 * var(--ds-space-10)); inset-block-end: calc(-1 * var(--ds-space-10)); width: var(--ds-space-24); height: var(--ds-space-24); min-width: var(--ds-space-24); margin: 0; touch-action: none; }
 .ds-corner-resize::before { content: ''; width: var(--ds-space-10); height: var(--ds-space-10); background: linear-gradient(135deg, transparent 42%, currentColor 42% 51%, transparent 51% 67%, currentColor 67% 76%, transparent 76%); }
 .ds-dialog-resize { cursor: nwse-resize; }

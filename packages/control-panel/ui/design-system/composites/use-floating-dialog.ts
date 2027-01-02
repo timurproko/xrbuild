@@ -69,6 +69,7 @@ export function useFloatingDialog({ scaleKey = null }: { scaleKey?: string | nul
     // so text, controls and spacing grow together and stay sharp; its lengths below are divided by it.
     let preferred = 1, scale = 1, grow: { id: number; width: number; height: number } | null = null;
     if (scaleKey) { try { preferred = Math.max(1, Number(localStorage.getItem(scaleKey)) || 1); } catch { /* unreadable: the smallest size */ } }
+    const cap = (height: number) => d.style.setProperty('--ds-dialog-max-height', `${Math.max(0, height)}px`);
     const remember = () => { if (scaleKey) try { localStorage.setItem(scaleKey, String(preferred)); } catch { /* not kept */ } };
     const place = () => {
       // The page header, the status bar and the open drawer stay uncovered, so their controls can always be pressed: the
@@ -77,7 +78,7 @@ export function useFloatingDialog({ scaleKey = null }: { scaleKey?: string | nul
       const floor = Math.floor(Math.min(innerHeight, ...[...document.querySelectorAll(BOTTOM)].map(part => part.getBoundingClientRect()).filter(box => box.height > 0).map(box => box.top)));
       d.style.setProperty('--ds-dialog-floating-top', `${header}px`);
       d.style.setProperty('--ds-dialog-floating-bottom', `${innerHeight - floor}px`);
-      d.style.maxHeight = `${Math.max(0, floor - top - MARGIN)}px`;
+      cap(floor - top - MARGIN);
       if (scaleKey) {
         // The size at the smallest scale, then the largest scale whose window fits between the header and the bottom chrome.
         const small = smallest(), room = Math.max(1, Math.min((innerWidth - 2 * MARGIN) / small.width, (floor - top - MARGIN) / small.height));
@@ -86,7 +87,7 @@ export function useFloatingDialog({ scaleKey = null }: { scaleKey?: string | nul
         d.style.setProperty('--ds-dialog-floating-top', `${header / scale}px`);
         d.style.setProperty('--ds-dialog-floating-bottom', `${(innerHeight - floor) / scale}px`);
       }
-      d.style.maxHeight = `${Math.max(0, floor - top - MARGIN) / scale}px`;
+      cap((floor - top - MARGIN) / scale);
       const box = d.getBoundingClientRect(), from = wanted ?? { x: (innerWidth - box.width) / 2, y: top };
       const round = (value: number) => Math.round(value * 100) / 100;
       d.style.left = `${round(Math.min(Math.max(MARGIN, from.x), Math.max(MARGIN, innerWidth - box.width - MARGIN)) / scale)}px`;
