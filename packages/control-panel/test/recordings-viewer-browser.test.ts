@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { test } from 'node:test';
 import { withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
@@ -313,8 +314,11 @@ test('a Hands take whose frames are over the production batch limit arrives in b
   await withBrowser(async session => {
     const { send, evaluate } = session;
     // The first answer is held until the still is drawn, as for a slow take. Requests and sizes are noted without the viewer waiting on a second read of a body.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.skeleton = { sent: [], manifest: null, decoded: [], pending: 0, served: 0, serialized: [], opened: 0, menuOpenings: 0, menuWhilePending: 0 };
-      { let open = false; new MutationObserver(() => { const now = document.querySelectorAll('[role=menu]:not([hidden])').length > 0; if (now && !open) { window.skeleton.menuOpenings++; if (window.skeleton.pending > 0) window.skeleton.menuWhilePending++; } open = now; }).observe(document, { subtree: true, childList: true, attributes: true }); } window.longTasks = []; window.frameGaps = [];
+    // Each press's answer is timed in the page, from the click to the display frame that first shows the menu.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.skeleton = { sent: [], manifest: null, decoded: [], pending: 0, served: 0, serialized: [], opened: 0, menuOpenings: 0, menuWhilePending: 0, answers: [] };
+      { let open = false, clicked = null; document.addEventListener('click', event => { clicked = event.timeStamp; }, true);
+        new MutationObserver(() => { const now = document.querySelectorAll('[role=menu]:not([hidden])').length > 0; if (now && !open) { window.skeleton.menuOpenings++; if (window.skeleton.pending > 0) window.skeleton.menuWhilePending++;
+          if (clicked !== null) { const from = clicked; clicked = null; requestAnimationFrame(frame => window.skeleton.answers.push(frame - from)); } } open = now; }).observe(document, { subtree: true, childList: true, attributes: true }); } window.longTasks = []; window.frameGaps = [];
       new PerformanceObserver(list => list.getEntries().forEach(e => window.longTasks.push({ at: e.startTime, ms: Math.round(e.duration) }))).observe({ entryTypes: ['longtask'] });
       { let last = performance.now(); const tick = now => { window.frameGaps.push({ at: now, ms: Math.round(now - last) }); last = now; requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
       const nativeFetch = window.fetch;
@@ -345,19 +349,27 @@ test('a Hands take whose frames are over the production batch limit arrives in b
     await evaluate('window.releaseFirst()');
     await ui.until('window.skeleton.opened > 0', 'the transfer starts');
     const running = 'window.skeleton.served === 0 || window.skeleton.pending > 0 || (window.skeleton.manifest !== null && window.skeleton.decoded.length < window.skeleton.manifest.parts)';
+    // The panel serving this page runs in this test's process and reads the huge take meanwhile, so the test's own clock also counts
+    // that work and the browser connection; the press is judged by the page's clock, and the test's is logged beside it.
+    const loop = monitorEventLoopDelay({ resolution: 10 }), throughTest: number[] = [];
+    loop.enable();
     let flips = 0;
     while (await evaluate(running)) {
-      const began = Date.now();
+      const began = Date.now(), answered = await evaluate('window.skeleton.answers.length') as number;
       await ui.press(MORE);
       await ui.until(OPEN, 'the menu opens under the press');
-      assert.ok(Date.now() - began < 1000, 'a press is visibly answered within a second while frames arrive');
+      await ui.until(`window.skeleton.answers.length > ${answered}`, 'the open menu is drawn');
+      throughTest.push(Date.now() - began);
+      const answer = await evaluate('window.skeleton.answers.at(-1)') as number;
+      assert.ok(answer < 1000, `a press is visibly answered within a second while frames arrive: ${Math.round(answer)} ms from the click to the frame showing the menu, ${throughTest.at(-1)} ms by the test's clock`);
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
       await ui.until(`!(${OPEN})`, 'the menu closes');
       flips++;
       if (flips > 3000) assert.fail('the frames never finished arriving');
     }
+    loop.disable();
     await ui.until(`${PLAY} === 'Pause'`, 'the take plays');
-    type Seen = { manifest: Manifest; sent: { build: string; part: number }[]; decoded: number[]; serialized: number[]; opened: number; menuOpenings: number; menuWhilePending: number; longTasks: { at: number; ms: number }[]; gaps: { at: number; ms: number }[] };
+    type Seen = { manifest: Manifest; sent: { build: string; part: number }[]; decoded: number[]; serialized: number[]; opened: number; menuOpenings: number; menuWhilePending: number; answers: number[]; longTasks: { at: number; ms: number }[]; gaps: { at: number; ms: number }[] };
     // The first live paint: two display frames after the take plays, with the observers given a moment to report.
     const livePaint = await evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(performance.now()))))') as number;
     await new Promise(resolve => setTimeout(resolve, 200));
@@ -368,7 +380,7 @@ test('a Hands take whose frames are over the production batch limit arrives in b
     assert.ok(seen.manifest.parts >= 3 && seen.menuWhilePending > 0, `several parts arrived while ${seen.menuWhilePending} menu openings happened with a request pending`);
     const windowed = <T extends { at: number }>(list: T[]) => list.filter(item => item.at >= seen.opened && item.at <= livePaint);
     const worst = worstIn(seen.longTasks, seen.opened, livePaint), gap = Math.max(0, ...windowed(seen.gaps).map(entry => entry.ms));
-    console.log(JSON.stringify({ proof: 'batched-panel-responsiveness', parts: seen.manifest.parts, partBytesDecodedMax: Math.max(...seen.decoded), serializedResponseBytes: seen.serialized, serializedTotal: seen.serialized.reduce((a, b) => a + b, 0), menuPressesAnswered: flips, openedWhilePending: seen.menuWhilePending, menuOpenings: seen.menuOpenings, transferToFirstPaintMs: Math.round(livePaint - seen.opened), longTasksInTransfer: windowed(seen.longTasks), longTaskMaxMs: worst, frameGapMaxMs: gap }));
+    console.log(JSON.stringify({ proof: 'batched-panel-responsiveness', parts: seen.manifest.parts, partBytesDecodedMax: Math.max(...seen.decoded), serializedResponseBytes: seen.serialized, serializedTotal: seen.serialized.reduce((a, b) => a + b, 0), menuPressesAnswered: flips, openedWhilePending: seen.menuWhilePending, menuOpenings: seen.menuOpenings, pressAnswerMaxMs: Math.round(Math.max(...seen.answers)), pressByTestClockMaxMs: Math.max(...throughTest), testProcessLoopDelayMaxMs: Math.round(loop.max / 1e6), transferToFirstPaintMs: Math.round(livePaint - seen.opened), longTasksInTransfer: windowed(seen.longTasks), longTaskMaxMs: worst, frameGapMaxMs: gap }));
     assert.ok(worst <= 200, `no long task over 200 ms from the first request to the first live paint: ${JSON.stringify(windowed(seen.longTasks))}`);
     // The hand is painted in the canvas the still was drawn in, at its size and in the same place; a replaced canvas or another pose would not pass.
     const after = await look();
