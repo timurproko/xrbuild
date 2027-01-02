@@ -71,3 +71,54 @@ test('a request that is given up, as the test\'s Play deadline does, ends the pr
     } finally { release(); }
   });
 });
+
+test('the route\'s own socket: a client that hangs up mid-recording ends the probe with its recording stopped', async t => {
+  const http = await import('node:http');
+  await fixture(t, async (panel, quest) => {
+    const { screenshotRoutes } = await import('../src/features/screenshots/routes.ts');
+    const route = screenshotRoutes(panel.screenshotService).find(item => item.path.endsWith('headset-video-probe'))!;
+    const release = panel.acquireTestCapture();
+    const server = http.createServer((req, res) => { void panel.withTestCapture(() => route.handle({ method: 'POST', path: route.path, req, res } as never)).catch(() => res.end()); });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const client = new AbortController();
+      const sent = fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/`, { method: 'POST', body: JSON.stringify(ask(panel)), headers: { 'content-type': 'application/json' }, signal: client.signal }).catch(() => null);
+      while (!recordingSeen(quest)) await new Promise(resolve => setTimeout(resolve, 20));
+      client.abort(); await sent;
+      for (let tries = 0; tries < 200 && quest.recording; tries++) await new Promise(resolve => setTimeout(resolve, 20));
+      assert.equal(quest.recording, false, 'the hang-up stopped the recording');
+      assert.equal(stops(quest), 1);
+      assert.equal(quest.calls.filter(call => call.includes('pull')).length, 0);
+    } finally { release(); server.closeAllConnections(); server.close(); }
+  });
+});
+
+test('the Debug test\'s own signal, the one its Stop and Play clock fire, ends the probe and its recording', async t => {
+  await fixture(t, async (panel, quest) => {
+    const release = panel.acquireTestCapture(), testEnd = new AbortController();
+    try {
+      const running = panel.withTestCapture(() => panel.screenshotService.probeHeadsetVideo(ask(panel)), testEnd.signal);
+      while (!recordingSeen(quest)) await new Promise(resolve => setTimeout(resolve, 20));
+      testEnd.abort();
+      const result = await running;
+      assert.equal(result.endedBy, 'aborted');
+      assert.match(result.fault, /its recording was stopped/);
+      assert.equal(quest.recording, false);
+      assert.equal(quest.calls.filter(call => call.includes('pull')).length, 0);
+    } finally { release(); }
+  });
+});
+
+test('settling before the result closes ends a running probe and waits for its Stop', async t => {
+  await fixture(t, async (panel, quest) => {
+    const release = panel.acquireTestCapture();
+    try {
+      const running = panel.withTestCapture(() => panel.screenshotService.probeHeadsetVideo(ask(panel)));
+      while (!recordingSeen(quest)) await new Promise(resolve => setTimeout(resolve, 20));
+      await panel.settleVideoProbe();
+      assert.equal(quest.recording, false, 'the recording was stopped before settle returned');
+      assert.equal((await running).endedBy, 'aborted');
+      await panel.settleVideoProbe();
+    } finally { release(); }
+  });
+});

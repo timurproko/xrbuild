@@ -1,10 +1,10 @@
 // The Quest video probe against a stand-in capture service: no real Quest was used, and the stand-in MP4 holds dummy media bytes.
-// It shows simulated command order, header parsing and the probe's own rules (what it may start, stop and copy, and that it
+// It shows simulated command order and the probe's own rules (what it may start, stop and copy, and that it
 // deletes nothing); it cannot show real transport or firmware behavior, playable footage, passthrough, which eye a clip holds,
 // or the absence of a prompt.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -115,6 +115,34 @@ test('a file that another capture adds is named and left alone, never copied', a
   assert.equal(deleted(quest).length, 0);
 });
 
+test('more than one new file is never guessed between: nothing is copied and every name is left alone', async t => {
+  const quest = new StandInCapture();
+  quest.startAddsFile = true;
+  const { result } = await probe(t, quest);
+  assert.match(result.fault!, /More than one new video file/);
+  assert.equal(callsOf(quest, 'pull').length, 0);
+  assert.equal(result.ambiguous!.length, 2);
+  assert.equal(deleted(quest).length, 0);
+});
+
+test('a start whose reply timed out but recorded is waited on like an accepted one: no other candidate is started', async t => {
+  const quest = new StandInCapture();
+  quest.startTimesOut = true;
+  const { result } = await probe(t, quest);
+  assert.equal(starts(quest), 1, 'no second start command while the first may still be recording');
+  assert.equal(result.used, 'foreground-1080');
+  assert.equal(stops(quest), 1);
+  assert.equal(result.files[0].pulled, true);
+
+  const unseen = new StandInCapture();
+  unseen.startTimesOut = true; unseen.silent = true;
+  const none = await probe(t, unseen);
+  assert.equal(starts(unseen), 1, 'an uncertain start is not followed by another candidate');
+  assert.equal(stops(unseen), 0, 'and is not stopped, since no recording was seen');
+  assert.equal(callsOf(unseen, 'pull').length, 0);
+  assert.ok(none.result.fault);
+});
+
 test('a refused Stop and a file that never stops growing are never copied or deleted and are named', async t => {
   const refusing = new StandInCapture();
   refusing.stopRefused = true;
@@ -148,10 +176,16 @@ test('a test that ends mid-recording stops only its own recording, copies nothin
   assert.equal(result.endedBy, 'aborted');
   assert.match(result.fault!, /test ended during the recording/);
   assert.equal(stops(quest), 1);
+  assert.match(result.fault!, /its recording was stopped/);
   assert.equal(callsOf(quest, 'pull').length, 0);
   assert.equal(quest.files.size, 1);
   assert.equal(result.files[0].pulled, false);
   assert.equal(deleted(quest).length, 0);
+
+  const stuck = new StandInCapture(), halted = new AbortController();
+  stuck.stopRefused = true;
+  const unconfirmed = await probe(t, stuck, { afterMs: 60_000, signal: halted.signal, sleep: async ms => { await stuck.sleep(ms); if (stuck.now >= 3000) halted.abort(); } });
+  assert.match(unconfirmed.result.fault!, /recorder was not confirmed stopped/);
 
   const early = new StandInCapture(), over = new AbortController();
   over.abort();
@@ -190,6 +224,16 @@ test('the probe route needs its own test\'s media folder and the run\'s link on 
   assert.deepEqual(labels, ['wifi-clip']);
   assert.equal(answer.tools, false);
   assert.equal(answer.files[0].clip?.playback, 'unverified');
+  assert.equal(answer.folder, 'media/wifi-clip');
+});
+
+test('FFprobe that cannot start leaves the clip unverified, never failed', async t => {
+  const quest = new StandInCapture(), media = await temporaryDirectory(t, { prefix: 'video-route' }), broken = await temporaryDirectory(t, { prefix: 'video-tools' });
+  writeFileSync(path.join(broken, 'ffprobe.exe'), 'not a program'); writeFileSync(path.join(broken, 'ffmpeg.exe'), 'not a program');
+  const port = { link: () => ({ adb: quest.run, serial: quest.serial }), media: async () => media, tools: async () => broken };
+  const answer = await runVideoProbe(port, { connection: 'wifi', afterMs: 1000, label: 'wifi-clip' });
+  assert.equal(answer.files[0].clip?.playback, 'unverified');
+  assert.equal(answer.files[0].frame, undefined);
 });
 
 // The shipped tools are ffmpeg.exe and ffprobe.exe in the display host's folder; where a machine has a copy, the route's playback

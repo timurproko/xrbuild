@@ -12,6 +12,8 @@ const probe = (extra = {}) => ({ attempts: [{ id: 'foreground-1080', source: 'Me
   focus: { before: 'a', during: 'a', after: 'a' }, recorder: '"0"', ambiguous: [], files: [file()], ...extra });
 const row = (clips, extra = {}) => ({ name: 'Cable · XR Build Dev · Dev server', part: 'cable', drawn: true, through: 'XR Build Dev', phases: [{ name: 'VR', reading: { clips, prompt: null } }], ...extra });
 const one = (p, extra = {}) => ({ label: 'MR clip', probe: p, ...extra });
+/** The three planned clips, the first as given and the others fine. */
+const three = first => [one(first), { label: 'MR short', probe: probe() }, { label: 'VR clip', probe: probe() }];
 const worst = p => classify('MR clip', p);
 
 test('only the Cable and Wi-Fi tests exist, each running one step of their family', () => {
@@ -34,7 +36,7 @@ test('the log gives each attempt its own source and answer, and names what was n
 
 test('the log says the original stays on the headset and decides neither an eye nor the room', () => {
   const lines = probeLines('MR clip', probe({ files: [file({ clip: item({ stereo: 'left-right' }) })] })).join('\n');
-  assert.match(lines, /the original stays on the headset, remove it by hand if unwanted/);
+  assert.match(lines, /File: Video-1\.mp4\n.*On the headset: \/sdcard\/Oculus\/VideoShots\/Video-1\.mp4, left in place; remove it by hand if unwanted/s);
   assert.match(lines, /Stereo tag: left-right/);
   assert.match(lines, /Eyes and room: not decided by the test; look at the kept frame/);
   assert.doesNotMatch(lines, /removed|one view|both eyes|room: likely/i);
@@ -61,25 +63,28 @@ test('a clip that is corrupt or a headset that keeps recording fails; a refusal,
 });
 
 test('a refusal or missing footage is reported as a gap and never as recorded, and only a fault fails the run', () => {
-  const refused = row([one(probe({ fault: 'No start command made the headset record', used: null, files: [] }))]);
-  const broken = row([one(probe({ fault: 'The headset kept recording after Stop' }))]);
+  const refused = row(three(probe({ fault: 'No start command made the headset record', used: null, files: [] })));
+  const broken = row(three(probe({ fault: 'The headset kept recording after Stop' })));
   assert.deepEqual(videoGaps([refused]), ['Cable MR clip: No start command made the headset record.']);
   assert.deepEqual(videoFaults([refused]), []);
   assert.deepEqual(videoFaults([broken]), ['Cable MR clip: the headset kept recording after Stop']);
   assert.deepEqual(videoGaps([{ name: 'Wi-Fi · XR Build Dev', skipped: 'No Quest answered over Wi-Fi.' }]), ['Wi-Fi: skipped.']);
+  // a selected lane whose phase never ran still names each expected clip with its reason
+  assert.deepEqual(videoGaps([row([], { phases: [] })]), ['Cable MR clip: no MR/VR session ran.', 'Cable MR short: no MR/VR session ran.', 'Cable VR clip: no MR/VR session ran.']);
+  assert.match(videoResults([row([], { phases: [], drawn: false })]).join('\n'), /MR clip: not measured \(no immersive frame was drawn\)/);
   assert.match(videoResults([refused]).join('\n'), /MR clip: not measured/);
-  assert.doesNotMatch(videoResults([refused]).join('\n'), /recorded, foreground/);
+  assert.doesNotMatch(videoResults([refused]).join('\n'), /MR clip: recorded/);
 });
 
 test('only a clip that was recorded and decoded with a frame counts as observed, and the prompt names just those clips', () => {
   assert.equal(observed(probe()), true);
   for (const bad of [probe({ files: [] }), probe({ files: [file({ frame: undefined })] }), probe({ files: [file({ clip: { playback: 'unverified' } })] }), { error: 'x', files: [] }]) assert.equal(!!observed(bad), false);
-  const asked = row([one(probe())]);
+  const asked = row(three(probe()));
   asked.phases[0].reading.prompt = { answer: 'No', seen: ['MR clip', 'VR clip'], unseen: ['MR short'] };
-  assert.match(videoResults([asked]).join('\n'), /Prompt on the headset: No \(clips watched: MR clip, VR clip\); not observed: MR short; the focus lines show only package names and cannot rule out a brief prompt/);
-  const none = row([one(probe({ files: [] }))]);
+  assert.match(videoResults([asked]).join('\n'), /Prompt on the headset: No \(answer given after clips eligible to watch: MR clip, VR clip\); no answer for: MR short; the focus lines show only package names and cannot rule out a brief prompt/);
+  const none = row(three(probe({ files: [] })));
   none.phases[0].reading.prompt = { answer: 'Unobserved', seen: [], unseen: ['MR clip', 'MR short', 'VR clip'] };
-  assert.match(videoResults([none]).join('\n'), /Prompt on the headset: Unobserved; not observed: MR clip, MR short, VR clip/);
-  assert.match(videoResults([row([one(probe())])]).join('\n'), /Prompt on the headset: Unobserved \(no clip was recorded and decoded\)/);
+  assert.match(videoResults([none]).join('\n'), /Prompt on the headset: Unobserved; no answer for: MR clip, MR short, VR clip/);
+  assert.match(videoResults([row(three(probe()))]).join('\n'), /Prompt on the headset: Unobserved \(no clip was recorded and decoded\)/);
   assert.match(videoResults([asked]).join('\n'), /Not exercised: a cable pulled mid-recording, a Wi-Fi drop, the recording cap/);
 });

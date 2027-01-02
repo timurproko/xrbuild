@@ -12,25 +12,29 @@ Debug Tests SHALL offer Headset video probe tests for Cable and Wi-Fi that ask M
 - **WHEN** a probe starts a recording
 - **THEN** it tries a fixed list of start commands in order and the log gives each tried command's source and the Quest's bounded, sanitized answer, and names the commands not tried
 
+#### Scenario: Ownership that cannot be told is refused
+- **WHEN** a start command's reply is uncertain (timed out), a second new video file appears, or another recording was already on
+- **THEN** the probe sends no further start or Stop, copies no clip, leaves every file alone and names each one
+
 #### Scenario: A busy or unreadable recorder is refused
 - **WHEN** the recorder property does not read 0, cannot be read, or a video file appeared on its own
 - **THEN** nothing is started or stopped and the log says why
 
 #### Scenario: The clip is copied and the original stays
 - **WHEN** a recording ends
-- **THEN** the clip it made is copied into a private folder in the test's result after the recording was confirmed finished, and the Quest's original is left in place and named
+- **THEN** the clip it made is copied into a private folder in the test's result after the recording was confirmed finished, and the Quest's original is left in place and named with its exact filename and headset folder, beside the copy's and the frame's place in the result
 
 #### Scenario: What a clip shows
 - **WHEN** a clip was recorded
-- **THEN** the log says its size, frame rate, length, tracks and stereo tag from the shipped FFprobe, whether the shipped FFmpeg decoded it and saved a frame or playback is unverified, and it does not decide which eye the clip holds or whether MR shows the room
+- **THEN** the log says its size, frame rate, length, tracks and stereo tag from the shipped FFprobe, whether the shipped FFmpeg decoded it and saved a frame, or playback is unverified when a tool cannot start or finish, and it does not decide which eye the clip holds or whether MR shows the room
 
 #### Scenario: Each clip is logged as it ends
 - **WHEN** a later phase fails
-- **THEN** the log still holds every clip that had already ended, and a prompt answer names only the clips recorded and decoded
+- **THEN** the log still holds every clip that had already ended, and a prompt answer records only the wearer's Yes or No, names the clips that were eligible to watch and keeps any other answer Unobserved; each expected clip of a selected lane is named, with a reason when it was not measured
 
 #### Scenario: The test's end ends the probe
 - **WHEN** the test is stopped, its Play deadline passes or its run is replaced during a recording
-- **THEN** the probe stops its own recording, leaves the clip on the Quest, and the test's hold is released only afterwards
+- **THEN** the probe stops its own recording, confirms the recorder read 0 or says it could not, leaves the clip on the Quest, and the result is closed only afterwards; no copy or media step continues past the test's signal
 
 #### Scenario: A failure of the recording
 - **WHEN** the headset keeps recording after Stop or a clip does not play

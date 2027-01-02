@@ -3120,15 +3120,16 @@ export class Panel {
     const owner = this.testLaunchOwner(), shot = this.headsetShot, media = this.debugMedia;
     if (!owner || !media) throw new HttpError(409, 'The Quest video probe runs only inside its Debug test');
     if (this.videoProbe) throw new HttpError(409, 'A video probe is already running');
-    const ended = new AbortController(), watch = setInterval(() => { if (this.diagnosticOwner !== owner || this.headsetShot !== shot) ended.abort(); }, 500);
-    gone?.addEventListener('abort', () => ended.abort(), { once: true });
-    if (gone?.aborted) ended.abort();
+    const testEnd = this.diagnosticScope.getStore()?.signal, ended = new AbortController(), watch = setInterval(() => { if (this.diagnosticOwner !== owner || this.headsetShot !== shot) ended.abort(); }, 500);
+    for (const source of [gone, testEnd]) { source?.addEventListener('abort', () => ended.abort(), { once: true }); if (source?.aborted) ended.abort(); }
     const done = runVideoProbe({ link: () => shot && { adb: shot.link.adb, serial: shot.serial }, media,
       tools: async () => { const host = await resolvedHostFreshness(this.repo, this.workspace); return host.exists ? path.dirname(host.exe) : null; }, signal: ended.signal }, body)
       .finally(() => { clearInterval(watch); this.videoProbe = null; });
     this.videoProbe = { ended, done };
     return done;
   }
+  /** Ends a running video probe and waits until its own recording is stopped, so no clip is written after the test's result closes. */
+  async settleVideoProbe() { const probe = this.videoProbe; if (!probe) return; probe.ended.abort(); await probe.done.catch(() => undefined); }
   get screenshotService(): ScreenshotService {
     return this.screenshotFeature ??= new ScreenshotService({
       workspace: this.workspace,

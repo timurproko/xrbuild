@@ -24,7 +24,8 @@ export const videoWaits = id => PLANS[id].clips.map(item => [`${item.label} reco
 
 const s = ms => ms === null || ms === undefined ? 'none' : `${(ms / 1000).toFixed(1)} s`;
 const mb = bytes => `${(bytes / 1048576).toFixed(1)} MB`;
-const short = name => name.length > 28 ? `${name.slice(0, 25)}...` : name;
+/** Where Meta's capture service keeps its clips on the headset. */
+const HEADSET_FOLDER = '/sdcard/Oculus/VideoShots';
 
 /** The lines of one probe, each short, as name: value. Each answer is bounded and has the link's address and serial left out. */
 export function probeLines(label, probe) {
@@ -40,22 +41,24 @@ export function probeLines(label, probe) {
   if (probe.stopAnswer) lines.push(`      Stop: ${probe.stopAnswer}; finished after ${s(probe.stopMs)}`);
   for (const file of probe.files) {
     const item = file.clip;
-    lines.push(`      File ${short(file.name)}: ${mb(file.bytes)}, ${file.pulled ? 'copied' : file.problem ?? 'not copied'}; the original stays on the headset, remove it by hand if unwanted`);
+    lines.push(`      File: ${file.name}`, `      On the headset: ${HEADSET_FOLDER}/${file.name}, left in place; remove it by hand if unwanted`,
+      `      Size on the headset: ${mb(file.bytes)}, ${file.pulled ? 'copied' : file.problem ?? 'not copied'}`);
+    if (file.pulled && probe.folder) lines.push(`      Copy in this result: ${probe.folder}/${file.name}`);
     if (file.pulled && file.problem) lines.push(`      Copy: ${file.problem}`);
     if (!item) continue;
     lines.push(`      Playback: ${item.playback === 'decoded' ? 'decoded (first 20 s, FFmpeg)' : item.playback === 'failed' ? `failed, ${item.problem ?? 'FFmpeg refused it'}` : 'unverified (no FFmpeg beside the display host)'}`);
     if (item.width) lines.push(`      Size: ${item.width}x${item.height}`, `      Frame rate: ${item.fps ?? 'unread'} fps`, `      Length: ${s(item.durationMs)}`,
       `      Tracks: ${item.tracks?.join(', ') ?? 'unread'}`, `      Stereo tag: ${item.stereo ?? 'none'}`, '      Eyes and room: not decided by the test; look at the kept frame');
-    if (file.frame) lines.push('      Frame: kept in the result');
+    if (file.frame) lines.push(`      Frame in this result: ${probe.folder ? `${probe.folder}/` : ''}${file.name.replace(/\.mp4$/i, '')}.png`);
     else if (file.frameProblem) lines.push(`      Frame: ${file.frameProblem}`);
   }
-  if (probe.ambiguous?.length) lines.push(`      Left alone, not proven ours: ${probe.ambiguous.map(short).join(', ')}`);
+  if (probe.ambiguous?.length) lines.push(`      Left alone, not proven ours: ${probe.ambiguous.join(', ')}`);
   const { before, during, after } = probe.focus ?? {};
   lines.push(`      Focus: ${before ?? 'unread'} before, ${during ?? 'unread'} during, ${after ?? 'unread'} after`);
   return lines;
 }
 
-/** A clip the wearer could have watched: recorded and decoded, so the prompt question is about something real. */
+/** A clip eligible for the prompt question: recorded, decoded and framed. It does not show that the wearer watched it. */
 export const observed = probe => !probe.error && probe.files?.some(file => file.clip?.playback === 'decoded' && file.frame);
 
 /**
@@ -81,27 +84,41 @@ export function classify(label, probe) {
 }
 
 const clipsOf = row => (row.phases ?? []).flatMap(phase => phase.reading?.clips ?? []);
+/** The clips a selected lane planned that no probe was made for, each with why: the lane skipped, no session, or its phase never ran. */
+const notTaken = row => {
+  const taken = clipsOf(row).map(item => item.label);
+  const reason = row.skipped ? `the lane was skipped, ${row.skipped}` : !row.drawn ? 'no immersive frame was drawn' : row.phases?.length ? 'the phase ended before this clip was taken' : 'no MR/VR session ran';
+  return (PLANS[row.part]?.clips ?? []).filter(item => !taken.includes(item.label)).map(item => ({ label: item.label, reason }));
+};
 const stepName = row => row.name.split(' · ')[0];
 /**
  * The closing summary of the lanes. Each clip's own lines were written to the log when its probe ended, so a later failure loses
  * none of them. A phase reading is `{ clips: [{ label, probe }], prompt }`.
  */
 export function videoResults(rows) {
-  const lines = ['Headset video probe: Meta\'s capture service over the run\'s adb link. Each clip is copied into this result and its original stays on the headset; nothing here is a product capture route.',
+  const lines = ['Headset video probe: Meta\'s capture service over the run\'s adb link. A copied clip is kept in this result and its original stays on the headset; nothing here is a product capture route.',
     'Answers are bounded and leave out the link\'s address and serial. Eye identity and the room in MR are not decided by the test: the kept frame and clip are for a person to look at.'];
   const summary = [];
   for (const row of rows) {
     if (row.skipped) { lines.push('', `${row.name}: skipped, ${row.skipped}`); summary.push(`${stepName(row)} skipped`); continue; }
     if (row.movedOn) lines.push('', `${row.name}: moved on by the person, so this is not a measured result.`);
-    if (!row.drawn) { lines.push('', `${row.name}: no immersive frame was drawn`); continue; }
+    if (!row.drawn) {
+      lines.push('', `${row.name}: no immersive frame was drawn`);
+      for (const item of notTaken(row)) { lines.push(`    ${item.label}: not measured (${item.reason})`); summary.push(`${stepName(row)} ${item.label}: not measured`); }
+      continue;
+    }
     lines.push('', `${row.name}: ${row.through}`);
+    for (const item of notTaken(row)) {
+      lines.push(`    ${item.label}: not measured (${item.reason})`);
+      summary.push(`${stepName(row)} ${item.label}: not measured`);
+    }
     for (const item of clipsOf(row)) {
       const result = classify(item.label, item.probe);
       lines.push(`    ${item.label}: ${result.faults.length ? 'broken' : result.missing.length ? `not measured (${result.missing[0].replace(`${item.label}: `, '')})` : `recorded, ${item.probe.used}`}`);
       summary.push(`${stepName(row)} ${item.label}: ${result.faults.length ? 'broken' : result.missing.length ? 'not measured' : `recorded, ${item.probe.used}`}`);
     }
     const prompt = (row.phases ?? []).map(phase => phase.reading?.prompt).find(Boolean);
-    lines.push(`    Prompt on the headset: ${prompt ? `${prompt.answer}${prompt.seen.length ? ` (clips watched: ${prompt.seen.join(', ')})` : ''}${prompt.unseen.length ? `; not observed: ${prompt.unseen.join(', ')}` : ''}` : 'Unobserved (no clip was recorded and decoded)'}; the focus lines show only package names and cannot rule out a brief prompt`);
+    lines.push(`    Prompt on the headset: ${prompt ? `${prompt.answer}${prompt.seen.length ? ` (answer given after clips eligible to watch: ${prompt.seen.join(', ')})` : ''}${prompt.unseen.length ? `; no answer for: ${prompt.unseen.join(', ')}` : ''}` : 'Unobserved (no clip was recorded and decoded)'}; the focus lines show only package names and cannot rule out a brief prompt`);
     lines.push('    Not exercised: a cable pulled mid-recording, a Wi-Fi drop, the recording cap and Stop during a handoff between two clips');
   }
   lines.push('', `Summary: ${summary.join('; ') || 'nothing recorded'}.`);
@@ -112,7 +129,8 @@ export function videoResults(rows) {
 export const videoFaults = rows => rows.flatMap(row => clipsOf(row).flatMap(item => classify(item.label, item.probe).faults.map(text => `${stepName(row)} ${text}`)));
 /** Every lane skipped and every clip that could not be measured. */
 export const videoGaps = rows => rows.flatMap(row => row.skipped ? [`${stepName(row)}: skipped.`]
-  : clipsOf(row).flatMap(item => classify(item.label, item.probe).missing.map(text => `${stepName(row)} ${text}.`)));
+  : [...notTaken(row).map(item => `${stepName(row)} ${item.label}: ${item.reason}.`),
+    ...clipsOf(row).flatMap(item => classify(item.label, item.probe).missing.map(text => `${stepName(row)} ${text}.`))]);
 
 /** The probe that stands in for a call that failed, so the clip is named in the log as not measured. */
 const failed = message => ({ error: message, attempts: [], files: [], focus: {}, ambiguous: [] });
@@ -143,7 +161,8 @@ export async function headsetVideoCheck(run, options, { step, api, ask, begin, w
         const all = plan.clips.map(item => item.label), seen = all.filter(label => observed(taken.find(item => item.label === label)?.probe ?? failed('')));
         // The wearer is asked only when a decoded clip was recorded, and the answer names only those clips.
         const answer = seen.length ? await ask('Did the headset show a prompt during the clips?', YES_NO) : null;
-        reading.prompt = { answer: answer === null ? 'Unobserved' : isYes(answer) ? 'Yes' : 'No', seen: answer === null ? [] : seen, unseen: all.filter(label => answer === null || !seen.includes(label)) };
+        const verdict = answer === null ? 'Unobserved' : isYes(answer) ? 'Yes' : /^no\b/i.test(String(answer).trim()) ? 'No' : 'Unobserved';
+        reading.prompt = { answer: verdict, seen: verdict === 'Unobserved' ? [] : seen, unseen: all.filter(label => verdict === 'Unobserved' || !seen.includes(label)) };
       }
       return reading;
     } }));

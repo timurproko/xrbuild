@@ -1,5 +1,5 @@
 // A stand-in for Meta's capture service on a Quest, answering the adb calls the video probe makes. No real headset is used:
-// it follows a virtual clock, so a three-minute cap passes in no time.
+// it follows a virtual clock, so a recording's wait passes in no time.
 import { writeFileSync } from 'node:fs';
 import type { AdbResult, AdbRun } from '../../src/headset-adb.ts';
 import { VIDEO_FOLDER } from '../../src/headset-video-probe.ts';
@@ -14,6 +14,10 @@ export class StandInCapture {
   /** The service accepts a start and records nothing. */
   silent = false;
   stopRefused = false;
+  /** The start is accepted and the recording begins, but the reply never arrives: adb timed out. */
+  startTimesOut = false;
+  /** A second capture's file appears beside the clip once recording starts. */
+  startAddsFile = false;
   pullFails = false;
   /** The file keeps growing, so it never looks finished. */
   growing = false;
@@ -70,6 +74,8 @@ export class StandInCapture {
       if (flags.includes('START_INTERNAL_CAPTURE_TO_DISK')) {
         if (this.refuse.has(flags[0])) return ok('Error: app is in background uid null\r\n');
         if (!this.silent && !this.recording) this.begin();
+        if (this.startAddsFile) this.files.set('Video-other-capture.mp4', dummyClip());
+        if (this.startTimesOut) return { code: -1, stdout: '', stderr: '', transportFailure: 'timeout' };
         return ok('Starting service: Intent { act=START_INTERNAL_CAPTURE_TO_DISK }\r\n');
       }
       if (flags.includes('STOP_INTERNAL_CAPTURE_TO_DISK')) { if (!this.stopRefused) this.recording = false; return ok('Starting service: Intent { act=STOP_INTERNAL_CAPTURE_TO_DISK }\r\n'); }

@@ -2278,7 +2278,7 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
     if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
     if (route === '/api/projects') return send({ projects: [project] });
     if (route === '/api/hands/presets') return send({ presets: [], selected: 'default', revision: 'h1' });
-    if (route === '/api/screenshots/headset-video-probe' && req.method === 'POST') { VIDEO_CALLS.push(body); if (VIDEO_CALLS.length === videoFailsAt) return send({ error: 'The link ended.' }, 409); return send(VIDEO_PROBE); }
+    if (route === '/api/screenshots/headset-video-probe' && req.method === 'POST') { VIDEO_CALLS.push(body); if (VIDEO_CALLS.length === videoFailsAt) return send({ error: 'The link ended.' }, 409); return send({ ...VIDEO_PROBE, folder: `media/${body.label}` }); }
     if (route === '/api/projects/launcher/portable-run/platform/headset') return send({ values: { general: { mode: 'mr', inputs: ['hand', 'controller'] } } });
     if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
       id = body.folder; copy = path.join(root, 'projects/unsorted', id, 'index.html');
@@ -2325,7 +2325,7 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
   t.after(() => new Promise(resolve => { for (const socket of sockets) socket.destroy(); server.close(resolve); }));
   const out = await temporaryDirectory(t, { prefix: 'pc-quest-wait-log' });
   // A Debug Tests-only check is not on the console, so its options are what the panel passes.
-  const port = String(server.address().port), options = ['eyes', 'hvideo', 'webxr-hands', 'pointer-input', 'pointer-models', 'voice-microphone'].includes(check) || seconds !== null ? { check, part, app: 'launcher', port: Number(port), out, render: null, tracking: null, step: null, seconds }
+  const port = String(server.address().port), options = ['eyes', 'hvideo', 'hvideo-wifi', 'webxr-hands', 'pointer-input', 'pointer-models', 'voice-microphone'].includes(check) || seconds !== null ? { check, part, app: 'launcher', port: Number(port), out, render: null, tracking: null, step: null, seconds }
     : optionsFor([check, '--part', part, '--app', 'launcher', '--port', port, '--out', out]);
   return { out, run: async io => executeCheck(await withPrepared({ ...options, id: 'quest-wait', part, platform: 'headset' }, true), { ownedOnly: true, ...io }) };
 }
@@ -2394,7 +2394,9 @@ test('the Headset video probe test sends each clip its own label, logs each clip
   assert.equal(new Set(VIDEO_CALLS.map(call => call.label)).size, 3);
   assert.equal(log.match(/Tried foreground-1080: exit 0: Starting service; recording/g).length, 3);
   assert.match(log, /Source of foreground-1080: stand-in source/);
-  assert.match(log, /Prompt on the headset: No \(clips watched: MR clip, MR short, VR clip\)/);
+  assert.match(log, /Prompt on the headset: No \(answer given after clips eligible to watch: MR clip, MR short, VR clip\)/);
+  assert.match(log, /File: stand-in\.mp4\n.*On the headset: \/sdcard\/Oculus\/VideoShots\/stand-in\.mp4, left in place/s);
+  assert.match(log, /Copy in this result: media\/cable-mr-clip-[a-z0-9]+\/stand-in\.mp4/);
   assert.match(log, /Playback: decoded/);
   assert.doesNotMatch(log, /Room in MR|one view/);
 });
@@ -2420,7 +2422,28 @@ test('a clip whose call failed is named as not measured, and the wearer\'s answe
   const log = fs.readFileSync(file, 'utf8');
   assert.match(log, /Cable MR short:\n\s+Probe: POST .* answered 409: The link ended\./);
   assert.match(log, /MR short: not measured/);
-  assert.match(log, /Prompt on the headset: Yes \(clips watched: MR clip, VR clip\); not observed: MR short/);
+  assert.match(log, /Prompt on the headset: Yes \(answer given after clips eligible to watch: MR clip, VR clip\); no answer for: MR short/);
+});
+
+test('an answer that is neither Yes nor No is kept as Unobserved, never as No', async t => {
+  VIDEO_CALLS.length = 0;
+  const switchable = { ...QUEST_DRAWN, headset: { ...QUEST_DRAWN.headset, modeAvailable: true } };
+  const panel = await questPanel(t, { launch: 'immediate', check: 'hvideo', part: 'cable', seconds: 1, states: [switchable] });
+  const [file] = await panel.run({ instruction: () => {}, answer: async () => 'Could not tell', reading: () => {} });
+  const log = fs.readFileSync(file, 'utf8');
+  assert.match(log, /Prompt on the headset: Unobserved; no answer for: MR clip, MR short, VR clip/);
+});
+
+test('the Wi-Fi test runs its own lane, sends each clip over Wi-Fi and logs it under Wi-Fi', async t => {
+  VIDEO_CALLS.length = 0;
+  const switchable = { ...QUEST_DRAWN, headset: { ...QUEST_DRAWN.headset, modeAvailable: true } };
+  const panel = await questPanel(t, { launch: 'immediate', check: 'hvideo-wifi', part: 'all', seconds: 1, states: [switchable] });
+  const [file] = await panel.run({ instruction: () => {}, answer: async (question, choices) => choices[0], reading: () => {} });
+  const log = fs.readFileSync(file, 'utf8');
+  assert.deepEqual(VIDEO_CALLS.map(call => call.connection), ['wifi', 'wifi', 'wifi']);
+  assert.ok(VIDEO_CALLS.every(call => /^wifi-/.test(call.label)), JSON.stringify(VIDEO_CALLS));
+  assert.match(log, /Wi-Fi MR clip:/);
+  assert.doesNotMatch(log, /Cable MR clip:/);
 });
 
 test('when the launch ends, the recovery question shows the panel\'s own reason, not the general one', async t => {

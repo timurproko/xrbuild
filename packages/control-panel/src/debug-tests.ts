@@ -66,6 +66,7 @@ const setupItem = ({ id, label, state, detail, installable, termsUrl, update }: 
 type Ports = { playMs?: number; /** The panel's app run as the Apps page reads it, for the test's status word and dot. */ appRun?(): NonNullable<CheckRun['appRun']>; prerequisites?: PrerequisitePorts;
   /** What a test copies, builds, installs or verifies before Play, as Prerequisites rows; only with `prerequisites`. */ preparation?: PreparationPorts; /** Where a test's builds are read; without it, a test lists none. */ builds?: BuildPorts; core: string; port: number; archive: TestArchive; busy(): boolean; changed(run: string): void; log(text: string): void; available(): Promise<boolean>;
   /** Holds the host for a test; `browser` is where its Browser launches open. */ hold(browser?: string | null): () => void;
+  /** Ends and awaits anything the running test started that still writes to its result, such as a video probe. */ settle?(): Promise<void>;
   /** The program holding the connection from a client port, or null when it cannot be read. */ requester?(clientPort: number): Promise<string | null>;
   /** The panel's Output lines since a time, for the report of a headset run. */ outputLines?(since: number): { at: number; line: string }[];
   /** Ends a capture still recording when the run ends. */ endCaptures?(signal: AbortSignal): Promise<void> };
@@ -437,6 +438,7 @@ export class DebugTests {
       if (journalError) throw journalError;
       // A failed run keeps its reason and the panel's Output lines, so the report alone says why a headset check gave up.
       const output = this.ports.outputLines?.(run.start) ?? [];
+      await until(play.save, async () => { await this.ports.settle?.(); });
       await until(play.save, () => archive.finish({...run,status:'Done'}, observations, events, { ...(run.outcome === 'recorded' ? {} : { reason: run.instruction.replace(/[A-Za-z]:[\\/][^\s'"]*/g, '[path]') }), ...(output.length ? { output } : {}) }, play.save));
     }
   }

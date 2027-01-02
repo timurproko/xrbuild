@@ -17,7 +17,7 @@ export interface VideoProbePort {
   /** Ends when the owning test, its run or the request ends. */
   signal?: AbortSignal;
 }
-export interface VideoProbeAnswer extends VideoProbe { connection: 'cable' | 'wifi'; tools: boolean; files: ProbedFile[] }
+export interface VideoProbeAnswer extends VideoProbe { connection: 'cable' | 'wifi'; tools: boolean; /** Where the copies are, relative to the test's result. */ folder: string; files: ProbedFile[] }
 
 const exists = (file: string) => fs.stat(file).then(stats => stats.isFile(), () => false);
 
@@ -36,16 +36,17 @@ export async function runVideoProbe(port: VideoProbePort, body: unknown): Promis
   const copied = result.files.some(file => file.path);
   const folder = copied ? await port.tools() : null, ffmpeg = folder && path.join(folder, 'ffmpeg.exe'), ffprobe = folder && path.join(folder, 'ffprobe.exe');
   const tools = !!ffmpeg && !!ffprobe && await exists(ffmpeg) && await exists(ffprobe);
+  const signal = port.signal;
   for (const file of result.files) {
     if (!file.path) continue;
-    if (!tools || port.signal?.aborted) { file.clip = { playback: 'unverified' }; continue; }
-    const read = await probeClip(ffprobe!, file.path), decoded = read ? await decodeClip(ffmpeg!, file.path) : { ok: false, problem: 'FFprobe could not read the file' };
-    file.clip = { ...read, playback: decoded.ok ? 'decoded' : 'failed', ...(decoded.ok ? {} : { problem: decoded.problem }) };
-    if (!decoded.ok) continue;
-    const seconds = read?.durationMs ? Math.min(1, read.durationMs / 2000) : 0;
-    file.frame = await clipFrame(ffmpeg!, file.path, seconds) ?? undefined;
+    if (!tools) { file.clip = { playback: 'unverified' }; continue; }
+    // A tool that did not finish (cancelled, timed out, could not start) leaves the clip unverified, never broken.
+    const read = await probeClip(ffprobe!, file.path, signal), decoded = read === 'unavailable' ? { ok: false, unavailable: true, problem: 'FFprobe did not finish' } : read ? await decodeClip(ffmpeg!, file.path, signal) : { ok: false, problem: 'FFprobe could not read the file' };
+    file.clip = { ...(read === 'unavailable' ? {} : read), playback: decoded.ok ? 'decoded' : decoded.unavailable ? 'unverified' : 'failed', ...(decoded.ok ? {} : { problem: decoded.problem }) };
+    if (!decoded.ok || read === 'unavailable' || !read) continue;
+    file.frame = await clipFrame(ffmpeg!, file.path, read.durationMs ? Math.min(1, read.durationMs / 2000) : 0, signal) ?? undefined;
     if (file.frame && !await fs.stat(file.frame).then(stats => stats.size > 0, () => false)) file.frame = undefined;
     if (!file.frame) file.frameProblem = 'FFmpeg decoded the clip but saved no frame';
   }
-  return { ...result, connection, tools };
+  return { ...result, connection, tools, folder: `media/${label}` };
 }

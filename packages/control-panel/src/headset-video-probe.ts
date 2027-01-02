@@ -2,7 +2,7 @@
 // tries a short fixed list of start commands in order, and reports exactly what the headset answered and what file came of it.
 // It is no product capture route: Headset video in the app stays unavailable until a probe log proves one.
 // It changes no device property, pairing or mode, never records the generic Android screen, and leaves every file on the headset: it copies the one clip its own recording made and deletes nothing.
-import { execFile } from 'node:child_process';
+import { execFile as spawnFile, type ExecFileOptions } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { AdbRun, AdbResult } from './headset-adb.ts';
@@ -112,11 +112,13 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
 
   // Stop is sent only for a recording this probe started and then saw recording; its clip is the first new file after that.
   let seen = false, clipName: string | null = null;
-  const claim = async () => { clipName ??= (await fresh()).sort()[0] ?? null; };
+  const names = new Set<string>();
+  const claim = async () => { for (const name of (await fresh()).sort()) { names.add(name); clipName ??= name; } };
   for (const [index, candidate] of candidates.entries()) {
     if (aborted()) break;
     const asked = now(), reply = await shell(candidate.start);
-    const accepted = reply.code === 0 && !REFUSED.test(reply.stdout + reply.stderr);
+    // A start that timed out or died may still have begun recording, so it is waited on like an accepted one; only a clear refusal moves on to the next command.
+    const accepted = reply.transportFailure !== undefined || reply.code === 0 && !REFUSED.test(reply.stdout + reply.stderr);
     const attempt: ProbeAttempt = { id: candidate.id, source: candidate.source, answer: brief(reply, o.serial), started: false };
     probe.attempts.push(attempt); probe.untried = candidates.slice(index + 1).map(next => next.id);
     if (!accepted) continue;
@@ -156,7 +158,11 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
     finalized = stop.code === 0 && !REFUSED.test(stop.stdout + stop.stderr);
     if (!probe.endedBy) probe.endedBy = 'stop';
   }
-  if (aborted()) { probe.endedBy = 'aborted'; probe.fault = 'The test ended during the recording; its recording was stopped and the clip is left on the headset'; finalized = false; }
+  if (aborted()) {
+    probe.endedBy = 'aborted'; finalized = false;
+    const idleNow = await recording() === false;
+    probe.fault = `The test ended during the recording; ${idleNow ? 'its recording was stopped' : 'the recorder was not confirmed stopped'} and the clip is left on the headset`;
+  }
   else if (probe.endedBy === 'lost') { probe.fault = 'The recorder could not be read during the recording; it was not stopped and the clip is left on the headset'; finalized = false; }
   else {
     // A clip is finished once its file has held one size for two readings and the recorder reads idle.
@@ -173,6 +179,7 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
     finalized = finalized && steady && after === false && !aborted();
     if (!finalized && !probe.fault) probe.fault = 'The clip was not confirmed finished, so it was not copied';
   }
+  if (names.size > 1) { probe.fault ??= 'More than one new video file appeared, so none can be tied to this recording; none was copied'; probe.ambiguous = [...names]; clipName = null; }
   if (!clipName && !probe.fault) probe.fault = 'The headset recorded but left no video file';
   if (clipName) {
     const entry: ProbedFile = { name: clipName, bytes: await sizeOf(clipName), pulled: false };
@@ -181,7 +188,7 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
     else {
       await fs.mkdir(o.directory, { recursive: true });
       const target = path.join(o.directory, clipName);
-      const pulled = await o.run(['-s', o.serial, 'pull', `${VIDEO_FOLDER}/${clipName}`, target], { timeoutMs: copyMs });
+      const pulled = await o.run(['-s', o.serial, 'pull', `${VIDEO_FOLDER}/${clipName}`, target], { timeoutMs: copyMs, ...(o.signal ? { signal: o.signal } : {}) });
       if (pulled.code !== 0) entry.problem = `the file could not be copied (${brief(pulled, o.serial)})`;
       else {
         const local = await fs.stat(target).then(stats => stats.size, () => -1);
@@ -191,26 +198,39 @@ export async function probeVideo(o: ProbeOptions): Promise<VideoProbe> {
     }
   }
   // Anything else that appeared meanwhile is no proof of ownership: it is named and left alone.
-  probe.ambiguous = (await fresh()).filter(name => name !== clipName);
+  probe.ambiguous = [...new Set([...probe.ambiguous, ...(await fresh()).filter(name => name !== clipName)])];
   return probe;
 }
 
+/** A tool that could not finish (it did not start, was cancelled or timed out) says nothing of the file; only its own exit with a message does. */
+/** execFile that reports a program that cannot start through its callback: on Windows it can throw instead. */
+function execFile(file: string, args: string[], options: ExecFileOptions, done: (error: (Error & { code?: unknown }) | null, stdout: string, stderr: string) => void) {
+  try { spawnFile(file, args, { ...options, encoding: 'utf8' }, (error, stdout, stderr) => done(error, stdout, stderr)); }
+  catch (error) { done(error as Error, '', ''); }
+}
+const unfinished = (error: { code?: unknown } | null) => error !== null && typeof error.code !== 'number';
+
 /** One frame of a clip as a PNG beside it, decoded by the shipped FFmpeg, half way into a short clip and a second into a longer one. Null when it cannot be made. */
-export function clipFrame(ffmpeg: string, clip: string, atSeconds = 1): Promise<string | null> {
+export function clipFrame(ffmpeg: string, clip: string, atSeconds = 1, signal?: AbortSignal): Promise<string | null> {
   const png = clip.replace(/\.mp4$/i, '') + '.png';
-  return new Promise(resolve => execFile(ffmpeg, ['-y', '-v', 'error', '-ss', String(atSeconds), '-i', clip, '-frames:v', '1', '-vf', 'scale=480:-2', png], { windowsHide: true, timeout: 30_000 },
+  if (signal?.aborted) return Promise.resolve(null);
+  return new Promise(resolve => execFile(ffmpeg, ['-y', '-v', 'error', '-ss', String(atSeconds), '-i', clip, '-frames:v', '1', '-vf', 'scale=480:-2', png], { windowsHide: true, timeout: 30_000, ...(signal ? { signal } : {}) },
     error => resolve(error ? null : png)));
 }
 
-/** A bounded decode of the first seconds of a clip by the shipped FFmpeg: whether the video really plays, with what it said when it does not. */
-export function decodeClip(ffmpeg: string, clip: string): Promise<{ ok: boolean; problem?: string }> {
-  return new Promise(resolve => execFile(ffmpeg, ['-v', 'error', '-t', '20', '-i', clip, '-map', '0:v:0', '-f', 'null', '-'], { windowsHide: true, timeout: 60_000 },
-    (error, _out, stderr) => resolve(error || stderr.trim() ? { ok: false, problem: (stderr.trim().split(/\r?\n/)[0] ?? String(error)).replace(/[A-Za-z]:[\\/][^\s'"]*/g, '[path]').slice(0, 160) } : { ok: true })));
+/** A bounded decode of the first seconds of a clip by the shipped FFmpeg. `unavailable` means the tool did not finish, so nothing is known of the clip. */
+export function decodeClip(ffmpeg: string, clip: string, signal?: AbortSignal): Promise<{ ok: boolean; unavailable?: boolean; problem?: string }> {
+  if (signal?.aborted) return Promise.resolve({ ok: false, unavailable: true, problem: 'FFmpeg was cancelled' });
+  return new Promise(resolve => execFile(ffmpeg, ['-v', 'error', '-t', '20', '-i', clip, '-map', '0:v:0', '-f', 'null', '-'], { windowsHide: true, timeout: 60_000, ...(signal ? { signal } : {}) },
+    (error, _out, stderr) => resolve(unfinished(error) ? { ok: false, unavailable: true, problem: 'FFmpeg did not finish (cancelled, timed out or could not start)' }
+      : error || stderr.trim() ? { ok: false, problem: (stderr.trim().split(/\r?\n/)[0] ?? String(error)).replace(/[A-Za-z]:[\\/][^\s'"]*/g, '[path]').slice(0, 160) } : { ok: true })));
 }
 
-/** The shipped FFprobe's reading of a clip: the numbers a player would use, and the stereo tag when the file carries one. Null when it cannot read the file. */
-export function probeClip(ffprobe: string, clip: string): Promise<Pick<ClipReading, 'width' | 'height' | 'fps' | 'durationMs' | 'frames' | 'tracks' | 'stereo'> | null> {
-  return new Promise(resolve => execFile(ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', clip], { windowsHide: true, timeout: 30_000 }, (error, out) => {
+/** The shipped FFprobe's reading of a clip: the numbers a player would use, and the stereo tag when the file carries one. Null when it says the file cannot be read, 'unavailable' when it did not finish. */
+export function probeClip(ffprobe: string, clip: string, signal?: AbortSignal): Promise<Pick<ClipReading, 'width' | 'height' | 'fps' | 'durationMs' | 'frames' | 'tracks' | 'stereo'> | null | 'unavailable'> {
+  if (signal?.aborted) return Promise.resolve('unavailable');
+  return new Promise(resolve => execFile(ffprobe, ['-v', 'error', '-show_streams', '-of', 'json', clip], { windowsHide: true, timeout: 30_000, ...(signal ? { signal } : {}) }, (error, out) => {
+    if (unfinished(error)) return resolve('unavailable');
     if (error) return resolve(null);
     try {
       type Stream = { codec_type?: string; codec_name?: string; width?: number; height?: number; avg_frame_rate?: string; nb_frames?: string; duration?: string; side_data_list?: { side_data_type?: string; type?: string }[] };
