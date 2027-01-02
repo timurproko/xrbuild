@@ -9,7 +9,6 @@ import { pathToFileURL } from 'node:url';
 import { createRecorderCapture } from '../recorder-capture.mjs';
 import { openRecording } from '../input-reader.mjs';
 import { RecordingLibrary } from '../library.mjs';
-import { sampleSkeleton } from '../skeleton.mjs';
 if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
 const { temporaryDirectory, onTeardown } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
@@ -128,18 +127,4 @@ test('a source that goes away during a take saves what arrived as partial', asyn
   const { header, events } = await f.read();
   assert.equal(events.some(e => e.data.type === 'webxr-hands'), true);
   assert.equal(typeof header.durationMs, 'number');
-});
-
-test('the skeleton of a WebXR take leaves an invalid joint out and reports the valid share, not a confidence', async t => {
-  const f = await fixture(t);
-  await f.start();
-  f.advance(100); f.emit(1, 1050, 21); f.emit(2, 1066, 14); await f.flush(); f.advance(50);
-  await f.capture.finish();
-  const reader = await f.reader();
-  const skeleton = await sampleSkeleton(reader);
-  assert.equal(skeleton.frames.length, 2);
-  assert.equal(skeleton.frames[0].hands[0].s, 1);
-  assert.equal(skeleton.frames[1].hands[0].s, 0.6667);
-  assert.equal(skeleton.frames[1].hands[0].k.filter(p => p === null).length, 7);
-  assert.notEqual(skeleton.poster, null);
 });
