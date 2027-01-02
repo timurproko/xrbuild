@@ -4,11 +4,12 @@ import { renderDetail } from '../workflow.js';
  * The microphones of the computer this page runs on, for a library setting of kind `device` with source `audio-input`.
  * Names are read from the browser and kept in memory only: they are never sent to the server, logged or stored here.
  * A browser hides names until a page has been allowed to use the microphone, so `named` is false until it was. The person's
- * own opening of the dropdown asks the browser (askOnOpening); loading the page never does.
+ * own opening of the dropdown asks the browser (askOnOpening), and so does the dropdown's Refresh (refreshAudioInputs);
+ * loading the page never does.
  */
 
 export interface AudioInputs {
-  /** Loading until the first reading only: a later reading keeps the last list drawn and the dropdown open. */
+  /** Loading until the first reading and while Refresh runs: any other reading keeps the last list drawn and the dropdown open. */
   state: 'idle' | 'loading' | 'ready';
   names: string[];
   named: boolean;
@@ -57,9 +58,21 @@ async function askForNames() {
     try { await read(); } finally { stream.getTracks().forEach(track => track.stop()); }
   } catch {
     // A refused question leaves the permission denied; one the person only closed is asked again at the next opening.
-    inputs = { ...inputs, refusal: (await permission())?.state === 'denied' ? 'refused' : 'closed' };
+    inputs = { ...inputs, state: 'ready', refusal: (await permission())?.state === 'denied' ? 'refused' : 'closed' };
     renderDetail();
   } finally { asking = false; }
+}
+
+/**
+ * The dropdown's Refresh: while the names are hidden and the browser may still ask, also after the person closed its
+ * question, it asks for the microphone and then reads the list; otherwise it only reads the list again. After a refusal the
+ * browser asks no more, so the line under the dropdown keeps saying how to allow it. The dropdown shows Refreshing meanwhile.
+ */
+export async function refreshAudioInputs() {
+  if (asking) return;
+  inputs = { ...inputs, state: 'loading' };
+  renderDetail();
+  if (!inputs.named && inputs.refusal !== 'refused') await askForNames(); else await read();
 }
 
 const OPENING_KEYS = ['ArrowDown', 'ArrowUp', 'Enter', ' '];

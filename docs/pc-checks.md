@@ -99,7 +99,7 @@ Every wait says nothing is needed from you and counts down with no buttons. The 
 
 ### Voice microphone in the headset
 
-**Voice microphone in the headset** runs from **Debug → Test** only, because only the wearer can hear the room. It needs the `headset` check's set-up and a Voice Assistant app. It starts a test copy on the Quest over the cable and changes no settings. It asks whether the status says Listening, whether the words appear after saying "continue", whether the app moves on, and whether holding V or the microphone button while saying "go back" goes back. A headset opens its own microphone, so the app's Microphone setting offers System default alone there. The answers are in the report; the log holds the session each question was asked in. The copy is kept for the next test.
+**Voice microphone in the headset** runs from **Debug → Test** only, because only the wearer can hear the room. It needs the `headset` check's set-up and a Voice Assistant app. It starts a test copy on the Quest over the cable and changes no settings. It asks whether the status says Listening, whether the words appear after saying "continue", whether the app moves on, and whether holding V or the microphone button while saying "go back" goes back. A headset opens its own microphone, so the app's Microphone setting shows Headset microphone there, disabled. The answers are in the report; the log holds the session each question was asked in. The copy is kept for the next test.
 
 ### Voice Assistant on Quest 2
 

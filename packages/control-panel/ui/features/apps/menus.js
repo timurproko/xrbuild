@@ -1,6 +1,7 @@
 // Apps page script: menus.
 import { openFloating } from '../../design-system/design-system.js';
-import { mountDisplayMenu, mountIconMenu, mountProjectMenu, mountSectionMenu, updateIconMenu } from './page-menus.tsx';
+import { mountAudioInputMenu, mountDisplayMenu, mountIconMenu, mountProjectMenu, mountSectionMenu, updateIconMenu } from './page-menus.tsx';
+import { refreshAudioInputs } from './run-params/audio-inputs.ts';
 import { createVersionMenu } from '../shell/version-menu.js';
 import { versionFieldProblem } from '../../shared/models/package-version.ts';
 import { menuKeyboard } from '../shell/navigation.js';
@@ -180,6 +181,29 @@ function startRename(id) {
   renderProjects(true);
 }
 
+// The microphone list the open menu belongs to, by its field name: Refresh redraws the dropdown, so the keyboard's focus
+// goes back to the one drawn then.
+let audioInputField = '';
+const audioInputButton = () => document.querySelector(`#detail [name="${CSS.escape(audioInputField)}"]`)?.closest('.dropdown')?.querySelector('.dropdown-btn');
+
+/**
+ * A microphone list's menu, Refresh: right-click the dropdown, or the context-menu key or Shift+F10 on it. `event` is the
+ * dropdown's own contextmenu or keydown.
+ */
+export function openAudioInputMenu(event) {
+  const keyboard = event.type === 'keydown';
+  if (keyboard && !(event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) return;
+  const owner = event.currentTarget, button = owner.querySelector('.dropdown-btn');
+  if (!button || button.disabled) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeMenu();
+  audioInputField = owner.querySelector('input[type="hidden"]')?.name ?? '';
+  const box = button.getBoundingClientRect(), menu = $('#audio-input-menu');
+  placeMenu(menu, keyboard || !event.clientX ? box.left : event.clientX, keyboard || !event.clientY ? box.bottom : event.clientY);
+  if (keyboard) menu.querySelector('[role="menuitem"]')?.focus();
+}
+
 export let wireVersionField;
 
 export function init() {
@@ -274,6 +298,15 @@ mountDisplayMenu($('#display-menu'), action(async () => {
   // A screen that is gone stays chosen, shown as not available, until the person chooses another one.
   renderDetail(false);
 }));
+
+mountAudioInputMenu($('#audio-input-menu'), action(async () => {
+  const keyboard = !!document.activeElement?.closest('#audio-input-menu');
+  closeMenu();
+  await refreshAudioInputs();
+  if (keyboard) audioInputButton()?.focus();
+}));
+
+$('#audio-input-menu').addEventListener('keydown', (event) => menuKeyboard(event, $('#audio-input-menu'), () => { closeMenu(); audioInputButton()?.focus(); }));
 
 mountProjectMenu($('#ctx-menu'), (act, button) => {
   const id = $('#ctx-menu').dataset.project;

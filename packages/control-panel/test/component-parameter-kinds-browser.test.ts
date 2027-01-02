@@ -4,6 +4,7 @@ import { parameterKindsFixture, KINDS } from './component-parameter-kinds.fixtur
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
+import { runSettingsClient } from './run-settings.client.ts';
 
 const field = (name: string) => `[name="componentSettings.${KINDS}.${name}"]`;
 
@@ -88,8 +89,17 @@ test('a microphone setting lists System default first, then this computer\'s mic
   });
 });
 
+// The browser hides names until the page may use the microphone; each question waits for window.answer(allowed, permission).
+const MICROPHONE_QUESTION = `window.micAsks=0;window.micStops=0;window.micState='prompt';let allowed=false;
+  window.mics=[['default','Default - Desk USB'],['a','Microphone (Elgato Wave:3 MK.2) (0fd9:00ca)'],['b','Desk USB']];
+  const status=Object.defineProperty(new EventTarget(),'state',{get:()=>window.micState}),query=navigator.permissions.query.bind(navigator.permissions);
+  Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async d=>d.name==='microphone'?status:query(d)}});
+  Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:Object.assign(new EventTarget(),{
+    enumerateDevices:async()=>mics.map(([deviceId,label])=>({kind:'audioinput',deviceId,label:allowed?label:''})),
+    getUserMedia:()=>{micAsks++;return new Promise((resolve,reject)=>{window.answer=(yes,state)=>{window.micState=state;if(yes){allowed=true;resolve({getTracks:()=>[{stop(){micStops++}}]});}else reject(new DOMException('Permission denied','NotAllowedError'));};});}})});`;
+
 // Reported: on Headset, Audio showed a warning dot for the microphone chosen on this computer. A headset uses its own
-// microphone, so the choice stays without being marked not connected.
+// microphone, so the list shows that and keeps the choice without marking it not connected.
 test('on Headset a microphone chosen on this computer is not marked not connected', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await parameterKindsFixture(t);
   // A packager that declares the WebXR target, which the panel lists as a headset platform.
@@ -106,7 +116,7 @@ test('on Headset a microphone chosen on this computer is not marked not connecte
       enumerateDevices: async () => [['default', 'Default - Built-in'], ['b', 'Desk USB']].map(([deviceId, label]) => ({ kind: 'audioinput', deviceId, label })),
       getUserMedia: async () => ({ getTracks: () => [] }) }) })`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
-    await until(`${label} === 'Old headset'`);
+    await until(`${label} === 'Headset microphone'`);
     assert.equal(await evaluate(`document.querySelector('#component-settings').textContent.includes('not connected')`), false);
   });
 });
@@ -117,14 +127,7 @@ test('the first opening of a microphone list asks the browser for names and fill
   const f = await parameterKindsFixture(t);
   await withBrowser(async ({ evaluate, navigate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
-    // The browser hides names until the page may use the microphone; each question waits for window.answer(allowed, permission).
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.micAsks=0;window.micStops=0;window.micState='prompt';let allowed=false;
-      window.mics=[['default','Default - Desk USB'],['a','Microphone (Elgato Wave:3 MK.2) (0fd9:00ca)'],['b','Desk USB']];
-      const status=Object.defineProperty(new EventTarget(),'state',{get:()=>window.micState}),query=navigator.permissions.query.bind(navigator.permissions);
-      Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async d=>d.name==='microphone'?status:query(d)}});
-      Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:Object.assign(new EventTarget(),{
-        enumerateDevices:async()=>mics.map(([deviceId,label])=>({kind:'audioinput',deviceId,label:allowed?label:''})),
-        getUserMedia:()=>{micAsks++;return new Promise((resolve,reject)=>{window.answer=(yes,state)=>{window.micState=state;if(yes){allowed=true;resolve({getTracks:()=>[{stop(){micStops++}}]});}else reject(new DOMException('Permission denied','NotAllowedError'));};});}})});` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: MICROPHONE_QUESTION });
     const mic = `[name="componentSettings.${KINDS}.microphone"]`, button = `document.querySelector('${mic}').closest('.dropdown').querySelector('.dropdown-btn')`;
     const shown = `[...document.querySelectorAll('.dropdown-list [role=option]')].map(o => o.textContent.trim())`;
     const hint = `(${button}.closest('.ds-field-label').querySelector('.ds-help')?.textContent ?? null)`;
@@ -184,4 +187,135 @@ test('the first opening of a microphone list asks the browser for names and fill
     await open();
     assert.equal(await evaluate('micAsks'), 1, 'a refused question is not asked again');
   });
+});
+
+// Reported: the microphones were not listed and nothing asked for them. Right-clicking the list, or its context-menu key,
+// opens a menu with Refresh: while names are hidden it asks the browser, also after the person closed the question, and
+// once they show it only reads the list again. After a refusal the browser asks no more, so the line keeps saying how.
+test('a microphone list\'s Refresh asks the browser while names are hidden, also after a closed question, and only reads the list again once they show', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const f = await parameterKindsFixture(t);
+  await withBrowser(async ({ evaluate, navigate, send }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: MICROPHONE_QUESTION });
+    const mic = `[name="componentSettings.${KINDS}.microphone"]`, button = `document.querySelector('${mic}').closest('.dropdown').querySelector('.dropdown-btn')`;
+    const menu = `document.querySelector('#audio-input-menu')`, shown = `[...document.querySelectorAll('.dropdown-list [role=option]')].map(o => o.textContent.trim())`;
+    const hint = `(${button}.closest('.ds-field-label').querySelector('.ds-help')?.textContent ?? null)`;
+    const field = () => evaluate(`[${button}.textContent.trim(), ${button}.disabled]`);
+    const key = (key: string, code: string, windowsVirtualKeyCode: number, modifiers = 0) => send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode, modifiers });
+    const load = async () => {
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+      await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
+      await until(`!!document.querySelector('${mic}') && !${button}.disabled`);
+    };
+    const refresh = async () => {
+      const at = await evaluate(`(async () => { ${button}.scrollIntoView({ block: 'center' }); await new Promise(requestAnimationFrame); const r = ${button}.getBoundingClientRect(); return { x: r.x + 30, y: r.y + r.height / 2 }; })()`);
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'right', clickCount: 1 });
+      await until(`!${menu}.hidden`);
+      assert.deepEqual(await evaluate(`[${button}.getAttribute('aria-expanded'), [...${menu}.querySelectorAll('[role=menuitem]')].map(item => item.textContent)]`), ['false', ['Refresh']]);
+      await evaluate(`${menu}.querySelector('[data-act="refresh-audio-inputs"]').click()`);
+      await until(`${menu}.hidden`);
+    };
+    const open = async () => { await evaluate(`${button}.click()`); await until(`${button}.getAttribute('aria-expanded') === 'true'`); };
+    const close = async () => { await key('Escape', 'Escape', 27); await until(`${button}.getAttribute('aria-expanded') === 'false'`); };
+
+    await load();
+    await refresh();
+    assert.equal(await evaluate('micAsks'), 1, 'Refresh asks while the names are hidden');
+    assert.deepEqual(await field(), ['Refreshing', true], 'the list shows Refreshing while the question waits');
+    await evaluate(`answer(false, 'prompt')`);
+    await until(`${hint} === 'No names until the microphone is allowed. Open the list to allow it.'`);
+    assert.deepEqual(await field(), ['System default', false]);
+    // The question was closed: Refresh asks again, and Allow fills the list and releases the microphone.
+    await refresh();
+    assert.equal(await evaluate('micAsks'), 2, 'Refresh asks again after a closed question');
+    await evaluate(`answer(true, 'granted')`);
+    await until(`!${button}.disabled`);
+    await open();
+    assert.deepEqual([await evaluate(shown), await evaluate('micStops'), await evaluate(hint)], [['System default', 'Elgato Wave:3 MK.2', 'Desk USB'], 1, null]);
+    await close();
+    // Names shown: a microphone the browser did not announce is listed after Refresh, with no question.
+    await evaluate(`mics = [...mics, ['c', 'Microphone (Studio Mic)']]`);
+    await refresh();
+    await until(`!${button}.disabled`);
+    await open();
+    assert.deepEqual([await evaluate(shown), await evaluate('micAsks')], [['System default', 'Elgato Wave:3 MK.2', 'Desk USB', 'Studio Mic'], 2]);
+    await close();
+    // Shift+F10 on the dropdown opens the same menu on Refresh; Escape closes it and returns to the dropdown.
+    await evaluate(`${button}.focus()`);
+    await key('F10', 'F10', 121, 8);
+    await until(`!${menu}.hidden && document.activeElement === ${menu}.querySelector('[data-act="refresh-audio-inputs"]')`);
+    await key('Escape', 'Escape', 27);
+    await until(`${menu}.hidden && document.activeElement === ${button}`);
+
+    // Refused: Refresh only reads the list again, and the line about the address bar stays.
+    await load();
+    await open();
+    await evaluate(`answer(false, 'denied')`);
+    await until(`${hint} === 'No names: the microphone is blocked. Allow it from the address bar.'`);
+    await close();
+    await refresh();
+    await until(`!${button}.disabled`);
+    assert.deepEqual([await evaluate('micAsks'), await evaluate(hint)], [1, 'No names: the microphone is blocked. Allow it from the address bar.']);
+  });
+});
+
+// Reported: on Headset the Microphone list offered System default alone, which read as if no microphone was found. A
+// headset run uses the headset's own microphone, so the list says so, cannot change and has no menu; Desktop keeps the
+// computer's choice.
+test('on Headset a microphone setting shows the headset\'s own microphone, disabled and without a menu, and keeps the computer\'s choice for Desktop', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const f = await parameterKindsFixture(t), before = await f.get(), full = 'device:Microphone (Elgato Wave:3 MK.2) (0fd9:00ca)';
+  f.server.panel.packagers = { found: [{ dir: f.core, packager: { name: 'headset', label: 'Headset', target: 'webxr', standalone: false, needs: { built: true }, identityFields: [], validate: () => [],
+    build: async () => { throw new Error('No builds in this fixture'); } } as any, run: HEADSET_DECLARATION }], problems: [] };
+  await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...before.manifest, componentSettings: { [KINDS]: { microphone: full } } }, mtimeMs: before.manifestMtimeMs });
+  await withBrowser(async ({ evaluate, navigate, send }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: MICROPHONE_QUESTION });
+    const mic = `[name="componentSettings.${KINDS}.microphone"]`, button = `document.querySelector('${mic}').closest('.dropdown').querySelector('.dropdown-btn')`;
+    const platform = async (choice: string) => {
+      await evaluate(`document.querySelector('.platform-options [data-choice="${choice}"]').click()`);
+      await until(`!!document.querySelector('.platform-options [data-choice="${choice}"][aria-pressed="true"]')`);
+    };
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
+    await until(`!!document.querySelector('${mic}') && !!document.querySelector('.platform-options [data-choice="webxr:headset"]')`);
+    await platform('webxr:headset');
+    await until(`${button}.textContent.trim() === 'Headset microphone'`);
+    assert.deepEqual(await evaluate(`[${button}.disabled, document.querySelector('${mic}').value, ${button}.closest('.ds-field-label').querySelector('.ds-help')?.textContent ?? null,
+      document.querySelector('#app-tab-library-bundled-parameter-kinds').dataset.dot ?? null, micAsks]`), [true, full, null, null, 0], 'no question, line or warning, and the saved choice stays');
+    const at = await evaluate(`(async () => { ${button}.scrollIntoView({ block: 'center' }); await new Promise(requestAnimationFrame); const r = ${button}.getBoundingClientRect(); return { x: r.x + 30, y: r.y + r.height / 2 }; })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'right', clickCount: 1 });
+    await sleep(300);
+    assert.equal(await evaluate(`document.querySelector('#audio-input-menu').hidden`), true, 'no Refresh on Headset');
+    await platform('host:');
+    await until(`${button}.textContent.trim() === 'Elgato Wave:3 MK.2' && !${button}.disabled`);
+    assert.equal((await f.get()).manifest.componentSettings[KINDS].microphone, full);
+  });
+});
+
+// Asked for: in Chrome itself, not a stand-in, the first opening with Desktop and with Browser asks for the microphone and
+// the list fills once it is allowed. Each platform gets a Chrome of its own, so its opening is the first. Chrome's fake
+// microphone stands for the computer's; headless Chrome answers its own question, and the person's Allow is given as
+// Chrome keys it, to the page's origin.
+test('in Chrome, the first opening of a microphone list with Desktop and with Browser asks for the microphone and lists it once allowed', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const f = await parameterKindsFixture(t), origin = new URL(f.server.url).origin;
+  for (const [platform, choice, name] of [['desktop', 'host:', 'Desktop'], ['browser', 'webxr:', 'Browser']]) await withBrowser(async ({ evaluate, navigate, send }) => {
+    const until = async (expr: string, message = expr) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(message); };
+    // Counts the page's questions and passes each to Chrome; Browser is offered as on a computer that runs WebXR apps.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.micAsks=0;const ask=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia=constraints=>{micAsks++;return ask(constraints);};
+      const originalFetch=fetch;window.fetch=async(...args)=>{const response=await originalFetch(...args);if(String(args[0]).endsWith('/api/plugins')&&response.ok){const data=await response.json();return Response.json({...data,standaloneTargets:['webxr']});}return response;};` });
+    const mic = `[name="componentSettings.${KINDS}.microphone"]`, button = `document.querySelector('${mic}').closest('.dropdown').querySelector('.dropdown-btn')`;
+    const shown = `[...document.querySelectorAll('.dropdown-list [role=option]')].map(o => o.textContent.trim())`;
+    await runSettingsClient(f.server.url).platform('launcher', platform);
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
+    await until(`!!document.querySelector('.platform-options [data-choice="${choice}"][aria-pressed="true"]') && !!document.querySelector('${mic}') && !${button}.disabled`);
+    assert.deepEqual(await evaluate(`(async () => [(await navigator.permissions.query({ name: 'microphone' })).state,
+      (await navigator.mediaDevices.enumerateDevices()).some(device => device.kind === 'audioinput' && device.label), micAsks])()`), ['prompt', false, 0], `${name}: Chrome hides the names and loading asks nothing`);
+    await evaluate(`${button}.click()`);
+    await until(`micAsks === 1`, `${name}: the first opening asks`);
+    await send('Browser.grantPermissions', { origin, permissions: ['audioCapture'] });
+    await until(`(${shown}).includes('Fake Audio Input 1')`, `${name}: the open list fills once allowed`);
+    assert.deepEqual(await evaluate(shown), ['System default', 'Fake Audio Input 1', 'Fake Audio Input 2'], name);
+  }, { fakeMicrophone: true });
 });

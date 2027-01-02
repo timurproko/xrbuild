@@ -15,6 +15,7 @@ import { hasAppSettingSlider } from './number-sliders.js';
 import { settingsView, settingsActions } from '../run-params.js';
 import { renderModel } from './rendering-model.js';
 import { audioInputs, askOnOpening, REFUSAL_HINTS } from './audio-inputs.ts';
+import { openAudioInputMenu } from '../menus.js';
 import { shortDeviceNames } from '../../../shared/models/device-names.ts';
 import { offeredOptions, offeredValues } from '../../../shared/models/component-options.ts';
 import { controllerChoice, controllerDotOn, handDotOn, POINTER_DOT_SCALE, POINTER_DOT_STYLES, POINTER_INPUT_LABELS, POINTER_INPUTS, pointerLook } from '../../../shared/models/headset-pointer.ts';
@@ -202,21 +203,25 @@ export function appModel(p, rp, hands) {
 
 /**
  * A `device` setting as a dropdown: the system's own device first, then the computer's devices by their short names. Only a
- * Desktop or Browser run happens on the computer whose devices this page can list; a headset has its own, so it offers the
- * system's alone. While the browser hides the names, opening the list asks for them. A chosen device that is not there stays
- * shown as not connected, and the app uses the system's meanwhile; `missing` says so.
+ * Desktop or Browser run happens on the computer whose devices this page can list. A headset uses its own microphone: the
+ * dropdown shows that, disabled, and keeps the saved choice for Desktop and Browser. While the browser hides the names,
+ * opening the list or its menu's Refresh asks for them. A chosen device that is not there stays shown as not connected, and
+ * the app uses the system's meanwhile; `missing` says so.
  */
 function deviceSelect(name, value, rp, disabled, title) {
-  const headset = (pluginsView()?.headsetPlatforms ?? []).includes(rp.runSettingsPlatform), list = headset ? { state: 'ready', names: [], named: true, refusal: null } : audioInputs();
+  if ((pluginsView()?.headsetPlatforms ?? []).includes(rp.runSettingsPlatform)) {
+    return { missing: false, select: selectModel(name, value, { options: [value], optionLabels: { [value]: 'Headset microphone' }, raw: true, disabled: true }) };
+  }
+  const list = audioInputs();
   const chosen = value.startsWith('device:') ? value.slice('device:'.length) : null;
   // Whether the chosen one is connected is known only once the browser shows the names.
-  // A headset uses its own microphone, so a chosen one of this computer's is not missing there.
-  const missing = !headset && chosen !== null && list.state === 'ready' && list.named && !list.names.includes(chosen);
+  const missing = chosen !== null && list.state === 'ready' && list.named && !list.names.includes(chosen);
   const devices = [...new Set([...list.names, ...(chosen === null ? [] : [chosen])])], short = shortDeviceNames(devices);
   const labels = { default: 'System default', ...Object.fromEntries(devices.map(device => [`device:${device}`, missing && device === chosen ? `${short[device]} (not connected)` : short[device]])) };
   return { missing, select: { ...selectModel(name, value, { options: ['default', ...devices.map(device => `device:${device}`)], optionLabels: labels, raw: true, disabled: disabled || list.state === 'loading',
-    title: headset ? 'A headset uses its own microphone' : title, busyLabel: list.state === 'loading' ? 'Refreshing' : null }),
-  ...(headset ? {} : { owner: { onClick: askOnOpening, onKeyDown: askOnOpening }, hint: !list.named && list.refusal ? REFUSAL_HINTS[list.refusal] : undefined }) } };
+    title, busyLabel: list.state === 'loading' ? 'Refreshing' : null }),
+  owner: { onClick: askOnOpening, onKeyDown: event => { askOnOpening(event); openAudioInputMenu(event); }, onContextMenu: openAudioInputMenu },
+  hint: !list.named && list.refusal ? REFUSAL_HINTS[list.refusal] : undefined } };
 }
 
 /** What a Hands preset holds that a headset cannot use, as the status pill of its Hands tab says it. */

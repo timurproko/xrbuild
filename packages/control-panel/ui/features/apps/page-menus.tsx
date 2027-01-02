@@ -29,6 +29,11 @@ export function mountDisplayMenu(menu: HTMLElement, onRefresh: () => void) {
   return drawInto(menu, <MenuItem data-act="refresh-displays" onClick={onRefresh}>Refresh displays</MenuItem>);
 }
 
+/** A microphone list's menu: Refresh asks the browser for the names while they are hidden and reads the list again. */
+export function mountAudioInputMenu(menu: HTMLElement, onRefresh: () => void) {
+  return drawInto(menu, <MenuItem data-act="refresh-audio-inputs" onClick={onRefresh}>Refresh</MenuItem>);
+}
+
 /** The Patch, Minor and Major rows with the version each would give; the Design library draws these same rows. */
 export function VersionRows({ next, onBump }: { next?: Partial<Record<'patch' | 'minor' | 'major', string>>; onBump?: (kind: 'patch' | 'minor' | 'major') => void }) {
   return <>
