@@ -5,6 +5,7 @@
 // headset's own photo, which holds the room.
 import * as THREE from 'three';
 import { managedSettingsEndpoint } from './component-settings-client.ts';
+import { EYE_MARKER_COLORS } from './eye-marker-colors.ts';
 
 /** What a capture leaves out, in the words a person reads next to the photo. */
 export const EYE_CAPTURE_OMITS = ['passthrough', 'system hands and menus', 'controller rays and models', 'post effects'] as const;
@@ -52,8 +53,6 @@ export function topDown(read: Uint8Array, width: number, height: number): EyePix
 
 /** Three's own convention for an XR array camera: layer 1 is drawn by the left view only, layer 2 by the right. */
 const EYE_LAYER = { left: 1, right: 2 } as const;
-/** The colours of the test-only eye markers, one per eye (read back by tools/pc-checks/eye-halves.mjs). */
-export const EYE_MARKER_COLORS = { left: 0xff00ff, right: 0x00ffff } as const;
 
 /**
  * Test-only: puts one small box 0.8 m ahead of the head in each eye's own layer, so the left box can only come from the left

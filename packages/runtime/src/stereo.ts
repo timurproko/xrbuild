@@ -4,7 +4,7 @@
 // into one canvas that the host hands to the display's runtime.
 import * as THREE from 'three';
 import { getHostInfo, type DisplayInfo } from './host.ts';
-import { EYE_MARKER_COLORS } from './xr-eye-capture.ts';
+import { EYE_MARKER_COLORS } from './eye-marker-colors.ts';
 import type { Vec3 } from './protocol.ts';
 import type { EyePasses, EyeScenePass } from './render-passes.ts';
 import type { SuspendedOverlays } from './app-ui-scope.ts';

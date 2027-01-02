@@ -612,6 +612,7 @@ export class Runtime {
         },
       },
     });
+    this.publishVideoLayout();
   }
 
   private configureHandProfile(): void {
@@ -703,7 +704,7 @@ export class Runtime {
     this.xrEntering = true;
     this.updateXrButton();
     try { await this.startXrSession(xr, this.xrMode, () => !this.disposed && (!preview || preview.usable()), reentry); }
-    finally { this.xrPendingSession = null; this.xrEntering = false; this.updateXrButton(); }
+    finally { this.xrPendingSession = null; this.xrEntering = false; this.publishVideoLayout(); this.updateXrButton(); }
   }
 
   private async startXrSession(xr: XrSystemLike, mode: XrMode, current: () => boolean, reentry = false): Promise<void> {
@@ -733,6 +734,7 @@ export class Runtime {
       return;
     }
     this.xrPendingSession = session;
+    this.publishVideoLayout();
     this.handProblemNotice?.remove(); this.handProblemNotice = null;
     this.renderer.xr.enabled = true;
     this.renderer.xr.setReferenceSpaceType('local');
@@ -1036,7 +1038,13 @@ export class Runtime {
     return { point: { x: rect.left + pointerEyePosition((mouse.x - rect.left) / rect.width, true, false).u * rect.width, y: mouse.y }, eyes, view };
   }
 
+  private publishVideoLayout(): void {
+    const data = this.renderer.domElement?.dataset;
+    if (!this.disposed && !this.host && !this.icon && data) data.previewVideoLayout = this.presenting || this.xrPendingSession ? 'unavailable' : this._stereo ? 'stereo' : 'mono';
+  }
+
   private emitView(): void {
+    this.publishVideoLayout();
     this.applyCursorStyle();
     const view: RuntimeView = { stereo: this.stereo, switchable: this.switchable };
     for (const fn of this.viewListeners) fn(view);
@@ -1908,6 +1916,7 @@ export class Runtime {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (!this.host && this.renderer.domElement?.dataset) delete this.renderer.domElement.dataset.previewVideoLayout;
     this.immersiveRun?.dispose(); this.immersiveRun = null;
     this.xrHandStream.dispose();
     this.xrOpaqueBackground.dispose();
