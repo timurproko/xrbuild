@@ -30,6 +30,7 @@ export class RecordingLibraries {
     return merged.sort((a, b) => String(b.createdUtc ?? '').localeCompare(String(a.createdUtc ?? '')) || a.id.localeCompare(b.id));
   }
   async locked(work, create = false, id = null) { return (id ? await this.resolve(id) : this.current).locked(work, create, id); }
+  async publishStill(work, id) { return (await this.resolve(id)).publishStill(work, id); }
   async edit(action, input) {
     const library = await this.resolve(input?.id);
     const result = await library.edit(action, input);

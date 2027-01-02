@@ -263,7 +263,7 @@ async function panelRestart(workspace: string): Promise<number> {
   const server = pathToFileURL(path.join(CHECKOUT, 'packages/control-panel/src/server.ts')).href;
   // The steps launch() takes before it listens, without the single-instance probe or a browser.
   const script = `const { createServer } = await import(${JSON.stringify(server)});
-const s = createServer({ port: ${port}, repo: ${JSON.stringify(core)}, workspace: ${JSON.stringify(workspace)} });
+const s = createServer({ port: ${port}, repo: ${JSON.stringify(core)}, workspace: ${JSON.stringify(workspace)}, recordingsRoot: ${JSON.stringify(path.join(workspace, 'test-profile'))} });
 process.env.XRB_CORE ??= s.panel.repo;
 await s.panel.loadInitialServices(); await s.managedTools.prepareConfigured();
 s.server.listen(${port}, '127.0.0.1');`;

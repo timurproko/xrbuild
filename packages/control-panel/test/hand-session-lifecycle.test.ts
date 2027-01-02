@@ -60,9 +60,9 @@ async function fixture(t: any, heartbeatMs = 1000000, rawPublications?: RawHandP
     get acquired() { return acquired; }, get released() { return released; }, get reserved() { return reserved; }, get reservationClosed() { return reservationClosed; }, get bootstraps() { return bootstraps; },
     finishPrepare() { finishPrepare?.(); }, finishReserve() { finishReserve?.(); },
     async recorder(broker: RawHandPublicationBroker){
-      home=await temporaryDirectory(t,{prefix:'pause-owner'});const profile=process.env.USERPROFILE;process.env.USERPROFILE=await temporaryDirectory(t,{prefix:'pause-profile'});t.after(()=>{process.env.USERPROFILE=profile;});
+      home=await temporaryDirectory(t,{prefix:'pause-owner'});
       captureTargets=new InputCaptureTargets(broker,()=>{const state=service.captureState();return state?[state]:[];});
-      const activities=new InputActivityRegistry();extensions=new PanelExtensions(REPO,home,scope=>({inputCaptureTargetsV1:captureTargets!.capability(scope),rawHandPublicationsV1:broker.capability(scope),inputActivityV1:activities.capability(scope)}));
+      const activities=new InputActivityRegistry();extensions=new PanelExtensions(REPO,home,scope=>({inputCaptureTargetsV1:captureTargets!.capability(scope),rawHandPublicationsV1:broker.capability(scope),inputActivityV1:activities.capability(scope)}),()=>home);
       assert.ok((await extensions.status()).extensions.some(e=>e.key==='bundled:hand-recorder'));
       return async(action='state',body?:object)=>{const response=await fetch(origin+'/api/panel-extensions/bundled%3Ahand-recorder/'+action,{method:body?'POST':'GET',headers:{'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const result=await response.json();assert.equal(response.status,200,JSON.stringify(result));return result;};
     },

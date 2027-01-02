@@ -86,8 +86,10 @@ test('older takes in the workspace folder delete the first time, and a removed f
     await ui.remove('Pinch');
     await ui.remove('Untitled take');
     await ui.until(`!${tile('Pinch')} && !${tile('Untitled take')}`);
-    for (let i = 0; i < 100 && (await exists(takes[0].file) || await exists(takes[1].file)); i++) await sleep(20);
-    assert.deepEqual([await exists(takes[0].file), await exists(takes[1].file)], [false, false], 'the newer take and the older Untitled take are both removed');
+    const deletes = `performance.getEntriesByType('resource').filter(entry => entry.name.endsWith('hand-recorder/delete')).map(entry => entry.responseStatus)`;
+    await ui.until(`${deletes}.length === 2`, 'the Recorder answers both confirmed Deletes');
+    assert.deepEqual(await ui.evaluate(deletes), [200, 200], 'both Deletes succeeded');
+    assert.deepEqual([await exists(takes[0].file), await exists(takes[1].file)], [false, false], 'both files are gone when Delete answers');
     await ui.nextRefresh();
     assert.deepEqual([await ui.evaluate(NAMES), await ui.evaluate(NOTICE)], [['Wave', 'Point'], ''], 'neither comes back and nothing is refused');
     // The person removes the older folder while the panel runs, then confirms the Delete they chose on a tile drawn from it.
