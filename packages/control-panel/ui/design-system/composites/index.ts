@@ -12,6 +12,7 @@ export { FormField, type FormFieldProps } from './form-field.tsx';
 export { Menu, MenuItem, MenuLink, Popover, type MenuProps } from './menu.tsx';
 export { LoadingStatus, ReloadingItems } from './loading.tsx';
 export { NameEditor, useNameEditor, type NameEditorProps, type NameEditorType } from './name-editor.tsx';
+export { PrerequisiteButton, PrerequisiteRow, PrerequisiteStatus, PrerequisitesCard, prerequisitePill, workingPill, type PrerequisitePill, type PrerequisiteRowProps, type PrerequisitesCardProps } from './prerequisites.tsx';
 export { PresetActions, PresetList, PresetMenu, PresetNotice, PresetSave, type PresetEntry, type PresetListProps, type PresetMenuProps, type PresetSaveProps } from './preset-menu.tsx';
 export { ProgressDialog, ProgressStatus, type ProgressDialogProps, type ProgressParts, type ProgressState, type ProgressStatusProps } from './progress.tsx';
 export { PropertyField, type Property, type Surface } from './property-field.tsx';

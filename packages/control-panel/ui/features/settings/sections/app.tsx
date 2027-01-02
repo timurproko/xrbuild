@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Card, CardHeading, ColorSwatch, FoldingTabControls, Grid, Help, Icon, SecondaryTabs, Section, Switch, packFields } from '../../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { useFoldingTabs } from '../folding-tabs.ts';
@@ -8,7 +8,9 @@ import type { SettingsModel } from '../../../state/types.ts';
 import type { AppControl, LibraryField } from '../../../state/types.ts';
 import { AI_LOCAL_ONLY, AiSettings, useAiSettings } from './ai.tsx';
 import { AI_SETTINGS_TARGET, aiSettingsHref } from '../../plugins/agents/storage-picker.ts';
-import { VoiceModels } from './voice-models.tsx';
+import { requiredSectionDot, requiredSubtabDot } from '../../../shared/models/required-items.ts';
+import { useRequiredItems } from '../../apps/required-items.ts';
+import { RequiredItemView } from './required-items.tsx';
 
 /** An App setting as a property: the script that saves a text input finds it by data-app-setting-text, and a number is always required. */
 const appProperty = (control: AppControl): Property => control.kind === 'text' ? { ...control, attributes: { 'data-app-setting-text': '' } } : control.kind === 'number' ? { ...control, required: true } : control;
@@ -87,12 +89,14 @@ const ownGrid = (controls: AppControl[]) => <Grid className="settings-grid">{pac
  * and its AI tab. Expanded, every section shows under its heading; folded, one shows and their tabs sit
  * on the header row, like Runtime's. Sections its app.json marks `subtab`, and a library's headings marked `subtab`, are
  * small tabs at the top of their section, under a library's settings that come before them, with a dot on the small tab
- * and on its section's tab for a setting that needs a look. Each setting keeps its own storage and live behaviour; none is
- * a Run value. An app with none of them says so.
+ * and on its section's tab for a setting that needs a look. What a library requires before the app runs (its voice models)
+ * shows in the small tab the library names, and that small tab and its section's tab carry a dot while it is not ready.
+ * Each setting keeps its own storage and live behaviour; none is a Run value. An app with none of them says so.
  */
 export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
   const { own, libraries } = model.app;
-  const [voiceAttention, setVoiceAttention] = useState(false);
+  // Only an app whose libraries declare items asks the panel for their states.
+  const required = useRequiredItems(libraries.some(library => library.required?.length) ? model.ownerId : null);
   const ai = useAiSettings(model.ai?.projectId, model.ai?.locked || model.ai?.agentsEnabled === false);
   const aiDisabled = ai.locked;
   const packagingWarning = model.ai?.packageable && model.ai.agentsEnabled !== false && ai.enabled && !ai.services.servicesAbsent ? ai.liveAnswer?.packagingWarning : null;
@@ -108,16 +112,15 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   const ownLibrary = libraries.find(library => library.own);
   const libraryDrawing = (library: typeof libraries[number], title: string) => {
     const key = libraryKey(library.id), { pinned, subtabs } = librarySubtabs(library.fields);
-    const voice = library.id === 'bundled:voice-assistant', attention: SubtabDot = { dot: 'warning', dotLabel: 'Needs attention' };
-    const models = voice ? <VoiceModels projectId={model.ownerId} onAttention={setVoiceAttention} /> : null;
-    // The Models row ends the Performance small tab; that tab and the tab holding it show its attention.
-    const modelsTab = voice && subtabs.some(subtab => subtab.key === 'performanceTab') ? 'performanceTab' : null;
-    return { dot: ownerDot(subtabs) ?? (voice && voiceAttention ? attention : null), content: <>
+    const items = (subtab: string) => (library.required ?? []).filter(item => item.subtab === subtab).map(item => (
+      <RequiredItemView key={item.id} projectId={model.ownerId} library={library.id} item={item}
+        found={required?.find(found => found.library === library.id && found.id === item.id) ?? null} />
+    ));
+    return { dot: ownerDot(subtabs) ?? requiredSectionDot(required, library.id), content: <>
       <LibraryGroups libraryId={library.id} fields={pinned} />
       {subtabs.length ? <Subtabs label={`${title} settings`} section={key} storageKey={`panel.appSubtab.${library.id}`}
-        tabs={subtabs.map(subtab => ({ key: subtab.key, title: subtab.title, dot: subtabDot(subtab.fields) ?? (subtab.key === modelsTab && voiceAttention ? attention : null),
-          content: <><LibraryGroups libraryId={library.id} fields={subtab.fields} />{subtab.key === modelsTab ? models : null}</> }))} /> : null}
-      {modelsTab ? null : models}
+        tabs={subtabs.map(subtab => ({ key: subtab.key, title: subtab.title, dot: subtabDot(subtab.fields) ?? requiredSubtabDot(required, library.id, subtab.key),
+          content: <><LibraryGroups libraryId={library.id} fields={subtab.fields} />{items(subtab.key)}</> }))} /> : null}
     </> };
   };
   const sections: AppSection[] = [];

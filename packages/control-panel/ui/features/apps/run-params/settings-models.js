@@ -195,7 +195,7 @@ export function appModel(p, rp, hands) {
       const on = Object.keys(shown[index][1].when ?? {}), before = fields[index - 1];
       return shown[index][1].type === 'color' && index > 0 && on.length === 1 && on[0] === shown[index - 1][0] && before.kind === 'select' && !before.select.multiple;
     };
-    return { id: group.id, title, own, fields: fields.flatMap((field, index) => follows(index) ? [] : index + 1 < fields.length && follows(index + 1) ? [{ ...field, color: fields[index + 1] }] : [field]) };
+    return { id: group.id, title, own, required: group.required ?? [], fields: fields.flatMap((field, index) => follows(index) ? [] : index + 1 < fields.length && follows(index + 1) ? [{ ...field, color: fields[index + 1] }] : [field]) };
   });
   return { own: appOwnSections(rp), libraries, controllers: hands.length ? { running: projectRunning(p), hands } : null };
 }
@@ -210,7 +210,8 @@ function deviceSelect(name, value, rp, disabled, title) {
   const headset = (pluginsView()?.headsetPlatforms ?? []).includes(rp.runSettingsPlatform), list = headset ? { state: 'ready', names: [], named: true, refusal: null } : audioInputs();
   const chosen = value.startsWith('device:') ? value.slice('device:'.length) : null;
   // Whether the chosen one is connected is known only once the browser shows the names.
-  const missing = chosen !== null && list.state === 'ready' && list.named && !list.names.includes(chosen);
+  // A headset uses its own microphone, so a chosen one of this computer's is not missing there.
+  const missing = !headset && chosen !== null && list.state === 'ready' && list.named && !list.names.includes(chosen);
   const devices = [...new Set([...list.names, ...(chosen === null ? [] : [chosen])])], short = shortDeviceNames(devices);
   const labels = { default: 'System default', ...Object.fromEntries(devices.map(device => [`device:${device}`, missing && device === chosen ? `${short[device]} (not connected)` : short[device]])) };
   return { missing, select: { ...selectModel(name, value, { options: ['default', ...devices.map(device => `device:${device}`)], optionLabels: labels, raw: true, disabled: disabled || list.state === 'loading',

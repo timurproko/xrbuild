@@ -156,7 +156,13 @@ for (const action of ['preview', 'package'] as const) test(`review choice shows 
   try {
     const result = await f.request('POST', `${f.route}/${action}`, body);
     assert.equal(result.status, 409);
-    assert.equal(result.json.error, "Voice models for launcher are not on this PC. Download them in the App card's Models row.");
+    if (action === 'package') assert.equal(result.json.error, "Voice models for launcher are not on this PC. Download them in the App card's Models tab.");
+    else {
+      // A run waits for the app's required items: downloading is not ready yet, and the page opens their small tab.
+      assert.equal(result.json.error, "launcher needs Voice models first. Get it ready in the App card's Models tab.");
+      assert.deepEqual(result.json.details, { reason: 'required-items', items: [
+        { id: 'voice-models', label: 'Voice models', library: 'bundled:voice-assistant', subtab: 'modelsTab', subtabLabel: 'Models', state: 'in-progress' }] });
+    }
   } finally {
     for (const job of f.server.panel.jobs.active()) f.server.panel.jobs.cancel(job.id);
     release();

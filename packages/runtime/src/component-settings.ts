@@ -74,10 +74,23 @@ export interface ComponentHeading {
 export type ComponentParameter = ComponentChoice | ComponentColor | ComponentToggle | ComponentSeveral | ComponentDevice | ComponentHeading;
 /** A parameter that holds a value (every kind but a heading). */
 export type ComponentValued = Exclude<ComponentParameter, ComponentHeading>;
+/**
+ * Something an app cannot run without until the panel gets it ready on this computer, such as downloaded models. `id` names
+ * what the panel checks (`voice-models`), `label` what Play and the App card call it, and `subtab` the heading marked
+ * `subtab: true` whose small tab shows it. While it is not ready, Play is off and names it, the server refuses a run, and that
+ * small tab and its section's tab carry a dot.
+ */
+export interface ComponentRequirement {
+  id: string;
+  label: string;
+  subtab: string;
+}
 export interface ComponentLibrary {
   parameters: Record<string, ComponentParameter>;
   /** What a consuming app's App card calls the library's settings (its section and tab); the library app's name when absent. */
   label?: string;
+  /** What every app that uses the library needs before it runs, at most `MAX_COMPONENT_REQUIREMENTS`. */
+  required?: readonly ComponentRequirement[];
 }
 export interface ComponentConsumer {
   /**
@@ -98,10 +111,14 @@ export interface ComponentGroup {
   label: string;
   parameters: Record<string, ComponentParameter>;
   values: Record<string, string>;
+  /** The library's required items, when it declares any. */
+  required?: readonly ComponentRequirement[];
 }
 const HEX = /^#[0-9a-f]{6}$/;
 /** The most headings a library may mark `subtab: true`. */
 export const MAX_COMPONENT_SUBTABS = 8;
+/** The most required items a library may declare. */
+export const MAX_COMPONENT_REQUIREMENTS = 8;
 /** The option values a `several` value names, in the order written; empty for an empty string. */
 export function componentSeveralValues(value: string): string[] { return value ? value.split('|') : []; }
 /** Whether a toggle value is on. */
@@ -158,29 +175,38 @@ export function componentMetadataErrors(value: ComponentMetadata): { field: stri
   if (value.componentLibrary !== undefined) {
     const library = value.componentLibrary;
     if (!object(library) || !object(library.parameters) || library.label !== undefined && !text(library.label)) fail('componentLibrary');
-    else for (const [name, p] of Object.entries(library.parameters)) {
-      // A small tab is a heading marked `subtab: true`, always shown, at most MAX_COMPONENT_SUBTABS of them.
-      const subtab = !object(p) || !('subtab' in p) || p.type === 'heading' && p.subtab === true && p.when === undefined
-        && ++subtabs <= MAX_COMPONENT_SUBTABS;
-      const options = (o: ComponentChoice | ComponentSeveral) => Array.isArray(o.options) && !!o.options.length
-        && !o.options.some(x => !object(x) || !text(x.value) || x.value.includes('|') || !text(x.label))
-        && new Set(o.options.map(x => x.value)).size === o.options.length;
-      const lock = p?.type === 'heading' || p?.lock === undefined || p.lock === 'next-start';
-      const declared = key(name) && object(p) && text(p.label) && lock && (p.type === 'color'
-        ? HEX.test(p.default)
-        : p.type === 'toggle' ? p.default === 'on' || p.default === 'off'
-          : p.type === 'heading' ? !('default' in p)
-            : p.type === 'device' ? p.source === 'audio-input' && p.default === 'default'
-            : p.type === 'several' ? options(p) && componentValueValid(p, p.default)
-              : p.type === 'choice' && options(p) && p.options.some(o => o.value === p.default));
-      // `when` names other parameters of this library with one of their valid values.
-      const when = p?.when === undefined || object(p.when) && Object.entries(p.when).every(([sibling, value]) =>
-        sibling !== name && componentValueValid(library.parameters[sibling], value));
-      // `optionsFrom` is a choice's, names a sibling several-of, and its default is an option that sibling does not declare.
-      const from = !object(p) || !('optionsFrom' in p) || p.type === 'choice' && typeof p.optionsFrom === 'string' && p.optionsFrom !== name
-        && library.parameters[p.optionsFrom]?.type === 'several' && Array.isArray((library.parameters[p.optionsFrom] as ComponentSeveral).options)
-        && !(library.parameters[p.optionsFrom] as ComponentSeveral).options.some(o => o?.value === p.default);
-      if (!declared || !when || !subtab || !from) fail(`componentLibrary.parameters.${name}`);
+    else {
+      for (const [name, p] of Object.entries(library.parameters)) {
+        // A small tab is a heading marked `subtab: true`, always shown, at most MAX_COMPONENT_SUBTABS of them.
+        const subtab = !object(p) || !('subtab' in p) || p.type === 'heading' && p.subtab === true && p.when === undefined
+          && ++subtabs <= MAX_COMPONENT_SUBTABS;
+        const options = (o: ComponentChoice | ComponentSeveral) => Array.isArray(o.options) && !!o.options.length
+          && !o.options.some(x => !object(x) || !text(x.value) || x.value.includes('|') || !text(x.label))
+          && new Set(o.options.map(x => x.value)).size === o.options.length;
+        const lock = p?.type === 'heading' || p?.lock === undefined || p.lock === 'next-start';
+        const declared = key(name) && object(p) && text(p.label) && lock && (p.type === 'color'
+          ? HEX.test(p.default)
+          : p.type === 'toggle' ? p.default === 'on' || p.default === 'off'
+            : p.type === 'heading' ? !('default' in p)
+              : p.type === 'device' ? p.source === 'audio-input' && p.default === 'default'
+              : p.type === 'several' ? options(p) && componentValueValid(p, p.default)
+                : p.type === 'choice' && options(p) && p.options.some(o => o.value === p.default));
+        // `when` names other parameters of this library with one of their valid values.
+        const when = p?.when === undefined || object(p.when) && Object.entries(p.when).every(([sibling, value]) =>
+          sibling !== name && componentValueValid(library.parameters[sibling], value));
+        // `optionsFrom` is a choice's, names a sibling several-of, and its default is an option that sibling does not declare.
+        const from = !object(p) || !('optionsFrom' in p) || p.type === 'choice' && typeof p.optionsFrom === 'string' && p.optionsFrom !== name
+          && library.parameters[p.optionsFrom]?.type === 'several' && Array.isArray((library.parameters[p.optionsFrom] as ComponentSeveral).options)
+          && !(library.parameters[p.optionsFrom] as ComponentSeveral).options.some(o => o?.value === p.default);
+        if (!declared || !when || !subtab || !from) fail(`componentLibrary.parameters.${name}`);
+      }
+      // Each required item has its own id and names one of the library's small tabs.
+      const required = library.required;
+      const smallTab = (name: unknown) => typeof name === 'string' && Object.hasOwn(library.parameters, name)
+        && library.parameters[name]?.type === 'heading' && (library.parameters[name] as ComponentHeading).subtab === true;
+      if (required !== undefined && (!Array.isArray(required) || required.length > MAX_COMPONENT_REQUIREMENTS
+        || required.some(item => !object(item) || typeof item.id !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.id) || !text(item.label) || !smallTab(item.subtab))
+        || new Set(required.map(item => item.id)).size !== required.length)) fail('componentLibrary.required');
     }
   }
   if (value.componentLibraries !== undefined) {
@@ -210,7 +236,8 @@ export function resolveComponentGroups(consumer: ComponentMetadata, libraries: R
       const selected = consumer.componentSettings?.[id]?.[name] ?? reference.defaults?.[name] ?? p.default;
       return [name, componentValueValid(p, selected) ? selected : p.default];
     }));
-    return [{ id, label: library.componentLibrary.label ?? library.name, parameters, values: componentValuesOffered(parameters, values) }];
+    const { required } = library.componentLibrary;
+    return [{ id, label: library.componentLibrary.label ?? library.name, parameters, values: componentValuesOffered(parameters, values), ...(required?.length ? { required } : {}) }];
   });
 }
 
