@@ -85,6 +85,7 @@ import { DEFAULT_VIDEO_FORMAT, VideoFormats, isVideoFormat, queryHost, type Vide
 import { readUserPluginConfigState } from './plugin-config.ts';
 import { inspectFragments } from './mp4.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
+import { runVideoProbe } from './headset-video-route.ts';
 import { UpdateFeature } from './features/update/service.ts';
 import type { UpdateRoutePort } from './features/update/contracts.ts';
 import { packagingProjectRoute } from './features/packaging/project-routes.ts';
@@ -3101,6 +3102,24 @@ export class Panel {
    * the user's real recordings. Read when the photo store is made and when the Recorder activates, so set it before either.
    */
   recordingsUserRoot?: string;
+  /** Gives a Debug test a fresh private folder in its own result for media; set by the server, which owns the archive. */
+  debugMedia: ((label: string) => Promise<string>) | null = null;
+  private videoProbing = false;
+  /**
+   * The Quest video probe belongs to the Debug test that asked: it needs that test's lease, runs one at a time on that run's
+   * own headset link, and ends (stopping its own recording, leaving its clips on the headset) when the test or the run does.
+   */
+  private async probeHeadsetVideo(body: unknown) {
+    const owner = this.testLaunchOwner(), shot = this.headsetShot, media = this.debugMedia;
+    if (!owner || !media) throw new HttpError(409, 'The Quest video probe runs only inside its Debug test');
+    if (this.videoProbing) throw new HttpError(409, 'A video probe is already running');
+    this.videoProbing = true;
+    const ended = new AbortController(), watch = setInterval(() => { if (this.diagnosticOwner !== owner || this.headsetShot !== shot) ended.abort(); }, 500);
+    try {
+      return await runVideoProbe({ link: () => shot && { adb: shot.link.adb, serial: shot.serial }, media,
+        tools: async () => { const host = await resolvedHostFreshness(this.repo, this.workspace); return host.exists ? path.dirname(host.exe) : null; }, signal: ended.signal }, body);
+    } finally { clearInterval(watch); this.videoProbing = false; }
+  }
   get screenshotService(): ScreenshotService {
     return this.screenshotFeature ??= new ScreenshotService({
       workspace: this.workspace,
@@ -3144,6 +3163,7 @@ export class Panel {
           if (got?.width !== size || got.height !== size) console.warn(`Headset photo: asked ${size}x${size}, got ${got ? `${got.width}x${got.height}` : 'an unreadable image'}`);
         });
       },
+      probeHeadsetVideo: body => this.probeHeadsetVideo(body),
       openFolder: async (folder, file) => {
         if (file) spawn('explorer.exe', [`/select,${file}`], { detached: true, stdio: 'ignore' }).unref();
         else { await fs.mkdir(folder, { recursive: true }); this.openInShell(folder); }

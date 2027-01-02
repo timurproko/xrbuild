@@ -24,11 +24,12 @@ const specs = {
   connection: [['cable','Cable'], ['recovery','Cable after Wi-Fi'], ['wifi','Wi-Fi']],
   recordings: [['capture','Photo and Hands']], 'recorder-video': [['video','Video']], 'webxr-hands': [['browser','Browser'], ['cable','Cable: MR, VR'], ['wifi','Wi-Fi: MR, VR']],
   eyes: [['cable','Cable: VR, MR, VR'], ['wifi','Wi-Fi: VR, MR, VR']],
+  hvideo: [['cable','Cable: MR, VR'], ['wifi','Wi-Fi: MR, VR'], ['cap','Cable: run to the cap'], ['near-cap','Cable: Stop near the cap'], ['loss','Wi-Fi: drop while recording']],
   'voice-microphone': [['headset','Microphone, speech and Push to talk']],
   'voice-quest': [['automatic','Load times, memory, frame times and reply times'], ['spoken','Three spoken phrases']],
   'pointer-input': [['models','Realistic models'], ['pointer','Live Pointer'], ['input','Live Input']],
 };
-const headset = new Set(['environment','inputs','handlook','mode','eyes','webxr-hands','render','headset','wake','headset-package','connection','pointer-input','voice-microphone','voice-quest']);
+const headset = new Set(['environment','inputs','handlook','mode','eyes','hvideo','webxr-hands','render','headset','wake','headset-package','connection','pointer-input','voice-microphone','voice-quest']);
 /** The App launch steps a Headset run has: the readings and the three added steps are for Browser and Desktop. */
 export const HEADSET_LAUNCH_PARTS = ['open', 'reopen'];
 export const platformsFor = id => id === 'launch' ? ['desktop','browser','headset'] : [headset.has(familyOf(id)) ? 'headset' : 'desktop'];
@@ -53,9 +54,9 @@ export const stepAt = (check, table, row) => stepsOf(familyOf(check))[table.find
  * The Quest rows ('test-install', 'quest-wifi') come after the rows that need no headset; the connected Quest is the last row.
  */
 export const PREPARATION = Object.freeze({ 'app-copy': 'Test copy of the app', 'environment-color-package': 'Color package', 'environment-hdr-package': 'HDR package', 'test-package': 'Test app package', 'test-install': 'Test app on the Quest', exe: 'Windows executable', 'quest-wifi': 'Wi-Fi to the Quest' });
-const WIFI_PARTS = { headset: ['wifi'], connection: ['recovery', 'wifi'], eyes: ['wifi'], 'webxr-hands': ['wifi'] };
+const WIFI_PARTS = { headset: ['wifi'], connection: ['recovery', 'wifi'], eyes: ['wifi'], hvideo: ['wifi', 'loss'], 'webxr-hands': ['wifi'] };
 /** A step that runs over Wi-Fi alone, with no cable: its last Prerequisites row is the Quest connected over Wi-Fi. */
-export const wifiOnly = (check, part = 'all') => part === 'wifi' && ['eyes', 'webxr-hands'].includes(check);
+export const wifiOnly = (check, part = 'all') => part === 'wifi' && ['eyes', 'webxr-hands'].includes(check) || ['hvideo-wifi', 'hvideo-loss'].includes(check);
 export function preparationFor(check, platform, part = 'all') {
   const family = familyOf(check);
   if (family === 'environment') return ['app-copy', 'environment-color-package', 'environment-hdr-package'];
@@ -83,7 +84,7 @@ export function prerequisitesFor(check, platform, part = 'all') {
   // The Quest test also needs the Quest's own rows, after the model files it serves.
   if (builds.length) return family === 'voice-quest' && platform === 'headset' ? ['adb', 'xr-build-dev', ...builds] : builds;
   if (platform !== 'headset' || family === 'webxr-hands' && part === 'browser') return [];
-  const runtime = family === 'mode' || family === 'eyes' || family === 'webxr-hands' || family === 'voice-quest';
+  const runtime = family === 'mode' || family === 'eyes' || family === 'hvideo' || family === 'webxr-hands' || family === 'voice-quest';
   return runtime ? ['adb', 'xr-build-dev'] : ['adb'];
 }
 /** Why a headset check cannot use the Quest it read: without Android platform-tools it names them, never an install. */

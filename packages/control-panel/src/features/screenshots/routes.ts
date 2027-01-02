@@ -91,6 +91,7 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
       sendJson(res, 200, await service.video.start(asked));
       return { handled: true };
     }
+    if (key === 'POST headset-video-probe') { sendJson(res, 200, await service.probeHeadsetVideo(await bodyOf())); return { handled: true }; }
     if (key === 'GET video-formats') { sendJson(res, 200, await service.videoFormats()); return { handled: true }; }
     if (key === 'POST video-stop') { sendJson(res, 200, await service.video.stop()); return { handled: true }; }
     const finished = async () => {
@@ -126,6 +127,8 @@ export function screenshotRoutes(service: ScreenshotRoutePort): Route[] {
     defineRoute('POST', 'screenshots/delete', 'screenshots', 'independent', false, handle),
     defineRoute('POST', 'screenshots/open-folder', 'screenshots', 'independent', false, handle),
     defineRoute('POST', 'screenshots/video-start', 'screenshots', 'sync', false, handle),
+    // The Debug Tests probe of Quest video: it records and reads one clip on the run's headset, so it waits for nothing else.
+    defineRoute('POST', 'screenshots/headset-video-probe', 'screenshots', 'independent', false, handle),
     defineRoute('GET', 'screenshots/video-formats', 'screenshots', 'wait', false, handle),
     defineRoute('POST', 'screenshots/video-stop', 'screenshots', 'sync', false, handle),
     defineRoute('GET', 'screenshots/video', 'screenshots', 'wait', false, handle)];

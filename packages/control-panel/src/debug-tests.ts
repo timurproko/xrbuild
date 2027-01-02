@@ -78,6 +78,11 @@ export class DebugTests {
   private cancel: AbortController | null = null;
   private leaseHeader: string | null = null;
   ownsRequest(req: IncomingMessage) { return !!this.leaseHeader && this.leaseHeader === req.headers['x-xrb-check-session']; }
+  /** A fresh private folder in the running test's own result, for the media the test keeps. */
+  async reserveMedia(label: string) {
+    if (!this.active) throw new Error('The diagnostic run ended before the media folder was reserved.');
+    return this.ports.archive.mediaFolder(this.active, label);
+  }
   async reserveCopy(directory: string) {
     if (!this.active) throw new Error('The diagnostic run ended before the copy was reserved.');
     await this.ports.archive.reserveCopy(this.active,directory);

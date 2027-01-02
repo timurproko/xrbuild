@@ -148,6 +148,16 @@ export class TestArchive {
     if (!checkId.test(run.check)) throw new Error('Invalid test identity.');
     return path.join(this.root, run.check, run.id);
   }
+  /** A new, private folder inside the run's own result for media a test keeps (clips and pictures); deleting the result deletes it. */
+  async mediaFolder(run: RunIdentity, label: string) {
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(label)) throw new HttpError(400, 'Invalid media folder name.');
+    const parent = path.join(this.folder(run), 'media');
+    await plainDirectoryParents(parent); await fs.mkdir(parent, { recursive: true, mode: 0o700 });
+    const folder = path.join(parent, label);
+    await fs.mkdir(folder, { mode: 0o700 });
+    await plainDirectoryParents(folder);
+    return folder;
+  }
   async begin(run: CheckRun, signal?: AbortSignal) {
     const folder = this.folder(run); await plainDirectoryParents(folder); await fs.mkdir(folder, { recursive: true, mode: 0o700 });
     await this.save(run, signal); await atomic(this.activeFile, run, signal);

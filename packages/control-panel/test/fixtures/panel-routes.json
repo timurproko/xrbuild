@@ -1688,6 +1688,12 @@
   },
   {
     "method": "POST",
+    "path": "screenshots/headset-video-probe",
+    "feature": "screenshots",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
     "path": "screenshots/open-folder",
     "feature": "screenshots",
     "discovery": "independent"

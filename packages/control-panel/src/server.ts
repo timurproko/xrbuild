@@ -288,6 +288,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   if (opts.devSnapshot ?? !!process.env.XRB_DEV_SNAPSHOT) panel.remoteUpdates.prepare = null;
   if (!opts.askOrigin) panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   panel.panelUrl = url;
+  panel.debugMedia = label => debugTests.reserveMedia(label);
   panel.designSetupHelp = opts.developerMode === true ? async () => {
     const { prerequisiteSetupFixture } = await import('../ui/gallery/fixtures/prerequisite-setup-fixture.js');
     return { ...prerequisiteSetupFixture.helpLink };
