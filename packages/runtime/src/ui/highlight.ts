@@ -40,15 +40,15 @@ export class HighlightRing extends THREE.Group {
     this.visible = false;
   }
 
-  /** Draws the ring around `body`, in the theme's accent. */
-  fit(body: BodyBounds, accent: string): void {
+  /** Draws the ring around `body`: a thin line in the theme's accent and a soft halo in its selected colour. */
+  fit(body: BodyBounds, accent: string, halo: string = accent): void {
     const w = body.maxX - body.minX, h = body.maxY - body.minY, r = Math.min(0.014, Math.min(w, h) / 2);
     this.line.geometry.dispose(); this.halo.geometry.dispose();
     this.line.geometry = ringGeometry(w + 0.008, h + 0.008, r + 0.004, 0.0016);
     this.halo.geometry = ringGeometry(w + 0.018, h + 0.018, r + 0.009, 0.0062);
     this.position.set((body.minX + body.maxX) / 2, (body.minY + body.maxY) / 2, body.maxZ + 0.003);
-    this.halo.material.color.set(accent);
-    this.line.material.color.set(accent).lerp(new THREE.Color('#ffffff'), 0.35);
+    this.halo.material.color.set(halo);
+    this.line.material.color.set(accent);
   }
 
   show(on: boolean): void {

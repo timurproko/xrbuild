@@ -91,7 +91,7 @@ export abstract class Control extends THREE.Group {
       if (!body) return;
       this.ring = new HighlightRing();
       this.add(this.ring);
-      this.ring.fit(body, this.theme.colors.accent);
+      this.ring.fit(body, this.theme.colors.accent, (this.theme.colors as { selected?: string }).selected ?? this.theme.colors.accent);
     }
     this.ring?.show(on);
   }

@@ -27,7 +27,7 @@ export class OptionTiles extends Control {
   readonly items: readonly OptionTile[];
   readonly width: number;
   readonly height = H;
-  private readonly tiles: Array<{ group: THREE.Group; ring: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>; check: THREE.Group; model: THREE.Object3D; poke: PokeTarget; cursor: ReturnType<typeof touchCursor>; hover: number; picked: number; spin: number }>;
+  private readonly tiles: Array<{ group: THREE.Group; ring: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>; check: THREE.Group; badge: THREE.Mesh; model: THREE.Object3D; poke: PokeTarget; cursor: ReturnType<typeof touchCursor>; hover: number; picked: number; spin: number }>;
 
   constructor(title: string, items: readonly OptionTile[], index = -1, options: ThemeOptions = {}) {
     super(title, -H / 2 - 0.016);
@@ -40,7 +40,7 @@ export class OptionTiles extends Control {
       const slab = boxVisual('fieldWell', W, H, 0.008, 0.012, material(COLORS.base, { roughness: 0.6, metalness: 0.04 }));
       const outline = () => ringGeometry(W + 0.006, H + 0.006, 0.015, 0.0022);
       const ring = styleMesh(new THREE.Mesh(outline(), new THREE.MeshBasicMaterial({ color: COLORS.accent, transparent: true, opacity: 0, depthWrite: false })), 'touchCursor', { shape: 'empty', args: [], finish: outline }, {}, { opacity: true });
-      ring.position.z = 0.0086; ring.raycast = () => {}; ring.userData.keepLook = true;
+      ring.position.z = 0.0086; ring.raycast = () => {}; ring.userData.keepLook = true; ring.userData.outsideBody = true;
       const name = new Label(item.label, { size: 0.0098, weight: 700 }); name.position.set(0, -0.052, 0.0088);
       const caption = new Label(item.caption, { size: 0.0072, weight: 500, tone: 'muted' }); caption.position.set(0, -0.067, 0.0088);
       const badge = styleMesh(new THREE.Mesh(roundedDisc(0.0085, 0.004), material(COLORS.accent, { roughness: 0.4 })), 'touchCursor', { shape: 'roundedDisc', args: [0.0085, 0.004] });
@@ -54,11 +54,22 @@ export class OptionTiles extends Control {
       const poke = this.target(new PokeTarget(this, { inside: (px, py) => Math.abs(px - x) < W / 2 && Math.abs(py) < H / 2, centre: new THREE.Vector2(x, 0), top: 0.008, travel: 0.005 }));
       this.listen(poke, e => { if (e.type === 'start') this.select(i, sourceOf(e.source)); });
       poke.step = d => { const next = Math.min(items.length - 1, Math.max(0, (this.index < 0 ? (d > 0 ? -1 : items.length) : this.index) + d)); if (next !== this.index) this.select(next, 'controller'); };
-      return { group, ring, check, model: item.model, poke, cursor, hover: 0, picked: i === index ? 1 : 0, spin: 0 };
+      return { group, ring, check, badge, model: item.model, poke, cursor, hover: 0, picked: i === index ? 1 : 0, spin: 0 };
     });
     this.showStatus();
     this.visuals.capture(this);
     if (options.theme) this.setTheme(options.theme);
+    this.refreshTheme();
+  }
+
+  /** The ring and the check carry the theme's selected colour, as a picked key does. */
+  protected override refreshTheme(): void {
+    const colors = this.theme.colors as { selected?: string; accent: string }, picked = colors.selected ?? colors.accent;
+    for (const tile of this.tiles ?? []) {
+      tile.ring.material.color.set(picked);
+      ((tile.badge.material as THREE.MeshStandardMaterial).color ?? new THREE.Color()).set(picked);
+    }
+    this.fade(0);
   }
 
   select(i: number, source: InputSource | 'code' | 'voice' = 'code'): void {
