@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-02-microphone-refresh-menu/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-02-microphone-refresh-menu/acceptance.md",
   "finalizedDate": "2027-01-02",
-  "specBaseSha": "48bffb53af30acf886eeefaad34dcb61cb5a9f96",
+  "specBaseSha": "f747402c6cecf8053699e4268abea644b387488c",
   "acceptanceScenarios": [
     "Right-clicking a microphone list, or pressing its context-menu key or Shift+F10, opens a menu with Refresh.",
     "While names are hidden Refresh asks the browser, also after the question was closed, and the list fills once allowed.",
@@ -26,8 +26,8 @@ The maintainer integration decision accepts these scenarios:
     "With Headset chosen the list shows Headset microphone, disabled, never asks, and Desktop keeps the saved microphone.",
     "In Chrome the first opening with Desktop and with Browser asks for the microphone and the list fills once allowed."
   ],
-  "archiveDigest": "9611dcf1ccca3720b1453c5afbeb886a60eec1e8e9c9f54674bd0ff95f18e352",
-  "specDigest": "864a1889ecdf2cce3a0aa8f7d7629b02d3e2f4908e06487dc35a01fa65c5cb20",
+  "archiveDigest": "39370fc756bcdfcc5391834827afea4b2fc4f3a9a487b234583e772573310f7a",
+  "specDigest": "884f547c3c56764c2f272ea41a836110d4261c969b5a9af0f998f378d499f3db",
   "tasksDigest": "116ba51e641d222ef99ba4662a9b2abb20db744dc0be03d0bb0fe4d45d54e655",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
