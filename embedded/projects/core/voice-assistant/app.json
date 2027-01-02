@@ -203,6 +203,11 @@
           }
         ]
       },
+      "modelsTab": {
+        "type": "heading",
+        "label": "Models",
+        "subtab": true
+      },
       "debugTab": {
         "type": "heading",
         "label": "Debug",
@@ -218,7 +223,14 @@
         "label": "Keep transcripts in logs",
         "default": "off"
       }
-    }
+    },
+    "required": [
+      {
+        "id": "voice-models",
+        "label": "Voice models",
+        "subtab": "modelsTab"
+      }
+    ]
   },
   "componentLibraries": {
     "bundled:voice-assistant": {

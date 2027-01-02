@@ -54,9 +54,10 @@ export function runAsk($, { dlg, closeButton, inputElement, okBtn, showInputErro
 /**
  * The panel's own dialog (instead of the browser's alert/confirm/prompt). Resolves to true (or
  * the entered text with `input`) on OK, and null on Cancel / Escape. `$` finds the dialog's parts (#ask, #ask-title…)
- * in the page that drew them with mountAskDialog.
+ * in the page that drew them with mountAskDialog. A `link` whose `linkLabel` the message names is that part of the
+ * message; otherwise it follows the message. `details` go in the log block under them.
  */
-export function askIn($, { title, message = '', address = '', input = null, link = null, linkLabel = 'Read the terms', ok = 'OK', busyLabel = '', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
+export function askIn($, { title, message = '', address = '', input = null, link = null, linkLabel = 'Read the terms', details = '', ok = 'OK', busyLabel = '', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
   const dlg = $('#ask');
   const closeButton = $('#ask-close');
   const actions = $('#ask-actions');
@@ -64,14 +65,21 @@ export function askIn($, { title, message = '', address = '', input = null, link
   closeButton.hidden = !closeOnly && !cancel;
   actions.hidden = closeOnly;
   const messageElement = $('#ask-message');
+  const termsLink = $('#ask-link');
+  // The link goes back after the message before the message is written again, so a message without it keeps it.
+  if (messageElement.contains(termsLink)) messageElement.after(termsLink);
   messageElement.textContent = message;
   // An address goes on its own line at the end of the message, never broken in the middle and with no full stop after
   // it: it is a URL, and copying it must not take punctuation along.
   if (address) { const line = document.createElement('span'); line.className = 'ask-address'; line.textContent = address; messageElement.append('\n', line); }
   messageElement.hidden = !message;
-  const termsLink = $('#ask-link');
   termsLink.hidden = !link;
   if (link) { termsLink.href = link; termsLink.textContent = linkLabel; }
+  const at = link && !address ? message.indexOf(linkLabel) : -1;
+  if (at >= 0) messageElement.replaceChildren(message.slice(0, at), termsLink, message.slice(at + linkLabel.length));
+  const detailsElement = $('#ask-details');
+  detailsElement.textContent = details;
+  detailsElement.hidden = !details;
   const field = $('#ask-field');
   field.hidden = !input;
   const inputElement = $('#ask-input');

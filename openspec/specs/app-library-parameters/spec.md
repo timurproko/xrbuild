@@ -154,6 +154,10 @@ A library parameter of type `device` with source `audio-input` SHALL be drawn in
 - **WHEN** the browser shows the names and the saved microphone is not in the computer's list
 - **THEN** it stays listed as not connected and stays chosen
 
+#### Scenario: A microphone chosen on this computer while the app runs on a headset
+- **WHEN** the app's platform is a headset and its saved microphone is one of this computer's
+- **THEN** it stays chosen without reading not connected, and no small tab or library tab shows a warning dot for it
+
 #### Scenario: The microphones change
 - **WHEN** a microphone is plugged in or out
 - **THEN** the list reads the microphones again and keeps its value, and an open list stays open
@@ -229,3 +233,29 @@ A choice MAY declare `optionsFrom` naming a several-of sibling. Settings SHALL t
 #### Scenario: Invalid declaration
 - **WHEN** `optionsFrom` is on another kind, names itself, names a sibling that is not a several-of, or the default is an option that sibling declares
 - **THEN** the library declaration is invalid
+
+### Requirement: A library can declare items required before a run
+
+A library MAY list at most 8 `required` items, each with a unique kebab-case `id`, a `label` and the `subtab` heading that draws it. XR Build SHALL read each as needed, in progress, ready or failed, and an id it does not check as failed. While one is not ready, Play SHALL be disabled with a tooltip naming it and its tab, that small tab and the library's tab SHALL show a warning dot, and a run or preview SHALL be refused.
+
+#### Scenario: An item is not ready
+- **WHEN** an app uses a library whose Calibration item, drawn in its Setup small tab, is not ready
+- **THEN** Play is disabled with the tooltip Calibration not ready: see Scanner > Setup
+- **AND** only Setup and the library's tab show a warning dot, with no Prerequisites block and no Prerequisite label
+
+#### Scenario: The item becomes ready
+- **WHEN** the item reads ready
+- **THEN** the dots go and Play starts the app
+
+#### Scenario: A run starts before the page knows
+- **WHEN** a run or preview starts while an item is not ready
+- **THEN** the server refuses it with 409 and the waiting items, and the page opens the item's small tab without an error window
+- **AND** a real failure of the run still opens the error window
+
+#### Scenario: An id XR Build does not check
+- **WHEN** a library declares an item whose id this version of XR Build does not check
+- **THEN** the item reads failed and Play stays disabled
+
+#### Scenario: Invalid required declaration
+- **WHEN** `required` is not a list, has more than 8 items, a malformed or repeated id, a blank label, or a `subtab` that names no small-tab heading
+- **THEN** the declaration is invalid in both the runtime's check and the panel's manifest validation

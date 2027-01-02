@@ -110,7 +110,8 @@ export interface AppModel {
    */
   own: Array<AppOwnSection & { subtabs?: AppOwnSection[] }>;
   /** `own`: the selected app's own library, drawn as the app's settings under App. */
-  libraries: Array<{ id: string; title: string; own?: boolean; fields: LibraryField[] }>;
+  /** `required`: what the library needs before the app runs, each shown in its small tab (`componentLibrary.required`). */
+  libraries: Array<{ id: string; title: string; own?: boolean; required?: Array<{ id: string; label: string; subtab: string }>; fields: LibraryField[] }>;
   /** Present where the platform declares controller sides; the map itself is an imperative island. */
   controllers: { running: boolean; hands: Array<'left' | 'right'> } | null;
 }

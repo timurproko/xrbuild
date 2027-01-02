@@ -30,17 +30,22 @@ button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 /
 .ds-setup-checks { display: grid; margin: 0; padding: 0; list-style: none; }
 .ds-setup-checks .ds-setup-step { padding-block: var(--ds-space-8); align-items: center; }
 .ds-setup-checks .ds-setup-step:first-child { padding-top: 0; }
-/* Debug Tests' Prerequisites badges and buttons end where the badges of Tests and Results end. */
-#test-prerequisites-body > .ds-setup-step { padding-inline-end: var(--ds-space-row-end); }
 .ds-setup-checks .ds-setup-label { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
 .ds-setup-checks .ds-setup-step:last-child { border-bottom: 0; padding-bottom: 0; }
 .ds-setup-even { grid-auto-rows: 1fr; }
 .ds-setup-even > .ds-setup-step, .ds-setup-status { min-block-size: calc(var(--ds-header-control-h) + 1px); padding-block: var(--ds-space-4); align-items: center; box-sizing: border-box; }
 .ds-setup-even > .ds-setup-step > :first-child { overflow-wrap: anywhere; }
 .ds-setup-even > .ds-setup-step > :nth-child(2) { justify-self: end; }
-/* A row's short note (what it needs first, why an install failed) stays on the row's one line, so every row keeps its height. */
-.ds-setup-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ds-setup-step:has(> * > .ds-setup-note) .ds-setup-label { flex: none; }
+/* A failure's reason sits whole under its row, across the row's width; a list holding one lets each row keep its own height. */
+.ds-setup-step:has(> .ds-setup-reason) { row-gap: var(--ds-space-4); }
+.ds-setup-step > .ds-setup-reason { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.ds-setup-even:has(> .ds-setup-step > .ds-setup-reason), .ds-setup-even.ds-prerequisite-rows { grid-auto-rows: auto; }
+/* A Prerequisites row: its name, then its button and pill, ending where Tests' and Results' badges end; where the name would
+   read too narrow they go under it, still at the right edge. */
+.ds-prerequisite-rows > .ds-setup-step { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--ds-space-12); row-gap: var(--ds-space-4); padding-inline-end: var(--ds-space-row-end); }
+.ds-prerequisite-rows > .ds-setup-step > .ds-setup-label { flex: 1 1 10em; min-width: 0; overflow-wrap: anywhere; }
+.ds-prerequisite-rows > .ds-setup-step > .ds-setup-actions { flex: none; max-width: 100%; margin-inline-start: auto; flex-wrap: wrap; justify-content: flex-end; }
+.ds-prerequisite-rows > .ds-setup-step > .ds-setup-reason { flex: 1 0 100%; }
 .ds-setup-status { border-bottom: 0; align-items: center; }
 .ds-setup-status > :last-child { justify-self: end; }
 .ds-setup-even > .ds-setup-step:last-child { border-bottom: 1px solid transparent; padding-bottom: var(--ds-space-4); }

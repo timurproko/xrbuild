@@ -85,17 +85,21 @@ test('Prerequisites install what the Embedded Headset package test needs before 
     await pick('bundled:ui-kit');
     await navigate(app.url + 'debug/?app=1#test', `!!${install}`);
     assert.equal(await evaluate(`document.querySelectorAll('.ds-notice-row').length`), 0);
-    // One line per item, in the page's Before Play list: the missing one with its license and Install, the rest Ready.
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[aria-label="Before Play"] [data-prerequisite]')].map(li => [li.querySelector('.ds-setup-label').textContent, li.querySelector('.state, button')?.textContent])`), [
-      ['Java JDK', 'Ready'], ['Android SDK', 'Ready'], ['Gradle', 'Ready'], ["Meta's Android Browser Helper", 'Ready'], ['Packaging library', 'Install'],
-      ['Android platform-tools (adb)', 'Ready'], ['App signing identity', 'Ready'], ['Test app package', 'Ready'], ['Test app on the Quest', 'Ready'],
+    // One line per item, in the page's Before Play list: its name alone on the left, then its button when it has one, then
+    // its state pill: the missing one with its license, Install and a yellow Not ready, the rest Ready.
+    const rows = `[...document.querySelectorAll('[aria-label="Before Play"] [data-prerequisite]')].map(li => [li.querySelector('.ds-setup-label').textContent, li.querySelector('button')?.textContent ?? null, li.querySelector('.state').textContent + ' ' + li.querySelector('.state').classList[1]])`;
+    assert.deepEqual(await evaluate(rows), [
+      ['Java JDK', null, 'Ready ok'], ['Android SDK', null, 'Ready ok'], ['Gradle', null, 'Ready ok'], ["Meta's Android Browser Helper", null, 'Ready ok'], ['Packaging library', 'Install', 'Not ready busy'],
+      ['Android platform-tools (adb)', null, 'Ready ok'], ['App signing identity', null, 'Ready ok'], ['Test app package', null, 'Ready ok'], ['Test app on the Quest', null, 'Ready ok'],
     ]);
     assert.deepEqual(await evaluate(`[${install}.disabled, ${play}.disabled, ${play}.dataset.tooltip]`), [true, true, 'Install Packaging library first']);
     const heights = await evaluate(`[...new Set([...document.querySelectorAll('[aria-label="Before Play"] > li')].map(li => Math.round(li.getBoundingClientRect().height)))]`) as number[];
     assert.equal(heights.length, 1, `every row keeps one height: ${heights}`);
-    // Install is the Hands layer's setup button: as high as the Ready badges, its right edge on theirs.
-    const ends = await evaluate(`[...document.querySelectorAll('[aria-label="Before Play"] [data-prerequisite]')].map(li => { const end = li.querySelector('.state, button').getBoundingClientRect(); return [Math.round(end.height), Math.round(end.right)].join(); })`) as string[];
-    assert.equal(new Set(ends).size, 1, `Install and Ready share a height and a right edge: ${ends}`);
+    // Every pill ends on one right edge, Not ready as Ready; Install, the Hands layer's setup button, is as high as the
+    // pills and sits before its row's pill.
+    const ends = await evaluate(`[...document.querySelectorAll('[aria-label="Before Play"] [data-prerequisite]')].map(li => { const end = li.querySelector('.state').getBoundingClientRect(); return [Math.round(end.height), Math.round(end.right)].join(); })`) as string[];
+    assert.equal(new Set(ends).size, 1, `every pill shares a height and a right edge: ${ends}`);
+    assert.deepEqual(await evaluate(`(() => { const button = ${install}.getBoundingClientRect(), pill = ${row('library')}.querySelector('.state').getBoundingClientRect(); return [Math.round(button.height) === Math.round(pill.height), button.right < pill.left]; })()`), [true, true]);
     await capture('one-missing');
 
     // Folded, the heading counts the rows with a state and names the one state to act on that is not an install.
@@ -122,13 +126,17 @@ test('Prerequisites install what the Embedded Headset package test needs before 
     await wait(`!!${progress}?.querySelector('[data-ds-rebuild-close]') && !${progress}.querySelector('[data-ds-rebuild-cancel]:not([hidden])')`);
     await evaluate(`${progress}.querySelector('[data-ds-rebuild-close]').click()`);
     await wait(`${row('library')}?.querySelector('.field-error')?.textContent === "EPERM: operation not permitted, unlink 'resvgjs.win32-x64-msvc.node'"`);
-    assert.deepEqual(await evaluate(`[${install}.textContent, ${play}.disabled]`), ['Retry', true]);
+    // The reason sits whole under the row, the name stays alone, and the row reads Retry then a red Failed.
+    const failed = `(() => { const li = ${row('library')}, pill = li.querySelector('.state'); return [${install}.textContent, ${play}.disabled, li.querySelector('.ds-setup-label').textContent, pill.textContent + ' ' + pill.classList[1], li.querySelector('.field-error').getBoundingClientRect().top >= pill.getBoundingClientRect().bottom]; })()`;
+    assert.deepEqual(await evaluate(failed), ['Retry', true, 'Packaging library', 'Failed err', true]);
     await capture('failed');
 
     await evaluate(`(() => { const box = ${row('library')}.querySelector('[data-prerequisite-accept]'); if (!box.checked) box.click(); })()`);
     await wait(`!${install}.disabled`);
     await evaluate(`${install}.click()`);
-    await wait(`!!${progress}`);
+    await wait(`!!${progress} && ${row('library')}?.querySelector('.state')?.textContent === 'Installing'`);
+    assert.equal(await evaluate(`${row('library')}.querySelector('.state').classList.contains('run')`), true, 'a running install reads Installing on its row');
+    await capture('installing');
     finishInstall.resolve();
     await wait(`!${progress} && ${row('library')}?.querySelector('.state')?.textContent === 'Ready' && !${play}.disabled`);
     assert.equal(await evaluate(`${play}.dataset.tooltip`), 'Start');

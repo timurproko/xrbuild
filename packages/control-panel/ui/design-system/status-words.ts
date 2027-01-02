@@ -27,8 +27,17 @@ export const HAND_STATE_STATUS = words({
   'needs-setup': { word: 'Needs setup', tone: 'busy' }, 'device-missing': { word: 'Device missing', tone: 'err' }, failed: { word: 'Failed', tone: 'err' },
 });
 
+/**
+ * A Prerequisites row's state, the pill at its right edge. Not ready is the one word for a row that waits for its button or
+ * for something else first; a row whose job runs names that job instead (Installing, Downloading 42%), in the running tone.
+ */
+export const PREREQUISITE_STATUS = words({
+  ready: { word: 'Ready', tone: 'ok' }, 'not-ready': { word: 'Not ready', tone: 'warn' }, working: { word: 'Installing', tone: 'run' },
+  failed: { word: 'Failed', tone: 'err' }, refreshing: { word: 'Refreshing', tone: 'neutral' },
+});
+
 /** Every list, for the page that draws them and the test that checks them. */
-export const STATUS_LISTS = Object.freeze({ Jobs: JOB_STATUS, 'Debug Tests': RUN_OUTCOME_STATUS, 'Hand tracker': HAND_STATE_STATUS });
+export const STATUS_LISTS = Object.freeze({ Jobs: JOB_STATUS, 'Debug Tests': RUN_OUTCOME_STATUS, 'Hand tracker': HAND_STATE_STATUS, Prerequisites: PREREQUISITE_STATUS });
 
 /** A label's first letter as a capital; the rest stays as written. */
 export const capital = (text: string): string => text ? `${text[0].toUpperCase()}${text.slice(1)}` : text;

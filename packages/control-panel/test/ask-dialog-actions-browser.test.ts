@@ -32,7 +32,7 @@ test('new and destructive project dialogs keep equal compact actions and distinc
     assert.notEqual(remove.background, create.background, 'destructive confirmation has a distinct tone');
     await evaluate(`document.querySelector('#ask-cancel').click()`);
     await until(`!document.querySelector('#ask').open`);
-    // The Build tab's package tools question uses the label 'Accept and install'; it must stay on one line inside the shared button.
+    // The Android platform-tools question uses the label 'Accept and install'; it must stay on one line inside the shared button.
     await evaluate(`document.querySelector('#new-project').click()`);
     await until(`document.querySelector('#ask').open`);
     await evaluate(`document.querySelector('#ask-ok').textContent = 'Accept and install'`);

@@ -16,6 +16,7 @@ import { press, redrawSettingsCard, settleRunValues } from './run-params.js';
 import { observeLiveMode } from './detail/live-mode.ts';
 import { observeLiveEnvironment } from './detail/live-environment.ts';
 import { loadDebug, renderJobsSoon } from './debug.js';
+import { requiredItemsJobChanged } from './required-items.ts';
 import { clearStudioUpload, showStudioUpload, studio, studioMessage } from './icon-studio.js';
 
 
@@ -102,6 +103,7 @@ function connect() {
   });
   es.addEventListener('job', () => { renderJobsSoon(); if (platformFlow.pinned() && !(state.run && state.run.phase !== 'idle')) void releaseRunSurfacePins().catch(report); });
   es.addEventListener('job-line', () => renderJobsSoon(true));
+  on('job', requiredItemsJobChanged);
   on('packages-changed', () => loadPackages().catch(report));
   on('platform-slots-changed', saved => platformFlow.reorder({ type: 'order-incoming', saved }));
   on('projects-changed', () => {

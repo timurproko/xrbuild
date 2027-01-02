@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Badge, Button, Checkbox, Flex } from '../../design-system/components/index.ts';
+import { Checkbox, Flex } from '../../design-system/components/index.ts';
+import { PrerequisiteButton, PrerequisiteRow, PrerequisiteStatus, prerequisitePill } from '../../design-system/composites/index.ts';
 import type { TestPrerequisite, TestPrerequisites } from '../../shared/models/debug-tests.ts';
 import { followStartedJobInPlace, rebuildHostInPlace, reserveJobProgress, updateInPlace, type RebuildJob } from '../console/rebuild-dialog.ts';
 import { headsetBlocker } from '../apps/headset-link.ts';
 import { useQuest } from '../apps/headset-status.tsx';
 import { testApi } from './test-files.tsx';
-import { itemBadge, type SummaryPill } from './prerequisite-summary.ts';
+import { itemNote, itemStatus, type SummaryPill } from './prerequisite-summary.ts';
 
 export type PrerequisiteSelection = { check: string; platform: string; part: string; app?: string };
-/** A preparation row's button, and the note it shows while its job runs. */
+/** A preparation row's button. */
 const VERB_BUTTON = { build: 'Build', prepare: 'Prepare', install: 'Install', verify: 'Verify', setup: 'Set up' } as const;
-const VERB_NOTE = { build: 'Building', prepare: 'Preparing', install: 'Installing', verify: 'Checking', setup: 'Setting up' } as const;
 
 // What the page last read for each selection, kept across loads as the Apps page keeps its last answers: the rows and the
 // folded header's pills, drawn at once while the page reads them anew. Kept for the most recent selections only.
@@ -98,28 +98,26 @@ export function QuestReader({ onChange }: { onChange(state: QuestState): void })
   return null;
 }
 
-/** A row's button: the setup button MANO's Install uses, as high as the Ready badges of the other rows. */
-const RowButton = ({ children, ...rest }: Parameters<typeof Button>[0]) => <Button className="ds-setup-install" {...rest}><span>{children}</span></Button>;
-
 /**
- * One row's action: Ready, the license and Install (Update, Retry), Rebuild or Update for a build, the test's own
- * preparation (Build, Prepare, Install, Verify, Set up), or Not ready while it needs something first.
+ * One row's button, drawn before its state pill: the license and Install (Update, Retry), Rebuild or Update for a build,
+ * or the test's own preparation (Build, Prepare, Install, Verify, Set up). A row that is ready, or that waits for something
+ * else first, has none.
  */
 function Action({ item, accepted, accept, locked, install, fix }: { item: TestPrerequisite; accepted: boolean; accept(on: boolean): void; locked: boolean; install(): void; fix(): void }) {
-  const badge = itemBadge(item);
-  if (badge) return <Badge tone={badge.tone}>{badge.text}</Badge>;
-  if (item.fix) return <RowButton data-prerequisite-fix={item.fix} disabled={locked} onClick={fix}>{item.fix === 'rebuild' ? 'Rebuild' : 'Update'}</RowButton>;
+  if (item.state === 'ready') return null;
+  if (item.state === 'missing' && item.fix) return <PrerequisiteButton data-prerequisite-fix={item.fix} disabled={locked} onClick={fix}>{item.fix === 'rebuild' ? 'Rebuild' : 'Update'}</PrerequisiteButton>;
+  if (item.state !== 'missing' || !item.installable) return null;
   return <Flex as="span" gap={12} wrap={false}>
     {item.termsUrl && <Checkbox labelClassName="ds-setup-terms" checked={accepted} disabled={locked} data-prerequisite-accept={item.id} onChange={event => accept(event.currentTarget.checked)}
       label={<span className="ds-setup-label">I accept the <a href={item.termsUrl} target="_blank" rel="noopener">license</a></span>} />}
-    <RowButton data-prerequisite-install={item.id} disabled={locked || !!item.termsUrl && !accepted} onClick={install}>{item.failed ? 'Retry' : item.update ? 'Update' : item.verb ? VERB_BUTTON[item.verb] : 'Install'}</RowButton>
+    <PrerequisiteButton data-prerequisite-install={item.id} disabled={locked || !!item.termsUrl && !accepted} onClick={install}>{item.failed ? 'Retry' : item.update ? 'Update' : item.verb ? VERB_BUTTON[item.verb] : 'Install'}</PrerequisiteButton>
   </Flex>;
 }
 
 /**
- * The selected test's installs and builds as Prerequisites rows, one line each: what is missing, its license and Install,
- * Rebuild or Update, what it needs first, and why the last install failed. Nothing is accepted for the person; a license
- * is ticked on its own row. Rebuild and Update run as the panel menu runs them, in the same window.
+ * The selected test's installs and builds as Prerequisites rows, one line each: the item's name, then its license and
+ * button, then its state (itemStatus), with a failed install's reason under the row. Nothing is accepted for the person;
+ * a license is ticked on its own row. Rebuild and Update run as the panel menu runs them, in the same window.
  */
 export function PrerequisiteRows({ list, selection, locked, done, warn }: { list: TestPrerequisites; selection: PrerequisiteSelection; locked: boolean; done(): void; warn(text: string): void }) {
   const [accepted, setAccepted] = useState<ReadonlySet<string>>(new Set()), [starting, setStarting] = useState(false);
@@ -142,13 +140,10 @@ export function PrerequisiteRows({ list, selection, locked, done, warn }: { list
     catch (problem) { warn((problem as Error).message); }
     finally { setStarting(false); done(); }
   };
-  return <>{list.items.map(item => {
-    const note = list.checking ? undefined : list.installing === item.id ? (item.verb ? VERB_NOTE[item.verb] : 'Installing') : item.failed ?? (item.state === 'ready' ? undefined : item.detail);
-    return <li className="ds-setup-step" key={item.id} data-prerequisite={item.id}>
-      <Flex as="span" gap={8} wrap={false}><span className="ds-setup-label">{item.label}</span>
-        {note && <small className={`ds-setup-note ${item.failed ? 'field-error' : 'muted'}`} title={note}>{note}</small>}</Flex>
-      {list.checking ? <Badge tone="neutral">Refreshing</Badge> : <Action item={item} accepted={accepted.has(item.id)} locked={busy} install={() => void install(item)} fix={() => void fix(item)}
+  return <>{list.items.map(item => list.checking
+    ? <PrerequisiteRow key={item.id} data-prerequisite={item.id} label={item.label} status={<PrerequisiteStatus pill={prerequisitePill('refreshing')} />} />
+    : <PrerequisiteRow key={item.id} data-prerequisite={item.id} label={item.label} reason={item.state === 'ready' ? null : item.failed} note={itemNote(item)}
+      action={<Action item={item} accepted={accepted.has(item.id)} locked={busy} install={() => void install(item)} fix={() => void fix(item)}
         accept={on => setAccepted(current => { const next = new Set(current); if (on) next.add(item.id); else next.delete(item.id); return next; })} />}
-    </li>;
-  })}</>;
+      status={<PrerequisiteStatus pill={itemStatus(item, list.installing === item.id)} />} />)}</>;
 }

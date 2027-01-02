@@ -7,9 +7,13 @@ import { devMode, headsetRunBlocker, runBlocker, press, stopManagedRun, withAtte
 import { api, updateRunDock } from './api.js';
 import { headsetBlocker, headsetConnection, watchHeadset } from './headset-link.ts';
 import { runHasFrames } from './app-run-header.js';
+import { requiredBlocker } from '../../shared/models/required-items.ts';
+import { requiredItemsOf, subscribeRequiredItems } from './required-items.ts';
 
 // Polls the Quest only while a Headset Run is the choice.
 let watchingHeadset = null;
+// Play waits for what the app's libraries require (its voice models): it follows each new answer.
+subscribeRequiredItems(() => { const q = selected(); if (q) syncRunDock(q); });
 import { renderRun, runningApp } from './host-run.js';
 
 
@@ -68,7 +72,7 @@ export function syncRunDock(p) {
   steerHeadsetWarm(headsetRun && m?.kind === 'app' ? p : null, busy);
   const runnable = m?.kind === 'app' && displayChoices.length > 0;
   const available = !onRunChoice || !isHeadset(m) || p.entryExists || !!m?.scripts?.build || (p.canDev && (!p.entryExists || devMode(p)));
-  const blocker = running ? null : headsetRun ? headsetRunBlocker(p) : runBlocker(p);
+  const blocker = running ? null : (headsetRun ? headsetRunBlocker(p) : runBlocker(p)) ?? requiredBlocker(requiredItemsOf(p.componentGroups?.some(group => group.required?.length) ? p.id : null), p);
   // Drawn from what the page before an Update knew (state.lastKnown), the run state and the app may have changed: the control
   // waits for the panel's answer.
   const title = state.lastKnown ? 'Refreshing' : running ? `Stop ${runApp.name}` : noQuest ?? blocker ?? 'Start';

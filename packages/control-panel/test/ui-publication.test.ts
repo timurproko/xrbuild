@@ -94,7 +94,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /if \(!p\.packaging\?\.setupSupported\) return \{ state: 'ready' \}/, 'legacy packagers keep the normal action');
   assert.match(app, /if \(platformFlow\.saving\(p\.id\)\) return \{ state: 'checking' \}/, 'an unsaved Platform selection does not check the previous packager');
   assert.match(app, /state\.packageSetupChecks\.get\(key\) !== request\) return null/, 'outdated prerequisite responses cannot repaint the selected Platform');
-  assert.match(app, /if \(acceptTerms && !\(await ask\([\s\S]*link: status\.termsUrl[\s\S]*Accept and install/, 'third-party terms require explicit consent and a link');
+  assert.match(app, /if \(acceptTerms && !\(await ask\(\{[^\n]*link: status\.termsUrl[^\n]*ok: 'Install' \}/, 'third-party terms require explicit consent and a link');
   assert.match(app, /showProgressDialog\('setup', job\)/, 'installation gets its own live-log progress state');
   const consoleSource = await fs.readFile(path.join(ui, 'features/console/console.ts'), 'utf8');
   assert.match(consoleSource, /const \{ jobs: list, latestMaintenance[^}]*\} = await get\('\/api\/jobs'\);[\s\S]*?for \(const j of list\) jobs\.set\(j\.id, snapshotJob\(j, jobs\.get\(j\.id\)\)\);/, 'reloading restores queued and running jobs through the snapshot merge');
