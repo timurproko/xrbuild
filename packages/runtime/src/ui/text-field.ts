@@ -1,9 +1,9 @@
 // Text field: a recessed well with its title above-left and a hint line under it. A poke or click focuses it; while
 // focused, on a desktop it takes the computer's keyboard (Tab or Enter next field, Shift+Enter a new line, Esc leaves,
-// Backspace deletes). Spoken words arrive through the same setters (Voice Assistant's adapter); words still being
-// heard show grey until they are final.
+// Backspace deletes), and a press anywhere outside it leaves it. Spoken words arrive through the same setters (Voice
+// Assistant's adapter); words still being heard show grey until they are final.
 import * as THREE from 'three';
-import { PokeTarget } from '../index.ts';
+import { nearestSurface, PokeTarget, type Interactor, type PressEvent } from '../index.ts';
 import { Control, sourceOf, type InputSource } from './control.ts';
 import { boxVisual } from './default-visuals.ts';
 import { ringGeometry } from './highlight.ts';
@@ -44,6 +44,21 @@ let focusedField: TextField | null = null;
 /** The field that has the focus now, if any (the on-screen keyboard types into it). */
 export function focusedTextField(): TextField | null { return focusedField; }
 
+const keepers = new Set<THREE.Object3D>();
+/**
+ * A press on `object`, or on anything in it, keeps the focused text field, as a press on the field itself does: the
+ * on-screen keyboard, a voice pill. A press anywhere else leaves the field. Returns the undo.
+ */
+export function keepTextFocus(object: THREE.Object3D): () => void {
+  keepers.add(object);
+  return () => { keepers.delete(object); };
+}
+const rootOf = (object: THREE.Object3D) => { let at = object; while (at.parent) at = at.parent; return at; };
+const inside = (object: THREE.Object3D, root: THREE.Object3D) => {
+  for (let at: THREE.Object3D | null = object; at; at = at.parent) if (at === root) return true;
+  return false;
+};
+
 export class TextField extends Control {
   value = '';
   /** Words still being heard: shown after the value, grey, until final. */
@@ -70,6 +85,8 @@ export class TextField extends Control {
   private glow = 0;
   private blink = 0;
   private keys: ((event: KeyboardEvent) => void) | null = null;
+  /** The Interactor whose presses a focused field hears, and how to stop hearing them. */
+  private presses: { from: Interactor; off: () => void } | null = null;
 
   constructor(options: TextFieldOptions) {
     super(options.title, 0);
@@ -127,20 +144,47 @@ export class TextField extends Control {
     this.focused = true;
     this.blink = 0;
     this.listenToKeys();
+    this.hearPresses();
     this.redraw();
     this.emit('open', { source });
   }
 
-  /** Leaves the field. */
+  /**
+   * Leaves the field: the one way out, whatever leaves it (Esc, Done, the next field, a press outside, voice). The text
+   * stays. `close` says what left it.
+   */
   blur(source: TextSource = 'code'): void {
     if (!this.focused) return;
     this.focused = false;
     if (focusedField === this) focusedField = null;
     this.dictating = false; this.partial = '';
     this.stopKeys();
+    this.hearPresses();
     this.redraw();
     this.emit('close', { source });
   }
+
+  /** While focused, the field hears every press of the Interactor it is attached to, to be left by one outside it. */
+  private hearPresses(): void {
+    const from = this.focused ? this.interactor : null;
+    if (from === (this.presses?.from ?? null)) return;
+    this.presses?.off();
+    this.presses = from && { from, off: from.onPress(this.pressed) };
+  }
+
+  /**
+   * A press outside the field leaves it: on empty space, a panel, a model or another control, whose own action still
+   * runs (another field takes the focus). The field itself (its clear button too) and what keepTextFocus marks are not outside.
+   */
+  private readonly pressed = (e: PressEvent): void => {
+    if (!this.focused) return;
+    const scene = rootOf(this);
+    const keep = [this, ...[...keepers].filter(object => rootOf(object) === scene)];
+    if (e.target ? keep.some(root => inside(e.target!.object, root)) : e.ray && nearestSurface(e.ray, keep)) return;
+    this.blur(sourceOf(e.source));
+  };
+
+  protected override interactorChanged(): void { this.hearPresses(); }
 
   /** Types at the end: what a keyboard key or the on-screen keyboard does. */
   insert(text: string, source: TextSource = 'keyboard'): void {
