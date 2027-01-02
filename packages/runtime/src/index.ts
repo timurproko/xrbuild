@@ -88,7 +88,7 @@ import { classifySource, sessionSources, detectMode, detectXrMode, eyesInPanel, 
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
 import { bakedControllerSchema, type BakedControllerSchema } from './controller-schemas.ts';
-import { ControllerRays } from './xr-controller-rays.ts';
+import { ControllerRays, type ControllerRayInput } from './xr-controller-rays.ts';
 import { ControllerModels } from './xr-controller-models.ts';
 import { HandRays } from './xr-hand-rays.ts';
 
@@ -301,6 +301,7 @@ export class Runtime {
   /** the input summary last sent to the panel's run report, so only a change is sent */
   private reportedInputs = '';
   private readonly diagnosticInputs = typeof document !== 'undefined' && !!document.querySelector?.('meta[name=app-input-diagnostics]');
+  private readonly diagnosticLivePointer = typeof document !== 'undefined' && !!document.querySelector?.('meta[name=app-input-diagnostics][content=live]');
   private diagnosticAt = -Infinity;
   /** Tracked controllers' inputs -> actions through the controller mapping (headset sessions). */
   private readonly controllerActions: ControllerActions;
@@ -1339,8 +1340,8 @@ export class Runtime {
     // Models follow the grip. One hides only where a hand of its own side is drawn: that controller is put down and the
     // hand is the side's input. A held controller's hand is not drawn, so its model shows, and the other side keeps its own.
     const handSides = new Set(this.currentHands.map(h => h.handedness));
-    this.controllerModelsObject?.update(xr ? this.xrControllerStates.map(c => ({ ...c, hidden: handSides.has(c.handedness as 'left' | 'right') })) : [], this.view.panel.toWorld);
-    if (trackedXrFrame && this.diagnosticInputs && this.immersiveRun && now - this.diagnosticAt >= 1000) {
+    this.controllerModelsObject?.update(xr ? this.xrControllerStates.map(c => ({ ...c, hidden: handSides.has(c.handedness as 'left' | 'right') })) : [], this.view.panel.toWorld, this.diagnosticLivePointer);
+    if (trackedXrFrame && this.diagnosticInputs && this.immersiveRun && now - this.diagnosticAt >= (this.diagnosticLivePointer ? 250 : 1000)) {
       this.diagnosticAt = now;
       const frame = this.renderer.xr.getFrame() as unknown as XrFrameLike;
       const sources = sessionSources(frame.session);
@@ -1353,7 +1354,8 @@ export class Runtime {
       const observed = controller ?? this.controllersObject.pointing(handRayList);
       const dot = observed && this.controllersObject.diagnostic(observed, this.metre);
       const model = controller ? this.controllerModelsObject?.loadState(controller.id) : null;
-      this.immersiveRun.report(`diagnostic:${this.xrFrames}:${sides}:${this.xrInputs.controllerModels}:${model ?? 'none'}:${dot?.hit ? 1 : 0}:${dot?.offsetMm ?? -1}:${dot?.tipGapMm ?? -1}`);
+      const pointer = this.diagnosticLivePointer ? `:p${this.livePointerReading(handRayList, controllerRays)}` : '';
+      this.immersiveRun.report(`diagnostic:${this.xrFrames}:${sides}:${this.xrInputs.controllerModels}:${model ?? 'none'}:${dot?.hit ? 1 : 0}:${dot?.offsetMm ?? -1}:${dot?.tipGapMm ?? -1}${pointer}`);
     }
     this.returnControl?.update(now);
     this.applyCursorStyle();  // follows mounting of cursorObject (idempotent)
@@ -1686,6 +1688,23 @@ export class Runtime {
     this.xrControllerStates = this.disposed || !this.xrInputs.controllers ? [] : this.xrControllers.read(frame, space, this.xrPanel);
     this.xrHandRayStates = this.disposed || !handsAim(this.xrInputs) ? [] : this.xrHands.readRays(frame, space, this.xrPanel, held);
     return !!pose?.views.length;
+  }
+
+  /** A frame of the live test's visible pointer state and counters for changes too brief to poll. */
+  private livePointerReading(hands: readonly ControllerRayInput[], controllers: readonly ControllerRayInput[]): string {
+    const rays = this.controllersObject;
+    const view = (inputs: readonly ControllerRayInput[]) => {
+      const pointed = rays.pointing(inputs), look = pointed && rays.appearance(pointed);
+      return { look, tip: pointed ? rays.diagnostic(pointed, this.metre).tipGapMm ?? -1 : -1,
+        beams: inputs.filter(i => rays.appearance(i)?.beam).length };
+    };
+    const hand = view(hands), controller = view(controllers);
+    const beam = [...controllers, ...hands].map(input => rays.appearance(input)).find(look => look?.beam);
+    const dot = [controller.look, hand.look].find(look => look?.dot);
+    const { touch, ray } = this.interaction.handPresses;
+    return [this.currentHands.length, controllers.length, this.controllerModelsObject?.visibleCount ?? 0, hand.beams, controller.beams,
+      Number(!!hand.look?.hit), Number(!!controller.look?.hit), Number(!!hand.look?.dot), Number(!!controller.look?.dot), hand.tip, controller.tip,
+      beam?.rayColor ?? '-', dot?.dotColor ?? '-', dot?.dotStyle ?? '-', dot?.dotScale ?? 0, this.controllerModelsObject?.buttonMotion ?? 0, touch, ray].join(',');
   }
 
   /** Tells the panel's run how many hands, active controllers and only-tracked controllers the session has, when that changes. */

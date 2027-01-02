@@ -6455,7 +6455,7 @@ Before opening the app, Play over the cable or Wi-Fi SHALL read the headset's po
 
 #### Scenario: Sleeping headset over Wi-Fi
 
-- **WHEN** a person presses Play with WiFi chosen and the remembered Quest answers after a wait, then reads as asleep
+- **WHEN** a person presses Play with Wi-Fi chosen and the remembered Quest answers after a wait, then reads as asleep
 - **THEN** that Quest is sent the put-on and the app opens once, after the awake reading
 
 #### Scenario: Awake or unreadable headset
@@ -6510,7 +6510,7 @@ One owner per verified headset SHALL hold the sensor through a cross-process loc
 
 ### Requirement: Wi-Fi Play waits for its remembered Quest
 
-With WiFi chosen, Play SHALL wait for the Quest this PC last reached over Wi-Fi while its link is offline, listed but not ready, or drops before the run holds the Quest. It SHALL try connect, the browser and XR Build Dev lookups and the first reverse mappings again about once a second until Stop, at that address and on that same Quest only. A refused authorization, any other refusal or a different Quest at the address SHALL end Play at once.
+With Wi-Fi chosen, Play SHALL wait for the Quest this PC last reached over Wi-Fi while its link is offline, listed but not ready, or drops before the run holds the Quest. It SHALL try connect, the browser and XR Build Dev lookups and the first reverse mappings again about once a second until Stop, at that address and on that same Quest only. A refused authorization, any other refusal or a different Quest at the address SHALL end Play at once.
 
 #### Scenario: Quest answers later
 

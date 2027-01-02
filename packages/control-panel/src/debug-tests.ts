@@ -345,7 +345,7 @@ export class DebugTests {
         let short = false;
         if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) short = true;
         if ((run.check === 'mode' || run.check === 'eyes') && evidence.label === 'Output' && evidence.modeAvailable !== true) short = true;
-        if (familyOf(run.check) === 'pointer-input' && (evidence.saved ? evidence.saved.changed === null || evidence.saved.temporaryCleared === null : !evidence.diagnostic || evidence.hands === null)) short = true;
+        if (familyOf(run.check) === 'pointer-input' && evidence.saved && (evidence.saved.changed === null || evidence.saved.temporaryCleared === null)) short = true;
         if (evidence.wake && (!evidence.wake.woke || !evidence.wake.handedBack || !evidence.wake.page || !evidence.wake.entry || !evidence.wake.drew || evidence.wake.lease === null || evidence.wake.wearer === null)) short = true;
         if (evidence.label === 'Rendering' && (!evidence.renderBefore || evidence.renderAfter?.some(v=>!v || v.foveation === null))) short = true;
         if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) short = true;

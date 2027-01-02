@@ -1144,13 +1144,19 @@ test('the input summary follows the run: only inside a session, from its page, c
 // The ask: the live Pointer and Input test logs how far the page drew the dot from its ray's tip, the field after the
 // dot's distance from the aim in the page's controller diagnostic.
 test('the controller diagnostic reaches the run with the drawn dot-to-tip gap', () => {
-  const seen: Array<unknown> = [], doc = randomUUID();
-  const run = new ManualHeadsetStartup('http://127.0.0.1:15621/', s => seen.push(s.diagnostic), () => {});
-  const send = (stage: string) => run.receive(run.address.origin, { token: run.token, stage, document: doc });
-  for (const stage of ['loaded', 'session', 'frame']) assert.equal(send(stage), 204);
-  assert.equal(send('diagnostic:9:xxaa:realistic:loaded:1:0:475'), 204);
-  assert.equal(seen.at(-1), 'diagnostic:9:xxaa:realistic:loaded:1:0:475');
-  run.revoke();
+  const seen: Array<[string | undefined, string | undefined]> = [], doc = randomUUID();
+  const run = new ManualHeadsetStartup('http://127.0.0.1:15621/', s => seen.push([s.diagnostic, s.livePointer]), () => {});
+  try {
+    const send = (stage: string) => run.receive(run.address.origin, { token: run.token, stage, document: doc });
+    for (const stage of ['loaded', 'session', 'frame']) assert.equal(send(stage), 204);
+    const original = 'diagnostic:9:xxaa:realistic:loaded:1:0:475';
+    assert.equal(send(original), 204);
+    assert.deepEqual(seen.at(-1), [original, undefined]);
+    const live = '2,0,0,2,0,1,0,1,0,1,-1,ffffff,7cc4ff,dot,100,0,2,1';
+    const diagnostic = 'diagnostic:10:aaxx:realistic:none:1:0:1';
+    assert.equal(send(`${diagnostic}:p${live}`), 204);
+    assert.deepEqual(seen.at(-1), [diagnostic, live]);
+  } finally { run.revoke(); }
 });
 
 const toolsStep = { id: 'platform-tools', label: 'Android platform-tools (adb)', installable: true, termsUrl: 'https://developer.android.com/studio/terms', detail: 'Runs apps on a Quest over USB or Wi-Fi without publishing' };

@@ -15,6 +15,230 @@
     "packages/control-panel/test/helpers/**",
     ".delivery/ci.json"
   ],
+  "reads": {
+    "embedded/plugins/agents/test/cloudflare.test.mjs": [],
+    "embedded/plugins/agents/test/service.test.mjs": [],
+    "embedded/plugins/debug/test/module.test.ts": [],
+    "embedded/plugins/hand-recorder/test/capture-writer.test.mjs": [],
+    "embedded/plugins/hand-recorder/test/library-set.test.mjs": [],
+    "embedded/plugins/hand-recorder/test/take-binary.test.mjs": [],
+    "embedded/plugins/hand-recorder/test/take-views.test.mjs": [],
+    "embedded/plugins/input-hands/samples/hand-tracking/test/state-ownership.test.ts": [],
+    "embedded/plugins/input-hands/test/calibration-preferences.test.ts": [],
+    "embedded/plugins/platform-headset/packager/test/headset.test.mjs": [],
+    "embedded/plugins/platform-headset/packager/test/identity-lifecycle.test.mjs": [],
+    "embedded/plugins/platform-headset/packager/test/install.test.mjs": [],
+    "embedded/plugins/platform-headset/packager/test/launch-contract.test.mjs": [],
+    "embedded/plugins/platform-headset/packager/test/run-declaration.test.mjs": [],
+    "embedded/plugins/platform-headset/packager/test/setup-cache-repair.test.mjs": [],
+    "embedded/plugins/publisher-webxr/test/context.test.mjs": [],
+    "embedded/plugins/publisher-webxr/test/git-ownership.test.mjs": [],
+    "embedded/plugins/publisher-webxr/test/legacy-local.test.mjs": [],
+    "embedded/plugins/publisher-webxr/test/releases.test.mjs": [],
+    "embedded/projects/core/launcher/test/embedded-catalog.test.mjs": [
+      "embedded/projects/**"
+    ],
+    "embedded/projects/core/launcher/test/no-voice-assistant.test.mjs": [],
+    "packages/control-panel/test/active-run-slot.test.ts": [],
+    "packages/control-panel/test/app-ai.test.ts": [],
+    "packages/control-panel/test/app-migration-conservative.test.ts": [],
+    "packages/control-panel/test/app-migration.test.ts": [],
+    "packages/control-panel/test/browser-ending-browser.test.ts": [],
+    "packages/control-panel/test/browser-hand-policy.test.ts": [],
+    "packages/control-panel/test/build-freshness.test.ts": [],
+    "packages/control-panel/test/build-pipeline.test.ts": [],
+    "packages/control-panel/test/cache-maintenance.test.ts": [],
+    "packages/control-panel/test/calibration-bridge-build.test.ts": [],
+    "packages/control-panel/test/cleanup-pending.test.ts": [],
+    "packages/control-panel/test/component-build-inputs.test.ts": [],
+    "packages/control-panel/test/component-install-real.test.ts": [],
+    "packages/control-panel/test/composites-boundary.test.ts": [
+      "packages/control-panel/ui/design-system/**"
+    ],
+    "packages/control-panel/test/console-import-map.test.ts": [
+      "packages/control-panel/ui/**"
+    ],
+    "packages/control-panel/test/controller-mappings-state.test.ts": [],
+    "packages/control-panel/test/core-copies.test.ts": [],
+    "packages/control-panel/test/debug-background-browser.test.ts": [],
+    "packages/control-panel/test/debug-overlay-package.test.ts": [],
+    "packages/control-panel/test/debug-session.test.ts": [],
+    "packages/control-panel/test/debug-test-message.test.ts": [
+      "tools/pc-checks/*.mjs"
+    ],
+    "packages/control-panel/test/debug-test-window-setup.test.ts": [
+      "tools/pc-checks/*.mjs"
+    ],
+    "packages/control-panel/test/design-system-boundary.test.ts": [
+      "packages/control-panel/ui/design-system/**"
+    ],
+    "packages/control-panel/test/design-tokens.test.ts": [
+      "packages/control-panel/ui/**/*.css"
+    ],
+    "packages/control-panel/test/desktop-installer.test.ts": [],
+    "packages/control-panel/test/desktop-setup.test.ts": [],
+    "packages/control-panel/test/dev-identity-migration.test.ts": [],
+    "packages/control-panel/test/dev-identity-store.test.ts": [],
+    "packages/control-panel/test/dev-panel-reload.test.ts": [
+      "packages/control-panel/ui/**"
+    ],
+    "packages/control-panel/test/dev-sandbox-cleanup.test.ts": [],
+    "packages/control-panel/test/dev-snapshot-lock.test.ts": [],
+    "packages/control-panel/test/dev-workspace.test.ts": [],
+    "packages/control-panel/test/embedded-package-store.test.ts": [],
+    "packages/control-panel/test/embedded-project-workflows.test.ts": [],
+    "packages/control-panel/test/embedded-projects.test.ts": [],
+    "packages/control-panel/test/embedded-workspace.test.ts": [],
+    "packages/control-panel/test/extension-catalog.test.ts": [],
+    "packages/control-panel/test/file-dependency-consumers.test.ts": [],
+    "packages/control-panel/test/hand-correction-plugins.test.ts": [],
+    "packages/control-panel/test/hand-mesh-plugins.test.ts": [],
+    "packages/control-panel/test/hand-mesh-runtime.test.ts": [],
+    "packages/control-panel/test/hand-mesh-setup.test.ts": [],
+    "packages/control-panel/test/hands-page-components.test.ts": [
+      "packages/control-panel/ui/**"
+    ],
+    "packages/control-panel/test/hands-state-replace.test.ts": [],
+    "packages/control-panel/test/headset-dev-gateway-browser.test.ts": [],
+    "packages/control-panel/test/headset-eye-capture.test.ts": [],
+    "packages/control-panel/test/headset-publication.test.ts": [],
+    "packages/control-panel/test/host-build-lock.test.ts": [],
+    "packages/control-panel/test/host-runtime-reuse.test.ts": [],
+    "packages/control-panel/test/hosted-artifact.test.ts": [],
+    "packages/control-panel/test/independent-view-browser.test.ts": [],
+    "packages/control-panel/test/label-capitals.test.ts": [
+      "packages/control-panel/ui/**",
+      "embedded/plugins/**"
+    ],
+    "packages/control-panel/test/layout.test.ts": [],
+    "packages/control-panel/test/native-build.fixture.ts": [],
+    "packages/control-panel/test/native-dependencies.test.ts": [],
+    "packages/control-panel/test/native-literal-names.test.ts": [
+      "native/host/src/**",
+      "native/provider-session/**",
+      "native/plugin-sdk/include/**",
+      "embedded/plugins/**"
+    ],
+    "packages/control-panel/test/native-origins.test.ts": [],
+    "packages/control-panel/test/owned-lock.test.ts": [],
+    "packages/control-panel/test/package-data-folder.test.ts": [],
+    "packages/control-panel/test/package-staging.test.ts": [],
+    "packages/control-panel/test/packagers.test.ts": [],
+    "packages/control-panel/test/packages.test.ts": [
+      "builds/**"
+    ],
+    "packages/control-panel/test/plugin-config-settings.test.ts": [],
+    "packages/control-panel/test/plugin-payload.test.ts": [],
+    "packages/control-panel/test/plugin-reload.test.ts": [
+      "embedded/plugins/**"
+    ],
+    "packages/control-panel/test/plugin-runtime-compatibility.test.ts": [],
+    "packages/control-panel/test/plugin-sources.test.ts": [],
+    "packages/control-panel/test/portable-run-store.test.ts": [],
+    "packages/control-panel/test/portable-verifier.test.ts": [
+      "packages/control-panel/src/portable-scan.ts",
+      "packages/control-panel/src/portable-scan-worker.ts",
+      "packages/control-panel/src/delivery-scan.ts",
+      "packages/control-panel/src/radiance-pixels.ts",
+      "packages/control-panel/src/vendor-path-reviews.ts",
+      "packages/control-panel/src/author-root-backstop.ts"
+    ],
+    "packages/control-panel/test/preview-browser-exit.test.ts": [],
+    "packages/control-panel/test/publication-staging.test.ts": [],
+    "packages/control-panel/test/python-env.test.ts": [],
+    "packages/control-panel/test/rebuild-equivalence.test.ts": [],
+    "packages/control-panel/test/run-operation-api.test.ts": [],
+    "packages/control-panel/test/run-operation-snapshot.test.ts": [],
+    "packages/control-panel/test/run-preset-cutover.test.ts": [],
+    "packages/control-panel/test/run-settings-api.test.ts": [],
+    "packages/control-panel/test/run-settings-reset-browser.test.ts": [],
+    "packages/control-panel/test/runtime-mirror.test.ts": [],
+    "packages/control-panel/test/screenshots-browser.test.ts": [],
+    "packages/control-panel/test/screenshots.test.ts": [],
+    "packages/control-panel/test/section-move-browser.test.ts": [],
+    "packages/control-panel/test/server-close.test.ts": [],
+    "packages/control-panel/test/server-layers.test.ts": [
+      "packages/control-panel/src/**",
+      "packages/control-panel/ui/shared/models/**"
+    ],
+    "packages/control-panel/test/server.test.ts": [
+      "packages/control-panel/ui/**",
+      "packages/control-panel/src/**"
+    ],
+    "packages/control-panel/test/shared-model-purity.test.ts": [
+      "packages/control-panel/ui/shared/models/**"
+    ],
+    "packages/control-panel/test/signing-hardlinks.test.ts": [],
+    "packages/control-panel/test/source-export-ui-browser.test.ts": [],
+    "packages/control-panel/test/target-access.test.ts": [],
+    "packages/control-panel/test/ui-javascript-ratchet.test.ts": [
+      "packages/control-panel/ui/**"
+    ],
+    "packages/control-panel/test/ui-layers.test.ts": [
+      "packages/control-panel/ui/**"
+    ],
+    "packages/control-panel/test/update-checkout.test.ts": [],
+    "packages/control-panel/test/update-live-branch.test.ts": [],
+    "packages/control-panel/test/update-shape-recovery.test.ts": [],
+    "packages/control-panel/test/vendor-review-consumers.test.ts": [],
+    "packages/control-panel/test/voice-model-routes.test.ts": [],
+    "packages/control-panel/test/voice-model-store.test.ts": [],
+    "packages/control-panel/test/warm-prepare.test.ts": [],
+    "packages/control-panel/test/workspace-onboarding.test.ts": [],
+    "packages/control-panel/test/workspace-output-leases.test.ts": [],
+    "packages/control-panel/test/workspace.test.ts": [],
+    "packages/control-panel/test/{debug-test-*,debug-tests*,debug-headset-setup*,debug-prerequisite*,preview-requester}.test.ts": [
+      "packages/control-panel/src/debug-test*.ts",
+      "packages/control-panel/ui/features/debug/**",
+      "packages/control-panel/ui/pages/debug.js",
+      "packages/control-panel/ui/shared/models/debug-tests.ts",
+      "tools/pc-checks/*.mjs"
+    ],
+    "packages/desktop-package/test/content.test.ts": [],
+    "packages/runtime/test/controller-models.test.ts": [
+      "third_party/controller-profiles/**"
+    ],
+    "packages/runtime/test/entries.test.ts": [
+      "templates/app/**",
+      "embedded/projects/**",
+      "packages/runtime/src/**"
+    ],
+    "packages/sdk/test/gestures.test.ts": [
+      "packages/sdk/test/data/**"
+    ],
+    "packages/sdk/test/hand-signal.test.ts": [
+      "packages/sdk/test/data/**"
+    ],
+    "packages/ui-kit/test/jsx-runtime.test.ts": [
+      "packages/runtime/src/ui/react/**"
+    ],
+    "tools/fetch-deps/fetch-deps.test.mjs": [],
+    "tools/fetch-deps/managed-downloads.test.mjs": [],
+    "tools/fetch-deps/native-deps.test.mjs": [],
+    "tools/module-boundaries/file-size.test.mjs": [
+      "packages/**",
+      "native/**",
+      "tools/**",
+      "embedded/plugins/**"
+    ],
+    "tools/panel-bootstrap/test/owned-storage.test.mjs": [],
+    "tools/pc-checks/answers.test.mjs": [
+      "tools/pc-checks/*.mjs"
+    ],
+    "tools/pc-checks/engine.test.mjs": [],
+    "tools/pr-automation/ci-policy.test.mjs": [
+      "embedded/plugins/**"
+    ],
+    "tools/pr-automation/footprint-recording.test.mjs": [],
+    "tools/public-history/boundary.test.mjs": [
+      ".githooks/**"
+    ],
+    "tools/test-runner/test/legacy-temp.test.mjs": [],
+    "tools/test-runner/test/path-budget.test.mjs": [],
+    "tools/test-runner/test/runner.test.mjs": [],
+    "tools/test-runner/test/sweep.test.mjs": [],
+    "tools/worktree/worktree.test.mjs": []
+  },
   "jobs": {
     "names": {
       "name": "Name guard",
@@ -39,9 +263,19 @@
         "tools/**/*.test.{ts,mjs,js}"
       ],
       "ignore": [
-        "packages/control-panel/test/**"
+        "packages/control-panel/test/**",
+        "tools/module-boundaries/file-size.test.mjs",
+        "tools/pc-checks/answers.test.mjs",
+        "tools/pr-automation/ci-policy.test.mjs",
+        "tools/public-history/boundary.test.mjs",
+        "packages/runtime/test/entries.test.ts",
+        "packages/runtime/test/controller-models.test.ts",
+        "packages/ui-kit/test/jsx-runtime.test.ts",
+        "packages/sdk/test/gestures.test.ts",
+        "packages/sdk/test/hand-signal.test.ts"
       ],
-      "test_minutes": 20
+      "test_minutes": 20,
+      "duration_seconds": 565
     },
     "control-panel": {
       "name": "Control-panel tests",

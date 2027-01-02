@@ -198,8 +198,13 @@ test('pointer look: the dot takes its style, colour and scale, and dips while pr
   // a ring with a dot is two shapes, a plain ring one: more triangles than a ring alone
   const ringDotTriangles = dot.geometry.getIndex()!.count;
   rays.setLook({ ...look, dotStyle: 'ring' });
-  rays.update([{ id: ID, ray: ray(0) }], ix, 1);
+  const input = { id: ID, ray: ray(0) };
+  rays.update([input], ix, 1);
   assert.ok(dot.geometry.getIndex()!.count < ringDotTriangles);
+  const appearance = rays.appearance(input);
+  assert.deepEqual([appearance?.dot, appearance?.dotStyle, appearance?.dotScale, appearance?.dotColor], [true, 'ring', 250, '00ff00']);
+  rays.update([{ ...input, dot: false }], ix, 1);
+  assert.deepEqual([rays.appearance(input)?.dot, rays.appearance(input)?.dotStyle], [false, '-']);
   const pressed = hovering(true);
   pressed.rays.setLook(look);
   pressed.rays.update([{ id: ID, ray: ray(0) }], pressed.ix, 1);
