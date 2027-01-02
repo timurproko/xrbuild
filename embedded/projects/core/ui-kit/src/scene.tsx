@@ -32,7 +32,7 @@ export function UiKitScene({ theme, accentColor, stepper, reveal, scenery = true
 const STEP_NAMES = ['Gift', 'Card', 'Done'];
 const STEPS_REACHED = 2;
 const SWATCHES = [{ value: 'red', label: 'Red', color: '#d9443b' }, { value: 'gold', label: 'Gold', color: '#d8a93b' }, { value: 'blue', label: 'Blue', color: '#4a7dff' }, { value: 'green', label: 'Green', color: '#3fa66b' }];
-/** Two small models for the option tiles: a wrapped box and a ball. */
+/** Two small stand-in models for the option tiles: a wrapped box and a ball. */
 function showcaseTiles() {
   const box = new THREE.Group();
   box.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.05), new THREE.MeshStandardMaterial({ color: '#d8a93b', roughness: 0.4 })));
