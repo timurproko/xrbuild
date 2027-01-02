@@ -93,9 +93,9 @@ test('Tests shares Prerequisites row height and gaps and clears dividers beside 
       await send('Emulation.setDeviceMetricsOverride',{width,height:900,mobile:false,deviceScaleFactor:1});
       await send('Input.dispatchMouseEvent',{ type:'mouseMoved',x:0,y:0 });
       await navigate(testsPage(server),`!!document.querySelector('[aria-label="Case catalog"] .ds-sidebar-list-item')`);
-      await evaluate(`[...document.querySelectorAll('.ds-sidebar-list-item')].find(e=>e.dataset.case==='pointer-input').click()`);
+      await evaluate(`[...document.querySelectorAll('.ds-sidebar-list-item')].find(e=>e.dataset.case==='inputs').click()`);
       const selector = `document.querySelector('[aria-label="Test steps"]')`;
-      const ready = `${selector}?.querySelector('button[aria-label="Live Pointer"]')`;
+      const ready = `${selector}?.querySelector('button[aria-label="Controllers only"]')`;
       await until(evaluate,`!!${ready}`);
       // The Prerequisites rows arrive with their own read.
       await until(evaluate,`document.querySelector('[aria-label="Before Play"]')?.children.length>1`);
