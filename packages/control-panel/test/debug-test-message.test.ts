@@ -25,6 +25,14 @@ test('every engine state that once showed "Test in progress" or "Running" now ha
   assert.equal(says('Each connected monitor in turn on desktop. Moving the app to monitor 2 of 3.'), 'Moving the app to monitor 2 of 3');
   assert.equal(says('Stopped.'), 'Stopped');
   assert.equal(says('results'), 'Saving the result', 'the engine finalizes its log even when the run failed');
+  assert.equal(says('Open app'), 'Opening the app');
+  assert.equal(says('Display: 3D'), 'Display: 3D');
+  assert.equal(says('Video hevc 3D'), 'Checking HEVC video in 3D');
+  assert.equal(says('Video resize: no display change observed.'), 'Some video readings are missing');
+  assert.equal(says('Video h264 3D: eye identity not proven.'), 'Recorded eye not verified');
+  assert.equal(says('Cable VR: Photo readback missing.'), 'Photo readback missing');
+  assert.equal(says('The time limit left readings incomplete.'), 'Time limit reached');
+  assert.equal(says('Cleanup could not be confirmed.'), 'Cleanup not confirmed');
 });
 
 test('a failure names what broke for the status line, and a browser view not seen no longer says to put on the headset', () => {
@@ -32,6 +40,8 @@ test('a failure names what broke for the status line, and a browser view not see
   assert.equal(testDialogMessage('Browser: the view was not confirmed.', true, false), 'The browser view was not confirmed');
   assert.equal(testProblem('Browser: the view was not confirmed.').fix, 'Check the app in the browser window.');
   assert.equal(testProblem('No Quest answers over Wi-Fi').what, 'The Quest is not answering over Wi-Fi');
+  assert.equal(testProblem('Video av1 3D: eye identity failed (right eye).').what, 'The clip shows the right eye');
+  assert.equal(testProblem('Video app end: more than one new clip.').what, 'The video check failed');
   assert.equal(testDialogMessage('Hand tracking did not start within 6 minutes. Its last status: off', true, false), 'No hand tracking yet');
   assert.equal(testDialogMessage('App launch on desktop failed: Stop while launching: the app started after Stop.', true, false), 'The app started after Stop');
 });
