@@ -7,25 +7,24 @@ import { componentLibrary, readVoiceSettings } from '../src/settings.ts';
 const manifest = JSON.parse(fs.readFileSync(new URL('../app.json', import.meta.url), 'utf8'));
 const ALL = ['en', 'ru', 'uk', 'pl', 'de'];
 
-test('the library declares the settings with their approved defaults, under four headings', () => {
+test('the library declares the settings with their approved defaults, under four small tabs', () => {
   const { parameters } = componentLibrary;
   assert.deepEqual(Object.entries(parameters).map(([name, p]) => [name, p.type, p.label, p.default]), [
-    ['voice', 'toggle', 'Voice', 'on'],
-    ['microphone', 'device', 'Microphone', 'default'],
+    ['generalTab', 'heading', 'General', undefined],
     ['listening', 'choice', 'Listening', 'continuous'],
-    ['feedback', 'toggle', 'Action feedback', 'on'],
     ['captions', 'choice', 'Captions', 'live'],
-    ['languagesHeading', 'heading', 'Languages', undefined],
+    ['unsure', 'choice', 'When unsure', 'ask'],
+    ['feedback', 'toggle', 'Action feedback', 'on'],
+    ['multi', 'toggle', 'Several actions', 'on'],
+    ['audioTab', 'heading', 'Audio', undefined],
+    ['microphone', 'device', 'Microphone', 'default'],
     ['languages', 'several', 'Languages', 'en|ru|uk|pl|de'],
     ['spoken', 'choice', 'Spoken language', 'auto'],
-    ['understandingHeading', 'heading', 'Understanding', undefined],
-    ['unsure', 'choice', 'When unsure', 'ask'],
-    ['multi', 'toggle', 'Several actions', 'on'],
-    ['performanceHeading', 'heading', 'Performance', undefined],
+    ['performanceTab', 'heading', 'Performance', undefined],
     ['accuracy', 'choice', 'Speech accuracy', 'standard'],
     ['device', 'choice', 'Commands model on', 'gpu'],
     ['load', 'choice', 'Load models', 'start'],
-    ['diagnosticsHeading', 'heading', 'Diagnostics', undefined],
+    ['debugTab', 'heading', 'Debug', undefined],
     ['developer', 'toggle', 'Developer view', 'off'],
     ['keepText', 'toggle', 'Keep transcripts in logs', 'off'],
   ]);
@@ -47,8 +46,9 @@ test('the scene props carry every setting the code reads, as the panel stores th
   const props = componentSceneProps(manifest, { 'bundled:voice-assistant': {
     voice: 'off', microphone: 'device:Desk USB', listening: 'push', feedback: 'off', captions: 'final', languages: 'ru|pl', spoken: 'pl', accuracy: 'best',
     unsure: 'show', multi: 'off', device: 'either', load: 'first-use', developer: 'on', keepText: 'on' } });
+  // Voice is always on: a saved Voice value is no longer a setting and has no effect.
   assert.deepEqual(readVoiceSettings(props), {
-    voice: false, microphone: 'device:Desk USB', listening: 'push', feedback: false, captions: 'final', languages: ['ru', 'pl'], spoken: 'pl', accuracy: 'best',
+    voice: true, microphone: 'device:Desk USB', listening: 'push', feedback: false, captions: 'final', languages: ['ru', 'pl'], spoken: 'pl', accuracy: 'best',
     unsure: 'show', multi: false, device: 'either', load: 'first-use', developer: true, keepText: true });
 });
 

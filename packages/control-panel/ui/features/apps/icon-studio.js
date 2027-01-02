@@ -152,7 +152,7 @@ async function studioCapture() {
   const reply = await new Promise((resolve, reject) => {
     studio.pending.set(id, resolve);
     $('#studio-frame').contentWindow.postMessage({ type: 'app-icon:capture', id }, studio.frameOrigin);
-    setTimeout(() => reject(new Error('the app did not answer the capture')), 5000);
+    setTimeout(() => reject(new Error('The app did not answer the capture')), 5000);
   });
   if (reply.type === 'app-icon:error') throw new Error(reply.message);
   return reply.png;
@@ -235,7 +235,7 @@ $('#studio-take').addEventListener('click', action(async () => {
     const png = studio.mode === 'upload'
       ? await new Promise((resolve) => $('#studio-image').toBlob(resolve, 'image/png'))
       : await studioCapture();
-    if (!png) throw new Error('the framed image could not be saved as PNG');
+    if (!png) throw new Error('The framed image could not be saved as PNG');
     await saveStudioIcon(p, png);
   } finally {
     btn.disabled = false;

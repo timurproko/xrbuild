@@ -101,7 +101,7 @@ workflowActions = {
         renderDetail(true);
         return;
       }
-      if (input.name.endsWith('.title') && !input.value.trim()) return showFieldErrors({ [input.name]: 'package title is required' });
+      if (input.name.endsWith('.title') && !input.value.trim()) return showFieldErrors({ [input.name]: 'Package title is required' });
       // A version set by hand (Build's Package version, Publish's Next version) is saved, so no redraw puts the stored
       // one back; one the shared rule refuses is not saved, and the sentence shows under the field.
       const versionProblem = versionInputProblem(p, input);

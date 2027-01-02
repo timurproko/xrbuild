@@ -45,7 +45,7 @@ export function UpdateConflictContent({ model, handlers }: { model: ConflictMode
   const prefix = (line: ConflictLine) => line.kind === 'removed' ? '-' : line.kind === 'added' ? '+' : line.kind === 'context' ? ' ' : '';
   const diff = (file: string) => <CodeBlock variant="log" className="ds-diff" aria-label={`Changes in ${file}`} tabIndex={0}
     copy={{ label: `Copy changes of ${file}`, onClick: () => copy(lines.map(line => `${prefix(line)}${line.text}`).join('\n')) }}>
-    <span className="ds-diff-legend">{done ? '- your copy (in the backup)   + current file' : `- your copy   + ${model.incoming || 'incoming update'}`}</span>
+    <span className="ds-diff-legend">{done ? '- Your copy (in the backup)   + Current file' : `- Your copy   + ${model.incoming || 'Incoming update'}`}</span>
     {lines.map((line, index) => <span key={index} className={line.kind === 'removed' ? 'ds-diff-del' : line.kind === 'added' ? 'ds-diff-add' : line.kind === 'hunk' ? 'ds-diff-hunk' : undefined}>{prefix(line)}{line.text}</span>)}
   </CodeBlock>;
   const row = (file: string, expanded: boolean) => {

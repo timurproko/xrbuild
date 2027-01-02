@@ -12,7 +12,7 @@ type Identity = Readonly<Record<string, string>> | undefined;
  * load, on focus, every few seconds while a row is not ready, and at Play) used to repeat them. What they depend on is
  * written to the plugin's config folder when a tool is installed or configured, and a signing key is made by a panel
  * job, so an answer stays while that folder's files are the same and no job has ended since. An answer that could not
- * read the setup is never kept.
+ * read the setup is never kept. `fresh` reads it again, as a running test does to learn whether a tool went missing since Play.
  */
 export function setupReads({ read, folder, jobs }: { read(identity: Identity): Promise<PackagerSetupStatus>; folder: string; jobs: EventEmitter }) {
   let ended = 0;
@@ -26,9 +26,9 @@ export function setupReads({ read, folder, jobs }: { read(identity: Identity): P
     }));
     return `${ended}|${files.join('|')}`;
   };
-  return async (identity: Identity): Promise<PackagerSetupStatus> => {
+  return async (identity: Identity, fresh = false): Promise<PackagerSetupStatus> => {
     const key = JSON.stringify(identity ?? null), now = await stamp(), entry = kept.get(key);
-    if (entry?.stamp === now) return entry.status;
+    if (!fresh && entry?.stamp === now) return entry.status;
     const status = read(identity);
     kept.set(key, { stamp: now, status });
     status.then(answer => { if (answer.state === 'unavailable' && kept.get(key)?.status === status) kept.delete(key); },

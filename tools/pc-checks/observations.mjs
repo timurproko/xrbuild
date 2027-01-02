@@ -36,9 +36,28 @@ export async function askWhileReading(question, read, sleep) {
   try { answer = await question(); } finally { answered = true; await reading; }
   await take();
   if (refused) throw refused;
-  const before = heads[0]?.diagnostic ?? null, last = heads.at(-1) ?? {};
+  return { answer, ...questionReading(heads, heads[0]?.diagnostic ?? null) };
+}
+
+function questionReading(heads, before) {
+  const last = heads.at(-1) ?? {};
   const fresh = heads.findLast(head => head.diagnostic && head.diagnostic !== before)?.diagnostic ?? null;
-  return { answer, hands: last.inputs?.hands ?? null, controllers: last.inputs?.controllers ?? null, tracked: last.inputs?.tracked ?? null, diagnostic: fresh, window: seenWhile(heads, before) };
+  return { hands: last.inputs?.hands ?? null, controllers: last.inputs?.controllers ?? null, tracked: last.inputs?.tracked ?? null, diagnostic: fresh, window: seenWhile(heads, before) };
+}
+
+/** A live test takes no readings after the answer. The baseline identifies cached frames and counters from before it. */
+export async function askDuringReading(question, read, sleep) {
+  const sample = async () => { try { return await read(); } catch { return null; } };
+  const baseline = await sample(), heads = [];
+  const answer = question();
+  const ended = answer.then(() => false, () => false);
+  while (true) {
+    const head = await Promise.race([ended, sample()]);
+    if (head === false) break;
+    if (head) heads.push(head);
+    if (!await Promise.race([ended, sleep(WINDOW_READ_MS).then(() => true, () => false)])) break;
+  }
+  return { answer: await answer, baseline, heads, reading: questionReading(heads, baseline?.diagnostic ?? null) };
 }
 
 // Controllers alone are asked about once per Controller Style, each style on its own launch.

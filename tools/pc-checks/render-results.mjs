@@ -83,11 +83,14 @@ export function renderResults(variants) {
     v.gpu?.forEach((trace, i) => lines.push(`    GPU profiler at Foveation ${foveationSteps(v)[i]}: ${gpuTraceLine(trace)}`));
     if (v.lane && v.gpu) lines.push(`  ${foveationReached(v.lane, ...laneTraces(v)).line}`);
   }
-  const auto = variants.find(v => Object.keys(v.render).length === 0)?.before, off = variants.find(v => v.render.antialias === 'off')?.before;
-  lines.push('');
-  if (!auto) lines.push('Auto gave no readback, so nothing can be said about the jagged edges.');
-  else if (auto.contextAntialias) lines.push(`Auto already creates the context with anti-aliasing${off && !off.contextAntialias ? ' and Off turns it off' : ''}: the jagged edges are not from the Auto choice. Compare the Foveation and Render scale lines above.`);
-  else lines.push('Auto creates the context without anti-aliasing in this headset: that is a cause of jagged edges. On should fix it.');
+  // Only a variant that starts at the Render defaults can say what Auto does; every Foveation variant sets Foveation.
+  const defaults = variants.find(v => Object.keys(v.render).length === 0), off = variants.find(v => v.render.antialias === 'off')?.before;
+  if (defaults) {
+    const auto = defaults.before;
+    lines.push('', !auto ? 'Auto gave no readback, so nothing can be said about the jagged edges.'
+      : auto.contextAntialias ? `Auto already creates the context with anti-aliasing${off && !off.contextAntialias ? ' and Off turns it off' : ''}: the jagged edges are not from the Auto choice. Compare the Foveation and Render scale lines above.`
+        : 'Auto creates the context without anti-aliasing in this headset: that is a cause of jagged edges. On should fix it.');
+  }
   const layered = variants.find(v => v.live?.some(change => typeof change !== 'number'));
   if (layered) lines.push(liveLayerVerdict(layered));
   return lines;

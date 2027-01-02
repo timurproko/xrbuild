@@ -64,7 +64,7 @@ function PackageModeSelect({ mode, actions }: { mode: NonNullable<WorkflowModel[
     onChange={choice => actions.embed(choice === 'embedded')} />;
 }
 
-const HEADSET_CONNECTION_LABELS = { cable: 'Cable', wifi: 'WiFi' };
+const HEADSET_CONNECTION_LABELS = { cable: 'Cable', wifi: 'Wi-Fi' };
 
 /**
  * A browser-local choice, before Dev server so it keeps its place at the row's end. While the Quest's status is read (a

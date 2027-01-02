@@ -1,5 +1,8 @@
 export interface CheckPart { id: string; name: string; seconds?: number }
-export interface CheckItem { id: string; title: string; number: number; parts: CheckPart[]; platforms: string[] }
+/** `family`: the test a split test came from (splits.mjs), whose runner and Prerequisites it uses. */
+export interface CheckItem { id: string; title: string; number: number; family?: string; parts: CheckPart[]; platforms: string[] }
+/** The family whose runner, substeps and Prerequisites a test uses: its own id unless it is split (splits.mjs). */
+export function familyOf(id: string): string;
 /** What a test prepares before Play, each a Prerequisites row (parts.mjs); a check is handed it in CheckOptions.prepared. */
 export type PreparationId = 'app-copy' | 'test-package' | 'test-install' | 'exe' | 'quest-wifi';
 export const PREPARATION: Readonly<Record<string, string>>;
@@ -8,8 +11,11 @@ export function preparationFor(check: string, platform: string, part?: string): 
 export function wifiOnly(check: string, part?: string): boolean;
 /** What a test needs built, or brought by Update, before Play (build-needs.mjs). */
 export type BuildNeed = 'host' | 'hand-tracker' | 'camera-recorder' | 'bench-hands' | 'ascendis' | 'smoothing';
-/** What a test needs installed, built or brought by Update before Play, as the groups the panel lists under Prerequisites (parts.mjs). */
-export type PrerequisiteGroup = 'headset-setup' | 'adb' | 'xr-build-dev' | BuildNeed;
+/**
+ * What a test needs installed, built or brought by Update before Play, as the groups the panel lists under Prerequisites
+ * (parts.mjs); 'camera-recording' is a kept Camera recording result, which the replay tests read.
+ */
+export type PrerequisiteGroup = 'headset-setup' | 'adb' | 'xr-build-dev' | 'camera-recording' | BuildNeed;
 export function prerequisitesFor(check: string, platform: string, part?: string): PrerequisiteGroup[];
 /** The bench:hands commands, and sweep's option, as benchCommands names them. */
 export type BenchCommand = 'turn' | 'fresh' | 'sweep' | 'latencyVariants';
@@ -29,6 +35,9 @@ export function fileStamp(date: Date): string;
 /** The live Pointer and Input test's reading labels, and the saved fields it reads back after Stop. */
 export const LIVE_LABELS: readonly string[];
 export const LIVE_SAVED_FIELDS: readonly string[];
+export const LIVE_STEPS: Readonly<Record<'models' | 'pointer' | 'input', readonly {
+  label: string; question: string; choices: readonly string[]; display: { question: string; settings?: string };
+}[]>>;
 export function catalog(): CheckItem[];
 export function fileStamp(date: Date): string;
 /** The App launch test's reads of the PC (launch-readings.mjs): each is the PC's JSON answer, or null when it could not be read. */
@@ -76,5 +85,8 @@ export interface CheckIO {
   launchReadings?: Partial<LaunchReadings>;
 }
 export function executeCheck(options: { id: string; check: string; part: string; app: string | null; platform: string; port: number; out: string; exe: string | null; render: null; step: null; tracking: null;
-  /** What Prerequisites prepared for this selection: the app's test copy, the test app package or the verified executable. */
-  prepared?: { copy?: { id: string; dir: string; folder: string; label: string }; package?: { apk: string; sha256: string; version: string }; exe?: unknown } }, io: CheckIO): Promise<string[]>;
+  /**
+   * What Prerequisites prepared for this selection: the app's test copy, the test app package, the verified executable or
+   * the folder of the newest kept Camera recording.
+   */
+  prepared?: { copy?: { id: string; dir: string; folder: string; label: string }; package?: { apk: string; sha256: string; version: string }; exe?: unknown; recording?: string } }, io: CheckIO): Promise<string[]>;

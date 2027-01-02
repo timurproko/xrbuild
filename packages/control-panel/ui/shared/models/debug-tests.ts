@@ -1,4 +1,5 @@
-export interface CheckItem { id: string; title: string; number: number; parts: { id: string; name: string; seconds?: number }[]; platforms: string[] }
+/** `family`: the test a split test came from (tools/pc-checks/splits.mjs), whose kind of run it shares. */
+export interface CheckItem { id: string; title: string; number: number; family?: string; parts: { id: string; name: string; seconds?: number }[]; platforms: string[] }
 export interface CheckSelection { check: string; part: string; app: string; platform: string }
 export interface RunFile { id: string; name: string; reference?: string; location?: 'test-runs' | 'test-captures' }
 const testLogName = /^pc-check-[a-z-]+-\d{4}-\d{2}-\d{2}-\d{6}(?:-[a-z0-9 -]+)?\.txt$/i;
@@ -23,8 +24,12 @@ export interface CheckRun extends CheckSelection {
   finalized?: number;
   outcome: 'running' | 'recorded' | 'failed' | 'incomplete' | 'stopped' | 'interrupted';
   appLabel?: string;
-  /** Where the current step is among its questions and instructions to act on; `current` is -1 before the first. */
-  substeps?: { count: number; current: number };
+  /**
+   * The whole test as one row of dots: one for each question or instruction to act on and one for a step with none.
+   * `count` is its length, `current` the dot in progress and `step` the current step's own dots, shown alone when the row
+   * does not fit.
+   */
+  substeps?: { count: number; current: number; step?: { from: number; count: number } };
   /** The check is in a wait or a measurement the person can end with Next. */
   canAdvance?: boolean;
   current: string | null; completed: string[]; instruction: string; attempt: number;

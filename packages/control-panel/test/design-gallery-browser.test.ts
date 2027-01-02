@@ -767,14 +767,14 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     await navigate(`${f.url}design?page=debug-test`,frameReady);
     const sample=(name:string)=>`document.querySelector('iframe[title="Debug test: ${name}"]')?.contentDocument`;
     // The run's own state is the status dot on the window's corner; badges are left to the preparation list.
-    for (const [name,heading,dot,badges] of [['Blocked before step 1','Open the installed headset app and check that it still draws with Wi-Fi off','Blocked',[]],['Observation','Open from library','Waiting for you',[]]] as const) {
+    for (const [name,heading,dot,badges] of [['Broken, can retry','Open from library','Blocked',[]],['Question','Controllers only','Waiting for you',[]]] as const) {
       const doc=sample(name); await until(evaluate,`!!${doc}?.querySelector('dialog[open]')`);
       assert.equal(await evaluate(`${doc}.querySelector('.ds-dialog-title').textContent`),heading);
       assert.equal(await evaluate(`${doc}.querySelector('dialog .ds-dialog-header .run-dot')?.getAttribute('aria-label')`),dot);
       assert.deepEqual(await evaluate(`Array.from(${doc}.querySelectorAll('dialog .state'),b=>[b.textContent,b.classList.contains('busy')])`),badges);
     }
-    const blocked=sample('Blocked before step 1');
-    await evaluate(`Array.from(${blocked}.querySelectorAll('button')).find(b=>b.textContent==='Try again').click()`);
+    const blocked=sample('Broken, can retry');
+    await evaluate(`Array.from(${blocked}.querySelectorAll('button')).find(b=>b.textContent==='Retry').click()`);
     await until(evaluate,`${blocked}.querySelector('.ds-dialog-instruction')?.textContent==='Can you see the app and your hands?'`);
     await evaluate(`Array.from(${blocked}.querySelectorAll('dialog button')).find(b=>b.textContent==='Yes').click()`);
     await until(evaluate,`!${blocked}.querySelector('dialog[open]')`);
@@ -1420,8 +1420,8 @@ test('Workflow gallery previews each Headset Run state without device or restart
       ['run-headset', null, 'Connected', 'Meta Quest 3', null, false, 'Cable'],
       ['run-headset-asleep', null, 'Asleep', 'Meta Quest 3', null, false, 'Cable'],
       ['run-headset-cable', null, 'Disconnected', 'Refresh USB connection', null, false, 'Cable'],
-      ['run-headset-wifi', null, 'Disconnected', 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi', null, false, 'WiFi'],
-      ['run-headset-wifi-waiting', null, 'Disconnected', 'The Quest is not answering over Wi-Fi. Play waits for it; keep it on the same network as this PC', null, false, 'WiFi'],
+      ['run-headset-wifi', null, 'Disconnected', 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi', null, false, 'Wi-Fi'],
+      ['run-headset-wifi-waiting', null, 'Disconnected', 'The Quest is not answering over Wi-Fi. Play waits for it; keep it on the same network as this PC', null, false, 'Wi-Fi'],
       ['run-headset-adb', 'Install Android tools on this PC to use a headset.', null, null, 'Install', false, null],
       ['run-headset-adb-unavailable', 'Install Android tools on this PC to use a headset. On the Build tab, press Setup and install Android platform-tools (adb).', null, null, null, false, null],
       ['run-headset-debugging', 'Put the headset on and allow USB debugging (it shows unauthorized)', 'Disconnected', 'Refresh USB connection', null, false, 'Cable'],

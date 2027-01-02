@@ -25,7 +25,7 @@ function Mouse({ model }: SectionProps) {
         </div>
       </div>
       <Field as="div" label={<span id="settings-cursor-scale-label">Scale</span>}>
-        <NumberSlider className="cursor-scale-row" label="cursorScale" name="cursorScale" {...bounds} defaultValue={scale.value} required fill={false}
+        <NumberSlider className="cursor-scale-row" label="cursorScale" /* label-case: value */ name="cursorScale" {...bounds} defaultValue={scale.value} required fill={false}
           numberProps={{ id: 'settings-cursor-scale', 'aria-labelledby': 'settings-cursor-scale-label', 'aria-label': undefined }}
           sliderProps={{ 'data-cursor-scale-range': '', 'aria-label': 'Scale slider' }} />
       </Field>

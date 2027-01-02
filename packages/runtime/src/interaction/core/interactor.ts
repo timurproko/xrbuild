@@ -108,6 +108,10 @@ export class Interactor {
   tuning: InteractionTuning;
   private readonly targets = new Set<AnyTarget>();
   private readonly captures = new Map<number, Capture>();
+  private touchPressCount = 0;
+  private rayPressCount = 0;
+
+  get handPresses() { return { touch: this.touchPressCount, ray: this.rayPressCount }; }
   private readonly memory = new Map<number, HandMemory>();
   private readonly frames = new Map<AnyTarget, Frame>();
   /** Ray pointers by id: the mouse (MOUSE_ID), controllers and hand rays. */
@@ -465,6 +469,7 @@ export class Interactor {
     if (!hit) return false;
     const c: Capture = { target: hit.target, source: p.source, depth: hit.target.kind === 'poke' ? hit.target.travel : 0, local: hit.local, world: hit.world, points: [] };
     this.captures.set(id, c);
+    if (p.source === 'hand-ray' && hit.target.kind === 'poke') this.rayPressCount++;
     hit.target.emit(this.event('start', hit.target, p.source, id, null, c, ray));
     return true;
   }
@@ -728,6 +733,7 @@ export class Interactor {
   private begin(id: number, h: SceneHand, c: Candidate): void {
     const capture: Capture = { target: c.target, source: c.target.kind, depth: c.depth, local: c.local.clone(), world: c.world.clone(), points: c.points, ...(c.top !== undefined && c.target.kind === 'poke' && c.top !== c.target.top ? { top: c.top } : {}) };
     this.captures.set(id, capture);
+    if (c.target.kind === 'poke') this.touchPressCount++;
     c.target.emit(this.event('start', c.target, c.target.kind, id, h, capture, null));
   }
 

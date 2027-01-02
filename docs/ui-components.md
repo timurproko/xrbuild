@@ -13,6 +13,10 @@ the Design page shows: no class names, colours, sizes or copied markup of its ow
 [`build-ui`](../.delivery/skills/build-ui/SKILL.md) holds the table of which component answers which need. When nothing
 fits, extend or add a component and its Design page in the same change (see [Add a component](#add-a-component)).
 
+## Labels
+
+Every label starts with a capital letter and the rest stays lowercase unless it is a name: Output, Report, Manifest has errors, Just now. Values keep their spelling: ids, file names, units, durations, addresses and names such as adb or WebXR. Headings drawn in capitals by CSS stay, and text after a colon continues in lowercase. A state's word comes from one list, `ui/design-system/status-words.ts` (drawn on the Design page Status words); the state id stays as the server spells it. A small opener with a chevron is always the `Disclosure` component, never a bare `<details>`; only a developer overlay that cannot load the panel's stylesheet (the Voice Assistant developer view) keeps the browser's own marker. `test/label-capitals.test.ts` fails on a shown label that starts with a small letter; a value that must start small carries `label-case: value` on its line.
+
 ## Compact dropdown
 
 The compact dropdown uses the same select enhancement, keyboard handling, disabled states and

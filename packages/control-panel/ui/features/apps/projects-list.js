@@ -128,7 +128,7 @@ export function renderProjects(forceRename = false) {
     const pill = !m ? { kind: 'error' } : projectRunning(p) || p.running ? (phase ? { kind: 'running', phase } : null) : searching && p.archived ? { kind: 'archived' } : null;
     return {
       id: p.id, kind: m?.kind ?? 'app', selected: p.id === state.selected, draggable: !searching,
-      icon: iconSrc(p), name: m?.name ?? p.id, meta: !m ? 'manifest has errors' : p.origin === 'bundled' ? 'embedded' : '',
+      icon: iconSrc(p), name: m?.name ?? p.id, meta: !m ? 'Manifest has errors' : p.origin === 'bundled' ? 'Embedded' : '',
       nameEdit: state.projectNameEdit?.id === p.id ? state.projectNameEdit.edit : undefined,
       pill, publication: m ? publishedMark(p) : null,
     };

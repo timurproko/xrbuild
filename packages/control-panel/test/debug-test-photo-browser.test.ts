@@ -3,7 +3,7 @@
 // dimmed nor locked, and the dialog stays clear of the drawer's controls in a small window; the new photo shows there
 // without a reload and Copy image puts it on the clipboard; Escape closes the viewer, then the drawer, never the test,
 // whose question waits throughout; the rest of the page stays locked and hidden behind an opaque layer that nothing
-// shows through, also above the open drawer; and the photo stays after the test removes its copy of the app.
+// shows through, also above the open drawer; and the photo stays after the test ends.
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
@@ -18,6 +18,7 @@ import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { backdropPixels } from './helpers/backdrop-pixels.ts';
+import { prepareDebugTest } from './helpers/debug-test-preparation.ts';
 
 // A real PNG stands in for the preview page the browser would have drawn: UI Kit's 512 x 512 icon.
 const PAGE = path.join(REPO, 'embedded/projects/core/ui-kit/icon.png');
@@ -34,7 +35,7 @@ const READINGS: LaunchReadings = {
   readWindows: async pids => pids.map(pid => ({ pid, device: SCREEN.device })),
 };
 
-test('while a Debug test asks its question, the header camera takes a photo, the status bar and Recordings stay undimmed and usable, Copy image copies it, Escape never reaches the test, and the photo outlives the test copy', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120000 }, async t => {
+test('while a Debug test asks its question, the header camera takes a photo, the status bar and Recordings stay undimmed and usable, Copy image copies it, Escape never reaches the test, and the photo outlives the test', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'debug-test-photo' }), workspace = path.join(root, 'workspace');
   const source = path.join(workspace, 'projects', 'Apps', 'preview-source');
   await fs.mkdir(path.join(source, 'dist'), { recursive: true });
@@ -54,15 +55,15 @@ test('while a Debug test asks its question, the header camera takes a photo, the
   const runner = app.panel.runner as any;
   runner.kill = async () => { if (preview) { preview.exitCode = 0; preview.emit('close', 0); } };
   runner.capturePreviewPage = () => fs.readFile(PAGE);
-  // The test's copy goes from this fixture, not through the system Recycle Bin.
-  let copy = '';
-  app.panel.deleteProject = async project => { copy = project.dir; await fs.rm(project.dir, { recursive: true }); };
+  // A test copy goes from this fixture, not through the system Recycle Bin.
+  app.panel.deleteProject = async project => { await fs.rm(project.dir, { recursive: true }); };
   const png = await fs.readFile(PAGE), size = [png.readUInt32BE(16), png.readUInt32BE(20)];
   const api = async (route: string, body?: object) => {
     const response = await fetch(app.url + 'api/' + route, body ? { method: 'POST', headers: { origin: new URL(app.url).origin, 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
     assert.ok(response.ok, `${route}: HTTP ${response.status} ${await response.clone().text()}`);
     return response.json() as Promise<any>;
   };
+  await prepareDebugTest(app.url, { check: 'launch', part: 'open', platform: 'browser', app: 'preview-source' });
   const { id } = await api('debug/tests/start', { check: 'launch', part: 'open', platform: 'browser', app: 'preview-source' });
 
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -161,11 +162,10 @@ test('while a Debug test asks its question, the header camera takes a photo, the
     await until(`document.querySelector('${drawer}').hidden`);
     assert.equal((await question())?.id, asked!.id, 'the test still waits on the same question');
 
-    // Answered, the test ends and removes its copy of the app; the photo stays in Recordings.
+    // Answered, the test ends; the photo stays in Recordings.
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await api('debug/tests/answer', { run: id, prompt: asked!.id, answer: 'Yes' });
     for (const end = Date.now() + 20000; (await api('debug/tests')).active;) { assert.ok(Date.now() < end, 'the test ends'); await sleep(50); }
-    assert.ok(copy && !(await fs.stat(copy).catch(() => null)), `the test removed its copy: ${copy}`);
     await navigate(app.url + 'debug/?after=1#test', `!!document.querySelector('${recordings}')`);
     await press(recordings);
     await until(`document.querySelectorAll('${tile}').length === 1`);

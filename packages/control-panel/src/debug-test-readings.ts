@@ -74,6 +74,7 @@ function missingReadings(row: Record<string, unknown>, diag: unknown) {
 export function shareReading(row: Record<string, unknown>) {
   const diag = typeof row.diagnostic === 'string' ? /^diagnostic:(\d{1,12}):([atx]{4}):(off|simple|realistic):(off|loaded|failed|pending|none):([01]):(-1|\d{1,8})(?::(-1|\d{1,8}))?$/.exec(row.diagnostic) : null;
   const states: Record<string,string> = {a:'active',t:'tracked-only',x:'absent'};
+  const verdict = object(row.verdict), verdictState = pick(verdict.state, ['confirmed','wrong','unconfirmed']);
   const byKind = (i: number) => diag ? {left:states[diag[2][i]],right:states[diag[2][i+1]]} : null;
   const render = (value: unknown) => {
     if (!value) return null;
@@ -98,6 +99,7 @@ export function shareReading(row: Record<string, unknown>) {
     link:pick(row.link,['cable','wifi']),server:pick(row.server,['dev','built']),skipped:row.skipped === true,
     modeAvailable:flag(row.modeAvailable),modeSwitchMs:count(row.elapsedMs),
     ...(row.live ? { live:liveChange(row.live) } : {}),
+    ...(verdictState ? { verdict:{ state:verdictState, answer:pick(verdict.answer, ['Yes','No']), expectedSeen:flag(verdict.expectedSeen) } } : {}),
     ...(row.saved ? { saved:savedReadback(row.saved) } : {}),
     recordingFiles:count(row.files),recordingBytes:count(row.bytes),engine:pick(row.engine,['cuda','tensorrt']),benchmark:pick(row.command,['turn','fresh','sweep']),pageFps:number(row.pageRate),trackingHz:number(row.trackingRate),
     hands:count(row.hands),controllers:count(row.controllers),trackedControllers:count(row.tracked),

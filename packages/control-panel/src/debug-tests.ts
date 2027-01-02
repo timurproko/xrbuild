@@ -8,12 +8,12 @@ import { pipeline } from 'node:stream/promises';
 import type { Job } from './jobs.ts';
 import type { PackagerSetupStatus, PackagerSetupStep } from '../ui/shared/models/package-setup.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { catalog, executeCheck, headsetPackageIdentity, prerequisitesFor, wifiOnly, type CheckIO, type Finding, type TestWait } from '@xr-build/pc-checks/engine';
+import { catalog, executeCheck, familyOf, headsetPackageIdentity, prerequisitesFor, wifiOnly, type CheckIO, type Finding, type TestWait } from '@xr-build/pc-checks/engine';
 import { HttpError, readJson, sendJson } from './http.ts';
 import { runtimeBlock } from '../ui/shared/models/runtime-block.ts';
 import { brokenResult, missingResult, shareReading, stageOf } from './debug-test-readings.ts';
 import { BuildNeeds, type BuildPorts } from './debug-test-builds.ts';
-import { QUEST_ROWS, TestPreparation, type PreparationPorts, type PreparationSelection } from './debug-test-preparation.ts';
+import { QUEST_ROWS, TestPreparation, type Prepared, type PreparationPorts, type PreparationSelection } from './debug-test-preparation.ts';
 import { TestArchive } from './debug-test-archive.ts';
 import { diagnosticLog, diagnosticText } from './debug-test-diagnostics.ts';
 import { plainDirectoryParents, type ExclusiveLock } from './private-storage.ts';
@@ -39,8 +39,8 @@ export type HeadsetState = { tools: boolean; runtime: RuntimeState };
  */
 type StartedJob = Omit<Job, 'lines'>;
 type PrerequisitePorts = {
-  /** Headset setup's rows; with an app identity, also that app's signing. */
-  setup(identity?: SetupIdentity): Promise<PackagerSetupStatus>;
+  /** Headset setup's rows; with an app identity, also that app's signing. `fresh` reads them again rather than reuse an answer. */
+  setup(identity?: SetupIdentity, fresh?: boolean): Promise<PackagerSetupStatus>;
   install(identity: SetupIdentity | undefined, step: string, acceptTerms: boolean): Promise<StartedJob>;
   /** The Quest over the cable, or over Wi-Fi for a step that runs over Wi-Fi alone. */
   headset(connection?: 'cable' | 'wifi'): Promise<HeadsetState>;
@@ -51,8 +51,8 @@ type PrerequisitePorts = {
   /** The job once it ended. */
   wait(job: StartedJob): Promise<StartedJob>;
 };
-const RUNTIME = 'xr-build-dev', ADB = 'platform-tools', PRESETS = 'hands-presets';
-const RUNTIME_LABEL = 'XR Build Dev on the Quest', ADB_LABEL = 'Android platform-tools (adb)', PRESETS_LABEL = 'At least two saved Hands presets';
+const RUNTIME = 'xr-build-dev', ADB = 'platform-tools', PRESETS = 'hands-presets', RECORDING = 'camera-recording';
+const RUNTIME_LABEL = 'XR Build Dev on the Quest', ADB_LABEL = 'Android platform-tools (adb)', PRESETS_LABEL = 'At least two saved Hands presets', RECORDING_LABEL = 'Camera recording';
 /** A preparation row's button, as Play's refusal names it. */
 const VERBS = { build: 'Build', prepare: 'Prepare', install: 'Install', verify: 'Verify', setup: 'Set up' } as const;
 /** A failure's first line in a few words, with folder paths reduced to their last name. */
@@ -119,7 +119,7 @@ export class DebugTests {
     if (!spec || typeof part !== 'string' || part !== 'all' && !spec.parts.some(p => p.id === part) || typeof platform !== 'string' || !spec.platforms.includes(platform) || typeof app !== 'string' || app.length > 200) throw new HttpError(400, 'Choose a compatible test, part and platform.');
     const exe = spec.id === 'installed-package' && body.exe === this.selectedExe?.id ? this.selectedExe : null;
     if (spec.id === 'installed-package' && !exe) throw new HttpError(400, 'Choose the installed Windows application first.');
-    if (spec.id !== 'installed-package' && !['record','turn','tune'].includes(spec.id) && !app) throw new HttpError(400, 'Choose a workspace app.');
+    if (spec.id !== 'installed-package' && !['record','turn','tune'].includes(familyOf(spec.id)) && !app) throw new HttpError(400, 'Choose a workspace app.');
     if (this.active || this.pending || this.closing || this.ports.busy()) throw new HttpError(409, 'Stop the existing run before starting a test.');
     if (this.installing) throw new HttpError(409, 'Wait for the install under Prerequisites to finish.');
     this.pending = true;
@@ -131,7 +131,8 @@ export class DebugTests {
       // Everything the test needs installed or built is ready before it starts, read again now; its window never installs,
       // rebuilds, updates or asks for a license.
       const unmet = (await this.prerequisites(spec.id, platform, part, true, app)).items.find(item => item.state !== 'ready');
-      if (unmet) throw new HttpError(409, `${unmet.label} is not ready. ${unmet.fix === 'rebuild' ? 'Rebuild' : unmet.fix === 'update' ? 'Update' : unmet.verb ? VERBS[unmet.verb] : 'Install'} it under Prerequisites.`);
+      if (unmet) throw new HttpError(409, unmet.state === 'blocked' && unmet.detail ? `${unmet.label} is not ready: ${unmet.detail}.`
+        : `${unmet.label} is not ready. ${unmet.fix === 'rebuild' ? 'Rebuild' : unmet.fix === 'update' ? 'Update' : unmet.verb ? VERBS[unmet.verb] : 'Install'} it under Prerequisites.`);
       if (exe) {
         const stat = await fs.promises.lstat(exe.file);
         if (!stat.isFile() || stat.size !== exe.size || stat.mtimeMs !== exe.mtime) throw new HttpError(409, 'The installed app changed. Choose it again.');
@@ -159,14 +160,16 @@ export class DebugTests {
    */
   private async prerequisites(check: string, platform: string, part: string, fresh = false, app = '', running = false): Promise<TestPrerequisites> {
     const port = this.ports.prerequisites, needs = prerequisitesFor(check, platform, part), groups = port ? needs : [], wifi = wifiOnly(check, part);
-    const rows = async (identity?: SetupIdentity) => (await port!.setup(identity).catch(() => null))?.steps ?? [];
+    // During a run the read asks whether a tool went missing since Play, which no kept answer can tell.
+    const rows = async (identity?: SetupIdentity) => (await port!.setup(identity, running).catch(() => null))?.steps ?? [];
     // Each read is independent of the others, so they run at once: the page waits for the slowest, not for their sum.
-    const [prepared, setup, headset, built, presets] = await Promise.all([
+    const [prepared, setup, headset, built, presets, recording] = await Promise.all([
       this.preparation ? this.preparation.rows(this.selectionOf(check, platform, part, app), fresh, running) : [],
       port && groups.includes('headset-setup') ? rows(headsetPackageIdentity) : null,
       port && (groups.includes('adb') || groups.includes('xr-build-dev')) ? port.headset(wifi ? 'wifi' : 'cable').catch(() => null) : null,
       this.builds ? this.builds.rows(needs, check, part, fresh) : [],
-      port?.presets && check === 'handpresets' ? port.presets().catch(() => null) : undefined]);
+      port?.presets && check === 'handpresets' ? port.presets().catch(() => null) : undefined,
+      needs.includes(RECORDING) ? this.ports.archive.recording().catch(() => undefined) : null]);
     // The rows that need no headset come first, then those that read or change the Quest; the connected Quest is the last.
     const quest: TestPrerequisite[] = [];
     const items: TestPrerequisite[] = [];
@@ -193,6 +196,9 @@ export class DebugTests {
     items.push(...built);
     if (presets !== undefined) items.push(presets === null ? { id: PRESETS, label: PRESETS_LABEL, state: 'blocked', detail: 'Could not be checked' }
       : presets >= 2 ? { id: PRESETS, label: PRESETS_LABEL, state: 'ready' } : { id: PRESETS, label: PRESETS_LABEL, state: 'blocked', detail: `${presets === 1 ? 'One' : 'None'} saved. Add presets under Hands` });
+    // A replay test reads the newest Camera recording its results keep; the Camera recording test makes one.
+    if (needs.includes(RECORDING)) items.push(recording === undefined ? { id: RECORDING, label: RECORDING_LABEL, state: 'blocked', detail: 'Could not be checked' }
+      : recording ? { id: RECORDING, label: RECORDING_LABEL, state: 'ready' } : { id: RECORDING, label: RECORDING_LABEL, state: 'blocked', detail: 'Run Camera recording first' });
     items.push(...prepared.filter(item => !QUEST_ROWS.includes(item.id)), ...quest, ...prepared.filter(item => QUEST_ROWS.includes(item.id)));
     for (const item of items) {
       if (item.state === 'ready') this.failures.delete(item.id);
@@ -215,6 +221,7 @@ export class DebugTests {
     if (groups.includes('xr-build-dev')) quest.push(named({ id: RUNTIME, label: RUNTIME_LABEL }));
     if (this.builds) items.push(...this.builds.names(needs).map(named));
     if (port?.presets && check === 'handpresets') items.push(named({ id: PRESETS, label: PRESETS_LABEL }));
+    if (needs.includes(RECORDING)) items.push(named({ id: RECORDING, label: RECORDING_LABEL }));
     const prepared = this.preparation ? this.preparation.names(this.selectionOf(check, platform, part, app)).map(named) : [];
     items.push(...prepared.filter(item => !QUEST_ROWS.includes(item.id)), ...quest, ...prepared.filter(item => QUEST_ROWS.includes(item.id)));
     return { items, ready: false, installing: this.installing, checking: true };
@@ -254,7 +261,8 @@ export class DebugTests {
 
   private async execute(run: CheckRun, exe: string | null, signal: AbortSignal) {
     // What Prerequisites prepared for this selection; the check only starts the app with it.
-    const selection = this.selectionOf(run.check, run.platform, run.part, run.app), prepared = this.preparation?.handoff(selection) ?? {};
+    const selection = this.selectionOf(run.check, run.platform, run.part, run.app), prepared: Prepared = this.preparation?.handoff(selection) ?? {};
+    if (prerequisitesFor(run.check, run.platform, run.part).includes(RECORDING)) prepared.recording = await this.ports.archive.recording() ?? undefined;
     const { archive } = this.ports, observations: unknown[] = [], events: { at: number; stage: string }[] = [];
     // A capture taken from the header while this run is active is part of its report, under the step it happened in.
     this.note = kind => { observations.push({ part: run.current, attempt: run.attempt, question: 'Capture taken', answer: kind }); update('capture'); };
@@ -263,7 +271,7 @@ export class DebugTests {
     const faults: string[] = [], fault = (text: string | null) => { if (text && !faults.includes(text)) faults.push(text); };
     // What the check took that is not a valid reading, each as a short sentence: the run's reason when it reads incomplete.
     const gaps: string[] = [];
-    const startedParts: string[] = [], bench = ['turn','tune'].includes(run.check);
+    const startedParts: string[] = [], bench = ['turn','tune'].includes(familyOf(run.check));
     const parts = choices.find(c=>c.id === run.check)!.parts.filter(p=>run.part === 'all' || p.id === run.part);
     // Each step's own result: what the check found under a step marks that step alone. A finding no step can be given to
     // leaves out every step without one of its own, since any of them could be its step.
@@ -337,7 +345,7 @@ export class DebugTests {
         let short = false;
         if (run.check === 'inputs' && (!evidence.diagnostic || evidence.hands === null)) short = true;
         if ((run.check === 'mode' || run.check === 'eyes') && evidence.label === 'Output' && evidence.modeAvailable !== true) short = true;
-        if (run.check === 'pointer-input' && (evidence.saved ? evidence.saved.changed === null || evidence.saved.temporaryCleared === null : !evidence.diagnostic || evidence.hands === null)) short = true;
+        if (familyOf(run.check) === 'pointer-input' && evidence.saved && (evidence.saved.changed === null || evidence.saved.temporaryCleared === null)) short = true;
         if (evidence.wake && (!evidence.wake.woke || !evidence.wake.handedBack || !evidence.wake.page || !evidence.wake.entry || !evidence.wake.drew || evidence.wake.lease === null || evidence.wake.wearer === null)) short = true;
         if (evidence.label === 'Rendering' && (!evidence.renderBefore || evidence.renderAfter?.some(v=>!v || v.foveation === null))) short = true;
         if (evidence.label === 'Benchmark replay' && evidence.trackingHz === null) short = true;
@@ -397,7 +405,8 @@ export class DebugTests {
       await this.preparation?.settle(selection).catch(error => this.ports.log(`Could not record the test copy: ${(error as Error).message}`));
       // A Hands take still recording belongs to this run: it is saved before the run's report closes.
       await this.ports.endCaptures?.().catch(error => this.ports.log(`Could not end the capture: ${(error as Error).message}`));
-      run.prompt = null; run.substeps = undefined; run.wait = undefined; update(run.outcome); await writes;
+      // The dots stay in the saved run, so its result screen draws the row where the run ended.
+      run.prompt = null; run.wait = undefined; update(run.outcome); await writes;
       if (journalError) throw journalError;
       // A failed run keeps its reason and the panel's Output lines, so the report alone says why a headset check gave up.
       const output = this.ports.outputLines?.(run.start) ?? [];

@@ -72,22 +72,23 @@ Each run SHALL write its log line by line as it runs, into the run's own folder 
 
 ### Requirement: The record check makes a recording for the hand benchmark
 
-The record check SHALL close any app the panel runs and run the workspace's `pnpm bench:hands record` into a folder named after its log. During it the check SHALL prompt a still hand, slow moves and fast moves of half a metre per second or more, one third of the time each. Afterwards it SHALL log the folder's size and that the recording stays on the PC.
+The record check SHALL close any app the panel runs, asking first when a person is there, and run the workspace's `pnpm bench:hands record` into a folder named after its log. During it the check SHALL prompt a still hand, slow moves and fast moves of half a metre per second or more, one third of the time each. Afterwards it SHALL log the folder's size and that the recording stays on the PC.
 
 #### Scenario: Prompts across a 20-second recording
-
 - **WHEN** a 20-second recording runs
 - **THEN** the check asks for a still hand from 0 s, slow moves from 7 s and fast moves from 14 s
 
 #### Scenario: Workspace without the recorder
-
 - **WHEN** the panel's workspace has no `bench:hands` command
 - **THEN** the check stops before opening the cameras and its log says why
 
 #### Scenario: Hand tracker without its bench exe
-
 - **WHEN** `XRB_TRACKER_BENCH_EXE` names no existing file and the workspace's `plugins/input-tracker/bin` has no `input-tracker-bench.exe`
 - **THEN** the check stops before asking the person to record, makes no recording folder, and its log says to use Update, then Rebuild in the panel to rebuild the hand tracker
+
+#### Scenario: An app running at Play
+- **WHEN** XR Build runs an app as Camera recording, a Turn wait test or a Tracker tuning test starts
+- **THEN** the test asks whether to close that app so the person can save their work; Yes closes it and the test goes on, and No ends the test with the app still running
 
 ### Requirement: The eyewidth check compares Eye width Full and Panel in one run
 
@@ -130,61 +131,67 @@ The log's host pacing summary SHALL read pacing and Sync render with tracking li
 
 ### Requirement: The turn check compares the tracker's turn wait off and on from one recording
 
-The `turn` check SHALL record the cameras as the record check does, then run the workspace's `pnpm bench:hands turn` on that recording for TensorRT and CUDA, each with the tracker's turn wait off, then on, with Sync render with tracking on at Render 45, Tracking 60 and Rate step 10. It SHALL write into one log the comparison table, each run's rates and turn wait totals, and whether the wait helps on each engine.
+Turn wait SHALL be one test per engine, TensorRT and CUDA. Each SHALL replay the newest recording a Camera recording result keeps, which Prerequisites lists before Play, with the workspace's `pnpm bench:hands turn` on its engine, the tracker's turn wait off, then on, and Sync render with tracking on at Render 45, Tracking 60 and Rate step 10. It SHALL write into one log the comparison table, each run's rates and turn wait totals, and whether the wait helps on that engine.
 
 #### Scenario: Every variant from one recording
-
-- **WHEN** the person runs the turn check in Debug Tests
-- **THEN** the check records the cameras with the still, slow and fast prompts, runs `bench:hands turn` on that recording for TensorRT and CUDA with nothing switched by hand, and the log gives the table, a line per run with tracking fps, page fps and turn wait totals, and the verdict per engine
+- **WHEN** the person runs a Turn wait test in Debug Tests with a Camera recording kept
+- **THEN** the test records nothing, runs `bench:hands turn` on the newest kept recording for its engine with nothing switched by hand, and the log gives the table, a line per run with tracking fps, page fps and turn wait totals, and the verdict for that engine
 
 #### Scenario: Host or hand tracker needs Rebuild
-
 - **WHEN** the panel reports the host is not built, or a hand tracker plugin build older than its source
-- **THEN** the check stops before opening the cameras and its log says to press Rebuild in the panel
+- **THEN** the test stops before it closes any app or replays, and its log says to press Rebuild in the panel
 
 #### Scenario: Hand tracker without its bench exe
-
 - **WHEN** `XRB_TRACKER_BENCH_EXE` names no existing file and the workspace's `plugins/input-tracker/bin` has no `input-tracker-bench.exe`
-- **THEN** the check stops at its preflight step, before it closes any app or asks the person to record, and its log says to use Update, then Rebuild in the panel to rebuild the hand tracker
+- **THEN** the test stops at its preflight step, before it closes any app, and its log says to use Update, then Rebuild in the panel to rebuild the hand tracker
 
 #### Scenario: Bench exe found
-
 - **WHEN** `XRB_TRACKER_BENCH_EXE` names an existing file, or the workspace's `plugins/input-tracker/bin` holds `input-tracker-bench.exe`
-- **THEN** the preflight logs that file and the check goes on to record
+- **THEN** the preflight logs that file and the test goes on to replay
 
 #### Scenario: Workspace that cannot replay
-
 - **WHEN** the workspace's `bench:hands` has no `turn` command, or Ascendis has no build
-- **THEN** the check stops before opening the cameras and its log names the step to take
+- **THEN** the test stops before it closes any app and its log names the step to take
+
+#### Scenario: No kept recording
+- **WHEN** no Camera recording result keeps its recording
+- **THEN** Prerequisites shows Camera recording with Run Camera recording first, and Play does not start the test
+
+#### Scenario: An app running at Play
+- **WHEN** XR Build runs an app when the test is about to replay
+- **THEN** the test asks whether to close it, so the replays have the graphics card to themselves, and No ends the test before it replays
 
 ### Requirement: The tune check compares every tracker setting from one recording
 
-The `tune` check SHALL record the cameras once as the record check does, then run the workspace's `pnpm bench:hands` `turn`, `fresh` and `sweep --latency-variants` on that recording, switching every variant itself and using TensorRT and CUDA wherever the command takes an engine. The log SHALL end with one keep or change line per setting, with the numbers behind it and hand drops included, and a line saying whether the hand models ran on TensorRT.
+Tracker tuning SHALL be a test per engine for fresh frames and a test per engine for the sweep's second-hand search, depth sample and smoothing variants. Each SHALL replay the newest recording a Camera recording result keeps with the workspace's `pnpm bench:hands` `fresh` or `sweep --latency-variants` on its engine. Its log SHALL end with a keep or change line per setting it compared, with the numbers behind it, and on TensorRT whether the hand models ran on it.
 
 #### Scenario: Every comparison from one recording
-
-- **WHEN** the person runs the tune check in Debug Tests
-- **THEN** the check records the cameras once, runs the three comparisons unattended, and the last lines of the log are the verdict line of each setting and the TensorRT line
+- **WHEN** the person runs a Tracker tuning test in Debug Tests with a Camera recording kept
+- **THEN** the test records nothing, runs its one `bench:hands` call on the newest kept recording unattended, and the last lines of the log are the verdict line of each setting it compared and, on TensorRT, the TensorRT line
 
 #### Scenario: Command the workspace does not have
-
 - **WHEN** the workspace's `bench:hands` has no `fresh` command, or its `sweep` has no `--latency-variants` option
-- **THEN** the log says in plain words which comparison was not run and what to do, and the other comparisons still run and get their verdict lines
+- **THEN** Prerequisites lists bench:hands with Update for the test that uses it, and a test started without it stops before it closes any app, its log saying in plain words what to do
 
 #### Scenario: One comparison stops
-
-- **WHEN** a `bench:hands` call exits with an error
-- **THEN** the log names the call and its last lines, and the other comparisons still run
+- **WHEN** the test's `bench:hands` call exits with an error
+- **THEN** the test stops and its log names the call and its last lines
 
 #### Scenario: No replay command at all
-
 - **WHEN** the workspace's `bench:hands` has none of `turn`, `fresh` and `sweep`
-- **THEN** the check stops before opening the cameras and its log names the step to take
+- **THEN** the test stops before it closes any app and its log names the step to take
+
+#### Scenario: No kept recording
+- **WHEN** no Camera recording result keeps its recording
+- **THEN** Prerequisites shows Camera recording with Run Camera recording first, and Play does not start the test
+
+#### Scenario: An app running at Play
+- **WHEN** XR Build runs an app when the test is about to replay
+- **THEN** the test asks whether to close it, so the replays have the graphics card to themselves, and No ends the test before it replays
 
 #### Scenario: Hand models fell back to CUDA
-
-- **WHEN** a TensorRT replay reports that the hand models ran on CUDA
-- **THEN** CUDA's readings decide each verdict and the TensorRT line says no, with the benchmark's note
+- **WHEN** a TensorRT test's replay reports that the hand models ran on CUDA
+- **THEN** the TensorRT line says no, with the benchmark's note, and the run reads incomplete for want of a TensorRT reading
 
 ### Requirement: The scene check compares Scene detail High, Medium and Low
 
@@ -309,11 +316,11 @@ The headset check SHALL exercise Headset Run with Dev server over cable and then
 
 ### Requirement: The shake check compares the hand's paths to the screen by speed
 
-The shake check SHALL start the app five times in one run, each for 60 s with the hand timeline, and change no saved setting: with no correction layer and Sync render with tracking off; with no layer and Sync on at Render 45, Tracking 60 and Rate step 10; and with Smoothing alone at Prediction 0%, 50% and 100% with Sync off. It SHALL print one table with a column per variant and no verdict.
+Hand shake by speed SHALL be two tests that start the app once per variant, each for 60 s with the hand timeline, and change no saved setting. Sync SHALL run no correction layer with Sync render with tracking off, then on at Render 45, Tracking 60 and Rate step 10. Smoothing SHALL run Smoothing alone at Prediction 0%, 50% and 100% with Sync off. Each SHALL print one table with a column per variant and no verdict.
 
 #### Scenario: Five variants in one log
-- **WHEN** a person runs the shake check in Debug Tests
-- **THEN** one log holds the five columns and five hand timeline exports sit beside it
+- **WHEN** a person runs All steps of both shake tests in Debug Tests
+- **THEN** the Sync log holds two columns and the Smoothing log three, each with its hand timeline exports beside it, and each compares its variants with its first
 
 #### Scenario: What each column gives
 - **WHEN** the log is read
@@ -326,6 +333,10 @@ The shake check SHALL start the app five times in one run, each for 60 s with th
 #### Scenario: A host without wrist records
 - **WHEN** a hand timeline holds no tracker wrist
 - **THEN** its column shows no jitter figure and the log says to use Update, then Rebuild
+
+#### Scenario: Only Smoothing needs the Smoothing layer
+- **WHEN** Prerequisites lists what a shake test needs
+- **THEN** the Smoothing test lists the Smoothing layer and the Sync test lists none
 
 ### Requirement: The hand timeline summary gives the hand tracker's wrist jitter by speed
 
@@ -402,12 +413,17 @@ Check 15, `wake`, SHALL let the headset sleep and press Play over the cable with
 
 ### Requirement: The wake check reports the survival wait without claiming a sleep
 
-After the panel confirms a draw, check 15 SHALL wait a fixed time with the app open and report that wait, the run's phase and whether the page still renewed its frame lease. It SHALL NOT claim the headset slept again or that the app drew. A wearer's answer SHALL be kept apart from the panel's state and SHALL stay when the run ends afterwards. Survival SHALL be reported as not measured only when the run ended during the wait or the check stopped before it.
+After the panel confirms a draw, check 15 SHALL wait with the app open, at most 3 minutes, and report that wait, what adb read of the Quest's power, the run's phase and the frame lease. It SHALL NOT claim a sleep adb did not read, or that the app drew. A wearer's answer SHALL be kept apart and SHALL stay when the run ends afterwards. Survival SHALL be not measured only when the run ended during the wait or the check stopped before it.
 
 #### Scenario: Run still going after the wait
 
 - **WHEN** the run is still going after the wait
-- **THEN** the result gives the timed wait, the run's phase and the frame lease, says the check does not know whether the headset slept again, and gives the wearer's answer apart
+- **THEN** the result gives the wait, when adb read the Quest asleep or that it never did or that the check read no power, the run's phase and the frame lease, and gives the wearer's answer apart
+
+#### Scenario: The wait ends a minute after the Quest reads asleep
+
+- **WHEN** adb reads the Quest asleep during the wait with the app open
+- **THEN** the wait ends a minute later, or at 3 minutes if that comes first, and the dialog counts the minute down
 
 #### Scenario: Run ends during the survival wait
 
@@ -481,15 +497,19 @@ Check 20, `handlook`, SHALL have VR and MR parts. Both SHALL start the disposabl
 
 ### Requirement: The Quest connection check records the headset link in one Debug log
 
-Debug Tests SHALL offer a Quest connection check whose Cable, Cable after Wi-Fi and Wi-Fi steps run in that order or alone into one log. The panel SHALL sleep, wake and read the Quest over adb itself, and SHALL NOT restart the adb server, reconnect a device beyond the badge's own refresh, or change a Windows device.
+Debug Tests SHALL offer Quest connection as two tests, each into one log: Quest connection by cable with its Cable step, and Quest connection over Wi-Fi with its Cable after Wi-Fi and Wi-Fi steps, in that order or alone. The panel SHALL sleep, wake and read the Quest over adb itself, and SHALL NOT restart the adb server, reconnect a device beyond the badge's own refresh, or change a Windows device.
 
 #### Scenario: Reads, sleep and wake
 - **WHEN** a step runs
 - **THEN** it reads the Run badge's status, the adb device list and the Quest's power every 3 s with serials and addresses replaced by labels; the panel waits up to 60 s for the Quest's own sleep before the sleep keyevent, and wakes it with the wake keyevent, then Meta's put-on broadcast with the sensor handed back, using the power button only as a fallback
 
 #### Scenario: Four actions in All steps
-- **WHEN** All steps runs
-- **THEN** the person acts four times: the Cable look, the unplug, the Wi-Fi look and the replug
+- **WHEN** All steps of both Quest connection tests runs
+- **THEN** the person acts four times: the Cable look in Quest connection by cable, then the unplug, the Wi-Fi look and the replug in Quest connection over Wi-Fi
+
+#### Scenario: Only the Wi-Fi test needs Wi-Fi to the Quest
+- **WHEN** Prerequisites lists the rows of a Quest connection test
+- **THEN** Quest connection over Wi-Fi lists Wi-Fi to the Quest and Quest connection by cable does not
 
 #### Scenario: Cable through idle, sleep, wake and Play
 - **WHEN** the Cable step runs on a plugged-in Quest that remains off the head
@@ -521,7 +541,7 @@ Debug Tests SHALL offer a Quest connection check whose Cable, Cable after Wi-Fi 
 
 ### Requirement: The live Pointer and Input test changes settings while the headset app runs
 
-The Headset test Live Pointer and Input SHALL run Realistic models, Live Pointer and Live Input, each on a disposable Dev server copy over the cable. It SHALL change Pointer and Input only through the run's temporary settings, ask the wearer after each change and read the page's input counts and controller diagnostic from the moment each question shows until its answer, keeping what the page showed at any time in that window. One report SHALL hold every answer and reading.
+The Headset tests Live Pointer and Realistic models and Live Input SHALL run each step on a disposable Dev server copy over the cable. They SHALL change Pointer and Input only through the run's temporary settings, ask the wearer after each change and read the page's input counts and controller diagnostic from each question until its answer, keeping what the page showed in that window. One report per test SHALL hold every answer and reading.
 
 #### Scenario: Realistic models from three heights
 - **WHEN** the Realistic models step runs with Controllers only and Realistic models
@@ -529,7 +549,7 @@ The Headset test Live Pointer and Input SHALL run Realistic models, Live Pointer
 
 #### Scenario: Pointer changes without Stop
 - **WHEN** the Live Pointer step runs
-- **THEN** it turns the Controller switch off and on, sets Ray pointer's Mode to Controllers, Hands, both and None, changes the ray Colour, sets Dot's Mode to Controllers, Hands and None, and changes the dot Style, Scale and Colour while the app runs, asking after each whether it changed within about a second
+- **THEN** it turns the Controller switch off and on, sets Ray pointer's Mode to Controllers, Hands, both and None, changes the ray Colour, sets Dot's Mode to Controllers, Hands and None, and changes the dot Style, Scale and Colour while the app runs, asking after each whether the change is visible
 
 #### Scenario: Saved values after Stop
 - **WHEN** the Live Pointer step stops its run
@@ -542,6 +562,10 @@ The Headset test Live Pointer and Input SHALL run Realistic models, Live Pointer
 #### Scenario: A step selected by itself
 - **WHEN** Live Input is selected before any other step
 - **THEN** the test prepares its own copy and launch and runs only that step
+
+#### Scenario: All steps of Realistic models and Live Input
+- **WHEN** All steps of Realistic models and Live Input runs
+- **THEN** it runs Realistic models, then Live Input, each on its own run, and asks none of Live Pointer's questions
 
 ### Requirement: The headset Render check changes Anti-aliasing and Render scale while one copy runs
 
@@ -560,7 +584,8 @@ Check 14, `render`, SHALL end with a part that starts one copy at the default Re
 - **THEN** the closing line counts only the changes that reached the layer, and says Foveation did not stay when it changed
 
 ### Requirement: Live Pointer checks the dot on the tip of each ray
-Live Pointer SHALL ask, once for a hand ray and once for a controller ray, whether the dot is on the tip of the ray after the wearer points at a button and leans back about 30 cm, with the answers On the tip, Away from the tip, No dot and Could not tell. Each reading of the page's controller diagnostic SHALL give the dot's drawn distance from its ray's tip beside its distance from the aim.
+
+Live Pointer SHALL ask, once for a hand ray and once for a controller ray, whether the dot is on the tip of the ray after the wearer points at a button and leans back about 30 cm, with Yes and No answers and Other if the wearer sees different positions in each eye. Each reading of the page's controller diagnostic SHALL give the dot's drawn distance from its ray's tip beside its distance from the aim.
 
 #### Scenario: Asked for a hand ray and a controller ray
 - **WHEN** the Live Pointer step runs
@@ -687,15 +712,15 @@ A Debug Test SHALL give the run each finding that shows its own result broken, i
 - **THEN** the run fails with `Anti-aliasing and Render scale while running: Render scale 150% did not reach the layer.`
 
 #### Scenario: A comparison that stops
-- **WHEN** the fresh frames comparison of a full Tracker tuning run stops
-- **THEN** the other comparisons still finish and the run fails with `Fresh frames: bench:hands fresh stopped with code 1.`, as the part run alone does
+- **WHEN** the fresh frames replay of a Tracker tuning test stops
+- **THEN** the run fails with `bench:hands fresh stopped with code 1` and the call's last lines as its reason
 
 #### Scenario: The app stopped drawing after the wait
 - **WHEN** the wearer answers No to whether the app still draws after the Play on a sleeping headset wait
 - **THEN** the run fails with `App stopped drawing after the wait.`
 
 #### Scenario: A photo or result that is only missing
-- **WHEN** a photo was not taken, a mono photo names why, or a benchmark command the workspace lacks was not compared
+- **WHEN** a photo was not taken, or a mono photo names why
 - **THEN** that alone does not fail the run
 
 ### Requirement: Debug Tests name readings that are not valid
@@ -727,11 +752,15 @@ A Debug Test SHALL give the run each reading it took that is not a valid reading
 
 ### Requirement: The headset Render check runs three Foveation lanes
 
-Check 14, `render`, SHALL run three Foveation lanes, each starting at Foveation 0 and changing to 1 while running: Anti-aliasing Auto, Anti-aliasing Off, and Anti-aliasing On with the test-only no-depth marker. It SHALL log the draw path, layer depth and multisample extension the page reports.
+Headset Render: Foveation, `render-foveation`, the Foveation part of check 14, SHALL run three Foveation lanes, each starting at Foveation 0 and changing to 1 while running: Anti-aliasing Auto, Anti-aliasing Off, and Anti-aliasing On with the test-only no-depth marker. It SHALL log the draw path, layer depth and multisample extension the page reports. Check 14, `render`, SHALL keep Anti-aliasing and Render scale, with their own waits.
 
 #### Scenario: The marker lane
 - **WHEN** the Anti-aliasing On lane runs
 - **THEN** the page carries the no-depth marker for that lane only and the disposable copy is restored afterwards
+
+#### Scenario: Each Render test runs its own variants
+- **WHEN** All steps of either Headset Render test runs
+- **THEN** it starts only its own variants in the family's order, counts only their steps, and only the Anti-aliasing and Render scale test says what Auto does
 
 ### Requirement: The headset Render check traces the Quest's GPU during each Foveation hold
 
@@ -920,7 +949,7 @@ A result's Output SHALL hold every text file of the run as one text, each under 
 
 ### Requirement: Debug Tests take at most five minutes from Play
 
-Each Debug Test's All steps SHALL take at most five minutes from Play to its result with its Prerequisites ready, and its declared waits SHALL add up to at most five minutes. A test still over the limit SHALL be listed with the split that brings it under, and SHALL leave the list once it fits.
+Each Debug Test's All steps SHALL take at most five minutes from Play to its result with its Prerequisites ready, and its declared waits SHALL add up to at most five minutes. A test still over the limit SHALL be listed with the split that brings it under, and SHALL leave the list once it fits. A split test SHALL run only its own steps of the test it came from, with that test's runner and Prerequisites.
 
 #### Scenario: A longer wait
 - **WHEN** a test's declared waits add up to more than five minutes and it is not listed with its split
@@ -929,6 +958,10 @@ Each Debug Test's All steps SHALL take at most five minutes from Play to its res
 #### Scenario: A listed test fits
 - **WHEN** a test listed as over the limit expects five minutes or less
 - **THEN** the pc-checks tests fail and say to take it off the list
+
+#### Scenario: A test is split
+- **WHEN** a test over the limit is split
+- **THEN** its tests together run each of its steps once in its order, its first test keeps its id, number and saved results, the others take new numbers and are listed beside it, and All steps of each runs only that test's steps
 
 ### Requirement: The embedded package check shows why its server stopped
 
@@ -941,3 +974,34 @@ The Embedded Headset package check SHALL open the test app Prerequisites install
 #### Scenario: The embedded server stops
 - **WHEN** the embedded server's stop closes its socket
 - **THEN** the Quest's log names who stopped it
+
+### Requirement: Every Debug test reports one row for the whole test
+Each Debug test SHALL report the substeps of all the steps it runs as one row: the row's length, the substep reached, and the range the current step covers. This row replaces the per-step count the run reported before.
+
+#### Scenario: A test with several steps
+- **WHEN** a test runs two steps of three and four substeps
+- **THEN** the run reports seven substeps, and the current step's range inside them, and the row stays in the saved run after it ends
+
+### Requirement: The live Pointer and Input tests judge each answer from its question's readings
+
+Live Pointer and Realistic models and Live Input SHALL judge each answer using only the readings taken while its question was open. A contradiction SHALL fail the affected step and run. An answer that lacks the evidence needed to judge it SHALL leave the affected step and run incomplete unless another finding fails the run.
+
+#### Scenario: An answer agrees with its window
+- **WHEN** a controller and its dot are seen while asked about them but the wearer puts the controller down before answering on the PC
+- **THEN** the answer is confirmed by that question's readings and not contradicted by the controller's later state
+
+#### Scenario: Readings contradict an answer
+- **WHEN** a Yes or No answer claims an outcome its question's readings contradict
+- **THEN** the report marks that answer WRONG and the affected step and run fail
+
+#### Scenario: Evidence is missing
+- **WHEN** the page does not provide the reading needed for an answer, even if a different question recorded it
+- **THEN** that answer is unconfirmed and the affected step and run are incomplete, not failed on that answer
+
+#### Scenario: The wearer is asked a question
+- **WHEN** Live Pointer, Realistic models or Live Input shows a question
+- **THEN** it asks briefly with Yes for the expected outcome and No for its opposite, offering Other only if a real outcome fits neither and the page cannot read it
+
+#### Scenario: All steps start with prerequisites ready
+- **WHEN** either test runs All steps
+- **THEN** its full run fits within five minutes from Play through the result, without a measuring hold after an answer
