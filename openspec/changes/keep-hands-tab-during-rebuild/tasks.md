@@ -9,3 +9,7 @@
 ## 3. Browser tests cover the rebuild
 
 - [x] 3.1 Cover the Hands tab and Input on Desktop and Browser, and the Hands page's Skeleton provider, while plugins rebuild.
+
+## 4. The Hands preset status reads Refreshing while plugins rebuild
+
+- [x] 4.1 Show a preset status read during a rebuild that misses the hand mesh plugin as Refreshing, unless the status read before said the same, and read it again once the rebuild ends; cover it in a unit test and a browser test.

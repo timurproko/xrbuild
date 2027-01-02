@@ -24,6 +24,20 @@ async function nativeTracker(core: string, workspace: string) {
   return { inventory, providers: async () => ({ providers: inventory.built ? [tracker] : [], error: null, rejected: [] }) };
 }
 
+/** With XRB_PROOF_DIR set, a picture of the Settings card, drawn whole on a tall page, from its top or around `around`. */
+async function captureSettings(send: (method: string, params?: object) => Promise<any>, evaluate: (expression: string) => Promise<any>, name: string, around?: string) {
+  if (!process.env.XRB_PROOF_DIR) return;
+  await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true });
+  await send('Emulation.setDeviceMetricsOverride', { width: 754, height: 1800, deviceScaleFactor: 1, mobile: false });
+  await sleep(300);
+  const { x, y: top, width, height } = JSON.parse(await evaluate(`JSON.stringify(document.querySelector('#component-settings').getBoundingClientRect())`) as string);
+  const focus = around ? JSON.parse(await evaluate(`JSON.stringify(document.querySelector(${JSON.stringify(around)}).getBoundingClientRect())`) as string) : null;
+  const y = focus ? Math.max(top, focus.top - 260) : top;
+  const { data } = await send('Page.captureScreenshot', { format: 'png', clip: { x, y, width, height: Math.min(top + height - y, 520), scale: 1 } });
+  await send('Emulation.clearDeviceMetricsOverride');
+  await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, name), Buffer.from(data, 'base64'));
+}
+
 /** A Rebuild held until `during` has run, which changes what the plugins list while it runs. */
 async function rebuild(server: ReturnType<typeof createServer>, evaluate: (expression: string) => Promise<any>, during: () => Promise<void>) {
   let release!: () => void;
@@ -73,17 +87,7 @@ test('While plugins rebuild, the Apps page keeps the Hands tab and Input as the 
       assert.ok(await evaluate('window.pluginReads') as number > reads, 'the plugins were read while the rebuild ran');
       return [...new Set(drawn)].map(view => JSON.parse(view));
     };
-    const capture = async (name: string) => {
-      if (!process.env.XRB_PROOF_DIR) return;
-      await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true });
-      // A tall page shows the whole Settings card, with its tabs and Input.
-      await send('Emulation.setDeviceMetricsOverride', { width: 754, height: 1800, deviceScaleFactor: 1, mobile: false });
-      await sleep(300);
-      const { x, y, width, height } = JSON.parse(await evaluate(`JSON.stringify(document.querySelector('#component-settings').getBoundingClientRect())`) as string);
-      const { data } = await send('Page.captureScreenshot', { format: 'png', clip: { x, y, width, height: Math.min(height, 520), scale: 1 } });
-      await send('Emulation.clearDeviceMetricsOverride');
-      await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, name), Buffer.from(data, 'base64'));
-    };
+    const capture = (name: string) => captureSettings(send, evaluate, name);
     const open = async (id: string) => {
       await evaluate(`document.querySelector('.proj[data-id="${id}"]').click()`);
     };
@@ -150,4 +154,61 @@ test('While plugins rebuild, the Hands page keeps its Skeleton provider, disable
       assert.deepEqual((await readHandsState(core, workspace)).provider, { owner: 'workspace:alpha', id: 'alpha' }, 'nothing else was chosen or saved');
     });
   } finally { await server.close(); }
+});
+
+test('While plugins rebuild, the Hands tab keeps the status of its preset\'s hand mesh, reading Refreshing, not Unavailable', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  // Viewer runs on Desktop with the native tracker. Metadata only: a workspace hand mesh plugin whose program a rebuild
+  // writes again; nothing runs it.
+  const f = await componentSettingsFixture(t, { plain: { name: 'Viewer' } }), server = f.server;
+  f.server.panel.nativeProviders = (await nativeTracker(f.core, f.workspace)).providers;
+  const plugin = path.join(f.workspace, 'plugins/surface'), program = path.join(plugin, 'runtime/worker.mjs');
+  await fs.mkdir(path.dirname(program), { recursive: true });
+  await fs.writeFile(program, 'throw Error("must not execute")');
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Surface', type: 'plugin', version: '1.0.0',
+    handMesh: { version: 2, id: 'surface', label: 'Surface', program: 'runtime/worker.mjs', args: [], capabilities: [], settingsVersion: 1, settings: [] } }));
+  const request = async (route: string, method = 'GET', body?: unknown) => {
+    const { status, json } = await f.request(method, route, body);
+    assert.equal(status, 200, JSON.stringify(json)); return json;
+  };
+  {
+    const presets = await request('/api/hands/presets');
+    const presetId = (await request('/api/hands/presets', 'POST', { name: 'Meshed hands', revision: presets.revision })).selected;
+    const mesh = await request(`/api/hands/postprocessing?presetId=${presetId}`);
+    await request('/api/hands/postprocessing', 'PUT', { presetId, selected: { owner: 'workspace:surface', id: 'surface' }, enabled: true, values: {}, revision: mesh.revision, registryRevision: mesh.registryRevision });
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+        const realFetch = window.fetch;
+        window.statusReads = 0;
+        window.fetch = async (input, options) => {
+          const response = await realFetch(input, options);
+          if (new URL(input, location.href).pathname === '/api/hands/postprocessing' && (options?.method ?? 'GET') === 'GET') window.statusReads++;
+          return response;
+        };
+      ` });
+      const shown = async () => await evaluate(`document.querySelector('#component-settings [data-hands-preset-status]')?.textContent ?? null`) as string | null;
+      const until = async (expected: string, message: string) => {
+        for (let i = 0; i < 200; i++) { if (await shown() === expected) return; await sleep(50); }
+        assert.fail(`${message}: ${await shown()}`);
+      };
+      await navigate(`${server.url}?project=plain`, `document.body?.hasAttribute('data-panel-loaded') && !!document.querySelector('.proj[data-id="plain"]')`);
+      await evaluate(`document.querySelector('.proj[data-id="plain"]').click()`);
+      await until('Ready', 'the mesh plugin is ready for the preset');
+      // The mesh plugin returns once the rebuild ends, then a later rebuild leaves it gone.
+      for (const [after, settled] of [[true, 'Ready'], [false, 'Unavailable']] as const) {
+        await rebuild(server, evaluate, async () => {
+          const reads = await evaluate('window.statusReads') as number, drawn: (string | null)[] = [];
+          await fs.rm(program);
+          // The page reads the preset's status every two seconds: one read, then another, made while the rebuild runs.
+          for (let i = 0; i < 400 && await evaluate('window.statusReads') as number <= reads + 1; i++) { drawn.push(await shown()); await sleep(25); }
+          for (let i = 0; i < 20; i++) { drawn.push(await shown()); await sleep(25); }
+          assert.ok(await evaluate('window.statusReads') as number > reads + 1, 'the status was read while the rebuild ran');
+          if (after) await captureSettings(send, evaluate, 'hands-status-during-rebuild.png', '#component-settings [data-hands-preset-status]');
+          assert.deepEqual([...new Set(drawn)].filter(label => label !== 'Ready' && label !== 'Refreshing'), [], 'the status is never Unavailable meanwhile');
+          assert.equal(drawn.at(-1), 'Refreshing', 'the status reads Refreshing while the rebuild runs');
+          if (after) await fs.writeFile(program, 'throw Error("must not execute")');
+        });
+        await until(settled, 'the rebuild ended and the status was read again');
+      }
+    });
+  }
 });
