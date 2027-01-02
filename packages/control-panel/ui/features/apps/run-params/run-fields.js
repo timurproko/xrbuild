@@ -1,5 +1,5 @@
-import { pluginsView } from '../loading.js';
-import { pageRunRegistry, runPreferenceNames, runView, runOptionSources, runFieldViews } from '../../../shared/models/run-page-model.ts';
+import { pluginsRebuilding, pluginsView } from '../loading.js';
+import { pageRunRegistry, runFactsPending, runPreferenceNames, runView, runOptionSources, runFieldViews } from '../../../shared/models/run-page-model.ts';
 import { state } from '../core.js';
 import { projectRunning, headsetRunning, runOverrides, handsOffered, handsRunOnPlatform, presentProject, projectSurface, runProject } from '../detail.js';
 import { activity, busyFields } from '../api.js';
@@ -68,9 +68,13 @@ export function projectRunView(p, m = p?.manifest) {
   const preferences = runPreferences(p, entry.declaration);
   // An unbuilt app starts from source. Keep that override separate from the saved Dev switch.
   const preferenceOverrides = 'dev' in preferences && !p.entryExists ? { dev: true } : undefined;
-  const screens = { monitors: screensKnown(p) ? state.monitors : undefined, monitor: pickedMonitor(p), providers: state.pluginsLoaded ? state.plugins?.providers ?? [] : undefined };
+  // A provider missing while plugins rebuild is not called unavailable: it may only be being rebuilt.
+  const screens = { monitors: screensKnown(p) ? state.monitors : undefined, monitor: pickedMonitor(p), providers: state.pluginsLoaded && !pluginsRebuilding() ? state.plugins?.providers ?? [] : undefined };
   return runView(registry, { manifest: m, preferences, preferenceOverrides, runDefaults: p.runDefaults ?? null, facts, screens });
 }
+
+/** Whether the view's plugin facts are pending (run-page-model.ts runFactsPending), as its fields are drawn and edited. */
+export const viewFactsPending = (view) => runFactsPending(view, { loaded: state.pluginsLoaded, rebuilding: pluginsRebuilding() });
 
 /** The Sync render with tracking change waiting for the running host: `{ projectId, runEpoch, enabled }` or `{ ..., tuning }`. */
 let pendingGovernor = null;
@@ -163,8 +167,8 @@ export const runRowToggle = (f) => ({ id: f.dom.id, label: f.label, checked: !!f
 export function runParameterFields(p, view = projectRunView(p), { dialog = false } = {}) {
   if (!view) return [];
   const disabled = (state.plugins?.disabled ?? []).filter((plugin) => plugin.role === 'display').map((plugin) => plugin.name);
-  const sources = runOptionSources(view, { monitor: pickedMonitor(p), monitors: state.monitors, providers: state.plugins?.providers ?? [], disabled, loaded: state.pluginsLoaded && screensKnown(p) });
-  const fields = runFieldViews(view, { sources, live: runningValues(), dialog, factsPending: !state.pluginsLoaded });
+  const sources = runOptionSources(view, { monitor: pickedMonitor(p), monitors: state.monitors, providers: state.plugins?.providers ?? [], disabled, loaded: state.pluginsLoaded && screensKnown(p), rebuilding: pluginsRebuilding() });
+  const fields = runFieldViews(view, { sources, live: runningValues(), dialog, factsPending: viewFactsPending(view) });
   if (!dialog && view.entry.runPlatform === 'core:desktop' && view.facts.running) {
     const governor = fields.find(f => f.id === 'frameGovernor');
     if (governor) governor.dom.attributes['data-governor-run'] = state.run.capture?.epoch ?? '';

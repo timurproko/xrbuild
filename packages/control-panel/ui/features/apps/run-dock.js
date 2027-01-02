@@ -10,7 +10,7 @@ import { runHasFrames } from './app-run-header.js';
 
 // Polls the Quest only while a Headset Run is the choice.
 let watchingHeadset = null;
-import { renderRun } from './host-run.js';
+import { renderRun, runningApp } from './host-run.js';
 
 
 
@@ -38,7 +38,9 @@ function steerHeadsetWarm(p, busy) {
 
 export function syncRunDock(p) {
   const dock = $('#run-dock');
-  if (!p) {
+  // While an app runs, the controls are that app's and act on it, whichever app, tab or nothing is selected.
+  const runApp = runningApp();
+  if (!p && !runApp) {
     steerHeadsetWarm(null, false);
     if (watchingHeadset) { watchingHeadset(); watchingHeadset = null; }
     state.runDockVisible = false;
@@ -46,7 +48,7 @@ export function syncRunDock(p) {
     renderStatsDock(null);
     return;
   }
-  const m = p.manifest, running = projectRunning(p);
+  const m = p?.manifest, running = !!runApp;
   const pending = running && (state.run?.phase === 'starting' && !state.run.headset || state.run?.phase === 'stopping');
   const busy = !!state.run && state.run.phase !== 'idle';
   const frames = runHasFrames(state.run);
@@ -69,7 +71,7 @@ export function syncRunDock(p) {
   const blocker = running ? null : headsetRun ? headsetRunBlocker(p) : runBlocker(p);
   // Drawn from what the page before an Update knew (state.lastKnown), the run state and the app may have changed: the control
   // waits for the panel's answer.
-  const title = state.lastKnown ? 'Refreshing' : running ? 'Stop' : noQuest ?? blocker ?? 'Start';
+  const title = state.lastKnown ? 'Refreshing' : running ? `Stop ${runApp.name}` : noQuest ?? blocker ?? 'Start';
   updateRunDock({ running, hidden: !running && !runnable, title,
     disabled: state.lastKnown || pending || (!running && (busy || !runnable || !available || !!noQuest || !!blocker)),
     paused: !!state.run?.paused, pauseEnabled: running && frames && !!state.run?.channelUrl });
@@ -78,10 +80,17 @@ export function syncRunDock(p) {
   renderStatsDock(busy && (!state.run.headset || frames) ? state.status : null);
 }
 
+/** The header's run button: it stops a running app whichever app is selected, and otherwise starts the selected one. */
+export async function pressHeaderRun(event) {
+  const app = runningApp();
+  if (!app || app.id === selected()?.id) return pressRunDock(event);
+  if (!$('#run-dock button').disabled) return stopManagedRun();
+}
+
 export async function pressPauseDock() {
   const r = state.run;
   if (!runHasFrames(r) || !r.channelUrl) return;
-  const show = () => { renderRun(); const p = selected(); if (p) syncRunDock(p); };
+  const show = () => { renderRun(); syncRunDock(selected()); };
   state.run = { ...r, paused: !r.paused }; show();  // respond on the click; the host confirms below
   try { state.run = await api('POST', '/api/run/pause', { paused: !r.paused }); }
   catch (error) { if (state.run?.startedMs === r.startedMs) state.run = { ...state.run, paused: r.paused }; show(); throw error; }

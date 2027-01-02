@@ -83,7 +83,7 @@ function SetupForm() {
   return (
     <form id="hands-form" className="ds-stack" onSubmit={event => event.preventDefault()}>
       <SelectField label="Skeleton provider" name="provider" value={provider.value} {...toModel(provider.choices)} placeholder="Choose a provider" disabled={provider.disabled}
-        title={provider.title || undefined} onChange={on.provider} attributes={{ id: 'hands-provider', disabled: provider.disabled || undefined }} buttonAttributes={{ 'aria-label': 'Skeleton provider' }} />
+        busyLabel={provider.busyLabel} title={provider.title || undefined} onChange={on.provider} attributes={{ id: 'hands-provider', disabled: provider.disabled || undefined }} buttonAttributes={{ 'aria-label': 'Skeleton provider' }} />
       <Field id="hands-animation-field" hidden={!animation.visible} label="Animation">
         <Select name="animation" value={animation.value} {...toModel(animation.choices)} disabled={animation.disabled} onChange={on.animation}
           attributes={{ id: 'hands-animation', disabled: animation.disabled || undefined }} buttonAttributes={{ 'aria-label': 'Synthetic hands animation' }} />
