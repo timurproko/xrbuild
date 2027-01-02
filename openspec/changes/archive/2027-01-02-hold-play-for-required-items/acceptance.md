@@ -19,7 +19,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-02-hold-play-for-required-items/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-02-hold-play-for-required-items/acceptance.md",
   "finalizedDate": "2027-01-02",
-  "specBaseSha": "0da9fd1c281712afe38bb0693cb360a5d4d2f7fb",
+  "specBaseSha": "9b21d7ecd084b1e3ae5d1a4f5a11707b9781bb5a",
   "acceptanceScenarios": [
     "While an app's required item is not ready, Play is disabled and names the item and the tab where it is made ready.",
     "Only that small tab and its library's tab show a warning dot, and the dots go once the item is ready.",
@@ -29,7 +29,7 @@ The maintainer integration decision accepts these scenarios:
     "Debug Tests rows keep names readable at 390 pixels, with every state badge on the right edge."
   ],
   "archiveDigest": "d139c546dc659d1a465dc704d7f3baa7abd33785fa7ced7fee7582e8eaad8803",
-  "specDigest": "7c23153b7a5ea67df11f41124f72d4ab84bc6495aa10ab8d3b75d991d17df039",
+  "specDigest": "20b12d0db54d55489a6cc0e0e5f57c3003da78844099068396980af0cd921d0c",
   "tasksDigest": "f6ef2ff8e551a05892a007fb6efc0f412fdb99bb63879462ca80e3a931584b81",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
