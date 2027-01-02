@@ -217,9 +217,27 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal(await evaluate(`!!document.querySelector('[role=menu]:not([hidden]) [role=note]')`), true, 'the page says why Browser video is off');
     assert.equal(await evaluate(`${menuItems}.find(i => i.textContent === 'Video').getAttribute('aria-disabled') === 'true' || ${menuItems}.find(i => i.textContent === 'Video').disabled`), true, 'Video stays off on Browser');
     assert.equal(await evaluate(`${menuItems}.find(i => i.textContent === 'Photo').disabled`), false, 'Photo stays selectable');
-    assert.match(await evaluate(`document.querySelector('[role=menu]:not([hidden]) [role=note]')?.textContent ?? ''`) as string, /Browser video is off until/);
+    assert.match(await evaluate(`document.querySelector('[role=menu]:not([hidden]) [role=note]')?.textContent ?? ''`) as string, /verified preview for video/);
     await shoot('slot-menu-browser-off');
     await narrowMenu('slot-menu-browser-off', 'Photo,Video,Hands');
+    // The slot and shared store serve an admitted Browser writer exactly as they do the display host.
+    const browserRunner = runner as typeof runner & { browserVideoOwner(): object | null; startBrowserVideo: VideoHostPort['start'] };
+    browserRunner.browserVideoOwner = () => host;
+    browserRunner.startBrowserVideo = (file, format, owner, fileId) => fake.start(file, format, owner, fileId);
+    for (let i = 0; i < 300; i++) {
+      if (!(await evaluate(`!!document.querySelector('[role=menu]:not([hidden])')`))) await rightClick();
+      if (await evaluate(`(() => { const item = ${menuItems}.find(i => i.textContent === 'Video'); return !!item && !item.disabled && item.getAttribute('aria-disabled') !== 'true'; })()`)) break;
+      if (i === 299) assert.fail('the verified Browser writer did not enable Video');
+      await sleep(40);
+    }
+    await shoot('slot-menu-browser-on', true);
+    await choose('Video'); await ready('Record video');
+    await evaluate(`document.querySelector('${CAMERA}').click()`);
+    await until(`document.querySelector('${CAMERA}').getAttribute('aria-pressed') === 'true'`);
+    await shoot('slot-pressed-browser-video', true);
+    await evaluate(`document.querySelector('${CAMERA}').click()`);
+    await until(`document.querySelector('${CAMERA}').getAttribute('aria-pressed') === 'false'`);
+    assert.equal((await video.list()).filter(r => r.platform === 'browser').length, 1, 'one Browser clip is saved in the shared store');
     running(5000, 'headset');
     await ready('Take photo');
     await openMenu('Photo,Video,Hands');

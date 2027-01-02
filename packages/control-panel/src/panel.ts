@@ -876,7 +876,7 @@ export class Panel {
     this.jobs.on('line', (j: Job, text: string) => events.emit('job-line', { id: j.id, instance: j.instance, text }));
     this.runner.on('state', (s) => {
       // A call still in flight belongs to the run that made it.
-      if (s.phase === 'idle' || s.phase === 'stopping') this.retireHeadset?.();
+      if (s.phase === 'idle' || s.phase === 'stopping') { this.retireHeadset?.(); void this.screenshotFeature?.video.endBrowserRun(); }
       if (s.phase === 'idle') this.appAi.abort();
       if (s.phase === 'idle') { this.endRun(); void this.stopMesh().catch(() => { this.meshStatus = 'Skeleton fallback: mesh child cleanup failed'; }); }
       this.syncNativeHandObserver(s);
@@ -3067,6 +3067,16 @@ export class Panel {
         writerPid: () => this.runner.videoWriterPid(),
         start: (file, format, owner, fileId) => this.runner.startHostVideo(file, format, owner, fileId),
       },
+      videoBrowser: {
+        availability: () => this.runner.browserVideoOwner() ? null : 'This browser cannot provide a verified preview for video. Use a managed Chromium preview.',
+        owner: () => this.runner.browserVideoOwner(),
+        writerPid: () => process.pid,
+        start: (file, format, owner, fileId) => this.runner.startBrowserVideo(file, format, owner, fileId, async () => {
+          const [host, offer] = await Promise.all([resolvedHostFreshness(this.repo, this.workspace), this.videoFormats.offered()]);
+          if (!host.exists) throw new Error(host.hostProblem ?? 'The display host is not built.');
+          return { exe: path.join(path.dirname(host.exe), 'ffmpeg.exe'), vendor: offer.vendor };
+        }),
+      },
       videoFormat: () => this.recorderFormat(),
       videoFormats: async () => {
         const refused = this.runner.videoRefusal();
@@ -3165,6 +3175,7 @@ export class Panel {
 
   beginDisposal(): void {
     this.disposing = true;
+    void this.screenshotFeature?.video.endBrowserRun('The panel closed before the recording was stopped.');
     this.clearHeadsetWarm();
     this.rebuild.closeKeeper();
     this.appAi.close();
@@ -3194,6 +3205,7 @@ export class Panel {
     this.retryHeadsetTab = null;
     if (this.runner.busy) await this.runner.stop();
     else await retryTab?.();
+    await this.screenshotFeature?.video.endBrowserRun('The panel closed before the recording was stopped.');
     await within(Promise.all([this.headsetCleanup, this.headsetWarmDrain]), 3_200, 'Headset cleanup').catch(() => {});
     // After the runner stop, so a preview folder that cannot be removed never skips the headset's sensor hand-back.
     await previewModels?.then(folder => fs.rm(path.dirname(folder), { recursive: true, force: true, maxRetries: 3 }), () => {}).catch(error => log(`[panel] Shutdown: preview cleanup failed: ${(error as Error).message}`));

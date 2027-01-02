@@ -350,3 +350,28 @@ test('an admitted Browser writer uses the existing reservation and finalizes on 
   assert.equal(called, 1); assert.equal(saved.id, opened.id); assert.equal(saved.state, 'complete');
   assert.equal(saved.platform, 'browser'); assert.deepEqual((await service.list()).map(record => record.id), [opened.id]);
 });
+
+test('the screenshot service exposes only its verified Browser writer', async t => {
+  const { ScreenshotService } = await import('../src/features/screenshots/service.ts');
+  const userRoot = await temporaryDirectory(t, { prefix: 'screenshot-browser-video' });
+  const browser: VideoHostPort = { availability: () => null, owner: () => ({}), writerPid: () => process.pid, start: () => { throw new Error('not started'); } };
+  const screenshots = new ScreenshotService({ workspace: userRoot, userRoot, run: () => ({ phase: 'running', projectId: 'app', platform: 'browser' }),
+    capturePreviewPage: async () => Buffer.alloc(0), captureHostPage: async () => ({ stereo: false }), captureHeadset: async () => { throw new Error('unused'); },
+    openFolder: async () => {}, takeFile: async () => null, videoBrowser: browser });
+  assert.equal(screenshots.video.status().available, true);
+});
+
+test('ending a Browser run stops its own writer and keeps a partial clip', async t => {
+  const userRoot = await temporaryDirectory(t, { prefix: 'browser-video-end' }), owner = {};
+  let finish!: (answer: HostVideoStop) => void, stops = 0;
+  const browser: VideoHostPort = { availability: () => null, owner: () => owner, writerPid: () => process.pid,
+    start: file => {
+      const closed = new Promise<HostVideoStop>(resolve => { finish = resolve; });
+      return { opened: fs.copyFile(FIXTURE, file).then(() => ({ width: 320, height: 120 })), closed, stop: () => { stops++; finish({ ok: true }); } };
+    } };
+  const service = new VideoService({ userRoot, run: () => ({ phase: 'running', projectId: 'app', platform: 'browser' }), host: browser, browser,
+    format: async () => 'h264', freeBytes: async () => 10 * 1024 ** 3, processStart: async () => null });
+  await service.start(); await Promise.all([service.endBrowserRun(), service.endBrowserRun()]);
+  const [saved] = await service.list();
+  assert.equal(stops, 1); assert.equal(saved.state, 'partial'); assert.match(saved.reason ?? '', /app ended/);
+});

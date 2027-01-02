@@ -31,6 +31,7 @@ test('frame ownership changes on any document, route, or child-frame replacement
   assert.equal(sameFrameTree(tree, { ...tree, frame: { ...tree.frame, loaderId: 'next' } }), false);
   assert.equal(sameFrameTree(tree, { ...tree, childFrames: [{ frame: { ...tree.childFrames[0].frame, url: 'http://127.0.0.1/other' } }] }), false);
   assert.equal(sameFrameTree(tree, { ...tree, childFrames: [] }), false);
+  assert.equal(sameFrameTree(tree, { ...tree, frame: { ...tree.frame, urlFragment: '#other' } }), false, 'a route fragment is part of the owned address');
 });
 
 

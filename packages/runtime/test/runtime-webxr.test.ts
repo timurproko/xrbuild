@@ -1739,7 +1739,14 @@ test('Browser video layout follows stereo and is unavailable in an immersive ses
   try {
     assert.equal(canvas.dataset.xrbVideoLayout, 'mono');
     runtime.setStereo(true); assert.equal(canvas.dataset.xrbVideoLayout, 'stereo');
-    await tick(); await runtime.enterXR(); assert.equal(canvas.dataset.xrbVideoLayout, 'unavailable');
+    await tick();
+    const layer = (runtime as unknown as { xrLayer: { start(session: unknown): Promise<unknown> } }).xrLayer;
+    const start = layer.start.bind(layer); let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    layer.start = async session => { await gate; return start(session); };
+    const entering = runtime.enterXR(); await tick();
+    assert.equal(canvas.dataset.xrbVideoLayout, 'unavailable', 'the transition is unavailable before the XR renderer binds');
+    release(); await entering; assert.equal(canvas.dataset.xrbVideoLayout, 'unavailable');
     await runtime.exitXR(); assert.equal(canvas.dataset.xrbVideoLayout, 'stereo');
     runtime.setStereo(false); assert.equal(canvas.dataset.xrbVideoLayout, 'mono');
   } finally { runtime.dispose(); }

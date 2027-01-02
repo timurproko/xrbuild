@@ -704,7 +704,7 @@ export class Runtime {
     this.xrEntering = true;
     this.updateXrButton();
     try { await this.startXrSession(xr, this.xrMode, () => !this.disposed && (!preview || preview.usable()), reentry); }
-    finally { this.xrPendingSession = null; this.xrEntering = false; this.updateXrButton(); }
+    finally { this.xrPendingSession = null; this.xrEntering = false; this.publishVideoLayout(); this.updateXrButton(); }
   }
 
   private async startXrSession(xr: XrSystemLike, mode: XrMode, current: () => boolean, reentry = false): Promise<void> {
@@ -734,6 +734,7 @@ export class Runtime {
       return;
     }
     this.xrPendingSession = session;
+    this.publishVideoLayout();
     this.handProblemNotice?.remove(); this.handProblemNotice = null;
     this.renderer.xr.enabled = true;
     this.renderer.xr.setReferenceSpaceType('local');
@@ -1039,7 +1040,7 @@ export class Runtime {
 
   private publishVideoLayout(): void {
     const data = this.renderer.domElement?.dataset;
-    if (!this.host && !this.icon && data) data.xrbVideoLayout = this.presenting ? 'unavailable' : this._stereo ? 'stereo' : 'mono';
+    if (!this.disposed && !this.host && !this.icon && data) data.xrbVideoLayout = this.presenting || this.xrPendingSession ? 'unavailable' : this._stereo ? 'stereo' : 'mono';
   }
 
   private emitView(): void {

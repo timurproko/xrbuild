@@ -118,7 +118,7 @@ export class VideoService {
       await Promise.race([current.done.catch(() => {}), new Promise(resolve => setTimeout(resolve, this.ports.closeMs ?? 20_000).unref?.())]);
       throw error instanceof HttpError ? error : new HttpError(409, (error as Error).message);
     } finally { clearTimeout(timer); }
-    if (current.settling) return current.done;
+    if (current.settling || current.phase === 'stopping') return current.done;
     current.phase = 'recording';
     current.startedAt = Date.now();
     current.timer = setInterval(() => { void this.watchDisk(current); }, this.ports.pollMs ?? 2000);
@@ -162,6 +162,18 @@ export class VideoService {
       } finally { if (this.current === current) this.current = null; }
     })();
     return current.settling;
+  }
+
+  /** A Browser run or panel closure stops only the writer that belongs to it. */
+  async endBrowserRun(reason = 'The app ended before the recording was stopped.'): Promise<void> {
+    const current = this.current;
+    if (!current || current.record.platform !== 'browser') return;
+    if (current.phase !== 'stopping' && current.phase !== 'saving') {
+      current.reason ??= reason;
+      current.phase = 'stopping';
+      current.handle.stop();
+    }
+    await current.done.catch(() => {});
   }
 
   /** Recovers clips whose writer has ended, only while no clip is being started or recorded here. */
