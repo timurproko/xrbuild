@@ -7039,6 +7039,14 @@ When a full restart closes the front, each press the front still holds and never
 - **WHEN** a read or event stream is held or open when a full restart closes the front
 - **THEN** it closes without an answer and the page reads again or reconnects once the panel is back
 
+### Requirement: One small opener
+
+Every small opener with a chevron, such as Output, Report, Details and Advanced, SHALL be the shared Disclosure component: a capitalised word after one chevron, with the same size, colour and spacing.
+
+#### Scenario: An opener
+- **WHEN** a row offers Output, Report or Details
+- **THEN** it draws the shared chevron and a capitalised word, closed pointing right and open pointing down
+
 ### Requirement: One launch at a time, locked at the door
 
 A Play press on Browser, Desktop or Headset SHALL take the launch lock before run settings or screens are read. A press while a launch holds the lock SHALL be answered at once with the reason `launch-in-progress`, start nothing and show no dialog. The one exception is the same Play repeated while its launch waits in the job queue, which attaches to that job.
@@ -7098,11 +7106,3 @@ The run bar's Stop control SHALL keep the rules it has on main (disabled while t
 #### Scenario: A stopped launch
 - **WHEN** a launch is stopped on any platform
 - **THEN** no dialog appears and the reason reads "The launch was stopped"
-
-### Requirement: One small opener
-
-Every small opener with a chevron, such as Output, Report, Details and Advanced, SHALL be the shared Disclosure component: a capitalised word after one chevron, with the same size, colour and spacing.
-
-#### Scenario: An opener
-- **WHEN** a row offers Output, Report or Details
-- **THEN** it draws the shared chevron and a capitalised word, closed pointing right and open pointing down
