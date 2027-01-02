@@ -60,7 +60,8 @@ test('the voice pill shows each state of the speech and follows Captions and Act
   assert.equal(view({ state: 'hearing', partial: 'make it' }, { captions: 'off' }).text, '');
   const writing = view({ state: 'hearing' }, {}, { field: 'To' });
   assert.deepEqual([writing.mode, writing.field], ['dictating', 'To']);
-  assert.equal(view({ state: 'working' }).mode, 'working');
+  assert.equal(view({ state: 'working', final: 'make it gold' }).text, '', 'Live keeps the working dots');
+  assert.equal(view({ state: 'working', final: 'make it gold' }, { captions: 'final' }).text, 'make it gold', 'Final shows the finished sentence');
   assert.equal(view({ state: 'waiting' }, { listening: 'push' }).mode, 'push-idle');
   assert.equal(view({ state: 'off' }).mode, 'paused');
   assert.equal(view({ state: 'blocked', mic: 'denied' }).mode, 'blocked');

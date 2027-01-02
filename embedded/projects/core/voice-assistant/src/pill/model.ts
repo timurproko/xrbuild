@@ -56,7 +56,7 @@ export function pillView({ speech, settings, awaiting, field, resultAge, choices
     if (field) return view('dictating', '', { field });
     return view('hearing', settings.captions === 'live' ? speech.partial : settings.captions === 'final' ? '…' : '');
   }
-  if (speech.state === 'working') return view('working', settings.captions !== 'off' && speech.final ? speech.final : '');
+  if (speech.state === 'working') return view('working', settings.captions === 'final' ? speech.final : '');
   if (result && settings.feedback && result.kind !== 'clarify' && result.kind !== 'proposal') {
     const seconds = result.kind === 'ran' || result.kind === 'undone' ? RESULT_SECONDS : DECLINED_SECONDS;
     if (resultAge < seconds) {
