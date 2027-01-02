@@ -12,6 +12,7 @@ The interrupted Delete repair must compose with video recordings and serialized 
 ### Modified Capabilities
 
 - `hand-recorder`: Defines the proof required to complete an interrupted video Delete.
+- `input-recording-storage`: Carries forward the Hands Delete, legacy journal claim and startup rules.
 
 ## Impact
 

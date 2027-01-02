@@ -108,11 +108,6 @@ Owned journals, and a binary take that is its own journal, SHALL retain checksum
 - **WHEN** recovery is repeated after metadata publication but before journal cleanup
 - **THEN** it returns the same committed item after identity/hash checks without another UUID or row
 
-#### Scenario: An older journal claim outlives its holder
-- **WHEN** legacy recovery or journal cleanup ends while holding the journal claim
-- **THEN** explicit recovery of that take releases the claim only if it identifies an ended process on this computer
-- **AND** a live, remote, mismatched, empty or unreadable claim is left untouched, even with offline confirmation
-
 ### Requirement: Existing library identity and privacy
 
 Storage SHALL remain under the server-resolved integration home's recordings directory with an immutable UUID take file (`.xrtake` for new recordings, JSON for older ones, each named by its metadata's format) and version-one metadata using seconds for name/range/duration. Technical plugin/config identity SHALL remain hand-recorder. Input and partials, including typed text, SHALL stay local and excluded from logs, packages, exports and product fixtures.
@@ -201,7 +196,7 @@ A still SHALL be used only while its recorded size, modification time and change
 
 ### Requirement: Verified journals are removed
 
-A journal SHALL be removed after its take is published and verified, and with the take on Delete, only if the manifest is released at its published phase, not recovered or under recovery, neither lock exists and the manifest hash matches the take file. At startup, the hash match is not required for an otherwise eligible journal when both its take file and metadata are absent. This SHALL NOT change saved takes.
+The journal folder of a take SHALL be removed once the take's raw file and metadata are published and verified, and with the take when it is deleted. Only a journal whose manifest is released at its published phase, not marked recovered or under recovery, with no owner or recovery lock and whose recorded hash equals the raw file's SHALL be removed. Saved takes are never converted or deleted by this.
 
 #### Scenario: Verified journal after save
 - **WHEN** a take has published and verified
@@ -214,10 +209,6 @@ A journal SHALL be removed after its take is published and verified, and with th
 #### Scenario: Delete that cannot finish
 - **WHEN** a take's still cannot be removed during Delete
 - **THEN** the take is left whole so Delete can be retried
-
-#### Scenario: Startup scans for journals of deleted takes
-- **WHEN** Recorder startup encounters a non-UUID journal directory before a released, eligible journal whose raw file and metadata are gone
-- **THEN** it leaves the non-UUID directory untouched and continues scanning, removing the eligible journal without recovering it
 
 ### Requirement: Binary take format for new recordings
 
@@ -249,7 +240,7 @@ New recordings SHALL be saved as a binary `.xrtake` take (container version 4): 
 
 ### Requirement: A library lock left by an ended process
 
-The library lock SHALL name the take its operation is on and the process and computer that hold it. Explicit recovery of that take SHALL release a lock whose holder is on this computer and has ended, after removing the metadata copy that holder staged for the take, and SHALL then return the take (publishing it if it was not yet published) or report a committed Delete. Recovery SHALL NOT take over any other lock.
+The library lock SHALL name the take its operation is on and the process and computer that hold it. Explicit recovery of that take SHALL release a lock whose holder is on this computer and has ended, after removing the metadata copy that holder staged for the take, and SHALL then return the take, publishing it if it was not yet published. Recovery SHALL NOT take over any other lock.
 
 #### Scenario: A process ends inside Save's metadata stage
 - **WHEN** a process ends while it holds the library lock in Save, before or after the take's staged metadata is linked into place
@@ -258,15 +249,6 @@ The library lock SHALL name the take its operation is on and the process and com
 #### Scenario: A lock recovery cannot release
 - **WHEN** the library lock is live, held from another computer, left by another take's operation, empty or unreadable
 - **THEN** recovery refuses with the reason and leaves the lock, the staged metadata and the take as they are
-
-#### Scenario: Delete ends between the two renames
-- **WHEN** a process ends after staging the take file but before renaming its metadata
-- **THEN** passive inventory still shows every other take and does not change the files
-- **AND** explicit recovery for that take restores the staged file without overwriting conflicting files and releases the ended local lock
-
-#### Scenario: Delete ends after the metadata rename
-- **WHEN** a process ends after staging the metadata and before removing all of its staged files
-- **THEN** explicit recovery for that take removes only the verified staged files, reports it deleted and releases the ended local lock without publishing another take
 
 ### Requirement: Large frame tables reach the viewer in bounded batches
 
