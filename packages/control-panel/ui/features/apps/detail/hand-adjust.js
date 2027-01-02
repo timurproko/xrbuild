@@ -304,10 +304,10 @@ export function appHandPresetId(p, m) {
   return presets.some(preset => preset.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? 'default';
 }
 
-/** Whether Hand input runs on the app's platform: the server's shared per-platform answer for the app's preset. */
-export function appHandAvailability(p, m) {
+/** Whether Hand input runs on the app's platform: the server's shared per-platform answer for the app's preset, in `plugins`. */
+export function appHandAvailability(p, m, plugins = pluginsView()) {
   const platform = isHeadset(m) ? 'webxr' : 'native';
-  const answer = pluginsView()?.handAvailability?.[appHandPresetId(p, m)]?.[platform];
+  const answer = plugins?.handAvailability?.[appHandPresetId(p, m)]?.[platform];
   return { platform, available: !!answer?.available, mismatch: !!answer?.mismatch, reason: answer?.reason ?? '' };
 }
 
@@ -316,7 +316,7 @@ export function appHandAvailability(p, m) {
  * native-only preset). A preset that only needs setting up (a provider to choose) keeps its section, where that is done.
  * Until the plugins answer, the last known answer decides, so the section does not show and then vanish on reload.
  */
-export const handsRunOnPlatform = (p, m) => !pluginsView() || !appHandAvailability(p, m).mismatch;
+export const handsRunOnPlatform = (p, m, plugins = pluginsView()) => !plugins || !appHandAvailability(p, m, plugins).mismatch;
 
 /** Hands is offered only where it runs: elsewhere it is not listed at all, and a saved choice stays for the platform that runs it. */
-export const handsOffered = (p, m) => !pluginsView() || appHandAvailability(p, m).available;
+export const handsOffered = (p, m, plugins = pluginsView()) => !plugins || appHandAvailability(p, m, plugins).available;

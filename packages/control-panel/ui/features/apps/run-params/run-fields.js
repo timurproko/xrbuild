@@ -1,4 +1,4 @@
-import { pluginsRebuilding, pluginsView } from '../loading.js';
+import { pluginsRebuilding, pluginsView, settledPluginsView } from '../loading.js';
 import { pageRunRegistry, runFactsPending, runPreferenceNames, runView, runOptionSources, runFieldViews } from '../../../shared/models/run-page-model.ts';
 import { state } from '../core.js';
 import { projectRunning, headsetRunning, runOverrides, handsOffered, handsRunOnPlatform, presentProject, projectSurface, runProject } from '../detail.js';
@@ -31,7 +31,8 @@ export function runFacts(p, m = p.manifest) {
     running, busy: !!run && run.phase !== 'idle', runReady: started,
     governorSwitchable: started && !!run.capture?.epoch && typeof run.status?.frameGovernor === 'boolean' && pendingGovernor?.runEpoch !== run.capture.epoch,
     viewSwitchable: started && !!run.channelUrl && (!run.switchView || !!run.switchable),
-    handsAvailable: handsOffered(p, m), handsRun: handsRunOnPlatform(p, m), displayUnavailable: displayProviderOff(m), handsPresetMissing: !!p.runSettingsView?.problems?.some((problem) => problem.field === 'hand'),
+    // A list read while plugins rebuild can lack the hand provider being rebuilt: the Hands tab follows the one read before.
+    handsAvailable: handsOffered(p, m), handsRun: handsRunOnPlatform(p, m, settledPluginsView()), displayUnavailable: displayProviderOff(m), handsPresetMissing: !!p.runSettingsView?.problems?.some((problem) => problem.field === 'hand'),
     devAvailable: !!p.canDev, debugAvailable: !!activity.debug.available, buildsForHeadset: buildsForHeadset({ ...p, manifest: m }),
     testProject: m?.kind !== 'app',
     // The tab the settings are drawn on, named as the slot table names it (Run's internal surface is 'display').
@@ -73,8 +74,12 @@ export function projectRunView(p, m = p?.manifest) {
   return runView(registry, { manifest: m, preferences, preferenceOverrides, runDefaults: p.runDefaults ?? null, facts, screens });
 }
 
-/** Whether the view's plugin facts are pending (run-page-model.ts runFactsPending), as its fields are drawn and edited. */
-export const viewFactsPending = (view) => runFactsPending(view, { loaded: state.pluginsLoaded, rebuilding: pluginsRebuilding() });
+/**
+ * Whether the plugin facts of app `p`'s view are pending (run-page-model.ts runFactsPending), as its fields are drawn and
+ * edited; `settled` is what the plugin list read before a running rebuild says.
+ */
+export const viewFactsPending = (p, view) => runFactsPending(view, { loaded: state.pluginsLoaded, rebuilding: pluginsRebuilding(),
+  settled: { handsAvailable: handsOffered(p, p.manifest, settledPluginsView()) } });
 
 /** The Sync render with tracking change waiting for the running host: `{ projectId, runEpoch, enabled }` or `{ ..., tuning }`. */
 let pendingGovernor = null;
@@ -168,7 +173,7 @@ export function runParameterFields(p, view = projectRunView(p), { dialog = false
   if (!view) return [];
   const disabled = (state.plugins?.disabled ?? []).filter((plugin) => plugin.role === 'display').map((plugin) => plugin.name);
   const sources = runOptionSources(view, { monitor: pickedMonitor(p), monitors: state.monitors, providers: state.plugins?.providers ?? [], disabled, loaded: state.pluginsLoaded && screensKnown(p), rebuilding: pluginsRebuilding() });
-  const fields = runFieldViews(view, { sources, live: runningValues(), dialog, factsPending: viewFactsPending(view) });
+  const fields = runFieldViews(view, { sources, live: runningValues(), dialog, factsPending: viewFactsPending(p, view) });
   if (!dialog && view.entry.runPlatform === 'core:desktop' && view.facts.running) {
     const governor = fields.find(f => f.id === 'frameGovernor');
     if (governor) governor.dom.attributes['data-governor-run'] = state.run.capture?.epoch ?? '';
