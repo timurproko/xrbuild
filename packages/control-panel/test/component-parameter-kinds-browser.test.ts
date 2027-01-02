@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { parameterKindsFixture, KINDS } from './component-parameter-kinds.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 const field = (name: string) => `[name="componentSettings.${KINDS}.${name}"]`;
 
@@ -84,6 +85,29 @@ test('a microphone setting lists System default first, then this computer\'s mic
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o => o.textContent.trim())`), ['System default', 'Built-in Array', 'Desk USB', 'Old headset (not connected)']);
     // The chosen microphone is not among those the browser lists: it stays chosen and is marked, and the app uses the system default.
     assert.equal(await evaluate(`document.querySelector('${mic}').value`), 'device:Old headset');
+  });
+});
+
+// Reported: on Headset, Audio showed a warning dot for the microphone chosen on this computer. A headset uses its own
+// microphone, so the choice stays without being marked not connected.
+test('on Headset a microphone chosen on this computer is not marked not connected', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const f = await parameterKindsFixture(t);
+  // A packager that declares the WebXR target, which the panel lists as a headset platform.
+  const headset = { name: 'headset', label: 'Headset', target: 'webxr', needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('fixture: no build'); } };
+  f.server.panel.packagers = { found: [{ dir: f.core, packager: headset as any, run: HEADSET_DECLARATION }], problems: [] };
+  const before = await f.get();
+  await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...before.manifest, target: 'webxr', platform: 'headset', componentSettings: { [KINDS]: { microphone: 'device:Old headset' } } }, mtimeMs: before.manifestMtimeMs });
+  await withBrowser(async ({ evaluate, navigate }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(await evaluate(label)); };
+    const mic = `[name="componentSettings.${KINDS}.microphone"]`, label = `document.querySelector('${mic}')?.closest('.dropdown')?.querySelector('.dropdown-btn')?.textContent.trim()`;
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    // This computer lists its own microphones by name, without the chosen one: on Desktop the choice reads not connected.
+    await evaluate(`Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: Object.assign(new EventTarget(), {
+      enumerateDevices: async () => [['default', 'Default - Built-in'], ['b', 'Desk USB']].map(([deviceId, label]) => ({ kind: 'audioinput', deviceId, label })),
+      getUserMedia: async () => ({ getTracks: () => [] }) }) })`);
+    await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
+    await until(`${label} === 'Old headset'`);
+    assert.equal(await evaluate(`document.querySelector('#component-settings').textContent.includes('not connected')`), false);
   });
 });
 

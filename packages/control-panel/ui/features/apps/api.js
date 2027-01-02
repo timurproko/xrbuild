@@ -20,6 +20,8 @@ import { pointerSavePending } from './run-params/pointer-saves.ts';
 import { renderDetail, showFieldErrors } from './workflow.js';
 import { renderRun } from './host-run.js';
 import { pressHeaderRun, pressPauseDock } from './run-dock.js';
+import { REQUIRED_ITEMS_REFUSAL } from '../../shared/models/required-items.ts';
+import { refreshKnownRequiredItems, revealRequiredItem } from './required-items.ts';
 
 
 let pollingDiscovery = false, releaseForLegacyDiscovery;
@@ -206,6 +208,12 @@ export function report(e) {
     // Waiting cannot clear this cause; offer the one action that does.
     void ask({ title: 'Restart needed', message: rawMessage, ok: 'Restart', cancel: 'Close' })
       .then((yes) => { if (yes) return restartPanel(); }).catch(report);
+    return;
+  }
+  if (blocked?.reason === REQUIRED_ITEMS_REFUSAL) {
+    // A run that waits for the app's required items shows where they are got ready, and Play waits for them: no error.
+    void refreshKnownRequiredItems();
+    if (blocked.items?.[0]) revealRequiredItem(blocked.items[0]);
     return;
   }
   if (e?.status === 409 && rawMessage === 'Hand requires a provider choice in Hands') {

@@ -2,8 +2,9 @@ import { componentToggleOn, type ComponentLibrary } from '@app/runtime';
 import { DEFAULT_SETTINGS, SPEECH_LANGUAGES, SPEECH_LANGUAGE_NAMES, type SpeechLanguage, type VoiceSettings } from './types.ts';
 
 /**
- * The library's parameters as the App card shows them, in four small tabs: General, Audio, Performance and Debug. Voice is
- * always on, so it has no switch. Only settings the code honours are declared.
+ * The library's parameters as the App card shows them, in five small tabs: General, Audio, Performance, Models and Debug.
+ * Voice is always on, so it has no switch. Only settings the code honours are declared. Models holds no setting: it shows the
+ * voice models this app needs, which the panel downloads, and Play waits until they are on this PC.
  */
 export const componentLibrary = {
   label: 'Voice Assistant',
@@ -30,10 +31,12 @@ export const componentLibrary = {
       options: [{ value: 'gpu', label: 'Graphics card · 570 MB' }, { value: 'cpu', label: 'Processor · 570 MB' }, { value: 'either', label: 'Either · 570 MB' }] },
     load: { type: 'choice', label: 'Load models', default: 'start', lock: 'next-start',
       options: [{ value: 'start', label: 'When the app starts' }, { value: 'first-use', label: 'On first use' }] },
+    modelsTab: { type: 'heading', label: 'Models', subtab: true },
     debugTab: { type: 'heading', label: 'Debug', subtab: true },
     developer: { type: 'toggle', label: 'Developer view', default: 'off' },
     keepText: { type: 'toggle', label: 'Keep transcripts in logs', default: 'off' },
   },
+  required: [{ id: 'voice-models', label: 'Voice models', subtab: 'modelsTab' }],
 } as const satisfies ComponentLibrary;
 
 const pick = <T extends string>(value: string | undefined, allowed: readonly T[], fallback: T): T => allowed.includes(value as T) ? value as T : fallback;

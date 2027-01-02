@@ -39,17 +39,17 @@ test('the review choice uses the prototype refusal on first use and names partia
   const workspace = await fs.realpath(await temporaryDirectory(t, { prefix: 'voice-refusal' }));
   const second = { ...recording, id: 'recorded-again', path: 'speech-models/en-color-blue-copy.wav' };
   const files = [recording, second];
-  const message = "Voice models for Voice Assistant are not on this PC. Download them in the App card's Models row.";
+  const message = "Voice models for Voice Assistant are not on this PC. Download them in the App card's Models tab.";
   await assert.rejects(requireVoiceFiles(core, workspace, files, 'Voice Assistant'), (error: Error) => { assert.equal(error.message, message); return true; });
   const stored = path.join(voiceStoreRoot(workspace), ...recording.path.split('/'));
   await fs.mkdir(path.dirname(stored), { recursive: true });
   await fs.writeFile(stored, data);
   await assert.rejects(requireVoiceFiles(core, workspace, files, 'Voice Assistant'), (error: Error) => {
-    assert.equal(error.message, "Download voice models in the App card's Models row before continuing. Missing or damaged: speech-models/en-color-blue-copy.wav"); return true;
+    assert.equal(error.message, "Download voice models in the App card's Models tab before continuing. Missing or damaged: speech-models/en-color-blue-copy.wav"); return true;
   });
   await fs.writeFile(stored, 'damaged');
   await assert.rejects(requireVoiceFiles(core, workspace, files, 'Voice Assistant'), (error: Error) => {
-    assert.equal(error.message, "Download voice models in the App card's Models row before continuing. Missing or damaged: speech-models/en-color-blue.wav, speech-models/en-color-blue-copy.wav"); return true;
+    assert.equal(error.message, "Download voice models in the App card's Models tab before continuing. Missing or damaged: speech-models/en-color-blue.wav, speech-models/en-color-blue-copy.wav"); return true;
   });
 });
 

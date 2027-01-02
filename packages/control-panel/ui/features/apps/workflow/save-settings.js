@@ -203,8 +203,9 @@ export async function saveSettings(p, form, changedName, field = null) {
     const componentSettings = { ...m.componentSettings, [group.id]: { ...m.componentSettings?.[group.id], ...changed(m.componentSettings?.[group.id] ?? {}) } };
     // A conflicting library edit must remain available for Retry, unlike invalid app-defined input.
     const saving = queueAppManifest(p, previousManifest, { ...m, componentSettings }, { rollbackOnError: false });
-    if (group.id === 'bundled:voice-assistant' && name === 'languages') return saving.then(() => {
-      if (!settingsWriter.entry(p.id)?.error) document.dispatchEvent(new CustomEvent('voice-languages-saved', { detail: { id: p.id } }));
+    // What a library requires can follow its settings (the voice models follow Languages): it is read again once saved.
+    if (group.required?.length) return saving.then(() => {
+      if (!settingsWriter.entry(p.id)?.error) document.dispatchEvent(new CustomEvent('component-settings-saved', { detail: { id: p.id, library: group.id, name } }));
     });
     return saving;
   }

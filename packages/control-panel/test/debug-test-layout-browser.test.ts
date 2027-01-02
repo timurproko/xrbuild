@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -163,6 +164,55 @@ test('Debug Tests puts the step line under the title and the running dot on the 
       assert.ok(Math.abs(layout.left)<=0.5,`${what}: the step line starts under the title's text (${layout.left})`);
       assert.ok(Math.abs(layout.top-8)<=0.5&&Math.abs(layout.right-10)<=0.5,`${what}: the dot sits on the window's top-right corner (${layout.top}, ${layout.right})`);
       assert.ok(layout.clear,`${what}: the dot clears the step line`);
+    }
+  });
+});
+
+// Intent: a long name or detail never runs out of its row: at 390px the XR Build Dev row keeps its name whole, says what it
+// waits for whole under it, and its button and pill go under the name where the name would get too narrow, the pill still
+// on the same right edge as the other rows'.
+test('XR Build Dev keeps its name and detail readable in every state at 390px and 1440px', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const server = await panel(t);
+  const usb = { name: 'Quest 3', transport: 'usb' as const }, license = 'https://example.com/meta-license';
+  const unverified = 'XR Build Dev could not be checked: Java JDK is not installed';
+  const states: [string, Awaited<ReturnType<typeof server.panel.headsetStatus>>, string | null, string | null, string][] = [
+    ['connect first', { tools: true, quest: null, reason: 'No Quest is connected over USB.', problem: false }, 'Connect the Quest over USB to check', null, 'Not ready'],
+    ['could not be checked', { tools: true, quest: usb, reason: null, problem: false, runtime: { installed: false, termsUrl: license, unverified: true, reason: unverified } }, `${unverified}. Install what is missing under Headset setup`, null, 'Not ready'],
+    ['not installed', { tools: true, quest: usb, reason: null, problem: false, runtime: { installed: false, termsUrl: license } }, null, 'Install', 'Not ready'],
+    ['out of date', { tools: true, quest: usb, reason: null, problem: false, runtime: { installed: true, outdated: true, termsUrl: license } }, null, 'Update', 'Not ready'],
+    ['ready', { tools: true, quest: usb, reason: null, problem: false, runtime: { installed: true, termsUrl: license } }, null, null, 'Ready'],
+  ];
+  let status = states[0][1];
+  server.panel.headsetStatus = async () => status;
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(location.protocol==='http:'){localStorage.setItem('panel.selected','bundled:ui-kit');localStorage.setItem('debug.tests.platform','headset');sessionStorage.setItem('debug.tests.case','mode');}` });
+    for (const width of [390, 1440]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, mobile: false, deviceScaleFactor: 1 });
+      for (const [name, reading, note, button, pill] of states) {
+        status = reading;
+        const row = `document.querySelector('[aria-label="Before Play"] [data-prerequisite="xr-build-dev"]')`;
+        await navigate(testsPage(server), `${row}?.querySelector('.state')?.textContent === ${JSON.stringify(pill)} && !!${row}.querySelector('button') === ${!!button}`);
+        const seen = await evaluate(`(() => {
+          const li = ${row}, box = e => e.getBoundingClientRect(), list = li.parentElement, label = li.querySelector('.ds-setup-label');
+          const under = li.querySelector('.ds-setup-reason'), pill = li.querySelector('.state'), end = box(li).right - parseFloat(getComputedStyle(li).paddingRight);
+          const whole = e => !e || e.scrollWidth <= e.clientWidth + 1 && box(e).left >= box(li).left - 1 && box(e).right <= box(li).right + 1;
+          return { label: label.textContent, note: under?.textContent ?? null, button: li.querySelector('button')?.textContent ?? null,
+            whole: [label, under, pill].every(whole), labelWidth: Math.round(box(label).width), onEdge: Math.abs(box(pill).right - end) <= 1,
+            edges: new Set([...list.children].map(item => Math.round(box([...item.querySelectorAll('.state')].at(-1)).right))).size,
+            fits: box(list).right <= innerWidth };
+        })()`) as { label: string; note: string | null; button: string | null; whole: boolean; labelWidth: number; onEdge: boolean; edges: number; fits: boolean };
+        assert.deepEqual([seen.label, seen.note, seen.button], ['XR Build Dev on the Quest', note, button], `${width}px ${name}: the name alone, what it waits for under it, its button`);
+        assert.ok(seen.whole && seen.fits, `${width}px ${name}: name, detail and pill stay inside the row: ${JSON.stringify(seen)}`);
+        assert.ok(seen.labelWidth >= 120, `${width}px ${name}: the name keeps a readable width: ${seen.labelWidth}px`);
+        assert.ok(seen.onEdge && seen.edges === 1, `${width}px ${name}: every pill ends on the row's right edge: ${JSON.stringify(seen)}`);
+        const proof = process.env.XRB_PROOF_DIR;
+        if (proof && width === 390) {
+          await evaluate(`${row}.scrollIntoView({ block: 'center' })`);
+          const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+          await mkdir(proof, { recursive: true });
+          await writeFile(path.join(proof, `xr-build-dev-390-${name.replaceAll(' ', '-')}.png`), Buffer.from(data, 'base64'));
+        }
+      }
     }
   });
 });

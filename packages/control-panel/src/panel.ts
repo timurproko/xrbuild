@@ -40,9 +40,10 @@ import { type DiscoverySnapshot } from './plugin-discovery.ts';
 import { cleanWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput } from './project-build.ts';
 import { assertUserRoot, assertWritablePath } from './project-access.ts';
-import { downloadVoiceFiles, missingVoiceFiles, requireVoiceFiles, selectVoiceFiles, VOICE_RETRY_DELAYS_MS, voiceFailureReason, voiceFiles, voiceStoreRoot } from './voice-model-store.ts';
+import { downloadVoiceFiles, missingVoiceFiles, selectVoiceFiles, VOICE_RETRY_DELAYS_MS, voiceFailureReason, voiceFiles, voiceStoreRoot, type VoiceFile } from './voice-model-store.ts';
 import { acceptGemmaTerms, gemmaTermsAccepted } from './voice-terms.ts';
 import { projectComponentGroups } from './component-settings.ts';
+import { refuseRequiredItems, requiredItems, type RequiredItemCheck } from './required-items.ts';
 import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, editedCoreCopies, refreshCoreCopies } from './core-copies.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { saveProjectRunSettings } from './project-run-settings.ts';
@@ -113,7 +114,7 @@ import { selectPlatform, switchRunSettings } from '../ui/shared/models/platform-
 import { PackageList, packageOutput } from './packages.ts';
 import { discoverHandProviders, handProviderKey, webxrHandProvider, type HandProviderKey } from './hand-providers.ts';
 import { launchParameters } from './launch-aliases.ts';
-import { isNativeLauncherDocument } from '@app/runtime/core';
+import { isNativeLauncherDocument, type ComponentGroup } from '@app/runtime/core';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
 import { RunHandsDelivery, type NativeHandObserver } from './features/run/hands-delivery.ts';
 import { LaunchDescription } from './features/run/launch-description.ts';
@@ -497,8 +498,15 @@ export class Panel {
   readonly workspace: string;
   voiceTermsDirectory = dataDir();
   voiceRetryDelays = VOICE_RETRY_DELAYS_MS;
-  /** Each app's last failed voice-model download reason, kept for its Models row until the next Download. */
+  /** Each app's last failed voice-model download reason, kept for its Models tab until the next Download. */
   private readonly voiceDownloadFailures = new Map<string, string>();
+  /** A check of the voice files under way, shared by the requests that ask while it runs; each later request checks again. */
+  private readonly voiceChecks = new Map<string, Promise<VoiceFile[]>>();
+  /**
+   * How XR Build finds each kind of item a library requires (`componentLibrary.required`), by its id: Play, the App card's
+   * dots and a run's refusal all read these. A test adds its own.
+   */
+  readonly requiredItemChecks = new Map<string, RequiredItemCheck>([['voice-models', (projectId, group) => this.voiceModelsState(projectId, group)]]);
   /** project repository root (projects, layout and app package workspace) */
   readonly projects: string;
   /** User workspaces created by the panel may create their initial lockfile on first install. */
@@ -1893,7 +1901,8 @@ export class Panel {
       refuseIfLaunchBlocked: () => this.refuseIfLaunchBlocked(p, { restartPending: this.restartPending, changingPlugins: this.changingPlugins, maintainingCache: this.maintainingCache }),
       captureRunSettings: () => this.runSettings.capture(p, operation, receipt),
     });
-    await this.refuseMissingVoiceFiles(projectRunOperation(this.manifestOf(p), admitted));
+    const manifest = projectRunOperation(this.manifestOf(p), admitted);
+    refuseRequiredItems(manifest.name, await this.requiredItemsOf(p.id, manifest));
     return admitted;
   }
   private refuseDuringUpdate(): void { updateAdmissionRefusal(this.jobs); }
@@ -2872,11 +2881,39 @@ export class Panel {
     if (!Object.hasOwn(manifest.componentLibraries ?? {}, 'bundled:voice-assistant')) return [];
     const group = (await projectComponentGroups(this.repo, this.workspace, this.projects, manifest)).find(item => item.id === 'bundled:voice-assistant');
     if (!group) throw new HttpError(409, 'Voice Assistant settings are unavailable');
+    return this.voiceFilesFor(group);
+  }
+
+  private async voiceFilesFor(group: ComponentGroup) {
     return selectVoiceFiles(await voiceFiles(this.repo), String(group.values.languages ?? 'en|ru|uk|pl|de').split('|'));
   }
 
-  private async refuseMissingVoiceFiles(manifest: Manifest): Promise<void> {
-    await requireVoiceFiles(this.repo, this.workspace, await this.requiredVoiceFiles(manifest), manifest.name);
+  private missingVoice(files: readonly VoiceFile[]): Promise<VoiceFile[]> {
+    const key = files.map(file => file.id).join('|');
+    let check = this.voiceChecks.get(key);
+    if (!check) {
+      check = missingVoiceFiles(this.repo, this.workspace, files).finally(() => this.voiceChecks.delete(key));
+      this.voiceChecks.set(key, check);
+    }
+    return check;
+  }
+
+  private voiceDownloadJob(projectId: string) {
+    return this.jobs.list().findLast(item => item.kind === 'voice-model-download' && item.projectId === projectId && ['queued', 'running'].includes(item.state));
+  }
+
+  /** The voice models an app's settings select: downloading while its download runs, ready once every file checks out. */
+  private async voiceModelsState(projectId: string, group: ComponentGroup): ReturnType<RequiredItemCheck> {
+    if (this.voiceDownloadJob(projectId)) return { state: 'in-progress' };
+    if (!(await this.missingVoice(await this.voiceFilesFor(group))).length) return { state: 'ready' };
+    const failure = this.voiceDownloadFailures.get(projectId);
+    return failure ? { state: 'failed', detail: failure } : { state: 'needed' };
+  }
+
+  /** What the app's libraries require before it runs, each with its state (GET required-items, Play and a run's refusal). */
+  async requiredItemsOf(projectId: string, manifest: Manifest) {
+    if (!Object.keys(manifest.componentLibraries ?? {}).length) return [];
+    return requiredItems(projectId, await projectComponentGroups(this.repo, this.workspace, this.projects, manifest), this.requiredItemChecks);
   }
 
   /** An attempt belongs to one project and one request: a second request with its id, or another project's, is refused. */
@@ -2892,6 +2929,10 @@ export class Panel {
 
   /** Routes under /api/projects/<id>/... ; true when handled. */
   async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse, trace?: { received: number; wall: number; backgroundThrough: number; projectLookup: number; projectResolved: number }): Promise<boolean> {
+    if (rest.length === 1 && rest[0] === 'required-items' && method === 'GET') {
+      sendJson(res, 200, { items: p.manifest ? await this.requiredItemsOf(p.id, p.manifest) : [] });
+      return true;
+    }
     if (rest.length === 2 && rest[0] === 'voice-models' && rest[1] === 'open-folder' && method === 'POST') {
       if (!p.manifest || !Object.hasOwn(p.manifest.componentLibraries ?? {}, 'bundled:voice-assistant')) throw new HttpError(404, 'This app does not use Voice Assistant');
       const folder = voiceStoreRoot(this.workspace);
@@ -2906,8 +2947,8 @@ export class Panel {
       if (!p.manifest || !Object.hasOwn(p.manifest.componentLibraries ?? {}, 'bundled:voice-assistant')) throw new HttpError(404, 'This app does not use Voice Assistant');
       const files = await this.requiredVoiceFiles(p.manifest);
       if (method === 'GET') {
-        const missing = await missingVoiceFiles(this.repo, this.workspace, files);
-        const job = this.jobs.list().findLast(item => item.kind === 'voice-model-download' && item.projectId === p.id && ['queued', 'running'].includes(item.state));
+        const missing = await this.missingVoice(files);
+        const job = this.voiceDownloadJob(p.id);
         sendJson(res, 200, { size: files.reduce((sum, file) => sum + file.size, 0), missingSize: missing.reduce((sum, file) => sum + file.size, 0), files: files.map(({ id, size, languages }) => ({ id, size, languages })), missing: missing.map(file => file.id), termsAccepted: await gemmaTermsAccepted(this.voiceTermsDirectory), job: job ? jobSummary(job) : null, failure: job ? null : this.voiceDownloadFailures.get(p.id) ?? null });
       } else {
         const body = await readJson<{ acceptTerms?: unknown }>(req);
