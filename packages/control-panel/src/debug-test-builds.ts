@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ascendisBuild, benchCommands, benchCommandsFor, findBenchExe, hasBench, readBenchUsage, smoothingAvailable, trackerBuilds, type BenchCommand, type PrerequisiteGroup } from '@xr-build/pc-checks/engine';
+import { ascendisBuild, BENCH_COMMAND_LABELS, benchCommands, benchCommandsFor, findBenchExe, hasBench, readBenchUsage, smoothingAvailable, trackerBuilds, type PrerequisiteGroup } from '@xr-build/pc-checks/engine';
 import { liveCorrectionRegistry } from './hand-correction-state.ts';
 import { resolvedHostFreshness } from './host-build.ts';
 import type { TestPrerequisite } from '../ui/shared/models/debug-tests.ts';
@@ -27,7 +27,6 @@ export const panelBuildPorts = (core: string, workspace: string): BuildPorts => 
 
 // Running bench:hands takes seconds, so its answer is kept this long while the workspace's package.json stays the same.
 const USAGE_MS = 60_000;
-const COMMAND: Record<BenchCommand, string> = { turn: 'turn', fresh: 'fresh', sweep: 'sweep', latencyVariants: 'sweep --latency-variants' };
 const list = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names[0];
 
 /**
@@ -82,8 +81,8 @@ export class BuildNeeds {
     const usage = await this.readUsage(fresh);
     if (usage.code !== 0) return { id, label, state: 'blocked', detail: `Did not run (code ${usage.code})` };
     const has = benchCommands(usage.lines), lacking = all.find(name => !has[name]);
-    if (lacking) return { id, label, state: 'missing', detail: lacking === 'latencyVariants' ? 'No sweep --latency-variants' : `No ${COMMAND[lacking]} command`, fix: 'update' };
-    if (any.length && !any.some(name => has[name])) return { id, label, state: 'missing', detail: `No ${list(any.map(name => COMMAND[name]))} command`, fix: 'update' };
+    if (lacking) return { id, label, state: 'missing', detail: lacking === 'latencyVariants' ? 'No sweep --latency-variants' : `No ${BENCH_COMMAND_LABELS[lacking]}`, fix: 'update' };
+    if (any.length && !any.some(name => has[name])) return { id, label, state: 'missing', detail: `No ${list(any.map(name => BENCH_COMMAND_LABELS[name]))}`, fix: 'update' };
     return { id, label, state: 'ready' };
   }
 
