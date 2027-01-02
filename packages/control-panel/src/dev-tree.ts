@@ -107,12 +107,15 @@ export class DevTrees {
       if (!live.length) return open;
       last = open;
       if (Date.now() >= until) return open;
-      const next = live.find(p => !ended.has(p));
-      if (next === undefined) { await sleep(100); continue; }
-      ended.add(next);
+      const next = live.filter(p => !ended.has(p));
+      if (!next.length) { await sleep(100); continue; }
+      // All of them at once: each end is a process start of its own, and one after another they can spend the whole budget on a busy computer.
+      for (const pid of next) ended.add(pid);
       // Through a handle checked against the start time first seen: a member whose id another program took is never ended, and one that does not answer stays a survivor.
-      const outcome = await this.within(this.endProcess(next, tree.members.get(next)!, this.budget(until)), until).catch(() => null);
-      if (outcome !== 'ended' && outcome !== 'gone' && outcome !== 'mismatch') failed.add(next);
+      await Promise.all(next.map(async pid => {
+        const outcome = await this.within(this.endProcess(pid, tree.members.get(pid)!, this.budget(until)), until).catch(() => null);
+        if (outcome !== 'ended' && outcome !== 'gone' && outcome !== 'mismatch') failed.add(pid);
+      }));
     }
   }
   budget(until: number): number { return Math.max(1, until - Date.now()); }
