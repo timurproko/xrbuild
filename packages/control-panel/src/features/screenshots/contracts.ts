@@ -16,4 +16,6 @@ export interface ScreenshotRoutePort {
   openVideoFolder(record: VideoRecord | null): Promise<void>;
   /** Opens the folder of a Hands take the Recorder lists, with its file selected. */
   openTakeFolder(id: string): Promise<void>;
+  /** Debug Tests only: the Quest video probe; it records no product clip. */
+  probeHeadsetVideo(body: unknown, gone?: AbortSignal): Promise<unknown>;
 }

@@ -20,7 +20,7 @@ export const WIFI_PORT = 5555;
 
 export interface AdbResult { code: number; stdout: string; stderr: string; transportFailure?: 'timeout' | 'process' }
 /** One adb call. Tests replace it with a stand-in that answers like a Quest. */
-export type AdbRun = (args: string[], options?: { timeoutMs?: number }) => Promise<AdbResult>;
+export type AdbRun = (args: string[], options?: { timeoutMs?: number; signal?: AbortSignal }) => Promise<AdbResult>;
 
 export interface AdbDevice { serial: string; state: string; model: string; product: string; transport: 'usb' | 'wifi'; transportId?: string }
 export interface Quest { serial: string; name: string; transport: 'usb' | 'wifi' }
@@ -101,12 +101,12 @@ export async function pinnedAdb(workspace: string): Promise<string | null> {
 }
 
 export function execAdb(exe: string, prefix: readonly string[] = []): AdbRun {
-  return (args, { timeoutMs = 15_000 } = {}) => new Promise(resolve => {
-    execFile(exe, [...prefix, ...args], { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 << 20, encoding: 'utf8' }, (error, stdout, stderr) => {
+  return (args, { timeoutMs = 15_000, signal } = {}) => new Promise(resolve => {
+    execFile(exe, [...prefix, ...args], { windowsHide: true, timeout: timeoutMs, ...(signal ? { signal } : {}), maxBuffer: 4 << 20, encoding: 'utf8' }, (error, stdout, stderr) => {
       // A child exit is not a spawn error: e.g. pm path returns exit 1 with genuinely empty streams for an absent app.
       // Never use Node's error.message as stderr: it can contain the complete command, including the serial and Run URL.
       const exit = error && typeof error.code === 'number' && !error.killed && !error.signal ? Number(error.code) : undefined;
-      const transportFailure = error && exit === undefined ? error.killed && error.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'timeout' : 'process' : undefined;
+      const transportFailure = error && exit === undefined ? error.killed && !signal?.aborted && error.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'timeout' : 'process' : undefined;
       resolve({ code: error ? exit ?? -1 : 0, stdout: String(stdout), stderr: String(stderr), ...(transportFailure ? { transportFailure } : {}) });
     });
   });

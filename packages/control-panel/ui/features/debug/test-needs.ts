@@ -13,7 +13,7 @@ const camera = ['turn', 'tune', 'record'];
 /** Whether a test records or replays the hand-tracking cameras, so it runs no app. */
 export const usesCameras = (spec: Pick<CheckItem, 'id' | 'family'>) => camera.includes(spec.family ?? spec.id);
 /** A step over Wi-Fi alone (tools/pc-checks/parts.mjs wifiOnly): its last row is the panel's Quest connected over Wi-Fi. */
-export const wifiOnly = (check: string, part: string) => part === 'wifi' && ['eyes', 'webxr-hands'].includes(check);
+export const wifiOnly = (check: string, part: string) => part === 'wifi' && ['eyes', 'webxr-hands'].includes(check) || ['hvideo-wifi'].includes(check);
 const need = (text: string, live: Need['live']): Need => {
   if (live !== 'headset' && live !== 'free') throw new Error(`Prerequisites row ${text} has no state.`);
   return { text, live };

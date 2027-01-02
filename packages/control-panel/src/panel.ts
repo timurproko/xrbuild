@@ -86,6 +86,8 @@ import { DEFAULT_VIDEO_FORMAT, VideoFormats, isVideoFormat, queryHost, type Vide
 import { readUserPluginConfigState } from './plugin-config.ts';
 import { inspectFragments } from './mp4.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
+import { runVideoProbe } from './headset-video-route.ts';
+import type { VideoProbe } from './headset-video-probe.ts';
 import { UpdateFeature } from './features/update/service.ts';
 import type { UpdateRoutePort } from './features/update/contracts.ts';
 import { packagingProjectRoute } from './features/packaging/project-routes.ts';
@@ -410,7 +412,7 @@ export class Panel {
   acquireCapture(label: string): () => void {
     return this.captureRegistry.acquire(label, () => this.handSessions.busy || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.restartPending || this.changingPlugins || this.maintainingCache || this.pluginConsumers > 0 || this.settingsWritesBusy() || this.jobs.active().length > 0);
   }
-  private readonly diagnosticScope = new AsyncLocalStorage<{ owner: object; signal?: AbortSignal }>();
+  private readonly diagnosticScope = new AsyncLocalStorage<{ owner: object; signal?: AbortSignal; cutoff?: AbortSignal }>();
   private diagnosticOwner: object | null = null;
   /** The browser the running Debug test was started from, where its Browser launches open; null when it could not be read. */
   private diagnosticBrowser: string | null = null;
@@ -423,17 +425,23 @@ export class Panel {
     const owner = this.captureOwner;
     this.diagnosticOwner = owner; this.diagnosticBrowser = browser;
     this.events.emit('debug-test-hold', { held: true });
-    return () => {
+    const finish = () => {
       if (this.diagnosticOwner !== owner) return;
-      this.diagnosticOwner = null; this.diagnosticBrowser = null; release();
+      if (owner) this.videoNotes.delete(owner); this.diagnosticOwner = null; this.diagnosticBrowser = null; release();
       this.events.emit('debug-test-hold', { held: false });
       this.startQueuedUpdate();
     };
+    // A video probe this test started stops its own recording before the test's hold ends.
+    return () => {
+      const probe = this.videoProbe;
+      if (!probe || this.diagnosticOwner !== owner) return finish();
+      probe.ended.abort(); void probe.done.then(finish, finish);
+    };
   }
   get debugTestHeld(): boolean { return this.diagnosticOwner !== null; }
-  withTestCapture<T>(operation: () => T, signal?: AbortSignal): T {
+  withTestCapture<T>(operation: () => T, signal?: AbortSignal, cutoff?: AbortSignal): T {
     if (!this.diagnosticOwner) throw new HttpError(409, 'Test ownership ended');
-    return this.diagnosticScope.run({ owner: this.diagnosticOwner, signal }, operation);
+    return this.diagnosticScope.run({ owner: this.diagnosticOwner, signal, cutoff }, operation);
   }
   /** A Debug test asked this headset Run to skip XR Build Dev so it can measure the manual Meta Browser lane. Every headset Run request sets it, so it never outlives the test that held it. */
   private metaBrowserOnly = false;
@@ -3142,6 +3150,43 @@ export class Panel {
    * the user's real recordings. Read when the photo store is made and when the Recorder activates, so set it before either.
    */
   recordingsUserRoot?: string;
+  /** Gives a Debug test a fresh private folder in its own result for media; set by the server, which owns the archive. */
+  debugMedia: ((label: string) => Promise<string>) | null = null;
+  private videoProbe: { ended: AbortController; done: Promise<unknown> } | null = null;
+  /** What a probe the test ended had done, for the saved log, since its request was given up before it could answer. */
+  private videoNotes = new Map<object, { lines: string[]; unconfirmed: boolean }[]>();
+  /**
+   * The Quest video probe belongs to the Debug test that asked: it needs that test's lease, runs one at a time on that run's
+   * own headset link, and ends (stopping its own recording, leaving its clip on the headset) when the request, the test or
+   * the run does. The test's hold is released only after that cleanup.
+   */
+  private probeHeadsetVideo(body: unknown, gone?: AbortSignal) {
+    const owner = this.testLaunchOwner(), shot = this.headsetShot, media = this.debugMedia;
+    if (!owner || !media) throw new HttpError(409, 'The Quest video probe runs only inside its Debug test');
+    if (this.videoProbe) throw new HttpError(409, 'A video probe is already running');
+    const testEnd = this.diagnosticScope.getStore()?.signal, cutoff = this.diagnosticScope.getStore()?.cutoff, ended = new AbortController(), watch = setInterval(() => { if (this.diagnosticOwner !== owner || this.headsetShot !== shot) ended.abort(); }, 500);
+    for (const source of [gone, testEnd]) { source?.addEventListener('abort', () => ended.abort(), { once: true }); if (source?.aborted) ended.abort(); }
+    const done = runVideoProbe({ link: () => shot && { adb: shot.link.adb, serial: shot.serial }, media,
+      tools: async () => { const host = await resolvedHostFreshness(this.repo, this.workspace); return host.exists ? path.dirname(host.exe) : null; }, signal: ended.signal, cutoff: () => cutoff }, body)
+      .finally(() => { clearInterval(watch); this.videoProbe = null; });
+    this.videoProbe = { ended, done };
+    // An outcome belongs to the test that started the probe: one that arrives after that test's result closed is dropped, never given to the next run or lane.
+    const note = (item: { lines: string[]; unconfirmed: boolean }) => { if (ended.signal.aborted && this.diagnosticOwner === owner) this.videoNotes.set(owner, [...this.videoNotes.get(owner) ?? [], item]); };
+    done.then(result => note(videoNote(result)), error => note({ lines: [`Video probe: failed, ${(error as Error).message}`], unconfirmed: true }));
+    return done;
+  }
+  /** Ends a running video probe and waits until its own recording is stopped, so no clip is written after the test's result closes. */
+  async settleVideoProbe(signal: AbortSignal): Promise<{ lines: string[]; unconfirmed: boolean }> {
+    const probe = this.videoProbe;
+    if (probe) {
+      probe.ended.abort();
+      const late = new Promise<'late'>(resolve => signal.aborted ? resolve('late') : signal.addEventListener('abort', () => resolve('late'), { once: true }));
+      if (await Promise.race([probe.done.then(() => 'done' as const, () => 'done' as const), late]) === 'late') return { lines: ['Video probe: cleanup not confirmed before the time limit; its recording may still be running'], unconfirmed: true };
+    }
+    const owner = this.diagnosticOwner, notes = owner ? this.videoNotes.get(owner) ?? [] : [];
+    if (owner) this.videoNotes.delete(owner);
+    return { lines: notes.flatMap(note => note.lines), unconfirmed: notes.some(note => note.unconfirmed) };
+  }
   get screenshotService(): ScreenshotService {
     return this.screenshotFeature ??= new ScreenshotService({
       workspace: this.workspace,
@@ -3185,6 +3230,7 @@ export class Panel {
           if (got?.width !== size || got.height !== size) console.warn(`Headset photo: asked ${size}x${size}, got ${got ? `${got.width}x${got.height}` : 'an unreadable image'}`);
         });
       },
+      probeHeadsetVideo: (body, gone) => this.probeHeadsetVideo(body, gone),
       openFolder: async (folder, file) => {
         if (file) spawn('explorer.exe', [`/select,${file}`], { detached: true, stdio: 'ignore' }).unref();
         else { await fs.mkdir(folder, { recursive: true }); this.openInShell(folder); }
@@ -3309,4 +3355,11 @@ export class Panel {
     this.retainedServices.clear();
     if (discoveryFailure) throw discoveryFailure;
   }
+}
+
+/** The saved log's lines for a probe the test ended: whether its recording was confirmed stopped and which clip is left on the Quest. */
+function videoNote(result: VideoProbe): { lines: string[]; unconfirmed: boolean } {
+  const lines = [`Video probe: ${result.fault ?? 'ended with its test'}`, `Video probe Stop: ${result.stopAnswer ?? 'not sent'}`, `Video probe recorder, last read: ${result.recorder ?? 'unread'}`];
+  for (const file of [...result.files.map(item => item.name), ...result.ambiguous]) lines.push(`Video probe file left on the Quest: ${file} in Oculus/VideoShots on internal storage`);
+  return { lines, unconfirmed: result.unresolved === true };
 }

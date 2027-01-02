@@ -288,6 +288,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   if (opts.devSnapshot ?? !!process.env.XRB_DEV_SNAPSHOT) panel.remoteUpdates.prepare = null;
   if (!opts.askOrigin) panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   panel.panelUrl = url;
+  panel.debugMedia = label => debugTests.reserveMedia(label);
   panel.designSetupHelp = opts.developerMode === true ? async () => {
     const { prerequisiteSetupFixture } = await import('../ui/gallery/fixtures/prerequisite-setup-fixture.js');
     return { ...prerequisiteSetupFixture.helpLink };
@@ -428,7 +429,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }}, opts.legacyDiagnosticsDir),
     appRun: () => { const s = panel.runner.state(); return { phase: s.phase, platform: s.platform, paused: !!s.paused, startedMs: s.startedMs, headset: s.headset ? { enterBlocked: !!s.headset.enterBlocked, frameReady: !!s.headset.frameReady } : null, status: { pageFps: (s.status as { pageFps?: number | null } | null)?.pageFps ?? null } }; },
     busy: () => panel.runner.busy || debugSession.status().owned, available: () => debugTools.available(),
-    hold: browser => panel.acquireTestCapture(browser), requester: requestingProgram,
+    hold: browser => panel.acquireTestCapture(browser), settle: signal => panel.settleVideoProbe(signal), requester: requestingProgram,
     // A test's installs run from its Prerequisites before Play, through the same Headset setup rows and XR Build Dev
     // install as the Build and Headset tabs, with the license acceptance given on each row.
     // What a test needs built is read where GET /api/host, the checks' bench:hands and the Hands page read it.
@@ -883,7 +884,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('vary', 'Origin');
     }
     const dispatch = () => route(req, res);
-    handlers.set(req, (debugTests.ownsRequest(req) ? panel.withTestCapture(dispatch, debugTests.launchSignal) : dispatch()).catch((e: unknown) => {
+    handlers.set(req, (debugTests.ownsRequest(req) ? panel.withTestCapture(dispatch, debugTests.launchSignal, debugTests.launchCutoff) : dispatch()).catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : 500;
       if (status >= 500) log(`[http] ${req.method} ${req.url}: ${(e as Error).stack ?? e}`);
       if (res.headersSent) return res.end();
