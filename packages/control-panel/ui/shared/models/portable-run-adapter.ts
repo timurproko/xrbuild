@@ -18,6 +18,7 @@ export interface HeadsetValues {
   controllerRay?: boolean;
   pointer?: Partial<PointerLook>;
   mode?: 'vr' | 'mr';
+  environment?: { color?: string };
 }
 /** The app manifest fields a portable Run payload reads and writes; the server's Manifest carries each of them. */
 export interface PortableManifest extends PlatformManifest, RenderManifest {
@@ -31,7 +32,7 @@ export interface PortableManifest extends PlatformManifest, RenderManifest {
   plugins?: Record<string, Record<string, unknown>>;
 }
 /** The general fields a headset payload reads: the input set, the ray and controller look, and the mode. */
-interface HeadsetGeneral { inputs?: readonly string[]; handRay?: boolean; controllerModels?: HeadsetValues['controllerModels']; controllerRay?: boolean; mode?: HeadsetValues['mode'] }
+interface HeadsetGeneral { inputs?: readonly string[]; handRay?: boolean; controllerModels?: HeadsetValues['controllerModels']; controllerRay?: boolean; mode?: HeadsetValues['mode']; environment?: HeadsetValues['environment'] }
 
 /** The shared slot each Run platform is. */
 export const RUN_SLOTS: Readonly<Record<RunPlatform, string>> = Object.freeze({ desktop: 'desktop', browser: 'alt', headset: 'headset' });
@@ -126,6 +127,7 @@ export function headsetValues(manifest: Pick<PortableManifest, 'headset'> | null
   if (general.controllerRay !== undefined) saved.controllerRay = general.controllerRay;
   if (pointer) saved.pointer = { ...saved.pointer, ...pointer };
   if (general.mode !== undefined) saved.mode = general.mode;
+  if (general.environment !== undefined) saved.environment = { ...general.environment };
   if (saved.hands === false) delete saved.handRay;
   if (saved.controllers === false) { delete saved.controllerModels; delete saved.controllerRay; }
   return saved;

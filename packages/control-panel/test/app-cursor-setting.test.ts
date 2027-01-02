@@ -4,6 +4,7 @@ import { validateManifest } from '../src/projects.ts';
 import { validateRunOverrides, withRunSettings } from '../src/project-run-settings.ts';
 import { parsePortableRunValues } from '../src/portable-run-values.ts';
 import { CURSOR_STYLES } from '@app/runtime';
+import { handPolicyDocument } from '../src/hand-policy-document.ts';
 
 const app = { name: 'sample', kind: 'app', entry: 'dist', target: 'host', display: 'desktop', inputs: ['mouse'] };
 
@@ -44,4 +45,15 @@ test('the scene cursor drawing module stands alone, so the panel can serve it fo
   const source = await fs.readFile(path.join(REPO, 'packages/runtime/src/interaction/core/cursor-drawing.ts'), 'utf8');
   assert.doesNotMatch(source, /^import /m, 'no imports: three.js stays out of the panel page');
   assert.match(await fs.readFile(path.join(REPO, 'packages/runtime/src/interaction/core/cursor.ts'), 'utf8'), /from '\.\/cursor-drawing\.ts'/, 'the runtime draws from the same module');
+});
+
+test("a Headset app's Environment is a color; a View type or preset a test build saved opens as Color", () => {
+  const headset = (environment: unknown) => ({ ...app, target: 'headset', display: 'headset', inputs: ['hands'], headset: { environment } });
+  const errors = (environment: unknown) => validateManifest(headset(environment), '.').filter(e => /environment/.test(e.field));
+  assert.deepEqual(errors({ color: '#336699' }), []);
+  assert.deepEqual(errors({ view: 'hdr', preset: 'studio' }), [], 'an app.json saved with HDR still opens');
+  assert.equal(errors({ color: 'blue' }).length, 1);
+  assert.deepEqual(parsePortableRunValues('headset', { general: { environment: { view: 'hdr', preset: 'studio', color: '#336699' } } }), { general: { environment: { color: '#336699' } } });
+  assert.equal(handPolicyDocument('<p/>', 'off', undefined, false, true, { hands: false, controllers: true, handRay: false, controllerModels: 'off', mode: 'vr', environment: { color: '#336699' } }).includes('"environment":{"color":"#336699"}'), true);
+  assert.equal(handPolicyDocument('<p/>', 'off', undefined, false, true, { hands: false, controllers: true, handRay: false, controllerModels: 'off', mode: 'mr', environment: { color: '#336699' } }).includes('environment'), false, 'a fixed MR delivery is never stamped');
 });

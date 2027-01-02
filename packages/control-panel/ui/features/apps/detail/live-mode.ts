@@ -160,7 +160,7 @@ export function liveModeView(p: { id: string }) {
   const available = run?.phase === 'running' && headset?.frameReady && headset?.modeAvailable === true && current.document === headset.frameDocument;
   const reason = headset?.vrRecovery ? 'Press Enter VR in the headset.' : headset?.modeUnavailableReason === 'no-ar' ? (headset.mrFallback ? null : 'Mixed reality is not available in this browser.') : headset?.modeUnavailableReason === 'opt-out' ? 'This app does not allow passthrough background switching.' : headset?.modeUnavailableReason === 'recovery' ? 'Output cannot be changed in this VR session. Stop and start again to use MR.' : null;
   const disabled = !available || !!current.pending || asleep();
-  return { confirmed: current.confirmed, disabled, refreshing: !!current.pending || !headset?.frameReady, announcement: current.announcement, warning: headset?.modeUnavailableReason === 'no-ar' && headset.mrFallback ? null : reason ?? current.warning, hint: disabled ? unavailableHint(run, !!current.pending) : null, document: current.document, startedMs: current.startedMs };
+  return { confirmed: current.confirmed, disabled, refreshing: !!current.pending || !headset?.frameReady, announcement: current.announcement, warning: headset?.modeUnavailableReason === 'no-ar' && headset.mrFallback ? null : reason ?? current.warning, hint: disabled ? unavailableHint(run, !!current.pending) : null, document: current.document, startedMs: current.startedMs, receipt: current.confirmedRequest ?? '' };
 }
 
 /**
