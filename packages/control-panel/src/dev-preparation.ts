@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { Panel } from './panel.ts';
 import { EventHub } from './http.ts';
 import { workerJobContext, type JobContext } from './jobs.ts';
-import { installNativeDependencies, nativeDependencyStatus } from './native-dependencies.ts';
+import { installMissingNativeLibraries } from './native-dependencies.ts';
 
 export async function prepareDevelopmentWorkspace(panel: Panel, ctx: JobContext): Promise<void> {
   await panel.loadInitialServices();
@@ -21,15 +21,7 @@ export async function prepareDevelopmentWorkspace(panel: Panel, ctx: JobContext)
   ctx.line('Development application runtime is ready; the serving process will load prepared modules fresh.');
 }
 
-/** Installs the pinned core native libraries into the isolated workspace when neither it nor the checkout has them. */
-export async function installMissingNativeLibraries(core: string, workspace: string, ctx: JobContext,
-  deps = { status: nativeDependencyStatus, install: installNativeDependencies }): Promise<void> {
-  const libraries = await deps.status(core, workspace);
-  if (libraries.ready) return;
-  if (libraries.blocked) throw new Error(libraries.problem ?? 'Native dependency state is blocked');
-  ctx.line('Rebuild: install pinned core native libraries…');
-  await deps.install(core, workspace, ctx);
-}
+export { installMissingNativeLibraries };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const core = process.argv[2], workspace = process.argv[3];

@@ -550,5 +550,29 @@
     "target": "../../../native/cmake/PortableArtifacts.cmake",
     "kind": "url",
     "reason": "Name the launcher's native source as a file the test depends on so the planner selects it; existence is checked, nothing is loaded."
+  },
+  {
+    "file": "packages/control-panel/test/update-native-libraries.test.ts",
+    "target": "tools/fetch-deps/deps.lock.json",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/update-native-libraries.test.ts",
+    "target": "tools/fetch-deps/sources.mjs",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/update-native-libraries.test.ts",
+    "target": "tools/fetch-deps/fetch-deps.mjs",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
+    "file": "packages/control-panel/test/update-native-libraries.test.ts",
+    "target": "native/host/CMakeLists.txt",
+    "kind": "core-path",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
   }
 ]
