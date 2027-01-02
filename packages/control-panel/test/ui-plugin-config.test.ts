@@ -236,7 +236,7 @@ test('invalid values show inline and stale saves reload what is on disk', async 
 });
 
 test('switches save instantly, configuration fields only remember drafts, and a destination switch redraws', () => {
-  assert.match(fn('async function onSettingsChange'), /target\.form === form\) return whilePluginSaving\(form\.dataset\.pluginSettings!, \(\) => savePluginSettings\(form\)\);[^\n]*\/\/ not a configuration field inside a destination row/);
+  assert.match(fn('async function onSettingsChange'), /if \(form && target\.form === form\) \{[^}]*savePluginSettings\(form, target\)/);
   assert.match(source, /host\.addEventListener\('input', rememberConfigDraft\)/);
   const save = fn('async function savePluginSettings');
   assert.match(save, /if \(plugin\.config\?\.some\(\(setting: PluginSetting\) => setting\.shownWhen\)\) \{\n\s+\/\/[^\n]*\n\s+await loadManagedPlugins\(\)\.catch\(\(\) => \{\}\);\n\s+renderSettingsViews\(\);/);
