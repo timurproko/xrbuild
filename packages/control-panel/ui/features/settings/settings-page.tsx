@@ -1,6 +1,5 @@
 // The global Settings page: a filter sidebar (All, Apps, then each plugin with settings) and the settings of what the
 // filter shows, with the Theme under Apps. features/plugins/plugin-manager.ts publishes both views; saving stays with it.
-import { Fragment } from 'react';
 import { flushSync } from 'react-dom';
 import type { Plugin } from '../../shared/models/plugin-model.ts';
 import { Glyph, SelectField } from '../../design-system/components/index.ts';
@@ -56,10 +55,11 @@ function SettingsContent() {
   const { model, epoch } = useStore(panelStore.settingsContent);
   if (!model) return null;
   const { filter, plugins, theme, ctx, onConfigSubmit } = model;
-  return <Fragment key={epoch}>
-    {['all', 'control-panel'].includes(filter) ? <AppsSection theme={theme} /> : null}
-    {plugins.map(plugin => <PluginSettingsSection key={plugin.id} plugin={plugin} ctx={ctx} onConfigSubmit={onConfigSubmit} />)}
-  </Fragment>;
+  // A redraw (a new epoch) rebuilds the controls from the inventory; each plugin card decides what it rebuilds.
+  return <>
+    {['all', 'control-panel'].includes(filter) ? <AppsSection key={epoch} theme={theme} /> : null}
+    {plugins.map(plugin => <PluginSettingsSection key={plugin.id} plugin={plugin} ctx={ctx} redraw={epoch} onConfigSubmit={onConfigSubmit} />)}
+  </>;
 }
 
 /** Draws the page's two views into their places in index.html; each host becomes React's until the returned function runs. */

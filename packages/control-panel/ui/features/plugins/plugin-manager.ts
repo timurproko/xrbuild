@@ -344,7 +344,8 @@ function renderGlobalSettings() {
   prepareChoices(shownPlugins);
   showSettingsContent({ filter: state.settingsFilter, plugins: shownPlugins, theme: window.xrbTheme.get(), ctx: pluginContext, onConfigSubmit: submitPluginConfig });
   const redrawnModule = focused && focusedModule && content.querySelector(`[data-settings-module="${CSS.escape(focusedModule.dataset.settingsModule!)}"]`);
-  if (redrawnModule && focused) giveFocusBack(redrawnModule, focused);
+  // The AI section is kept across redraws: its focused control still holds focus, caret and typing, and is left alone.
+  if (redrawnModule && focused && document.activeElement !== focused.element) giveFocusBack(redrawnModule, focused);
 }
 
 /** Plugin settings live on both Settings and Plugins: redraw whichever page is open. */
