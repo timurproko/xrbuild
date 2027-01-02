@@ -113,7 +113,7 @@ test('a running Debug Tests page follows the run to its next step while events k
 
     for (const [family, label, check, part, title, step, question, answers] of [
       ['pointer', 'Dot Style Ring', 'pointer-input', 'pointer', 'Live Pointer', '1 of 1', 'Is the dot a ring?', ['Yes', 'No']],
-      ['pointer', 'Hand ray dot on tip', 'pointer-input', 'pointer', 'Live Pointer', '1 of 1', 'Aim a hand ray at a button and lean back 30 cm. Is the dot on the tip?', ['Yes', 'No', 'Other']],
+      ['pointer', 'Hand ray dot on tip', 'pointer-input', 'pointer', 'Live Pointer', '1 of 1', 'Aim a hand ray at a button, lean back 30 cm. Dot on tip?', ['Yes', 'No', 'Other']],
       ['input', 'Hands added', 'pointer-models', 'input', 'Live Input', '2 of 2', 'Put down the controllers and touch a button. Did it press?', ['Yes', 'No']],
     ] as const) {
       const spec = LIVE_STEPS[family].find(item => item.label === label)!;

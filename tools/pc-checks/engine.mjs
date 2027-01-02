@@ -32,7 +32,8 @@ import { randomUUID } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { ENGINE_NAMES, parseTable, replayFaults, sweepRows, tensorrtGaps, tuneVerdicts } from './tune.mjs';
+import { sweepBatch, turnBatch, turnWindowBatch } from './bench-batches.mjs';
+import { ENGINE_NAMES, parseTable, replayFaults, tensorrtGaps, tuneVerdicts } from './tune.mjs';
 import { analyseTimeline, fmt, median, pct, timelineReading, timelineReport } from './timeline.mjs';
 import { headsetPackageAdb, headsetPackageCheck, SERVING_S } from './headset-package.mjs';
 import { captureInstalledPackage } from './installed-package.mjs';
@@ -48,8 +49,8 @@ import { CAMERA_IMAGES, INPUT_VARIANTS, SETTLE_S, SHAKE_SYNC, SHAKE_VARIANTS, SM
 export { INPUT_VARIANTS, RENDER_VARIANTS, SHAKE_VARIANTS, eyeWidthResults, inputsResults, pacingSummary, presentReadings, presentResults, sampleTable, settledTimeline, shakeReadings, shakeResults } from './summaries.mjs';
 export { WAKE_WAIT_S } from './wake.mjs';
 export { ADB_MISSING, PREPARATION, preparationFor, prerequisitesFor, wifiOnly } from './parts.mjs';
-import { ascendisBuild, BENCH_EXE, benchCommands, benchExeFolder, findBenchExe, hasBench, rebuildNeeded, smoothingAvailable, trackerBuilds } from './build-needs.mjs';
-export { ascendisBuild, benchCommands, benchCommandsFor, findBenchExe, hasBench, readBenchUsage, smoothingAvailable, trackerBuilds } from './build-needs.mjs';
+import { ascendisBuild, BENCH_COMMAND_LABELS, BENCH_EXE, benchCommands, benchCommandsFor, benchExeFolder, findBenchExe, hasBench, rebuildNeeded, smoothingAvailable, trackerBuilds } from './build-needs.mjs';
+export { ascendisBuild, BENCH_COMMAND_LABELS, benchCommands, benchCommandsFor, findBenchExe, hasBench, readBenchUsage, smoothingAvailable, trackerBuilds } from './build-needs.mjs';
 export { headsetPackageIdentity, SERVING_S } from './headset-package.mjs';
 export { LIVE_LABELS, LIVE_SAVED_FIELDS, LIVE_STEPS } from './live.mjs';
 export { APPEARANCE } from './observations.mjs'; export { VOICE_STEPS } from './voice-check.mjs';
@@ -1189,44 +1190,34 @@ const RUNNERS = {
     };
   },
 
-  // Each Turn wait test replays the kept Camera recording on its engine in one bench:hands turn call, the turn wait off,
-  // then on, so its runs differ by that setting alone. bench:hands starts its own host with Sync render with tracking on.
   async turn(run, options, step) {
-    const engine = selectedParts(options.check, options.part)[0].id === 'cuda' ? 'cuda' : 'tensorrt';
-    step('checking that this PC has what the comparison needs');
-    const needs = await benchPreflight(run, { requires: ['turn'] }), recording = keptRecording(run, options);
-    await closeRunningApp(run, step, 'the replays have the graphics card to themselves');
-    step(`replaying the recording twice on ${ENGINE_NAMES[engine]}, with the turn wait off, then on. You can stop moving: each run shows the app on the display for about a minute, after the graphics card cools. Leave this window open.`);
-    const tag = tagOf(options);
-    const replay = await replayComparison(run, 'turn', { args: replayArgs('turn', recording.folder, tag, needs, `--engines ${engine}`), total: 2, tag, engine });
-    return { phases: [], results: turnResults({ recording, table: replay.table, runs: replay.runs, saved: replay.saved }), appendix: runReports(replay.runs), faults: replay.faults, missing: replay.missing };
+    const part = selectedParts(options.check, options.part)[0].id, validation = part === 'windows';
+    const { recording, io } = await batchPreflight(run, options, step, part, validation);
+    if (validation) return finishBatch(part, await turnWindowBatch(io));
+    const result = await turnBatch(part === 'cuda' ? 'cuda' : 'tensorrt', io);
+    if (result.pair) result.results.push(...turnResults({ recording, table: result.pair.table, runs: result.pair.runs, saved: result.files.join(', ') }));
+    return finishBatch(part, { cases: result.cases, results: result.results, missing: result.missing, appendix: runReports(result.pair?.runs ?? []) });
   },
 
-  // Each Tracker tuning test replays the kept Camera recording in one bench:hands call on its engine: fresh frames off,
-  // then on, or the sweep's variants at both tracking rates. bench:hands has no option to run one setting's variants, so
-  // the second-hand search, depth sample and smoothing share a test per engine.
   async tune(run, options, step) {
-    const [index, engine] = selectedParts(options.check, options.part)[0].id.split('-');
-    const command = ['turn', 'fresh', 'sweep'][Number(index)], sweep = command === 'sweep';
+    const part = selectedParts(options.check, options.part)[0].id, [index, engine] = part.split('-');
+    if (index === '2') {
+      const { io } = await batchPreflight(run, options, step, part);
+      return finishBatch(part, await sweepBatch(engine, io));
+    }
     step('checking that this PC has what the comparison needs');
-    const needs = await benchPreflight(run, { requires: [command] });
-    if (sweep && !needs.commands.latencyVariants) throw new Error("This workspace's bench:hands sweep has no --latency-variants option. Use Update in the panel menu, then run this again.");
-    const recording = keptRecording(run, options);
+    const needs = await benchPreflight(run, { requires: ['fresh'] }), recording = keptRecording(run, options);
     await closeRunningApp(run, step, 'the replays have the graphics card to themselves');
-    const total = sweep ? SWEEP_RUNS : 2, minutes = CHECKS.find(c => c.id === options.check).minutes;
-    step(`replaying the recording ${sweep ? `${total} times on ${ENGINE_NAMES[engine]}: the second-hand search, depth sample and smoothing variants at two tracking rates` : `twice on ${ENGINE_NAMES[engine]}, with fresh frames off, then on`}. You can stop moving: each run shows the app on the display for about a minute, after the graphics card cools. Leave this window open for about ${minutes} minutes.`);
+    step(`replaying the recording twice on ${ENGINE_NAMES[engine]}, with fresh frames off, then on. You can stop moving: each run shows the app on the display for about a minute, after the graphics card cools. Leave this window open for about 5 minutes.`);
     const tag = tagOf(options);
-    const replay = await replayComparison(run, command, { args: replayArgs(command, recording.folder, tag, needs, sweep ? `--inference ${engine} --latency-variants` : `--engines ${engine}`), total, tag, engine });
-    const runs = replay.runs.map(r => ({ engine: r.engine ?? engine, notes: r.result?.notes ?? [] }));
-    const verdicts = tuneVerdicts(sweep ? { sweeps: { [ENGINE_NAMES[engine]]: { rows: sweepRows(replay.table) } }, runs } : { fresh: { table: replay.table }, runs });
+    const replay = await freshComparison(run, replayArgs('fresh', recording.folder, tag, needs, `--engines ${engine}`), part);
+    const runs = replay.runs.map(r => ({ engine: r.engine, notes: r.result?.notes ?? [] }));
+    const verdicts = tuneVerdicts({ fresh: { table: replay.table }, runs });
     const results = [
       `Recording: ${recording.folder} (${recording.files} files, ${(recording.bytes / 1e9).toFixed(2)} GB). It holds camera images and stays on this PC: keep the raw files local.`,
-      ...comparisonSection({ command, engine, ...replay }),
-      '',
-      'Verdicts, one per setting, keep or change with the numbers behind it:',
-      ...verdicts,
+      '', `Fresh frames, off and on, ${ENGINE_NAMES[engine]}:`, ...replay.table, '', ...replay.runs.map(freshRunLine), '', 'Verdicts, one per setting, keep or change with the numbers behind it:', ...verdicts,
     ];
-    return { phases: [], results, appendix: sweep ? [] : runReports(replay.runs), closing: ['Verdicts, one per setting:', ...verdicts], faults: replay.faults, missing: replay.missing };
+    return { phases: [], results, appendix: runReports(replay.runs), closing: ['Verdicts, one per setting:', ...verdicts], faults: replayFaults(replay.runs), missing: tensorrtGaps(replay.runs) };
   },
 
   // Both Eye widths run in one app run, switched for that run only, so the two readings differ by Eye width alone.
@@ -1344,7 +1335,7 @@ const CAMERA_RECORD = 6;
 async function trackerPreflight(run) {
   let host;
   try { host = await api(run.port, 'GET', '/api/host'); }
-  catch (error) { run.note(`The panel did not say which host and hand tracker builds it runs (${error.message}), so the check runs them as they are.`); return; }
+  catch (error) { note(`The panel did not say which host and hand tracker builds it runs (${error.message}), so the check runs them as they are.`); return; }
   const rebuild = rebuildNeeded(host);
   if (rebuild) throw new Error(rebuild);
   run.note(trackerBuilds(host).length ? `Host: ${host.exe}, with a current hand tracker build.` : `Host: ${host.exe}; the panel lists no hand tracker build.`);
@@ -1614,16 +1605,23 @@ function recordCameras(workspace, folder, seconds, log) {
  * Runs the workspace's `pnpm bench:hands <args>` and resolves to its exit code and lines. Each line goes to the window
  * and the log unless `quiet`, then to `onLine`; `tick` runs every second while it runs, for a countdown or a cue.
  */
-async function runBench(workspace, args, log, { quiet = false, onLine, tick } = {}) {
+async function runBench(workspace, args, log, { quiet = false, trace = false, onLine, tick, signal = context().signal } = {}) {
+  signal?.throwIfAborted();
   const command = `corepack pnpm bench:hands ${args}`.trim();
   if (!quiet) log.say(`[${clock()}] Running in ${workspace}: ${command}`);
+  else if (trace) log.record(command);
   // cmd.exe finds corepack's .cmd shim; /s with outer quotes keeps the quoted folders intact.
   const child = spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`], { cwd: workspace, windowsHide: true, windowsVerbatimArguments: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  const signal = context().signal;
+  let killing;
   const cancel = () => {
     if (!child.pid || child.exitCode !== null) return;
     if (process.platform !== 'win32') child.kill();
-    else spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill());
+    else killing = new Promise(resolve => {
+      execFile('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }, error => {
+        if (error) child.kill();
+        resolve();
+      });
+    });
   };
   signal?.addEventListener('abort', cancel, { once: true });
   if (signal?.aborted) cancel();
@@ -1645,6 +1643,7 @@ async function runBench(workspace, args, log, { quiet = false, onLine, tick } = 
   const code = await new Promise(resolve => { child.on('error', () => resolve(-1)); child.on('close', exit => resolve(exit ?? 1)); });
   signal?.removeEventListener('abort', cancel);
   if (timer) clearInterval(timer);
+  await killing;
   signal?.throwIfAborted();
   if (pending.trim()) take(pending);
   log.clearProgress();
@@ -1679,16 +1678,14 @@ function requireBenchExe(workspace) {
   return exe;
 }
 
-// The engines the turn check compares, in the order bench:hands runs them; each runs with the wait off, then on.
-const TURN_ENGINES = ['tensorrt', 'cuda'];
-
 /**
  * Checks what the bench:hands replays need before the person records, so a missing piece stops the check before they
  * move a hand: the host the panel runs, a current hand tracker build, the tracker's camera recorder, a built Ascendis
  * (which the replays show) and every command in `requires`, or one of `anyOf`. Resolves to the host (null when the panel
  * does not say), Ascendis's build folder and which commands this workspace's bench:hands has.
  */
-async function benchPreflight(run, { requires = [], anyOf = [] }) {
+async function benchPreflight(run, { requires = [], quiet = false }) {
+  const note = text => { if (!quiet) run.note(text); };
   const { workspace } = run;
   if (!hasBench(workspace)) throw new Error(`The XR Build workspace (${workspace ?? 'unknown'}) has no bench:hands command, so this check cannot record or replay the cameras.`);
   let host = null;
@@ -1697,108 +1694,80 @@ async function benchPreflight(run, { requires = [], anyOf = [] }) {
   if (host) {
     const rebuild = rebuildNeeded(host);
     if (rebuild) throw new Error(rebuild);
-    run.note(`Host: ${host.exe}${trackerBuilds(host).length ? ', with a current hand tracker build' : '; the panel lists no hand tracker build, so bench:hands will say if the host cannot load one'}.`);
-    if (host.outdated) run.note(`The panel says another part needs Rebuild (${host.newestSource ?? 'unknown'}); the replays use the builds as they are.`);
+    note(`Host: ${host.exe}${trackerBuilds(host).length ? ', with a current hand tracker build' : '; the panel lists no hand tracker build, so bench:hands will say if the host cannot load one'}.`);
+    if (host.outdated) note(`The panel says another part needs Rebuild (${host.newestSource ?? 'unknown'}); the replays use the builds as they are.`);
   }
-  run.note(`Camera recorder: ${requireBenchExe(workspace)}`);
+  const benchExe = requireBenchExe(workspace);
+  note(`Camera recorder: ${benchExe}`);
   const appDir = ascendisBuild(workspace);
   if (!fs.existsSync(path.join(appDir, 'index.html'))) throw new Error(`Ascendis has no build in ${appDir}, and the replays show Ascendis. Run Ascendis once in XR Build so it builds, then run this again.`);
-  run.note(`Ascendis build: ${appDir}`);
+  note(`Ascendis build: ${appDir}`);
   const usage = await runBench(workspace, '', run.log, { quiet: true });
   if (usage.code !== 0) throw new Error(`bench:hands did not run (code ${usage.code}): ${usage.lines.slice(-3).join(' | ')}`);
   const commands = benchCommands(usage.lines);
-  for (const name of requires) if (!commands[name]) throw new Error(`This workspace's bench:hands has no ${name} command. Use Update in the panel menu, then run this again.`);
-  if (anyOf.length && !anyOf.some(name => commands[name])) throw new Error(`This workspace's bench:hands has none of the ${anyOf.join(', ')} commands. Use Update in the panel menu, then run this again.`);
+  for (const name of requires) if (!commands[name]) throw new Error(`This workspace's bench:hands has no ${BENCH_COMMAND_LABELS[name]}. Use Update in the panel menu, then run this again.`);
   const present = ['turn', 'fresh', 'sweep'].filter(name => commands[name]);
-  run.note(`The workspace's bench:hands has the ${present.join(', ') || 'no replay'} command${present.length === 1 ? '' : 's'}.`);
-  return { host: host?.exe ?? null, appDir, commands };
+  note(`The workspace's bench:hands has the ${present.join(', ') || 'no replay'} command${present.length === 1 ? '' : 's'}.`);
+  return { host: host?.exe ?? null, appDir };
 }
 
 // Each replay's result files carry this tag so they sit in the workspace's bench/results beside earlier runs.
 const tagOf = options => path.basename(options.logFile, '.txt').replace(`pc-check-${options.check}-`, 'pc-check-');
 
-// `bench:hands sweep --latency-variants` runs 7 configurations at each of its 2 tracking rates.
-const SWEEP_RUNS = 14;
-
 const replayArgs = (command, folder, tag, needs, extra) => [`${command} --recording "${folder}" ${extra} --tag ${tag} --app-dir "${needs.appDir}"`, needs.host ? `--host "${needs.host}"` : ''].filter(Boolean).join(' ');
 
-// How each replay command's runs are named in the window, from the label it prints as a run starts.
-const RUN_NAMES = {
-  turn: label => { const m = /^turn-(tensorrt|cuda)-wait-(on|off)\b/.exec(label); return m && `${ENGINE_NAMES[m[1]]}, turn wait ${m[2]}`; },
-  fresh: label => { const m = /^fresh-(tensorrt|cuda)-frames-(on|off)\b/.exec(label); return m && `${ENGINE_NAMES[m[1]]}, fresh frames ${m[2]}`; },
-  sweep: (label, engine, tag) => `${ENGINE_NAMES[engine]}, ${label.replace(/^sweep-/, '').replace(`-${tag}`, '')}`,
-};
+async function batchPreflight(run, options, step, part, quiet = false) {
+  step('checking that this PC has what the comparison needs');
+  const { all } = benchCommandsFor(options.check, options.part);
+  const needs = await benchPreflight(run, { requires: all, quiet }), recording = keptRecording(run, options, quiet);
+  await closeRunningApp(run, step, 'the replays have the graphics card to themselves');
+  step('Starting bounded replay cases');
+  const io = context();
+  io.part?.(part);
+  return { recording, io: { ...needs, workspace: run.workspace, recording: recording.folder, tag: tagOf(options), signal: io.signal,
+    bench: (args, signal) => runBench(run.workspace, args, run.log, { quiet: true, trace: !quiet, signal }),
+    reading: ({ engine, result }) => io.reading?.({ label:'Benchmark replay', engine, command: options.check.startsWith('tune-') ? 'sweep' : 'turn', pageRate:result.metrics.pageFps?.p50, trackingRate:result.metrics.trackingHz.p50 }, part),
+    progress: text => { io.instruction?.(text, undefined, text); run.note(text); },
+  } };
+}
 
-/**
- * Runs `bench:hands <command>`, logging each run as it starts and a seconds count while it runs. Resolves to its table,
- * its lines and each run's result file (and, for turn and fresh, report and the comparison file saved). Throws when it stops.
- */
-async function replayComparison(run, command, { args, total, tag, engine }) {
-  const io=context(), partFor=key=>familyOf(io.check)==='turn' ? (key==='cuda'?'cuda':'trt') : `${['turn','fresh','sweep'].indexOf(command)}-${key}`;
-  let current = null, n = 0, lastPart;
-  const startPart=key=>{
-    if (!TURN_ENGINES.includes(key)) return;
-    const part=partFor(key);
-    if (part!==lastPart) { lastPart=part; io.part?.(part); }
-  };
-  if (engine) startPart(engine);
+function finishBatch(part, result) {
+  if (!context().signal?.aborted && !result.missing?.length) context().completed?.(part);
+  return { phases: [], ...result };
+}
+
+async function freshComparison(run, args, part) {
+  const io = context();
+  io.part?.(part);
+  let current = null, n = 0;
   const bench = await runBench(run.workspace, args, run.log, {
     onLine: (line, say) => {
-      const started = new RegExp(`^${command}: (\\S+)`).exec(line);
-      const name = started && RUN_NAMES[command](started[1], engine, tag);
-      if (!name) return;
-      const key = command === 'sweep' ? engine : new RegExp(`^${command}-(tensorrt|cuda)-`).exec(started[1])?.[1];
-      startPart(key);
-      current = { name, begun: Date.now() };
-      say(`[${clock()}] Run ${++n} of ${total}: ${name}.`);
+      const started = /^fresh: fresh-(tensorrt|cuda)-frames-(on|off)\b/.exec(line);
+      if (!started) return;
+      current = { name: `${ENGINE_NAMES[started[1]]}, fresh frames ${started[2]}`, begun: Date.now() };
+      say(`[${clock()}] Run ${++n} of 2: ${current.name}.`);
     },
     tick: () => {
       if (!current) return;
       const elapsed = Math.floor((Date.now() - current.begun) / 1000);
-      run.log.progress(`Run ${n} of ${total} (${current.name}): ${elapsed} s`, elapsed % 30 === 0);
+      run.log.progress(`Run ${n} of 2 (${current.name}): ${elapsed} s`, elapsed % 30 === 0);
     },
   });
-  if (bench.code !== 0) throw new Error(`bench:hands ${command} stopped with code ${bench.code}: ${bench.lines.slice(-6).join(' | ')}`);
-  const table = bench.lines.filter(line => line.trim().startsWith('|'));
-  let runs, saved;
-  if (command === 'sweep') runs = sweepRuns(bench.lines, engine);
-  else {
-    saved = bench.lines.map(line => /^saved (.+\.json)\s*$/.exec(line.trim())?.[1]).filter(Boolean).at(-1);
-    const comparison = saved && readJson(saved);
-    if (!comparison?.entries) throw new Error(`bench:hands ${command} finished without a readable comparison file${saved ? ` (${saved})` : ''}.`);
-    runs = comparison.entries.map(entry => {
-      const file = path.join(path.dirname(saved), entry.resultFile);
-      return { ...entry, engine: entry.inference, result: readJson(file), report: readText(file.replace(/\.json$/, '.md')) };
-    });
-  }
-  // Progress lines start parts, but only saved results prove completion. A stopped compound replay may have printed every start.
-  for (const key of TURN_ENGINES) {
-    const part = partFor(key), rows = runs.filter(r=>r.engine===key);
-    for (const r of rows) io.reading?.({label:'Benchmark replay',engine:key,command,pageRate:r.result?.metrics?.pageFps?.p50,trackingRate:r.result?.metrics?.trackingHz?.p50},part);
-    const measured = rows.filter(r=>Number.isFinite(r.result?.metrics?.trackingHz?.p50));
-    const sides = measured.map(r=>command==='turn'?r.turnWait:r.freshFrames);
-    if (command==='sweep' ? new Set(measured.map(r=>`${r.trackingFps}:${r.name}`)).size===SWEEP_RUNS : sides.includes(true) && sides.includes(false)) io.completed?.(part);
-  }
-  return { table, lines: bench.lines, saved, runs, faults: replayFaults(runs), missing: tensorrtGaps(runs) };
-}
-
-/** The result files of a sweep, found from the table file its `wrote <table>.md` line names; the sweep's json sits beside it. */
-function sweepRuns(lines, engine) {
-  const table = lines.map(line => /^wrote (.+\.md)\s*$/.exec(line.trim())?.[1]).filter(Boolean).at(-1);
-  const file = table?.replace(/\.md$/, '.json'), sweep = file && readJson(file);
-  if (!sweep?.entries) throw new Error(`bench:hands sweep finished without a readable result file${file ? ` (${file})` : ''}.`);
-  return sweep.entries.map(entry => ({ ...entry, engine, result: readJson(path.join(path.dirname(table), entry.resultFile)) }));
+  if (bench.code !== 0) throw new Error(`bench:hands fresh stopped with code ${bench.code}: ${bench.lines.slice(-6).join(' | ')}`);
+  const saved = bench.lines.map(line => /^saved (.+\.json)\s*$/.exec(line.trim())?.[1]).filter(Boolean).at(-1);
+  const comparison = saved && readJson(saved);
+  if (!comparison?.entries) throw new Error(`bench:hands fresh finished without a readable comparison file${saved ? ` (${saved})` : ''}.`);
+  const runs = comparison.entries.map(entry => {
+    const file = path.join(path.dirname(saved), entry.resultFile);
+    return { ...entry, engine: entry.inference, result: readJson(file), report: readText(file.replace(/\.json$/, '.md')) };
+  });
+  for (const r of runs) io.reading?.({ label:'Benchmark replay', engine:r.engine, command:'fresh', pageRate:r.result?.metrics?.pageFps?.p50, trackingRate:r.result?.metrics?.trackingHz?.p50 }, part);
+  const sides = runs.filter(r=>Number.isFinite(r.result?.metrics?.trackingHz?.p50)).map(r=>r.freshFrames);
+  if (sides.includes(true) && sides.includes(false)) io.completed?.(part);
+  return { table: bench.lines.filter(line => line.trim().startsWith('|')), runs };
 }
 
 const runReports = runs => runs.filter(r => r.report).flatMap(r => ['', `bench:hands report of ${r.label}:`, ...r.report.split(/\r?\n/)]);
-
-/** A Tracker tuning test's comparison in its log: its table and, for fresh frames, its runs. */
-function comparisonSection(d) {
-  const title = { fresh: `Fresh frames, off and on, ${ENGINE_NAMES[d.engine]}`, sweep: `Second-hand search, depth sample and smoothing variants, ${ENGINE_NAMES[d.engine]}` }[d.command];
-  const runLines = d.command === 'fresh' ? d.runs.map(freshRunLine) : [];
-  const reproduction = d.lines.filter(line => /shipped settings/.test(line));
-  return ['', `${title}:`, ...reproduction, ...d.table, ...(runLines.length ? ['', ...runLines] : [])];
-}
 
 /** One fresh frames run: tracking rate, pose age at publish and how many passes waited for a fresher frame. */
 function freshRunLine(run) {
@@ -1952,7 +1921,7 @@ async function captureCheck(options) {
       }
     }
     run.wear = context().wear;
-    // A Turn wait or Tracker tuning test's one step begins when its replay does (replayComparison).
+    // A Turn wait or Tracker tuning step begins at its replay, after the setup checks.
     if (!['record', 'mode', 'turn', 'tune'].includes(family) && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
     outcome = await RUNNERS[family](run, options, step);
     context().signal?.throwIfAborted();
@@ -1980,8 +1949,13 @@ async function captureCheck(options) {
     if (page) { try { fs.writeFileSync(page.file, page.text); } catch (error) { failure ??= error; log.record(`Could not restore the test copy's page: ${error.message}`); } }
     step('results');
     log.say(LINE);
-    if (failure) log.say(`${context().signal?.aborted ? 'Result: stopped before the end.' : 'Result: FAILED.'}\nStopped: ${failure.message}`);
-    else log.say(outcome.results.join('\n'));
+    if (failure) {
+      log.say(`${io.signal?.aborted ? 'Result: stopped before the end.' : 'Result: FAILED.'}\nStopped: ${failure.message}`);
+      if (check.batch && io.signal?.aborted) {
+        for (const line of outcome?.cases ?? []) log.say(line);
+        log.say('No verdict.');
+      }
+    } else log.say(outcome.results.join('\n'));
     // A check that ran the app more than once gives each run's pacing; this host.log holds only the last run's.
     const pacing = outcome?.pacing ?? (logs.hostLines ? pacingSummary(logs.hostLines) : null);
     if (pacing) log.say(pacing.join('\n'));
@@ -2008,7 +1982,7 @@ async function captureCheck(options) {
     for (const file of files) log.say(`  ${shownPath(file, context().ownedOnly)}`);
     if (putBack) log.say(putBack);
     // The last lines of the log, so a reader finds the answer without scrolling past the host log.
-    for (const line of outcome?.closing ?? []) log.record(line);
+    if (!failure) for (const line of outcome?.closing ?? []) log.record(line);
     if (!failure) context().measurements?.(outcome);
     if (failure) throw Object.assign(failure, { logged: true, files });
     return files;

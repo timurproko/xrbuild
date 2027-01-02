@@ -92,6 +92,9 @@ export class VoiceAssistant {
     }
   }
 
+  /** Drops the question or proposal that waits for an answer, as the Cancel button of the voice pill does. */
+  dismiss(): Outcome | null { if (!this.pending) return null; this.pending = null; return this.decline('Cancelled'); }
+
   private decline(reason: string): Outcome { this.emit({ type: 'declined', reason }); return { status: 'declined', reason }; }
 
   private async understand(sentence: string): Promise<Outcome> {
