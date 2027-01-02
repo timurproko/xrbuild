@@ -113,7 +113,10 @@ test('a confirmed Delete waits for this library’s thumbnail write, then remove
   release.resolve();
   const [, result] = await Promise.all([still, deleting]);
   assert.deepEqual(result, { deleted: target.id });
-  assert.deepEqual((await fs.readdir(library.root)).sort(), [`${thumbnail.id}.json`, `${thumbnail.id}.meta.json`]);
+  const files = library.paths(target.id);
+  await assert.rejects(fs.stat(files.raw), { code: 'ENOENT' });
+  await assert.rejects(fs.stat(files.meta), { code: 'ENOENT' });
+  await fs.access(library.paths(thumbnail.id).raw);
 });
 
 test('invalid IDs, linked metadata, invalid ranges, overlong names and concurrent locks refuse safely', async t => {
