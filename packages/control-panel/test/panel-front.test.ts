@@ -137,3 +137,73 @@ test('a request that came through the front names the program that made it, not 
   await promisify(execFile)(curl, ['-s', '-H', 'x-xrb-client-port: 1', `http://127.0.0.1:${port}/`], { windowsHide: true });
   assert.equal(path.basename((await seen) ?? '').toLowerCase(), 'curl.exe');
 });
+
+test('Update handoff holds an unfinished host status read and replays it to the selected worker', async t => {
+  const arrived = Promise.withResolvers<void>();
+  const old = http.createServer((_req, _res) => arrived.resolve());
+  const next = http.createServer((req, res) => { res.end(`${req.url}|${req.headers.origin}`); });
+  const listen = (server: http.Server) => new Promise<number>(resolve => server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port)));
+  const oldPort = await listen(old), nextPort = await listen(next), port = await freePort(), front = createPanelFront(port);
+  onTeardown(t, async () => { await front.close(); old.closeAllConnections(); next.closeAllConnections(); await Promise.all([new Promise<void>(resolve => old.close(() => resolve())), new Promise<void>(resolve => next.close(() => resolve()))]); });
+  await front.listen(); front.select(oldPort);
+  const origin = `http://127.0.0.1:${port}`;
+  const response = fetch(`${origin}/api/host?test=1`, { headers: { origin } }).then(result => result.text());
+  await arrived.promise;
+  front.select(null); front.holdHostReads();
+  assert.equal(await front.drain(), true);
+  front.select(nextPort);
+  assert.equal(await response, `/api/host?test=1|${origin}`);
+});
+
+test('a held host status read returns to the old worker if the transfer is abandoned', async t => {
+  const arrived = Promise.withResolvers<void>(); let calls = 0;
+  const old = http.createServer((_req, res) => { if (++calls === 1) arrived.resolve(); else res.end('old worker'); });
+  const oldPort = await new Promise<number>(resolve => old.listen(0, '127.0.0.1', () => resolve((old.address() as { port: number }).port)));
+  const port = await freePort(), front = createPanelFront(port);
+  onTeardown(t, async () => { await front.close(); old.closeAllConnections(); await new Promise<void>(resolve => old.close(() => resolve())); });
+  await front.listen(); front.select(oldPort);
+  const response = fetch(`http://127.0.0.1:${port}/api/host`).then(result => result.text());
+  await arrived.promise;
+  front.select(null); front.holdHostReads();
+  assert.equal(await front.drain(), true);
+  front.select(oldPort);
+  assert.equal(await response, 'old worker');
+  assert.equal(calls, 2);
+});
+
+test('disconnecting an unfinished host status read lets the old worker close', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'host-status-disconnect' });
+  const port = await freePort(), server = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port });
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<object>();
+  server.panel.rebuild.hostStatus = () => { entered.resolve(); return finish.promise; };
+  onTeardown(t, async () => { finish.resolve({}); await server.close(); });
+  await new Promise<void>(resolve => server.server.listen(0, '127.0.0.1', resolve));
+  const address = server.server.address() as { port: number };
+  const front = createPanelFront(port);
+  onTeardown(t, () => front.close());
+  await front.listen(); front.select(address.port);
+  const pending = fetch(`http://127.0.0.1:${port}/api/host`).catch(() => undefined);
+  await entered.promise;
+  front.select(null); front.holdHostReads();
+  assert.equal(await front.drain(), true);
+  await server.close();
+  finish.resolve({});
+  await front.close(); await pending;
+});
+
+test('a disconnected held host status read is not replayed', async t => {
+  const arrived = Promise.withResolvers<void>(), disconnected = Promise.withResolvers<void>(); let calls = 0;
+  const backend = http.createServer((_req, res) => { calls++; arrived.resolve(); res.once('close', () => disconnected.resolve()); });
+  const backendPort = await new Promise<number>(resolve => backend.listen(0, '127.0.0.1', () => resolve((backend.address() as { port: number }).port)));
+  const port = await freePort(), front = createPanelFront(port), abort = new AbortController();
+  onTeardown(t, async () => { abort.abort(); await front.close(); backend.closeAllConnections(); await new Promise<void>(resolve => backend.close(() => resolve())); });
+  await front.listen(); front.select(backendPort);
+  const pending = fetch(`http://127.0.0.1:${port}/api/host`, { signal: abort.signal }).catch(() => undefined);
+  await arrived.promise;
+  front.select(null); front.holdHostReads();
+  await disconnected.promise;
+  const removed = once(front.events, 'unqueued');
+  abort.abort(); await pending; await removed;
+  front.select(backendPort);
+  assert.equal(calls, 1);
+});

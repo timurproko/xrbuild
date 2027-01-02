@@ -45,10 +45,14 @@ process.on('message', message => {
       panel = createServer(command.options);
       panel.panel.warmRestartEnabled = true;
       Object.assign(process.env, pluginEnvironment(panel.panel.repo));
-      await panel.panel.prepareInitialServices().catch(error => {
-        if (!command.recoverInitial) throw error;
-        log(`[panel] Initial plugin discovery needs recovery: ${(error as Error).message}`);
-      });
+      await Promise.all([
+        panel.panel.prepareInitialServices().catch(error => {
+          if (!command.recoverInitial) throw error;
+          log(`[panel] Initial plugin discovery needs recovery: ${(error as Error).message}`);
+        }),
+        panel.panel.rememberUpdateStartup(),
+        panel.panel.prepareActivatedWorkspace().catch(error => log(`[panel] Could not resume Update: ${(error as Error).message}`)),
+      ]);
       state = 'prepared';
       if (!command.recoverInitial) log('[panel] Replacement prepared');
       send({ type: 'prepared' });
@@ -57,7 +61,6 @@ process.on('message', message => {
       const identityStore = await issueDevelopmentIdentityStore(process.env);
       if (identityStore && !identityStore.available) log(`[panel] ${identityStore.problem}`);
       useDevelopmentIdentityStore(identityStore);
-      await panel.panel.rememberUpdateStartup();
       const preparedCatalog = await panel.panel.loadInitialServices();
       await panel.managedTools.prepareConfigured(preparedCatalog);
       await panel.panel.resumeActivatedWorkspace().catch(error => log(`[panel] Could not resume Update: ${(error as Error).message}`));
@@ -67,7 +70,7 @@ process.on('message', message => {
       });
       const address = panel.server.address();
       if (!address || typeof address === 'string') throw new Error('The panel did not open a loopback listener');
-      panel.panel.onRestart = () => send({ type: 'restart' });
+      panel.panel.onRestart = () => send({ type: 'restart', update: !!panel!.panel.pendingUpdateActivation });
       panel.panel.onQuit = () => { send({ type: 'quit' }); void stop(); };
       state = 'active';
       configureOutputRetention({ ledger: cleanupLedgerFile(originalXrbuildHome()), core: panel.panel.repo, workspace: panel.panel.workspace, projects: panel.panel.projects, log });

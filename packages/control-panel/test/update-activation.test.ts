@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { onTeardown } from '@xr-build/test-runner/temp';
 import { loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate } from '../src/update.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
 
@@ -62,4 +63,29 @@ for (const state of ['success', 'stale', 'different-port', 'running-other-port',
     assert.equal(await pendingUpdateWorkspace(f.core.checkout, root, origin('another'), deps), null);
     assert.ok(!f.calls.some(({ args }) => ['fetch', 'ls-remote', 'merge'].includes(args[0]!)));
   }
+});
+
+test('prepared workspace continuation waits for activation and rechecks revisions', async t => {
+  const { createServer } = await import('../src/server.ts');
+  const { freePort } = await import('../src/host-runner.ts');
+  const f = await fixture(t), root = f.workspace.checkout, port = await freePort();
+  const built: string[] = [];
+  const deps = { core: f.core.checkout, git: f.runner, activation: { instanceId: 'original', endpoint: `http://127.0.0.1:${port}` },
+    outputsReady: async (scope: string) => built.includes(scope),
+    rebuild: async (_pluginsOnly: boolean, _ctx: unknown, scope?: string) => { built.push(scope!); return []; } };
+  await f.core.publish(); await f.workspace.publish();
+  assert.equal((await runUpdate(root, f.ctx, deps)).state, 'pending-activation');
+  const server = createServer({ repo: f.core.checkout, workspace: root, port });
+  onTeardown(t, () => server.close());
+  server.panel.updateDeps = deps;
+  await server.panel.rememberUpdateStartup();
+  assert.ok(await server.panel.prepareActivatedWorkspace());
+  assert.deepEqual(built, ['core']);
+  assert.equal(server.panel.jobs.list().some(job => job.title === 'Finish workspace plugins after Update'), false);
+  git(root, 'commit', '--allow-empty', '-qm', 'change after preparation');
+  await server.panel.resumeActivatedWorkspace();
+  const job = server.panel.jobs.list().find(item => item.title === 'Finish workspace plugins after Update');
+  assert.ok(job);
+  await server.panel.jobs.wait(job);
+  assert.deepEqual(built, ['core']);
 });

@@ -1240,6 +1240,7 @@ export class Panel {
   }
 
   rememberUpdateStartup(): Promise<LoadedUpdateRevisions> { return this.updateFeature.rememberUpdateStartup(); }
+  prepareActivatedWorkspace() { return this.updateFeature.prepareActivatedWorkspace(); }
   async resumeActivatedWorkspace(): Promise<void> { await this.updateFeature.resumeActivatedWorkspace(); }
   updateActivation() { return this.updateFeature.updateActivation(); }
   private queueUpdateActivation(jobId: number, result: UpdateResult): void { this.updateFeature.queueUpdateActivation(jobId, result); }
