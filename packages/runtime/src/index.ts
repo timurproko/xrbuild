@@ -361,6 +361,7 @@ export class Runtime {
   private environmentOwned = false;
   /** the Color the last XR frame drew for the Environment, for the headset photo */
   private drawnEnvironment: string | undefined;
+  private drawnPanorama: THREE.Texture | undefined;
   private _controllerSchema: BakedControllerSchema | null = null;
 
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
@@ -1741,7 +1742,8 @@ export class Runtime {
 
   /** The drawn Environment for the headset photo's offscreen eyes, or nothing when the frame drew none. */
   private environmentBackdrop(): ((renderer: THREE.WebGLRenderer, camera: THREE.Camera) => void) | undefined {
-    const color = this.drawnEnvironment;
+    const color = this.drawnEnvironment, panorama = this.drawnPanorama;
+    if (panorama && this.environmentOwned) return (renderer, camera) => this.xrOpaqueBackground.drawPanorama(renderer, camera, panorama);
     return color && this.environmentOwned ? (renderer, camera) => this.xrOpaqueBackground.draw(renderer, camera, new THREE.Color(color)) : undefined;
   }
 
@@ -1783,10 +1785,13 @@ export class Runtime {
       this.xrEnvironment.beforeFrame(this.environmentOwned);
       const environment = this.environmentOwned ? this.xrEnvironment.shown : undefined;
       this.drawnEnvironment = environment;
-      if (opaqueRun || environment) {
+      const panorama = this.environmentOwned ? this.xrEnvironment.shownPanorama : undefined;
+      this.drawnPanorama = panorama;
+      if (opaqueRun || environment || panorama) {
         this.renderer.clippingPlanes = [];
         const color = environment ? new THREE.Color(environment) : background instanceof THREE.Color ? background : this.renderer.getClearColor(new THREE.Color());
-        this.xrOpaqueBackground.draw(this.renderer, this.xrCamera, color);
+        if (panorama) this.xrOpaqueBackground.drawPanorama(this.renderer, this.xrCamera, panorama);
+        else this.xrOpaqueBackground.draw(this.renderer, this.xrCamera, color);
         this.renderer.autoClear = false;
         if (background instanceof THREE.Color) scene.background = null;
       }
@@ -1919,6 +1924,7 @@ export class Runtime {
     if (!this.host && this.renderer.domElement?.dataset) delete this.renderer.domElement.dataset.previewVideoLayout;
     this.immersiveRun?.dispose(); this.immersiveRun = null;
     this.xrHandStream.dispose();
+    this.xrEnvironment.dispose();
     this.xrOpaqueBackground.dispose();
     this.nativeRecordedInput?.dispose(); this.nativeMouse?.dispose(); this.nativeHands?.dispose();
     this.offIconControls?.(); this.offIconServing?.();

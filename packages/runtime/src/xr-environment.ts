@@ -1,9 +1,29 @@
 // What Headset VR shows behind the app: its own background (no choice) or a solid Color.
 // The panel stamps the saved choice into the page (`environment` of `__APP_XR_INPUTS__`) and, during a Run, changes it live.
+import type { Texture } from 'three';
 import { isPointerColor } from './pointer-look.ts';
 
+export const ENVIRONMENT_PRESETS = Object.freeze([
+  { id: 'studio', label: 'Studio', file: 'studio.hdr' },
+  { id: 'overcast', label: 'Overcast field', file: 'overcast.hdr' },
+  { id: 'coast', label: 'Coastal dusk', file: 'coast.hdr' },
+] as const);
+export type EnvironmentPresetId = typeof ENVIRONMENT_PRESETS[number]['id'];
+export const ENVIRONMENT_FOLDER = 'xr-environments';
 export type EnvironmentChoice = { color: string };
+export type HdrEnvironmentChoice = { view: 'hdr'; preset: EnvironmentPresetId; color?: string };
 export const isEnvironmentColor = isPointerColor;
+
+async function loadPanorama(url: string): Promise<Texture> {
+  const [THREE, { RGBELoader }] = await Promise.all([import('three'), import('three/examples/jsm/loaders/RGBELoader.js')]);
+  const texture = await new RGBELoader().setDataType(THREE.HalfFloatType).loadAsync(url);
+  texture.mapping = THREE.EquirectangularReflectionMapping;
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  return texture;
+}
 
 /** A stored or stamped choice, or undefined when it has no usable color, which keeps the app's own look. A View type or preset an older build saved is ignored. */
 export function resolveEnvironment(value: unknown): EnvironmentChoice | undefined {
@@ -37,9 +57,36 @@ export class XrEnvironment {
   private readonly retired = new Set<string>();
   private started = 0;
   private inSession = false;
+  private panorama: Texture | undefined;
+  private readyPanorama: Texture | undefined;
+  private panoramaGeneration = 0;
+  private panoramaHidden = false;
+  private readonly loadPanorama: (url: string) => Promise<Texture>;
 
-  enter(choice: EnvironmentChoice | undefined): void { this.color = this.known = choice?.color; }
+  constructor(options: { loadPanorama?: (url: string) => Promise<Texture> } = {}) { this.loadPanorama = options.loadPanorama ?? loadPanorama; }
+
+  enter(choice: EnvironmentChoice | HdrEnvironmentChoice | undefined): void {
+    this.dispose();
+    this.color = this.known = choice?.color;
+    if (choice && 'view' in choice && choice.view === 'hdr') {
+      const generation = ++this.panoramaGeneration;
+      const file = ENVIRONMENT_PRESETS.find(preset => preset.id === choice.preset)!.file;
+      const base = typeof document === 'undefined' ? 'http://localhost/' : document.baseURI;
+      void this.loadPanorama(new URL(`${ENVIRONMENT_FOLDER}/${file}`, base).href).then(texture => {
+        if (generation !== this.panoramaGeneration) { texture.dispose(); return; }
+        this.readyPanorama = texture;
+      }, () => {});
+    }
+  }
   get shown(): string | undefined { return this.color; }
+  get shownPanorama(): Texture | undefined { return this.panoramaHidden ? undefined : this.panorama; }
+
+  dispose(): void {
+    this.panoramaGeneration++;
+    this.panorama?.dispose();
+    if (this.readyPanorama !== this.panorama) this.readyPanorama?.dispose();
+    this.panorama = this.readyPanorama = undefined;
+  }
 
   /** The session the host is counting has begun here (after this page reported it). */
   sessionStarted(): void { this.started++; this.inSession = true; this.show(); }
@@ -57,7 +104,7 @@ export class XrEnvironment {
     if (at < 0) return;
     this.settledAt = performance.now();
     const [entry] = this.awaiting.splice(0, at + 1).slice(-1);
-    if (accepted) this.known = entry!.color;
+    if (accepted) { this.dispose(); this.known = entry!.color; }
     this.show();
   }
 
@@ -66,12 +113,14 @@ export class XrEnvironment {
     const newest = this.awaiting.at(-1);
     const live = this.inSession && newest && newest.session === this.started && performance.now() <= newest.until;
     this.color = live ? newest.color : this.known;
+    this.panoramaHidden = !!live;
   }
 
   /** What one poll read. A reply of another session changes nothing: neither its pick nor its omission. */
   reply(reply: EnvironmentReply): void {
     if (!this.inSession || reply.session !== 2 * this.started - 1) return;
     if (reply.confirmed && reply.polledAt >= this.settledAt) {
+      this.dispose();
       this.known = reply.confirmed.color;
       const at = this.awaiting.findIndex(entry => entry.requestId === reply.confirmed!.requestId);
       if (at >= 0) this.awaiting.splice(0, at + 1);
@@ -92,7 +141,14 @@ export class XrEnvironment {
   beforeFrame(owned: boolean): void {
     this.show();
     if (this.wanted && performance.now() > this.wanted.until) this.drop();
-    if (owned && this.wanted) this.color = this.wanted.color;
+    if (owned && this.wanted) {
+      this.panoramaHidden = true;
+      this.color = this.wanted.color;
+    } else if (owned && this.readyPanorama) {
+      this.panorama?.dispose();
+      this.panorama = this.readyPanorama;
+      this.readyPanorama = undefined;
+    }
   }
 
   afterFrame(report: (stage: string) => void, owned: boolean): void {

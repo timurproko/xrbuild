@@ -22,6 +22,26 @@ void main() {
     blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneFactor,
     blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.ZeroFactor,
   });
+  // One texture sample per pixel in each eye: the view direction of the pixel, mapped onto the equirectangular panorama.
+  private readonly panoramaMaterial = new THREE.ShaderMaterial({
+    uniforms: { map: { value: null as THREE.Texture | null } },
+    vertexShader: `varying vec3 vDirection;
+void main() {
+  vec4 view = inverse(projectionMatrix) * vec4(position.xy, 1.0, 1.0);
+  vDirection = transpose(mat3(viewMatrix)) * view.xyz;
+  gl_Position = vec4(position.xy, 1.0, 1.0);
+}`,
+    fragmentShader: `uniform sampler2D map;
+varying vec3 vDirection;
+void main() {
+  vec3 d = normalize(vDirection);
+  vec2 uv = vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5);
+  gl_FragColor = vec4(texture2D(map, uv).rgb, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`,
+    depthTest: false, depthWrite: false,
+  });
   private readonly mesh = new THREE.Mesh(this.geometry, this.material);
 
   constructor() { this.mesh.frustumCulled = false; this.scene.add(this.mesh); }
@@ -31,10 +51,16 @@ void main() {
     renderer.render(this.scene, camera);
   }
 
+  drawPanorama(renderer: THREE.WebGLRenderer, camera: THREE.Camera, texture: THREE.Texture): void {
+    this.panoramaMaterial.uniforms.map.value = texture;
+    this.mesh.material = this.panoramaMaterial;
+    try { renderer.render(this.scene, camera); } finally { this.mesh.material = this.material; }
+  }
+
   seal(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
     this.mesh.material = this.sealMaterial;
     try { renderer.render(this.scene, camera); } finally { this.mesh.material = this.material; }
   }
 
-  dispose(): void { this.geometry.dispose(); this.material.dispose(); this.sealMaterial.dispose(); }
+  dispose(): void { this.geometry.dispose(); this.material.dispose(); this.sealMaterial.dispose(); this.panoramaMaterial.dispose(); }
 }
