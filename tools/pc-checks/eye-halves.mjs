@@ -75,7 +75,7 @@ export function readVideoEye(rgb) {
   return first === 'magenta' && second === 'cyan' ? 'left' : first === 'cyan' && second === 'magenta' ? 'right' : null;
 }
 /**
- * Where the two test-only eye boxes landed (EYE_MARKER_COLORS in xr-eye-capture.ts: magenta for the left eye, cyan for the right):
+ * Where the two test-only eye boxes landed (EYE_MARKER_COLORS in eye-marker-colors.ts: magenta for the left eye, cyan for the right):
  * how many pixels of each colour each half holds. A real left/right route puts magenta only in the left half and cyan only in the right.
  */
 export function readEyeMarkers(bytes) {

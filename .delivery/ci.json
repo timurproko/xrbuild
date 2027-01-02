@@ -98,6 +98,10 @@
     "packages/control-panel/test/hands-page-components.test.ts": [
       "packages/control-panel/ui/**"
     ],
+    "packages/control-panel/test/hands-sdk.test.ts": [
+      "packages/runtime/src/**",
+      "packages/control-panel/src/platform/static.ts"
+    ],
     "packages/control-panel/test/hands-state-replace.test.ts": [],
     "packages/control-panel/test/headset-dev-gateway-browser.test.ts": [],
     "packages/control-panel/test/headset-eye-capture.test.ts": [],
