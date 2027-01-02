@@ -43,7 +43,7 @@ export async function environmentCheck(run, options, { step, begin, withRelaunch
         loadMs = after.headset.environmentLoadMs ?? null;
         if (variant.id === 'studio' && answer && !next.moved()) {
           run.wear?.begin();
-          try { look = await ask('Put on the headset. Is HDR visible in both eyes?', ['Yes', 'No', 'Could not tell']); }
+          try { look = await ask('Put on the headset. Is HDR visible in both eyes?', ['Yes', 'No']); }
           finally { run.wear?.end(); }
           if (!same(await run.state(), run, owner)) look = null;
         }
@@ -54,7 +54,7 @@ export async function environmentCheck(run, options, { step, begin, withRelaunch
     if (!reading({ frames })) missing.push(`${variant.label}: frame times missing.`);
     if (variant.id === 'studio' && !Number.isFinite(loadMs)) missing.push('HDR load time missing.');
     if (look === 'No') faults.push(`${variant.label}: not visible in both eyes.`);
-    if (variant.id === 'studio' && (!look || look === 'Could not tell')) missing.push('HDR visual check missing.');
+    if (variant.id === 'studio' && !look) missing.push('HDR visual check missing.');
     if (row.movedOn || signal?.aborted) break;
   }
   if (rows.length < variants.length) missing.push('Both variants were not measured.');

@@ -6,11 +6,11 @@ import { stageEnvironmentAssets } from './environment-assets.ts';
 import { REPO } from './env.ts';
 import type { Job, JobRunner } from './jobs.ts';
 import type { Project } from './projects.ts';
-import type { PackageBuildRequest } from './features/packaging/contracts.ts';
+import type { RunSettingsReceipt } from './run-operation-snapshot.ts';
 
 export type EnvironmentPackage = { apk: string; sha256: string; bytes: number; source: string; pair: string };
 type Ports = { port: number; workspace: string; findProject(id: string): Promise<Project>; digest(id: string): Promise<string | null>;
-  build(project: Project, options: PackageBuildRequest): Promise<Job>; jobs: Pick<JobRunner, 'wait' | 'cancel'>; request?: typeof panelRequest };
+  build(project: Project, options: { receipt: RunSettingsReceipt; version: string; testEnvironment?: import('@app/runtime/core').EnvironmentPresetId }): Promise<Job>; jobs: Pick<JobRunner, 'wait' | 'cancel'>; request?: typeof panelRequest };
 const encode = (id: string) => id.split('/').map(encodeURIComponent).join('/');
 
 export async function buildEnvironmentPackage(ports: Ports, app: string, source: string, pair: string, variant: 'color' | 'hdr', log: (line: string) => void, signal: AbortSignal): Promise<EnvironmentPackage> {

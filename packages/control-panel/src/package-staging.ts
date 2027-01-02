@@ -251,7 +251,7 @@ export async function stageResolvedInputs(closure: Awaited<ReturnType<typeof res
   // Realistic controller models ship only in headset builds that draw them: the vendored files, licence, notice and manifest.
   const controllerModels = options.headsetInputs?.controllers && options.headsetInputs.controllerModels === 'realistic'
     ? await stageControllerModels(path.join(folder, 'app')) : [];
-  const environment = options.headsetInputs?.mode === 'vr' && options.headsetInputs.testEnvironment ? await stageEnvironmentAssets(path.join(folder, 'app'), { presets: [options.headsetInputs.testEnvironment] }) : [];
+  const environment = options.headsetInputs?.mode === 'vr' && options.headsetInputs.testEnvironment && options.headsetInputs.testEnvironment !== 'color' ? await stageEnvironmentAssets(path.join(folder, 'app'), { presets: [options.headsetInputs.testEnvironment] }) : [];
   if (controllerModels.length) options.log(`controller models: ${controllerModels.length} files, ${controllerModels.reduce((sum, f) => sum + f.size, 0).toLocaleString('en-US')} bytes`);
   if (runtime) await copyContent(runtime, path.join(folder, 'runtime'), options.signal, copying);
   let meshManifest = closure.mesh?.manifest, meshArchive: { sha256: string } | undefined;

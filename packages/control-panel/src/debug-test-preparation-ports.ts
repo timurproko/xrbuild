@@ -8,7 +8,7 @@ import type { HeadsetConnection, HeadsetLink, HeadsetStatus } from './headset-ad
 import type { Job, JobRunner } from './jobs.ts';
 import type { Manifest, Project } from './projects.ts';
 import { buildEnvironmentPackage } from './environment-preparation.ts';
-import type { PackageBuildRequest } from './features/packaging/contracts.ts';
+import type { RunSettingsReceipt } from './run-operation-snapshot.ts';
 import type { PreparationPorts } from './debug-test-preparation.ts';
 
 const exec = promisify(execFile);
@@ -18,7 +18,7 @@ type PanelParts = {
   editableManifest(p: Project): Manifest;
   rebuild: { browserBuild: { buildInputsOf(p: Project, m: Manifest): Promise<BuildInputs> } };
   jobs: Pick<JobRunner, 'on' | 'off' | 'wait' | 'cancel'>;
-  packageBuild(project: Project, options: PackageBuildRequest): Promise<Job>;
+  packageBuild(project: Project, options: { receipt: RunSettingsReceipt; version: string; testEnvironment?: import('@app/runtime/core').EnvironmentPresetId }): Promise<Job>;
   headsetStatus(connection: HeadsetConnection, fresh?: boolean): Promise<HeadsetStatus>;
   headsetAdb(): Promise<HeadsetLink>;
   startJob(...args: Parameters<JobRunner['start']>): Job;
