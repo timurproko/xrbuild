@@ -12,6 +12,7 @@ const chrome = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_M
 test('shared helper copy is sentence-cased and punctuated', () => {
   assert.equal(sentenceText('stationary, motion or invalid'), 'Stationary, motion or invalid.');
   assert.equal(sentenceText('integer: 1 or 2.'), 'Integer: 1 or 2.');
+  assert.equal(sentenceText('100% is the room as it is'), '100% is the room as it is.', 'a leading number keeps the next word as written');
 });
 
 // Intent: the Dot style's preview is a filled circle as wide as the Ring preview's outer edge.
