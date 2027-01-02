@@ -87,7 +87,7 @@ Every wait says nothing is needed from you and counts down with no buttons. The 
 
 ### Recorder video
 
-**Recorder video → Video** compares the offered formats in 2D and 3D in one saved log. On Station, the prepared test copy draws opposite magenta/cyan patterns in the two eyes; ordinary runs and packages never draw them. The check identifies the eye from a decoded frame of each 3D format clip: known left passes, known right fails, and an unclear or unread marker is **Not proven** (Incomplete). This establishes what the sampled frame shows, not which eye every frame or an ordinary clip contains. Size, codec, cadence and seek are checked separately, as are clips saved by resize and app close.
+**Recorder video → Video** compares the offered formats in 2D and 3D in one saved log. On Station, the prepared test copy draws opposite magenta/cyan patterns in the two eyes; ordinary runs and packages never draw them. The check identifies the eye from a decoded frame of each 3D format clip: known left passes, known right fails, and an unclear or unread marker is **Not proven** (Incomplete). This establishes what the sampled frame shows, not which eye every frame or an ordinary clip contains. Size, codec, cadence and seek are checked separately, as are clips saved by resize and app close. A clip's size is compared with the page the host presents, as its log names it: a 2D clip holds the whole page and a 3D clip its left half, one eye. The size the app draws at is smaller with a lower Render scale or Eye width Panel; each page rate line gives both, and neither changes the clip. When the same cause fails several clips, the run's reason says it once and names each clip, and Output lists each fault.
 
 ### Headset stereo photos
 

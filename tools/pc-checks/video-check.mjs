@@ -1,20 +1,30 @@
 import { probeClip, toolsBeside, describeProbe, describeSource, describeEye } from './clip-probe.mjs';
-import { media, unanswered } from './recording-reads.mjs';
+import { media as readMedia, unanswered } from './recording-reads.mjs';
 
 const ROUTE = '/api/screenshots/';
 const FORMATS = ['h264', 'hevc', 'av1'];
 const RATE = [4, 6], RESIZE = [2, 2], END = 3, POLLS = 10;
 export const videoWaits = FORMATS.length * 2 * (RATE[0] + RATE[1]) + RESIZE[0] + RESIZE[1] + END + (2 + 2) * (POLLS - 1) / 2;
+/** The steps videoCheck names when every format is offered: Open app, then each display mode and its formats. */
+export const videoSteps = 1 + 2 * (1 + FORMATS.length);
 
-export async function videoCheck(run, { step, api, sleep, checkSignal }) {
+/**
+ * The picture a clip holds, against which its coded size is compared: the page the host presents (state.page), whole in
+ * 2D and its left eye in 3D. The size the page reports drawing at (status eyeW/eyeH) is smaller under Render scale and
+ * Eye width Panel, and stretched over that page, so it is never the clip's size.
+ */
+export const pictureOf = page => page ? { width: page.stereo ? Math.floor(page.width / 2) : page.width, height: page.height } : null;
+
+export async function videoCheck(run, { step, api, sleep, checkSignal, media = readMedia, probe = probeClip }) {
   const results = [], faults = [], missing = [], seen = new Set();
   const note = (line, findings = results) => { if (findings !== results) findings.push(line); results.push(line); };
   const gap = text => note(text, missing), fail = text => note(text, faults);
   const call = (method, route, body, ms = 5000) => api(run.port, method, route, body, ms);
   const read = route => call('GET', route).catch(() => null);
   const library = async () => { const row = await read(ROUTE + 'list'); return Array.isArray(row?.videos) ? row : null; };
-  const status = async () => (await read('/api/run/state'))?.status;
-  const shape = s => s ? `${s.stereo}/${s.eyeW}/${s.eyeH}` : null;
+  // The host's status with the page it presents, which only its log names.
+  const status = async () => { const state = await read('/api/run/state'); return state?.status ? { ...state.status, page: state.page ?? null } : undefined; };
+  const shape = s => s?.page ? `${s.page.stereo}/${s.page.width}/${s.page.height}` : null;
   const listed = (row, id) => row?.videos.find(v => v.id === id);
   const active = (row, id) => row?.video?.id === id && row.video.phase === 'recording' && !listed(row, id);
   const poll = async (read, ready) => {
@@ -46,7 +56,7 @@ export async function videoCheck(run, { step, api, sleep, checkSignal }) {
   for (const [mode, flat] of [['2D', true], ['3D', false]]) {
     if (stop || !formats.length) break;
     step(`Display: ${mode}`);
-    const ready = s => s?.stereo === !flat && s.eyeW > 0 && s.eyeH > 0;
+    const ready = s => s?.page?.stereo === !flat && s.page.width > 0 && s.page.height > 0;
     const shown = await view(flat) ? await poll(status, ready) : null;
     if (!ready(shown)) { gap(`Video ${mode}: display mode not observed.`); continue; }
     compared = true;
@@ -90,13 +100,14 @@ export async function videoCheck(run, { step, api, sleep, checkSignal }) {
     if (trigger === 'app end') {
       if (!await run.stopRun().catch(() => false)) { gap(`${tag}: the check did not close the app.`); stop = true; return; }
     } else if (trigger === 'resize') {
-      if (!current || !await view(!!current.stereo)) { gap(`${tag}: no display change observed.`); stop = true; return; }
+      if (!current?.page || !await view(current.page.stereo)) { gap(`${tag}: no display change observed.`); stop = true; return; }
       await sleep(RESIZE[1] * 1000);
       const changed = await status();
       if (!changed || shape(changed) === shape(current)) { gap(`${tag}: no display change observed.`); stop = true; return; }
     } else {
       const rate = value => value === null ? 'unread' : value.toFixed(1);
-      note(`${tag} page rate: ${rate(off)} off, ${rate(on)} on (fps)${off === null || on === null ? '' : `, change ${(on - off).toFixed(1)}`}; ${shown.eyeW}x${shown.eyeH} per eye.`);
+      const picture = pictureOf(shown.page), drawn = shown.eyeW > 0 && shown.eyeH > 0 ? `, drawn ${shown.eyeW}x${shown.eyeH}` : '';
+      note(`${tag} page rate: ${rate(off)} off, ${rate(on)} on (fps)${off === null || on === null ? '' : `, change ${(on - off).toFixed(1)}`}; picture ${picture.width}x${picture.height}${drawn} per eye.`);
       if (off === null || on === null) gap(`${tag}: page rate not observed.`);
       if (!current || shape(shown) !== shape(current)) gap(`${tag}: display size or mode did not hold.`);
       try { await call('POST', ROUTE + 'video-stop', {}, 20_000); }
@@ -108,7 +119,7 @@ export async function videoCheck(run, { step, api, sleep, checkSignal }) {
     if (trigger === 'resize' && (clip.state !== 'partial' || !/size/i.test(clip.reason ?? ''))) fail(`${tag}: no partial clip naming the size change.`);
     if (trigger === 'app end' && saved.videos.filter(entry => !listed(before, entry.id)).length !== 1) fail(`${tag}: more than one new clip.`);
     note(`${tag}: saved ${clip.state}, ${(clip.durationMs / 1000).toFixed(1)} s, ${clip.width}x${clip.height}${clip.reason ? ` (${clip.reason})` : ''}.`);
-    await readBack(tag, clip, format, shown ? shape(shown) === shape(current) ? shown : null : current, shown?.stereo);
+    await readBack(tag, clip, format, shown ? shape(shown) === shape(current) ? shown : null : current, shown?.page.stereo);
   }
 
   async function readBack(tag, clip, format, shown, stereo) {
@@ -128,11 +139,11 @@ export async function videoCheck(run, { step, api, sleep, checkSignal }) {
       if (range.status !== 206 || !range.bytes.equals(bytes.subarray(0, 1024))) fail(`${tag}: range differs from stored bytes.`);
       else note(`${tag}: byte range matches stored bytes.`);
     }
-    const readEye = run.copy && shown?.stereo && stereo && clip.platform === 'station';
-    const source = host?.exe ? await Promise.resolve().then(() => probeClip(toolsBeside(host.exe), bytes, checkSignal(20_000), readEye)).catch(error => ({ error: error.message, unavailable: true })) : { error: 'No decoder', unavailable: true };
+    const readEye = run.copy && shown?.page?.stereo && stereo && clip.platform === 'station';
+    const source = host?.exe ? await Promise.resolve().then(() => probe(toolsBeside(host.exe), bytes, checkSignal(20_000), readEye)).catch(error => ({ error: error.message, unavailable: true })) : { error: 'No decoder', unavailable: true };
     if (source.error) (source.unavailable ? gap : fail)(`${tag} decoded: ${source.error}.`);
     else {
-      results.push(...describeSource(tag, { format, dropped: clip.dropped, ...(shown ? { width: shown.eyeW, height: shown.eyeH } : {}) }, source, faults));
+      results.push(...describeSource(tag, { format, dropped: clip.dropped, ...pictureOf(shown?.page) }, source, faults));
       results.push(...describeProbe(tag, clip, source, faults, missing));
     }
     if (stereo) results.push(describeEye(tag, source.marker, faults, missing));

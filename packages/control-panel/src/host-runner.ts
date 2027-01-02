@@ -33,7 +33,7 @@ import { GOVERNOR_TUNING, type GovernorTuning } from '../ui/shared/models/frame-
 import { HandTimelineStore, handTimelineEnvironment } from './hand-timeline.ts';
 import { appSettingsLaunchParameters, closeButtonLaunchParameters, renderingLaunchParameters } from '@app/runtime';
 import type { RunMode, HostStatusLine, ForeignHost, RunState, PreviewRequest, RunRequest } from './host-status.ts';
-import { hostLaunchArgs, SCREENSHOT_TIMEOUT_MS, PLACEMENT_TIMEOUT_MS, PLACEMENT_MARK, PlacementWait, EXIT_ALREADY_RUNNING, parseHostLine, LaunchWait, FIRST_STATUS_TIMEOUT_MS, PAGE_LOAD_GRACE_MS, hostFailureNote, hostLaunchFailure, pageLoadError, type HostFailureNotes } from './host-status.ts';
+import { hostLaunchArgs, SCREENSHOT_TIMEOUT_MS, PLACEMENT_TIMEOUT_MS, PLACEMENT_MARK, PlacementWait, EXIT_ALREADY_RUNNING, parseHostLine, hostPage, LaunchWait, FIRST_STATUS_TIMEOUT_MS, PAGE_LOAD_GRACE_MS, hostFailureNote, hostLaunchFailure, pageLoadError, type HostFailureNotes } from './host-status.ts';
 import type { AppliedPauseExchange, AppliedPauseRun } from './host-channel.ts';
 import { sendSetView, sendSetCameras, sendSetProjection, sendSetPause, SET_APPLIED_PAUSE, APPLIED_PAUSE_STATUS, appliedPauseAuthority, exchangeAppliedPause, confirmGovernorCommand } from './host-channel.ts';
 import type { HostClip } from './host-video.ts';
@@ -252,7 +252,7 @@ export class HostRunner extends EventEmitter {
     this.log = [];
     req.headsetTiming?.attach(line => { if (current()) this.note(line); });
     req.headsetTiming?.mark('runner reserved');
-    this.set({ platform: req.screenshotPlatform, capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, headset: req.headsetCleanup ? { stage: 'opening', pageLoaded: false, frameReady: false } : undefined, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ platform: req.screenshotPlatform, capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, headset: req.headsetCleanup ? { stage: 'opening', pageLoaded: false, frameReady: false } : undefined, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, page: null, warning: null, foreign: [] });
     // After the new run's state: the page empties its log when a run starts, so a notice sent before it would vanish.
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
     try {
@@ -335,7 +335,7 @@ export class HostRunner extends EventEmitter {
     const launch = this.launch = new LaunchWait();
     this.notes = {}; this.runningSinceMs = null; this.endReason = null;
     this.log = [];
-    this.set({ platform: req.screenshotPlatform, capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: req.debugLayoutIds, handPresetId: req.handPolicy === 'native' ? req.handPresetId : undefined, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ platform: req.screenshotPlatform, capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: req.debugLayoutIds, handPresetId: req.handPolicy === 'native' ? req.handPresetId : undefined, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, page: null, warning: null, foreign: [] });
     // After the new run's state: the page empties its log when a run starts, so a notice sent before it would vanish.
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
     try {
@@ -513,6 +513,8 @@ export class HostRunner extends EventEmitter {
         // Status lines arrive about once a second, but a preparing step can be quiet for longer.
         if (this.s.status) { this.s = { ...this.s, status: { ...this.s.status, handText: text } }; this.emit('status', this.s.status); }
       }
+      const page = hostPage(m.text);
+      if (page) this.set({ page });
       this.addLog(m.text);
       hostFailureNote(m.text, this.notes);
       const loadError = pageLoadError(m.text);

@@ -55,6 +55,18 @@ const RUNTIME = 'xr-build-dev', ADB = 'platform-tools', PRESETS = 'hands-presets
 const RUNTIME_LABEL = 'XR Build Dev on the Quest', ADB_LABEL = 'Android platform-tools (adb)', PRESETS_LABEL = 'At least two saved Hands presets', RECORDING_LABEL = 'Camera recording';
 /** A preparation row's button, as Play's refusal names it. */
 const VERBS = { build: 'Build', prepare: 'Prepare', install: 'Install', verify: 'Verify', setup: 'Set up' } as const;
+/** A failed run's reason: faults giving one cause for several parts of one subject ("Video h264 2D: …", "Video resize: …")
+ * read as one sentence naming each part, so a cause that repeats is said once. */
+export function faultSummary(faults: string[]) {
+  const lines: { text: string; subject?: string; cause?: string; parts: string[] }[] = [];
+  for (const text of faults) {
+    const [, subject, part, cause] = /^(\S+) ([^:]+): (.+)$/s.exec(text) ?? [];
+    const same = subject ? lines.find(line => line.subject === subject && line.cause === cause) : undefined;
+    if (same) same.parts.push(part);
+    else lines.push({ text, subject, cause, parts: subject ? [part] : [] });
+  }
+  return lines.map(({ text, subject, cause, parts }) => parts.length > 1 ? `${subject} ${parts.join(', ')}: ${cause}` : text).join(' ');
+}
 /** A failure's first line in a few words, with folder paths reduced to their last name. */
 export const shortReason = (text: string) => {
   const line = (text.split(/\r?\n/).find(part => part.trim()) ?? '').trim().replace(/(?:[A-Za-z]:)?[\\/](?:[^\s'"`\\/]+[\\/])+([^\\/\s'"`]+)/g, '$1');
@@ -280,6 +292,12 @@ export class DebugTests {
     let writes = Promise.resolve(), journalError: unknown, incomplete = false, finalizing = false;
     // What the check found broken in what it tested, each as a short sentence: any one makes the run failed, not incomplete.
     const faults: string[] = [], fault = (text: string | null) => { if (text && !faults.includes(text)) faults.push(text); };
+    // The reason says a repeated cause once; Output keeps each fault it stands for.
+    const failedWith = () => {
+      const reason = faultSummary(faults);
+      if (reason !== faults.join(' ')) for (const text of faults) this.ports.log(`${run.check}: ${text}`);
+      return reason;
+    };
     // What the check took that is not a valid reading, each as a short sentence: the run's reason when it reads incomplete.
     const gaps: string[] = [];
     const startedParts: string[] = [], bench = ['turn','tune'].includes(familyOf(run.check));
@@ -397,7 +415,7 @@ export class DebugTests {
           if (!bench && run.current) complete(run.current);
           if (!parts.every(p=>run.completed.includes(p.id))) incomplete = true;
           run.outcome = faults.length ? 'failed' : incomplete ? 'incomplete' : 'recorded';
-          run.instruction = faults.length ? faults.join(' ') : incomplete ? gaps.join(' ') || 'Required observations are missing.' : 'Measurements recorded.'; break;
+          run.instruction = faults.length ? failedWith() : incomplete ? gaps.join(' ') || 'Required observations are missing.' : 'Measurements recorded.'; break;
         } catch (error) {
           signal.throwIfAborted();
           const reason = (error as Error).message; run.diagnostic = reason; run.instruction = reason; update('failed');
@@ -411,7 +429,7 @@ export class DebugTests {
       }
     } catch (error) {
       run.outcome = cancelled.aborted ? 'stopped' : faults.length ? 'failed' : play.work.aborted ? 'incomplete' : 'failed';
-      run.instruction = cancelled.aborted ? 'Stopped.' : faults.length ? faults.join(' ') : play.work.aborted ? [...gaps, 'The time limit left readings incomplete.'].join(' ') : (error as Error).message;
+      run.instruction = cancelled.aborted ? 'Stopped.' : faults.length ? failedWith() : play.work.aborted ? [...gaps, 'The time limit left readings incomplete.'].join(' ') : (error as Error).message;
       // A failure the check gives under its steps (App launch's, after all of them ran) marks those steps, not the last one.
       const under = ((error as { faults?: Finding[] }).faults ?? []).map(placed).filter(({ part }) => parts.some(p=>p.id === part));
       for (const { part } of under) found(part, 'failed');
