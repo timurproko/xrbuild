@@ -44,7 +44,7 @@ test('the log says the original stays on the headset and decides neither an eye 
   // The saved log's own path filter must keep every line that names a file.
   for (const line of probeLines('MR clip', { ...probe(), folder: 'media/c-1' })) assert.equal(diagnosticText(line), line);
   assert.match(lines, /Stereo tag: left-right/);
-  assert.match(lines, /Eyes and room: not decided by the test; look at the kept frame/);
+  assert.match(lines, /Eyes and room: not decided by the test/);
   assert.doesNotMatch(lines, /removed|one view|both eyes|room: likely/i);
 });
 
@@ -55,6 +55,7 @@ test('a copy and a frame are named only while they are on disk', () => {
     const here = probeLines('c', { ...probe({ files: [file({ path: path.join(dir, 'Video-1.mp4'), frame: path.join(dir, 'Video-1.png') })] }), folder: 'media/c-1' }).join('\n');
     assert.match(here, /Copy in this result: media\/c-1\/Video-1\.mp4/);
     assert.match(here, /Frame in this result: media\/c-1\/Video-1\.png/);
+    assert.match(here, /look at the kept frame/);
     const gone = probeLines('c', { ...probe({ files: [file({ path: path.join(dir, 'missing.mp4'), frame: path.join(dir, 'missing.png') })] }), folder: 'media/c-1' }).join('\n');
     assert.doesNotMatch(gone, /Copy in this result|Frame in this result/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -64,6 +65,14 @@ test('the ending says Stop only when the recorder was read as off', () => {
   assert.match(probeLines('c', probe()).join('\n'), /Ended: by Stop after/);
   assert.match(probeLines('c', probe({ endedBy: 'unconfirmed' })).join('\n'), /Ended: Stop sent, recorder not read as off/);
   assert.doesNotMatch(probeLines('c', probe({ endedBy: 'unconfirmed' })).join('\n'), /Ended: by Stop/);
+});
+
+test('the ending does not credit a refused Stop, and the frame hint appears only for a kept frame', () => {
+  assert.match(probeLines('c', probe({ endedBy: 'idle' })).join('\n'), /Ended: recorder read as off, but the Stop reply was not an acceptance/);
+  assert.doesNotMatch(probeLines('c', probe({ endedBy: 'idle' })).join('\n'), /Ended: by Stop/);
+  const none = probeLines('c', probe()).join('\n');
+  assert.doesNotMatch(none, /look at the kept frame/);
+  assert.match(none, /no frame was kept to look at/);
 });
 
 test('playback is decoded, failed or unverified, and a header alone is never called playing', () => {

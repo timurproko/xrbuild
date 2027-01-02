@@ -40,7 +40,7 @@ export function probeLines(label, probe) {
   if (probe.recorder) lines.push(`      Recorder property, last read: ${probe.recorder}`);
   if (probe.fault) lines.push(`      Result: ${probe.fault}`);
   if (probe.used) lines.push(`      Start: ${probe.used}, recording seen after ${s(probe.startMs)}`);
-  if (probe.endedBy) lines.push(`      Ended: ${{ stop: 'by Stop', itself: 'by the service itself', lost: 'recorder unreadable', aborted: 'test ended', unconfirmed: 'Stop sent, recorder not read as off' }[probe.endedBy]} after ${s(probe.recordedMs)}`);
+  if (probe.endedBy) lines.push(`      Ended: ${{ stop: 'by Stop', itself: 'by the service itself', lost: 'recorder unreadable', aborted: 'test ended', unconfirmed: 'Stop sent, recorder not read as off', idle: 'recorder read as off, but the Stop reply was not an acceptance' }[probe.endedBy]} after ${s(probe.recordedMs)}`);
   if (probe.stopAnswer) lines.push(`      Stop: ${probe.stopAnswer}; waited ${s(probe.stopMs)} for the file to settle`);
   for (const file of probe.files) {
     const item = file.clip;
@@ -51,7 +51,7 @@ export function probeLines(label, probe) {
     if (!item) continue;
     lines.push(`      Playback: ${item.playback === 'decoded' ? 'decoded (first 20 s, FFmpeg)' : item.playback === 'failed' ? `failed, ${item.problem ?? 'FFmpeg refused it'}` : `unverified, ${item.problem ?? 'the tools did not finish'}`}`);
     if (item.width) lines.push(`      Size: ${item.width}x${item.height}`, `      Frame rate: ${item.fps ?? 'unread'} fps`, `      Length: ${s(item.durationMs)}`,
-      `      Tracks: ${item.tracks?.join(', ') ?? 'unread'}`, `      Stereo tag: ${item.stereo ?? 'none'}`, '      Eyes and room: not decided by the test; look at the kept frame');
+      `      Tracks: ${item.tracks?.join(', ') ?? 'unread'}`, `      Stereo tag: ${item.stereo ?? 'none'}`, onDisk(file.frame) ? '      Eyes and room: not decided by the test; look at the kept frame' : '      Eyes and room: not decided by the test, and no frame was kept to look at');
     if (onDisk(file.frame)) lines.push(`      Frame in this result: ${probe.folder ? `${probe.folder}/` : ''}${file.name.replace(/\.mp4$/i, '')}.png`);
     else if (file.frameProblem) lines.push(`      Frame: ${file.frameProblem}`);
   }

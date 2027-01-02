@@ -14,6 +14,10 @@ export class StandInCapture {
   /** The service accepts a start and records nothing. */
   silent = false;
   stopRefused = false;
+  /** The service answers Stop with an error and records on until something else ends it. */
+  stopErrors = false;
+  /** The next size read fails, as a dropped link would. */
+  statFailsNext = false;
   /** The start is accepted and the recording begins, but the reply never arrives: adb timed out. */
   startTimesOut = false;
   /** The Nth folder listing (1 is the first) fails, as a dropped link would. */
@@ -74,6 +78,7 @@ export class StandInCapture {
     if (program === 'stat') {
       const name = flags.at(-1)!.replaceAll("'", '').replace(`${VIDEO_FOLDER}/`, ''), file = this.files.get(name);
       if (!file) return fail('stat: No such file');
+      if (this.statFailsNext) { this.statFailsNext = false; return fail('stat: transport error'); }
       if (this.growing || this.recording && !this.frozen) this.files.set(name, Buffer.concat([file, Buffer.alloc(16)]));
       return ok(`${this.files.get(name)!.length}\r\n`);
     }
@@ -86,7 +91,7 @@ export class StandInCapture {
         if (this.startTimesOut) return { code: -1, stdout: '', stderr: '', transportFailure: 'timeout' };
         return ok('Starting service: Intent { act=START_INTERNAL_CAPTURE_TO_DISK }\r\n');
       }
-      if (flags.includes('STOP_INTERNAL_CAPTURE_TO_DISK')) { if (!this.stopRefused) this.recording = false; return ok('Starting service: Intent { act=STOP_INTERNAL_CAPTURE_TO_DISK }\r\n'); }
+      if (flags.includes('STOP_INTERNAL_CAPTURE_TO_DISK')) { if (this.stopErrors) return ok('Error: Permission Denial: startService requires a permission\r\n'); if (!this.stopRefused) this.recording = false; return ok('Starting service: Intent { act=STOP_INTERNAL_CAPTURE_TO_DISK }\r\n'); }
     }
     return fail(`unknown command ${rest.join(' ')}`);
   };

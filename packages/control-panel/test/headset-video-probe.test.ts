@@ -175,8 +175,33 @@ test('Stop is sent only while this run\'s own single new file is growing: a reco
   const frozen = new StandInCapture();
   const second = await probe(t, frozen, { sleep: async ms => { await frozen.sleep(ms); if (frozen.now >= 2000) frozen.frozen = true; } });
   assert.equal(stops(frozen), 0, 'a file that is not growing just before Stop is not shown to be ours');
-  assert.match(second.result.fault!, /not growing just before Stop/);
+  assert.match(second.result.fault!, /not shown growing just before Stop/);
   assert.equal(callsOf(frozen, 'pull').length, 0);
+});
+
+test('a failed size read is no size: an unchanged file after it is not growth, and nothing is sent once the cleanup cutoff has passed', async t => {
+  const flaky = new StandInCapture();
+  let armed = false;
+  const { result } = await probe(t, flaky, { sleep: async ms => { await flaky.sleep(ms); if (flaky.now >= 2000) flaky.frozen = true; if (flaky.now >= 8000 && !armed) { armed = true; flaky.statFailsNext = true; } } });
+  assert.equal(stops(flaky), 0, 'a failed read followed by the same size is not growth');
+  assert.equal(result.unresolved, true);
+
+  const late = new StandInCapture(), cutoff = new AbortController();
+  let sent = 0;
+  const { result: after } = await probe(t, late, { cutoff: () => cutoff.signal, sleep: async ms => { await late.sleep(ms); if (late.now >= 8000 && !cutoff.signal.aborted) { cutoff.abort(); sent = late.calls.length; } } });
+  assert.equal(late.calls.length, sent, 'no command reaches the headset after the cutoff');
+  assert.equal(stops(late), 0);
+  assert.equal(after.unresolved, true);
+});
+
+test('a Stop the service refuses is reported apart from a recorder that then went idle on its own', async t => {
+  const quest = new StandInCapture();
+  quest.stopErrors = true;
+  const { result } = await probe(t, quest, { sleep: async ms => { await quest.sleep(ms); if (stops(quest) > 0) quest.recording = false; } });
+  assert.equal(stops(quest), 1);
+  assert.match(result.stopAnswer!, /Permission Denial/);
+  assert.equal(result.endedBy, 'idle', 'an idle recorder after a refused Stop is not credited to Stop');
+  assert.equal(result.files[0].pulled, false, 'a refused Stop leaves the clip uncopied');
 });
 
 test('the ending says Stop only once the recorder read off, and a copy is named only when it is on disk', async t => {
@@ -226,7 +251,7 @@ test('a test that ends mid-recording stops only its own recording, copies nothin
   assert.equal(result.endedBy, 'aborted');
   assert.match(result.fault!, /test ended during the recording/);
   assert.equal(stops(quest), 1);
-  assert.match(result.fault!, /its recording was stopped/);
+  assert.match(result.fault!, /the recorder read as off/);
   assert.equal(callsOf(quest, 'pull').length, 0);
   assert.equal(quest.files.size, 1);
   assert.equal(result.files[0].pulled, false);

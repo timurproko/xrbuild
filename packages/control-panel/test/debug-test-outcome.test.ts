@@ -313,11 +313,11 @@ async function stopped(finish: Awaited<ReturnType<typeof debugTests>>) {
 
 test('Stop during a video probe saves whether its recording was confirmed stopped and which clip stays on the Quest', async t => {
   let settled = 0;
-  const finish = await debugTests(t, hangingCheck, { ports: { settle: async () => { settled++; await wait(150); return { lines: ['Video probe: The test ended during the recording; its recording was stopped and the clip is left on the headset', 'Video probe file left on the Quest: Video-1.mp4 in Oculus/VideoShots on internal storage'], unconfirmed: false }; } } });
+  const finish = await debugTests(t, hangingCheck, { ports: { settle: async () => { settled++; await wait(150); return { lines: ['Video probe: The test ended during the recording; the recorder read as off and the clip is left on the headset', 'Video probe file left on the Quest: Video-1.mp4 in Oculus/VideoShots on internal storage'], unconfirmed: false }; } } });
   const { saved, text } = await stopped(finish);
   assert.equal(settled, 1);
   assert.equal(saved.outcome, 'stopped');
-  assert.match(text, /Video probe: The test ended during the recording; its recording was stopped/);
+  assert.match(text, /Video probe: The test ended during the recording; the recorder read as off/);
   assert.match(text, /Video probe file left on the Quest: Video-1\.mp4 in Oculus\/VideoShots on internal storage/);
 });
 

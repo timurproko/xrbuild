@@ -16,6 +16,8 @@ export interface VideoProbePort {
   tools(): Promise<string | null>;
   /** Ends when the owning test, its run or the request ends. */
   signal?: AbortSignal;
+  /** The owning test's cleanup cutoff, once it has one. */
+  cutoff?: () => AbortSignal | undefined;
 }
 export interface VideoProbeAnswer extends VideoProbe { connection: 'cable' | 'wifi'; tools: boolean; /** Where the copies are, relative to the test's result. */ folder: string; files: ProbedFile[] }
 
@@ -31,7 +33,7 @@ export async function runVideoProbe(port: VideoProbePort, body: unknown): Promis
   const serial = quest.serial;
   if ((serial.includes(':') ? 'wifi' : 'cable') !== connection) throw new HttpError(409, `The run is not on the ${connection === 'wifi' ? 'Wi-Fi' : 'cable'} link`);
   const directory = await port.media(label);
-  const result = await probeVideo({ run: quest.adb, serial, directory, afterMs, ...(port.signal ? { signal: port.signal } : {}) });
+  const result = await probeVideo({ run: quest.adb, serial, directory, afterMs, ...(port.signal ? { signal: port.signal } : {}), ...(port.cutoff ? { cutoff: port.cutoff } : {}) });
   // Playback is what the shipped FFmpeg decodes; a header alone is never credited as playing.
   const copied = result.files.some(file => file.path);
   const folder = copied && !port.signal?.aborted ? await port.tools() : null, ffmpeg = folder && path.join(folder, 'ffmpeg.exe'), ffprobe = folder && path.join(folder, 'ffprobe.exe');

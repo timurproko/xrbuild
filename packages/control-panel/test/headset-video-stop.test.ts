@@ -117,7 +117,7 @@ test('the Debug test\'s own signal, the one its Stop and Play clock fire, ends t
       testEnd.abort();
       const result = await running;
       assert.equal(result.endedBy, 'aborted');
-      assert.match(result.fault, /its recording was stopped/);
+      assert.match(result.fault, /the recorder read as off/);
       assert.equal(quest.recording, false);
       assert.equal(quest.calls.filter(call => call.includes('pull')).length, 0);
     } finally { release(); }
@@ -134,7 +134,7 @@ test('settling before the result closes ends a running probe and waits for its S
       assert.equal(quest.recording, false, 'the recording was stopped before settle returned');
       assert.equal((await running).endedBy, 'aborted');
       assert.equal(settled.unconfirmed, false);
-      assert.match(settled.lines.join('\n'), /its recording was stopped/);
+      assert.match(settled.lines.join('\n'), /the recorder read as off/);
       assert.match(settled.lines.join('\n'), /Video probe Stop: exit 0/);
       assert.match(settled.lines.join('\n'), /Video probe file left on the Quest: Video-2027-01-02-01\.mp4 in Oculus\/VideoShots on internal storage/);
       assert.deepEqual((await panel.settleVideoProbe(new AbortController().signal)).lines, []);

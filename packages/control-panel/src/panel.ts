@@ -3111,7 +3111,7 @@ export class Panel {
   recordingsUserRoot?: string;
   /** Gives a Debug test a fresh private folder in its own result for media; set by the server, which owns the archive. */
   debugMedia: ((label: string) => Promise<string>) | null = null;
-  private videoProbe: { ended: AbortController; done: Promise<unknown> } | null = null;
+  private videoProbe: { ended: AbortController; done: Promise<unknown>; cutoff?: AbortSignal } | null = null;
   /** What a probe the test ended had done, for the saved log, since its request was given up before it could answer. */
   private videoNotes = new Map<object, { lines: string[]; unconfirmed: boolean }[]>();
   /**
@@ -3126,7 +3126,7 @@ export class Panel {
     const testEnd = this.diagnosticScope.getStore()?.signal, ended = new AbortController(), watch = setInterval(() => { if (this.diagnosticOwner !== owner || this.headsetShot !== shot) ended.abort(); }, 500);
     for (const source of [gone, testEnd]) { source?.addEventListener('abort', () => ended.abort(), { once: true }); if (source?.aborted) ended.abort(); }
     const done = runVideoProbe({ link: () => shot && { adb: shot.link.adb, serial: shot.serial }, media,
-      tools: async () => { const host = await resolvedHostFreshness(this.repo, this.workspace); return host.exists ? path.dirname(host.exe) : null; }, signal: ended.signal }, body)
+      tools: async () => { const host = await resolvedHostFreshness(this.repo, this.workspace); return host.exists ? path.dirname(host.exe) : null; }, signal: ended.signal, cutoff: () => this.videoProbe?.cutoff }, body)
       .finally(() => { clearInterval(watch); this.videoProbe = null; });
     this.videoProbe = { ended, done };
     // An outcome belongs to the test that started the probe: one that arrives after that test's result closed is dropped, never given to the next run or lane.
@@ -3138,6 +3138,7 @@ export class Panel {
   async settleVideoProbe(signal: AbortSignal): Promise<{ lines: string[]; unconfirmed: boolean }> {
     const probe = this.videoProbe;
     if (probe) {
+      probe.cutoff = signal;
       probe.ended.abort();
       const late = new Promise<'late'>(resolve => signal.aborted ? resolve('late') : signal.addEventListener('abort', () => resolve('late'), { once: true }));
       if (await Promise.race([probe.done.then(() => 'done' as const, () => 'done' as const), late]) === 'late') return { lines: ['Video probe: cleanup not confirmed before the time limit; its recording may still be running'], unconfirmed: true };
