@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2027-01-02
+# A fix that changes behaviour adds spec deltas and drops this line.
+skip_specs: true
