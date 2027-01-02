@@ -63,14 +63,17 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
     await until(() => browser.evaluate(`!!document.querySelector('[data-ds-rebuild-dialog]')?.open`));
     if (action === 'update') await browser.evaluate(PRESS_REVIEW_UPDATE);
     await until(() => browser.evaluate(`document.querySelector('[data-ds-rebuild-cancel]')?.checkVisibility() === true`));
-    const pending = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),b=q('[data-ds-rebuild-cancel]'),r=b.getBoundingClientRect();return {visible:b.checkVisibility(),disabled:b.disabled,label:b.textContent,y:r.y,x:r.x};})()`);
+    // The dialog eases between its sizes for about 0.22 s; each footer is read once that ease has ended, where it rests.
+    await until(() => browser.evaluate(`document.querySelector('[data-ds-rebuild-dialog]').getAnimations().every(a => a instanceof CSSAnimation)`));
+    const pending =await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),b=q('[data-ds-rebuild-cancel]'),r=b.getBoundingClientRect();return {visible:b.checkVisibility(),disabled:b.disabled,label:b.textContent,y:r.y,x:r.x};})()`);
     assert.equal(pending.visible, true); assert.equal(pending.disabled, true); assert.equal(pending.label, 'Cancel');
     await browser.evaluate(press);
     await sleep(100);
     assert.equal(checks, 1, 'a repeated click must join the first prerequisite check');
     preflight.release();
     await until(() => browser.evaluate(`document.querySelector('[data-ds-rebuild-cancel]')?.disabled === false`));
-    const enabled = await browser.evaluate(`(()=>{const r=document.querySelector('[data-ds-rebuild-cancel]').getBoundingClientRect();return {y:r.y,x:r.x};})()`);
+    await until(() => browser.evaluate(`document.querySelector('[data-ds-rebuild-dialog]').getAnimations().every(a => a instanceof CSSAnimation)`));
+    const enabled =await browser.evaluate(`(()=>{const r=document.querySelector('[data-ds-rebuild-cancel]').getBoundingClientRect();return {y:r.y,x:r.x};})()`);
     assert.equal(enabled.x, pending.x); assert.equal(enabled.y, pending.y, 'enabling Cancel must not move the footer');
     // Before its held phase, Update runs about 80 Git processes in the two fixture checkouts, one at a time. On a busy
     // Windows computer that took over 10 s, past until's bound, so the test's own time limit bounds this wait. Its abort
