@@ -13,6 +13,12 @@ export interface ComponentChoice {
   default: string;
   when?: ComponentWhen;
   lock?: ComponentLock;
+  /**
+   * A sibling several-of parameter whose chosen values this choice offers (a spoken language among the chosen languages).
+   * An option that sibling does not declare (Detect automatically) is always offered; the default must be one, and a value
+   * the sibling no longer holds reads as the default.
+   */
+  optionsFrom?: string;
 }
 /** A colour, stored as lowercase `#rrggbb`. */
 export interface ComponentColor {
@@ -117,6 +123,24 @@ export function componentValueValid(parameter: ComponentParameter | undefined, v
 export const componentParameterHasValue = (parameter: ComponentParameter): parameter is ComponentValued => parameter.type !== 'heading';
 /** Whether the setting is read at the app's start, so a run cannot change it. */
 export const componentParameterLocked = (parameter: ComponentParameter) => parameter.type !== 'heading' && parameter.lock === 'next-start';
+/** The options a choice or several-of offers for the library's current values: a choice with `optionsFrom` offers only those chosen in that sibling, and those the sibling does not declare. */
+export function componentOptionsOffered(parameters: Readonly<Record<string, ComponentParameter>>, name: string, values: Readonly<Record<string, string>>) {
+  const parameter = parameters[name];
+  if (parameter?.type !== 'choice' && parameter?.type !== 'several') return [];
+  const sibling = parameter.type === 'choice' ? parameter.optionsFrom : undefined, from = sibling === undefined ? undefined : parameters[sibling];
+  if (sibling === undefined || from?.type !== 'several') return parameter.options;
+  const chosen = componentSeveralValues(values[sibling] ?? from.default);
+  return parameter.options.filter(option => chosen.includes(option.value) || !from.options.some(o => o.value === option.value));
+}
+/** The values with each choice that follows another setting kept to what it offers: a value no longer offered becomes the choice's default. */
+export function componentValuesOffered(parameters: Readonly<Record<string, ComponentParameter>>, values: Readonly<Record<string, string>>): Record<string, string> {
+  const kept = { ...values };
+  for (const [name, parameter] of Object.entries(parameters)) {
+    if (parameter.type === 'choice' && parameter.optionsFrom !== undefined && kept[name] !== undefined
+      && !componentOptionsOffered(parameters, name, kept).some(option => option.value === kept[name])) kept[name] = parameter.default;
+  }
+  return kept;
+}
 /** Whether a parameter is shown for the group's current values (its `when` siblings all match). */
 export function componentParameterShown(parameter: ComponentParameter, values: Readonly<Record<string, string>>): boolean {
   return Object.entries(parameter.when ?? {}).every(([name, value]) => values[name] === value);
@@ -152,7 +176,11 @@ export function componentMetadataErrors(value: ComponentMetadata): { field: stri
       // `when` names other parameters of this library with one of their valid values.
       const when = p?.when === undefined || object(p.when) && Object.entries(p.when).every(([sibling, value]) =>
         sibling !== name && componentValueValid(library.parameters[sibling], value));
-      if (!declared || !when || !subtab) fail(`componentLibrary.parameters.${name}`);
+      // `optionsFrom` is a choice's, names a sibling several-of, and its default is an option that sibling does not declare.
+      const from = !object(p) || !('optionsFrom' in p) || p.type === 'choice' && typeof p.optionsFrom === 'string' && p.optionsFrom !== name
+        && library.parameters[p.optionsFrom]?.type === 'several' && Array.isArray((library.parameters[p.optionsFrom] as ComponentSeveral).options)
+        && !(library.parameters[p.optionsFrom] as ComponentSeveral).options.some(o => o?.value === p.default);
+      if (!declared || !when || !subtab || !from) fail(`componentLibrary.parameters.${name}`);
     }
   }
   if (value.componentLibraries !== undefined) {
@@ -182,7 +210,7 @@ export function resolveComponentGroups(consumer: ComponentMetadata, libraries: R
       const selected = consumer.componentSettings?.[id]?.[name] ?? reference.defaults?.[name] ?? p.default;
       return [name, componentValueValid(p, selected) ? selected : p.default];
     }));
-    return [{ id, label: library.componentLibrary.label ?? library.name, parameters, values }];
+    return [{ id, label: library.componentLibrary.label ?? library.name, parameters, values: componentValuesOffered(parameters, values) }];
   });
 }
 

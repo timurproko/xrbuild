@@ -10,6 +10,7 @@ import { withShownPublication } from '../../../shared/models/settings-save-state
 import { selectPlatform } from '../../../shared/models/platform-choice.ts';
 import { versionFieldProblem } from '../../../shared/models/package-version.ts';
 import { publishedVersions } from '../menus.js';
+import { offeredValues } from '../../../shared/models/component-options.ts';
 import { ApiError } from '../../../shared/panel-api-error.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { renderDetail, invalidDraft, setInvalidDraft, setWorkflowGeneralError, refreshWorkflow } from './card.js';
@@ -187,12 +188,19 @@ export async function saveSettings(p, form, changedName, field = null) {
     // A switch that is off is absent from the form; a choice of several is a JSON list, saved as its values joined by `|`.
     const chosen = parameter.type === 'toggle' ? (form.has(changedName) ? 'on' : 'off') : parameter.type === 'several' ? JSON.parse(get(changedName) || '[]').join('|') : get(changedName);
     if (parameter.type === 'heading' || parameter.lock === 'next-start' && projectRunning(p) || !chosen) return;
+    // A choice that offers this setting's values and no longer offers its own goes to its default in the same change.
+    const changed = held => {
+      const before = Object.fromEntries(Object.keys(group.parameters).map(one => [one, held[one] ?? group.values[one]]));
+      const after = offeredValues(group.parameters, { ...before, [name]: chosen });
+      return Object.fromEntries(Object.entries(after).filter(([one, value]) => one === name || value !== before[one]
+        && !(group.parameters[one].lock === 'next-start' && projectRunning(p))));
+    };
     if (projectRunning(p)) {
       // Play-mode style: while the app runs, a change reaches that run only and is never saved.
       const current = runOverrides(p)?.componentSettings ?? {};
-      return applyRuntimeSettings(p, { componentSettings: { ...current, [group.id]: { ...current[group.id], [name]: chosen } } });
+      return applyRuntimeSettings(p, { componentSettings: { ...current, [group.id]: { ...current[group.id], ...changed({ ...m.componentSettings?.[group.id], ...current[group.id] }) } } });
     }
-    const componentSettings = { ...m.componentSettings, [group.id]: { ...m.componentSettings?.[group.id], [name]: chosen } };
+    const componentSettings = { ...m.componentSettings, [group.id]: { ...m.componentSettings?.[group.id], ...changed(m.componentSettings?.[group.id] ?? {}) } };
     // A conflicting library edit must remain available for Retry, unlike invalid app-defined input.
     const saving = queueAppManifest(p, previousManifest, { ...m, componentSettings }, { rollbackOnError: false });
     if (group.id === 'bundled:voice-assistant' && name === 'languages') return saving.then(() => {

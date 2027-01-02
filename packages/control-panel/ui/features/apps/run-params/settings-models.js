@@ -16,6 +16,7 @@ import { settingsView, settingsActions } from '../run-params.js';
 import { renderModel } from './rendering-model.js';
 import { audioInputs, askOnOpening, REFUSAL_HINTS } from './audio-inputs.ts';
 import { shortDeviceNames } from '../../../shared/models/device-names.ts';
+import { offeredOptions, offeredValues } from '../../../shared/models/component-options.ts';
 import { controllerChoice, controllerDotOn, handDotOn, POINTER_DOT_SCALE, POINTER_DOT_STYLES, POINTER_INPUT_LABELS, POINTER_INPUTS, pointerLook } from '../../../shared/models/headset-pointer.ts';
 import { pointerFieldSaving } from './pointer-saves.ts';
 import { dotStylePicture } from '../../../design-system/components/dot-style-picture.ts';
@@ -164,7 +165,7 @@ export function appModel(p, rp, hands) {
   const m = rp.manifest, live = runOverrides(rp)?.componentSettings;
   const libraries = (rp.componentGroups ?? []).map(group => {
     const value = name => live?.[group.id]?.[name] ?? m.componentSettings?.[group.id]?.[name] ?? group.values[name];
-    const values = Object.fromEntries(Object.keys(group.parameters).map(name => [name, value(name)]));
+    const values = offeredValues(group.parameters, Object.fromEntries(Object.keys(group.parameters).map(name => [name, value(name)])));
     // A parameter with `when` shows only while its sibling parameters have those values (Accent colour for Accent).
     const shown = Object.entries(group.parameters).filter(([, parameter]) => Object.entries(parameter.when ?? {}).every(([sibling, wanted]) => values[sibling] === wanted));
     // The app's own library is the app's settings (the App tab). Another app's library is named by that app; one named like
@@ -183,7 +184,8 @@ export function appModel(p, rp, hands) {
         const device = deviceSelect(full, values[name], rp, disabled, hold);
         return { kind: 'select', select: { label: parameter.label, ...device.select }, ...(device.missing ? { warning: 'The chosen microphone is not connected' } : {}) };
       }
-      const options = parameter.options.map(option => option.value), optionLabels = Object.fromEntries(parameter.options.map(option => [option.value, option.label]));
+      const offered = offeredOptions(group.parameters, name, values);
+      const options = offered.map(option => option.value), optionLabels = Object.fromEntries(offered.map(option => [option.value, option.label]));
       const several = parameter.type === 'several';
       return { kind: 'select', select: { label: parameter.label, ...selectModel(full, several ? (values[name] ? values[name].split('|') : []) : values[name], { options, optionLabels, raw: true, multiple: several, disabled, title: hold }) } };
     });

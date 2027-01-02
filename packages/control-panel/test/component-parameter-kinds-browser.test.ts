@@ -6,9 +6,9 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 const field = (name: string) => `[name="componentSettings.${KINDS}.${name}"]`;
 
-test('the App card draws a library\'s sub-headings, toggles and several-of choices, saves them, and holds next-start settings while the app runs', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('the App card draws a library\'s sub-headings, toggles and several-of choices, saves them, follows a several-of in the choice that offers it, and holds next-start settings while the app runs', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await parameterKindsFixture(t);
-  await withBrowser(async ({ evaluate, navigate }) => {
+  await withBrowser(async ({ evaluate, navigate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };
     const saved = async (name: string, value: string) => { for (let i = 0; i < 100 && (await f.get()).manifest.componentSettings?.[KINDS]?.[name] !== value; i++) await sleep(50); assert.equal((await f.get()).manifest.componentSettings[KINDS][name], value); };
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
@@ -19,7 +19,7 @@ test('the App card draws a library\'s sub-headings, toggles and several-of choic
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${library} [data-settings-heading]')).map(h => h.textContent)`), ['Understanding', 'Performance']);
     // Each sub-heading owns the settings under it, in the order the library declares them.
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${library} .settings-library-group')).map(g => [g.querySelector('[data-settings-heading]')?.textContent, Array.from(g.querySelectorAll('[name^="componentSettings."]')).map(x => x.name.split('.').pop())])`),
-      [['Understanding', ['quiet', 'languages', 'microphone']], ['Performance', ['device', 'early']]]);
+      [['Understanding', ['quiet', 'languages', 'spoken', 'microphone']], ['Performance', ['device', 'early']]]);
     // Reported: a line stood above the first sub-heading, under the tabs. Lines only part one sub-heading from the next.
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${library} .settings-library-group')).map(g => getComputedStyle(g).borderTopStyle)`), ['none', 'solid']);
     // The library names its tab itself (Voice Assistant's settings read Voice); the tab is the section's title.
@@ -28,8 +28,27 @@ test('the App card draws a library\'s sub-headings, toggles and several-of choic
 
     await evaluate(`document.querySelector('${field('quiet')}').click()`);
     await saved('quiet', 'off');
-    await evaluate(`(() => { const input = document.querySelector('${field('languages')}'); input.value = JSON.stringify(['ru', 'uk']); input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const languages = (chosen: string[]) => evaluate(`(() => { const input = document.querySelector('${field('languages')}'); input.value = ${JSON.stringify(JSON.stringify(chosen))}; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await languages(['ru', 'uk']);
     await saved('languages', 'ru|uk');
+
+    // Reported: Spoken language listed every language while Languages had two. It offers the chosen ones and Detect
+    // automatically, and goes to Detect automatically when its language is no longer chosen.
+    const spoken = `document.querySelector('${field('spoken')}').closest('.dropdown').querySelector('.dropdown-btn')`;
+    const options = `[...document.querySelectorAll('.dropdown-list [role=option]')]`;
+    const open = async () => { await evaluate(`${spoken}.click()`); await until(`${spoken}.getAttribute('aria-expanded') === 'true'`); };
+    await open();
+    assert.deepEqual(await evaluate(`${options}.map(o => o.textContent.trim())`), ['Detect automatically', 'Russian', 'Ukrainian']);
+    await evaluate(`${options}.find(o => o.textContent.trim() === 'Ukrainian').click()`);
+    await saved('spoken', 'uk');
+    await languages(['ru']);
+    await saved('languages', 'ru');
+    await saved('spoken', 'auto');
+    await until(`document.querySelector('${field('spoken')}').value === 'auto'`);
+    await open();
+    assert.deepEqual(await evaluate(`${options}.map(o => o.textContent.trim())`), ['Detect automatically', 'Russian']);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await until(`${spoken}.getAttribute('aria-expanded') === 'false'`);
 
     // While the app runs, a setting it reads once at its start is drawn with its value and cannot be changed; the others stay live.
     const runner = f.server.panel.runner as any, idle = runner.state();
