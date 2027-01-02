@@ -9,7 +9,7 @@ import test from 'node:test';
 import { REPO } from '../src/env.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { HostRunner } from '../src/host-runner.ts';
-import { orderlyStopProblems } from './native-stop-proof.ts';
+import { orderlyStopProblems, scopedCloseRecorder } from './native-stop-proof.ts';
 import { runOperationFixture } from './run-operation.fixture.ts';
 
 const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
@@ -43,8 +43,10 @@ async function realHostRun(t: test.TestContext, chooseMonitor: boolean) {
   }
   // The hosted runner has no GPU: with the default Direct3D path Chromium's GPU process dies and the host exits with a breakpoint crash. --gpu=0 is the host's documented software compositing; the launch path under test is unchanged.
   // The runner's own close requests, forwarded unchanged, show that Stop reached this host rather than the host leaving on its own.
-  const kills: Array<{ pid: number; force: boolean }> = [], realKill = (f.panel.runner as any).kill;
-  (f.panel.runner as any).kill = (pid: number, force: boolean, ...rest: unknown[]) => { kills.push({ pid, force }); return realKill(pid, force, ...rest); };
+  // Only closes made inside the panel's own shutdown of the explicit Stop are recorded; the runner's automatic Stop does not pass through it.
+  const { kills, record, within } = scopedCloseRecorder(), realKill = (f.panel.runner as any).kill, realShutDown = (f.panel as any).shutDownRun.bind(f.panel);
+  (f.panel.runner as any).kill = (pid: number, force: boolean, ...rest: unknown[]) => { record(pid, force); return realKill(pid, force, ...rest); };
+  (f.panel as any).shutDownRun = (...args: unknown[]) => within(() => realShutDown(...args));
   let launched: any = null;
   f.panel.runner.start = (request: object) => f.start(launched = { ...request, hostArgs: [...(request as any).hostArgs, '--gpu=0'], hostExe: host, acquisitionHelper: undefined });
   const pressedAt = Date.now();
@@ -72,9 +74,8 @@ for (const chooseMonitor of [false, true]) test(`Run ${chooseMonitor ? 'on a cho
     console.log(`real host early exit: ${second.state().warning} (${Date.now() - began} ms)`);
     assert.equal(second.state().phase, 'idle');
   }
-  // Only the explicit Stop counts: closes recorded before it (an automatic close after a load error, say) are dropped and the host must still be running.
+  // The host must still be running when the explicit Stop is sent; an automatic close or its own exit before that is not evidence of it.
   const runningBefore = runner.state().phase === 'running';
-  kills.length = 0;
   const stopped = await stop();
   const last = runner.state().last;
   const problems = orderlyStopProblems({ status: stopped.status, idle: runner.state().phase === 'idle', last, kills, pid, runningBefore });
