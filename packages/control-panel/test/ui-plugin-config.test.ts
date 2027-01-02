@@ -204,7 +204,7 @@ test('Settings sections require renderable controls, not hidden Debug shortcut m
     assert.equal(hasPluginSettings({ id: 'configured', ...controls }), true);
   }
   assert.equal(hasPluginSettings({ id: 'bundled:debug', config: [{ key: 'shortcut' }, { key: 'host' }] }), true);
-  assert.match(fn('function renderManagedPlugins'), /const hasSettings = hasPluginSettings\(p\)/);
+  assert.match(fn('function renderManagedPlugins'), /hasSettings: hasPluginSettings\(p\)/);
   const listed = settingsFilters([{ id: 'broken', problem: 'x', settings: [{}] }, { id: 'empty' }, { id: 'configured', settings: [{}] }] as any[]).plugins.map((item: any) => item.id);
   assert.deepEqual(listed, ['configured'], 'Settings lists plugins with something to set and no load problem');
 });

@@ -6,7 +6,7 @@ export function pluginRedraw(host: HTMLElement) {
   const doc = host.ownerDocument;
   let pending: (() => void) | undefined, frame = 0, pointer: number | undefined, writes = 0;
   const inUse = () => !host.closest('[hidden]') && (pointer !== undefined || writes > 0 || host.querySelector(openPopup)
-    || doc.querySelector('dialog:modal') || (host.contains(doc.activeElement) && doc.activeElement?.matches(editable)));
+    || host.querySelector('dialog:modal') || (host.contains(doc.activeElement) && doc.activeElement?.matches(editable)));
   const stop = () => { observer.disconnect(); cancelAnimationFrame(frame); frame = 0; };
   const flush = () => {
     if (!pending) return;

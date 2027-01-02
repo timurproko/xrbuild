@@ -311,17 +311,24 @@ test('real plugin-source form resolves conflict and switches services without re
     await navigate(`${f.server.url}plugins/`, `!!document.querySelector('#plugin-source-form') && document.body.hasAttribute('data-panel-loaded')`);
     assert.equal(await evaluate(`document.querySelector('.plugin-enable').disabled`), true);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#plugin-nav .proj .meta')].map(el => el.textContent)`), ['Publisher', 'Publisher']);
-    for (let i = 0; i < 100 && !f.server.hub.size; i++) await sleep(30);
-    assert.ok(f.server.hub.size);
-    const sidebar = `import('/state/panel-store.ts').then(({ panelStore }) => panelStore.pluginList.getSnapshot())`;
-    await evaluate(`${sidebar}.then(snapshot => { window.__sidebar = snapshot; window.__description = document.querySelector('.plugin-description'); document.querySelector('#plugin-source-form .dropdown-btn').click(); })`);
+    const stores = `import('/state/panel-store.ts').then(({ panelStore }) => panelStore)`;
+    await evaluate(`${stores}.then(store => {
+      window.__sidebar = store.pluginList.getSnapshot(); window.__detail = store.pluginDetail.getSnapshot();
+      document.querySelector('#plugin-source-form .dropdown-btn').click();
+    })`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(el => el.textContent)`), ['Embedded', 'Custom']);
-    f.server.hub.send('projects-changed', {});
-    for (let i = 0; i < 100 && !await evaluate(`${sidebar}.then(snapshot => snapshot !== window.__sidebar)`); i++) await sleep(30);
-    assert.equal(await evaluate(`${sidebar}.then(snapshot => snapshot !== window.__sidebar)`), true, 'the plugin inventory answered');
-    await evaluate(`document.querySelector('.dropdown-list [role="option"]').click()`);
-    for (let i = 0; i < 100 && await evaluate(`window.__description.isConnected`); i++) await sleep(30);
-    assert.equal(await evaluate(`window.__description.isConnected`), false, 'the queued redraw ran after the dropdown closed');
+    await evaluate(`import('/features/plugins/plugin-manager.ts').then(({ loadManagedPlugins }) => loadManagedPlugins())`);
+    const received = `${stores}.then(store => store.pluginList.getSnapshot() !== window.__sidebar)`;
+    assert.equal(await evaluate(received), true, 'the plugin inventory answered');
+    const drawn = `${stores}.then(store => store.pluginDetail.getSnapshot() !== window.__detail)`;
+    assert.equal(await evaluate(drawn), false, 'the open dropdown holds the detail redraw');
+    await evaluate(`(() => {
+      document.querySelector('.dropdown-list [role="option"]').click();
+      window.__otherDialog = document.createElement('dialog'); document.body.append(window.__otherDialog); window.__otherDialog.showModal();
+    })()`);
+    for (let i = 0; i < 100 && !await evaluate(drawn); i++) await sleep(30);
+    assert.equal(await evaluate(drawn), true, 'the queued redraw ran when the dropdown closed, without waiting on the unrelated dialog');
+    await evaluate(`window.__otherDialog.close(); window.__otherDialog.remove();`);
     assert.equal(await evaluate(`document.querySelector('#plugin-source-form [name="origin"]').value`), 'bundled', 'the source choice stays until submitted');
     assert.equal(await evaluate(`document.querySelector('#setup-bundled-services')`), null);
     assert.equal(await evaluate(`document.querySelectorAll('#plugin-nav > .card, #plugin-nav > .action-button').length`), 0);
