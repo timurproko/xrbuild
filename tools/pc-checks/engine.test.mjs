@@ -2330,7 +2330,7 @@ test('while XR Build Dev has not drawn, the dialog names each stage, ending with
   assert.ok(at(/^Opening the app on the headset$/) > at(/^Starting the app$/));
   assert.ok(at(/^Put on the headset$/) > at(/^Opening the app on the headset$/));
   assert.deepEqual(displayed.slice(0, 5), ['Preparing the app', 'Starting the app', 'Opening the app on the headset', 'Put on the headset', 'Input: Hands only']);
-  assert.equal(questions.length, 1);
+  assert.deepEqual(questions, ['Raise your hands. Can you see them?', 'Press a trigger. Does the app ignore it?']);
 });
 
 // A headset test said each of these wait stages as a numbered step, so a full run's log read like "Step 14 of 8" and its reader could
@@ -2870,15 +2870,19 @@ test('Live Input selected by itself starts one run and makes only its own change
   assert.deepEqual(readings.find(row => row.label === 'Controllers removed').verdict, { state: 'confirmed', answer: 'No', expectedSeen: false });
 });
 
-// The ask: a Debug Tests check on the Quest for a Voice Assistant app, where only the wearer can say whether the microphone
-// opened and whether spoken words reached the app. It asks three questions on one run of the test copy and changes nothing.
-test('Voice microphone in the headset starts one run, asks what the status line says and whether speech and Push to talk worked, and keeps its copy', async t => {
+test('Voice microphone in the headset starts one run, records speech and navigation separately, and keeps its copy', async t => {
   const { starts, puts, events, choices, readings, copyLeft } = await liveCheck(t, { check: 'voice-microphone', part: 'headset' });
   assert.equal(starts.length, 1);
   assert.deepEqual(puts, [], 'the check changes no setting while the app runs');
-  assert.deepEqual(events.filter(line => line.startsWith('ask ')).map(line => line.slice(4).split(/[.?]/)[0]), ['Allow the microphone if the headset asks', 'Say "continue" aloud', 'Hold the V key or the microphone button on the panel and say "go back"']);
-  assert.deepEqual([...choices['Allow the microphone if the headset asks. Does the status line under the panel say Listening?']], ['Yes', 'No', 'Other']);
-  assert.deepEqual(readings.map(row => row.label), ['Microphone', 'Speech', 'Push to talk']);
+  const questions = [
+    'Allow the microphone if the headset asks. Does the status line under the panel say Listening?',
+    'Say "continue". Did the words appear?',
+    'Did the app move to the next step?',
+    'Hold the V key or the microphone button on the panel and say "go back". Did it go back while you held it?',
+  ];
+  assert.deepEqual(events.filter(line => line.startsWith('ask ')), questions.map(question => `ask ${question}`));
+  assert.deepEqual(questions.map(question => [...choices[question]]), [['Yes', 'No', 'Other'], ['Yes', 'No'], ['Yes', 'No'], ['Yes', 'No']]);
+  assert.deepEqual(readings.map(row => row.label), ['Microphone', 'Speech', 'Continue', 'Push to talk']);
   assert.equal(copyLeft, true, 'the test copy is kept for the next run');
 });
 
