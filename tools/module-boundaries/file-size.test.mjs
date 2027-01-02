@@ -31,7 +31,7 @@ export const CEILINGS = {
   'packages/control-panel/src/workspace-output-retention.ts': { ceiling: 910, reason: 'Retention rules for workspace output.' },
   'embedded/plugins/publisher-webxr/src/production.mjs': { ceiling: 893, reason: 'The publisher plugin production steps.' },
   'native/host/src/recorded_input_bridge.cpp': { ceiling: 862, reason: 'The recorded-input bridge in the native host.' },
-  'packages/control-panel/src/host-runner.ts': { ceiling: 904, reason: 'The run owns the Browser video writer and forwards the prepared HDR assets to the host.' },
+  'packages/control-panel/src/host-runner.ts': { ceiling: 906, reason: 'The run owns the Browser video writer, forwards the prepared HDR assets to the host and keeps the page the host names in its log.' },
   'native/host/src/host_channel.cpp': { ceiling: 860, reason: 'The native host channel.' },
 };
 
