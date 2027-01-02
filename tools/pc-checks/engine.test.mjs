@@ -717,7 +717,8 @@ for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings 
   fs.mkdirSync(path.join(local, 'XRBuild', 'logs'), { recursive: true });
   const calls = [];
   let phase = 'idle', recording = null;
-  const photo = { id: 'photo-1', width: 1920, height: 1080, layout: 'single', platform: 'desktop' };
+  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+  const photo = { id: 'photo-1', width: 1, height: 1, layout: 'single', platform: 'desktop' };
   const take = { id: 'take-1', duration: 5.0633, platform: 'desktop' };
   const server = http.createServer((req, res) => {
     let body = '';
@@ -736,9 +737,9 @@ for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings 
       if (url.pathname === '/api/run') return send({ log: [] });
       if (url.pathname === '/api/screenshots/capture') return send(photo);
       if (url.pathname === '/api/screenshots/list') return send({ screenshots: [photo], capture: { available: true, platform: 'desktop', busy: false } });
-      if (url.pathname === '/api/screenshots/image') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(Buffer.alloc(2048, 1)); }
+      if (url.pathname === '/api/screenshots/image') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(image); }
       if (url.pathname.endsWith('hand-recorder/state')) return send({ entries: recording ? [take] : [], capture: { busy: !!recording?.active, phase: recording ? (recording.active ? 'recording' : 'saved') : 'idle', take: recording ? { id: take.id } : null, targets: [{ headerId: 'h', targetEpoch: 1, eligible: offered, reason: 'This app does not read hands' }] } });
-      if (url.pathname.endsWith('/capture-start')) { recording = { active: true }; return send({}); }
+      if (url.pathname.endsWith('/capture-start')) { recording = { active: true }; return send({ phase: 'recording', take }); }
       if (url.pathname.endsWith('/capture-stop')) { recording = { active: false }; return send({}); }
       if (url.pathname.endsWith('/skeleton')) return hands === 'opened' ? send({ id: take.id, durationMs: 5063, bones: [], frames: Array(48).fill({ t: 0, hands: [] }), poster: 0 }) : send({ error: 'Recorder is closed' }, 409);
       send({ error: `no ${url.pathname}` }, 404);
@@ -753,8 +754,8 @@ for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings 
   const readings = [];
   const files = await executeCheck({ check: 'recordings', id: 'capture', part: 'capture', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false, reading: value => readings.push(value) });
   const text = fs.readFileSync(files[0], 'utf8');
-  assert.match(text, /Photo: 1920x1080 single desktop; opened again, 2048 bytes\./);
-  assert.deepEqual(readings[0], { label: 'Photo', stored: true, opened: true, bytes: 2048, width: 1920, height: 1080, layout: 'single', platform: 'desktop' });
+  assert.match(text, /Photo: 1x1 single desktop; opened again, \d+ bytes\./);
+  assert.deepEqual(readings[0], { label: 'Photo', stored: true, opened: true, bytes: image.length, width: 1, height: 1, layout: 'single', platform: 'desktop' });
   if (hands === 'opened') {
     assert.match(text, /Hands: stored 5\.1 s on desktop; opened again with 48 preview samples over 5\.1 s\./);
     assert.ok(calls.includes('POST /api/panel-extensions/bundled%3Ahand-recorder/capture-stop'));

@@ -438,10 +438,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // What a test copies, builds, installs or verifies before Play, each from its own Prerequisites row.
     ...(opts.debugTestPrerequisites === null ? {} : { preparation: { ...testPreparationPorts({ panel, core, port, workspace, projects, findProject }), ...opts.debugTestPreparation } }),
     outputLines: since => panel.headsetOutputLines(since),
-    endCaptures: async () => {
+    endCaptures: async signal => {
       const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { phase?: string; take?: { id: string } | null } } | undefined;
       // The Recorder keeps its last take after saving it; only a take still arming or recording needs stopping.
       const take = ['arming', 'recording'].includes(state?.capture?.phase ?? '') ? state?.capture?.take : null;
+      signal.throwIfAborted();
       if (take) await panel.extensions.invoke('bundled:hand-recorder', 'capture-stop', 'POST', { takeId: take.id });
     },
     changed: run => events.emit('debug-test',{run}), log: text => panel.activity.append({ source: 'panel', text }) }, opts.debugTestRunner);
@@ -844,7 +845,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('vary', 'Origin');
     }
     const dispatch = () => route(req, res);
-    handlers.set(req, (debugTests.ownsRequest(req) ? panel.withTestCapture(dispatch) : dispatch()).catch((e: unknown) => {
+    handlers.set(req, (debugTests.ownsRequest(req) ? panel.withTestCapture(dispatch, debugTests.launchSignal) : dispatch()).catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : 500;
       if (status >= 500) log(`[http] ${req.method} ${req.url}: ${(e as Error).stack ?? e}`);
       if (res.headersSent) return res.end();

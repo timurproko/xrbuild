@@ -176,10 +176,11 @@ export class TestPreparation {
    * After a run that ended on its own, the copy as the run left it is the one the next test reuses; a run that stopped
    * without ending (the panel closed) leaves the old digest, so its copy reads changed and asks for Prepare.
    */
-  async settle(selection: PreparationSelection) {
+  async settle(selection: PreparationSelection, signal?: AbortSignal) {
     const kept = this.read().copies[selection.app];
     if (!kept || !preparationFor(selection.check, selection.platform, selection.part).includes('app-copy')) return;
     const copy = await this.ports.digest(kept.id).catch(() => null);
+    signal?.throwIfAborted();
     if (copy) this.write(record => { if (record.copies[selection.app]?.id === kept.id) record.copies[selection.app].copy = copy; });
     this.digests.clear();
   }

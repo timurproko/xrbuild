@@ -118,3 +118,10 @@ test('the log carries no address, port or serial', async () => {
   const { results } = await webxrHandsCheck(f.run, parts('browser', 'cable'), io(f));
   assert.doesNotMatch(results.join('\n'), /https?:|127\.0\.0\.1|:\d{4}|serial/i);
 });
+
+test('a temporary Hands readback error is not proof of a broken take', async () => {
+  const f = fixture(), api = f.api;
+  f.api = async (...args) => { if (args[2].endsWith('/skeleton')) throw Object.assign(new Error('Read answered 503'), { status:503 }); return api(...args); };
+  await webxrHandsCheck(f.run, parts('browser'), io(f));
+  assert.deepEqual(f.readings.map(row => [row.stored, row.opened]), [[true,null],[true,null]]);
+});

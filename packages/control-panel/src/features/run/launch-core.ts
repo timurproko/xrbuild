@@ -106,6 +106,7 @@ export interface RunLaunchPorts<Precheck = unknown> {
   prepareCatalogIcons: (p: Project, ctx?: JobContext) => Promise<void>;
   prepareProject: (p: Project) => Promise<Project>;
   refuseCaptureConflict: () => void;
+  refuseExpiredTestLaunch?: () => void;
   refuseDuringUpdate: () => void;
   refuseIfBusy: (id: string) => void;
   refuseIfLaunchBlocked: (p: Project, state: LaunchState) => void;
@@ -229,7 +230,9 @@ export class RunLaunch<Precheck = unknown> {
         current.release = address;
         return child;
       };
-      await h.runner.startPreview({ screenshotPlatform: connection ? 'headset' : 'browser', captureInputKinds:[...new Set([...(selection.inputs??[]).filter(n=>n!=='none'),...(selection.handPolicy==='off'?[]:['webxr-hands'])])], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(h.repo, h.projects, p) ?? h.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await h.liveRuntime(p), flat: settings.flat,
+      const liveRuntime = await h.liveRuntime(p);
+      h.refuseExpiredTestLaunch?.();
+      await h.runner.startPreview({ screenshotPlatform: connection ? 'headset' : 'browser', captureInputKinds:[...new Set([...(selection.inputs??[]).filter(n=>n!=='none'),...(selection.handPolicy==='off'?[]:['webxr-hands'])])], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(h.repo, h.projects, p) ?? h.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime, flat: settings.flat,
         ...(headset ? { headsetTiming: timing, headsetCleanup: () => h.headsetCleanup,
           // Wi-Fi connect can restart adbd on first setup. Only read-only cable checks run ahead of Vite.
           headsetDev: warm?.dev,
@@ -272,6 +275,7 @@ export class RunLaunch<Precheck = unknown> {
         url.searchParams.set('app-preview-fullscreen', fullscreen ? '1' : '0');
         url.searchParams.set('app-preview-route', route);
         href = compatibleLaunchUrl(url).href;
+        h.refuseExpiredTestLaunch?.();
         if (connection) return h.openOnHeadset(connection, href, [Number(new URL(h.panelUrl!).port), ...(devUrl ? [Number(new URL(devUrl).port)] : [])], started, current, timing, checked, warm);
         if (!devUrl) return open(href, started, current);
         const wrapper = new URL('/pages/fullscreen-preview.html', h.panelUrl!);
@@ -389,7 +393,7 @@ export class RunLaunch<Precheck = unknown> {
       } catch { /* Missing optional source proof leaves observation unavailable, never substitutes a provider. */ }
     }
     try {
-      await h.runner.start({
+      const request: Parameters<RunLaunchPorts['runner']['start']>[0] = {
         screenshotPlatform: selection.platform ? 'station' : 'desktop',
         projectId: p.id, projectName: m.name, logDir: appLogDir(h.workspace, p.id), ...(settings.notices.length ? { notices: [...settings.notices] } : {}), mode, debugLayoutIds: [...settings.debug?.layoutIds ?? []], handTimeline, hostLaunch, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? h.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
@@ -402,7 +406,9 @@ export class RunLaunch<Precheck = unknown> {
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: [`--title=${m.name}`, `--camera-projection=${runtime.cameraProjection}`, ...(await h.hostArgs(p, m, { fullscreen: settings.fullscreen, monitor: settings.bindings.monitor }, nativeSelection, versionFrom)), ...(runtime.view ? [`--view=${runtime.view}`] : [])],
         ...(settings.bindings.monitor?.kind === 'bound' ? { placement: { label: settings.bindings.monitorLabel } } : {}),
-      });
+      };
+      h.refuseExpiredTestLaunch?.();
+      await h.runner.start(request);
       // start() includes dev-server preparation; sidecar readiness must not start the SDK deadline.
       h.meshRun?.appStarted();
     } catch (e) {

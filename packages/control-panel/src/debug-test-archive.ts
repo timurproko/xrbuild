@@ -35,14 +35,17 @@ async function readJson<T>(file: string, missing: T): Promise<T> {
   try { return JSON.parse(await textFile(file)) as T; }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return missing; throw error; }
 }
-async function atomicText(file: string, text: string) {
+async function atomicText(file: string, text: string, signal?: AbortSignal) {
   await plainDirectoryParents(path.dirname(file));
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${randomUUID()}.tmp`;
-  try { await fs.writeFile(temp, text, { flag: 'wx', mode: 0o600 }); await fs.rename(temp, file); }
-  finally { await fs.rm(temp, { force: true }); }
+  try {
+    await fs.writeFile(temp, text, { flag: 'wx', mode: 0o600, signal });
+    signal?.throwIfAborted();
+    await fs.rename(temp, file);
+  } finally { await fs.rm(temp, { force: true }); }
 }
-const atomic = (file: string, value: unknown) => atomicText(file, JSON.stringify(value, null, 2));
+const atomic = (file: string, value: unknown, signal?: AbortSignal) => atomicText(file, JSON.stringify(value, null, 2), signal);
 const present = (file: string) => fs.lstat(file).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; });
 const entriesOf = (folder: string) => fs.readdir(folder, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
   if (error.code === 'ENOENT') return [];
@@ -129,13 +132,13 @@ export class TestArchive {
     await plainDirectoryParents(this.root); await fs.mkdir(this.root, { recursive: true, mode: 0o700 });
     return takeExclusiveLock(path.join(this.root, 'session.lock'), { waitMs: 0, describe: 'Another diagnostic run' });
   }
-  async source() {
+  async source(signal?: AbortSignal) {
     const file = path.join(this.root, 'source.json'); let source = await readJson<string | null>(file, null);
     if (source === null) {
       // Saved references name the source, so a computer keeps the one its earlier runs were saved under.
       const earlier = this.legacy ? await readJson<unknown>(path.join(this.legacy, 'test-runs', 'source.json'), null).catch(() => null) : null;
       source = typeof earlier === 'string' && uuid.test(earlier) ? earlier : randomUUID();
-      await atomic(file, source);
+      await atomic(file, source, signal);
     }
     if (!uuid.test(source)) throw new Error('Invalid diagnostic source identity.');
     return source;
@@ -145,11 +148,11 @@ export class TestArchive {
     if (!checkId.test(run.check)) throw new Error('Invalid test identity.');
     return path.join(this.root, run.check, run.id);
   }
-  async begin(run: CheckRun) {
+  async begin(run: CheckRun, signal?: AbortSignal) {
     const folder = this.folder(run); await plainDirectoryParents(folder); await fs.mkdir(folder, { recursive: true, mode: 0o700 });
-    await this.save(run); await atomic(this.activeFile, run);
+    await this.save(run, signal); await atomic(this.activeFile, run, signal);
   }
-  save(run: CheckRun) { return atomic(path.join(this.folder(run), 'journal.json'), run); }
+  save(run: CheckRun, signal?: AbortSignal) { return atomic(path.join(this.folder(run), 'journal.json'), run, signal); }
   async recoverIfIdle() {
     const legacy = this.legacy ? await present(path.join(this.legacy, 'test-runs')) || await present(path.join(this.legacy, 'test-captures')) : false;
     if (!legacy && !await readJson(this.activeFile, null) && !(await this.index()).some(row=>row.finalized < Date.now()-keepMs)) return;
@@ -179,8 +182,8 @@ export class TestArchive {
     const partial = await readJson(path.join(this.folder(admission),'evidence.json'), {observations:[],events:[]}).catch(e=>{if(e instanceof SyntaxError)return {observations:[],events:[]};throw e;});
     await this.finish(run, partial.observations, partial.events);
   }
-  checkpoint(run: CheckRun, observations: unknown[], events: {at:number;stage:string}[]) {
-    return atomic(path.join(this.folder(run),'evidence.json'), { observations, events });
+  checkpoint(run: CheckRun, observations: unknown[], events: {at:number;stage:string}[], signal?: AbortSignal) {
+    return atomic(path.join(this.folder(run),'evidence.json'), { observations, events }, signal);
   }
   async index() { return readJson<PublishedRun[]>(path.join(this.root, 'index.json'), []); }
   private async locals() { return readJson<CheckRun[]>(path.join(this.root, 'local-index.json'), []); }
@@ -230,28 +233,29 @@ export class TestArchive {
     for (const entry of await entriesOf(folder)) if (entry.isFile() && knownFile(entry.name)) files.push({ id: `local-${files.length + 1}`, name: entry.name });
     return files;
   }
-  async finish(run: CheckRun, observations: unknown[], events: { at: number; stage: string }[], notes: { reason?: string; output?: { at: number; line: string }[] } = {}) {
-    const source = await this.source(), folder = this.folder(run), now = Date.now();
+  async finish(run: CheckRun, observations: unknown[], events: { at: number; stage: string }[], notes: { reason?: string; output?: { at: number; line: string }[] } = {}, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const source = await this.source(signal), folder = this.folder(run), now = Date.now();
     const report: PublishedRun = { source, run: run.id, check: run.check, scope: run.part, app: appReference(run.app), build: run.build, platform: run.platform, start: run.start, finalized: now, outcome: run.outcome, artifacts: ['report'] };
     const reference = `xrbuild-log://v1/${source}/${run.id}/report`;
     const files: RunFile[] = [{ id: 'report', name: 'report.json', reference }, ...await this.listFiles(folder)];
     const payload = { ...report, reference, ...(run.diagnostic ? { diagnostic: diagnosticText(run.diagnostic) } : {}), completed: run.completed, ...(run.steps ? { steps: run.steps } : {}), attempts: run.attempt, ...notes, observations, events };
     const bytes = Buffer.from(JSON.stringify(payload, null, 2));
     if (bytes.length > 2*1024*1024) throw new Error('Report exceeds publication limit.');
-    await atomic(path.join(folder, 'report.json'), payload);
+    await atomicText(path.join(folder, 'report.json'), bytes.toString(), signal);
     report.manifest = [{id:'report',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}];
     run.files = files;
     // The local entry goes first: until the shared index names the run, recovery finalizes it again from its journal.
     await this.serial(async () => {
       const locals = (await this.locals()).filter(local => local.id !== run.id);
       const prior = (await this.index()).filter(row => row.run !== run.id);
-      await this.retain([report,...prior], [{...run, finalized: now}, ...locals]);
+      await this.retain([report,...prior], [{...run, finalized: now}, ...locals], signal);
     });
-    await this.dropProgramFiles(run);
-    await atomic(this.activeFile, null);
+    await this.dropProgramFiles(run, signal);
+    await atomic(this.activeFile, null, signal);
   }
-  private async dropProgramFiles(run: RunIdentity) {
-    for (const name of programFiles) await fs.rm(path.join(this.folder(run), name), { force: true });
+  private async dropProgramFiles(run: RunIdentity, signal?: AbortSignal) {
+    for (const name of programFiles) { signal?.throwIfAborted(); await fs.rm(path.join(this.folder(run), name), { force: true }); }
   }
   /** Deletes a finished run's folder, then its entry, as retention does. */
   remove(runId: string) {
@@ -288,16 +292,16 @@ export class TestArchive {
     // A test's folder goes with its last run; one still holding a run is not empty and stays.
     if (checkId.test(row.check)) await fs.rmdir(path.join(this.root, row.check)).catch(() => undefined);
   }
-  private async writeIndexes(rows: PublishedRun[], locals: CheckRun[]) {
+  private async writeIndexes(rows: PublishedRun[], locals: CheckRun[], signal?: AbortSignal) {
     this.cached = null;
-    await atomic(path.join(this.root, 'local-index.json'), locals);
-    await atomic(path.join(this.root, 'index.json'), rows);
+    await atomic(path.join(this.root, 'local-index.json'), locals, signal);
+    await atomic(path.join(this.root, 'index.json'), rows, signal);
   }
-  private async retain(rows: PublishedRun[], locals: CheckRun[]) {
+  private async retain(rows: PublishedRun[], locals: CheckRun[], signal?: AbortSignal) {
     const retained = rows.filter(row=>row.finalized >= Date.now()-keepMs).slice(0,100);
     // Retire each folder before dropping its index entry, so an interrupted cleanup is retried.
-    for (const old of rows.filter(row=>!retained.some(current=>current.run===row.run))) await this.discard(old);
-    if (rows.length || retained.length) await this.writeIndexes(retained, locals.filter(run => retained.some(row => row.run === run.id)));
+    for (const old of rows.filter(row=>!retained.some(current=>current.run===row.run))) { signal?.throwIfAborted(); await this.discard(old); }
+    if (rows.length || retained.length) await this.writeIndexes(retained, locals.filter(run => retained.some(row => row.run === run.id)), signal);
   }
   /**
    * Moves what earlier versions saved in `test-runs` and `test-captures` into each run's folder, once. A file that cannot

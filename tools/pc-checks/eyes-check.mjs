@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { MODE_LANES } from './mode-matrix.mjs';
 import { readEyeHalves, readEyeMarkers } from './eye-halves.mjs';
 import { underSteps } from './parts.mjs';
+import { unanswered } from './recording-reads.mjs';
 
 const LINKS = [['cable', 'Cable'], ['wifi', 'Wi-Fi']];
 const pct = value => `${(value * 100).toFixed(1)}%`;
@@ -42,13 +43,14 @@ export function jpegQuality(bytes) {
  * Takes the Recordings photo of the app as it is now, reads it back, and removes it again so the test leaves no photos behind.
  * Resolves to what was read, or to the reason there is nothing to read; `opened: false` marks a photo taken that did not open again.
  */
-export async function photoReading(run, api, headsetSize) {
+export async function photoReading(run, api, headsetSize, signal) {
   let record;
   const started = Date.now();
   try { record = await api(run.port, 'POST', '/api/screenshots/capture', headsetSize ? { headsetSize } : {}); }
   catch (error) { return { error: `the photo was not taken (${error.message})` }; }
   try {
-    const response = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/image?id=${encodeURIComponent(record.id)}`);
+    const response = await fetch(`http://127.0.0.1:${run.port}/api/screenshots/image?id=${encodeURIComponent(record.id)}`, { signal });
+    if (unanswered(response.status)) return { unread: true, error: `photo readback answered ${response.status}` };
     const bytes = response.ok ? Buffer.from(await response.arrayBuffer()) : Buffer.alloc(0);
     const reading = { width: record.width, height: record.height, layout: record.layout, scene: record.scene ?? null, mode: record.mode ?? null, mono: record.mono ?? null, bytes: bytes.byteLength, ms: Date.now() - started, asked: headsetSize ?? PHOTO_SIZE };
     if (bytes[0] === 0xff && bytes[1] === 0xd8) reading.jpeg = jpegQuality(bytes);
@@ -58,7 +60,8 @@ export async function photoReading(run, api, headsetSize) {
       catch (error) { Object.assign(reading, { opened: false, error: `the photo could not be read back (${error.message})` }); }
     }
     return reading;
-  } finally { await api(run.port, 'POST', '/api/screenshots/delete', { id: record.id }).catch(() => {}); }
+  } catch (error) { return { unread: true, error: `photo readback not observed (${error.message})` }; }
+  finally { await api(run.port, 'POST', '/api/screenshots/delete', { id: record.id }).catch(() => {}); }
 }
 
 /** Whether a photo is the Quest's own single picture of an MR view, which holds the room, rather than a mono fallback. */
@@ -74,7 +77,7 @@ export function photoLines(asked, photo) {
   if (!photo) return { lines: ['      no photo was taken here (the person moved on)'], passed: false, faults: [], missing: ['No photo.'] };
   if (photo.error && !photo.halves) {
     const broken = photo.opened === false;
-    return { lines: [`      ${photo.error}`], passed: false, faults: broken ? ['Photo did not open again.'] : [], missing: broken ? [] : ['Photo not taken.'] };
+    return { lines: [`      ${photo.error}`], passed: false, faults: broken ? ['Photo did not open again.'] : [], missing: broken ? [] : [photo.unread ? 'Photo readback missing.' : 'Photo not taken.'] };
   }
   if (asked === 'mr' && roomPhoto(photo)) return { passed: true, faults: [], missing: [], lines: [`      Photo: one ${photo.width}x${photo.height} picture (${kb(photo.bytes)}) from the Quest's own capture, which holds the room as the wearer sees it, stored as mr session; not marked Stereo`,
     ...(photo.asked ? [`      Size: asked ${photo.asked}x${photo.asked}, got ${photo.width}x${photo.height}; ${(photo.bytes * 8 / (photo.width * photo.height)).toFixed(2)} bits per pixel; ${photo.jpeg ? `JPEG quality ~${photo.jpeg.quality}` : 'no JPEG table'}; ${(photo.ms / 1000).toFixed(1)} s`] : []),
@@ -128,7 +131,7 @@ export const eyeFaults = rows => rows.flatMap(row => (row.phases ?? []).flatMap(
 export const eyeGaps = rows => rows.flatMap(row => row.skipped ? [`${row.name.split(' · ')[0]}: skipped.`] : (row.phases ?? []).flatMap(phase =>
   (phase.reading || !['MR (at start)', 'MR (back)'].includes(phase.name) ? photoLines(phase.mode, phase.reading).missing : []).map(text => `${row.name.split(' · ')[0]} ${phase.name}: ${text}`)));
 
-export async function eyesCheck(run, options, { step, api, begin, withRelaunch, seconds }) {
+export async function eyesCheck(run, options, { step, api, begin, withRelaunch, seconds, checkSignal }) {
   const rows = [];
   // Test-only page marker: the runtime adds one box per eye to the photo's own two draws (opt-in, see xr-eye-still.ts).
   const original = fs.readFileSync(run.headsetSource, 'utf8');
@@ -140,9 +143,9 @@ export async function eyesCheck(run, options, { step, api, begin, withRelaunch, 
       step(`${link}: starting ${run.label} on the Quest. The app starts in MR and switches while it takes three photos.`);
       const row = await withRelaunch(run, () => run.runHeadsetLane(lane, seconds, step, { targets: ['vr', 'mr', 'vr', 'mr'], during: async (_mode, phase) => {
         if (!['VR', 'MR', 'VR (again)'].includes(phase)) return undefined;
-        const reading = await photoReading(run, api);
+        const reading = await photoReading(run, api, undefined, checkSignal?.(15_000));
         // One photo at a larger size than any level asks, on the cable only, to learn whether it holds more detail.
-        if (phase === 'MR' && connection === 'cable' && !reading.error) reading.probe = await photoReading(run, api, PROBE_SIZE);
+        if (phase === 'MR' && connection === 'cable' && !reading.error) reading.probe = await photoReading(run, api, PROBE_SIZE, checkSignal?.(15_000));
         return reading;
       } }));
       rows.push(row);
