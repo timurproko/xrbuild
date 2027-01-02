@@ -47,7 +47,7 @@ test('while an app runs, the Apps header stays its own with another app selected
     // Runner launches while Blocked is selected: its Stop waits until it runs, and the header already reads its launch.
     const startedMs = Date.now(), target = JSON.stringify([runnerId, startedMs]);
     runner.set({ projectId: runnerId, projectName: 'Runner', platform: 'browser', mode: 'built', phase: 'starting', startedMs, channelUrl: null });
-    await until(`(${HEADER}).status?.[0] === 'Starting'`);
+    await until(`(${HEADER}).status?.[0] === 'Launching'`);
     assert.deepEqual((await header()).run, ['Stop', true, 'Stop Runner'], 'Stop is Runner\'s and waits while it launches');
 
     runner.set({ phase: 'running', channelUrl: 'ws://127.0.0.1:9/channel' });
@@ -55,7 +55,10 @@ test('while an app runs, the Apps header stays its own with another app selected
     const live = { run: ['Stop', false, 'Stop Runner'], pause: [false, 'Pause'], status: ['Running', 'Running · Runner'], camera: true, target };
     assert.deepEqual(await header(), live, 'with Blocked selected, Stop, Pause, capture and status are Runner\'s; Blocked\'s reason does not disable Stop');
     assert.equal(await evaluate(`!!${row('Runner')}.querySelector('.run-dot') && !${row('Blocked')}.querySelector('.run-dot')`), true, 'the list dot stays on Runner');
-    for (const surface of ['build', 'publish', 'display']) {
+    // Publish is offered only to a published app; Run ('display') comes last so Stop is pressed from Run.
+    const surfaces = await evaluate(`[...document.querySelectorAll('[data-surface]')].map(tab => tab.dataset.surface).filter(s => s !== 'display')`) as string[];
+    assert.ok(surfaces.includes('build'), `Build is offered: ${surfaces}`);
+    for (const surface of [...surfaces, 'display']) {
       await evaluate(`document.querySelector('[data-surface=${surface}]').click()`);
       await sleep(100);
       assert.deepEqual(await header(), live, `on ${surface} the header still belongs to Runner`);
