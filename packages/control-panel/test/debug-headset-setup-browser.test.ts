@@ -173,7 +173,7 @@ test('Prerequisites install what the Embedded Headset package test needs before 
     await evaluate(`${play}.click()`);
     await running.promise;
     const modal = `document.querySelector('dialog[open][aria-labelledby="test-run-title"]')`;
-    await wait(`${modal}?.querySelector('.ds-dialog-instruction')?.textContent === 'Open the test app in the headset'`);
+    await wait(`${modal}?.querySelector('.ds-dialog-title')?.textContent === 'Open with Wi-Fi off' && ${modal}.querySelector('.ds-dialog-instruction')?.textContent === 'Reopening without Wi-Fi'`);
     assert.deepEqual(await evaluate(`[${modal}.querySelectorAll('input[type=checkbox], [data-prerequisite], [data-package-install]').length, /licen[cs]e|Install/.test(${modal}.textContent)]`), [0, false]);
     await capture('test-window');
     await viewport(1024, 800, 2);
