@@ -36,6 +36,10 @@ Sentences were played through the real recogniser, language identifier and contr
   one gives Russian more than 0.14. So Russian wins whenever it leads, also after a Ukrainian sentence, and Ukrainian
   needs 0.75 of the two with no earlier sentence in either, and 0.95 (0.85 on 2 s of speech) after a Russian one. Had
   Russian needed as much to come back, one Russian sentence heard as Ukrainian kept up to 9 after it in Ukrainian.
+- **A short sentence moves to Ukrainian only when the identifier is all but sure.** It hears short German words as
+  Ukrainian at 0.83 to 0.97 ("Fertig", "Zurück", "Weiter"), so from a language other than Russian a short sentence moves
+  to Ukrainian at 0.98, not 0.85. About half of the short Ukrainian commands reach it, so a real switch to Ukrainian may
+  take one more sentence. In random orders of the recorded commands, German heard wrong drops from 11% to under 1%.
 - **Refuse only what fits none of the chosen languages.** A sentence is refused when it has at least 2 s of speech, one
   language that is not chosen holds 0.95 or more, and the chosen languages together hold under 0.03. Under every choice
   of the five languages no recorded sentence in a chosen language reaches it; clearly spoken English or Ukrainian with

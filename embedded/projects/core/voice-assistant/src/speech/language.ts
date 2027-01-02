@@ -28,14 +28,23 @@ const WITHIN: Readonly<Record<string, { first: number; after: readonly [short: n
 };
 
 /**
+ * How sure TinyLID must be, when it names a language for a short sentence, to move the sentence there; 0.85 for the
+ * others. It hears short German words as Ukrainian at 0.83 to 0.97 ("Fertig", "Zurück", "Weiter"), while a short
+ * Ukrainian sentence reaches 0.98 about half the time: a switch to Ukrainian may take one more sentence, and a German
+ * speaker stays German.
+ */
+const SHORT_MOVE: Readonly<Partial<Record<SpeechLanguage, number>>> = { uk: 0.98 };
+
+/**
  * The language a sentence is recognised in, from TinyLID's verdict on its speech and `from`, the language of the
  * sentences before it, or null while none is known. The earlier language weighs strongly: moving away needs 0.85 of the
- * chosen languages on a short sentence and 0.6 on a longer one, and between close languages what `WITHIN` says.
- * The first sentence goes to the likeliest chosen language.
+ * chosen languages on a short sentence (`SHORT_MOVE` for some) and 0.6 on a longer one, and between close languages what
+ * `WITHIN` says. The first sentence goes to the likeliest chosen language.
  */
 export function decide(verdict: Verdict, from: SpeechLanguage | null, speechSeconds: number): SpeechLanguage {
   const short = speechSeconds < SHORT_SPEECH, to = verdict.language, shares = verdict.shares;
   const kin = (CLOSE[to] ?? []).find(code => code in shares) as SpeechLanguage | undefined;
+  const bar = (language: SpeechLanguage) => short ? SHORT_MOVE[language] ?? 0.85 : 0.6;
   if (kin) {
     // TinyLID is sure of the pair sooner than of either language in it: the pair's share moves a sentence to it.
     const pair = shares[to]! + shares[kin]!, within = pair > 0 ? shares[to]! / pair : 0;
@@ -43,9 +52,9 @@ export function decide(verdict: Verdict, from: SpeechLanguage | null, speechSeco
     if (from === kin) return within >= need.after[short ? 0 : 1] ? to : kin;
     if (from === to) return to;
     const pick = within >= need.first ? to : kin;
-    return from === null || pair >= (short ? 0.85 : 0.6) ? pick : from;
+    return from === null || pair >= bar(to) ? pick : from;
   }
-  return from === null || to === from || verdict.p >= (short ? 0.85 : 0.6) ? to : from;
+  return from === null || to === from || verdict.p >= bar(to) ? to : from;
 }
 
 /**

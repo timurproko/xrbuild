@@ -92,6 +92,13 @@ test('one Russian sentence heard as Ukrainian does not keep the next ones in Ukr
   assert.deepEqual(turns.slice(1).map(event => event.turn.language), ['ru', 'ru'], turns.map(event => `${event.turn.language}: ${event.turn.text}`).join(' | '));
 });
 
+test('a short German word that TinyLID takes for Ukrainian stays German after German (intent: language switching)', async () => {
+  // TinyLID gives de-done ("Fertig.") to Ukrainian at 0.88 among the five languages.
+  const { controller, turns } = await rig();
+  for (const name of ['de-decoration-off', 'de-done']) await speak(controller, clip(`${name}.wav`));
+  assert.deepEqual(turns.map(event => event.turn.language), ['de', 'de'], turns.map(event => `${event.turn.language}: ${event.turn.text}`).join(' | '));
+});
+
 test('a fixed spoken language recognises speech in another language instead of refusing it (intent: Spoken language)', async () => {
   const { app, controller, turns } = await rig({ settings: { spoken: 'pl' } });
   await speak(controller, clip('de-decoration-off.wav'));
