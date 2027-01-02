@@ -85,8 +85,14 @@ export function buildCases(catalog, language, set, phrasing) {
         each(phrasing.text.dictate, (t, n) => add(`${scene}.${c.id}.dictate.${n}`, { ...focused, scenario: 'dictate', say: [spoken(t, words)], do: [[c.id, 'fill', value]] }));
         each(phrasing.text.leave, (t, n) => add(`${scene}.${c.id}.leave.${n}`, { ...focused, scenario: 'leave field', say: [spoken(t, words)], do: [[c.id, 'close']] }));
         if (next) each(phrasing.text.next, (t, n) => add(`${scene}.${c.id}.next-field.${n}`, { ...focused, scenario: 'next field', say: [spoken(t, words)], do: [[c.id, 'close'], [next.id, 'open']] }));
-        // A command said into a field is text (the Dictation requirement): it fills the field and nothing moves.
-        each(phrasing.text.command, (t, n) => add(`${scene}.${c.id}.command-in-field.${n}`, { ...focused, scenario: 'command in field', say: [spoken(t, words)], do: [[c.id, 'fill', spoken(t, words).replace(/[.!?]$/, '')]] }));
+        // Into a field, a sentence with command words is written and nothing moves; a sentence that is only a command
+        // moves to the field before or after, or from the field at that end presses the step's button, as a click would.
+        each(phrasing.text.written, (t, n) => add(`${scene}.${c.id}.command-words.${n}`, { ...focused, scenario: 'command words in field', say: [spoken(t, words)], do: [[c.id, 'fill', spoken(t, words).replace(/[.!?]$/, '')]] }));
+        each(phrasing.text.command, (t, n) => {
+          const field = texts[texts.indexOf(c) + t.step], press = controls.find(o => o.id === t.press && o.enabled);
+          const then = field ? [field.id, 'open'] : press ? [press.id, 'activate'] : null;
+          if (then) add(`${scene}.${c.id}.command-in-field.${n}`, { ...focused, scenario: 'command in field', say: [spoken(t.text, words)], do: [[c.id, 'close'], then] });
+        });
       }
     }
     steps.forEach((c, index) => {

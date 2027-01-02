@@ -8,12 +8,12 @@ export const QUICK_VARIANT = VARIANTS[0];
 
 export const QUICK = [
   { id: 'en.reported-next', speech: 'pass', typed: 'pass' },
-  { id: 'en.reported-card-style', speech: 'fail', typed: 'pass', cause: 'heard as "Cardstyle Festiv.", which matches no option' },
+  { id: 'en.reported-card-style', speech: 'pass', typed: 'pass' },
   { id: 'en.reported-city-gdynia', speech: 'fail', typed: 'fail', cause: 'Gdynia is heard as "G-Dinya", and the sentence does not fill a field that is not open' },
   { id: 'en.reported-biggest-size', speech: 'fail', typed: 'fail', cause: '"biggest" is not understood as the largest size' },
   { id: 'en.reported-quantity-10', speech: 'pass', typed: 'pass' },
   { id: 'en.reported-cancel-window', speech: 'pass', typed: 'pass' },
-  { id: 'en.reported-step-three', speech: 'fail', typed: 'fail', cause: 'steps are not understood by number' },
+  { id: 'en.reported-step-three', speech: 'pass', typed: 'pass' },
   { id: 'en.gift.gift.bear.1', speech: 'pass', typed: 'pass' },
   { id: 'en.customize.color.blue.2', speech: 'pass', typed: 'pass' },
   { id: 'en.customize.decoration.off.1', speech: 'pass', typed: 'pass' },

@@ -30,7 +30,10 @@ export default {
     dictate: ['{sample}.'],
     leave: ['Done.'],
     next: ['Next field.'],
-    command: ["Let's continue."],
+    // Said into a selected field: a sentence with command words is written. One that is only a command moves `step`
+    // fields (back -1, on +1), and from the field at that end presses `press`.
+    written: ["Let's continue."],
+    command: [{ text: 'Back.', step: -1, press: 'back' }],
   },
   step: { name: ['Go to {step}.', 'Back to {step}.'], number: ['Go to step {number}.', 'Step number {number}.'], closed: ['Go to {step}.'] },
   ordinary: ['What a lovely day.', 'Hmm, let me think about it.', 'I am not sure yet.'],
@@ -41,7 +44,7 @@ export default {
     { id: 'reported-card-style', group: 'reported', scene: 'card', say: ['Card style festive.'], do: [['card-style', 'choose', 'festive']] },
     { id: 'reported-city-gdynia', group: 'reported', scene: 'delivery', say: ['The city of Gdynia.'], do: [['city', 'fill', 'Gdynia']] },
     { id: 'reported-biggest-size', group: 'reported', scene: 'customize', say: ['The biggest size.'], do: [['size', 'set', 10]] },
-    { id: 'reported-quantity-10', group: 'reported', scene: 'review', say: ['Quantity 10.'], do: [] },
+    { id: 'reported-quantity-10', group: 'reported', scene: 'review', say: ['Quantity 10.'], do: [['quantity', 'set', 10]] },
     { id: 'reported-cancel-window', group: 'reported', scene: 'review-dialog', say: ['Cancel.'], do: [['order-cancel', 'activate']] },
     { id: 'reported-step-three', group: 'reported', scene: 'review', say: ['Step number three.'], do: [['steps-card', 'activate']] },
 
