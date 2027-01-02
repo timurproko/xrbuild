@@ -34,6 +34,15 @@ test('approved shared catalogue matches the model and runtime pins used by Voice
         assert.ok(url.pathname.endsWith(`/${file.path.slice('commands/'.length)}`));
     }
 });
+test('every voice file is fetched from an address fixed to one version', async () => {
+    const { files } = JSON.parse(await fs.readFile(new URL('../voice-files.json', import.meta.url), 'utf8'));
+    const fixed = [
+        /^https:\/\/huggingface\.co\/[^/]+\/[^/]+\/resolve\/[a-f0-9]{40}\//,
+        /^https:\/\/cdn\.jsdelivr\.net\/npm\/(?:@[^/@]+\/)?[^/@]+@\d+\.\d+\.\d+\//,
+        /^https:\/\/cdn\.jsdelivr\.net\/gh\/[^/@]+\/[^/@]+@[a-f0-9]{40}\//,
+    ];
+    for (const file of files) assert.ok(fixed.some(pattern => pattern.test(file.url)), `${file.id} is fetched from ${file.url}, which can change`);
+});
 test('approved managed model loading does not cache another browser copy', () => {
     const env = { backends: { onnx: { wasm: { wasmPaths: null } } }, useBrowserCache: true, remoteHost: '' };
     const wasm = { mjs: 'blob:runtime-factory', wasm: 'blob:runtime-wasm' };
