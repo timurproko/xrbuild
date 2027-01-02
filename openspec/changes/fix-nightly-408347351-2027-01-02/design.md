@@ -6,7 +6,34 @@ Opened by nightly triage from the completed run's latest attempt. The workflow d
 
 ## Decisions
 
-- To be written once the cause is known: what failed, why, and the smallest safe fix.
+Each failed job, its cause, the merge that introduced it and what repairs it.
+
+- **Control-panel tests 3/6** (`debug-test-message.test.ts`, "every Debug test question reaches the dialog in short
+  words of its own"): the dot-on-tip question (70 and 76 characters) and Live Input's Controllers only question (65)
+  that #928 (74d12e9) added ran past the 64 characters the Debug Tests dialog allows. Already repaired on main by #936
+  (8f321e0), which shortened them; the test passes on main. No change here.
+- **Node tests** (`ci-policy.test.mjs`, "the shared planner keeps checks and chooses only suites whose tests are
+  reached"): #932 (5b9ea6d) moved `ci-policy.test.mjs` from Node tests to Name guard while the planner test still
+  expected Node tests for a change to that file. Already repaired on main by #936 (8f321e0); the test passes on main
+  with the shared planner. No change here.
+- **Host build and tests** (`launch-readings-native.fixture.ts`, "App launch on Desktop with the real host writes its
+  readings for every step"): #874 (8922bd0) made the App launch test's Stop while launching step fail whenever the
+  launch was refused for a reason other than Stop, and recognised Stop only by "was stopped", the Browser preview's
+  words. On Desktop the panel refuses a launch that Stop ended with "Native launch was cancelled" (`host-runner.ts`),
+  so every Desktop run of the step failed as "the launch never opened". The Jan 1 nightly (run 53111785930, before
+  #874) read the same refusal in the same step and passed. The bisect's "not reproduced" does not hold: the fixture is
+  skipped without `XRB_TEST_NATIVE_WORKSPACE`, the built host. Fix: `tools/pc-checks/launch-steps.mjs` knows both platforms' Stop words;
+  any other refusal still fails the step. This also repairs Debug Tests > App launch on Desktop, which runs the same
+  step. #905 (open) renames every platform's Stop refusal to "The launch was stopped", which the same rule accepts.
+- **Control-panel tests 2/6** (`recordings-viewer-browser.test.ts`, "a Hands take whose frames are over the production
+  batch limit arrives in bounded parts while the viewer answers presses"): a More actions press took over a second by
+  the test's clock. The test came with #894 (80f1c54). The panel under test runs in the test's own process and, during
+  the presses, reads the 18000-frame take cold; in the failed run its still read of that take took 12.7 s (0.7 s on a
+  desktop), and the failing press came while the page was only waiting for the transfer's first answer (the server
+  trace shows that request still open when the failure was captured), so the page had no part to decode. The second
+  was spent in the test's process and its browser connection, not in the viewer. Fix: each press is timed in the page,
+  from the click to the display frame that first shows the menu, against the same one-second budget; the test's clock
+  and its process's longest event-loop delay are logged beside it.
 
 ## Evidence
 
