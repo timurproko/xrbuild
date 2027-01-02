@@ -264,7 +264,7 @@ test('the run status counts a Hands take in red and shows Saving in red for a ta
     const counting = await look();
     assert.match(counting.drawn, /^00:0[1-9]$/, 'only the counter shows, in minutes and seconds');
     assert.equal(counting.spoken, `Recording ${counting.drawn}`, 'a screen reader hears Recording and the time');
-    assert.equal(counting.tooltip, `Recording ${counting.drawn}`, 'the tooltip says Recording and the time');
+    assert.equal(counting.tooltip, `Recording ${counting.drawn} · Sample`, 'the tooltip says Recording, the time and the running app');
     assert.equal(counting.color, red, 'the counter is red');
     assert.deepEqual(counting.control, running.control, 'the run control does not move');
     await shot('status-2-recording');
@@ -286,7 +286,7 @@ test('the run status counts a Hands take in red and shows Saving in red for a ta
     };
     await release('capture-stop');
     await ui.until(`${CHIP}.textContent.trim() === 'Running'`, 'the run status returns once the take is saved');
-    assert.deepEqual(await look().then(l => [l.drawn, l.color, l.tooltip]), ['Running', green, null], 'the run status returns as it was');
+    assert.deepEqual(await look().then(l => [l.drawn, l.color, l.tooltip]), ['Running', green, 'Running · Sample'], 'the run status returns as it was');
 
     const { data } = await send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 64, height: 40, scale: 1 } }) as { data: string };
     f.panel.runner.capturePreviewPage = async () => Buffer.from(data, 'base64');
