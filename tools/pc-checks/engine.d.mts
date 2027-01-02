@@ -36,6 +36,9 @@ export function fileStamp(date: Date): string;
 /** The live Pointer and Input test's reading labels, and the saved fields it reads back after Stop. */
 export const LIVE_LABELS: readonly string[];
 export const LIVE_SAVED_FIELDS: readonly string[];
+export const LIVE_STEPS: Readonly<Record<'models' | 'pointer' | 'input', readonly {
+  label: string; question: string; choices: readonly string[]; display: { question: string; settings?: string };
+}[]>>;
 export function catalog(): CheckItem[];
 export function fileStamp(date: Date): string;
 /** The App launch test's reads of the PC (launch-readings.mjs): each is the PC's JSON answer, or null when it could not be read. */

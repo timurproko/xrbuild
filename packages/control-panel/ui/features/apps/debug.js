@@ -1,4 +1,5 @@
 // Apps page script: debug.
+import { HAND_STATE_STATUS, statusWord } from '../../design-system/status-words.ts';
 import { gb } from '../../shared/panel-format.js';
 import { showHeaderRates } from './header-rates.tsx';
 import { headerRateText } from './header-rates.js';
@@ -45,10 +46,9 @@ export function renderStatsDock(running) {
   const handsBad = ['failed', 'device-missing', 'needs-setup'].includes(s.handState);
   const handsCls = handsOff ? '' : handsBad ? 'bad' : s.handState === 'running' && s.handsHz != null ? (s.handsHz >= 45 ? 'good' : 'warn') : '';
   const pageTip = 'Rendering';
-  const handState = String(s.handState ?? '').replace(/-/g, ' ');
   showHeaderRates(dock, {
     page: { tone: fpsCls, value: headerRateText(s.pageFps), tooltip: pageTip },
-    hands: handsOff ? null : { tone: handsCls, value: headerRateText(s.handsHz), tooltip: `Hand tracking\n${handState.charAt(0).toUpperCase()}${handState.slice(1)}` },
+    hands: handsOff ? null : { tone: handsCls, value: headerRateText(s.handsHz), tooltip: `Hand tracking\n${statusWord(HAND_STATE_STATUS, String(s.handState ?? ''))}` },
   });
 }
 

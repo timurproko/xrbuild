@@ -42,7 +42,7 @@ export async function mountCalibration(root, { capture, notice = null, request =
     for (const id of ['cal-target-id', 'cal-target-use', 'cal-fixed', 'cal-description', 'cal-uncertainty']) el(id).disabled = work;
     el('cal-export').disabled = !state.result || work;
     const key = JSON.stringify(state.entries);
-    if (key !== entriesKey) { const selected = el('cal-targets').value; el('cal-targets').replaceChildren(...state.entries.map(entry => new Option(`${entry.id} · ${entry.use} · A ${entry.a ? '✓' : '—'} / B ${entry.b ? '✓' : '—'}`, entry.id))); el('cal-targets').value = selected || state.entries[0]?.id || ''; entriesKey = key; }
+    if (key !== entriesKey) { const selected = el('cal-targets').value; el('cal-targets').replaceChildren(...state.entries.map(entry => new Option(`${entry.id} · ${entry.use === 'fit' ? 'Fit' : 'Check'} · A ${entry.a ? '✓' : '—'} / B ${entry.b ? '✓' : '—'}`, entry.id))); el('cal-targets').value = selected || state.entries[0]?.id || ''; entriesKey = key; }
     el('cal-remove').disabled = work || !state.targets;
     if (state.result !== lastResult) {
       lastResult = state.result;
@@ -50,12 +50,12 @@ export async function mountCalibration(root, { capture, notice = null, request =
       if (!state.result) { el('cal-quality').textContent = 'No result.'; el('cal-result').hidden = true; }
       else {
         const result = state.result, mm = value => value == null ? '—' : (value * 1000).toFixed(1);
-        el('cal-quality').textContent = `${result.spatialQualified ? 'Spatial checks passed' : 'Provisional'} · fit ${mm(result.fit.rmsM)} mm · check ${mm(result.check.rmsM)} mm · max ${mm(Math.max(result.fit.maximumM ?? 0, result.check.maximumM ?? 0))} mm · ${result.check.reprojectionRmsPx?.toFixed(1) ?? '—'} px. Physical accuracy and timing unverified.${result.reasons.length ? ' ' + result.reasons.join('; ') : ''}`;
+        el('cal-quality').textContent = `${result.spatialQualified ? 'Spatial checks passed' : 'Provisional'} · Fit ${mm(result.fit.rmsM)} mm · Check ${mm(result.check.rmsM)} mm · Max ${mm(Math.max(result.fit.maximumM ?? 0, result.check.maximumM ?? 0))} mm · ${result.check.reprojectionRmsPx?.toFixed(1) ?? '—'} px. Physical accuracy and timing unverified.${result.reasons.length ? ' ' + result.reasons.join('; ') : ''}`;
         el('cal-result').textContent = `${result.input.sources.a.serial} (${profileKey(result.input.sources.a.color)}) ← ${result.input.sources.b.serial} (${profileKey(result.input.sources.b.color)})\nR: ${result.bToA.rotationRowMajor.map(value => value.toFixed(6)).join(' ')}\nt (m): ${Object.values(result.bToA.translationMeters).map(value => value.toFixed(6)).join(' ')}`;
         el('cal-result').hidden = false;
       }
     }
-    if (active) el('cal-capture-status').textContent = state.phase !== 'running' ? `${state.phase}…` : marker ? state.result ? 'Measurement complete. Stop cameras when finished.' : `${state.marker.paired}/12 pairs · ${state.marker.issue || state.marker.reason}` : `Running · ${state.targets} targets`;
+    if (active) el('cal-capture-status').textContent = state.phase !== 'running' ? `${state.phase[0].toUpperCase()}${state.phase.slice(1)}…` : marker ? state.result ? 'Measurement complete. Stop cameras when finished.' : `${state.marker.paired}/12 pairs · ${state.marker.issue || state.marker.reason}` : `Running · ${state.targets} targets`;
   };
   const release = async value => { if (value) await api({ action: 'disconnect', id: value.id }); };
   const stop = () => {

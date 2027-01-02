@@ -2114,7 +2114,7 @@ export class Panel {
       const packager = packagerFor(this.packagers, 'headset')?.packager, step = await this.headsetToolsStep();
       if (!packager?.setup || !step || step.state !== 'missing' || !step.installable) throw new HttpError(409, 'Android platform-tools cannot be installed here now; open Setup on the Build tab');
       if (step.termsUrl && !acceptTerms) throw new HttpError(409, 'accept the license before installing', { termsUrl: step.termsUrl });
-      return jobSummary(this.startJob('packager-setup', null, `Install ${step.label} (${packager.name})`, async ctx => {
+      return jobSummary(this.startJob('packager-setup', null, `Install ${step.label} (${packager.name[0].toUpperCase()}${packager.name.slice(1)})`, async ctx => {
         try {
           await packager.setup!({ log: ctx.line, acceptTerms, step: HEADSET_TOOLS_STEP, signal: ctx.signal });
           // Asked of the packager directly: the shared services gate would refuse a check from inside this job.

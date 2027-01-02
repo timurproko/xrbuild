@@ -8,7 +8,7 @@ export default definePage({
   usedIn: 'Console drawer',
   variants: [
     { label: 'Title', node: <Toolbar data-case-row="toolbar" title="Title" style={{ width: '100%' }} /> },
-    { label: 'Center', node: <Toolbar data-case-row="toolbar-center" center={<Badge tone="run">center</Badge>} style={{ width: '100%' }} /> },
+    { label: 'Center', node: <Toolbar data-case-row="toolbar-center" center={<Badge tone="run">Center</Badge>} style={{ width: '100%' }} /> },
     { label: 'End', node: <Toolbar data-case-row="toolbar-end" end={clear} style={{ width: '100%' }} /> },
   ],
   usage: {

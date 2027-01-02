@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { askObservation, collectAppearance, collectInputs, inputSteps } from './observations.mjs';
-import { collectLive, liveFaults, liveResults } from './live.mjs';
+import { collectLive, liveFaults, liveGaps, liveResults } from './live.mjs';
 import { headsetWaitProgress, headsetWaitText, LaunchEnded, launchHeadset, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
 import { switchHeadsetModes as switchModes } from './mode-check.mjs';
@@ -902,13 +902,16 @@ const RUNNERS = {
     return headsetPackageCheck(run, step, api, sleep, { advance: () => context().advance?.(), signal: context().signal, reading:context().reading, begin: part => begin(options, part), wants: part => wants(options, part), answer: context().answer ? ask : null });
   },
   async 'pointer-input'(run, options, step) {
-    const rows = [];
+    const rows = [], faults = [], missing = [];
     for (const part of selectedParts(options.check, options.part)) {
       begin(options, part.id);
       step(`${part.name}: starting ${run.label} on the Quest over the cable. Keep both controllers near you.`);
-      rows.push(...(await collectLive(run, part.id, observationIO(run, step))).map(row => ({ ...row, part: part.id })));
+      const readings = await collectLive(run, part.id, observationIO(run, step));
+      rows.push(...readings);
+      faults.push(...liveFaults(readings).map(text => ({ part: part.id, text })));
+      missing.push(...liveGaps(readings).map(text => ({ part: part.id, text })));
     }
-    return { phases: [], results: liveResults(rows), faults: selectedParts(options.check, options.part).flatMap(part => liveFaults(rows.filter(row => row.part === part.id)).map(text => ({ part: part.id, text }))) };
+    return { phases: [], results: liveResults(rows), faults, missing };
   },
   'voice-microphone': async (run, options, step) => (await import('./voice-check.mjs')).voiceMicrophoneCheck(run, step, observationIO(run, step), () => begin(options, 'headset')),
   recordings: (run, options, step) => recordingsCheck(run, { step, api, sleep, move: MOVE, reading: context().reading }),
@@ -1905,7 +1908,7 @@ async function captureCheck(options) {
         run.headsetSource = headsetCheckSource(panel.projectsRoot, project.dir, prepared.copy.folder);
         // The copy is reused by the next test, so the page markers this run adds come off again when it ends.
         page = { file: run.headsetSource, text: fs.readFileSync(run.headsetSource, 'utf8') };
-        if (['inputs','pointer-input'].includes(family)) fs.appendFileSync(run.headsetSource, '<meta name="app-input-diagnostics" content="counts">');
+        if (['inputs','pointer-input'].includes(family)) fs.appendFileSync(run.headsetSource, `<meta name="app-input-diagnostics" content="${family === 'inputs' ? 'counts' : 'live'}">`);
       }
     } else run = new AppRun(panel, log);
     if (run.copy) {

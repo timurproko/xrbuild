@@ -512,12 +512,14 @@ test('the native lane and the nightly host job run the same steps with the same 
 });
 
 // Each round goes through a root pnpm script, since embedded plugin panel fixtures start the core's test server with the
-// pnpm named in npm_execpath; the script must stay the control-panel shards' runner.
+// pnpm named in npm_execpath. That script runs tsx files with their package's tsx and every other file through the
+// control-panel shards' runner (tools/test-runner/test/files.test.mjs checks its concurrency against the shards').
 test('the files lane refuses a missing file and runs the named files through pnpm for every round in one job', () => {
   assert.match(lanes, /for file in \$FILES; do test -f "\$file" \|\| \{ echo "missing test file: \$file" >&2; exit 1; \}; done/);
   assert.match(lanes, /for round in \$\(seq 1 "\$ROUNDS"\); do/);
-  assert.match(lanes, /^ {12}pnpm test:focus -- --test-concurrency=2 \$FILES$/m);
+  assert.match(lanes, /^ {12}pnpm test:files -- \$FILES$/m);
   const { scripts } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+  assert.equal(scripts['test:files'], 'node tools/test-runner/files.mjs');
   assert.equal(`${scripts['test:focus']} --`, job('control-panel').match(/\|\| '(node [^']+)' \}\}$/m)[1]);
 });
 

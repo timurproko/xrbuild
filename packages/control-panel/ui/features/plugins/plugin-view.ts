@@ -1,6 +1,6 @@
 // What the Plugins page shows for a plugin, decided here so the components only draw it. The rules live in
 // shared/models/plugin-model.ts; this module is the one place a view reaches them.
-import { managerName, managerType, pluginBuildProblem, pluginIssue, pluginOriginLabels, pluginSections, sortPlugins, type Plugin } from '../../shared/models/plugin-model.ts';
+import { managerName, managerType, typeLabel, pluginBuildProblem, pluginIssue, pluginOriginLabels, pluginSections, sortPlugins, type Plugin } from '../../shared/models/plugin-model.ts';
 
 /** The sidebar groups with their plugins in the chosen order. */
 export function pluginSectionsView(plugins: Plugin[], sort: 'name' | 'type') {
@@ -9,7 +9,7 @@ export function pluginSectionsView(plugins: Plugin[], sort: 'name' | 'type') {
 
 /** A sidebar row: the plugin's display name and type, and the issue its dot reports. */
 export function pluginRowView(plugin: Plugin) {
-  return { name: managerName(plugin), type: managerType(plugin), issue: pluginIssue(plugin) };
+  return { name: managerName(plugin), type: typeLabel(managerType(plugin)), issue: pluginIssue(plugin) };
 }
 
 /** The hero card: name, why the build failed, and the version it shows. */

@@ -34,7 +34,7 @@ test('plugin settings harness renders actual grouped controls and saves through 
     release(); await saving;
     assert.deepEqual(calls, [['PUT', '/api/plugins/manage/tracker', { settings: { ...p.values, scale: 2.5, mirror: true } }]]);
     assert.equal(p.values.scale, 2.5); assert.equal(p.values.mirror, true);
-    assert.equal(h.status.textContent, 'saved'); assert.equal(h.status.className, 'state ok');
+    assert.equal(h.status.textContent, 'Saved'); assert.equal(h.status.className, 'state ok');
     assert.ok(Object.values(f.controls).every(c => !c.disabled));
   } finally { h.dispose(); }
 });
@@ -42,7 +42,7 @@ test('the same saver reports failure and always re-enables settings controls', a
   const p = plugin(), f = form(p), h = await createPluginSettingsHarness({ plugin: p, request: async () => { throw new Error('fixture refusal'); } });
   try {
     await assert.rejects(h.save(f), /fixture refusal/);
-    assert.equal(h.status.textContent, 'save failed'); assert.equal(h.status.className, 'state err');
+    assert.equal(h.status.textContent, 'Save failed'); assert.equal(h.status.className, 'state err');
     assert.ok(Object.values(f.controls).every(c => !c.disabled));
   } finally { h.dispose(); }
 });

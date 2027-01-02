@@ -148,17 +148,21 @@ test('trigger and thumbstick move their nodes; hands hide the models; models tak
   const world = new THREE.Matrix4();
   h.models.update([input()], world);
   await settle(); await settle();
-  h.models.update([input({ gamepad: pad(0, -1) })], world);
+  h.models.update([input({ gamepad: pad(0, -1) })], world, true);
+  assert.equal(h.models.visibleCount, 1);
+  assert.equal(h.models.buttonMotion, 0, 'a moving stick is not a button press');
   const root = shownRoot(h.models);
   const node = (name: string) => root.getObjectByName(name)!;
   assert.equal(node('trigger_value').position.y, 0);
   assert.equal(node('x_value').position.y, -0.005, 'stick left: x at its minimum');
-  h.models.update([input({ gamepad: pad(1, 1) })], world);
+  h.models.update([input({ gamepad: pad(1, 1) })], world, true);
+  assert.equal(h.models.buttonMotion, 1);
   assert.ok(Math.abs(node('trigger_value').position.y - -0.01) < 1e-9, 'trigger pulled: at its maximum');
   assert.ok(node('trigger_value').quaternion.angleTo(node('trigger_max').quaternion) < 1e-6);
   assert.ok(Math.abs(node('x_value').position.y - 0.005) < 1e-9, 'stick right: x at its maximum');
-  h.models.update([input({ gamepad: pad(0.5) })], world);
+  h.models.update([input({ gamepad: pad(0.5) })], world, true);
   assert.ok(Math.abs(node('trigger_value').position.y - -0.005) < 1e-9, 'half pulled: half way');
+  assert.equal(h.models.buttonMotion, 1, 'a held button is not counted again');
 
   h.models.update([input({ hidden: true })], world);
   assert.equal(h.models.showing, false, 'a tracked hand of its side hides the model');
