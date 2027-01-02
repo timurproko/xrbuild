@@ -2,6 +2,7 @@ import { MODE_PARTS } from './mode-matrix.mjs';
 import { buildNeedsFor } from './build-needs.mjs';
 import { familyOf, runsStep } from './splits.mjs';
 const specs = {
+  environment: [['compare', 'Color and HDR']],
   inputs: [['hands', 'Hands only'], ['controllers', 'Controllers only'], ['both', 'Both']],
   handlook: [['vr','Hands preset · VR'], ['mr','Hands preset · MR']],
   mode: MODE_PARTS.map(l => [l.id, l.name]),
@@ -27,7 +28,7 @@ const specs = {
   'voice-quest': [['automatic','Load times, memory, frame times and reply times'], ['spoken','Three spoken phrases']],
   'pointer-input': [['models','Realistic models'], ['pointer','Live Pointer'], ['input','Live Input']],
 };
-const headset = new Set(['inputs','handlook','mode','eyes','webxr-hands','render','headset','wake','headset-package','connection','pointer-input','voice-microphone','voice-quest']);
+const headset = new Set(['environment','inputs','handlook','mode','eyes','webxr-hands','render','headset','wake','headset-package','connection','pointer-input','voice-microphone','voice-quest']);
 /** The App launch steps a Headset run has: the readings and the three added steps are for Browser and Desktop. */
 export const HEADSET_LAUNCH_PARTS = ['open', 'reopen'];
 export const platformsFor = id => id === 'launch' ? ['desktop','browser','headset'] : [headset.has(familyOf(id)) ? 'headset' : 'desktop'];
@@ -51,12 +52,13 @@ export const stepAt = (check, table, row) => stepsOf(familyOf(check))[table.find
  * - 'quest-wifi': Wi-Fi debugging to the Quest, switched on over the cable (Set up), for the steps that run over Wi-Fi.
  * The Quest rows ('test-install', 'quest-wifi') come after the rows that need no headset; the connected Quest is the last row.
  */
-export const PREPARATION = Object.freeze({ 'app-copy': 'Test copy of the app', 'test-package': 'Test app package', 'test-install': 'Test app on the Quest', exe: 'Windows executable', 'quest-wifi': 'Wi-Fi to the Quest' });
+export const PREPARATION = Object.freeze({ 'app-copy': 'Test copy of the app', 'environment-color-package': 'Color package', 'environment-hdr-package': 'HDR package', 'test-package': 'Test app package', 'test-install': 'Test app on the Quest', exe: 'Windows executable', 'quest-wifi': 'Wi-Fi to the Quest' });
 const WIFI_PARTS = { headset: ['wifi'], connection: ['recovery', 'wifi'], eyes: ['wifi'], 'webxr-hands': ['wifi'] };
 /** A step that runs over Wi-Fi alone, with no cable: its last Prerequisites row is the Quest connected over Wi-Fi. */
 export const wifiOnly = (check, part = 'all') => part === 'wifi' && ['eyes', 'webxr-hands'].includes(check);
 export function preparationFor(check, platform, part = 'all') {
   const family = familyOf(check);
+  if (family === 'environment') return ['app-copy', 'environment-color-package', 'environment-hdr-package'];
   if (family === 'headset-package') return ['test-package', 'test-install'];
   if (family === 'installed-package') return ['exe'];
   // The camera tests run no app: Camera recording records as its first step, and the replays need the builds and its recording.
@@ -74,6 +76,7 @@ export function preparationFor(check, platform, part = 'all') {
  */
 export function prerequisitesFor(check, platform, part = 'all') {
   const family = familyOf(check);
+  if (family === 'environment') return ['headset-setup', 'adb', 'xr-build-dev'];
   if (family === 'headset-package') return ['headset-setup'];
   const builds = buildNeedsFor(check, part);
   if (['turn', 'tune'].includes(family)) return [...builds, 'camera-recording'];

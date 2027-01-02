@@ -361,6 +361,7 @@ export class Runtime {
   private environmentOwned = false;
   /** the Color the last XR frame drew for the Environment, for the headset photo */
   private drawnEnvironment: string | undefined;
+  private drawnPanorama: THREE.Texture | undefined;
   private _controllerSchema: BakedControllerSchema | null = null;
 
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
@@ -412,7 +413,6 @@ export class Runtime {
     if (!this.icon) this.stopLivePointer = watchHeadsetPointer({ href: typeof location === 'undefined' ? '' : location.href, page: () => this.immersiveRun?.pageId || undefined, apply: choice => this.applyHeadsetPointer(choice), environment: reply => this.xrEnvironment.reply(reply),
       status: () => ({ frameAgeMs: this.lastTrackedXrFrame === null ? null : performance.now() - this.lastTrackedXrFrame, hidden: ((this.renderer?.xr?.getSession?.() as unknown as XrSessionLike | null) ?? this.xrPendingSession)?.visibilityState === 'hidden' }) });
     // The Headset VR and MR test adds this marker to its disposable copy to measure a native VR session beside the switchable one.
-    this.xrFrameTimes = typeof document !== 'undefined' && document.querySelector?.('meta[name=app-xr-frame-times]') ? new XrFrameTimes() : null;
     this.xrOptions = typeof document !== 'undefined' && document.querySelector?.('meta[name=app-xr-native-vr]') ? { ...options.xr, passthroughBackground: false } : options.xr ?? {};
     this.xrPanel = new VirtualPanel(this.xrOptions.panel);
     this.xrRig.matrixAutoUpdate = false;
@@ -436,7 +436,9 @@ export class Runtime {
     this.frameTopic = this.channel && host ? new FrameTopic(this.channel, { hostNow: () => host.hostNow(), latencyMs: () => this.handLatencyMs(), displayMs: () => this.handToDisplay.medianMs(performance.now(), this.displayLead.pageShareMs, this.displayLead.copyToVblankMs), handDrops: () => this.liveHandCapture === null ? null : this.handDrops.count(performance.now()) }) : null;
     this.hands = new HandInput(options.hands);
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__));
-    this.xrInputs = headsetInputs(this.handIngress.policy, (globalThis as { __APP_XR_INPUTS__?: unknown }).__APP_XR_INPUTS__);
+    const xrStamp = (globalThis as { __APP_XR_INPUTS__?: { testEnvironment?: string } }).__APP_XR_INPUTS__;
+    this.xrInputs = headsetInputs(this.handIngress.policy, xrStamp);
+    this.xrFrameTimes = xrStamp?.testEnvironment || typeof document !== 'undefined' && document.querySelector?.('meta[name=app-xr-frame-times]') ? new XrFrameTimes() : null;
     this.xrOutput.appearance = this.xrInputs.mode ?? 'mr';
     this.xrEnvironment.enter(this.xrInputs.environment);
     // Present whenever controllers are on, so Realistic can be chosen while the app runs; it asks for no file until then.
@@ -1419,6 +1421,8 @@ export class Runtime {
     if (trackedXrFrame) {
       this.reportDrawnXrRendering();
       this.immersiveRun?.frame();
+      const environmentLoad = this.xrEnvironment.takeLoadDuration();
+      if (environmentLoad !== undefined) this.immersiveRun?.report(`environment-load:${environmentLoad}`);
       this.xrOutput.afterFrame(stage => this.immersiveRun?.report(stage));
       this.xrEnvironment.afterFrame(stage => this.immersiveRun?.report(stage as `environment:${string}`), this.environmentOwned);
     }
@@ -1741,7 +1745,8 @@ export class Runtime {
 
   /** The drawn Environment for the headset photo's offscreen eyes, or nothing when the frame drew none. */
   private environmentBackdrop(): ((renderer: THREE.WebGLRenderer, camera: THREE.Camera) => void) | undefined {
-    const color = this.drawnEnvironment;
+    const color = this.drawnEnvironment, panorama = this.drawnPanorama;
+    if (panorama && this.environmentOwned) return (renderer, camera) => this.xrOpaqueBackground.drawPanorama(renderer, camera, panorama);
     return color && this.environmentOwned ? (renderer, camera) => this.xrOpaqueBackground.draw(renderer, camera, new THREE.Color(color)) : undefined;
   }
 
@@ -1783,10 +1788,13 @@ export class Runtime {
       this.xrEnvironment.beforeFrame(this.environmentOwned);
       const environment = this.environmentOwned ? this.xrEnvironment.shown : undefined;
       this.drawnEnvironment = environment;
-      if (opaqueRun || environment) {
+      const panorama = this.environmentOwned ? this.xrEnvironment.shownPanorama : undefined;
+      this.drawnPanorama = panorama;
+      if (opaqueRun || environment || panorama) {
         this.renderer.clippingPlanes = [];
         const color = environment ? new THREE.Color(environment) : background instanceof THREE.Color ? background : this.renderer.getClearColor(new THREE.Color());
-        this.xrOpaqueBackground.draw(this.renderer, this.xrCamera, color);
+        if (panorama) this.xrOpaqueBackground.drawPanorama(this.renderer, this.xrCamera, panorama);
+        else this.xrOpaqueBackground.draw(this.renderer, this.xrCamera, color);
         this.renderer.autoClear = false;
         if (background instanceof THREE.Color) scene.background = null;
       }
@@ -1919,6 +1927,7 @@ export class Runtime {
     if (!this.host && this.renderer.domElement?.dataset) delete this.renderer.domElement.dataset.previewVideoLayout;
     this.immersiveRun?.dispose(); this.immersiveRun = null;
     this.xrHandStream.dispose();
+    this.xrEnvironment.dispose();
     this.xrOpaqueBackground.dispose();
     this.nativeRecordedInput?.dispose(); this.nativeMouse?.dispose(); this.nativeHands?.dispose();
     this.offIconControls?.(); this.offIconServing?.();

@@ -182,3 +182,55 @@ test('a counted answer still settles a draw after the conservative deadline, a p
   now = 1200; none.beforeFrame(true);
   assert.equal(none.shown, '#000000', 'with no answer in the same session the draw is rolled back at its deadline');
 });
+
+test('an HDR entry keeps its saved Color until a VR frame can promote the decoded panorama', async () => {
+  let finish!: (texture: { dispose(): void }) => void;
+  const loaded = new Promise<{ dispose(): void }>(resolve => { finish = resolve; });
+  const texture = { dispose() {} };
+  const env = new XrEnvironment({ loadPanorama: () => loaded as Promise<never> });
+  env.enter({ view: 'hdr', preset: 'studio', color: '#112233' }); inSession(env);
+  env.beforeFrame(true);
+  assert.equal(env.shown, '#112233');
+  assert.equal(env.shownPanorama, undefined, 'the first frame does not wait for the panorama');
+  finish(texture);
+  await loaded; await Promise.resolve();
+  env.beforeFrame(false);
+  assert.equal(env.shownPanorama, undefined, 'an unowned frame cannot promote the panorama');
+  env.beforeFrame(true);
+  assert.equal(env.shownPanorama, texture);
+  env.dispose();
+});
+
+test('a retired panorama load cannot replace a newer Color and its late texture is disposed', async () => {
+  let finish!: (texture: { dispose(): void }) => void, disposed = 0;
+  const loaded = new Promise<{ dispose(): void }>(resolve => { finish = resolve; });
+  const texture = { dispose() { disposed++; } };
+  const env = new XrEnvironment({ loadPanorama: () => loaded as Promise<never> });
+  env.enter({ view: 'hdr', preset: 'studio', color: '#112233' }); inSession(env);
+  env.enter({ color: '#445566' });
+  finish(texture);
+  await loaded; await Promise.resolve();
+  env.beforeFrame(true);
+  assert.equal(env.shown, '#445566');
+  assert.equal(env.shownPanorama, undefined);
+  assert.equal(disposed, 1);
+  env.dispose();
+});
+
+test('an unconfirmed Color draw returns to the last HDR panorama at its deadline', async t => {
+  let now = 0, disposed = 0; t.mock.method(performance, 'now', () => now);
+  const texture = { dispose() { disposed++; } };
+  const env = new XrEnvironment({ loadPanorama: async () => texture as never });
+  env.enter({ view: 'hdr', preset: 'studio', color: '#112233' }); inSession(env);
+  await Promise.resolve();
+  env.beforeFrame(true);
+  assert.equal(env.shownPanorama, texture);
+  env.reply({ environment: ask('pending', '#445566', 1000), session: 1, polledAt: 0 });
+  env.beforeFrame(true); env.afterFrame(() => {}, true);
+  assert.equal(env.shownPanorama, undefined, 'the pending Color is drawn');
+  now = 1001; env.beforeFrame(true);
+  assert.equal(env.shownPanorama, texture, 'expiry restores the last confirmed HDR');
+  assert.equal(disposed, 0);
+  env.dispose();
+  assert.equal(disposed, 1);
+});

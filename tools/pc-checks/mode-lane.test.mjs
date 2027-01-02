@@ -41,7 +41,7 @@ for (const advancing of [true, false]) {
 const quest = { name: 'Meta Quest 3', transport: 'usb' };
 async function laneWith({ runtime, launchHeadset }) {
   const actions = [];
-  const run = { port: 1, id: 'copy', project: { id: 'copy' }, stopAny() {}, async stopRun() { actions.push('stop'); }, async state() { return { projectId: 'copy', phase: 'running' }; } };
+  const run = { port: 1, id: 'copy', project: { id: 'copy' }, startedMs: 1, stopAny() {}, async stopRun() { actions.push('stop'); }, async state() { return { projectId: 'copy', phase: 'running', startedMs: 1 }; } };
   const api = async (_port, _verb, route) => route.includes('/device?') ? { quest, runtime } : { receipt: {} };
   const row = await runHeadsetLane(run, MODE_PARTS[0], 4, () => {}, { api, measure: true, context: () => ({ reading() {}, advance: null }),
     launchHeadset: (...args) => { actions.push('launch'); return launchHeadset(...args); }, movable: () => ({ moved: () => false, end() {}, pause() {} }),
@@ -60,4 +60,14 @@ test('a Play that falls back to Meta Browser stops the test before the headset i
   const { row, actions } = await laneWith({ runtime: { installed: true }, launchHeadset: async (_run, _body, _api, _sleep, _previous, wait) => { assert.equal(wait.automaticOnly, true); throw fellBack; } });
   assert.equal(row.skipped, fellBack.message);
   assert.deepEqual(actions, ['launch', 'stop']);
+});
+
+test('cleanup never stops a replacement run of the same app', async () => {
+  const actions = [];
+  const run = { port: 1, id: 'copy', project: { id: 'copy' }, startedMs: 1, stopAny() {}, async stopRun() { actions.push('stop'); },
+    async state() { return { projectId: 'copy', startedMs: 2, phase: 'running', headset: { frameReady: true, frameDocument: 'new' } }; } };
+  const api = async (_port, _method, route) => route.includes('/device?') ? { quest, runtime: { installed: true } } : { receipt: {} };
+  await assert.rejects(runHeadsetLane(run, MODE_PARTS[0], 4, () => {}, { api, context: () => ({}), measure: false,
+    launchHeadset: async () => ({ head: { automatic: true, frameDocument: 'old' } }), movable: () => ({ moved: () => false, end() {} }) }), /session ended/);
+  assert.deepEqual(actions, []);
 });

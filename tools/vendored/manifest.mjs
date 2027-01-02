@@ -14,7 +14,11 @@ export const LICENCES = Object.freeze(['MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'A
   'CC-BY-4.0', 'OFL-1.1', 'LicenseRef-MgOpen-Font', 'Unlicense']);
 /** Public hosts an upstream archive may come from. */
 export const HOSTS = Object.freeze(['registry.npmjs.org', 'codeload.github.com', 'github.com', 'objects.githubusercontent.com']);
+/** Hosts a pinned single upstream file (`upstream.files`) may come from: a public download host of the material and its licence text. */
+export const FILE_HOSTS = Object.freeze(['dl.polyhaven.org', 'creativecommons.org']);
 const ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+/** The one rule for a package folder name. */
+export const isPackageId = (id) => typeof id === 'string' && ID.test(id) && id.length <= 40;
 const HEX = /^[0-9a-f]{64}$/;
 
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -51,11 +55,25 @@ export function manifestProblems(m, id) {
   if (!exactKeys(m, ['version', 'id', 'upstream', 'licence', 'files'], 'manifest', problems)) return problems;
   if (m.version !== 1) problems.push('version must be 1');
   if (m.id !== id) problems.push(`id must equal the folder name "${id}"`);
-  if (exactKeys(m.upstream, ['name', 'url', 'version', 'archive'], 'upstream', problems)) {
+  // An upstream is one pinned archive, or (for public material published only as single files) one pinned https URL per file.
+  const source = m.upstream && typeof m.upstream === 'object' && 'files' in m.upstream ? 'files' : 'archive';
+  if (exactKeys(m.upstream, ['name', 'url', 'version', source], 'upstream', problems)) {
     if (!text(m.upstream.name, 200)) problems.push('upstream.name must be a non-empty string');
     if (!httpsUrl(m.upstream.url)) problems.push('upstream.url must be an https URL');
     if (!text(m.upstream.version, 100)) problems.push('upstream.version must be a non-empty string');
-    if (exactKeys(m.upstream.archive, ['url', 'sha256', 'root'], 'upstream.archive', problems)) {
+    if (source === 'files') {
+      const urls = m.upstream.files;
+      if (exactKeys(urls, Object.keys(urls ?? {}), 'upstream.files', problems)) {
+        const listed = Object.keys(m.files ?? {});
+        for (const name of listed) if (!(name in urls)) problems.push(`upstream.files is missing the URL of "${name}"`);
+        for (const [name, url] of Object.entries(urls)) {
+          if (!listed.includes(name)) problems.push(`upstream.files lists "${name}", which files does not`);
+          const u = httpsUrl(url);
+          if (!u) problems.push(`upstream.files["${name}"] must be an https URL`);
+          else if (!FILE_HOSTS.includes(u.hostname)) problems.push(`upstream.files["${name}"] host "${u.hostname}" is not allowed (${FILE_HOSTS.join(', ')})`);
+        }
+      }
+    } else if (exactKeys(m.upstream.archive, ['url', 'sha256', 'root'], 'upstream.archive', problems)) {
       const a = m.upstream.archive, u = httpsUrl(a.url);
       if (!u) problems.push('upstream.archive.url must be an https URL');
       else if (!HOSTS.includes(u.hostname)) problems.push(`upstream.archive.url host "${u.hostname}" is not allowed (${HOSTS.join(', ')})`);

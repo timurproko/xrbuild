@@ -185,6 +185,9 @@ test('add, verify against upstream, update and remove round trip', async t => {
   await assert.rejects(vendor(repo, 'sample-assets', parseArgs(['--archive', v2, '--version', '1.1.0']), v2opts), /lacks previously vendored files: notes\.txt/);
   delete edited.files['notes.txt'];
   await fs.writeFile(mf, JSON.stringify(edited));
+  // A folder that does not verify as it stands (a file the manifest no longer lists) is not replaced.
+  await assert.rejects(vendor(repo, 'sample-assets', parseArgs(['--archive', v2, '--version', '1.1.0']), v2opts), /does not verify, so it is not replaced/);
+  await fs.rm(path.join(repo, 'third_party/sample-assets/files/notes.txt'));
   const m2 = await vendor(repo, 'sample-assets', parseArgs(['--archive', v2, '--version', '1.1.0']), v2opts);
   assert.equal(m2.upstream.version, '1.1.0');
   assert.equal(m2.upstream.archive.sha256, sha256(next));
@@ -248,3 +251,89 @@ test('third_party packages are tracked while fetched dependencies stay ignored',
   for (const p of ['.cache/native-deps/cef/libcef.dll', '.cache/vendored/abc', 'third_party/cef/libcef.dll', 'third_party/nlohmann/json.hpp',
     'third_party/.cache/x.tar.bz2', 'third_party/hand-tracking/sensor/dependency.json']) assert.equal(ignored(p), true, p);
 });
+
+test('pinned single files: add, verify against upstream, refuse a disallowed host and changed upstream bytes', async t => {
+  const repo = await repoFixture(t);
+  const cacheDir = path.join(repo, '.cache', 'vendored');
+  const PANORAMA = 'https://dl.polyhaven.org/file/sample.hdr', TEXT = 'https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt';
+  const opts = { cacheDir, fetchFn: fakeFetch({ [PANORAMA]: MODEL, [TEXT]: LICENCE }), log: quiet };
+  const args = ['--file', `sample.hdr=${PANORAMA}`, '--file', `LICENSE.txt=${TEXT}`, '--licence', 'LICENSE.txt', '--licence-id', 'CC0-1.0', '--name', 'example', '--home', 'https://example.org/', '--version', 'single files'];
+  const { vendorFiles } = await import('./vendored.mjs');
+  const made = await vendorFiles(repo, 'sample-files', parseArgs(args), opts);
+  assert.deepEqual(Object.keys(made.files), ['LICENSE.txt', 'sample.hdr']);
+  assert.deepEqual(await fs.readFile(path.join(repo, 'third_party/sample-files/files/sample.hdr')), MODEL);
+  assert.deepEqual(await verify(repo, { upstream: true, ...opts }), []);
+  const changed = { ...opts, cacheDir: path.join(repo, '.cache', 'other'), fetchFn: fakeFetch({ [PANORAMA]: Buffer.from('other'), [TEXT]: LICENCE }) };
+  assert.ok((await verify(repo, { upstream: true, ...changed })).some((f) => /SHA-256 .* differs from the pinned/.test(f.reason)));
+});
+
+test('pinned single files are judged before any download or write, and redirects stay on allowed hosts', async t => {
+  const repo = await repoFixture(t);
+  const { vendorFiles } = await import('./vendored.mjs');
+  const TEXT = 'https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt', PANORAMA = 'https://dl.polyhaven.org/file/sample.hdr';
+  let fetched = 0;
+  const counting = async () => { fetched++; throw new Error('must not be fetched'); };
+  const base = ['--licence', 'LICENSE.txt', '--licence-id', 'CC0-1.0', '--name', 'example', '--home', 'https://example.org/', '--version', 'v'];
+  const opts = { cacheDir: path.join(repo, '.cache', 'vendored'), fetchFn: counting, log: quiet };
+  await assert.rejects(vendorFiles(repo, 'sample-files', parseArgs(['--file', 'sample.hdr=https://example.org/a.hdr', '--file', `LICENSE.txt=${TEXT}`, ...base]), opts), /host "example.org" is not allowed/);
+  await assert.rejects(vendorFiles(repo, 'sample-files', parseArgs(['--file', '../up.hdr=' + PANORAMA, '--file', `LICENSE.txt=${TEXT}`, ...base]), opts), /not a safe relative path/);
+  await assert.rejects(vendorFiles(repo, '../escape', parseArgs(['--file', `LICENSE.txt=${TEXT}`, ...base]), opts), /is not a package id/);
+  assert.equal(fetched, 0);
+  await assert.rejects(fs.stat(path.join(repo, '.cache', 'vendored')));
+  const redirecting = async (url) => url === PANORAMA
+    ? { ok: false, status: 302, headers: new Headers({ location: 'https://evil.example.net/x.hdr' }) }
+    : { ok: true, status: 200, arrayBuffer: async () => LICENCE };
+  await assert.rejects(vendorFiles(repo, 'sample-files', parseArgs(['--file', `sample.hdr=${PANORAMA}`, '--file', `LICENSE.txt=${TEXT}`, ...base]), { ...opts, fetchFn: redirecting }), /download host "evil.example.net" is not allowed/);
+  await assert.rejects(fs.stat(path.join(repo, 'third_party', 'sample-files')));
+});
+
+test('an interrupted update leaves the previous folder recoverable and a retry never deletes it unseen', async t => {
+  const repo = await repoFixture(t);
+  const { vendorFiles } = await import('./vendored.mjs');
+  const TEXT = 'https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt', PANORAMA = 'https://dl.polyhaven.org/file/sample.hdr';
+  const base = ['--file', `sample.hdr=${PANORAMA}`, '--file', `LICENSE.txt=${TEXT}`, '--licence', 'LICENSE.txt', '--licence-id', 'CC0-1.0', '--name', 'example', '--home', 'https://example.org/', '--version', 'v'];
+  const opts = { cacheDir: path.join(repo, '.cache', 'vendored'), fetchFn: fakeFetch({ [PANORAMA]: MODEL, [TEXT]: LICENCE }), log: quiet };
+  await vendorFiles(repo, 'sample-files', parseArgs(base), opts);
+  const dir = path.join(repo, 'third_party', 'sample-files'), old = path.join(repo, 'third_party', '.sample-files.previous');
+  await fs.rename(dir, old); // the swap stopped after moving the old folder aside
+  await vendorFiles(repo, 'sample-files', parseArgs(base), { ...opts, update: true });
+  assert.deepEqual(await fs.readFile(path.join(dir, 'files', 'sample.hdr')), MODEL);
+  await assert.rejects(fs.stat(old), 'recovered, then replaced and cleaned up');
+  await fs.mkdir(old); // a leftover beside a present folder is refused, not deleted
+  await assert.rejects(vendorFiles(repo, 'sample-files', parseArgs(base), { ...opts, update: true }), /interrupted update/);
+  assert.ok((await fs.stat(old)).isDirectory());
+  for (const bad of ['-x', 'Upper', 'a--b', 'x'.repeat(41)]) await assert.rejects(vendorFiles(repo, bad, parseArgs(base), opts), /is not a package id/, bad);
+});
+
+test('an archive update of a pinned-file package takes the empty root by default instead of failing after the download', async t => {
+  const repo = await repoFixture(t);
+  const { vendorFiles } = await import('./vendored.mjs');
+  const TEXT = 'https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt', PANORAMA = 'https://dl.polyhaven.org/file/sample.hdr';
+  const files = ['--file', `sample.hdr=${PANORAMA}`, '--file', `LICENSE.txt=${TEXT}`, '--licence', 'LICENSE.txt', '--licence-id', 'CC0-1.0', '--name', 'example', '--home', 'https://example.org/', '--version', 'v'];
+  const cacheDir = path.join(repo, '.cache', 'vendored');
+  await vendorFiles(repo, 'sample-files', parseArgs(files), { cacheDir, fetchFn: fakeFetch({ [PANORAMA]: MODEL, [TEXT]: LICENCE }), log: quiet });
+  const archive = await fs.readFile(path.join(repo, 'third_party/sample-files/files/LICENSE.txt'));
+  const next = gzipSync(tar({ 'LICENSE.md': archive, 'a.txt': Buffer.from('a') }));
+  const url = 'https://registry.npmjs.org/example/-/example-2.0.0.tgz';
+  const made = await vendor(repo, 'sample-files', parseArgs(['--archive', url, '--version', '2.0.0', '--licence', 'LICENSE.md', '--include', '*.txt']), { update: true, cacheDir, fetchFn: fakeFetch({ [url]: next }), log: quiet });
+  assert.equal(made.upstream.archive.root, '');
+  assert.equal(made.upstream.files, undefined);
+  assert.deepEqual(Object.keys(made.files), ['LICENSE.md', 'a.txt']);
+});
+
+test('pinned single files come only from an allowed host and every file needs its URL', () => {
+  const m = JSON.parse(JSON.stringify(MANIFEST_WITH_FILES()));
+  assert.deepEqual(manifestProblems(m, 'sample-files'), []);
+  m.upstream.files['sample.hdr'] = 'https://example.org/sample.hdr';
+  assert.match(manifestProblems(m, 'sample-files').join('\n'), /host "example.org" is not allowed/);
+  delete m.upstream.files['LICENSE.txt'];
+  assert.match(manifestProblems(m, 'sample-files').join('\n'), /missing the URL of "LICENSE.txt"/);
+});
+
+function MANIFEST_WITH_FILES() {
+  const entry = (bytes) => ({ size: bytes.length, sha256: sha256(bytes) });
+  return { version: 1, id: 'sample-files',
+    upstream: { name: 'example', url: 'https://example.org/', version: 'single files',
+      files: { 'LICENSE.txt': 'https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt', 'sample.hdr': 'https://dl.polyhaven.org/file/sample.hdr' } },
+    licence: { id: 'CC0-1.0', file: 'LICENSE.txt' }, files: { 'LICENSE.txt': entry(LICENCE), 'sample.hdr': entry(MODEL) } };
+}

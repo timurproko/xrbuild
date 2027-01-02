@@ -8,7 +8,7 @@ const PAGE_NOT_READY = 'The headset browser started loading the app, but the app
 const documentId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
 type HeadsetStage = 'opening' | 'enter' | 'session' | 'immersive';
 /** `mrFallback`: the saved Mode is MR, the browser has no mixed reality, and the page runs in VR. Per run, never saved. */
-export interface HeadsetReadiness { environmentSession?: number; environmentPage?: string; stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean; frameDocument?: string; mrFallback?: boolean; inputs?: HeadsetInputsSeen; diagnostic?: string; livePointer?: string; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeAvailable?: boolean; modeUnavailableReason?: 'opt-out' | 'no-ar' | 'recovery'; vrRecovery?: boolean; enterBlocked?: boolean; frames?: HeadsetFrameTimes; frameDrops?: { count: number; largest: number; limit: number } }
+export interface HeadsetReadiness { environmentSession?: number; environmentPage?: string; stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean; frameDocument?: string; mrFallback?: boolean; inputs?: HeadsetInputsSeen; diagnostic?: string; livePointer?: string; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeAvailable?: boolean; modeUnavailableReason?: 'opt-out' | 'no-ar' | 'recovery'; vrRecovery?: boolean; enterBlocked?: boolean; frames?: HeadsetFrameTimes; frameDrops?: { count: number; largest: number; limit: number }; environmentLoadMs?: number }
 /** The page's XR frame times since its session began, only from a page that carries the test's marker: non-empty 0.5 ms bins [bin, count] (the last bin is 100 ms and over), and the session's refresh rate when it reports one. */
 export interface HeadsetFrameTimes { seq: number; frameRate: number | null; bins: [number, number][] }
 /** What the page's session reports of its input sources: hands drawn, active controllers, controllers only tracked. Per run, never saved. */
@@ -29,6 +29,7 @@ export class ManualHeadsetStartup {
   private livePointer?: string;
   private frames?: HeadsetFrameTimes;
   private frameDrops?: { count: number; largest: number; limit: number };
+  private environmentLoadMs?: number;
   private inputs: HeadsetInputsSeen | null = null;
   private mode: HeadsetReadiness['mode'];
   private modeAvailable: boolean | undefined;
@@ -66,12 +67,12 @@ export class ManualHeadsetStartup {
     clearTimeout(this.leaseTimer);
     if (this.stopped) return;
     const frameDocument = this.phase === 'immersive' ? this.owner?.receipt : undefined;
-    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: !!frameDocument, environmentSession: this.environmentSession, ...(this.owner && !this.owner.left ? { environmentPage: this.owner.id } : {}), ...(frameDocument ? { frameDocument } : {}), ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.diagnostic ? { diagnostic: this.diagnostic } : {}), ...(this.livePointer ? { livePointer: this.livePointer } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}), ...(this.enterBlocked ? { enterBlocked: true } : {}), ...(this.frames ? { frames: this.frames } : {}), ...(this.frameDrops ? { frameDrops: this.frameDrops } : {}) });
+    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: !!frameDocument, environmentSession: this.environmentSession, ...(this.owner && !this.owner.left ? { environmentPage: this.owner.id } : {}), ...(frameDocument ? { frameDocument } : {}), ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.diagnostic ? { diagnostic: this.diagnostic } : {}), ...(this.livePointer ? { livePointer: this.livePointer } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}), ...(this.enterBlocked ? { enterBlocked: true } : {}), ...(this.frames ? { frames: this.frames } : {}), ...(this.frameDrops ? { frameDrops: this.frameDrops } : {}), ...(this.environmentLoadMs !== undefined ? { environmentLoadMs: this.environmentLoadMs } : {}) });
     if (!this.owner || (this.phase !== 'session' && this.phase !== 'immersive')) return;
     // Lease expiry retires frame readiness, not the loaded page. Resume the frame deadline on the next lease.
     this.leaseTimer = setTimeout(() => {
       if (this.phase === 'session') { clearTimeout(this.deadline); this.deadline = undefined; }
-      this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: false, environmentSession: this.environmentSession, ...(this.owner && !this.owner.left ? { environmentPage: this.owner.id } : {}), ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.diagnostic ? { diagnostic: this.diagnostic } : {}), ...(this.livePointer ? { livePointer: this.livePointer } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}), ...(this.enterBlocked ? { enterBlocked: true } : {}), ...(this.frames ? { frames: this.frames } : {}), ...(this.frameDrops ? { frameDrops: this.frameDrops } : {}) });
+      this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: false, environmentSession: this.environmentSession, ...(this.owner && !this.owner.left ? { environmentPage: this.owner.id } : {}), ...(this.mrFallback ? { mrFallback: true } : {}), ...(this.inputs ? { inputs: this.inputs } : {}), ...(this.diagnostic ? { diagnostic: this.diagnostic } : {}), ...(this.livePointer ? { livePointer: this.livePointer } : {}), ...(this.mode ? { mode: this.mode } : {}), ...(this.modeAvailable !== undefined ? { modeAvailable: this.modeAvailable } : {}), ...(this.modeUnavailableReason ? { modeUnavailableReason: this.modeUnavailableReason } : {}), ...(this.vrRecovery ? { vrRecovery: true } : {}), ...(this.enterBlocked ? { enterBlocked: true } : {}), ...(this.frames ? { frames: this.frames } : {}), ...(this.frameDrops ? { frameDrops: this.frameDrops } : {}), ...(this.environmentLoadMs !== undefined ? { environmentLoadMs: this.environmentLoadMs } : {}) });
     }, Math.max(0, this.owner.until - Date.now()));
     this.leaseTimer.unref();
   }
@@ -139,7 +140,7 @@ export class ManualHeadsetStartup {
         this.enterBlocked = false;
         clearTimeout(this.deadline); this.deadline = undefined;
         this.phase = 'enter';
-        this.diagnostic = undefined; this.livePointer = undefined; this.inputs = null; this.frames = undefined;
+        this.diagnostic = undefined; this.livePointer = undefined; this.inputs = null; this.frames = undefined; this.environmentLoadMs = undefined;
         this.pageLoaded = true;
       } else owner.until = now + LEASE_MS;
       this.publish();
@@ -167,6 +168,8 @@ export class ManualHeadsetStartup {
       if (this.phase === 'immersive') { this.diagnostic = diagnostic[1]; this.livePointer = diagnostic[2]; this.publish(); }
       return 204;
     }
+    const load = /^environment-load:(\d{1,8})$/.exec(String(input.stage));
+    if (load) { if (this.phase === 'immersive') { this.environmentLoadMs = Number(load[1]); this.publish(); } return 204; }
     const timed = /^frames:(\d{1,9}):(\d{1,3}):((?:\d{1,3}x\d{1,9}(?:,|$))*)$/.exec(String(input.stage));
     if (timed) {
       if (this.phase === 'immersive') {
@@ -205,7 +208,7 @@ export class ManualHeadsetStartup {
         if (this.phase !== 'session' && this.phase !== 'immersive') return 404;
         clearTimeout(this.deadline); this.deadline = undefined;
         this.phase = 'enter';
-        this.inputs = null; this.diagnostic = undefined; this.frames = undefined;
+        this.inputs = null; this.diagnostic = undefined; this.frames = undefined; this.environmentLoadMs = undefined;
         this.mode = undefined;
         this.environmentSession++;
         // A native session stays native for this page: its next session reports no capability of its own.

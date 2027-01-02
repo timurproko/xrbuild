@@ -177,6 +177,8 @@ export class HostRunner extends EventEmitter {
     if (links.length) {
       for (const link of links) this.addLog(`[panel] live core: using ${link.source} instead of ${link.folder}/ for this run`);
     }
+    if (req.environmentAssets) env.XRB_ENVIRONMENT_ASSETS = req.environmentAssets;
+    else delete env.XRB_ENVIRONMENT_ASSETS;
     if (req.controllerAssets) env.XRB_CONTROLLER_ASSETS = req.controllerAssets;
     else delete env.XRB_CONTROLLER_ASSETS;
     if (req.devHead) {
