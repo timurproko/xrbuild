@@ -7,4 +7,4 @@ export function mountHandsPresets(tabs: HTMLElement, options?: {
   onSwitch?(id: string): () => void;
   canImport?(): Promise<boolean>;
   reset?(): Promise<unknown>;
-}): { refresh(): void; setRuntime(context: unknown): void };
+}): { refresh(): void; setRuntime(context: unknown): void; dispose(): void };

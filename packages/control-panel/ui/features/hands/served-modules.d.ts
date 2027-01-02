@@ -9,8 +9,10 @@ declare module '/shared/controller-art*' {
   export function controllerArtSvg(hand: string): string;
 }
 declare module '/sdk/protocol*' {
-  export function decodeMessage(data: unknown): any;
+  /** Decodes one provider message; its shape is the SDK's, read by the session and the recorder. */
+  export function decodeMessage(data: ArrayBuffer | Uint8Array | string): unknown;
 }
 declare module '/sdk/hand-profile*' {
-  export function handProfile(profile: unknown): any;
+  /** Normalizes a hand profile to the SDK's full shape. */
+  export function handProfile(profile: unknown): Record<string, unknown>;
 }
