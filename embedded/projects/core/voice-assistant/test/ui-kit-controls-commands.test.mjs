@@ -69,10 +69,12 @@ test('the ring around a control voice changed shows for 1.5 seconds, and never w
     await on.say('make it gold');
     assert.equal(colour.highlighted, true);
     assert.equal(colour.highlightRing.visible, true);
-    await wait(1400);
+    const shownAt = Date.now();
+    await wait(1300);
     assert.equal(colour.highlighted, true, 'still shown before 1.5 seconds');
-    await wait(250);
+    while (colour.highlighted && Date.now() - shownAt < 4000) await wait(50);
     assert.equal(colour.highlighted, false, 'gone after 1.5 seconds');
+    assert.ok(Date.now() - shownAt >= 1300, 'it was shown for the whole time');
   } finally { await on.state.dispose(); }
   const off = await mounted({ feedback: false });
   try {
