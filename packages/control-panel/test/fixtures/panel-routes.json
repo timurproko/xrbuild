@@ -1400,6 +1400,12 @@
   },
   {
     "method": "POST",
+    "path": "projects/archive/example/headset-run-cancel",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
     "path": "projects/archive/example/unarchive",
     "feature": "projects",
     "discovery": "sync"
@@ -1407,6 +1413,12 @@
   {
     "method": "POST",
     "path": "projects/bundled:archive/example/headset-run",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "projects/bundled:archive/example/headset-run-cancel",
     "feature": "projects",
     "discovery": "independent"
   },
@@ -1467,6 +1479,12 @@
   {
     "method": "POST",
     "path": "projects/example/headset-run",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/headset-run-cancel",
     "feature": "projects",
     "discovery": "independent"
   },
