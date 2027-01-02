@@ -320,7 +320,7 @@ test('XR Build Dev full Dev reload rotates the Run and Stop cannot reopen it', {
   panel.runner.startDev = async (options: { devHead: string }) => {
     if (process.env.XRB_TEST_HEADSET_TIMINGS) await sleep(700);
     await writeFile(stamp, options.devHead);
-    panel.runner.dev = adb.hold('dev'); return dev.resolvedUrls!.local[0];
+    panel.runner.dev = adb.hold('dev'); panel.runner.devTracker.track(panel.runner.dev); return dev.resolvedUrls!.local[0];
   };
   const opened = nextLaunch(adb), starting = startHeadset(f, 'dev'), page = await opened;
   const first = await admitRuntime(adb, page);
@@ -1207,7 +1207,7 @@ test('real Vite CSS HMR keeps the current XR document; a full reload stays in th
         resolve: { alias: { '@immersive-preview': previewEntry } }, server: { host: '127.0.0.1', port: 0, fs: { allow: [f.local, path.dirname(previewEntry)] } } });
       onTeardown(t, () => vite.close());
       await vite.listen();
-      panel.runner.dev = adb.hold('dev');
+      panel.runner.dev = adb.hold('dev'); panel.runner.devTracker.track(panel.runner.dev);
       return vite.resolvedUrls!.local[0];
     };
     await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -1549,7 +1549,7 @@ test('XR Build Dev waits past its startup windows for a sleeping Quest, and a la
   await dev.listen();
   panel.runner.startDev = async (options: { devHead: string }) => {
     await writeFile(stamp, options.devHead);
-    panel.runner.dev = adb.hold('dev'); return dev.resolvedUrls!.local[0];
+    panel.runner.dev = adb.hold('dev'); panel.runner.devTracker.track(panel.runner.dev); return dev.resolvedUrls!.local[0];
   };
   const starting = startHeadset(fixture, 'dev');
   await until(async () => adb.proximity.includes(PROX_CLOSE), 'Play wakes the headset');
@@ -2061,7 +2061,7 @@ test('a Dev Headset page head carries the chosen Hands preset\'s profile', { tim
   let head = '';
   panel.runner.startDev = async (options: { devHead: string }) => {
     head = options.devHead; await writeFile(stamp, head);
-    panel.runner.dev = adb.hold('dev'); return dev.resolvedUrls!.local[0];
+    panel.runner.dev = adb.hold('dev'); panel.runner.devTracker.track(panel.runner.dev); return dev.resolvedUrls!.local[0];
   };
   const opened = nextLaunch(adb), starting = startHeadset(fixture, 'dev'), page = await opened;
   const admitted = await admitRuntime(adb, page);
