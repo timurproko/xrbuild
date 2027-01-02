@@ -1051,6 +1051,11 @@ Debug Tests SHALL offer a separate Recorder video test. One Play SHALL compare t
 - **WHEN** Start does not return the clip identity
 - **THEN** the check closes its own app and ends the comparison without sending a Video Stop or crediting another clip
 
+#### Scenario: Eye identity on Station
+- **WHEN** the Recorder video test compares a stereo clip from its prepared Station app copy
+- **THEN** the log credits the known left-eye marker, fails a known right-eye marker, or leaves unclear or unread evidence Incomplete, independently of size, codec, cadence and seek
+- **AND** ordinary runs and packages do not draw the test marker
+
 ### Requirement: Play to saved Results deadline
 
 All Debug Tests SHALL share one monotonic five-minute limit from Play through admission, app launch, execution, owned cleanup, and saving Results. Preparing Prerequisites SHALL remain outside that limit.
