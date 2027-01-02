@@ -718,14 +718,14 @@ With Headset selected, Run SHALL open the local app on one authorized headset ov
 
 ### Requirement: Headset Run offers Dev server and a connection choice
 
-The Headset Run tab SHALL show the connection's status and let the person pick Cable or WiFi and toggle Dev server. While the selected transport's status is read, the connection dropdown SHALL show a spinner for its chevron and no status pill; Run stays off until a usable device is confirmed, except that Run stays on for a remembered Wi-Fi Quest that is not answering. A late reply for another selection SHALL NOT activate Run or display a runtime Install offer.
+The Headset Run tab SHALL show the connection's status and let the person pick Cable or Wi-Fi and toggle Dev server. While the selected transport's status is read, the connection dropdown SHALL show a spinner for its chevron and no status pill; Run stays off until a usable device is confirmed, except that Run stays on for a remembered Wi-Fi Quest that is not answering. A late reply for another selection SHALL NOT activate Run or display a runtime Install offer.
 
 #### Scenario: No Quest
-- **WHEN** no authorized headset is connected over the chosen connection and, for WiFi, this PC has reached no Quest over Wi-Fi before
-- **THEN** the status reads Disconnected and Run is off with the reason in its tooltip; on Cable the pill offers Refresh USB connection and pressing it checks again, while WiFi keeps its status reason in the pill tooltip
+- **WHEN** no authorized headset is connected over the chosen connection and, for Wi-Fi, this PC has reached no Quest over Wi-Fi before
+- **THEN** the status reads Disconnected and Run is off with the reason in its tooltip; on Cable the pill offers Refresh USB connection and pressing it checks again, while Wi-Fi keeps its status reason in the pill tooltip
 
 #### Scenario: Remembered Wi-Fi Quest not answering
-- **WHEN** WiFi is chosen and the Quest this PC reached over Wi-Fi before does not answer
+- **WHEN** Wi-Fi is chosen and the Quest this PC reached over Wi-Fi before does not answer
 - **THEN** the status reads Disconnected and names the wait in its tooltip, Run stays on, and no Runtime badge or runtime Install offer shows
 
 #### Scenario: Quest not plugged in
@@ -733,7 +733,7 @@ The Headset Run tab SHALL show the connection's status and let the person pick C
 - **THEN** the Run tab shows no setup warning, only the status and Run's tooltip
 
 #### Scenario: A switch between Cable and WiFi
-- **WHEN** the person opens the Run tab with Headset chosen, chooses Headset, or switches between Cable and WiFi
+- **WHEN** the person opens the Run tab with Headset chosen, chooses Headset, or switches between Cable and Wi-Fi
 - **THEN** the connection dropdown shows a spinner in place of its chevron and reports itself busy, screen readers hear Refreshing, nothing shows beside Platform, and the status pill appears once the read ends
 
 #### Scenario: No adb installed
@@ -757,7 +757,7 @@ The Headset Run tab SHALL show the connection's status and let the person pick C
 - **THEN** an in-place update reaches the existing page and a full reload requires a new entry and an admitted draw
 
 #### Scenario: Wi-Fi
-- **WHEN** the person chooses WiFi and plays with a headset available on the cable
+- **WHEN** the person chooses Wi-Fi and plays with a headset available on the cable
 - **THEN** the panel can enable its Wi-Fi transport and save the address for reconnecting without the cable
 
 #### Scenario: Brief cable inventory loss
