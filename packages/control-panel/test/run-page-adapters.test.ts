@@ -29,7 +29,7 @@ function starter(saved: string, options: any = {}) {
   const io = { platformFlow: { settled: async () => { requests.push('settled'); } }, runSettings: { ensure: async () => ({ platform: saved }) },
     withRunReceipt: async (_id: string, send: (receipt: unknown) => unknown) => send(receipt), presentProject: (p: any, surface: string) => { assert.equal(surface, 'display'); return p; },
     flatMode: () => !!options.flat, devMode: () => !!options.dev, runPin: () => options.pin ?? null, projectUrl: (id: string) => `/projects/${id}`,
-    previewTokenKey: () => 'token-key', sessionStorage: { setItem: (key: string, value: string) => requests.push([key, value]) }, crypto: { randomUUID: () => 'token' }, headsetConnection: () => options.connection ?? 'cable',
+    assertPressLive: () => undefined, previewTokenKey: () => 'token-key', sessionStorage: { setItem: (key: string, value: string) => requests.push([key, value]) }, crypto: { randomUUID: () => 'token' }, headsetConnection: () => options.connection ?? 'cable',
     startManagedRun: (_p: unknown, mode: string, flat: boolean, start: () => Promise<unknown>) => { requests.push([mode, flat]); return start(); },
     api: async (...request: unknown[]) => { requests.push(request); } };
   const start = new Function('io', `const {${Object.keys(io)}}=io; ${between('async function startProjectRun(', '/** Whether a project is built for a WebXR headset')}
