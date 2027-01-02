@@ -35,8 +35,9 @@ async function panelAndPage(t: any, run: (page: Page) => Promise<void>) {
   panel.panel.headsetStatus = async () => ({ tools: true, quest: null, reason: 'No Quest is connected over USB.', problem: false });
   await withBrowser(async ({ navigate, evaluate, send, on }) => {
     // Debug Tests' route answers as the panel does for a run this file moves through its steps. Each read is answered
-    // `delay` ms after the page asks, or kept while `held`; an answer, Next or Stop gets the panel's refusal when it no
-    // longer fits the run (debug-tests.ts).
+    // `delay` ms after the page asks, with the run as it is then, unless `held` is set by then: a read that came just
+    // before the hold is kept too, so no reply carries the moved run past the hold. An answer, Next or Stop gets the
+    // panel's refusal when it no longer fits the run (debug-tests.ts).
     const tests = { active: runAt('hands', HANDS) as CheckRun | null, delay: 0, held: false, reads: 0, waiting: 0, posts: [] as { route: string; body: unknown; status: number }[] };
     const kept: string[] = [], replies = new Set<Promise<void>>();
     // A reply still on its way when the test ends is awaited before the browser closes; the page's later reads get none.
@@ -47,11 +48,14 @@ async function panelAndPage(t: any, run: (page: Page) => Promise<void>) {
         body: Buffer.from(JSON.stringify(body)).toString('base64') }).then(() => {}, error => { failure ??= error; }).finally(() => replies.delete(sent));
       replies.add(sent);
     };
-    const read = (requestId: string) => { tests.waiting--; reply(requestId, 200, { catalog: catalog(), busy: false, active: tests.active, history: [], exe: null, error: null }); };
+    const read = (requestId: string) => {
+      if (tests.held) { kept.push(requestId); return; }
+      tests.waiting--; reply(requestId, 200, { catalog: catalog(), busy: false, active: tests.active, history: [], exe: null, error: null });
+    };
     on<{ requestId: string; request: { url: string; method: string; postData?: string } }>('Fetch.requestPaused', ({ requestId, request }) => {
       if (request.method === 'GET') {
         tests.reads++; tests.waiting++;
-        if (tests.held) kept.push(requestId); else setTimeout(() => read(requestId), tests.delay);
+        setTimeout(() => read(requestId), tests.delay);
         return;
       }
       const route = new URL(request.url).pathname.slice('/api/debug/tests'.length), body = JSON.parse(request.postData ?? '{}'), now = tests.active;
