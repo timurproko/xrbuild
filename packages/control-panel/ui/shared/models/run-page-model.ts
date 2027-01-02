@@ -3,7 +3,7 @@
 // observations (manifest, preferences, facts, monitors, providers) are supplied; no DOM, storage, network or clock.
 // Platform knowledge lives only in declarations; the page renders these answers with its existing widgets.
 import { BUILTIN_RUN_ENTRIES, RESERVED_RUN_MARKERS } from './platform-declarations.ts';
-import { displayOptions, runFeatureTabs, runFields, runProjection, runRegistry, writeParameter, type PickedMonitor, type RunFieldDescriptor, type RunOptionSource, type RunRegistry, type RunRegistryEntry } from './run-model.ts';
+import { displayOptions, evaluateCondition, runFeatureTabs, runFields, runProjection, runRegistry, valueFacts, writeParameter, type PickedMonitor, type RunFieldDescriptor, type RunOptionSource, type RunRegistry, type RunRegistryEntry } from './run-model.ts';
 import { resolveRun, type ResolvedRunView, type RunViewSource } from './run-resolver.ts';
 import type { CheckedRunDeclarationV1, CheckedRunParameterV1 } from './run-declaration.js';
 
@@ -97,10 +97,18 @@ export function runFieldViews(view: RunView, { sources = {}, live = {}, dialog =
 /**
  * Whether the facts the fields read from the plugins are pending: not read yet (`loaded` false), or read while plugins
  * rebuild (`rebuilding`) and hiding a saved choice of a multi-select (Hands in Input), which may be hidden only until the
- * rebuild ends. Pending, the field keeps that choice checked and reads Refreshing.
+ * rebuild ends. Pending, the field keeps that choice checked and reads Refreshing. Given the facts read before the rebuild
+ * (`settled`), only a choice they offered is pending: one hidden before the rebuild too stays hidden.
  */
-export function runFactsPending(view: RunView, { loaded, rebuilding }: { loaded: boolean; rebuilding: boolean }): boolean {
-  return !loaded || rebuilding && view.entry.declaration.parameters.some(p => p.control === 'multi-select' && !!view.unavailable[p.id]?.length);
+export function runFactsPending(view: RunView, { loaded, rebuilding, settled }: { loaded: boolean; rebuilding: boolean; settled?: Record<string, unknown> }): boolean {
+  if (!loaded) return true;
+  if (!rebuilding) return false;
+  const { declaration } = view.entry, stored = view.snapshot.stored;
+  const before = settled && { values: stored, facts: valueFacts(declaration, stored, { ...view.valueFacts, ...settled }), capabilities: declaration.capabilities };
+  return declaration.parameters.some(p => p.control === 'multi-select' && (view.unavailable[p.id] ?? []).some(value => {
+    const option = p.options?.find(o => o.value === value);
+    return !before || !option?.availableWhen || evaluateCondition(option.availableWhen, before);
+  }));
 }
 
 /**

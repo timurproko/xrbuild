@@ -6,7 +6,8 @@ import { mountShortcutRecorder } from '../../../shared/shortcut-ui.ts';
 import { drawHandsAdjustFrame } from '../hands-adjust-dialog.tsx';
 import { report, action, api } from '../api.js';
 import { logicalInputNames } from '../../../shared/models/provider-choice.ts';
-import { handPresetBadge, handPresetReadiness } from '../../../shared/models/hand-preset-status.ts';
+import { handPresetBadge, handPresetReadiness, rebuildReadiness } from '../../../shared/models/hand-preset-status.ts';
+import { rebuildRunning } from '../../../shared/models/plugin-rebuild.ts';
 import { refreshSettings } from '../run-params.js';
 import { inReactRoot } from '../../../shared/react-root.js';
 import { renderDetail } from '../workflow.js';
@@ -249,10 +250,15 @@ export async function openHandsAdjust(presetId, presetName) {
 
 export const appInputs = m => logicalInputNames(m.inputs ?? ['mouse', 'keyboard', ...(m.input && m.input !== 'none' ? [m.input] : [])]);
 
+function rebuilding() { return rebuildRunning(state.jobs.values()); }
+/** Each preset's status as last read while no Rebuild or Update ran; it survives `hands-changed`, which drops the rest. */
+const settledHandPresetStatus = new Map();
+
 export function currentHandPresetBadge(id, projectId) {
-  const value = handPresetStatus.get(id)?.value, run = state.run, live = value?.live;
+  const entry = handPresetStatus.get(id), value = entry?.value, run = state.run, live = value?.live;
   const matches = live && (run?.phase === 'running' || run?.phase === 'stopping') && run.projectId === projectId && run.handPresetId === id && run.capture?.epoch === live.runEpoch;
-  return handPresetBadge(matches ? live.readiness : value?.readiness, run, projectId, id);
+  const readiness = matches ? live.readiness : value?.readiness;
+  return handPresetBadge(entry?.duringRebuild ? rebuildReadiness(readiness, settledHandPresetStatus.get(id)) : readiness, run, projectId, id);
 }
 
 export function readHandPresetStatus(snapshot) {
@@ -286,12 +292,15 @@ export function syncHandPresetBadges(id) {
 /** Reads a preset's readiness at most every few seconds; renders reuse the last value so the badge never flickers. */
 export function refreshHandPresetStatus(id) {
   const entry = handPresetStatus.get(id);
-  if (!id || entry?.pending || entry && Date.now() - entry.at < 1500) return;
-  const request = { ...entry, pending: true };
+  // A status read while plugins rebuilt is read again as soon as the rebuild ends.
+  if (!id || entry?.pending || entry && !(entry.duringRebuild && !rebuilding()) && Date.now() - entry.at < 1500) return;
+  const request = { ...entry, pending: true }, during = rebuilding();
   handPresetStatus.set(id, request);
   void api('GET', `/api/hands/postprocessing?presetId=${encodeURIComponent(id)}`).then(readHandPresetStatus, () => ({ ...entry?.value, packageSupport: null })).then(value => {
     if (handPresetStatus.get(id) !== request) return;
-    handPresetStatus.set(id, { value, at: Date.now(), pending: false });
+    const duringRebuild = during || rebuilding();
+    if (!duringRebuild) settledHandPresetStatus.set(id, value.readiness);
+    handPresetStatus.set(id, { value, at: Date.now(), pending: false, duringRebuild });
     syncHandPresetBadges(id);
     const p = selected();
     if (JSON.stringify(value.packageSupport) !== JSON.stringify(entry?.value?.packageSupport) && p?.manifest && projectSurface(p) === 'build' && appHandPresetId(p, p.manifest) === id) renderDetail(true);
@@ -304,10 +313,10 @@ export function appHandPresetId(p, m) {
   return presets.some(preset => preset.id === m.handPreset) ? m.handPreset : presets[0]?.id ?? 'default';
 }
 
-/** Whether Hand input runs on the app's platform: the server's shared per-platform answer for the app's preset. */
-export function appHandAvailability(p, m) {
+/** Whether Hand input runs on the app's platform: the server's shared per-platform answer for the app's preset, in `plugins`. */
+export function appHandAvailability(p, m, plugins = pluginsView()) {
   const platform = isHeadset(m) ? 'webxr' : 'native';
-  const answer = pluginsView()?.handAvailability?.[appHandPresetId(p, m)]?.[platform];
+  const answer = plugins?.handAvailability?.[appHandPresetId(p, m)]?.[platform];
   return { platform, available: !!answer?.available, mismatch: !!answer?.mismatch, reason: answer?.reason ?? '' };
 }
 
@@ -316,7 +325,7 @@ export function appHandAvailability(p, m) {
  * native-only preset). A preset that only needs setting up (a provider to choose) keeps its section, where that is done.
  * Until the plugins answer, the last known answer decides, so the section does not show and then vanish on reload.
  */
-export const handsRunOnPlatform = (p, m) => !pluginsView() || !appHandAvailability(p, m).mismatch;
+export const handsRunOnPlatform = (p, m, plugins = pluginsView()) => !plugins || !appHandAvailability(p, m, plugins).mismatch;
 
 /** Hands is offered only where it runs: elsewhere it is not listed at all, and a saved choice stays for the platform that runs it. */
-export const handsOffered = (p, m) => !pluginsView() || appHandAvailability(p, m).available;
+export const handsOffered = (p, m, plugins = pluginsView()) => !plugins || appHandAvailability(p, m, plugins).available;

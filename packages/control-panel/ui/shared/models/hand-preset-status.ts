@@ -57,3 +57,12 @@ export function handPresetBadge(readiness: Readiness | null | undefined, run: Pr
   if (handState === 'failed') return { label: 'Failed', tone: 'err', tip: 'Hand tracking failed' };
   return readiness;
 }
+
+/**
+ * A status read while plugins rebuild can miss the chosen mesh plugin only because it is being rebuilt: one that then reads
+ * Unavailable or Prerequisite reads Refreshing instead, unless the status read before the rebuild (`settled`) said the same.
+ */
+export function rebuildReadiness(readiness: Readiness | null | undefined, settled: Readiness | null | undefined): Readiness | null | undefined {
+  if (!readiness || !['Unavailable', 'Prerequisite'].includes(readiness.label) || settled?.label === readiness.label) return readiness;
+  return { label: 'Refreshing', tone: 'neutral', tip: 'Plugins are rebuilding' };
+}

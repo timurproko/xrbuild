@@ -233,4 +233,7 @@ test('while plugins rebuild, facts that hide a saved Hands stay pending, so Inpu
     runFactsPending(offered, { loaded: true, rebuilding: true }), runFactsPending(offered, { loaded: false, rebuilding: false })], [true, false, false, true]);
   const inputs = runFieldViews(hidden, { factsPending: runFactsPending(hidden, { loaded: true, rebuilding: true }) }).find(f => f.id === 'inputs')!;
   assert.deepEqual([inputs.value, inputs.refreshing], [['mouse', 'hand'], true]);
+  // Facts read before the rebuild that hid Hands too (Browser with a native-only preset) leave it hidden, not Refreshing.
+  assert.deepEqual([runFactsPending(hidden, { loaded: true, rebuilding: true, settled: { handsAvailable: true } }),
+    runFactsPending(hidden, { loaded: true, rebuilding: true, settled: { handsAvailable: false } })], [true, false]);
 });

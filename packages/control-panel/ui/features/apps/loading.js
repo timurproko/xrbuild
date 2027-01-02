@@ -448,6 +448,9 @@ export function pluginsView() {
 const pluginReads = rebuildReads(() => rebuildRunning(state.jobs.values()));
 /** The plugins shown may lack ones a Rebuild or Update is rebuilding: a chosen one missing reads Refreshing, not gone. */
 export const pluginsRebuilding = () => pluginReads.refreshing();
+/** The plugin list last read outside a rebuild, which stands in for the list shown while one runs. */
+let settledPlugins = null;
+export const settledPluginsView = () => pluginsRebuilding() && settledPlugins ? settledPlugins : pluginsView();
 
 export let pluginRequests = 0;
 
@@ -470,6 +473,7 @@ export const loadPlugins = async ({ quiet = false, required = false } = {}) => {
     }
     state.pluginsLoaded = true;
     if (state.plugins && !state.plugins.servicesAbsent) writeServicesCache({ plugins: state.plugins });
+    if (!pluginsRebuilding()) settledPlugins = pluginsView();
     for (const { id } of allProjects()) representProject(id);
     renderDetail();
   } finally {
