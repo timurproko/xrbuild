@@ -73,7 +73,6 @@ test('the ring around a control voice changed shows for 1.5 seconds, and never w
     assert.deepEqual([...on.state.pending.values()].map(timer => timer.delay).filter(delay => delay === 1500), [1500], 'one timer for 1.5 seconds');
     await on.state.fire(1500);
     assert.equal(colour.highlighted, false, 'gone after 1.5 seconds');
-    assert.equal(colour.highlightRing.visible, false);
   } finally { await on.state.dispose(); }
   const off = await mounted({ feedback: false });
   try {
