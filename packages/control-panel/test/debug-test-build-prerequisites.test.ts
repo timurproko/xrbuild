@@ -16,7 +16,7 @@ import { REPO } from '../src/env.ts';
 import type { CheckIO, executeCheck } from '@xr-build/pc-checks/engine';
 import type { TestPrerequisites } from '../ui/shared/models/debug-tests.ts';
 
-const USAGE = ['Usage: bench:hands <command>', '  turn      one recorded turn', '  fresh     a fresh capture', '  sweep     every engine [--latency-variants]'];
+const USAGE = ['Usage: bench:hands <command>', '  turn      one recorded turn', '               --wait on|off [--timeout-seconds <n>]', '  turn-report <case.json> <case.json>', '  fresh     a fresh capture', '  sweep     every engine [--latency-variants]', '               [--variants raw,baseline,...] [--timeout-seconds <n>]', '  sweep-report <case.json>...'];
 
 type Check = (options: Parameters<typeof executeCheck>[0], io: CheckIO) => Promise<void>;
 
@@ -111,11 +111,13 @@ test('bench:hands names a missing command, is read once a minute, and read again
   assert.equal(reads, 1);
   assert.deepEqual(await bench('turn', 'all', true), ['bench-hands', 'ready'], 'a fresh read after Update');
   assert.equal(reads, 2);
-  lines = USAGE.slice(0, 3);
+  lines = USAGE.slice(0, 5);
   assert.deepEqual(await start('tune-sweep-tensorrt'), { status: 409, body: { error: 'bench:hands is not ready. Update it under Prerequisites.' } });
   assert.equal(reads, 3, 'the start reads it again');
   assert.deepEqual(await bench('tune-sweep-tensorrt'), ['bench-hands', 'missing', 'No sweep command', 'update']);
   assert.deepEqual(await bench('tune'), ['bench-hands', 'ready'], 'the fresh frames test needs no sweep');
+  lines = USAGE.slice(0, 6);
+  assert.deepEqual(await bench('tune-sweep-tensorrt', 'all', true), ['bench-hands', 'missing', 'No bounded sweep variants', 'update']);
 });
 
 test('a skeleton layer test lists Smoothing', async t => {

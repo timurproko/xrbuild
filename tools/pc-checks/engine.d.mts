@@ -18,7 +18,8 @@ export type BuildNeed = 'host' | 'hand-tracker' | 'camera-recorder' | 'bench-han
 export type PrerequisiteGroup = 'headset-setup' | 'adb' | 'xr-build-dev' | 'camera-recording' | BuildNeed;
 export function prerequisitesFor(check: string, platform: string, part?: string): PrerequisiteGroup[];
 /** The bench:hands commands, and sweep's option, as benchCommands names them. */
-export type BenchCommand = 'turn' | 'fresh' | 'sweep' | 'latencyVariants';
+export type BenchCommand = 'turn' | 'fresh' | 'sweep' | 'latencyVariants' | 'turnCases' | 'sweepCases' | 'turnReport' | 'sweepReport';
+export const BENCH_COMMAND_LABELS: Record<BenchCommand, string>;
 export function benchCommands(lines: string[]): Record<BenchCommand, boolean>;
 /** The bench:hands commands a part uses: every one in `all`, or at least one of `any`. */
 export function benchCommandsFor(check: string, part?: string): { all: BenchCommand[]; any: BenchCommand[] };

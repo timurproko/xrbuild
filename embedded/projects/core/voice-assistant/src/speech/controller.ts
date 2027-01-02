@@ -31,7 +31,7 @@ export interface Microphone {
 
 export type SpeechState = 'off' | 'loading' | 'listening' | 'hearing' | 'working' | 'waiting' | 'blocked';
 export type ResultKind = 'ran' | 'clarify' | 'proposal' | 'declined' | 'undone' | 'refused' | 'error';
-export interface Result { kind: ResultKind; text: string; controls?: string[]; candidates?: Array<{ id: string; label: string }> }
+export interface Result { kind: ResultKind; text: string; controls?: string[]; candidates?: Array<{ id: string; label: string }>; /** What a proposal would do, one line for each action. */ descriptions?: string[] }
 
 /** Where each turn spent its time. Audio positions are seconds of speech audio from the start of the turn; the others are milliseconds of work. */
 export interface Timing {
@@ -116,6 +116,9 @@ export class SpeechController {
   private get settings(): VoiceSettings { return this.options.assistant.settings; }
   private now() { return (this.options.clock ?? (() => performance.now()))(); }
   get snapshot(): SpeechSnapshot { return this.snap; }
+  private rms = 0;
+  /** How loud the microphone is now, 0 to 1: the waveform of the voice pill. It changes with every chunk, so it is read and never subscribed to. */
+  get level(): number { return this.running ? this.rms : 0; }
   subscribe(listener: (event: SpeechEvent) => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
 
   private set(patch: Partial<SpeechSnapshot>) {
@@ -256,6 +259,10 @@ export class SpeechController {
 
   /** One chunk of 16 kHz mono audio, from the microphone or, in a test, a recording. */
   feed(pcm: Float32Array): Promise<void> {
+    let sum = 0;
+    for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i];
+    // Speech sits near 0.05 to 0.2 RMS; the square root of a gain of 6 keeps quiet voices visible and loud ones below 1.
+    this.rms = pcm.length ? Math.min(1, Math.sqrt(6 * Math.sqrt(sum / pcm.length))) : 0;
     return this.enqueue(async () => {
       if (!this.running) return;
       if (this.settings.listening === 'push' && !this.holding) {
@@ -429,7 +436,7 @@ export class SpeechController {
     switch (event.type) {
       case 'ran': this.snapResult({ kind: 'ran', text: event.descriptions.join('; '), controls: event.controls }); break;
       case 'clarify': this.snapResult({ kind: 'clarify', text: event.question, candidates: event.candidates }); break;
-      case 'proposal': this.snapResult({ kind: 'proposal', text: `Would ${event.descriptions.join('; ')}. Yes or no?` }); break;
+      case 'proposal': this.snapResult({ kind: 'proposal', text: `Would ${event.descriptions.join('; ')}. Yes or no?`, descriptions: event.descriptions }); break;
       case 'declined': this.snapResult({ kind: 'declined', text: event.reason }); break;
       case 'undone': this.snapResult({ kind: 'undone', text: event.description }); break;
       case 'error': this.snapResult({ kind: 'error', text: event.message }); break;
