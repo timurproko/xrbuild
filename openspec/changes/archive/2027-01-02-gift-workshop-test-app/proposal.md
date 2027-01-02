@@ -8,7 +8,7 @@ Voice Assistant's test app is a two-screen form that shows little of what the UI
 
 - The test app is replaced by the Gift Workshop: Gift, Customize, Card, Delivery, Review and Done, with a step bar, Back and Continue, live gift, card and shipping label drawn in code, and a simulated order.
 - Every control and step is declared to Voice Assistant with names in English, Russian, Ukrainian, Polish and German; the phrase list and replay (150 phrases) and the spoken check move to the new steps.
-- UI Kit: StepBar accepts `lockAtEnd` in its React props, a Switch above its title says only On or Off, and an empty Label no longer keeps a 1 m plane. With its title above, a control shows only its value (Gold, 5 of 10, 2 gifts), and a focused Accent text field keeps its dark blue well with a ring, as the approved preview drew it.
+- UI Kit: StepBar accepts `lockAtEnd` in its React props, a Switch above its title says only On or Off, and an empty Label no longer keeps a 1 m plane.
 
 ## Capabilities
 
