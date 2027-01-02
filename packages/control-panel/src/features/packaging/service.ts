@@ -22,7 +22,8 @@ import { renderDeliveryOptions } from '../../../ui/shared/models/render-settings
 import { resolveRun } from '../../../ui/shared/models/run-resolver.ts';
 import { isCursorScale, isCursorStyle, resolveAppSettings } from '@app/runtime';
 import { meshChoice } from '../../hand-mesh-state.ts';
-import { handProfile } from '@app/runtime/core';
+import { ENVIRONMENT_PRESETS, handProfile } from '@app/runtime/core';
+import { isTestCopy } from '@xr-build/pc-checks/preparation';
 import type { PackagingDeliveryAdmission, PackagingDeliveryInputs, PackagingDeliveryPort, PackagingSourceExportPort, PackageBuildRequest, Packaging, PackagingBuildPort, PackagingIconPort, PackagingSetupPort, PreparedPackageBuild } from './contracts.ts';
 import type { Job, JobContext } from '../../jobs.ts';
 import { throwIfJobCancelled } from '../../jobs.ts';
@@ -192,6 +193,7 @@ export function renderIcon(port: PackagingIconPort, project: Project): Job {
 }
 
 export async function packageBuild(port: PackagingBuildPort, project: Project, body: PackageBuildRequest): Promise<Job> {
+  if (body.testEnvironment && (!isTestCopy(project.id) || !ENVIRONMENT_PRESETS.some(preset => preset.id === body.testEnvironment))) throw new HttpError(400, 'Invalid test Environment');
   const waiting = port.jobs.active().some(job => job.kind === 'host-rebuild');
   if (!waiting && (port.servicesChanging() || port.preparingRebuild())) throw port.servicesRefusal('Plugin services are changing; retry after the update');
   const domainError = project.errors.find(error => error.field === 'domain');
@@ -319,7 +321,7 @@ export async function preparePackageBuild(port: PackagingBuildPort, project: Pro
     if (relay.note) context.line(relay.note);
     const options: PackagerBuildOptions = {
       workspace: port.workspace, app: project.workingRoot ? await port.effectiveEntry(project) : entry, runtimeDir,
-      ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs,
+      ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: body.testEnvironment && selection.headsetInputs ? { ...selection.headsetInputs, testEnvironment: body.testEnvironment } : selection.headsetInputs,
       ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
       handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed,
       ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,

@@ -73,7 +73,7 @@ export interface PackagingDeliveryPort {
   requirePlatform(platform: string): Promise<void>;
   runtimeConfig(manifest: Manifest, selection: PackagingDeliverySelection): Promise<RoleSelection & { plugins: Record<string, unknown> }>;
 }
-export interface PackageBuildRequest extends RunAdmission { version?: string; confirm?: string[] }
+export interface PackageBuildRequest extends RunAdmission { version?: string; confirm?: string[]; testEnvironment?: import('@app/runtime/core').EnvironmentPresetId }
 export interface PreparedPackageBuild { title: string; work(context: JobContext): Promise<unknown> }
 
 export interface PackagingBuildPort {
