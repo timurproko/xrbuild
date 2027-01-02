@@ -59,11 +59,11 @@ export function declaredWaits(id) {
  * readings, replays and wearer answers measured or estimated from its last runs. For a replay batch, one case is one test.
  */
 export const EXPECTED_S = {
-  hands: 85, delay: 89, sync: 127, record: 40, eyewidth: 140, turn: 150, 'turn-cuda': 150, 'turn-compare': 150, tune: 300, 'tune-fresh-cuda': 300,
+  hands: 85, delay: 89, sync: 127, record: 40, eyewidth: 160, turn: 150, 'turn-cuda': 150, 'turn-compare': 150, tune: 300, 'tune-fresh-cuda': 300,
   'tune-sweep-tensorrt': 152, 'tune-sweep-cuda': 152, scene: 203, cameraview: 175, present: 177,
-  headset: 95, shake: 181, 'shake-smoothing': 269, handpresets: 133, render: 176, 'render-foveation': 168, wake: 258, 'headset-package': 250, mode: 79, inputs: 235,
+  headset: 95, shake: 181, 'shake-smoothing': 269, handpresets: 133, render: 176, 'render-foveation': 168, wake: 258, 'headset-package': 270, mode: 89, inputs: 245,
   'installed-package': 85, recordings: 38, 'recorder-video': 235, eyes: 95, 'webxr-hands': 144, handlook: 177, launch: 138, connection: 178, 'connection-wifi': 227,
-  'voice-microphone': 63, 'pointer-input': 234, 'pointer-models': 161,
+  'voice-microphone': 73, 'pointer-input': 234, 'pointer-models': 161,
 };
 
 /**

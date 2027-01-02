@@ -299,6 +299,12 @@ export function rebuildPresentation(job: RebuildJob | null, error = ''): Rebuild
   const running = !error && (!job || job.state === 'running' || job.state === 'queued');
   const failed = !!error || job?.state === 'failed';
   const setup = job?.kind === 'desktop-setup';
+  const packageBuild = job?.kind === 'test-preparation' && /^Package build failed:\s*(.*)/i.exec(job.error ?? '');
+  if (failed && packageBuild) {
+    const reason = packageBuild[1].replace(/^\w+ \/api\/[^ ]+ answered \d+:\s*/i, '').split(/(?<=[.!?])\s/, 1)[0];
+    return { state: 'failed', title: 'Package build failed', message: '', warning: failureSummary(reason, 'See the build log.'),
+      output: displayJobLines(job?.lines).join('\n'), running: false, succeeded: false };
+  }
   // Waiting in the queue behind another job: it starts by itself, and Cancel removes it.
   if (!error && job?.state === 'queued') return {
     state: 'running', title: 'Queued', message: queuedJobText(job) as string, // always set while the job is queued
@@ -360,6 +366,13 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   const status = part('[data-ds-rebuild-status]');
   const title = part('[data-ds-rebuild-title]');
   const message = part('[data-ds-rebuild-message]');
+  const warning = part('[data-ds-rebuild-warning]'), warningText = part('[data-ds-rebuild-warning] .item-message');
+  const showWarning = (text?: string) => {
+    warning.hidden = !text;
+    warningText.textContent = text ?? '';
+    message.hidden = !!text;
+    dialog.setAttribute('aria-describedby', text ? warning.id : message.id);
+  };
   const output = part('[data-ds-rebuild-output]');
   const actions = part('[data-ds-rebuild-actions]');
   const autoclose = part<HTMLInputElement>('[data-ds-rebuild-autoclose]');
@@ -456,6 +469,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       status.dataset.state = view.state;
       setProgressTitle(title, view.title, null);
       message.textContent = view.message; message.style.whiteSpace = ''; message.title = view.message;
+      showWarning();
       copyBlock.hidden = true;
       dialog.classList.toggle('ds-rebuild-dialog', view.groups.length > 0);
       changes.hidden = !view.groups.length; changesView.render(view.groups);
@@ -494,6 +508,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
       const keepHeader = sameJob && presentation.running && (cancelPending || !!job?.cancelling);
       if (!keepHeader) setProgressTitle(title, presentation.title, presentation.progress);
       if (cancelError || !keepHeader) message.textContent = cancelError || presentation.message;
+      showWarning(presentation.warning);
       message.style.whiteSpace = job?.kind === 'update' ? 'pre-line' : '';
       copyBlock.hidden = output.hidden = !!presentation.outputHidden;
       message.title = message.textContent;

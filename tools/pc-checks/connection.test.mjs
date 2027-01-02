@@ -122,8 +122,8 @@ function standIn({ wifi = false, sleeps = 'adb', wakes = 'adb', readable = true 
   };
   const instruction = text => {
     shown.push(text);
-    if (text.startsWith('Unplug the USB cable from the Quest')) quest.usb = null;
-    if (text.startsWith('Wi-Fi: plug the USB cable back')) quest.usb = 'device';
+    if (text === 'Unplug the USB cable') quest.usb = null;
+    if (text === 'Reconnect the USB cable') quest.usb = 'device';
     if (/power button/.test(text) && wakes === 'button') quest.power = 'awake';
     if (text.startsWith('Put on the headset')) quest.power = 'awake';
   };
@@ -160,8 +160,8 @@ const allSteps = standing => connectionCheck(standing.run, { ...standing.io, beg
 
 test('All steps ask the person only for the two looks: the panel sleeps and wakes the Quest, and the unplug and replug are read', { timeout: 60000 }, async () => {
   const standing = standIn({ wifi: true }), { results } = await allSteps(standing);
-  assert.deepEqual(standing.questions, ['Put on the headset. Is the app drawing?', 'Put on the headset. Is the app drawing, with no browser asking for Enter?']);
-  assert.ok(standing.shown.includes('Unplug the USB cable from the Quest') && standing.shown.includes('Wi-Fi: plug the USB cable back into the Quest'));
+  assert.deepEqual(standing.questions, ['Put on the headset. Is the app drawing?', 'Put on the headset. Is the app drawing?']);
+  assert.deepEqual(standing.shown.filter(text => /^(?:Unplug|Reconnect) the USB cable/.test(text)), ['Unplug the USB cable', 'Reconnect the USB cable']);
   assert.ok(standing.sent.includes('sleep') && standing.sent.includes('wake'), `adb sent ${standing.sent}`);
   const text = results.join('\n');
   assert.match(text, /Quest sleep: .*by adb keyevent/);

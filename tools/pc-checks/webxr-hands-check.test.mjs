@@ -99,7 +99,7 @@ test('a lane the Quest cannot run is skipped and named, and the other lane still
 });
 
 // The Debug dialog's substep dots (substeps.mjs): each step's questions and instructions must follow its list. The Browser
-// launch stands in with App launch's own step line and question; the Quest lane's own lines are checked with Headset VR and MR.
+// launch stands in with the shared Browser question but does not start another step.
 test('WebXR Hands reaches each step\'s substeps in order: the Browser\'s opening, its question and take, then each Quest take', async () => {
   const f = fixture({ platform: 'headset' });
   lanes(f);
@@ -108,7 +108,7 @@ test('WebXR Hands reaches each step\'s substeps in order: the Browser\'s opening
   await webxrHandsCheck(f.run, parts('browser', 'cable'), { ...io(f),
     step: text => { f.steps.push(text); panel.say(text); },
     begin: (options, id) => options.part.split(',').includes(id) && (panel.begin(id), true),
-    launchBrowser: async () => { panel.begin('open'); panel.say('Open app on browser.'); await panel.ask('Is the newly opened app visible and drawing?', ['Visible', 'Not visible', 'Could not tell']); },
+    launchBrowser: async () => { panel.say('Open app on browser.'); await panel.ask('Can you see the app in the browser?', ['Yes', 'No']); },
   });
   // The stand-in lane says no hold or switch, so the Cable step passes over those and ends on its VR take.
   assert.deepEqual(watch.verify(), [{ part: 'browser', count: 3, reached: 3 }, { part: 'cable', count: 5, reached: 4 }]);

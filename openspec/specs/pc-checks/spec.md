@@ -548,6 +548,10 @@ Debug Tests SHALL offer Quest connection as two tests, each into one log: Quest 
 - **WHEN** a step waits for a set time or for a reading
 - **THEN** the dialog shows the observation in progress in a few words with its time counting down, says nothing is needed from the person, and offers no buttons
 
+#### Scenario: Instructions change with the Wi-Fi leg
+- **WHEN** the Wi-Fi test moves from setup to unplugged operation and then recovery
+- **THEN** the panel's instructions agree about when the USB cable stays in, comes out and goes back in
+
 ### Requirement: The live Pointer and Input test changes settings while the headset app runs
 
 The Headset tests Live Pointer and Realistic models and Live Input SHALL run each step on a disposable Dev server copy over the cable. They SHALL change Pointer and Input only through the run's temporary settings, ask the wearer after each change and read the page's input counts and controller diagnostic from each question until its answer, keeping what the page showed in that window. One report per test SHALL hold every answer and reading.
@@ -810,6 +814,10 @@ A Debug test's Browser launches SHALL open in the browser program that sent the 
 - **WHEN** a program that is not a browser starts App launch on Browser
 - **THEN** Open app fails with that program's name, saying it is not a browser and nothing was started
 
+#### Scenario: WebXR Hands opens the app in the browser
+- **WHEN** the WebXR Hands recording test opens the app for its Browser step
+- **THEN** the launch and recording belong to that Browser step in the window and report, not to the App launch Open step
+
 ### Requirement: Headset Debug Tests share temporary Output defaults
 
 Debug Tests SHALL start headset apps in Mixed Reality (MR) with Render scale 200% and Anti-aliasing On from one shared default. A Render scale or Anti-aliasing comparison MAY use its own values instead. The defaults SHALL apply only to the disposable test app, never to the selected app's saved settings or to Browser or Desktop runs.
@@ -938,6 +946,10 @@ Each Debug Test question SHALL be worded so Yes answers it with the expected res
 #### Scenario: A question offers other buttons
 - **WHEN** a question offers buttons other than Yes and No, or Other without a stated reason
 - **THEN** the answers check fails
+
+#### Scenario: A question contains separate observations
+- **WHEN** a Debug Test needs two independent observations from the person
+- **THEN** it asks separately for each observation the panel cannot read, and records the answers separately
 
 ### Requirement: The test header keeps one bar and shows the run's phase
 The Debug Tests header SHALL always hold the Next step button, disabled while idle, so the bar keeps one width and place in every state. It SHALL show Launching, in the amber the Apps page uses, while a test starts or opens its app, Running in green, and Stopping in amber until the stop finished, and the window's corner dot SHALL follow the same phases from the source the Apps page uses, staying amber when the test needs the person.

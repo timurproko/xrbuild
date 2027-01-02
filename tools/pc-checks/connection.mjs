@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { adbInterface, adbServerPid, adbVersion, badgeOf, classifyMiss, connectionVerdicts, describeInventory, describePnp, drops, powerState, powerWords, readInventory, readPnp, sourceLines, transportSteps, PLUGGED_LEGS, AWAKE_LEGS } from './connection-evidence.mjs';
 import { YES_NO, isYes } from './answers.mjs';
+import { RECONNECT_USB, UNPLUG_USB } from './dialog-copy.mjs';
 import { movable } from './next.mjs';
 import { countDown } from './waits.mjs';
 import { ADB_MISSING } from './parts.mjs';
@@ -347,7 +348,7 @@ function watchWifiPlay({ run, api, readings, instruction, times }, previous) {
             seen.promptedAt = Date.now();
             // An instruction, not a question: Play may reach the Quest at any moment and ask its own Enter question.
             const text = 'Play is still waiting for the Quest over Wi-Fi. Press the headset\'s power button once, without putting it on.';
-            instruction(text); run.note(text);
+            instruction(text, 'Press the Quest’s power button once. Leave it off your head.'); run.note(text);
           }
         }
         await delay(1000, undefined, { signal });
@@ -365,12 +366,13 @@ function answeredBy(seen) {
 
 async function wifiStep(ctx, plays, sources) {
   const { readings, step, ask, run, times } = ctx;
-  step('Wi-Fi: unplug, Play on a sleeping Quest, the unworn app, your look and the replug.');
+  step('Checking the Wi-Fi connection', undefined, 'Checking the Wi-Fi connection');
   readings.set('wifi check', 'wifi');
   const { status } = await readings.read({ connection: 'wifi' });
   // The Quest is plugged in before Play (Prerequisites), so a Quest this PC does not remember over Wi-Fi is set up through the cable.
   if (!(status?.quest?.transport === 'wifi' || status?.waiting)) {
     readings.set('wifi setup', 'wifi');
+    readings.show('Keep the USB cable connected for Wi-Fi setup');
     const setup = await tryPlay(ctx, 'wifi');
     if (!setup.admitted) throw new Error(`The Wi-Fi setup Play did not reach the Quest: ${setup.reason}`);
   }
@@ -379,7 +381,7 @@ async function wifiStep(ctx, plays, sources) {
     const result = await run.runOnHeadset('wifi', times.legS, run.headsetSource, async () => {
       // The app has drawn its first frame and nobody wears the headset: read it every second for `unwornS`.
       unworn = await unwornReadings(ctx);
-      wearer = await readings.worn(run, () => ask('Put on the headset. Is the app drawing, with no browser asking for Enter?', YES_NO));
+      wearer = await readings.worn(run, () => ask('Put on the headset. Is the app drawing?', YES_NO));
     }, {
       reload: false, tolerateEnd: true, waiting: true, offHead: true, next: readings.next ?? undefined, drawn: 'Connection: Wi-Fi', evidence: drawn => { evidence = drawn; },
       beforeStart: async () => {
@@ -389,7 +391,7 @@ async function wifiStep(ctx, plays, sources) {
         readings.record(gone ? `Unplug: Cable read Disconnected ${Math.round((Date.now() - asked) / 1000)} s after the instruction.` : `Unplug: Cable still read a Quest ${times.unplugS} s after the instruction.`);
         if (!gone) throw new Error('The USB cable did not read as unplugged.');
         readings.set('unplugged', 'wifi');
-        readings.show('Wi-Fi: Play over the cable is refused');
+        readings.show('Checking that cable Play is blocked');
         plays.unplugged = await tryPlay(ctx, 'cable');
         sources.sleep = await readings.toSleep('wifi asleep', 'wifi', 'Wi-Fi: waiting for sleep');
         if (!sources.sleep) throw new Error('The Quest did not fall asleep over Wi-Fi by itself or after the sleep keyevent.');
@@ -407,7 +409,7 @@ async function wifiStep(ctx, plays, sources) {
   if (gone) {
     readings.set('replugging', 'cable');
     const asked = Date.now();
-    back = await readings.untilCable(sample => sample.quest === 'usb', times.replugS, 'Wi-Fi: plug the USB cable back into the Quest', 'Still Disconnected. Reading why.');
+    back = await readings.untilCable(sample => sample.quest === 'usb', times.replugS, RECONNECT_USB, 'USB is still disconnected');
     if (back) readings.record(`Replug: Cable read Connected ${Math.round((Date.now() - asked) / 1000)} s after the instruction.`);
     else {
       const { inventory, pnp } = await snapshot(ctx, 'Replug miss');
@@ -418,7 +420,7 @@ async function wifiStep(ctx, plays, sources) {
   Object.assign(sources, { unworn, lane });
   const found = { steps, answeredBy: answeredBy(seen), attempt, lane, error, wearer, unplugged: !!gone, replugged: !!back };
   ctx.reading({ label: 'Quest connection', step: 'wifi', waited: steps.waited, woke: attempt.qualified, asleep: attempt.asleep, opened: !!lane,
-    lane, wearer: isYes(wearer) ? true : wearer === 'No' ? false : null, stopped: !!error, unplugged: !!gone, replugged: !!back,
+    lane, wearer: isYes(wearer) ? true : wearer === 'No' ? false : null, enterNeeded: attempt.entry === null ? null : attempt.entry === 'manual', stopped: !!error, unplugged: !!gone, replugged: !!back,
     sleepBy: sources.sleep ?? null, unwornLease: unworn?.lease ?? null, unwornReads: unworn?.reads ?? null, wornS: Math.round((readings.wornMs ?? 0) / 1000) });
   return found;
 }
@@ -428,7 +430,7 @@ async function untilUnplugged(ctx) {
   const { readings, ask, times } = ctx;
   const first = await readings.read({ connection: 'cable' });
   if (first.inventory === null) return isYes(await ask('Is the USB cable unplugged from the Quest?', YES_NO));
-  const hit = await readings.untilCable(sample => sample.badge === 'Disconnected', times.unplugS, 'Unplug the USB cable from the Quest', 'Still reads a Quest.');
+  const hit = await readings.untilCable(sample => sample.badge === 'Disconnected', times.unplugS, UNPLUG_USB, 'USB is still connected');
   return !!hit;
 }
 
@@ -436,7 +438,7 @@ async function untilUnplugged(ctx) {
 async function unwornReadings({ run, api, readings, times }) {
   readings.set('unworn', 'wifi');
   const begun = Date.now(), found = { seconds: times.unwornS, reads: 0, lease: 0, phase: 'running', endedAtS: null, power: [] };
-  const count = readings.counting(times.unwornS, 'Asking for your look.', 'Wi-Fi: app open, nobody wearing it');
+  const count = readings.counting(times.unwornS, 'Put on the headset', 'Leave the headset off');
   for (;;) {
     const { state } = await api(run.port, 'GET', '/api/run').catch(() => ({ state: {} }));
     const power = await readings.powerOf('wifi');
