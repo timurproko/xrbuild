@@ -168,6 +168,16 @@ test('Display offers monitors and display providers as the system names them', (
     ['desktop:0=Office monitor', 'desktop:1=Studio 3D panel (2D)', 'looking-glass=Studio 3D panel (3D)'], 'one provider and one secondary screen pair up');
 });
 
+test('a saved display provider missing while plugins rebuild reads Refreshing, and not available only once they are rebuilt', () => {
+  const monitors = [{ index: 0, name: 'Office monitor', primary: true }, { index: 1, name: 'Studio 3D panel' }];
+  const shown = (input: any) => { const r = displayOptions({ monitors, ...input }); return [r.value, r.valueLabel, r.refreshing]; };
+  assert.deepEqual(shown({ value: { display: 'stereo-panel', monitor: 0 }, rebuilding: true }), ['stereo-panel', 'stereo-panel', true]);
+  assert.deepEqual(shown({ value: { display: 'stereo-panel', monitor: 0 } }), ['stereo-panel', 'stereo-panel (not available)', false]);
+  assert.deepEqual(shown({ value: { display: 'stereo-panel', monitor: 1 }, providers: [{ name: 'stereo-panel', role: 'display' }], rebuilding: true }), ['stereo-panel', undefined, false], 'a listed provider stays choosable');
+  assert.deepEqual(shown({ value: { display: 'stereo-panel', monitor: 0 }, disabled: ['stereo-panel'], rebuilding: true }), ['stereo-panel', 'stereo-panel (not available)', false], 'a provider turned off is not waiting for the rebuild');
+  assert.deepEqual(shown({ value: { display: 'desktop' }, monitor: { option: 'slot:gone', label: 'Wall' }, rebuilding: true }), ['desktop:slot:gone', 'Wall (not available)', false], 'a screen is no plugin');
+});
+
 test('the settings tab shown: the remembered one while present, else RUN, remembered instead', () => {
   assert.deepEqual(settingsTabSelection(['run', 'cursor', 'controllers'], 'controllers'), { active: 'controllers', remember: null });
   assert.deepEqual(settingsTabSelection(['run', 'cursor'], 'controllers'), { active: 'run', remember: 'run' });

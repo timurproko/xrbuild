@@ -488,10 +488,11 @@ export function settingsOrder(saved: unknown, sections: readonly string[]): stri
  * screen, when there is one provider and one such screen), named as the system names it; providers no screen claims
  * follow. A saved choice that is not offered stays selected and readable as not available. `monitorsOnly` (Browser) offers
  * monitors only. `monitor` is the app's saved screen by its picker option (`option`, with the label it was chosen with);
- * a monitor's own `option` is what choosing it sends.
+ * a monitor's own `option` is what choosing it sends. While plugins rebuild (`rebuilding`), a saved provider that is not
+ * listed may only be being rebuilt: it reads Refreshing instead of not available.
  */
-export function displayOptions({ value, monitor: picked, monitors = [], providers = [], disabled = [], monitorsOnly = false, loaded = true }: {
-  value: { display?: string; monitor?: number } | null; monitor?: PickedMonitor; monitors?: DisplayScreen[]; providers?: DisplayProvider[]; disabled?: string[]; monitorsOnly?: boolean; loaded?: boolean;
+export function displayOptions({ value, monitor: picked, monitors = [], providers = [], disabled = [], monitorsOnly = false, loaded = true, rebuilding = false }: {
+  value: { display?: string; monitor?: number } | null; monitor?: PickedMonitor; monitors?: DisplayScreen[]; providers?: DisplayProvider[]; disabled?: string[]; monitorsOnly?: boolean; loaded?: boolean; rebuilding?: boolean;
 }): { options: Array<{ value: string; label: string }>; value: string; refreshing: boolean; valueLabel?: string } {
   const screens: DisplayScreen[] = monitors.length ? monitors : [{ index: 0, name: 'Primary monitor', primary: true, ...(picked ? { option: 'primary' } : {}) }];
   const optionOf = (screen: DisplayScreen) => `desktop:${screen.option ?? screen.index}`;
@@ -518,13 +519,14 @@ export function displayOptions({ value, monitor: picked, monitors = [], provider
     values.push(provider.name);
     labels[provider.name] = `${provider.screenName ?? provider.name}${provider.displayMode ? ` (${provider.displayMode})` : ''}`;
   }
+  const rebuilt = rebuilding && !values.includes(current) && !current.startsWith('desktop:') && !off.has(current);
   if (!values.includes(current)) {
     const missing = providers.find(p => p.role === 'display' && p.name === current);
-    labels[current] = `${current.startsWith('desktop:') ? picked?.label ?? 'Selected monitor' : missing?.screenName ?? current}${loaded ? ' (not available)' : ''}`;
+    labels[current] = `${current.startsWith('desktop:') ? picked?.label ?? 'Selected monitor' : missing?.screenName ?? current}${loaded && !rebuilt ? ' (not available)' : ''}`;
   }
   const options = values.map(v => ({ value: v, label: labels[v]! }));
   // A missing screen or provider is shown by its label but never offered: `valueLabel` carries it beside the options.
-  return { options, value: current, refreshing: !loaded, ...(values.includes(current) ? {} : { valueLabel: labels[current] }) };
+  return { options, value: current, refreshing: !loaded || rebuilt, ...(values.includes(current) ? {} : { valueLabel: labels[current] }) };
 }
 
 /**
