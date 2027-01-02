@@ -65,7 +65,7 @@ for (const state of ['success', 'stale', 'different-port', 'running-other-port',
   }
 });
 
-test('prepared workspace continuation waits for activation and rechecks revisions', async t => {
+test('workspace continuation rejects a revision changed before activation', async t => {
   const { createServer } = await import('../src/server.ts');
   const { freePort } = await import('../src/host-runner.ts');
   const f = await fixture(t), root = f.workspace.checkout, port = await freePort();
@@ -79,13 +79,8 @@ test('prepared workspace continuation waits for activation and rechecks revision
   onTeardown(t, () => server.close());
   server.panel.updateDeps = deps;
   await server.panel.rememberUpdateStartup();
-  assert.ok(await server.panel.prepareActivatedWorkspace());
-  assert.deepEqual(built, ['core']);
-  assert.equal(server.panel.jobs.list().some(job => job.title === 'Finish workspace plugins after Update'), false);
-  git(root, 'commit', '--allow-empty', '-qm', 'change after preparation');
+  git(root, 'commit', '--allow-empty', '-qm', 'change before activation');
   await server.panel.resumeActivatedWorkspace();
-  const job = server.panel.jobs.list().find(item => item.title === 'Finish workspace plugins after Update');
-  assert.ok(job);
-  await server.panel.jobs.wait(job);
+  assert.equal(server.panel.jobs.list().some(job => job.title === 'Finish workspace plugins after Update'), false);
   assert.deepEqual(built, ['core']);
 });

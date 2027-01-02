@@ -39,7 +39,6 @@ export function listCovers(read: IncomingRead | null, offer: RemoteUpdateStatus,
 export class UpdateFeature implements UpdateRoutePort {
   private readonly ports: UpdateFeaturePorts;
   private startup: Promise<LoadedUpdateRevisions> | null = null;
-  private preparedWorkspace: Promise<Awaited<ReturnType<typeof pendingUpdateWorkspace>>> | null = null;
   private lastStatus: UpdateStatus | null = null;
   private statusRead: Promise<UpdateStatus> | null = null;
   private activation: { jobId: number; message: string; notBefore: number } | null = null;
@@ -157,16 +156,10 @@ export class UpdateFeature implements UpdateRoutePort {
     return origin ? { ...origin, loaded: await this.rememberUpdateStartup() } : undefined;
   }
 
-  prepareActivatedWorkspace(): Promise<Awaited<ReturnType<typeof pendingUpdateWorkspace>>> {
-    return this.preparedWorkspace ??= (async () => {
-      const replacement = await this.updateActivationOrigin();
-      return replacement ? pendingUpdateWorkspace(this.ports.repo, this.ports.workspace, replacement, this.ports.deps()) : null;
-    })();
-  }
-
   async resumeActivatedWorkspace(): Promise<void> {
-    const work = await (this.preparedWorkspace ?? this.prepareActivatedWorkspace());
-    this.preparedWorkspace = null;
+    const replacement = await this.updateActivationOrigin();
+    if (!replacement) return;
+    const work = await pendingUpdateWorkspace(this.ports.repo, this.ports.workspace, replacement, this.ports.deps());
     if (!work) return;
     const job = this.ports.startJob('update', null, 'Finish workspace plugins after Update', work);
     this.finishingPlugins = true;
