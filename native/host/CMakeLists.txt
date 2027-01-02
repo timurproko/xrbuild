@@ -15,6 +15,44 @@ if(NOT EXISTS "${CEF_ROOT}/cmake/FindCEF.cmake")
   message(FATAL_ERROR "CEF not found in ${CEF_ROOT} - run `pnpm fetch-deps` at the repo root")
 endif()
 
+# FFmpeg's LGPL shared build records and exports video. Its DLLs are delay-loaded, so a PC without them still runs the app and
+# Video says why it is off (videorec::unavailable).
+set(FFMPEG_ROOT "${THIRD_PARTY}/ffmpeg")
+if(NOT EXISTS "${FFMPEG_ROOT}/include/libavcodec/avcodec.h")
+  message(FATAL_ERROR "FFmpeg not found in ${FFMPEG_ROOT} - run `pnpm fetch-deps` at the repo root")
+endif()
+set(FFMPEG_LIBS avcodec avformat avutil)
+file(GLOB FFMPEG_DLL_PATHS "${FFMPEG_ROOT}/bin/*.dll")
+set(FFMPEG_DLL_LITERALS "")
+foreach(lib ${FFMPEG_LIBS})
+  file(GLOB dll_path "${FFMPEG_ROOT}/bin/${lib}-*.dll")
+  list(LENGTH dll_path dll_count)
+  if(NOT dll_count EQUAL 1)
+    message(FATAL_ERROR "Expected one ${lib} DLL in ${FFMPEG_ROOT}/bin, found ${dll_count}")
+  endif()
+  get_filename_component(dll_name "${dll_path}" NAME)
+  # The build ships MinGW-style import libraries, which the linker cannot delay-load; MSVC import libraries come from the DLLs' own export lists.
+  get_filename_component(dll_stem "${dll_name}" NAME_WE)
+  file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/ffmpeg-imports")
+  execute_process(COMMAND "${CMAKE_AR}" /nologo "/def:${FFMPEG_ROOT}/lib/${dll_stem}.def" /machine:x64 "/out:${CMAKE_BINARY_DIR}/ffmpeg-imports/${lib}.lib"
+                  RESULT_VARIABLE lib_result OUTPUT_QUIET ERROR_VARIABLE lib_error)
+  if(NOT lib_result EQUAL 0)
+    message(FATAL_ERROR "Could not make the ${lib} import library: ${lib_error}")
+  endif()
+  list(APPEND FFMPEG_DLL_NAMES "${dll_name}")
+  string(APPEND FFMPEG_DLL_LITERALS "L\"${dll_name}\",")
+endforeach()
+string(REGEX REPLACE ",$" "" FFMPEG_DLL_LITERALS "${FFMPEG_DLL_LITERALS}")
+function(xrb_use_ffmpeg target)
+  target_include_directories(${target} PRIVATE "${FFMPEG_ROOT}/include")
+  target_link_directories(${target} PRIVATE "${CMAKE_BINARY_DIR}/ffmpeg-imports")
+  target_link_libraries(${target} PRIVATE ${FFMPEG_LIBS} delayimp)
+  target_compile_definitions(${target} PRIVATE "XRB_FFMPEG_DLLS=${FFMPEG_DLL_LITERALS}")
+  foreach(dll ${FFMPEG_DLL_NAMES})
+    target_link_options(${target} PRIVATE "/DELAYLOAD:${dll}")
+  endforeach()
+endfunction()
+
 list(APPEND CMAKE_MODULE_PATH "${CEF_ROOT}/cmake")
 find_package(CEF REQUIRED)
 add_subdirectory(${CEF_LIBCEF_DLL_WRAPPER_PATH} libcef_dll_wrapper)
@@ -57,6 +95,7 @@ set(HOST_SOURCES
   src/builtin_inputs.cpp
   src/host_config.cpp
   src/hand_recording.cpp
+  src/video_recorder.cpp
 )
 add_executable(app-host ${HOST_SOURCES} src/host.manifest src/app.rc)
 SET_EXECUTABLE_TARGET_PROPERTIES(app-host)
@@ -65,6 +104,7 @@ target_compile_definitions(app-host PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN
   JSON_DIAGNOSTICS=1)  # own nlohmann namespace: see src/json_util.h
 target_include_directories(app-host PRIVATE src "${XRB_PLUGIN_SDK}/include" "${THIRD_PARTY}/nlohmann")
 add_dependencies(app-host libcef_dll_wrapper)
+xrb_use_ffmpeg(app-host)
 target_link_libraries(app-host PRIVATE
   libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS}
   d3d11 dxgi d3dcompiler ws2_32 bcrypt windowscodecs ole32 dxgi advapi32 pdh userenv comdlg32 winmm)
@@ -96,6 +136,17 @@ endif()
 set(HOST_OUT "$<TARGET_FILE_DIR:app-host>")
 COPY_FILES(app-host "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${HOST_OUT}")
 COPY_FILES(app-host "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${HOST_OUT}")
+# FFmpeg's libraries and the two programs shipped with them sit together beside the host: a program finds
+# the libraries in its own folder, whatever folder or PATH it is started from. The licence and the source notice go in `ffmpeg/`. This is
+# a target that runs on every build, since LINK_DEPENDS is honoured only by the Ninja and Makefile generators and a changed notice must
+# reach the packaged folder under Visual Studio as well.
+set(FFMPEG_NOTICE "${CMAKE_CURRENT_SOURCE_DIR}/FFMPEG-NOTICE.txt")
+add_custom_target(ffmpeg-runtime
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${HOST_OUT}/ffmpeg"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FFMPEG_DLL_PATHS} "${FFMPEG_ROOT}/bin/ffmpeg.exe" "${FFMPEG_ROOT}/bin/ffprobe.exe" "${HOST_OUT}"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FFMPEG_ROOT}/LICENSE.txt" "${FFMPEG_NOTICE}" "${HOST_OUT}/ffmpeg"
+  VERBATIM)
+add_dependencies(app-host ffmpeg-runtime)
 add_custom_command(TARGET app-host POST_BUILD
   # The host's own default page; the test pages live in tests/<name>/ as projects.
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -104,7 +155,7 @@ add_custom_command(TARGET app-host POST_BUILD
 
 # Unit tests for the host's pure functions (path mapping, coordinate frames).
 add_executable(host-tests tests/host_tests.cpp src/app_scheme.cpp src/app_icon.cpp src/log.cpp src/args.cpp src/host_channel.cpp src/debug_topics.cpp src/machine_topics.cpp src/machine_drives_win.cpp src/status_report.cpp src/plugins.cpp
-  src/providers.cpp src/builtin_providers.cpp src/builtin_placement.cpp src/builtin_inputs.cpp src/host_config.cpp src/hand_recording.cpp src/recorded_input_session.cpp src/recorded_mouse.cpp
+  src/providers.cpp src/builtin_providers.cpp src/builtin_placement.cpp src/builtin_inputs.cpp src/host_config.cpp src/hand_recording.cpp src/video_recorder.cpp src/recorded_input_session.cpp src/recorded_mouse.cpp
   "${XRB_PLUGIN_SDK}/tests/abi_check.c")
 # The ABI check is plain C11: it proves xrb_plugin.h compiles as C.
 set_source_files_properties("${XRB_PLUGIN_SDK}/tests/abi_check.c" PROPERTIES COMPILE_OPTIONS "/std:c11")
@@ -113,7 +164,8 @@ target_compile_features(host-tests PRIVATE cxx_std_20)
 target_compile_definitions(host-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN JSON_DIAGNOSTICS=1)
 target_include_directories(host-tests PRIVATE src "${XRB_PLUGIN_SDK}/include" "${THIRD_PARTY}/nlohmann")
 add_dependencies(host-tests libcef_dll_wrapper)
-target_link_libraries(host-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ws2_32 bcrypt windowscodecs ole32 advapi32)
+xrb_use_ffmpeg(host-tests)
+target_link_libraries(host-tests PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ws2_32 bcrypt windowscodecs ole32 advapi32 dxgi)
 set_target_properties(host-tests PROPERTIES LINK_FLAGS "/SUBSYSTEM:CONSOLE")
 add_dependencies(host-tests app-host)  # runs from the same folder as libcef.dll
 

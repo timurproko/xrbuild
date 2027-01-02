@@ -21,6 +21,7 @@ import { pointerFieldSaving } from './pointer-saves.ts';
 import { dotStylePicture } from '../../../design-system/components/dot-style-picture.ts';
 import { sharedRun } from './presets.js';
 import { liveModeView } from '../detail/live-mode.ts';
+import { liveEnvironmentView } from '../detail/live-environment.ts';
 
 /**
  * Whether the Build tab packages this app for a WebXR platform: a platform whose packager declares the WebXR target
@@ -260,10 +261,26 @@ export function debugModel(rp) {
 }
 
 /**
+ * The Environment group under Output: the Color swatch. It shows only while Output is VR; MR keeps the choice without drawing it.
+ * While the app runs, the last color the headset confirmed shows, and the swatch waiting for the headset is disabled and says Refreshing.
+ */
+export function environmentModel(p, rp, output) {
+  if (output !== 'vr' || rp.manifest?.kind !== 'app') return null;
+  const live = projectSurface(rp) === 'display' ? liveEnvironmentView(rp) : null;
+  // Saved MR on a native VR session (the fallback, or recovery) is MR intent: the Environment is hidden, as for MR, though Output reads VR.
+  if (live?.mrFallback || (live?.native && rp.manifest?.headset?.mode === 'mr')) return null;
+  const waiting = !!live && (!!live.pending || !live.ready);
+  return {
+    colour: { name: 'environmentColor', swatchLabel: 'Choose environment color', value: live?.confirmed ?? rp.manifest?.headset?.environment?.color ?? '', disabled: waiting || (!!live && !live.eligible) || pointerFieldSaving(p.id, 'environmentColor') },
+    status: waiting ? 'Refreshing' : '', warning: live?.warning ?? null,
+  };
+}
+
+/**
  * The GENERAL section's dropdowns and the switches under them, from the Run declaration; null when it declares none.
  * Switches placed in Render (Sync render with tracking) join them only where the app has no RENDER section (`renderShown` false).
  */
-export function generalModel(rp, { renderShown = true } = {}) {
+export function generalModel(p, rp, { renderShown = true } = {}) {
   const view = projectRunView(rp);
   if (!view) return null;
   const fields = runParameterFields(rp, view);
@@ -283,7 +300,9 @@ export function generalModel(rp, { renderShown = true } = {}) {
   const projectionWaiting = core && !view.facts.running && (!rp.runShown || shownSettings(rp.id).view(rp.id)?.platform !== rp.runSettingsPlatform);
   const switches = fields.filter(f => f.group === 'switches' || (f.group === 'render' && !renderShown)).map(f =>
     runSwitchModel(projectionWaiting && f.id === 'flat' ? { ...f, disabled: true } : f, core));
-  return dropdowns.length || switches.length ? { dropdowns, switches, modeWarning: mode?.warning ?? null } : null;
+  const output = fields.find(f => f.id === 'mode');
+  const environment = output ? environmentModel(p, rp, mode?.confirmed ?? output.value) : null;
+  return dropdowns.length || switches.length ? { dropdowns, switches, modeWarning: mode?.warning ?? null, environment } : null;
 }
 
 /**
@@ -353,7 +372,7 @@ export function buildSettingsModel(p, rp) {
   return {
     ownerId: rp.id, scope: `${rp.id}:${platformChoiceOf(rp.manifest)}`, features, recovery: runSettingsRecovery(p), presetsMenu: sharedRun(p),
     main: features.includes('main') ? mainModel(p, rp) : null,
-    general: generalModel(rp, { renderShown: !!render }), mouse: features.includes('mouse') ? mouseModel(rp) : null, pointer: features.includes('pointer') ? pointerModel(p, rp) : null, hands: handsPart,
+    general: generalModel(p, rp, { renderShown: !!render }), mouse: features.includes('mouse') ? mouseModel(rp) : null, pointer: features.includes('pointer') ? pointerModel(p, rp) : null, hands: handsPart,
     debug: features.includes('debug') ? debugModel(rp) : null,
     // The App card's AI tab draws with the card's other sections, run entry or not. If it waited for the entry (a Headset app before
     // its plugin declaration arrives), another App tab would win the tab selection meanwhile and overwrite a saved AI tab.

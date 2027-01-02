@@ -67,7 +67,7 @@ process.on('message', message => {
       });
       const address = panel.server.address();
       if (!address || typeof address === 'string') throw new Error('The panel did not open a loopback listener');
-      panel.panel.onRestart = () => send({ type: 'restart' });
+      panel.panel.onRestart = () => send({ type: 'restart', update: !!panel!.panel.pendingUpdateActivation });
       panel.panel.onQuit = () => { send({ type: 'quit' }); void stop(); };
       state = 'active';
       configureOutputRetention({ ledger: cleanupLedgerFile(originalXrbuildHome()), core: panel.panel.repo, workspace: panel.panel.workspace, projects: panel.panel.projects, log });

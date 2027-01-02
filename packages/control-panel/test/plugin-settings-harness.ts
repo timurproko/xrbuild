@@ -50,13 +50,13 @@ export async function createPluginSettingsHarness(options: PluginSettingsHarness
   const executable = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
   const ui = new Function('state', 'api', 'document', 'pluginSettingsTimers', 'loadManagedPlugins', 'renderSettingsViews', 'extensionGap', 'runtimeSettingShown', `${executable}\nreturn { savePluginSettings };`)(
     state, options.request, { getElementById: () => status, createElement: () => status }, timers, options.loadManagedPlugins ?? (async () => {}), options.renderSettingsViews ?? (() => {}), () => null, runtimeSettingShown,
-  ) as { savePluginSettings(form: unknown): Promise<void> };
+  ) as { savePluginSettings(form: unknown, input: unknown): Promise<void> };
   return {
     render(scope: 'settings' | 'panelSettings' = 'settings', divided = false): string {
       return markup.form(options.plugin, scope, options.plugin[scope] ?? [], options.plugin[scope === 'settings' ? 'values' : 'panelValues'] ?? {}, divided);
     },
     renderControl(setting: Record<string, unknown>, value: unknown, disabled = false): string { return markup.control(setting, value, disabled); },
-    save(form: unknown): Promise<void> { return ui.savePluginSettings(form); },
+    save(form: unknown, input: unknown): Promise<void> { return ui.savePluginSettings(form, input); },
     status,
     dispose(): void { for (const timer of timers.values()) clearTimeout(timer); timers.clear(); void fs.rm(directory, { recursive: true, force: true }); },
   };

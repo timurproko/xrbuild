@@ -19,6 +19,8 @@ const MODULES = new Map([['fs', 'fs'], ['node:fs', 'fs'], ['fs/promises', 'fs'],
  */
 export const REVIEWED = [
   { file: 'tools/test-runner/temp.mjs', api: 'mkdtemp', count: 1, reason: 'the one test allocator (async): below the managed run, registered before writes' },
+  { file: 'tools/pc-checks/clip-probe.mjs', api: 'mkdtemp', count: 1, reason: 'Debug Tests decode scratch on the PC under test; removed in the same call' },
+  { file: 'tools/pc-checks/clip-probe.mjs', api: 'tmpdir', count: 1, reason: 'the parent of that scratch folder' },
   { file: 'tools/test-runner/temp.mjs', api: 'mkdtempSync', count: 1, reason: 'the one test allocator (sync facade), same registration' },
   { file: 'packages/control-panel/src/build-pipeline.ts', api: 'mkdtemp', count: 1, reason: 'delivery staging inside the selected output folder; the pipeline transaction removes it' },
   { file: 'packages/control-panel/src/desktop-installer.ts', api: 'mkdtemp', count: 1, reason: 'installer generation inside its durable storage root' },
@@ -57,6 +59,7 @@ export const REVIEWED = [
 /** Native fixture sites: they use the process TEMP, which the runner and native:check point at the owned run. */
 export const REVIEWED_NATIVE = [
   { file: 'native/host/tests/host_tests.cpp', api: 'GetTempPathW', count: 1, reason: 'one fixed recording file in the process TEMP; host tests run with TEMP pointing at the run' },
+  { file: 'native/host/tests/host_tests.cpp', api: 'temp_directory_path', count: 1, reason: 'one per-run video folder in the process TEMP, removed by the test; host tests run with TEMP pointing at the run' },
 ];
 const NATIVE = /\.(?:c|cc|cpp|cxx|h|hh|hpp)$/, NATIVE_API = /\b(GetTempPath2?[AW]?|temp_directory_path)\b/g;
 

@@ -15,7 +15,10 @@ export interface RunSwitchModel {
   sides?: SwitchSides | null;
 }
 
-export interface GeneralModel { dropdowns: Array<SelectModel & { label: string; modeStatus?: string; modeAnnouncement?: string }>; switches: RunSwitchModel[]; modeWarning?: string | null }
+export interface GeneralModel { dropdowns: Array<SelectModel & { label: string; modeStatus?: string; modeAnnouncement?: string }>; switches: RunSwitchModel[]; modeWarning?: string | null; environment?: EnvironmentModel | null }
+
+/** The Environment group under Output: the Color swatch, and the status while the headset confirms it. */
+export interface EnvironmentModel { colour: { name: string; swatchLabel: string; value: string; disabled: boolean }; status: string; warning: string | null }
 
 export interface MouseModel {
   cursor: SelectModel;

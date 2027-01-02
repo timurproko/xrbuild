@@ -118,3 +118,8 @@ Per-app headset signing storage under `config/plugins/platform-headset/signing/`
   history with it.
 - Detaching the private workspace did not remove private history from earlier commits. Keep hosting private until
   an isolated history audit and a separate licensing review say otherwise.
+- That licensing review also covers video. The display host ships FFmpeg's LGPL shared build under the GNU Lesser General
+  Public License, version 3 or later: a public release names that version, ships its licence text and the source notice
+  (`native/host/FFMPEG-NOTICE.txt`) and keeps the libraries replaceable as separate DLLs. Whether H.264 and HEVC may be
+  distributed without a patent licence is unsettled: it is decided by the owner before any public release that carries the
+  encoders, and nothing in the build answers it.

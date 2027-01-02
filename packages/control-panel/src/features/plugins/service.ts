@@ -611,10 +611,12 @@ export class PluginServices {
     const given = Object.fromEntries(Object.entries((values ?? {}) as Record<string, unknown>).filter(([name]) => field.dependsOn?.includes(name)));
     let dependencies: Record<string, SettingValue>;
     try { dependencies = validateSettings(fields, given); } catch { throw new HttpError(400, 'values must be valid configuration values'); }
-    const source = this.publishers.found.find(item => item.plugin?.key === pluginKey && item.configChoices);
-    if (!source) return { options: [], problem: 'Turn the plugin on to load these options.' };
+    // The Recorder's video formats come from the display host's GPU probe, which the panel itself runs.
+    const core = this.host.coreConfigChoices?.(pluginKey, field.key) ?? null;
+    const source = core ? null : this.publishers.found.find(item => item.plugin?.key === pluginKey && item.configChoices);
+    if (!core && !source) return { options: [], problem: 'Turn the plugin on to load these options.' };
     let raw: unknown;
-    try { raw = await source.configChoices!(field.key, dependencies); }
+    try { raw = core ? await core : await source!.configChoices!(field.key, dependencies); }
     catch (error) { log(`[panel] ${pluginKey} options for ${field.key} unavailable: ${(error as Error).message}`); return { options: [], problem: 'The options could not be loaded. Try again.' }; }
     return normalizeConfigChoices(raw);
   }

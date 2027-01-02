@@ -530,6 +530,8 @@ Unsupported, nonfinite and neighbour-inconsistent observations are gated before 
 
 [Measured results](../../docs/hand-bone-stabilizer-results.md) report both recordings and all declared targets: standalone lengths and garbage containment pass, but complete quality and cost acceptance fails. Do not replace SDK defaults with this experiment.
 
+`environment` in `__APP_XR_INPUTS__` is `{ color }`: the Headset VR backdrop, drawn in both eyes and in the headset photo only when VR is selected, the app sets no `scene.background` and `xr.passthroughBackground` is not `false`. A live request (`environment` of the headset pointer route) draws on the next owning frame and is reported once as `environment:<id>:ok`.
+
 `stabilizerCaptureFrame` and `stabilizerCaptureOutput` provide checked capture conversion, not the plugin's process/sample temporal owner. Focused checks: `node --test packages/runtime/test/hand-bone-stabilizer.test.ts packages/runtime/test/hand-bone-gating.test.ts packages/runtime/test/hand-correction-contract.test.ts`.
 
 ## Gate-only capture correction

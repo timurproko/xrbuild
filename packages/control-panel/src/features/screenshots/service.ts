@@ -4,6 +4,9 @@ import { HttpError } from '../../http.ts';
 import { ScreenshotStore, type ScreenshotLayout, type ScreenshotRecord, type ScreenshotPlatform } from '../../screenshots.ts';
 import { EYE_FALLBACKS, type HeadsetPhoto } from '../../headset-eye-capture.ts';
 import type { ScreenshotCaptureState, ScreenshotRoutePort } from './contracts.ts';
+import { VideoService, freeBytesOf, type VideoHostPort } from './video-service.ts';
+import type { VideoRecord } from '../../recordings-video.ts';
+import { DEFAULT_VIDEO_FORMAT, type VideoFormat } from '../../video-formats.ts';
 
 export interface ScreenshotRun { phase: string; projectId: string | null; projectName?: string; platform?: ScreenshotPlatform; }
 export interface ScreenshotPorts {
@@ -16,17 +19,32 @@ export interface ScreenshotPorts {
   /** Both eyes of one headset frame, written to `target` as a side-by-side PNG; or the single system photo written to `file`, in MR or with the reason it is not two eyes. */
   captureHeadset(target: string, size?: number): Promise<HeadsetPhoto>;
   openFolder(path: string, file?: string): Promise<void>;
+  /** The display host's video recorder; without it video is unavailable on every platform. */
+  videoHost?: VideoHostPort;
+  /** The Recorder's Video format setting. */
+  videoFormat?: () => Promise<VideoFormat>;
+  /** The formats this PC's GPU records, for callers that choose one per clip. */
+  videoFormats?: () => Promise<{ formats: VideoFormat[]; reason?: string }>;
+  videoPollMs?: number;
+  videoFreeBytes?(directory: string): Promise<number>;
   /** The file of a Hands take the Recorder lists, or null when it lists none with this ID. */
   takeFile(id: string): Promise<string | null>;
 }
 
 export class ScreenshotService implements ScreenshotRoutePort {
   readonly store: ScreenshotStore;
+  readonly video: VideoService;
   private busy = false;
 
   private readonly ports: ScreenshotPorts;
 
-  constructor(ports: ScreenshotPorts) { this.ports = ports; this.store = new ScreenshotStore(ports.workspace, ports.userRoot); }
+  constructor(ports: ScreenshotPorts) { this.ports = ports; this.store = new ScreenshotStore(ports.workspace, ports.userRoot);
+    this.video = new VideoService({
+      userRoot: ports.userRoot, run: ports.run, pollMs: ports.videoPollMs, format: ports.videoFormat ?? (async () => DEFAULT_VIDEO_FORMAT), offered: ports.videoFormats && (async () => (await this.ports.videoFormats!()).formats),
+      host: ports.videoHost ?? { owner: () => null, writerPid: () => null, availability: () => 'This build cannot record video.', start: () => { throw new Error('This build cannot record video.'); } },
+      freeBytes: ports.videoFreeBytes ?? freeBytesOf,
+    });
+  }
 
   async capture(headsetSize?: number): Promise<ScreenshotRecord> {
     const run = this.ports.run();
@@ -64,11 +82,17 @@ export class ScreenshotService implements ScreenshotRoutePort {
   }
 
   async list(): ReturnType<ScreenshotRoutePort['list']> {
-    return { screenshots: await this.store.list(), capture: this.captureState() };
+    return { screenshots: await this.store.list(), videos: await this.video.list(), video: this.video.status(), capture: this.captureState() };
   }
 
   openFolder(record: ScreenshotRecord | null): Promise<void> { return this.ports.openFolder(this.store.photoRoot, record ? this.store.imagePath(record) : undefined); }
 
+  // The panel's port answers with the running host's own refusal (the rendering GPU) ahead of the settings probe.
+  async videoFormats(): Promise<{ formats: VideoFormat[]; reason?: string }> {
+    return await this.ports.videoFormats?.() ?? { formats: [] };
+  }
+
+  async openVideoFolder(record: VideoRecord | null): Promise<void> { const store = this.video.store; return this.ports.openFolder(store.videoRoot, record ? await store.readablePath(record) : undefined); }
   async openTakeFolder(id: string): Promise<void> {
     const file = await this.ports.takeFile(id);
     if (!file) throw new HttpError(404, 'That recording is no longer there');

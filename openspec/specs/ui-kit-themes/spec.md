@@ -300,3 +300,95 @@ A UI Kit theme SHALL optionally specify `onCapPressed` for Button cap labels and
 #### Scenario: Theme without pressed ink
 - **WHEN** the current theme omits `onCapPressed`
 - **THEN** its cap glyph keeps the pre-existing ink throughout the press, including themes with non-white accents
+
+### Requirement: The UI Kit provides a text field
+
+The UI Kit SHALL provide a TextField control, in the runtime and as a React component exported through `@app/ui-components`, with one line or several, a title above its left edge, a placeholder and a hint line under the well. It SHALL draw with the same layout in the Default, Accent, Glass and Hardware themes, and the UI Kit showcase SHALL show one.
+
+#### Scenario: One layout in every theme
+- **WHEN** a field is drawn in the Default, Accent, Glass and Hardware themes
+- **THEN** its title, well and hint sit in the same places in each
+
+### Requirement: A text field shows its state
+
+The hint SHALL read Required while an empty required field is not focused, Type or speak while it is focused, `Dictating · say "Done" to finish` while it is dictated into, or a red error. A focused field SHALL show a blinking caret and a focus ring, and a clear button while it holds text. Words still being heard SHALL be dimmer than final text until they are final.
+
+#### Scenario: The Accent look
+- **WHEN** a field is focused in the Accent theme
+- **THEN** its well is black and the black well itself marks focus, and only an error draws a ring
+
+### Requirement: A focused text field takes the desktop keyboard
+
+On a desktop a focused field SHALL take the computer's keyboard: letters type, Backspace deletes, Tab or Enter moves to the next field, Shift+Enter adds a line to a field of several lines and Esc leaves. A field SHALL take no keys while it is not focused.
+
+#### Scenario: Typing and moving on
+- **WHEN** a field is focused and Ann is typed, then Enter is pressed
+- **THEN** the field holds Ann, it loses focus and the next field has it
+
+#### Scenario: Leaving
+- **WHEN** a focused field has the keyboard and Esc is pressed
+- **THEN** it loses focus and listens to no more keys
+
+### Requirement: The UI Kit provides an on-screen keyboard
+
+The UI Kit SHALL provide a Keyboard control, in the runtime and as a React component, with QWERTY letters, shift, backspace, 123 for digits and symbols, comma, space, period and Done. It SHALL be drawn from the kit's own parts in the Default, Accent, Glass and Hardware themes, and the UI Kit showcase SHALL show one.
+
+#### Scenario: Every theme draws it
+- **WHEN** the keyboard is drawn in the Default, Accent, Glass and Hardware themes
+- **THEN** it shows the same keys in the same places, tilted toward the person
+
+### Requirement: The keyboard shows in a headset while a text field has the focus
+
+The keyboard SHALL show while a text field has the focus in a headset session and hide when the field is left. It SHALL never show on a desktop, unless the app asks it to show whenever a field has the focus.
+
+#### Scenario: Desktop
+- **WHEN** a text field is focused on a desktop
+- **THEN** the keyboard is not shown
+
+#### Scenario: Headset
+- **WHEN** a text field is focused in a headset session and then left
+- **THEN** the keyboard shows and then hides
+
+### Requirement: A poke or a ray types on the keyboard
+
+A hand poke or a controller ray on a key SHALL type it into the focused field, and Done SHALL leave the field.
+
+#### Scenario: A poke and a ray
+- **WHEN** a hand pokes a letter and a controller ray presses another, then presses Done
+- **THEN** both letters are in the field, with the sources hand and controller, and the field loses focus
+
+### Requirement: The UI Kit provides swatches and option tiles
+
+The UI Kit SHALL provide Swatches (round color chips, one picked with a ring, each with a label) and OptionTiles (cards with a slowly turning 3D model, a name and a caption; the picked one has a ring and a check). Each SHALL be a React component exported through `@app/ui-components`, draw in the Default, Accent, Glass and Hardware themes, and appear in the UI Kit showcase.
+
+#### Scenario: Picking a tile
+- **WHEN** a tile is pressed
+- **THEN** it gets the ring and the check and the others lose them
+
+### Requirement: The UI Kit provides a step bar and a stepper
+
+The UI Kit SHALL provide StepBar (numbered steps; done steps show a check and go back when pressed; steps not reached stay disabled) and Stepper (minus, number and plus within a range), as React components exported through `@app/ui-components`, in all four themes and in the showcase.
+
+#### Scenario: A step not reached
+- **WHEN** a step bar has reached step 2 of 4 and step 4 is pressed
+- **THEN** nothing changes and step 4 stays disabled
+
+#### Scenario: A stepper at its end
+- **WHEN** a stepper holds its maximum and plus is pressed
+- **THEN** its value stays at the maximum
+
+### Requirement: A control's title can sit above it
+
+A control SHALL offer a title-above layout in which its title sits above its left edge and its value on the right.
+
+#### Scenario: Title above
+- **WHEN** a swatches control is drawn with the title-above option
+- **THEN** its title is left-aligned above the well and its status is right-aligned on the same line
+
+### Requirement: The Control base draws a highlight ring
+
+Any kit control SHALL be able to show a ring around its body, which the Voice Assistant uses to mark a control it set.
+
+#### Scenario: The ring hugs the body
+- **WHEN** a control is highlighted
+- **THEN** the ring surrounds its body and not its title or status line

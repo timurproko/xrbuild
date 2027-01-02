@@ -1,4 +1,5 @@
 {
   "archive:cef": "e41de3bdb024e330236cb6269636210f3f36d3a0aca6d6b394388ebd4253a2d2",
+  "archive:ffmpeg": "c673ee8c24b61fcbbd7dba23e7f18a30dd4087f995c728b647ad2e4f2faab6bb",
   "nlohmann/nlohmann/json.hpp": "aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63"
 }

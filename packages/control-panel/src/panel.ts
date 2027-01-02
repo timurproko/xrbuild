@@ -29,6 +29,7 @@ import type { PackageStorage } from './package-storage.ts';
 import { stageControllerModels } from './controller-models.ts';
 import { pendingDeliveryRuntimes, prepareDeliveryRuntimes } from './delivery-runtime-setup.ts';
 import { checkUsedDependency, prepareDeliveryDependencies, usedPluginDependencies } from './delivery-dependency-setup.ts';
+import { isTestCopy } from '@xr-build/pc-checks/preparation';
 import { PreparationList, type PreparationCheck, type PreparationRequest } from './preparations.ts';
 import { rebuildSummaryLine, timed, type StepDuration } from './step-timing.ts';
 import type { DeliveryOwner, DeliveryUse } from './delivery-prerequisites.ts';
@@ -57,7 +58,7 @@ import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGatew
 import { prepareHeadsetDev } from './headset-dev-prewarm.ts';
 import { HeadsetRuntimeProgress, HeadsetRuntimeTimeout } from './headset-runtime-progress.ts';
 import { HeadsetRunTiming, headsetStep } from './headset-run-timing.ts';
-import { listProviders } from './host-build.ts';
+import { listProviders, resolvedHostFreshness } from './host-build.ts';
 import { rebuildHostInWorker } from './host-build-worker.ts';
 import { takeExclusiveLock } from './private-storage.ts';
 import { staleContributions } from './plugin-native-rebuild.ts';
@@ -76,10 +77,13 @@ import { RecordedInputBroker } from './recorded-input.ts';
 import { HostRunner, type HostLaunchOptions, type RunMode, type RunState } from './host-runner.ts';
 import { settingInUseText, handStatusText } from './plugin-manager.ts';
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, resolvePluginCatalog, discoverProjectCatalog, scopedProjectFolder, type PluginCatalog } from './extension-catalog.ts';
-import { HttpError, readJson, sendJson, type EventHub } from './http.ts';
-import { imageSize, type ScreenshotRecord } from './screenshots.ts';
+import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
+import { imageSize, userProfileRoot, type ScreenshotRecord } from './screenshots.ts';
 import { HeadsetEyeBroker, takeHeadsetPhoto } from './headset-eye-capture.ts';
 import { ScreenshotService } from './features/screenshots/service.ts';
+import { DEFAULT_VIDEO_FORMAT, VideoFormats, isVideoFormat, queryHost, type VideoFormat } from './video-formats.ts';
+import { readUserPluginConfigState } from './plugin-config.ts';
+import { inspectFragments } from './mp4.ts';
 import { screenshotRoutes } from './features/screenshots/routes.ts';
 import { UpdateFeature } from './features/update/service.ts';
 import type { UpdateRoutePort } from './features/update/contracts.ts';
@@ -115,7 +119,7 @@ import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts'
 import { RunHandsDelivery, type NativeHandObserver } from './features/run/hands-delivery.ts';
 import { LaunchDescription } from './features/run/launch-description.ts';
 import type { PreviewBuiltDocument, PreviewFilePorts, PreviewScope, RunAdmission, RunOptions, RunRoutePorts, WarmHeadset, WarmHeadsetTransport } from './features/run/contracts.ts';
-import { RunLaunch } from './features/run/launch-core.ts';
+import { RunLaunch, type LaunchAttempt } from './features/run/launch-core.ts';
 import { correctionKey } from './hand-correction-state.ts';
 import { HandCorrectionArtifacts } from './hand-correction-artifacts.ts';
 import { HandsRunOverrides, isRunHandsId, type HandsRunContext } from './hands-run-overrides.ts';
@@ -279,6 +283,8 @@ function jobPreparation(kind: string, all = false): PanelPreparationRequest | nu
 /** The Quest a Wi-Fi Play reached or is waiting for: its adb address and, once read, its private fingerprint. */
 type HeadsetBinding = { serial: string; device?: string };
 
+const RECORDER_PLUGIN = 'bundled:hand-recorder';
+
 /** What the Quest precheck of a headset Run found; the launch core hands it back unread to openOnHeadset. */
 type HeadsetPrecheck = Awaited<ReturnType<Panel['checkHeadsetForRun']>>;
 
@@ -290,6 +296,8 @@ export class Panel {
   private meshRun: HandMeshRun | null = null;
   private meshStatus = 'None';
   private readonly meshRetirement = new HandMeshRetirement();
+  /** Headset launches that a Debug test named by an attempt id, so that it can cancel one before the runner is reserved (`headset-run-cancel`). */
+  private readonly launchAttempts = new Map<string, LaunchAttempt & { project: string; job?: number; at: number }>();
   private handsFeature!: HandsService;
   private get activeMeshRun(): HandMeshRun | null { return this.handsFeature.activeMeshRun(); }
   private applyMeshChoice(state: Pick<HandsState, 'raw' | 'revision'>, registry: HandMeshRegistry, run = this.activeMeshRun): boolean { return this.handsFeature.applyMeshChoice(state, registry, run); }
@@ -400,7 +408,7 @@ export class Panel {
   acquireCapture(label: string): () => void {
     return this.captureRegistry.acquire(label, () => this.handSessions.busy || this.preparingNativeRun || this.preparingPreview || this.runner.busy || this.restartPending || this.changingPlugins || this.maintainingCache || this.pluginConsumers > 0 || this.settingsWritesBusy() || this.jobs.active().length > 0);
   }
-  private readonly diagnosticScope = new AsyncLocalStorage<object>();
+  private readonly diagnosticScope = new AsyncLocalStorage<{ owner: object; signal?: AbortSignal }>();
   private diagnosticOwner: object | null = null;
   /** The browser the running Debug test was started from, where its Browser launches open; null when it could not be read. */
   private diagnosticBrowser: string | null = null;
@@ -421,14 +429,14 @@ export class Panel {
     };
   }
   get debugTestHeld(): boolean { return this.diagnosticOwner !== null; }
-  withTestCapture<T>(operation: () => T): T {
+  withTestCapture<T>(operation: () => T, signal?: AbortSignal): T {
     if (!this.diagnosticOwner) throw new HttpError(409, 'Test ownership ended');
-    return this.diagnosticScope.run(this.diagnosticOwner, operation);
+    return this.diagnosticScope.run({ owner: this.diagnosticOwner, signal }, operation);
   }
   /** A Debug test asked this headset Run to skip XR Build Dev so it can measure the manual Meta Browser lane. Every headset Run request sets it, so it never outlives the test that held it. */
   private metaBrowserOnly = false;
   private testLaunchOwner(): object | undefined {
-    const owner = this.diagnosticScope.getStore();
+    const owner = this.diagnosticScope.getStore()?.owner;
     return owner && owner === this.diagnosticOwner ? owner : undefined;
   }
   /**
@@ -440,7 +448,11 @@ export class Panel {
   }
   private refuseCaptureConflict(): void {
     const owner = this.captureOwner;
-    if (owner !== this.diagnosticScope.getStore()) captureConflictRefusal(owner);
+    if (owner !== this.diagnosticScope.getStore()?.owner) captureConflictRefusal(owner);
+  }
+  private refuseExpiredTestLaunch(): void {
+    const test = this.diagnosticScope.getStore();
+    if (test && (test.owner !== this.diagnosticOwner || test.signal?.aborted)) throw new HttpError(409, 'Test launch ended');
   }
   private readonly restartFileWrites = new Map<AbortController, Promise<void>>();
   private refuseRestartFileWrite(): void { restartFileWriteRefusal(this.restartPending, this.restartPreparing); }
@@ -676,6 +688,7 @@ export class Panel {
       prepareCatalogIcons: (...args) => panel.rebuild.browserBuild.prepareCatalogIcons(...args),
       prepareProject: (...args) => panel.prepareProject(...args),
       refuseCaptureConflict: (...args) => panel.refuseCaptureConflict(...args),
+      refuseExpiredTestLaunch: () => panel.refuseExpiredTestLaunch(),
       refuseDuringUpdate: (...args) => panel.refuseDuringUpdate(...args),
       refuseIfBusy: (...args) => panel.refuseIfBusy(...args),
       refuseIfLaunchBlocked: (...args) => panel.refuseIfLaunchBlocked(...args),
@@ -706,7 +719,7 @@ export class Panel {
     this.settingsFeature = new SettingsService({
       core: repo, workspace, projects,
       runningManifest: project => this.launchDescription.runningManifest(project),
-      run: () => { const state = this.runner.state(); return { busy: this.runner.busy, projectId: state.projectId, startedMs: state.startedMs, phase: state.phase, frameDocument: state.headset?.frameReady ? state.headset.frameDocument : undefined }; },
+      run: () => { const state = this.runner.state(); return { busy: this.runner.busy, projectId: state.projectId, startedMs: state.startedMs, phase: state.phase, frameDocument: state.headset?.frameReady ? state.headset.frameDocument : undefined, environmentOutput: state.headset?.frameReady && state.headset.frameDocument ? `${state.headset.mode?.requestId ?? ''}:${state.headset.environmentSession ?? 0}` : undefined, nativeOutput: state.headset?.modeAvailable === false && (state.headset.modeUnavailableReason === 'recovery' || state.headset.modeUnavailableReason === 'no-ar') }; },
       previewScope: () => { const preview = this.previewProjection; return preview ? { token: preview.token, session: preview.session, route: preview.route } : null; },
       nativeRunId: () => this.nativeHandPolicy !== null && this.liveHands ? this.liveHands.envelope.runId : null,
       isHeadsetRun: projectId => !!this.previewProjection?.headset && this.previewProjection.projectId === projectId,
@@ -829,6 +842,7 @@ export class Panel {
       instanceId: () => this.instanceId, remoteStatus: () => this.remoteUpdates.status,
       activationState: () => ({ restarting: this.restartPending, restartPreparing: this.restartPreparing, restartFailure: this.warmRestartFailure, restartFailureCode: this.warmRestartFailureCode, appRun: this.runner.busy ? this.runner.state().startedMs : null }),
       maintenanceActivity: () => this.maintenanceActivity(), beginRestart: () => this.beginRestart(),
+      connectedPages: () => this.hub.pageIds?.() ?? [],
       emit: (type, payload) => this.events.emit(type, payload as never),
       startJob: (...args) => this.startJob(...args), jobs: this.jobs,
       isDisposing: () => this.disposing,
@@ -1242,6 +1256,7 @@ export class Panel {
       clearFreshness: () => { this.freshness = null; },
       clearHeadsetStatus: () => this.clearHeadsetStatus(),
       settingInUse: key => this.settingsInUse.get(key) ?? null,
+      coreConfigChoices: (plugin, key) => plugin === RECORDER_PLUGIN && key === 'videoFormat' ? this.videoFormatChoices() : null,
       pluginDirs: () => this.pluginDirs(),
       nativeProvidersSeam: () => this.nativeProviders,
       nativeProviders: (repo, workspace, presentation) => this.nativeProviders(repo, workspace, presentation),
@@ -1305,6 +1320,7 @@ export class Panel {
   rememberUpdateStartup(): Promise<LoadedUpdateRevisions> { return this.updateFeature.rememberUpdateStartup(); }
   async resumeActivatedWorkspace(): Promise<void> { await this.updateFeature.resumeActivatedWorkspace(); }
   updateActivation() { return this.updateFeature.updateActivation(); }
+  acknowledgeUpdateHold(page: string, jobId: number) { this.updateFeature.acknowledgeHold(page, jobId); }
   private queueUpdateActivation(jobId: number, result: UpdateResult): void { this.updateFeature.queueUpdateActivation(jobId, result); }
 
   beginRestart(retry = false, confirmed = false, confirmedRun: number | null = null): void {
@@ -1950,6 +1966,7 @@ export class Panel {
    * starts (keyed by project and run start). Delivery of each kind reads its part through `runtimeSettings`.
    */
   runtimeSettings(projectId: string): RuntimeSettings | null { return this.settingsFeature.runtimeSettings(projectId); }
+  environmentOutput(projectId: string): string | null { return this.settingsFeature.environmentOutput(projectId); }
   /**
    * A temporary change for one run (PUT runtime-settings): `run` names the run it was made in (its start time). It
    * applies to that run only and is never saved; once that run has ended, or another has started, it is refused, so an
@@ -1966,15 +1983,17 @@ export class Panel {
     this.settingsFeature.outputLog.pageStatus(age, hidden === '1');
   }
   /** What a running headset page reads live (GET /api/headset-pointer): this run's temporary choices over what it was admitted with. */
-  headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; controllerRay: boolean; handRay: boolean; pointer: PointerLook; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string }; capture?: { requestId: string } } | null {
+  headsetPointer(p: Project, page: string | null = null): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; controllerRay: boolean; handRay: boolean; pointer: PointerLook; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string }; capture?: { requestId: string }; environmentSession?: number; environmentPage?: string; environment?: { requestId: string; color: string; remainingMs: number }; environmentConfirmed?: { requestId: string; color: string } } | null {
     const admitted = this.previewProjection?.headset?.inputs;
     if (!admitted || this.previewProjection?.projectId !== p.id) return null;
     const live = this.runtimeSettings(p.id)?.headset ?? {}, look = resolvePointerLook({ ...admitted.pointer, ...live.pointer });
     const state = this.runner.state(), document = state.phase === 'running' ? state.headset?.frameDocument : undefined;
+    // The Environment part belongs to the page that asked: the one this run's host accepted now, not a page it replaced or one that has not claimed yet.
+    const ownPage = !!page && state.headset?.environmentPage === page;
     this.settingsFeature.outputLog.observeDocument(document);
     if (live.mode && live.mode.document === document) this.settingsFeature.outputLog.read(live.mode.requestId, document);
     return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels,
-      controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}) };
+      controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}), ...(ownPage && live.environment && document && live.environment.document === document && this.environmentLive(p.id, live.environment) ? { environment: { requestId: live.environment.requestId, color: live.environment.color, remainingMs: this.settingsFeature.environmentRemaining(live.environment) } } : {}), ...(ownPage ? { environmentPage: page!, environmentSession: state.headset?.environmentSession ?? 0 } : {}), ...(ownPage && live.confirmedEnvironment && document && live.confirmedEnvironment.document === document ? { environmentConfirmed: { requestId: live.confirmedEnvironment.requestId, color: live.confirmedEnvironment.color } } : {}) };
   }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings { return this.settingsFeature.setRuntimeSettings(projectId, values); }
 
@@ -2309,9 +2328,22 @@ export class Panel {
   private retireHeadset: (() => void) | null = null;
   private retryHeadsetTab: (() => Promise<unknown>) | null = null;
 
+  /** An unconfirmed Environment request is served, drawn and confirmed only in the Output and session it was made in, and only for its lifetime. */
+  environmentLive(projectId: string, request: { output?: string; sent?: number }): boolean { return this.settingsFeature.environmentLive(projectId, request); }
+
   headsetFrame(origin: string, input: HeadsetReport | null): number {
     const result = this.headsetStartup?.receive(origin, input) ?? 404;
     if (result !== 204 || typeof input?.stage !== 'string') return result;
+    const environmentSeen = /^environment:([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}):ok$/i.exec(input.stage);
+    if (environmentSeen) {
+      const environmentProject = this.previewProjection?.projectId, current = environmentProject ? this.runtimeSettings(environmentProject)?.headset : undefined;
+      const state = this.runner.state(), frame = state.phase === 'running' ? state.headset?.frameDocument : undefined;
+      // A report the host already counted (its answer was lost and the page retried) keeps that answer.
+      if (environmentProject && frame && current?.confirmedEnvironment?.requestId === environmentSeen[1] && current.confirmedEnvironment.document === frame) return result;
+      if (environmentProject && current?.environment && frame && current.environment.document === frame && current.environment.requestId === environmentSeen[1] && this.environmentLive(environmentProject, current.environment)) { this.setRuntimeSettings(environmentProject, { headset: { ...current, confirmedEnvironment: current.environment } }); return result; }
+      // The page learns from the report itself that this draw did not count (205), so it need not wait for a poll; it does not end the run.
+      return 205;
+    }
     const seen = /^mode:(mr|vr):([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.exec(input.stage);
     const projectId = this.previewProjection?.projectId;
     if (!seen || !projectId) return result;
@@ -2927,6 +2959,17 @@ export class Panel {
     await requireVoiceFiles(this.repo, this.workspace, await this.requiredVoiceFiles(manifest), manifest.name);
   }
 
+  /** An attempt belongs to one project and one request: a second request with its id, or another project's, is refused. */
+  private launchAttempt(id: string, project: string, request: boolean): LaunchAttempt & { project: string; job?: number; at: number } {
+    const now = Date.now();
+    for (const [key, entry] of this.launchAttempts) if (now - entry.at > 3600000) this.launchAttempts.delete(key);
+    let entry = this.launchAttempts.get(id);
+    if (!entry) { entry = { project, cancelled: false, reserved: false, at: now }; this.launchAttempts.set(id, entry); return entry; }
+    if (entry.project !== project) throw new HttpError(409, 'That launch attempt belongs to another app.');
+    if (request) throw new HttpError(409, entry.cancelled ? 'The launch was cancelled before it started.' : 'That launch attempt was already used.');
+    return entry;
+  }
+
   /** Routes under /api/projects/<id>/... ; true when handled. */
   async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse, trace?: { received: number; wall: number; backgroundThrough: number; projectLookup: number; projectResolved: number }): Promise<boolean> {
     if (rest.length === 2 && rest[0] === 'voice-models' && rest[1] === 'open-folder' && method === 'POST') {
@@ -2973,12 +3016,26 @@ export class Panel {
     if (rebuildProjectRoute(this.rebuild, method, p, rest, req, res)) return true;
     if (method !== 'POST' || rest.length !== 1) return false;
     switch (rest[0]) {
+      case 'headset-run-cancel': {
+        // Answers whether the launch can still start: never once cancelled (a request that arrives later is refused), and not after the runner is reserved, which the caller ends through its owned stop.
+        // It changes no Run setting, so it carries no receipt, only the attempt.
+        const raw = await readJson(req) as { attempt?: unknown } | null;
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(key => key !== 'attempt')) throw new HttpError(400, 'The request must hold only an attempt');
+        const { attempt } = raw;
+        if (typeof attempt !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(attempt)) throw new HttpError(400, 'attempt must be an id');
+        const entry = this.launchAttempt(attempt, p.id, false);
+        entry.cancelled = true;
+        if (entry.job !== undefined) { try { this.jobs.cancel(entry.job); } catch { /* already ended */ } }
+        sendJson(res, 200, { cancelled: !entry.reserved, started: entry.reserved, job: entry.job ?? null });
+        return true;
+      }
       case 'preview': case 'headset-run': {
         const headsetRun = rest[0] === 'headset-run';
         const platform = headsetRun ? 'Headset' : 'Browser';
         const parse = (raw: unknown) => {
-          const body = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[]; lane?: string }>(raw, headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps', 'lane'] : ['mode', 'token']);
+          const body = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[]; lane?: string; attempt?: string }>(raw, headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps', 'lane', 'attempt'] : ['mode', 'token']);
           if (headsetRun && !isHeadsetConnection(body.connection)) throw new HttpError(400, 'connection must be cable or wifi');
+          if (body.attempt !== undefined && (!headsetRun || typeof body.attempt !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(body.attempt))) throw new HttpError(400, 'attempt must be an id of a headset launch');
           if (body.mode !== 'dev' && body.mode !== 'built') throw new HttpError(400, 'standalone preview mode must be built or dev');
           return { ...body, runMode: body.mode as RunMode };
         };
@@ -2990,8 +3047,9 @@ export class Panel {
         await this.afterRunShutdown(req);
         const door = this.launches.begin(p.id, platform, req);
         try {
-        const parsed = parse(await door.guard(readJson(req))), { receipt, token, connection, clickedAt, sentAt, clientSteps, lane, runMode } = parsed;
+        const parsed = parse(await door.guard(readJson(req))), { receipt, token, connection, clickedAt, sentAt, clientSteps, lane, runMode, attempt: attemptId } = parsed;
         door.action = actionOf(parsed);
+        const attempt = attemptId === undefined ? undefined : this.launchAttempt(attemptId, p.id, true);
         if (headsetRun) this.metaBrowserOnly = lane === 'meta-browser' && this.debugTestHeld;
         const previewToken = typeof token === 'string' && /^[a-zA-Z0-9-]{16,80}$/.test(token) ? token : randomUUID();
         const timing = headsetRun ? new HeadsetRunTiming(clickedAt, trace?.received, trace?.wall, sentAt, clientSteps) : undefined;
@@ -3018,9 +3076,12 @@ export class Panel {
           door.enter('admission');
           const admitted = { settings: await door.guard(headsetStep(timing, 'Run receipt admitted', () => this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt }))), clientPort: this.previewRequester(req),
             launch: door, ...(headsetRun ? { connection: connection as HeadsetConnection, timing, preflightChecked: true } : {}) };
+          const unlessCancelled = () => { if (attempt?.cancelled) throw new HttpError(409, 'The launch was cancelled before it started.'); };
+          unlessCancelled();
           const launch = (ctx?: JobContext) => {
             const lockedAt = performance.now();
             return this.actionProjectLock(p, ctx, async () => {
+              unlessCancelled();
               timing?.mark('launch project lock', lockedAt);
               const warmed = headsetRun ? this.takeHeadsetWarm(p.id, runMode, connection as HeadsetConnection) : undefined;
               try {
@@ -3039,7 +3100,8 @@ export class Panel {
                   });
                   if (p.origin === 'bundled') p = await headsetStep(timing, 'reload prepared project', () => this.reloadPreparedProject(p));
                 }
-                return await this.preview(p, runMode, previewToken, { ...admitted, warmed, servicesChecked: headsetRun && !ctx && !build }, ctx);
+                unlessCancelled();
+                return await this.preview(p, runMode, previewToken, { ...admitted, warmed, servicesChecked: headsetRun && !ctx && !build, attempt }, ctx);
               } finally { if (warmed) this.retireHeadsetWarm(warmed); }
             });
           };
@@ -3053,6 +3115,7 @@ export class Panel {
               return { url: await launch(ctx) };
             })), null, null, null, { key: `preview-run\0${p.id}\0${runMode}` }));
             if (timing) void this.jobs.wait(job).then(done => { if (done.state !== 'done') timing.finish?.(done.state === 'cancelled' ? 'stopped' : 'failed'); });
+            if (attempt) { attempt.job = job.id; if (attempt.cancelled) this.jobs.cancel(job.id); }
             sendJson(res, 202, jobSummary(job)); return true;
           }
           const url = await launch();
@@ -3067,9 +3130,9 @@ export class Panel {
       }
       case 'run': {
         const parse = (raw: unknown) => {
-          const body = actionBody<{ mode?: RunMode; cameraView?: boolean; versionFrom?: string; handTimeline?: boolean; presentNextRefresh?: boolean; syncRender?: boolean }>(raw, ['mode', 'cameraView', 'versionFrom', 'handTimeline', 'presentNextRefresh', 'syncRender']);
-          const { handTimeline, cameraView, presentNextRefresh, syncRender } = body;
-          for (const [name, value] of Object.entries({ handTimeline, cameraView, presentNextRefresh, syncRender })) if (value !== undefined && typeof value !== 'boolean') throw new HttpError(400, `${name} must be a boolean`);
+          const body = actionBody<{ mode?: RunMode; cameraView?: boolean; versionFrom?: string; handTimeline?: boolean; presentNextRefresh?: boolean; syncRender?: boolean; videoEyeMarker?: boolean }>(raw, ['mode', 'cameraView', 'versionFrom', 'handTimeline', 'presentNextRefresh', 'syncRender', 'videoEyeMarker']);
+          const { handTimeline, cameraView, presentNextRefresh, syncRender, videoEyeMarker } = body;
+          for (const [name, value] of Object.entries({ handTimeline, cameraView, presentNextRefresh, syncRender, videoEyeMarker })) if (value !== undefined && typeof value !== 'boolean') throw new HttpError(400, `${name} must be a boolean`);
           const hostLaunch: HostLaunchOptions | undefined = presentNextRefresh === undefined && syncRender === undefined ? undefined : { presentNextRefresh, syncRender };
           const runMode: RunMode = body.mode === 'dev' ? 'dev' : 'built';
           return { ...body, hostLaunch, runMode, jobKey: `run\0${p.id}\0${runMode}${handTimeline === true ? '\0hand-timeline' : ''}${hostLaunch ? `\0${JSON.stringify(hostLaunch)}` : ''}` };
@@ -3082,11 +3145,12 @@ export class Panel {
         await this.afterRunShutdown(req);
         const door = this.launches.begin(p.id, 'Desktop', req);
         try {
-        const parsed = parse(await door.guard(readJson(req))), { receipt, cameraView, versionFrom, handTimeline, hostLaunch, runMode, jobKey } = parsed;
+        const parsed = parse(await door.guard(readJson(req))), { receipt, cameraView, versionFrom, handTimeline, hostLaunch, runMode, jobKey, videoEyeMarker } = parsed;
         door.action = actionOf(parsed);
         // A run started from Build shows the version Build shows (its own platform's), not the Run platform's.
         door.enter('admission');
         const admitted: RunOptions = { settings: await door.guard(this.admitLaunch(p, 'native-run', { receipt })), launch: door, cameraView, handTimeline, hostLaunch,
+          videoEyeMarker: videoEyeMarker === true && !!this.testLaunchOwner() && isTestCopy(p.id),
           ...(typeof versionFrom === 'string' && versionFrom in this.packagingChoicesOf(this.manifestOf(p)) ? { versionFrom } : {}) };
         const launch = (ctx?: JobContext) => this.actionProjectLock(p, ctx, async () => {
           if (runMode === 'built' && (!p.readOnly || !(await requireProjectOutput(this.repo, this.workspace, p).catch(() => null)))) {
@@ -3124,6 +3188,28 @@ export class Panel {
   /** The one still a running headset page is asked for (see headset-eye-capture.ts). */
   readonly headsetEyes = new HeadsetEyeBroker();
   private screenshotFeature?: ScreenshotService;
+  private videoFormatsFeature?: VideoFormats;
+  /** The formats this PC's GPU records, probed by the display host and kept per GPU and driver beside the recordings. */
+  /** The Recorder setting's choices: the running display host's own refusal outranks the idle capability probe, which still serves when no app runs. */
+  private async videoFormatChoices(): ReturnType<VideoFormats['choices']> {
+    const refused = this.runner.videoRefusal();
+    return refused ? { options: [], problem: refused } : await this.videoFormats.choices();
+  }
+
+  private get videoFormats(): VideoFormats {
+    return this.videoFormatsFeature ??= new VideoFormats({
+      host: async () => { const host = await resolvedHostFreshness(this.repo, this.workspace); return host.exists ? { exe: host.exe } : { problem: host.hostProblem ?? 'The display host is not built.' }; },
+      query: queryHost,
+      cacheFile: path.join(path.resolve(this.recordingsUserRoot ?? userProfileRoot()), 'recordings', 'video-formats.json'),
+    });
+  }
+  /** The Recorder's Video format setting; a value that is not a known format reads as the default. */
+  private async recorderFormat(): Promise<VideoFormat> {
+    const owner = (await resolvePluginCatalog(this.workspace, this.repo)).selected.find(plugin => plugin.key === RECORDER_PLUGIN);
+    if (!owner) return DEFAULT_VIDEO_FORMAT;
+    const saved = (await readUserPluginConfigState(this.workspace, owner.id, owner.meta.config ?? [])).values.videoFormat;
+    return isVideoFormat(saved) ? saved : DEFAULT_VIDEO_FORMAT;
+  }
   /**
    * Recordings library root for photos and the Recorder's Hands takes; tests set it to a disposable folder so they never read
    * the user's real recordings. Read when the photo store is made and when the Recorder activates, so set it before either.
@@ -3136,6 +3222,19 @@ export class Panel {
       run: () => this.runner.state(),
       capturePreviewPage: () => this.runner.capturePreviewPage(),
       captureHostPage: target => this.runner.captureHostPage(target),
+      videoHost: {
+        availability: () => this.runner.videoAvailability(),
+        owner: () => this.runner.videoOwner(),
+        writerPid: () => this.runner.videoWriterPid(),
+        start: (file, format, owner, fileId) => this.runner.startHostVideo(file, format, owner, fileId),
+      },
+      videoFormat: () => this.recorderFormat(),
+      videoFormats: async () => {
+        const refused = this.runner.videoRefusal();
+        if (refused) return { formats: [], reason: refused };
+        const offer = await this.videoFormats.offered();
+        return { formats: offer.formats, reason: offer.reason || undefined };
+      },
       captureHeadset: async (target, size = HEADSET_PHOTO_SIZE) => {
         const quest = this.headsetShot;
         if (!quest) throw new HttpError(409, 'The headset is not connected to this run yet');

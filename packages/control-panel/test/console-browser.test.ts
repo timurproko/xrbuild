@@ -15,7 +15,7 @@ async function fixture(t: TestContext, realRepo = false) {
   const root = await temporaryDirectory(t, { prefix: 'console' }), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(repo); await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
-  const port = await freePort(), panel = createServer({ repo: realRepo ? REPO : repo, workspace, port });
+  const port = await freePort(), panel = createServer({ repo: realRepo ? REPO : repo, workspace, port, recordingsRoot: path.join(root, 'profile') });
   if (realRepo) panel.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());

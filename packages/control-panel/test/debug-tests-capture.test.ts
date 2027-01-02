@@ -28,13 +28,14 @@ test('Debug Tests names a header capture in the run report and refuses one with 
   assert.equal(started.status, 202);
   const { id } = await started.json() as CheckRun;
   await until(s => s.active?.prompt?.recovery === true);
-  assert.equal((await post('capture', { kind: 'video' })).status, 409, 'only Photo and Hands are noted');
+  assert.equal((await post('capture', { kind: 'audio' })).status, 409, 'only Photo, Video and Hands are noted');
   assert.equal((await post('capture', { kind: 'photo' })).status, 200);
+  assert.equal((await post('capture', { kind: 'video' })).status, 200);
   assert.equal((await post('capture', { kind: 'hands' })).status, 200);
   assert.equal((await post('stop', { run: id })).status, 200);
   const done = (await until(s => s.history.some(r => r.id === id))).history.find(r => r.id === id)!;
   const read = (key: string) => fs.readFile(path.join(diagnosticsDir, key));
   const report = JSON.parse((await resolveReport(read, done.files.find(f => f.reference)!.reference)).toString());
-  assert.deepEqual(report.observations.filter((o: { question?: string }) => o.question === 'Capture taken').map((o: { answer: string }) => o.answer), ['Photo', 'Hands']);
+  assert.deepEqual(report.observations.filter((o: { question?: string }) => o.question === 'Capture taken').map((o: { answer: string }) => o.answer), ['Photo', 'Video', 'Hands']);
   assert.equal((await post('capture', { kind: 'photo' })).status, 409, 'the run has ended');
 });

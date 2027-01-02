@@ -3,6 +3,7 @@
   "type": "plugin",
   "version": "0.1.0",
   "description": "Raw hands capture and a local recording library for eligible running targets.",
-  "config": [{ "key": "maxClipDurationSeconds", "label": "Max clip duration (seconds)", "type": "number", "default": 120, "min": 5, "max": 600, "step": 1, "hint": "Applies to the next take. Recording automatically saves at the limit." }],
+  "config": [{ "key": "maxClipDurationSeconds", "label": "Max clip duration (seconds)", "type": "number", "default": 120, "min": 5, "max": 600, "step": 1, "hint": "Applies to the next take. Recording automatically saves at the limit." },
+    { "key": "videoFormat", "label": "Video format", "type": "choice", "default": "h264", "hint": "Applies to the next video. Formats this PC cannot record are not listed." }],
   "exports": { "panel-extension": "./server.mjs", "input-recording-reader": "./input-reader.mjs" }
 }

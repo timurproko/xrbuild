@@ -17,6 +17,10 @@ export interface HostStatusLine {
   session?: boolean;
   /** the page is side by side and shown in 3D */
   stereo?: boolean;
+  /** A managed host that takes the video start and stop commands reports true (older hosts: absent). */
+  videoCapture?: boolean;
+  /** Why a host that takes video commands cannot record: the libraries it needs are missing. */
+  videoOff?: string;
   /** A managed host reports this pair only when it can accept a live override. */
   frameGovernor?: boolean;
   pageFpsCap?: number;

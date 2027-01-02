@@ -10,12 +10,24 @@ export interface RuntimeSettings {
   rendering?: RenderIntent;
   renderingBaseline?: RenderBaseline;
   cursor?: { cursor?: string; cursorScale?: number };
-  headset?: { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; controllerRay?: boolean; handRay?: boolean; pointer?: Partial<PointerLook>; mode?: HeadsetModeRequest; modeProbe?: HeadsetModeProbe; modeGeneration?: string; confirmedMode?: HeadsetModeProbe & { mode: 'mr' | 'vr' } };
+  headset?: { hands?: boolean; controllers?: boolean; controllerModels?: ControllerModelsMode; controllerRay?: boolean; handRay?: boolean; pointer?: Partial<PointerLook>; mode?: HeadsetModeRequest; modeProbe?: HeadsetModeProbe; modeGeneration?: string; confirmedMode?: HeadsetModeProbe & { mode: 'mr' | 'vr' };
+    /** this Run's temporary Environment color, shown after a frame drew it; `confirmedEnvironment` is the last one that did */
+    environment?: HeadsetEnvironmentRequest; confirmedEnvironment?: HeadsetEnvironmentRequest;
+    /** only read (GET): the Output receipt and immersive session a request must carry, as the run state shows them */
+    environmentOutput?: string };
 }
 
 export interface HeadsetModeProbe {
   requestId: string;
   document: string;
+}
+
+export interface HeadsetEnvironmentRequest extends HeadsetModeProbe {
+  /** when the person picked it: the send order (an older one is refused) and the start of the one deadline it serves, draws and confirms within */
+  sent?: number;
+  /** the Output and immersive session the pick was made in (see `environmentOutput`) */
+  output?: string;
+  color: string;
 }
 
 export interface HeadsetModeRequest extends HeadsetModeProbe {

@@ -18,7 +18,7 @@ async function panel(t: any) {
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'xrb-project.json'), JSON.stringify({ name: LONG_APP, kind: 'app', entry: '.' }));
   await fs.writeFile(path.join(dir, 'index.html'), '<html><body>fixture</body></html>');
-  const server = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(workspace, 'diagnostics'), port: await freePort() });
+  const server = createServer({ repo: REPO, workspace, recordingsRoot: path.join(workspace, 'profile'), diagnosticsDir: path.join(workspace, 'diagnostics'), port: await freePort() });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve)); t.after(() => server.close());
   return server;
 }

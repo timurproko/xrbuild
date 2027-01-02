@@ -422,7 +422,7 @@ pnpm fetch-deps:repo                              # refresh .xrbuild assets from
 pnpm fetch-deps --workspace                       # user workspace plugins (XRB_HOME or home default)
 cmake -S native/host -B native/host/build -G "Visual Studio 17 2022" -A x64
 cmake --build native/host/build --config Release
-native/host/build/Release/host-tests.exe          # unit tests
+native/host/build/Release/host-tests.exe          # unit tests; add --offline-only on a machine with no GPU (without it, an unproven live recording ends 3)
 start.vbs                                         # user workspace control panel
 start-repo.vbs                                    # this checkout's .xrbuild workspace
 ```
@@ -1047,8 +1047,8 @@ Tests: `node --test "test/**/*.test.ts"` in `packages/sdk`, `packages/ui-kit`, `
 `packages/control-panel` (Node runs the .ts directly; no TypeScript parameter properties, type stripping refuses
 them). The control-panel package's `pnpm test` bounds file parallelism to two workers without changing test deadlines
 or within-test competing writers; `node --test` in `tools/fetch-deps`, `tools/name-guard`, `tools/vendored`, `tools/worktree`,
-`tools/pr-automation` and `tools/public-history` (`pnpm test` runs them all); `pnpm check:names`. The `tools/pr-automation` tests validate
-generated OpenSpec changes with the shared workflow's pinned OpenSpec, read from `XRB_WORKFLOW_HOME` or `~/.workflow`.
+`tools/pr-automation` and `tools/public-history` (`pnpm test` runs them all); `pnpm check:names`. `tools/pr-automation/ci-policy.test.mjs`
+plans changes with the shared planner in `XRB_WORKFLOW_HOME`; a local run without it skips that test, a CI run fails.
 
 The [offline hand stability benchmark](hand-stability-bench.md) compares recorded raw and SDK poses, all 20 bone
 length variations, angle jumps and seeded fault recovery. It emits tables/JSON and accepts extra pure correction

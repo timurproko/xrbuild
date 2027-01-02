@@ -722,6 +722,18 @@
   },
   {
     "method": "GET",
+    "path": "screenshots/video",
+    "feature": "screenshots",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
+    "path": "screenshots/video-formats",
+    "feature": "screenshots",
+    "discovery": "wait"
+  },
+  {
+    "method": "GET",
     "path": "tools/compiler/status",
     "feature": "tools",
     "discovery": "wait"
@@ -1388,6 +1400,12 @@
   },
   {
     "method": "POST",
+    "path": "projects/archive/example/headset-run-cancel",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
     "path": "projects/archive/example/unarchive",
     "feature": "projects",
     "discovery": "sync"
@@ -1395,6 +1413,12 @@
   {
     "method": "POST",
     "path": "projects/bundled:archive/example/headset-run",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "projects/bundled:archive/example/headset-run-cancel",
     "feature": "projects",
     "discovery": "independent"
   },
@@ -1455,6 +1479,12 @@
   {
     "method": "POST",
     "path": "projects/example/headset-run",
+    "feature": "projects",
+    "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "projects/example/headset-run-cancel",
     "feature": "projects",
     "discovery": "independent"
   },
@@ -1661,6 +1691,18 @@
     "path": "screenshots/open-folder",
     "feature": "screenshots",
     "discovery": "independent"
+  },
+  {
+    "method": "POST",
+    "path": "screenshots/video-start",
+    "feature": "screenshots",
+    "discovery": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "screenshots/video-stop",
+    "feature": "screenshots",
+    "discovery": "sync"
   },
   {
     "method": "POST",

@@ -52,9 +52,7 @@ const CONTROLS: Record<string, Samples> = {
   'rendering.foveation': { headset: { render: { foveation: 0.3 } } },
   ...Object.fromEntries(GOVERNOR_TUNING.map(setting => [setting.key, { desktop: { general: { [setting.key]: setting.min } } }])),
   // Headset's Environment, once the Display tab draws it.
-  environmentView: { headset: { general: { environment: { view: 'hdr' } } } },
-  environmentColor: { headset: { general: { environment: { view: 'color', color: '#336699' } } } },
-  environmentPreset: { headset: { general: { environment: { view: 'hdr', preset: 'coast' } } } },
+  environmentColor: { headset: { general: { environment: { color: '#336699' } } } },
 };
 /** The Controller tab draws no form fields: its bindings are one Headset Run value. */
 const UNNAMED: Record<string, Samples> = { 'Controller bindings': { headset: { controllers: { left: { trigger: 'press' }, right: { trigger: 'press', 'button-a': 'fire' } } } } };

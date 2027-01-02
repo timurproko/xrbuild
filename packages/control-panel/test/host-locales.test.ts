@@ -22,3 +22,13 @@ test('the shipped locale is the one the native host sets', async () => {
   const main = await fs.readFile(path.join(REPO, 'native/host/src/main.cpp'), 'utf8');
   assert.match(main, new RegExp(`CefString\\(&cs\\.locale\\) = "${HOST_LOCALE}";`), 'packages and the host must agree on the locale');
 });
+
+test('packages ship FFmpeg\'s libraries, its two programs and its notices beside the host', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'ds-host-ffmpeg' });
+  const names = ['app-host.exe', 'avcodec-63.dll', 'avformat-63.dll', 'avutil-61.dll', 'swscale-10.dll', 'ffmpeg.exe', 'ffprobe.exe', 'other.dll'];
+  for (const name of names) await fs.writeFile(path.join(root, name), name);
+  await fs.mkdir(path.join(root, 'ffmpeg'));
+  for (const name of ['LICENSE.txt', 'FFMPEG-NOTICE.txt']) await fs.writeFile(path.join(root, 'ffmpeg', name), name);
+  const shipped = (await hostContent(root)).files.map(file => file.relative).sort();
+  assert.deepEqual(shipped, ['app-host.exe', 'avcodec-63.dll', 'avformat-63.dll', 'avutil-61.dll', 'ffmpeg.exe', 'ffmpeg/FFMPEG-NOTICE.txt', 'ffmpeg/LICENSE.txt', 'ffprobe.exe', 'swscale-10.dll']);
+});

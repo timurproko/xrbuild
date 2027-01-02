@@ -69,7 +69,7 @@ export interface PreviewFilePorts {
 /** How an action is admitted: with the receipt of the page it was started from, or already captured. Without either, as saved now. */
 export interface RunAdmission { receipt?: RunSettingsReceipt; settings?: AdmittedRunSettings }
 export interface RunOptions extends RunAdmission {
-  cameraView?: boolean; handTimeline?: boolean;
+  cameraView?: boolean; handTimeline?: boolean; videoEyeMarker?: boolean;
   /** Host launch options for this run only. */
   hostLaunch?: HostLaunchOptions;
   /** The Build platform whose version this run shows (a run started from Build). */

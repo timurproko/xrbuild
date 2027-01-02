@@ -15,6 +15,7 @@
 // D3D11 texture -> Presenter copies it and draws it on the display's monitor -> on a 3D display its
 // runtime turns that window into the 3D image.
 #include <windows.h>
+#include <objbase.h>
 #include <mmsystem.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -22,6 +23,8 @@
 #include <atomic>
 #include <cctype>
 #include <algorithm>
+#include <chrono>
+#include <thread>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -60,8 +63,10 @@
 #include "log.h"
 #include "plugins.h"
 #include "presenter.h"
+#include <dxgi1_4.h>
 #include "providers.h"
 #include "status_report.h"
+#include "video_recorder.h"
 
 #include <mutex>
 
@@ -129,6 +134,32 @@ int main() {
   CefRefPtr<HostApp> cefApp(new HostApp(gpu));
   if (int code = CefExecuteProcess(cefArgs, cefApp, nullptr); code >= 0) return code;
   // Only the browser process gets here: plugins are never loaded into CEF's sub-processes.
+
+  // --video-formats=key|probe: what the control panel needs to offer a video format. "key" names the rendering GPU and its driver; "probe"
+  // also opens each format's hardware encoder once on that GPU. It runs as its own process, beside a running host.
+  if (std::wstring modeFlag; rawFlag(argc, argv, L"video-formats", &modeFlag)) {
+    LUID luid{};
+    Microsoft::WRL::ComPtr<IDXGIAdapter> chosen;
+    Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
+    if (highPerformanceAdapter(&luid) && SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) { Microsoft::WRL::ComPtr<IDXGIFactory4> f4; if (SUCCEEDED(factory.As(&f4))) f4->EnumAdapterByLuid(luid, IID_PPV_ARGS(&chosen)); }
+    DXGI_ADAPTER_DESC desc{};
+    LARGE_INTEGER driver{};
+    if (chosen) { chosen->GetDesc(&desc); chosen->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver); }
+    nlohmann::json answer{{"gpu", narrow(desc.Description)}, {"driver", static_cast<long long>(driver.QuadPart)}, {"vendor", desc.VendorId}, {"device", desc.DeviceId}, {"revision", desc.Revision}, {"library", videorec::identity()}, {"formats", nlohmann::json::array()}, {"reason", ""}};
+    answer["reason"] = videorec::unavailable();
+    if (modeFlag == L"probe") {
+      std::string why = answer["reason"];
+      Microsoft::WRL::ComPtr<ID3D11Device> device;
+      if (why.empty() && (!chosen || FAILED(D3D11CreateDevice(chosen.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr)))) why = "The GPU could not be opened for video.";
+      if (why.empty()) why = videorec::unavailableOn(device.Get());
+      if (why.empty()) for (const videorec::Offered& offered : videorec::probeFormats(device.Get())) { answer["formats"].push_back(offered.format); }
+      answer["reason"] = why;
+    }
+    printf("@video-formats %s\n", answer.dump().c_str());
+    fflush(stdout);
+    LocalFree(argv);
+    return 0;
+  }
 
   // --list-plugins: a query for tools (the control panel); it runs beside a running host.
   if (const HostArgs early = parseArgs(argc, argv); early.listPlugins) {
@@ -1068,6 +1099,45 @@ int main() {
         ? GetStdHandle(STD_INPUT_HANDLE) : nullptr;
     if (governorPipe && GetFileType(governorPipe) != FILE_TYPE_PIPE) governorPipe = nullptr;
     std::string governorCommands;
+    // A video of the page, started and stopped by the panel ("v<id>,<path>" and "x<id>"). The page tap hands frames to the
+    // recorder on this thread; a recorder that cannot go on (the page changed size, the disk filled) is asked to close and the
+    // panel is told why. One clip at a time, and exactly one terminal answer per clip, sent once its worker has released the
+    // writer: "started" with ok false when no real frame was ever recorded (no file is left), otherwise "stopped". Nothing here waits.
+    struct VideoClip {
+      std::string id, lostReason;
+      std::unique_ptr<videorec::Recorder> rec;
+      bool opened = false, stopping = false, lost = false;
+    };
+    std::unique_ptr<VideoClip> video;
+    const auto videoAnswer = [](const nlohmann::json& answer) { printf("@video %s\n", answer.dump().c_str()); fflush(stdout); };
+    const auto videoFinish = [&](const videorec::Result& result) {
+      presenter.setPageTap(nullptr);
+      const std::string& why = video->lostReason;
+      const std::string reason = result.ok ? why : (why.empty() ? result.reason : why);
+      LOGI("[host] video %s: %llu frames, %llu dropped, %.0f ms", result.ok ? "saved" : "FAILED", static_cast<unsigned long long>(result.frames), static_cast<unsigned long long>(result.dropped), result.durationMs);
+      if (!result.recorded) videoAnswer({{"id", video->id}, {"event", "started"}, {"ok", false}, {"reason", reason.empty() ? "The page could not be recorded." : reason}});
+      else videoAnswer({{"id", video->id}, {"event", "stopped"}, {"ok", result.ok}, {"frames", result.frames}, {"dropped", result.dropped}, {"durationMs", result.durationMs}, {"width", result.width}, {"height", result.height}, {"reason", reason}});
+      video.reset();
+    };
+    // Asks the clip to close, whatever state it is in; a repeated request changes nothing.
+    const auto videoStop = [&](const std::string& why) {
+      if (!video || video->stopping) return;
+      video->stopping = true;
+      if (video->lostReason.empty()) video->lostReason = why;
+      video->rec->requestStop(channel::hostTimeMs());
+    };
+    const auto serviceVideo = [&]() {
+      if (!video) return;
+      videorec::Result result;
+      if (video->rec->poll(&result)) { videoFinish(result); return; }
+      if (video->rec->takeFrameRequest()) presenter.retapPage();
+      if (!video->opened && video->rec->proven()) {
+        video->opened = true;
+        const videorec::Mode mode = video->rec->mode();
+        videoAnswer({{"id", video->id}, {"event", "started"}, {"ok", true}, {"width", mode.size.width}, {"height", mode.size.height}});
+      }
+      if (video->lost) videoStop(video->lostReason);
+    };
     bool firstFrameLogged = false;
     ULONGLONG lastPresentMs = 0, nextModeLogMs = 0, nextPageLogMs = 0, nextPaintLogMs = 1, paintLogAtMs = 0;
     long long paintedBefore = 0;
@@ -1237,6 +1307,44 @@ int main() {
                   printf("@screenshot %s\n", nlohmann::json{{"id", line.substr(0, comma)}, {"ok", saved}, {"stereo", stereo}}.dump().c_str());
                   fflush(stdout);
                 }
+              } else if (command == 'v' || command == 'x') {
+                // "v<id>,<format>,<file id>,<utf-8 path>\n" starts a video of the page, "x<id>\n" ends it; both answer "@video {json}".
+                const size_t end = governorCommands.find('\n');
+                if (end == std::string::npos) {
+                  if (governorCommands.size() > 1100) governorCommands.clear();
+                  break;
+                }
+                const std::string line = governorCommands.substr(1, end - 1);
+                governorCommands.erase(0, end + 1);
+                const size_t comma = command == 'v' ? line.find(',') : line.size();
+                bool plainId = comma != std::string::npos && comma > 0 && comma <= 32;
+                for (size_t i = 0; plainId && i < comma; i++) plainId = std::isalnum(static_cast<unsigned char>(line[i])) != 0;
+                if (!plainId) {
+                  // A line that names no id gets no answer; the panel's own timeout ends the request.
+                } else if (command == 'x') {
+                  // A repeated or late Stop answers nothing: each clip has one terminal answer, sent when its writer is released.
+                  if (video && video->id == line) videoStop("");
+                } else {
+                  const std::string id = line.substr(0, comma);
+                  std::string reason;
+                  auto rec = std::make_unique<videorec::Recorder>();
+                  if (video) reason = "A video is already recording or still being finished.";
+                  else if (!presenter.hasFrame()) reason = "The app has not drawn a frame yet.";
+                  else if (const size_t split = line.find(',', comma + 1), at = split == std::string::npos ? split : line.find(',', split + 1); at == std::string::npos || at + 1 >= line.size() || at == split + 1) reason = "The video format, file or path is missing.";
+                  else if (rec->start(widen(line.substr(at + 1)), presenter.device(), pageW, pageH, stereo, line.substr(comma + 1, split - comma - 1), &reason, line.substr(split + 1, at - split - 1))) {
+                    video = std::make_unique<VideoClip>();
+                    video->id = id;
+                    video->rec = std::move(rec);
+                    // A page that never repaints is submitted again each time the recorder asks for it (serviceVideo).
+                    presenter.setPageTap([&](ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* page, double timeMs) {
+                      std::string why;
+                      if (video && video->rec->write({device, context, page, timeMs}, &why)) return true;
+                      if (video && !video->lost) { video->lost = true; if (video->lostReason.empty()) video->lostReason = why; }
+                      return false;
+                    });
+                  }
+                  if (!reason.empty()) videoAnswer({{"id", id}, {"event", "started"}, {"ok", false}, {"reason", reason}});
+                }
               } else {
                 governorCommands.erase(0, 1);
               }
@@ -1247,6 +1355,7 @@ int main() {
             }
           }
         }
+        serviceVideo();
         framegov::Change change;
         const double tickAt = channel::hostTimeMs();
         const bool moved = governor.enabled() && governor.tick(tickAt, &change, framegov::Pacing{externalFrames && pacer.following(), externalFrames && pacer.holdsCuts()});
@@ -1341,6 +1450,8 @@ int main() {
             st.frameGovernorTargetHz = governor.tuning().targetHz;
             st.frameGovernorStepFps = governor.tuning().stepFps;
             st.debugShortcut = debugShortcut.text;
+            st.videoOff = videorec::unavailableOn(presenter.device());
+            st.videoCapture = st.videoOff.empty();
           }
           if (statusDue) {
             nextStatusMs += 1000;
@@ -1391,6 +1502,18 @@ int main() {
     for (auto& input : inputs) if (*input) input->api->stop(input->self);  // releases every input device
     inputsStopped = true;
     if (platform) platform.api->stop(platform.self);
+    if (video) {
+      // One deadline for the writer to close; past it the process ending cuts the fragmented file at its last complete fragment.
+      presenter.setPageTap(nullptr);
+      videoStop("");
+      for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5); video && std::chrono::steady_clock::now() < until;) {
+        videorec::Result result;
+        if (video->rec->poll(&result)) videoFinish(result);
+        else std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      }
+      if (video) video->rec->abandon();
+      video.reset();
+    }
     recorder.close();
     machineTopic.stop();
     chan.stop();

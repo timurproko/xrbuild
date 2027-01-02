@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { containsProtectedAuthorPath, type UpstreamPathFinding } from './vendor-path-reviews.ts';
 import { authorRootBackstop } from './author-root-backstop.ts';
@@ -68,7 +69,11 @@ function utf16Text(bytes: Buffer, start: number): string {
 
 /** Same path recognizer for a structurally restricted config scan view. */
 export function containsDeliveryPath(text: string): boolean { return pathCandidates(text, false).length > 0; }
+/** One credential-format match as a detailed scan records it: where it stands and the SHA-256 of its matched text. */
+export interface CredentialMatch { offset: number; encoding: 'latin1' | 'utf16le'; sha256: string }
 const SENSITIVE_CONTENT = /-----BEGIN (?:[A-Z0-9 ]*PRIVATE KEY|OPENSSH PRIVATE KEY)-----|\bAKIA[0-9A-Z]{16}\b|\b(?:password|client_secret|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*["']?[a-z0-9_+\/.=-]{8,}/i;
+const SENSITIVE_EACH = new RegExp(SENSITIVE_CONTENT.source, 'gi');
+const MAX_CREDENTIAL_MATCHES = 64;
 
 /**
  * Review format v1: exact bounded candidates, offsets and encodings; do not silently change its semantics.
@@ -88,6 +93,8 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
   const carry = Math.max(16384, backstop?.overlap ?? 0);
   let tail = Buffer.alloc(0), total = 0, processed = 0;
   const paths = new Map<string, UpstreamPathFinding>();
+  const credentials = new Map<string, CredentialMatch>();
+  let credentialsOverflow = false;
   const binary = !/\.(?:html?|[cm]?js|jsx|tsx?|css|json|ya?ml|map|txt|md|xml|svg|webmanifest|cmd|sh)$/i.test(relative);
   let pixels: Awaited<ReturnType<typeof radiancePixels>> = null;
   const texts = (bytes: Buffer) => [
@@ -110,7 +117,18 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
     }
     for (const { text, width, start } of texts(bytes)) {
       if (!pinned?.marker) marker ||= holdsBuildToolName(text, binary);
-      if (detailed || pinned) sensitive ||= SENSITIVE_CONTENT.test(text);
+      if (detailed || pinned) {
+        sensitive ||= SENSITIVE_CONTENT.test(text);
+        // Each match is kept by where it stands and the digest of its own text, so a reviewer can admit a known literal without admitting the class.
+        for (const match of text.matchAll(SENSITIVE_EACH)) {
+          const offset = base + start + match.index * width;
+          if (offset < processed || offset >= end) continue;
+          const encoding = width === 1 ? 'latin1' : 'utf16le';
+          // A reviewed file lists every match; a file with more than the cap cannot match a record, so it fails closed instead of growing the list.
+          if (credentials.size >= MAX_CREDENTIAL_MATCHES) { credentialsOverflow = true; continue; }
+          credentials.set(JSON.stringify([offset, encoding]), { offset, encoding, sha256: createHash('sha256').update(match[0]).digest('hex') });
+        }
+      }
       if (detailed && !pinned?.pathInventory) protectedAuthor ||= containsProtectedAuthorPath(text, protectedRoots);
       if (!detailed && (author || pixels)) continue;
       for (const candidate of pathCandidates(text, binary)) {
@@ -142,5 +160,5 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
     if (detailed || !author) inspect(tail, total - tail.length, Infinity);
     signal?.throwIfAborted();
   } finally { await handle.close(); }
-  return { marker, author, sensitive, protectedAuthor, protectedAuthorBytes, paths: [...paths.values()].sort((a, b) => a.offset - b.offset || a.encoding.localeCompare(b.encoding)) };
+  return { marker, author, sensitive, credentialsOverflow, credentials: [...credentials.values()].sort((a, b) => a.offset - b.offset || a.encoding.localeCompare(b.encoding)), protectedAuthor, protectedAuthorBytes, paths: [...paths.values()].sort((a, b) => a.offset - b.offset || a.encoding.localeCompare(b.encoding)) };
 }

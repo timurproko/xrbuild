@@ -14,7 +14,7 @@ test('standard plugin config uses defaults passively and reads a revision-checke
   const meta = JSON.parse(await fs.readFile(new URL('../xrb-plugin.json', import.meta.url), 'utf8'));
   assert.equal(meta.config[0].default, 120); assert.equal(meta.config[0].min, 5); assert.equal(meta.config[0].max, 600); assert.equal(meta.config[0].step, 1);
   const ctl = new AbortController();
-  const service = await createPanelExtension({ version: 1, signal: ctl.signal, capabilities: {}, pluginApi: apiFile, workspace: home, plugin: { id: 'hand-recorder', meta } });
+  const service = await createPanelExtension({ version: 1, signal: ctl.signal, capabilities: {}, pluginApi: apiFile, workspace: home, userHome: home, plugin: { id: 'hand-recorder', meta } });
   t.after(() => service.close());
   const initial = await service.request('state', 'GET', null);
   assert.equal(initial.maxClipDurationSeconds, 120); assert.equal(initial.available, false); assert.deepEqual(initial.entries, []);

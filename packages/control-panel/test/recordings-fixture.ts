@@ -39,7 +39,7 @@ type PhotoKind = 'single' | 'stereo' | 'transparent';
  * eye (blue) side by side. A transparent one has no background, as a headset's app layer has: the left eye fills its
  * half, and the right eye only the band from 40 % to 70 % of its width.
  */
-function photoFile(kind: PhotoKind): Buffer {
+export function photoFile(kind: PhotoKind): Buffer {
   if (kind === 'single') return png(640, 360, x => x < 320 ? RED : BLUE);
   if (kind === 'stereo') return png(1280, 360, x => x < 640 ? RED : BLUE);
   return png(1280, 360, x => x < 640 ? RED : x >= 640 + 256 && x < 640 + 448 ? BLUE : CLEAR);
@@ -74,6 +74,18 @@ export async function writeHandsTake(folder: string, name: string, createdUtc: s
   await fs.writeFile(file, JSON.stringify(takeDocument(id, createdUtc, frames)));
   await fs.writeFile(path.join(folder, `${id}.meta.json`), JSON.stringify({ version: 1, id, name, duration: takeDurationMs(frames) / 1000, in: 0, out: takeDurationMs(frames) / 1000, createdUtc, ...(current ? { kinds: ['hands'], platform: 'desktop' } : {}) }, null, 2) + '\n');
   return { id, file };
+}
+
+/** Before any page opens: a known disposable Hands take in the panel's configured recordings root must be the Recorder's only entry, so a Recorder reading another library cannot pass; the take is then removed, leaving the root empty. */
+export async function assertOwnRecordingsOnly(panel: ReturnType<typeof createServer>) {
+  const root = panel.panel.recordingsUserRoot, entries = async () => (await panel.panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { entries: { id: string }[] } | undefined)?.entries.map(entry => entry.id);
+  assert.ok(root, 'the panel has a configured recordings root');
+  const seeded = await writeHandsTake(path.join(root, 'recordings', 'hands'), 'Own check take', new Date(Date.now() - 60000).toISOString(), true);
+  await panel.panel.extensions.refresh();
+  assert.deepEqual(await entries(), [seeded.id], 'the Recorder reads only the recordings root the panel was given');
+  await Promise.all([seeded.file, seeded.file.replace(/\.json$/, '.meta.json')].map(file => fs.rm(file)));
+  await panel.panel.extensions.refresh();
+  assert.deepEqual(await entries(), [], 'the checked take is gone and the root is empty again');
 }
 
 /** `at` is when it was made, in epoch milliseconds. */
@@ -164,4 +176,38 @@ export async function drawer({ navigate, evaluate, send }: Session, url: string,
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   };
   return { until, press, hover, choose, remove, nextRefresh, evaluate };
+}
+
+/** A picture of the page for the evidence folder when one is set, at 1280 wide and with `narrow` again at 420; the pointer rests on `pointer` (a selector) or the page's middle (true) so hover-only parts are drawn. */
+export async function evidencePicture({ send, evaluate }: { send(method: string, params?: object): Promise<any>; evaluate(expression: string): Promise<any> }, name: string, { narrow = false, pointer = '' as string | true } = {}) {
+  const dir = process.env.XRB_EVIDENCE_DIR;
+  if (!dir) return;
+  const resize = async (width: number) => { await send('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false }); await sleep(400); };
+  const take = async (suffix: string, width: number) => {
+    if (pointer) {
+      const at = pointer === true ? { x: width / 2, y: 400 } : await evaluate(`(() => { const r = document.querySelector('${pointer}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number };
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+    }
+    const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
+    await fs.writeFile(path.join(dir, `${name}${suffix}.png`), Buffer.from(data, 'base64'));
+  };
+  await take('', 1280);
+  if (!narrow) return;
+  await resize(420);
+  await take('-narrow', 420);
+  await resize(1280);
+}
+
+/** A panel serving one app ("Sample") over a disposable workspace and recordings root, with its own recordings verified; closed with the test. */
+export async function panelOverSampleApp(t: TestContext, prefix: string) {
+  const root = await temporaryDirectory(t, { prefix }), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
+  await fs.mkdir(project, { recursive: true });
+  await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist' }));
+  const port = await freePort(), panel = createServer({ repo: REPO, workspace, port, recordingsRoot: await temporaryDirectory(t, { prefix: `${prefix}-profile` }) });
+  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  // Registered before the isolation check, so a failing check never leaves the listener open; close() is safe to call again from a caller's own teardown.
+  onTeardown(t, () => panel.close());
+  await assertOwnRecordingsOnly(panel);
+  return panel;
 }

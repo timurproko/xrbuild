@@ -12,7 +12,7 @@ const probe = http.createServer();
 await new Promise<void>(resolve => probe.listen(0, '127.0.0.1', resolve));
 const port = (probe.address() as { port: number }).port;
 await new Promise<void>((resolve, reject) => probe.close(error => error ? reject(error) : resolve()));
-const app = createServer({ repo: REPO, workspace, port });
+const app = createServer({ repo: REPO, workspace, port, recordingsRoot: path.join(workspace, 'test-profile') });
 let closing: Promise<void> | undefined;
 const close = () => closing ??= app.close();
 process.stdin.resume();

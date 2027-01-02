@@ -8,7 +8,7 @@ import { PanelExtensions } from '../src/panel-extensions.ts';
 export async function extensionOwnerFixture(workspace: string, owner: string) {
   const catalog = await resolvePluginCatalog(workspace, REPO);
   return {
-    createHost: () => new PanelExtensions(REPO, workspace),
+    createHost: () => new PanelExtensions(REPO, workspace, undefined, () => workspace),
     catalog,
     withoutOwner: { ...catalog, selected: catalog.selected.filter(entry => entry.key !== owner) },
   };

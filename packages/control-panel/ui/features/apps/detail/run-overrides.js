@@ -162,6 +162,7 @@ export async function hydrateRunOverrides() {
 // So do its Debug layouts: a run's widgets and overlay follow them until it stops.
 export const RENDER_FIELD = /^rendering\.(antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth|foveation)$/;
 
+const ENVIRONMENT_COLOR = 'environmentColor';
 export const LIVE_RUN_PARAMS = new Set(['inputs', 'controllerModels', 'controllerRay', 'handRay']);
 
 export const LIVE_SETTINGS = /^(?:componentSettings\.|debugLayouts$|cursor$|cursorDot$|cursorScale$|pointer(?:Controller|Mode|RayColor|DotMode|DotStyle|DotScale|DotColor)$|rendering\.(?:antialias|renderScale|quality|ambientOcclusion|upscale|upscaler|eyeWidth|foveation)$)/;
@@ -190,16 +191,21 @@ export function lockSavedSettingsWhileRunning(p) {
   }
   for (const input of document.querySelectorAll('#settings [name], #component-settings [name], #build-settings [name]')) {
     const dropdownButton = input.closest('.dropdown')?.querySelector('.dropdown-btn');
+    // The Color swatch is a button of its own beside the hidden input, so it locks with it.
+    const swatch = input.name === ENVIRONMENT_COLOR ? input.closest('form')?.querySelector(`[data-component-color="${ENVIRONMENT_COLOR}"]`) : null;
     // A setting the run takes live is released if an earlier pass locked it: a field is drawn before the run reports its
     // platform, so the first pass locks what the next one finds live.
-    if (LIVE_SETTINGS.test(input.name) || (LIVE_RUN_PARAMS.has(input.dataset.runParam) && (input.dataset.runParam !== 'inputs' || headsetRunning(p))) || input.dataset.modeRun !== undefined || input.name.startsWith('appSettings.') || input.name.startsWith('ai-') || GOVERNOR_TUNING.some(setting => setting.key === input.name)) {
+    // Environment is live on Display for a Headset Run only; Build keeps it saved-only.
+    if (LIVE_SETTINGS.test(input.name) || (input.name === ENVIRONMENT_COLOR && headsetRunning(p) && platformFlow.surface(p) === 'display') || (LIVE_RUN_PARAMS.has(input.dataset.runParam) && (input.dataset.runParam !== 'inputs' || headsetRunning(p))) || input.dataset.modeRun !== undefined || input.name.startsWith('appSettings.') || input.name.startsWith('ai-') || GOVERNOR_TUNING.some(setting => setting.key === input.name)) {
       release(input);
       if (dropdownButton) release(dropdownButton);
+      if (swatch) release(swatch);
       continue;
     }
     const owner = input.closest('label, .field, .dropdown');
     lock(input, owner);
     if (dropdownButton) lock(dropdownButton, owner);
+    if (swatch) lock(swatch, owner);
   }
   // The Platform tabs lock with no tooltip: the header's run controls already show that the app runs.
   for (const button of document.querySelectorAll('#detail [data-choice]')) lock(button, null);

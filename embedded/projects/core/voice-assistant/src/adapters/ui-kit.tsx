@@ -1,8 +1,8 @@
 import { useRef, type Ref } from 'react';
-import { Button, Dial, Dialog, GlassCard, Segmented, Slider, Switch, Trackball,
-  type ButtonProps, type DialProps, type DialogProps, type GlassCardProps, type SegmentedProps, type SliderProps, type SwitchProps, type TrackballProps } from '@app/ui-components';
+import { Button, Dial, Dialog, GlassCard, OptionTiles, Segmented, Slider, StepBar, Stepper, Swatches, Switch, TextField, Trackball,
+  type ButtonProps, type DialProps, type DialogProps, type GlassCardProps, type OptionTilesProps, type SegmentedProps, type SliderProps, type StepBarProps, type StepperProps, type SwatchesProps, type SwitchProps, type TextFieldProps, type TrackballProps } from '@app/ui-components';
 import type * as Kit from '@app/runtime/ui';
-import { useVoiceControl } from '../react.tsx';
+import { useVoiceAssistant, useVoiceControl } from '../react.tsx';
 import type { ControlAction, ControlOption, ControlRange, ControlState } from '../types.ts';
 
 /**
@@ -20,14 +20,8 @@ function mergeRefs<T>(...refs: Array<Ref<T> | undefined>) {
   return (value: T | null) => { for (const ref of refs) { if (typeof ref === 'function') ref(value); else if (ref) (ref as { current: T | null }).current = value; } };
 }
 
-const SET_BY_VOICE = 'Set by voice';
-const before = new WeakMap<object, string>();
-/** Marks a control voice just changed with its own status line, which the kit draws for every control, and puts the old line back. */
-const markedByVoice = (ref: { current: Kit.Control | null }) => (on: boolean) => {
-  const status = ref.current?.status;
-  if (!status) return;
-  if (on) { if (!before.has(status)) before.set(status, status.value); status.set(SET_BY_VOICE); } else if (before.has(status)) { status.set(before.get(status)!); before.delete(status); }
-};
+/** Shows that voice just changed a control: the kit draws a ring around its body (Control.setHighlighted) until it is turned off. */
+const markedByVoice = (ref: { current: Kit.Control | null }) => (on: boolean) => { ref.current?.setHighlighted(on); };
 
 const stateOf = (control: Kit.Control | null, props: { enabled?: boolean; visible?: boolean }, value?: ControlState['value']): ControlState =>
   ({ value, enabled: props.enabled ?? true, visible: props.visible !== false, hover: control?.pointedAt ?? false });
@@ -36,13 +30,39 @@ const stateOf = (control: Kit.Control | null, props: { enabled?: boolean; visibl
 const toUnits = (norm: number, range: ControlRange) => range.min + norm * (range.max - range.min);
 const toNorm = (value: number, range: ControlRange) => (value - range.min) / (range.max - range.min);
 
-export function VoiceButton({ voiceId, voiceLabel, voiceAliases, ...props }: ButtonProps & VoiceProps) {
+/** `submit`: the button that moves the app on; voice refuses it, and names what is missing, while a required text field is empty. */
+export function VoiceButton({ voiceId, voiceLabel, voiceAliases, submit, ...props }: ButtonProps & VoiceProps & { submit?: boolean }) {
   const ref = useRef<Kit.Button>(null);
-  useVoiceControl({ id: voiceId, kind: 'button', label: voiceLabel ?? props.text ?? props.title, aliases: voiceAliases,
+  useVoiceControl({ id: voiceId, kind: 'button', label: voiceLabel ?? props.text ?? props.title, aliases: voiceAliases, submit,
     highlight: markedByVoice(ref),
     read: () => stateOf(ref.current, props),
     perform: action => { if (action.type === 'activate') raise(ref.current, 'click', {}); } });
   return <Button {...props} ref={mergeRefs(ref, props.ref)} />;
+}
+
+/**
+ * A text field declared to Voice Assistant. Voice can open it (focus), fill it, clear it and leave it (close); while it has
+ * focus each spoken sentence is added to it. It is controlled like the kit's TextField: `value` is the app's text and
+ * `onChange` hears typing and speech alike, with `source` `voice` for speech.
+ */
+export function VoiceTextField({ voiceId, voiceLabel, voiceAliases, ...props }: TextFieldProps & VoiceProps) {
+  const ref = useRef<Kit.TextField>(null);
+  const assistant = useVoiceAssistant();
+  const { onOpen, onClose } = props;
+  useVoiceControl({ id: voiceId, kind: 'text', label: voiceLabel ?? props.title, aliases: voiceAliases, required: props.required,
+    highlight: markedByVoice(ref),
+    invalid: message => ref.current?.setError(message ?? ''),
+    read: () => ({ ...stateOf(ref.current, props, ref.current?.value ?? props.value ?? ''), focus: ref.current?.focused ?? false }),
+    perform: action => {
+      const field = ref.current;
+      if (!field) return;
+      if (action.type === 'open') field.focus('voice');
+      else if (action.type === 'close') field.blur('voice');
+      else if (action.type === 'fill') { field.setValue(action.text); raise(field, 'change', { value: action.text }); }
+    } });
+  return <TextField {...props} ref={mergeRefs(ref, props.ref)}
+    onOpen={detail => { assistant?.registry.setFocus(voiceId); onOpen?.(detail); }}
+    onClose={detail => { if (assistant?.registry.focus === voiceId) assistant.registry.setFocus(undefined); onClose?.(detail); }} />;
 }
 
 export function VoiceSwitch({ voiceId, voiceLabel, voiceAliases, ...props }: SwitchProps & VoiceProps) {
@@ -158,5 +178,69 @@ function CardAction({ id, label, aliases, card, index, enabled, visible }: { id:
     highlight: markedByVoice({ get current() { return card.current?.actions[index] ?? null; } }),
     read: () => stateOf(card.current?.actions[index] ?? null, { enabled, visible }),
     perform: action => { if (action.type === 'activate') raise(card.current?.actions[index], 'click', {}); } });
+  return null;
+}
+
+/** What a person says for each option besides its label: `optionAliases[i]` for item i, in any language. */
+interface OptionNames { optionAliases?: readonly (readonly string[])[] }
+
+/**
+ * Swatches as a choice: each chip is an option whose value is the item's `value` and whose spoken name is its label, with
+ * `optionAliases` for other names ("red", "красный", "czerwony", "rot").
+ */
+export function VoiceSwatches({ voiceId, voiceLabel, voiceAliases, optionAliases, ...props }: SwatchesProps & VoiceProps & OptionNames) {
+  const ref = useRef<Kit.Swatches>(null);
+  const options: ControlOption[] = props.items.map((item, i) => ({ value: item.value, label: item.label, aliases: optionAliases?.[i] }));
+  useVoiceControl({ id: voiceId, kind: 'choice', label: voiceLabel ?? props.title, aliases: voiceAliases, options,
+    highlight: markedByVoice(ref),
+    read: () => stateOf(ref.current, props, options[ref.current?.index ?? props.initialIndex ?? 0]?.value),
+    perform: action => { if (action.type === 'choose') ref.current?.select(options.findIndex(option => option.value === action.option), 'voice'); } });
+  return <Swatches {...props} ref={mergeRefs(ref, props.ref)} />;
+}
+
+/** Option tiles as a choice, the same way: the tile's `value`, its name as the label, `optionAliases` for other names. With no tile picked the value is empty. */
+export function VoiceOptionTiles({ voiceId, voiceLabel, voiceAliases, optionAliases, ...props }: OptionTilesProps & VoiceProps & OptionNames) {
+  const ref = useRef<Kit.OptionTiles>(null);
+  const options: ControlOption[] = props.items.map((item, i) => ({ value: item.value, label: item.label, aliases: optionAliases?.[i] }));
+  useVoiceControl({ id: voiceId, kind: 'choice', label: voiceLabel ?? props.title, aliases: voiceAliases, options,
+    highlight: markedByVoice(ref),
+    read: () => stateOf(ref.current, props, options[ref.current?.index ?? props.initialIndex ?? -1]?.value ?? ''),
+    perform: action => { if (action.type === 'choose') ref.current?.select(options.findIndex(option => option.value === action.option), 'voice'); } });
+  return <OptionTiles {...props} ref={mergeRefs(ref, props.ref)} />;
+}
+
+/**
+ * A stepper as a number control: "set the quantity to 3", "one more", "a bit less". "Up" or "down" without an amount moves by one.
+ * The number speaks in the stepper's own units, from `min` to `max`.
+ */
+export function VoiceStepper({ voiceId, voiceLabel, voiceAliases, unit, ...props }: StepperProps & VoiceProps & { unit?: string }) {
+  const ref = useRef<Kit.Stepper>(null);
+  const range: ControlRange = { min: props.min, max: props.max, step: 1, nudge: 1, unit };
+  useVoiceControl({ id: voiceId, kind: 'slider', label: voiceLabel ?? props.title, aliases: voiceAliases, range,
+    highlight: markedByVoice(ref),
+    read: () => stateOf(ref.current, props, ref.current?.value ?? props.value),
+    perform: action => { if (action.type === 'set') ref.current?.set(action.value, 'voice'); } });
+  return <Stepper {...props} ref={mergeRefs(ref, props.ref)} />;
+}
+
+/**
+ * A step bar as go-to-step actions: one button per step, `voiceId-<step name>`, named by the step's own name and the
+ * `stepAliases[i]` it is given ("back to the gift"). A step can be pressed only once reached and while it is not the current
+ * one, so voice is told a later step is turned off, as it is for a hand.
+ */
+export function VoiceStepBar({ voiceId, stepAliases, ...props }: StepBarProps & { voiceId: string; stepAliases?: readonly (readonly string[])[] }) {
+  const ref = useRef<Kit.StepBar>(null);
+  return <>
+    {props.names.map((name, index) => <StepAction key={name} id={`${voiceId}-${slug(name)}`} label={name} aliases={stepAliases?.[index]} bar={ref} index={index} enabled={props.enabled} visible={props.visible}
+      reachable={index <= Math.max(props.reached ?? props.current, props.current) && index !== props.current} />)}
+    <StepBar {...props} ref={mergeRefs(ref, props.ref)} />
+  </>;
+}
+
+function StepAction({ id, label, aliases, bar, index, enabled, visible, reachable }: { id: string; label: string; aliases?: readonly string[]; bar: { current: Kit.StepBar | null }; index: number; enabled?: boolean; visible?: boolean; reachable: boolean }) {
+  useVoiceControl({ id, kind: 'button', label, aliases,
+    highlight: markedByVoice(bar),
+    read: () => stateOf(bar.current, { enabled: (enabled ?? true) && (bar.current ? bar.current.canGo(index) : reachable), visible }),
+    perform: action => { if (action.type === 'activate') bar.current?.go(index, 'voice'); } });
   return null;
 }

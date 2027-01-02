@@ -7,13 +7,14 @@ import { $, initialNavigationRequest, state } from './core.js';
 import { renderRun } from './host-run.js';
 import { activePublicationJob, finishPublicationJob, handPresetStatus, hydrateRunOverrides, lockSavedSettingsWhileRunning, platformFlow, publicationJobTarget, releaseRunSurfacePins, reportPublicationFailure, selected, setPublicationJobView } from './detail.js';
 import { renderDetail } from './workflow.js';
-import { allProjects, endUpdateHold, heldForUpdate, holdForUpdate, liveProjectsShown, loadHost, loadMonitors, loadPackages, loadPanelFreshness, loadPlugins, loadProjects, loadRun, reloadProjectsInBackground, loadWorkspace, quietJobs, updateRestartPhase } from './loading.js';
+import { allProjects, endUpdateHold, holdingForUpdate, heldForUpdate, holdForUpdate, liveProjectsShown, loadHost, loadMonitors, loadPackages, loadPanelFreshness, loadPlugins, loadProjects, loadRun, reloadProjectsInBackground, loadWorkspace, quietJobs, updateRestartPhase } from './loading.js';
 import { dropLastKnown, keepLastKnown, showLastKnown, takeLastKnown } from './last-known.ts';
 import { renderProjects } from './projects-list.js';
 import { loadManagedPlugins, renderSettingsViews, showPage } from '../plugins/plugin-manager.ts';
 import { finishPackageSetup, showProgressDialog, loadNavigation, openJobInActivity, rebuildHost, restartPanel, updateBoth } from './header.js';
 import { press, redrawSettingsCard, settleRunValues } from './run-params.js';
 import { observeLiveMode } from './detail/live-mode.ts';
+import { observeLiveEnvironment } from './detail/live-environment.ts';
 import { loadDebug, renderJobsSoon } from './debug.js';
 import { clearStudioUpload, showStudioUpload, studio, studioMessage } from './icon-studio.js';
 
@@ -25,6 +26,15 @@ export function maintenanceRunning() {
 
 
 let panelEvents = null;
+const pageId = crypto.randomUUID();
+let announcedUpdate = null, acknowledgedUpdate = null;
+/** Tells the panel this page heard the Update announcement and holds its reads, so the restart need not wait out its grace. */
+function acknowledgeUpdateHold() {
+  const jobId = announcedUpdate;
+  if (jobId === null || acknowledgedUpdate === jobId || !holdingForUpdate()) return;
+  acknowledgedUpdate = jobId;
+  api('POST', '/api/update-activation/ack', { page: pageId, jobId }).catch(() => { acknowledgedUpdate = null; });
+}
 
 function connect() {
   panelEvents?.close();
@@ -34,6 +44,7 @@ function connect() {
   if (state.publicationStatusRevision) url.searchParams.set('publicationStatus', state.publicationStatusRevision);
   // A failed jobs read leaves no revision: the panel then sends every job.
   url.searchParams.set('jobs', activity.jobsRevision ?? '');
+  url.searchParams.set('page', pageId);
   const es = panelEvents = new EventSource(url);
   document.xrbStopPanelEvents = () => es.close();
   addEventListener('pagehide', () => es.close(), { once: true });
@@ -56,6 +67,7 @@ function connect() {
     const toggled = (state.run?.phase === 'idle') !== (r.phase === 'idle') || state.run?.startedMs !== r.startedMs;
     state.run = r;
     observeLiveMode(r);
+    observeLiveEnvironment(r);
     if (!toggled && r.platform === 'headset') redrawSettingsCard();
     settleRunValues(r);
     void hydrateRunOverrides();
@@ -121,6 +133,10 @@ function connect() {
   on('project', () => reloadProjectsInBackground().catch(report));
   // A publisher's status arrives after the list (it may read remote state): reload the list, served from the cache.
   on('publication-status', () => reloadProjectsInBackground().catch(report));
+  on('update-activation', (data) => {
+    announcedUpdate = Number.isSafeInteger(data?.jobId) && !data.restartFailure ? data.jobId : null;
+    acknowledgeUpdateHold();
+  });
   es.onerror = () => { /* EventSource reconnects by itself */ };
 }
 
@@ -163,7 +179,7 @@ activity.onJob((j, prev) => {
   // the restart. One that failed, was cancelled or changed no code lets them go.
   if (j.kind === 'update' && prev?.state !== j.state) {
     if (j.state === 'running') holdForUpdate('running');
-    else if (j.state === 'done' && j.result?.restartRequired) holdForUpdate('restart');
+    else if (j.state === 'done' && j.result?.restartRequired) { holdForUpdate('restart'); acknowledgeUpdateHold(); }
     else if (['done', 'failed', 'cancelled'].includes(j.state)) holdForUpdate(null);
   }
   // A Build or Publish that prepared quietly opens its dialog only now, with the failure and Retry.

@@ -11,7 +11,7 @@ import { DebugTools } from '../../debug-tools.ts';
 import { stageControllerModels } from '../../controller-models.ts';
 import { type PreparationRequest } from '../../preparations.ts';
 import { type ServiceReadiness } from '../../service-artifacts.ts';
-import { requireProjectOutput, projectPreviewRoute } from '../../project-build.ts';
+import { requireProjectOutput, projectPreviewRoute, type ProjectOutput } from '../../project-build.ts';
 import { handPolicyDocument, type XrInputs } from '../../hand-policy-document.ts';
 import { controllerMappingDocument, stampedControllerMapping, type StampedControllerMapping } from '../../controller-mapping-document.ts';
 import { type LaunchState } from '../../launch-blockers.ts';
@@ -106,6 +106,7 @@ export interface RunLaunchPorts<Precheck = unknown> {
   prepareCatalogIcons: (p: Project, ctx?: JobContext) => Promise<void>;
   prepareProject: (p: Project) => Promise<Project>;
   refuseCaptureConflict: () => void;
+  refuseExpiredTestLaunch?: () => void;
   refuseDuringUpdate: () => void;
   refuseIfBusy: (id: string) => void;
   refuseIfLaunchBlocked: (p: Project, state: LaunchState) => void;
@@ -123,22 +124,25 @@ export interface RunLaunchPorts<Precheck = unknown> {
   headsetRuntimeRoot: () => string;
 }
 
+/** A test's own launch attempt: cancelled before the runner is reserved, it never starts; once reserved, only the owned stop ends it. */
+export interface LaunchAttempt { cancelled: boolean; reserved: boolean }
+
 /** Starts a browser preview, a headset run and a native Run: their admission, preparation and host start. */
 export class RunLaunch<Precheck = unknown> {
   private readonly ports: RunLaunchPorts<Precheck>;
   constructor(ports: RunLaunchPorts<Precheck>) { this.ports = ports; }
 
   /** Starts one panel-owned standalone WebXR browser preview and returns its app URL. A caller that did not take the lock at the door takes it here. */
-  async preview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: PreviewRequester; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset; launch?: Launch }, prepared?: JobContext): Promise<string | Job> {
+  async preview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: PreviewRequester; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset; launch?: Launch; attempt?: LaunchAttempt }, prepared?: JobContext): Promise<string | Job> {
     const launch = options.launch ?? this.ports.launches.begin(p.id, options.connection ? 'Headset' : 'Browser');
     try { return await this.startPreview(p, mode, token, { ...options, launch }, prepared); }
     catch (error) { if (!options.launch) launch.fail(error); throw error; }
     finally { if (!options.launch) launch.settle(); }
   }
-  async startPreview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: PreviewRequester; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset; launch: Launch }, prepared?: JobContext): Promise<string | Job> {
+  async startPreview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: PreviewRequester; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset; launch: Launch; attempt?: LaunchAttempt }, prepared?: JobContext): Promise<string | Job> {
     const h = this.ports, { launch } = options;
     // A headset run is a preview whose page opens in Quest Browser instead of a window on this PC.
-    const { connection, timing } = options, settings = await launch.guard(h.admitLaunch(p, connection ? 'headset-run' : 'browser-preview', options)), next = { clientPort: options.clientPort, settings, connection, timing, launch };
+    const { connection, timing } = options, settings = await launch.guard(h.admitLaunch(p, connection ? 'headset-run' : 'browser-preview', options)), next = { clientPort: options.clientPort, settings, connection, timing, launch, attempt: options.attempt };
     if (!prepared && !options.preflightChecked && await launch.guard(headsetStep(timing, 'preview prerequisites', () => h.preparationNeeded({ action: 'browser' }))))
       return launch.handOver(h.startJob('preview-run', p.id, `Prepare and run: ${p.manifest?.name ?? p.id}`, ctx => h.cancellableLaunch(ctx, launch, launch.captured(async () => ({ url: await this.preview(p, mode, token, next, ctx) })))));
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
@@ -163,16 +167,16 @@ export class RunLaunch<Precheck = unknown> {
         const effective = mode === 'dev' || p.workingRoot ? await headsetStep(timing, 'app working copy', () => h.prepareProject(p)) : p;
         await headsetStep(timing, 'catalog preparation', () => h.prepareCatalogIcons(effective, prepared));
         launch.throwIfStopped();
-        return this.preparePreview(effective, mode, settings, token, options.clientPort, launch, connection, timing, warm);
+        return this.preparePreview(effective, mode, settings, token, options.clientPort, launch, connection, timing, warm, options.attempt);
       }, release => h.launchDescription.holdProjectRun(release));
     }
     finally { if (warm && !options.warmed) h.retireHeadsetWarm(warm); }
   }
-  async preparePreview(p: Project, mode: RunMode, settings: AdmittedRunSettings, token: string, clientPort: PreviewRequester, launch: Launch, connection?: HeadsetConnection, timing?: HeadsetRunTiming, warm?: WarmHeadset): Promise<string> {
+  async preparePreview(p: Project, mode: RunMode, settings: AdmittedRunSettings, token: string, clientPort: PreviewRequester, launch: Launch, connection?: HeadsetConnection, timing?: HeadsetRunTiming, warm?: WarmHeadset, attempt?: LaunchAttempt): Promise<string> {
     const h = this.ports;
     const m = await headsetStep(timing, 'launch manifest', () => h.launchDescription.launchManifest(p, settings)), projection = settings.flat ? 'orthographic' : 'perspective', { fullscreen } = settings, placement = settings.bindings.monitor ?? { kind: 'primary' };
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
-    const bundledOutput = await headsetStep(timing, 'resolve preview output', () => p.workingRoot && mode === 'built' ? effectiveProjectOutput(h.repo, h.workspace, p) : p.readOnly ? requireProjectOutput(h.repo, h.workspace, p) : null);
+    const bundledOutput = await headsetStep<(ProjectOutput & { entry: string }) | null>(timing, 'resolve preview output', () => p.workingRoot && mode === 'built' ? effectiveProjectOutput(h.repo, h.workspace, p) : p.readOnly ? requireProjectOutput(h.repo, h.workspace, p) : null);
     if (!p.readOnly && mode === 'dev') h.editableManifest(p);
     if (buildTargetOf(m) !== 'webxr' || (!connection && selectionOf(m).platform)) throw new HttpError(409, `${p.id} is not a standalone WebXR preview`);
     if (!h.panelUrl) throw new HttpError(500, 'the panel preview address is unavailable');
@@ -199,6 +203,7 @@ export class RunLaunch<Precheck = unknown> {
     h.activeHandSource = selection.handSource;
     // Settings/provider reads yielded: another request may have reserved the runner meanwhile.
     if (h.runner.busy) throw new HttpError(409, 'stop the running app first');
+    if (attempt?.cancelled) throw new HttpError(409, 'The launch was cancelled before it started.');
     launch.startedRunner = true;
     h.activeRun = { projectId: p.id, manifest: m };
     h.previewProjection = { route, token, session, fullscreen, projection,
@@ -211,6 +216,9 @@ export class RunLaunch<Precheck = unknown> {
     let href = '';
     let checked: ReturnType<RunLaunchPorts<Precheck>['checkHeadsetForRun']> | undefined;
     try {
+      // The last point before the runner is reserved; nothing awaits between this check and the reservation.
+      if (attempt?.cancelled) throw new HttpError(409, 'The launch was cancelled before it started.');
+      if (attempt) attempt.reserved = true;
       const open = async (address: string, started: (child: ChildProcess) => void, launchCurrent: () => boolean) => {
         const monitors = () => h.monitors();
         if (placement.kind === 'primary') return h.launchBrowser(address, clientPort, placement, fullscreen, { started, current: launchCurrent, monitors, summarized: true, log: line => log(`[panel] ${line}`) });
@@ -226,6 +234,7 @@ export class RunLaunch<Precheck = unknown> {
       };
       const liveRuntime = await h.liveRuntime(p);
       launch.throwIfStopped();
+      h.refuseExpiredTestLaunch?.();
       await h.runner.startPreview({ launch: launch.progress, screenshotPlatform: connection ? 'headset' : 'browser', captureInputKinds:[...new Set([...(selection.inputs??[]).filter(n=>n!=='none'),...(selection.handPolicy==='off'?[]:['webxr-hands'])])], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(h.repo, h.projects, p) ?? h.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime, flat: settings.flat,
         ...(headset ? { headsetTiming: timing, headsetCleanup: () => h.headsetCleanup,
           // Wi-Fi connect can restart adbd on first setup. Only read-only cable checks run ahead of Vite.
@@ -269,6 +278,7 @@ export class RunLaunch<Precheck = unknown> {
         url.searchParams.set('app-preview-fullscreen', fullscreen ? '1' : '0');
         url.searchParams.set('app-preview-route', route);
         href = compatibleLaunchUrl(url).href;
+        h.refuseExpiredTestLaunch?.();
         if (connection) return h.openOnHeadset(connection, href, [Number(new URL(h.panelUrl!).port), ...(devUrl ? [Number(new URL(devUrl).port)] : [])], started, current, timing, checked, warm);
         if (!devUrl) return open(href, started, current);
         const wrapper = new URL('/pages/fullscreen-preview.html', h.panelUrl!);
@@ -335,7 +345,7 @@ export class RunLaunch<Precheck = unknown> {
       await this.runNative(p, mode, next);
     }, release => h.launchDescription.holdProjectRun(release));
   }
-  async runNative(p: Project, mode: RunMode, { settings, launch, cameraView = false, handTimeline = false, hostLaunch, versionFrom }: RunOptions & { settings: AdmittedRunSettings; launch: Launch }): Promise<void> {
+  async runNative(p: Project, mode: RunMode, { settings, launch, cameraView = false, handTimeline = false, hostLaunch, versionFrom, videoEyeMarker }: RunOptions & { settings: AdmittedRunSettings; launch: Launch }): Promise<void> {
     const h = this.ports;
     const m = await h.launchDescription.launchManifest(p, settings), { flat } = settings;
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
@@ -395,8 +405,7 @@ export class RunLaunch<Precheck = unknown> {
     }
     try {
       const liveRuntime = await h.liveRuntime(p), hostArguments = [`--title=${m.name}`, `--camera-projection=${runtime.cameraProjection}`, ...(await h.hostArgs(p, m, { fullscreen: settings.fullscreen, monitor: settings.bindings.monitor }, nativeSelection, versionFrom)), ...(runtime.view ? [`--view=${runtime.view}`] : [])];
-      launch.throwIfStopped();
-      await h.runner.start({
+      const request: Parameters<RunLaunchPorts['runner']['start']>[0] = {
         launch: launch.progress, screenshotPlatform: selection.platform ? 'station' : 'desktop',
         projectId: p.id, projectName: m.name, logDir: appLogDir(h.workspace, p.id), ...(settings.notices.length ? { notices: [...settings.notices] } : {}), mode, debugLayoutIds: [...settings.debug?.layoutIds ?? []], handTimeline, hostLaunch, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? h.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
@@ -404,12 +413,15 @@ export class RunLaunch<Precheck = unknown> {
         recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => h.launchDescription.nativeRecordedDocument(url, root) },
         captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none').map(n=>rawSources?.some(s=>s.runtimeName===n)?'hands':n))],
         builtUrl: mode === 'built' && h.panelUrl
-          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(h.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(renderForRuntime(m)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}`).href : undefined,
+          ? compatibleLaunchUrl(`https://app.local/index.html?app-panel=${encodeURIComponent(h.panelUrl)}&app-project=${encodeURIComponent(p.id)}&app-mouse=${selection.inputs?.includes('mouse') ? '1' : '0'}&app-cursor=${cursor}${cursorScale !== undefined ? `&app-cursor-scale=${cursorScale}` : ''}${renderingLaunchParameters(renderForRuntime(m)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${appSettingsLaunchParameters(resolveAppSettings(m.appSettings, m.appSettingValues)).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}${closeButtonLaunchParameters(m.closeButton).map(([key, value]) => `&${key}=${value}`).join('')}&app-hand=${selection.handPolicy}&app-hand-profile-run=${nativeHands.envelope.runId}${videoEyeMarker && selection.platform ? `&app-video-eye-marker=${nativeHands.envelope.runId}` : ''}`).href : undefined,
         devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(h.repo, h.projects, p) ?? h.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime, panelUrl: h.panelUrl ?? undefined, mouseEnabled: selection.inputs?.includes('mouse') ?? true, handPolicy: selection.handPolicy, handPresetId: selection.handPresetId, handProfileRunId: nativeHands.envelope.runId, cursor, cursorScale, appSettings: resolveAppSettings(m.appSettings, m.appSettingValues), rendering: renderForRuntime(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), flat, switchView: runtime.external, cameraView,
         cameraAvailable: (selection.inputs ?? []).some((name) => !BUILTIN_PROVIDERS.has(name)),
         hostArgs: hostArguments,
         ...(settings.bindings.monitor?.kind === 'bound' ? { placement: { label: settings.bindings.monitorLabel } } : {}),
-      });
+      };
+      launch.throwIfStopped();
+      h.refuseExpiredTestLaunch?.();
+      await h.runner.start(request);
       // start() includes dev-server preparation; sidecar readiness must not start the SDK deadline.
       h.meshRun?.appStarted();
     } catch (e) {

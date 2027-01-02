@@ -49,6 +49,11 @@ const main = group({ domain: (value, field) => {
 } });
 const mouse = group({ cursor: when(isCursorStyle), cursorScale: (value, field) => isCursorScale(value) ? Number(value.toFixed(1)) : refuse(field) });
 const pointer = group({ rayColor: when(isPointerColor), rayDot: bool, dotStyle: when(isPointerDotStyle), dotScale: (value, field) => isCursorScale(value) ? Number(value.toFixed(1)) : refuse(field), dotColor: when(isPointerColor), handDot: bool, controllerDot: bool });
+/** Only the color is kept: a View type or preset an earlier build saved reads as Color and is dropped. */
+const environment: Field = (value, field) => {
+  const source = plainRecord(value, field, ['view', 'color', 'preset']);
+  return 'color' in source ? { color: isPointerColor(source.color) ? source.color.toLowerCase() : refuse(`${field} color`) } : undefined;
+};
 const hands = required('presetId', when(value => validHandPresetId(value) && value !== 'default'));
 const debug = group({ layoutIds: (value, field) => {
   const ids = plainList(value, field, MAX_LAYOUTS);
@@ -68,7 +73,7 @@ const PAYLOADS: Record<RunPlatform, Record<string, Field>> = {
   browser: { general: group(host), mouse, hands, render, plugins },
   desktop: { main, general: group({ display: matches(DISPLAY), ...host, frameGovernor: bool, ...governorTuning }), mouse, hands, debug, render, plugins },
   // Each field is checked on its own: an input edit never rejects or erases the saved ray or model choice.
-  headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple'), controllerRay: bool, mode: oneOf('vr', 'mr') }), pointer, hands, controllers, render: group({ antialias: rendering('antialias'), renderScale: rendering('renderScale'), foveation: rendering('foveation') }), plugins },
+  headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple'), controllerRay: bool, mode: oneOf('vr', 'mr'), environment }), pointer, hands, controllers, render: group({ antialias: rendering('antialias'), renderScale: rendering('renderScale'), foveation: rendering('foveation') }), plugins },
 };
 
 /**

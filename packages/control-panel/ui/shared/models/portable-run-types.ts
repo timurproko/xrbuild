@@ -16,9 +16,11 @@ export interface GeneralHost { monitor?: MonitorChoice; inputs?: PointerInput[];
 /** The desktop host's own switch, whether the page frame rate may drop while camera tracking falls behind, and its steppers. */
 export interface GeneralDesktop extends GeneralHost { frameGovernor?: boolean; frameGovernorMinFps?: number; frameGovernorTargetHz?: number; frameGovernorStepFps?: number }
 /** Hand ray, Controller models and the controller ray stay saved whatever the inputs are. */
-export interface GeneralHeadset { inputs?: HeadsetInput[]; handRay?: boolean; controllerModels?: 'off' | 'realistic' | 'simple'; controllerRay?: boolean; mode?: 'vr' | 'mr' }
+export interface GeneralHeadset { inputs?: HeadsetInput[]; handRay?: boolean; controllerModels?: 'off' | 'realistic' | 'simple'; controllerRay?: boolean; mode?: 'vr' | 'mr'; environment?: PortableEnvironment }
 /** Both controllers' bindings, whole: an input a hand does not name does nothing. Absent, the app's own mapping applies. */
 export type PortableControllers = SchemaBindings;
+/** The headset's VR Environment: the Color behind the app. */
+export interface PortableEnvironment { color?: string }
 /** The headset's ray colour and dot look (`headset.pointer`); an absent field is today's look. */
 export interface PortablePointer { rayColor?: string; rayDot?: boolean; dotStyle?: 'dot' | 'ring' | 'ring-dot'; dotScale?: number; dotColor?: string; handDot?: boolean; controllerDot?: boolean }
 /** The Windows package data folder's Domain; an explicit empty one means no Domain. */

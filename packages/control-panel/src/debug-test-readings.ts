@@ -30,7 +30,7 @@ const HANDS_STEPS = ['Browser', 'Cable', 'Wi-Fi', 'Cable VR', 'Cable MR', 'Wi-Fi
 /** A Recorder photo or Hands take: stored, opened again, its size or length, and why it is missing. */
 function recorderReading(row: Record<string, unknown>) {
   const eyes = row.eyes === undefined ? undefined : object(row.eyes);
-  return { step:pick(row.step, HANDS_STEPS), stored:row.stored === true, opened:row.opened === true, refused:row.refused === true, ending:pick(row.ending, ['stopped','run ended']),
+  return { step:pick(row.step, HANDS_STEPS), stored:row.stored === true, opened:row.opened === null ? null : row.opened === true, refused:row.refused === true, ending:pick(row.ending, ['stopped','run ended']),
     bytes:count(row.bytes), width:count(row.width), height:count(row.height), layout:pick(row.layout, ['single','sbs']), platform:pick(row.platform, ['browser','desktop','station','headset']),
     seconds:number(row.seconds) === null ? null : Math.round(Number(row.seconds) * 100) / 100, previewSamples:count(row.previewSamples), validJoints:count(row.validJoints),
     ...(eyes ? { eyes:{ width:count(eyes.width), height:count(eyes.height), differing:number(eyes.differing), transparentLeft:number(eyes.transparentLeft), transparentRight:number(eyes.transparentRight) } } : {}),
@@ -123,7 +123,7 @@ function gpuTrace(value: unknown) {
 /** A result the run never got: a photo or take not stored, a lane that drew nothing, a missing timeline export. */
 export function missingResult(evidence: ReturnType<typeof shareReading>) {
   // A source that refused Hands said why: that is its result, not a missing one.
-  return !!evidence.recorder && !evidence.recorder.refused && !evidence.recorder.stored
+  return !!evidence.recorder && !evidence.recorder.refused && (!evidence.recorder.stored || evidence.recorder.opened === null)
     || evidence.handsLane?.drawn === false || evidence.timeline?.stored === false;
 }
 
@@ -135,7 +135,7 @@ export function missingResult(evidence: ReturnType<typeof shareReading>) {
 export function brokenResult(evidence: ReturnType<typeof shareReading>) {
   if (evidence.timeline?.stored && !evidence.timeline.opened) return 'Hand timeline did not open again.';
   const recorder = evidence.recorder;
-  if (!recorder?.stored || recorder.opened) return null;
+  if (!recorder?.stored || recorder.opened !== false) return null;
   return `${recorder.step ? `${recorder.step}: ` : ''}${evidence.label === 'Photo' ? 'Photo' : 'Hands take'} did not open again.`;
 }
 

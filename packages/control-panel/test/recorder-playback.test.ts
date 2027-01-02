@@ -49,7 +49,7 @@ async function fixture(t: any, options: { paused?: boolean; mouse?: boolean; sup
   const extensions = new PanelExtensions(REPO, home, scope => {
     const cap = broker.capability(scope);
     return { recordedInputV1: { ...cap, async send(request: any) { const state = await cap.send(request); if (uncertain) { uncertain = false; throw Error('Uncertain receipt'); } return state; } }, inputActivityV1: broker.activities.capability(scope) };
-  });
+  }, () => home);
   const server = http.createServer((req, res) => { void extensions.handle(req, res).catch(e => { res.writeHead(e.status ?? 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); }); });
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r)); const origin = `http://127.0.0.1:${(server.address() as any).port}`;
   onTeardown(t, async () => { registration.retire(); await extensions.close(); await broker.close(); source.release(); ingress.close(); await new Promise<void>(r => server.close(() => r())); });
