@@ -58,8 +58,9 @@ test('speech in five languages takes the Gift Workshop from the gift to the orde
     for (const [title, text] of [['Recipient name', 'Anna Smith'], ['Street address', '12 Oak Street'], ['City', 'Warsaw'], ['Postal code', '00-001'], ['Country', 'Poland']]) type(state, title, text);
     await say('pl-continue.wav', 'Review is shown', () => scene() === 'review');
 
-    // 5 Review: the order asks first, then it is placed.
-    await say('en-confirm-order.wav', 'the order is asked for', () => scene() === 'review-dialog');
+    // 5 Review: the order asks first, then it is placed. A short sentence takes another language only when it is clearly
+    // that one, so Russian comes in on the clearer of its two sentences and the other keeps it.
+    await say('ru-confirm-order.wav', 'the order is asked for', () => scene() === 'review-dialog');
     await say('ru-place-order.wav', 'the order is placed', () => scene() === 'done');
 
     // 6 Done: the completion plays, and Start again begins a new gift.

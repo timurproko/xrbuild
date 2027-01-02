@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createMicrophone, microphoneFailure, MICROPHONE_MESSAGES } from '../src/speech/capture.ts';
-import { clip, speak, speechFiles, speechRig } from './speech/support.mjs';
+import { clip, speak, speechFiles, speechRig, withPause } from './speech/support.mjs';
 
 let files;
 before(async () => { files = await speechFiles(); });
@@ -63,21 +63,71 @@ test('words still being corrected never act: one finished sentence is one action
   assert.ok(shown.size >= 3, `the words were shown as they were heard, changing: ${[...shown].join(' | ')}`);
 });
 
-test('a language that is turned off is heard and refused, not acted on (intent: the chosen languages)', async () => {
-  const { app, controller, turns } = await rig({ settings: { languages: ['en', 'de'] } });
-  await speak(controller, clip('ru-size-7.wav'));
-  assert.equal(turns.length, 1);
-  assert.equal(turns[0].type, 'refused');
-  assert.equal(app.value('size'), 5, 'the size did not change');
+test('a speaker who stops to think mid-sentence still says one sentence (intent: one sentence, one turn)', async () => {
+  // English has an end-of-turn model and German has none: each ends the sentence its own way.
+  for (const name of ['en-gold-and-next', 'de-gold-and-next']) {
+    const { app, controller, turns } = await rig({ values: { color: 'red' } });
+    await speak(controller, withPause(clip(`${name}.wav`), 0.8));
+    assert.equal(turns.length, 1, `${name}: ${turns.map(event => event.turn?.text ?? event.text).join(' / ')}`);
+    assert.equal(app.value('color'), 'gold');
+    assert.equal(app.current, 'card');
+  }
 });
 
-test('a fixed spoken language refuses another language that is on (intent: Spoken language)', async () => {
+test('speech clearly in a language that is turned off runs nothing and is answered in the person\'s language, naming no language (intent: the chosen languages)', async () => {
+  const { app, controller, turns } = await rig({ settings: { languages: ['ru', 'de'] }, values: { color: 'red' } });
+  await speak(controller, clip('en-gold-and-next.wav'));
+  // Russian is the first chosen language, so the speaker's language until a sentence says otherwise.
+  assert.deepEqual(turns.map(event => [event.type, event.language]), [['refused', 'ru']]);
+  assert.deepEqual(controller.snapshot.result, { kind: 'refused', text: 'Не удалось понять' });
+  assert.equal(app.value('color'), 'red');
+  assert.equal(app.current, 'customize');
+});
+
+test('one Russian sentence heard as Ukrainian does not keep the next ones in Ukrainian (intent: language switching)', async () => {
+  // TinyLID gives ru-teddy-and-continue to Ukrainian at 0.99 of the two languages, ru-color-blue to Russian at 0.81 and
+  // ru-go-back to Ukrainian at 0.88: Russian wins when it leads, and Ukrainian needs more than that after a Russian sentence.
+  const { controller, turns } = await rig();
+  for (const name of ['ru-teddy-and-continue', 'ru-color-blue', 'ru-go-back']) await speak(controller, clip(`${name}.wav`));
+  assert.deepEqual(turns.slice(1).map(event => event.turn.language), ['ru', 'ru'], turns.map(event => `${event.turn.language}: ${event.turn.text}`).join(' | '));
+});
+
+test('a short German word that TinyLID takes for Ukrainian stays German after German (intent: language switching)', async () => {
+  // TinyLID gives de-done ("Fertig.") to Ukrainian at 0.88 among the five languages.
+  const { controller, turns } = await rig();
+  for (const name of ['de-decoration-off', 'de-done']) await speak(controller, clip(`${name}.wav`));
+  assert.deepEqual(turns.map(event => event.turn.language), ['de', 'de'], turns.map(event => `${event.turn.language}: ${event.turn.text}`).join(' | '));
+});
+
+test('a fixed spoken language recognises speech in another language instead of refusing it (intent: Spoken language)', async () => {
   const { app, controller, turns } = await rig({ settings: { spoken: 'pl' } });
   await speak(controller, clip('de-decoration-off.wav'));
-  assert.deepEqual(turns.map(event => event.type), ['refused']);
-  assert.equal(app.value('decoration'), true);
   await speak(controller, clip('pl-color-blue.wav'));
+  assert.deepEqual(turns.map(event => [event.type, event.turn?.language]), [['turn', 'pl'], ['turn', 'pl']]);
   assert.equal(app.value('color'), 'blue');
+});
+
+test('speech that can be a chosen language is never refused as another, under any choice of languages (intent: the chosen languages)', async () => {
+  // TinyLID often names a language that is not chosen for a short sentence: it hears ru-continue as Kyrgyz (0.66), ru-size-7
+  // as Belarusian and de-go-back as Japanese. No clip is heard as Slovak; these are the nearest cases.
+  const { CLIPS } = await import('./speech/manifest.mjs');
+  const { createLocalEngine } = await import('../src/speech/runtime.ts');
+  const { judge } = await import('../src/speech/language.ts');
+  const engine = createLocalEngine(files), five = ['en', 'ru', 'uk', 'pl', 'de'];
+  const choices = Array.from({ length: 31 }, (_, bits) => five.filter((_, i) => (bits + 1) & (1 << i)));
+  const refused = [], strangers = [];
+  for (const entry of CLIPS) {
+    // The choice changes only each chosen language's share; a refusal reads the share of every language.
+    const reading = await engine.identify(clip(entry.file), five, 0.3, 20);
+    const top = engine.codes[reading.raw.indexOf(Math.max(...reading.raw))];
+    if (!five.includes(top)) strangers.push(`${entry.file} as ${top}`);
+    for (const chosen of choices.filter(list => list.includes(entry.language))) {
+      const verdict = judge(reading, engine.codes, chosen);
+      if (verdict?.outside) refused.push(`${entry.file} among ${chosen.join('+')} as ${verdict.outside.code} ${verdict.outside.p.toFixed(2)}`);
+    }
+  }
+  assert.ok(strangers.length >= 5, `clips heard mostly as a language that is not chosen: ${strangers.join(', ')}`);
+  assert.deepEqual(refused, []);
 });
 
 test('in Push to talk nothing is heard until the button goes down, and the sentence ends when it goes up (intent: Listening)', async () => {
@@ -139,35 +189,27 @@ test('changing the microphone setting while listening reopens the microphone on 
   assert.equal(controller.snapshot.state, 'listening');
 });
 
-/** Short Russian sentences are heard as Ukrainian or not at all; XR2-1440 repairs it, and then this entry goes. */
-const KNOWN_FAULTS = { ru: { task: 'XR2-1440', what: 'short Russian sentences are heard as Ukrainian or not at all', werCeiling: 0.5 } };
-
-test('recognition stays within the accuracy bar in every language, one turn per sentence (intent: measured word error)', async () => {
-  // The bars sit above the full 50-clip table quoted in the README (word error 0 to 7.5%, language right 70 to 100%) so a
-  // regression in the models, the language rules or the end of a turn fails, and clip-to-clip noise does not.
+test('recognition stays within the accuracy bar in every language, one turn per sentence said close after the last (intent: measured word error)', async () => {
+  // Every clip of each language, short commands most of them, said one after another as people do: 0.3 s of quiet before
+  // each and 2.2 s after it, the clip's own trailing quiet included. A regression in the models, the language rules or the
+  // end of a turn fails the bars; clip-to-clip noise does not.
   const { measure, summarize } = await import('./speech/measure.mjs');
-  for (const row of summarize(await measure({ perLanguage: 5 }))) {
-    const fault = KNOWN_FAULTS[row.language];
-    if (fault) {
-      // Named and kept in view: the numbers are printed on every run, and the fault may not get worse than this.
-      console.log(`KNOWN FAULT ${fault.task} (${row.language}): ${fault.what}. word error ${(row.wer * 100).toFixed(1)}%, language right ${(row.languageRight * 100).toFixed(0)}%, one turn ${(row.oneTurn * 100).toFixed(0)}% on ${row.clips} clips`);
-      assert.ok(row.wer <= fault.werCeiling, `${row.language}: word error ${(row.wer * 100).toFixed(1)}% is worse than the known fault's ${(fault.werCeiling * 100).toFixed(0)}%`);
-      continue;
-    }
+  const rows = await measure();
+  for (const row of summarize(rows)) {
     assert.ok(row.wer <= 0.15, `${row.language}: word error ${(row.wer * 100).toFixed(1)}% over 15%`);
     assert.ok(row.languageRight >= 0.6, `${row.language}: language right ${(row.languageRight * 100).toFixed(0)}% under 60%`);
     assert.equal(row.oneTurn, 1, `${row.language}: a sentence was split or merged`);
   }
+  assert.deepEqual(rows.filter(row => row.refused).map(row => row.file), [], 'no sentence in a chosen language is refused');
 });
 
-// One language is turned on for each language here: these tests are about what the words do, and telling short Russian from
-// Ukrainian is XR2-1440's, measured in the accuracy test above.
+// All five languages are on, as by default: each sentence is also told apart from the other four languages.
 const FIVE = ['en', 'ru', 'uk', 'pl', 'de'];
 const heardAs = turns => turns.map(event => event.type === 'turn' ? `${event.turn.language}: ${event.turn.text}` : `refused as ${event.language}: ${event.text}`);
 
 test('recorded speech: Cancel in the order window closes it and undoes nothing, a Quantity of 10 is set and "step number three" opens the Card step, in five languages', async () => {
   for (const language of FIVE) {
-    const { app, controller, turns } = await rig({ scene: 'review', settings: { languages: [language] } });
+    const { app, controller, turns } = await rig({ scene: 'review' });
     app.values.set('quantity', 3);
     app.show('review-dialog');
     await speak(controller, clip(`${language}-window-cancel.wav`));
@@ -182,7 +224,7 @@ test('recorded speech: Cancel in the order window closes it and undoes nothing, 
 
 test('recorded speech into a field: next moves on, naming the card style leaves the field and sets it, an ordinary sentence is written and "delete the last word" removes one, in five languages', async () => {
   for (const language of FIVE) {
-    const { app, controller, turns } = await rig({ scene: 'card', settings: { languages: [language] } });
+    const { app, controller, turns } = await rig({ scene: 'card' });
     app.registry.setFocus('to');
     await speak(controller, clip(`${language}-field-name.wav`));
     const name = app.value('to');

@@ -29,7 +29,7 @@ export async function measure({ languages = ['en', 'ru', 'uk', 'pl', 'de'], accu
       await speak(rig.controller, clip(entry.file));
       const heard = rig.turns.slice(before).map(e => e.turn?.text ?? e.text).join(' ');
       const last = rig.turns.at(-1)?.turn;
-      rows.push({ ...entry, heard, turns: rig.turns.length - before, detected: last?.language, timing: last?.timing, ...wordErrors(entry.text, heard) });
+      rows.push({ ...entry, heard, turns: rig.turns.length - before, refused: rig.turns.slice(before).some(e => e.type === 'refused'), detected: last?.language, timing: last?.timing, ...wordErrors(entry.text, heard) });
     }
     rig.controller.dispose();
   }
