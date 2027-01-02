@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2027-01-02-close-voice-commands/",
   "acceptanceManifest": "openspec/changes/archive/2027-01-02-close-voice-commands/acceptance.md",
   "finalizedDate": "2027-01-02",
-  "specBaseSha": "80dacc06d56e7023222b011ba9890c53ccce02ae",
+  "specBaseSha": "dc224429996a1ea6d3b47502e113d6a28d558128",
   "acceptanceScenarios": [
     "Short commands said with 0.3 s of quiet before and 2.2 s after each are one sentence each in English, Russian, Ukrainian, Polish and German.",
     "A sentence in a chosen language is never refused because it sounds like a language that is not chosen.",
@@ -26,8 +26,8 @@ The maintainer integration decision accepts these scenarios:
     "Clearly spoken English with English turned off is refused and runs nothing.",
     "A sentence keeps the language of the sentences before it unless the whole sentence is clearly another."
   ],
-  "archiveDigest": "18cc847e5452d628aaa86b405a1f5caea1469b226fdc64361600b7938a249e8f",
-  "specDigest": "7dc02b1a5e26c06b4d4b88527f15d0ff7fb27bd3541827c21e1f2b0e1a886c24",
+  "archiveDigest": "9150b550e0f826936e96f100fdd9faa253b3458de64dee5d562f849c995faa94",
+  "specDigest": "2685ba9926e7bc7fb40516e02c370729440fccae09af014196689c90650050e0",
   "tasksDigest": "a2a3dcfc23b9ed86480b4ee76dbcf47e2c19ef80a8f467c8623be91431d3090a",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
