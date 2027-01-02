@@ -160,7 +160,7 @@ export class VoicePill extends THREE.Group {
     let shown = text || defaults[mode] || '';
     if (mode === 'result') shown = `✓  ${text}`;
     if (mode === 'undone') shown = `↶  Undone: ${text}`;
-    if (mode === 'dictating') shown = text ? text : `Writing in ${extra.field ?? 'the field'} · say "Done" to finish`;
+    if (mode === 'dictating') shown = text || `Writing in ${extra.field ?? 'the field'} · say "Done" or "Next"`;
     if (mode === 'loading') shown = `${defaults.loading} · ${Math.round(this.progressValue * 100)} %`;
     this.captionText = shown;
     this.captionColor = colors[mode] ?? INK.text;

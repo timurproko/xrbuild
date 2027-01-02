@@ -16,6 +16,7 @@ export const useVoiceAssistant = () => useContext(AssistantContext);
 export interface VoiceControlDeclaration {
   id: string; kind: ControlKind; label: string;
   aliases?: readonly string[]; options?: readonly ControlOption[]; range?: ControlRange; required?: boolean; submit?: boolean;
+  window?: string; dismiss?: boolean; guarded?: boolean; step?: number;
   read(): ControlState;
   perform(action: ControlAction): void;
   highlight?(on: boolean): void;
@@ -30,12 +31,14 @@ export function useVoiceControl(declaration: VoiceControlDeclaration): void {
   const assistant = useVoiceAssistant();
   const latest = useRef(declaration);
   latest.current = declaration;
-  const key = JSON.stringify([declaration.id, declaration.kind, declaration.label, declaration.aliases, declaration.options, declaration.range, declaration.required, declaration.submit]);
+  const key = JSON.stringify([declaration.id, declaration.kind, declaration.label, declaration.aliases, declaration.options, declaration.range, declaration.required, declaration.submit,
+    declaration.window, declaration.dismiss, declaration.guarded, declaration.step]);
   useLayoutEffect(() => {
     if (!assistant) return;
     const control: VoiceControl = {
       id: latest.current.id, kind: latest.current.kind, label: latest.current.label, aliases: latest.current.aliases,
       options: latest.current.options, range: latest.current.range, required: latest.current.required, submit: latest.current.submit,
+      window: latest.current.window, dismiss: latest.current.dismiss, guarded: latest.current.guarded, step: latest.current.step,
       read: () => latest.current.read(), perform: action => latest.current.perform(action),
       highlight: on => latest.current.highlight?.(on), invalid: message => latest.current.invalid?.(message),
     };
@@ -54,11 +57,11 @@ export function useVoiceAction(action: VoiceAction): void {
   const assistant = useVoiceAssistant();
   const latest = useRef(action);
   latest.current = action;
-  const key = JSON.stringify([action.id, action.description, action.parameters, action.aliases]);
+  const key = JSON.stringify([action.id, action.description, action.parameters, action.aliases, action.guarded]);
   useLayoutEffect(() => {
     if (!assistant) return;
     return assistant.registry.registerAction({ id: latest.current.id, description: latest.current.description, parameters: latest.current.parameters, aliases: latest.current.aliases,
-      perform: args => latest.current.perform(args), undo: latest.current.undo ? args => latest.current.undo!(args) : undefined });
+      guarded: latest.current.guarded, perform: args => latest.current.perform(args), undo: latest.current.undo ? args => latest.current.undo!(args) : undefined });
   }, [assistant, key]);
 }
 
