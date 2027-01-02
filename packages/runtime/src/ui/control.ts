@@ -39,7 +39,7 @@ export abstract class Control extends THREE.Group {
   private dim = 1;
   protected readonly visuals = new VisualResources();
   private readonly targetSubscriptions: (() => void)[] = [];
-  private ring: HighlightRing | null = null;
+  private voiceRing: HighlightRing | null = null;
   private layout: 'below' | 'above' = 'below';
   private belowY: number;
   private disposed = false;
@@ -83,17 +83,17 @@ export abstract class Control extends THREE.Group {
 
   /** Voice (or anything else that is not a hand) just changed this control: a ring is drawn around its body until this is turned off. */
   highlighted = false;
-  get highlightRing(): HighlightRing | null { return this.ring; }
+  get highlightRing(): HighlightRing | null { return this.voiceRing; }
   setHighlighted(on: boolean): void {
     this.highlighted = on;
-    if (on && !this.ring) {
+    if (on && !this.voiceRing) {
       const body = this.bodyBounds();
       if (!body) return;
-      this.ring = new HighlightRing();
-      this.add(this.ring);
-      this.ring.fit(body, this.theme.colors.accent, (this.theme.colors as { selected?: string }).selected ?? this.theme.colors.accent);
+      this.voiceRing = new HighlightRing();
+      this.add(this.voiceRing);
+      this.voiceRing.fit(body, this.theme.colors.accent, (this.theme.colors as { selected?: string }).selected ?? this.theme.colors.accent);
     }
-    this.ring?.show(on);
+    this.voiceRing?.show(on);
   }
 
   /**
@@ -183,7 +183,7 @@ export abstract class Control extends THREE.Group {
     this.cancel();
     for (const off of this.targetSubscriptions) off();
     this.targetSubscriptions.length = 0;
-    this.ring?.dispose(); this.ring = null;
+    this.voiceRing?.dispose(); this.voiceRing = null;
     this.visuals.dispose();
     this.removeFromParent();
   }
