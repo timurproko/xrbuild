@@ -5,7 +5,7 @@ export type ControlKind = 'button' | 'toggle' | 'choice' | 'slider' | 'text' | '
 export interface ControlOption { value: string; label: string; /** Other names people say for it, in any language. */ aliases?: readonly string[] }
 
 /** The range of a numeric control in the units a person says (70 percent is 70 of 0 to 100 %). */
-export interface ControlRange { min: number; max: number; step?: number; unit?: string }
+export interface ControlRange { min: number; max: number; step?: number; unit?: string; /** How far "up" or "down" moves when no amount is said; without it an amount is a share of the range. */ nudge?: number }
 
 /** What a control reports about itself each time a sentence is understood. */
 export interface ControlState {

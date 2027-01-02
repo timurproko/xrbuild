@@ -1,8 +1,8 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useRuntime, useFrame } from '@app/runtime/react';
 import { useThree } from '@react-three/fiber';
-import { UiKitThemeProvider, useUiKitTheme, type UiKitThemeSelection, Board, Button, Dialog, Switch, Slider, Trackball, Segmented, Dial, TextField, Keyboard } from '@app/runtime/ui/react';
+import { UiKitThemeProvider, useUiKitTheme, type UiKitThemeSelection, Board, Button, Dialog, Switch, Slider, Trackball, Segmented, Dial, TextField, Keyboard, Swatches, OptionTiles, StepBar, Stepper } from '@app/runtime/ui/react';
 import { COLORS, accentThemeFor, type Control, type Dialog as DialogObject, type Trackball as TrackballObject } from '@app/runtime/ui';
 import { ArrowRight } from 'lucide';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -29,6 +29,20 @@ export function UiKitScene({ theme, accentColor, stepper, reveal, scenery = true
   const selection = theme === 'accent' ? accentThemeFor(accentColor) : theme;
   return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent stepper={stepper} reveal={reveal} scenery={scenery} segmentedTitle={segmentedTitle} /></UiKitThemeProvider>;
 }
+const STEP_NAMES = ['Gift', 'Card', 'Done'];
+const STEPS_REACHED = 2;
+const SWATCHES = [{ value: 'red', label: 'Red', color: '#d9443b' }, { value: 'gold', label: 'Gold', color: '#d8a93b' }, { value: 'blue', label: 'Blue', color: '#4a7dff' }, { value: 'green', label: 'Green', color: '#3fa66b' }];
+/** Two small stand-in models for the option tiles: a wrapped box and a ball. */
+function showcaseTiles() {
+  const box = new THREE.Group();
+  box.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.05), new THREE.MeshStandardMaterial({ color: '#d8a93b', roughness: 0.4 })));
+  box.add(new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.042, 0.009), new THREE.MeshStandardMaterial({ color: '#d9443b', roughness: 0.4 })));
+  const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(0.03, 2), new THREE.MeshStandardMaterial({ color: '#4a7dff', roughness: 0.35, metalness: 0.1 }));
+  return [{ value: 'box', label: 'Gift box', caption: 'Wrapped', model: box }, { value: 'ball', label: 'Ball', caption: 'Round', model: ball }];
+}
+function disposeTiles(tiles: ReturnType<typeof showcaseTiles>) {
+  for (const tile of tiles) tile.model.traverse(object => { const mesh = object as THREE.Mesh; mesh.geometry?.dispose(); (mesh.material as THREE.Material | undefined)?.dispose(); });
+}
 /** Reveal timing: each control's flight, the delay between controls, and how far outside its place it starts. */
 const REVEAL_S = 0.7, REVEAL_STAGGER_S = 0.05, REVEAL_FROM_M = 0.55;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
@@ -39,6 +53,9 @@ function UiKitContent({ stepper, reveal, scenery, segmentedTitle }: Pick<UiKitSc
   // A new title builds a new selector; the trackball keeps its axis, so the selector must start on it.
   const axisIndex = useRef(0);
   const [enabled, setEnabled] = useState(true);
+  const [step, setStep] = useState(1), [quantity, setQuantity] = useState(2);
+  const tiles = useMemo(showcaseTiles, []);
+  useLayoutEffect(() => () => disposeTiles(tiles), [tiles]);
   const remember = (name: string) => (control: Control | null) => {
     if (control) controls.current.set(name, control); else controls.current.delete(name);
   };
@@ -81,7 +98,7 @@ function UiKitContent({ stepper, reveal, scenery, segmentedTitle }: Pick<UiKitSc
     {themeId === 'glass' || themeId === 'hardware' ? <RoomLight intensity={themeId === 'glass' ? 0.3 : 0.4} /> : null}
     {scenery && themeId === 'glass' ? <GlassBackdrop /> : null}
     {/* Glass and Hardware controls sit on their showcase panel: a frosted window, or a machined plate. */}
-    {scenery && (themeId === 'glass' || themeId === 'hardware') ? <Board width={0.62} height={0.36} position={[0, 0.008, -0.014]} /> : null}
+    {scenery && (themeId === 'glass' || themeId === 'hardware') ? <Board width={0.62} height={0.61} position={[0, -0.116, -0.014]} /> : null}
     <hemisphereLight args={['#dfe8ff', '#1a1e26', 1.6]} />
     <directionalLight color="#ffffff" intensity={2.2} position={[-0.3, 0.5, 0.8]} />
     <Button ref={remember('pill')} title="Button (pill)" shape="pill" text="Press" position={[-0.215, 0.125, 0]} enabled={enabled} />
@@ -117,6 +134,13 @@ function UiKitContent({ stepper, reveal, scenery, segmentedTitle }: Pick<UiKitSc
     <Button ref={remember('dialogButton')} title="Dialog" shape="pill" text="Open" position={[-0.075, 0.125, 0]} enabled={enabled}
       onClick={event => dialog.current?.open(event.source as 'hand' | 'mouse')} />
     <Dialog ref={dialog} title="Dialog Title" text="A sheet 7 cm in front of the board." />
+    {/* The newer controls: option tiles with a turning model, and a column of steps, colours and a number with their titles above. */}
+    <OptionTiles ref={remember('tiles')} title="Option tiles" items={tiles} initialIndex={0} position={[-0.2, -0.28, 0]} enabled={enabled} />
+    <StepBar ref={remember('steps')} names={STEP_NAMES} current={step} reached={Math.max(STEPS_REACHED, step)} position={[0.15, -0.2, 0]} enabled={enabled}
+      onChange={event => setStep(event.index as number)} />
+    <Swatches ref={remember('swatches')} title="Swatches" titleAbove items={SWATCHES} initialIndex={1} position={[0.15, -0.28, 0]} enabled={enabled} />
+    <Stepper ref={remember('quantity')} title="Stepper" titleAbove value={quantity} min={1} max={9} position={[0.15, -0.36, 0]} enabled={enabled}
+      onChange={event => setQuantity(event.value as number)} />
   </>;
 }
 

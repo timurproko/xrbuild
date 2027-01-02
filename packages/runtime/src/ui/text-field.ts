@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { PokeTarget } from '../index.ts';
 import { Control, sourceOf, type InputSource } from './control.ts';
 import { boxVisual } from './default-visuals.ts';
+import { ringGeometry } from './highlight.ts';
 import { Label, wrapText } from './label.ts';
 import { play } from './sound.ts';
 import { COLORS, approach, material } from './theme.ts';
@@ -31,21 +32,6 @@ const BLACK = new THREE.Color('#000000');
 export type TextSource = InputSource | 'code' | 'voice' | 'keyboard';
 export const DICTATING_HINT = 'Dictating · say "Done" to finish';
 
-/** A flat rounded-rectangle outline, centred in x/y. */
-function ringGeometry(w: number, h: number, r: number, thickness: number): THREE.ShapeGeometry {
-  const path = (x: number, y: number, ww: number, hh: number, rad: number, p: THREE.Path) => {
-    const k = Math.min(rad, ww / 2, hh / 2);
-    p.moveTo(x + k, y); p.lineTo(x + ww - k, y); p.absarc(x + ww - k, y + k, k, -Math.PI / 2, 0, false);
-    p.lineTo(x + ww, y + hh - k); p.absarc(x + ww - k, y + hh - k, k, 0, Math.PI / 2, false);
-    p.lineTo(x + k, y + hh); p.absarc(x + k, y + hh - k, k, Math.PI / 2, Math.PI, false);
-    p.lineTo(x, y + k); p.absarc(x + k, y + k, k, Math.PI, Math.PI * 1.5, false);
-  };
-  const outer = new THREE.Shape(); path(-w / 2, -h / 2, w, h, r, outer);
-  const hole = new THREE.Path(); path(-w / 2 + thickness, -h / 2 + thickness, w - 2 * thickness, h - 2 * thickness, Math.max(0.0005, r - thickness), hole);
-  outer.holes.push(hole);
-  return new THREE.ShapeGeometry(outer, 24);
-}
-
 const measureContext = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
 function textWidth(text: string, size: number, family: string): number {
   if (!measureContext) return text.length * size * 0.5;
@@ -66,8 +52,6 @@ export class TextField extends Control {
   focused = false;
   dictating = false;
   error = '';
-  /** A mark that something else (voice) just changed it: the focus ring is drawn at full strength. */
-  highlighted = false;
   readonly width: number;
   readonly height: number;
   readonly lines: number;
@@ -110,6 +94,7 @@ export class TextField extends Control {
     this.heading.position.set(-w / 2 + 0.001, h / 2 + 0.0085, 0.001);
     this.hint = new Label('', { size: 0.0066, weight: 500, align: 'left', tone: 'muted' });
     this.hint.position.set(-w / 2 + 0.001, -h / 2 - 0.0078, 0.001);
+    this.heading.userData.outsideBody = this.hint.userData.outsideBody = true;
     this.body = new Label('', { size: SIZE, weight: 400, align: 'left', lineHeight: LINE / SIZE });
     this.clearButton = new THREE.Group();
     const cap = boxVisual('segmentCap', CLEAR_R * 2, CLEAR_R * 2, 0.003, CLEAR_R, material(COLORS.capDark, { roughness: 0.5 }));
@@ -134,7 +119,6 @@ export class TextField extends Control {
   setPartial(text: string): void { this.partial = text; this.redraw(); }
   setDictating(on: boolean): void { this.dictating = on; if (!on) this.partial = ''; this.redraw(); }
   setError(text: string): void { this.error = text; this.redraw(); }
-  setHighlighted(on: boolean): void { this.highlighted = on; }
 
   /** Takes the focus (the one field that has it), and on a desktop the computer's keyboard. */
   focus(source: TextSource = 'code'): void {
@@ -249,7 +233,7 @@ export class TextField extends Control {
   update(dt: number): void {
     const s = this.poke.state;
     this.hover = approach(this.hover, this.enabled && (s.hovering || s.mouseOver || s.rayOver) ? 1 : 0, dt);
-    this.glow = approach(this.glow, this.focused || this.highlighted ? 1 : 0, dt);
+    this.glow = approach(this.glow, this.focused ? 1 : 0, dt);
     this.ring.material.color.set(this.error && !this.focused ? DANGER : this.theme.colors.accent);
     // Accent: a focused well is black.
     if (this.themeId === 'accent') {
