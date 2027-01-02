@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { orderlyStopProblems, scopedCloseRecorder, type StopEvidence } from './native-stop-proof.ts';
+import { orderlyStopProblems, scopedCloseRecorder, wireScopedCloseRecorder, type StopEvidence } from './native-stop-proof.ts';
+import { runOperationFixture } from './run-operation.fixture.ts';
 
 const clean: StopEvidence = { status: 200, idle: true, last: { exitCode: 0, forced: false }, kills: [{ pid: 7, force: false }], pid: 7, runningBefore: true };
 
@@ -40,4 +41,17 @@ test('a close made in the explicit Stop\'s own async chain is counted', async ()
   await rec.within(async () => { await Promise.resolve(); await new Promise<void>(r => setTimeout(r, 1)); rec.record(7, false); });
   assert.deepEqual(rec.kills, [{ pid: 7, force: false }]);
   assert.deepEqual(orderlyStopProblems({ ...clean, kills: rec.kills }), []);
+});
+
+test('the wiring counts the close sent inside the real Stop route and not one the runner sent on its own', async t => {
+  const f = await runOperationFixture(t), runner = f.panel.runner as any;
+  runner.kill = async () => {};
+  runner.stop = async () => { await runner.kill(4242, false); runner.s.phase = 'idle'; };
+  const kills = wireScopedCloseRecorder(f.panel);
+  runner.s = { ...runner.s, phase: 'running', projectId: 'desk' };
+  await runner.kill(4242, false);
+  assert.deepEqual(kills, [], 'a close outside the explicit Stop is not counted');
+  const stopped = await f.client.request('POST', '/api/run/stop', {});
+  assert.equal(stopped.status, 200, JSON.stringify(stopped.json));
+  assert.deepEqual(kills, [{ pid: 4242, force: false }], 'the close made through the route and the kill port is counted');
 });

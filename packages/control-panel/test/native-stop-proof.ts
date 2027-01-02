@@ -25,3 +25,11 @@ export function scopedCloseRecorder() {
     within: <T>(run: () => Promise<T>): Promise<T> => scope.run(true, run),
   };
 }
+
+/** Wires a recorder into a panel the way the native fixture does: close requests at the runner's kill port count only inside the panel's own shutdown of the explicit Stop. Returns the recorded list. */
+export function wireScopedCloseRecorder(panel: any) {
+  const { kills, record, within } = scopedCloseRecorder(), realKill = panel.runner.kill, realShutDown = panel.shutDownRun.bind(panel);
+  panel.runner.kill = (pid: number, force: boolean, ...rest: unknown[]) => { record(pid, force); return realKill(pid, force, ...rest); };
+  panel.shutDownRun = (...args: unknown[]) => within(() => realShutDown(...args));
+  return kills;
+}

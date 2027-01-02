@@ -9,7 +9,7 @@ import test from 'node:test';
 import { REPO } from '../src/env.ts';
 import { resolvedHostPaths } from '../src/host-artifacts.ts';
 import { HostRunner } from '../src/host-runner.ts';
-import { orderlyStopProblems, scopedCloseRecorder } from './native-stop-proof.ts';
+import { orderlyStopProblems, wireScopedCloseRecorder } from './native-stop-proof.ts';
 import { runOperationFixture } from './run-operation.fixture.ts';
 
 const workspace = process.env.XRB_TEST_NATIVE_WORKSPACE;
@@ -44,9 +44,7 @@ async function realHostRun(t: test.TestContext, chooseMonitor: boolean) {
   // The hosted runner has no GPU: with the default Direct3D path Chromium's GPU process dies and the host exits with a breakpoint crash. --gpu=0 is the host's documented software compositing; the launch path under test is unchanged.
   // The runner's own close requests, forwarded unchanged, show that Stop reached this host rather than the host leaving on its own.
   // Only closes made inside the panel's own shutdown of the explicit Stop are recorded; the runner's automatic Stop does not pass through it.
-  const { kills, record, within } = scopedCloseRecorder(), realKill = (f.panel.runner as any).kill, realShutDown = (f.panel as any).shutDownRun.bind(f.panel);
-  (f.panel.runner as any).kill = (pid: number, force: boolean, ...rest: unknown[]) => { record(pid, force); return realKill(pid, force, ...rest); };
-  (f.panel as any).shutDownRun = (...args: unknown[]) => within(() => realShutDown(...args));
+  const kills = wireScopedCloseRecorder(f.panel);
   let launched: any = null;
   f.panel.runner.start = (request: object) => f.start(launched = { ...request, hostArgs: [...(request as any).hostArgs, '--gpu=0'], hostExe: host, acquisitionHelper: undefined });
   const pressedAt = Date.now();
