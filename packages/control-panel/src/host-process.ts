@@ -146,6 +146,8 @@ public static class Snap {
       uint parent = e.parent;
       if (h != IntPtr.Zero) {
         if (!GetProcessTimes(h, out c, out x, out k, out u)) c = 0;
+        // An ended process stays listed while any program still holds a handle to it; it is not running, so it is left out.
+        else if (x != 0) { CloseHandle(h); continue; }
         // The parent is read from the same handle as the start time, so both describe one lifetime even if the id is reused after the listing.
         PBI b = new PBI(); int n;
         if (c != 0 && NtQueryInformationProcess(h, 0, ref b, Marshal.SizeOf(typeof(PBI)), out n) == 0) parent = (uint)b.parent.ToInt64(); else c = 0;
