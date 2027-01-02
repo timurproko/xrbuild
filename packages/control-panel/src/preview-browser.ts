@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
-import { CdpPipe } from './cdp-pipe.ts';
+import { bindPreview, type OwnedPreview } from './browser-video.ts';
 import { PANEL_DIR } from './env.ts';
 import { removeHeldFolder } from './held-folder.ts';
 import type { Monitor } from './monitors.ts';
@@ -74,6 +74,8 @@ function exitDetail(child: ChildProcess, code: number | null, signal: NodeJS.Sig
 }
 
 /** How Screenshots reads each started preview's page as a PNG, set as its browser starts. */
+const ownedPreviews = new WeakMap<ChildProcess, Promise<OwnedPreview>>();
+export const ownedPreview = (child: ChildProcess): Promise<OwnedPreview> | undefined => ownedPreviews.get(child);
 const pageCaptures = new WeakMap<ChildProcess, () => Promise<Buffer>>();
 export const previewPageCapture = (child: ChildProcess): (() => Promise<Buffer>) | undefined => pageCaptures.get(child);
 
@@ -174,7 +176,10 @@ export async function launchPreviewBrowser(url: string, requester: PreviewReques
   // The browser's last words can arrive just after its exit; 'close' follows once its pipes are drained.
   const closed = new Promise<string>(resolve => child.once('close', (code, signal) => resolve(exitDetail(child, code, signal))));
   // A launch stopped between the browser's start and its registration would otherwise leave a browser nobody owns.
-  try { launch.started(child); } catch (error) { endBrowser(child, execute); throw error; }
+  try {
+    launch.started(child);
+    await ownedPreviews.get(child);
+  } catch (error) { endBrowser(child, execute); throw error; }
   const waited = await waitForWindow(child, wanted ?? '', launch, window);
   if (waited.kind === 'stopped' || (waited.kind === 'exit' && launch.current?.() === false)) { endBrowser(child, execute); throw new Error('The launch was stopped'); }
   if (waited.kind === 'exit') {
@@ -256,7 +261,7 @@ function openPreviewWindow(url: string, requester: PreviewRequester, device: str
         // Stop can come while the profile is prepared: no browser is started for a launch that is over.
         if (launch.current?.() === false) { void trackProfileCleanup(removePreviewProfile(profile, execute, launch.log)); return reject(new Error('The launch was stopped')); }
         // Hiding a GUI subprocess leaves Chromium's DWM surface blank even though its WebGL page is running.
-        const child = start(executable, engine.args(profile, url, { left, top, width, height }, fullscreen), { detached: true, stdio: engine.stdio, windowsHide: false });
+        const child = start(executable, engine.args(profile, kind === 'chromium' ? 'about:blank' : url, { left, top, width, height }, fullscreen), { detached: true, stdio: engine.stdio, windowsHide: false });
         // A program that cannot be started reports it as an 'error' event, which nobody hears unless it is awaited here.
         child.on('error', () => {});
         if (!child.pid) {
@@ -278,7 +283,16 @@ function openPreviewWindow(url: string, requester: PreviewRequester, device: str
           keep(partial);
           void trackProfileCleanup(removePreviewProfile(profile, execute, launch.log));
         });
-        pageCaptures.set(child, engine.capture(child, profile));
+        if (kind === 'chromium' && child.stdio?.[3] && child.stdio?.[4]) {
+          const bound = bindPreview(child.stdio[3] as Writable, child.stdio[4] as Readable, url);
+          bound.catch(() => {});
+          ownedPreviews.set(child, bound);
+          pageCaptures.set(child, async () => {
+            const { pipe, sessionId } = await bound;
+            const { data } = await pipe.send<{ data: string }>('Page.captureScreenshot', { format: 'png', fromSurface: true }, sessionId);
+            return Buffer.from(data, 'base64');
+          });
+        } else pageCaptures.set(child, engine.capture(child, profile));
         resolve(child);
       } catch (launchError) { reject(launchError); }
     });
@@ -387,14 +401,7 @@ const ENGINES: Record<BrowserEngine, PreviewEngine> = {
         '--do-not-de-elevate', '--enable-logging=stderr', '--log-level=2', '--new-window', `--window-position=${left},${top}`, `--window-size=${width},${height}`, ...(fullscreen ? ['--kiosk'] : []), url],
     // The two pipe handles Screenshots reads the page through (stdio 3 and 4); closing them ends the browser. Stderr carries its errors.
     stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
-    capture(child) {
-      let pipe: CdpPipe | undefined;
-      return () => {
-        const [, , , toBrowser, fromBrowser] = child.stdio;
-        if (!toBrowser || !fromBrowser) return Promise.reject(new Error('This browser was not started with a screenshot connection'));
-        return (pipe ??= new CdpPipe(toBrowser as Writable, fromBrowser as Readable)).capturePage();
-      };
-    },
+    capture() { return () => Promise.reject(new Error('This browser was not started with a screenshot connection')); },
   },
   gecko: {
     async prepare(profile) {

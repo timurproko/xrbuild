@@ -24,12 +24,24 @@ test('every engine state that once showed "Test in progress" or "Running" now ha
   assert.equal(says('Open app on desktop.'), 'Opening the app');
   assert.equal(says('Each connected monitor in turn on desktop. Moving the app to monitor 2 of 3.'), 'Moving the app to monitor 2 of 3');
   assert.equal(says('Stopped.'), 'Stopped');
+  assert.equal(says('results'), 'Saving the result', 'the engine finalizes its log even when the run failed');
+  assert.equal(says('Open app'), 'Opening the app');
+  assert.equal(says('Display: 3D'), 'Display: 3D');
+  assert.equal(says('Video hevc 3D'), 'Checking HEVC video in 3D');
+  assert.equal(says('Video resize: no display change observed.'), 'Some video readings are missing');
+  assert.equal(says('Video h264 3D: eye identity not proven.'), 'Recorded eye not verified');
+  assert.equal(says('Cable VR: Photo readback missing.'), 'Photo readback missing');
+  assert.equal(says('The time limit left readings incomplete.'), 'Time limit reached');
+  assert.equal(says('Cleanup could not be confirmed.'), 'Cleanup not confirmed');
 });
 
 test('a failure names what broke for the status line, and a browser view not seen no longer says to put on the headset', () => {
   assert.equal(testDialogMessage('First launch: the app did not draw on the Quest within 90 s.', true, false), 'The app did not draw on the headset');
   assert.equal(testDialogMessage('Browser: the view was not confirmed.', true, false), 'The browser view was not confirmed');
   assert.equal(testProblem('Browser: the view was not confirmed.').fix, 'Check the app in the browser window.');
+  assert.equal(testProblem('No Quest answers over Wi-Fi').what, 'The Quest is not answering over Wi-Fi');
+  assert.equal(testProblem('Video av1 3D: eye identity failed (right eye).').what, 'The clip shows the right eye');
+  assert.equal(testProblem('Video app end: more than one new clip.').what, 'The video check failed');
   assert.equal(testDialogMessage('Hand tracking did not start within 6 minutes. Its last status: off', true, false), 'No hand tracking yet');
   assert.equal(testDialogMessage('App launch on desktop failed: Stop while launching: the app started after Stop.', true, false), 'The app started after Stop');
 });
@@ -47,7 +59,7 @@ const LITERAL = String.raw`'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|` + '`(?:[^`\\\\]
 // A template's values are lane, side and setting names, such as Wi-Fi or Right.
 const unquote = (literal: string) => literal.slice(1, -1).replace(/\$\{[^}]*\}/g, 'Right').replace(/\\(.)/g, '$1');
 // The questions asked through a name rather than a literal, and the table or constant each comes from.
-const NAMED = new Set(['question', 'APPEARANCE.skeleton', 'APPEARANCE.metaHands', 'APPEARANCE.wrist', 'APPEARANCE.fingers', 'APPEARANCE.touch']);
+const NAMED = new Set(['question', 'BROWSER_VISIBLE', 'APPEARANCE.skeleton', 'APPEARANCE.metaHands', 'APPEARANCE.wrist', 'APPEARANCE.fingers', 'APPEARANCE.touch']);
 
 test('every Debug test question reaches the dialog in short words of its own, never a generic line', async () => {
   const asked: { where: string; question: string; display?: string }[] = [];
@@ -66,11 +78,14 @@ test('every Debug test question reaches the dialog in short words of its own, ne
   for (const question of [APPEARANCE.metaHands, APPEARANCE.wrist, APPEARANCE.fingers, APPEARANCE.skeleton, APPEARANCE.touch('right')])
     asked.push({ where: 'observations.mjs', question });
   assert.ok(asked.length > 50, `found ${asked.length} questions`);
+  const problems: string[] = [];
   for (const { where, question, display } of asked) {
     const shown = display ?? testDialogMessage(question, false, true);
-    assert.ok(shown.length <= 64, `${where}: "${question}" shows as "${shown}", ${shown.length} characters`);
-    assert.ok(shown !== 'Running' && shown !== 'Choose what you see', `${where}: "${question}" shows as "${shown}"`);
+    if (shown.length > 64 || shown === 'Running' || shown === 'Choose what you see') {
+      problems.push(`${where}: "${question}" shows as "${shown}", ${shown.length} characters`);
+    }
   }
+  assert.ok(problems.length === 0, ['Questions must use their own words and at most 64 characters:', ...problems].join('\n'));
   assert.equal(testDialogMessage('A question no copy names, with two parts. Is it shown?', false, true), 'A question no copy names, with two parts. Is it shown?');
 });
 

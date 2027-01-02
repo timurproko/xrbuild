@@ -73,7 +73,28 @@ Object.assign(window, { layout: {
       : QUIET;
     for (const listener of listeners) listener({ type: 'state', snapshot });
   },
-  /** Presses Next the way a typed or spoken command does: through the button's own click handler. */
-  next: () => assistant.registry.control('next')?.perform({ type: 'activate' }),
+  /** Walks to a step the way a person does, through the controls' own handlers: a gift, Continue, and the words the fields need. */
+  go: async (target: string) => {
+    const act = (id: string, action: object) => assistant.registry.control(id)?.perform(action as never);
+    const wait = async (scene: string) => { for (let waited = 0; assistant.registry.scene !== scene && waited < 5000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20)); };
+    const steps: Array<[string, string, Array<[string, object]>]> = [
+      ['gift', 'customize', [['gift', { type: 'choose', option: 'bear' }], ['continue', { type: 'activate' }]]],
+      ['customize', 'card', [['continue', { type: 'activate' }]]],
+      ['card', 'delivery', [['to', { type: 'fill', text: 'Anna' }], ['from', { type: 'fill', text: 'Ben' }], ['message', { type: 'fill', text: 'Happy birthday!' }], ['continue', { type: 'activate' }]]],
+      ['delivery', 'review', [['recipient-name', { type: 'fill', text: 'Anna Smith' }], ['street-address', { type: 'fill', text: '12 Oak Street' }], ['city', { type: 'fill', text: 'Warsaw' }], ['postal-code', { type: 'fill', text: '00-001' }], ['country', { type: 'fill', text: 'Poland' }], ['continue', { type: 'activate' }]]],
+      ['review', 'review-dialog', [['confirm-order', { type: 'activate' }]]],
+      ['review-dialog', 'done', [['order-place-order', { type: 'activate' }]]],
+    ];
+    for (const [from, to, actions] of steps) {
+      if (assistant.registry.scene === target) break;
+      if (assistant.registry.scene !== from) continue;
+      for (const [id, action] of actions) { act(id, action); await new Promise(resolve => setTimeout(resolve, 60)); }
+      await wait(to);
+      if (to === target) break;
+    }
+    // The completion draws its words and Start again after 3.6 seconds.
+    if (target === 'done') await new Promise(resolve => setTimeout(resolve, 4500));
+    else await new Promise(resolve => setTimeout(resolve, 600));
+  },
 } });
 await mount.ready;

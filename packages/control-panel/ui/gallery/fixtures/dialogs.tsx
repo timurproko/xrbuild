@@ -136,7 +136,12 @@ function debugTestSample(kind: string) {
     case 'working': return mount(LAUNCH, { part: 'all', current: 'part-4', ...idle, instruction: 'Each connected monitor in turn on desktop. Moving the app to monitor 2 of 2.', substeps: { count: 5, current: 4, step: { from: 4, count: 1 } } });
     case 'waiting': return mount(steps('Headset Hands and Controllers', ['Hands only']), { part: 'part-0', current: 'part-0', ...idle, instruction: 'Put on the headset' });
     case 'question': return mount(hands, { part: 'all', current: 'part-1', canAdvance: true, instruction: 'Point at a button. Is the dot on it?', prompt: question('Point at a button. Is the dot on it?'), substeps: { count: 12, current: 4, step: { from: 3, count: 5 } } });
-    case 'observation': return mount(steps('Embedded Headset package', ['Open from library']), { part: 'part-0', current: 'part-0', canAdvance: true, instruction: 'Is the app immersive with hands?', prompt: question('Is the app immersive with hands?') });
+    case 'observation': {
+      const ask = (text: string, current: number, answer?: () => void) => mount(PACKAGE, { part: 'part-0', current: 'part-0', canAdvance: true, instruction: text,
+        prompt: question(text, ['Yes', 'No'], false), substeps: { count: 2, current, step: { from: 0, count: 2 } } }, undefined, answer);
+      return ask('Can you see the room?', 0, () => ask('Can you see your hands?', 1));
+    }
+    case 'wifi-instruction': return mount(steps('Quest connection over Wi-Fi', ['Wi-Fi']), { part: 'part-0', current: 'part-0', ...idle, instruction: 'Unplug the USB cable', substeps: { count: 5, current: 0, step: { from: 0, count: 5 } } });
     case 'substeps': return mount(CONNECTION, { part: 'all', current: 'part-1', canAdvance: true, instruction: sleep, prompt: question(sleep), substeps: { count: 13, current: 6, step: { from: 5, count: 5 } } });
     case 'instruction': return mount(sync, { part: 'all', current: 'part-0', ...idle, instruction: 'Sync render with tracking ON (Render 72, Tracking 30, Rate step 2) for 60 seconds. Sit in front of the display and keep one hand moving.', displayInstruction: 'Sync render with tracking: On', wait: { until: Date.now() + 60000, then: 'Switching Sync render with tracking off' } });
     case 'setting': return mount(steps('Live Pointer and Input', ['Live Pointer', 'Controllers only']), { part: 'all', current: 'part-0', canAdvance: true, instruction: 'Did the dot become a ring within a second?', prompt: question('Did the dot become a ring within a second?', ['Yes', 'No'], true, 'Dot Style: Ring') });
@@ -203,6 +208,9 @@ try {
     iconStudio();
   } else if (state === 'test-wait' || state.startsWith('test-wait-')) {
     debugTestWait(Number(state.slice('test-wait-'.length)) || undefined);
+  } else if (state === 'test-package-build') {
+    rebuildProgressDialog({ storage: null, idPrefix: 'ds-example' }).show({ id: 1, state: 'failed', kind: 'test-preparation', title: 'Build the test app package',
+      error: 'Package build failed: Project settings changed during Build. Review them and try again.', lines: [SIMULATED, 'Package job: Failed.'] });
   } else if (state === 'test-long-title') {
     debugTestLongTitle();
   } else if (state.startsWith('test-')) {

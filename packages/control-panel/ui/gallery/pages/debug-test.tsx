@@ -14,6 +14,7 @@ export default definePage({
     { label: 'Question, step dots', frame: { src: '/gallery/fixtures/dialogs.html?state=test-substeps', height: 420 } },
     { label: 'Confirm', frame: { src: '/gallery/fixtures/dialogs.html?state=test-confirm', height: 360 } },
     { label: 'Broken, can retry', frame: { src: '/gallery/fixtures/dialogs.html?state=test-broken', height: 420 } },
+    { label: 'Package build failed', frame: { src: '/gallery/fixtures/dialogs.html?state=test-package-build', height: 320 } },
     { label: 'Package out of date', frame: { src: '/gallery/fixtures/dialogs.html?state=test-conflict', height: 420 } },
     { label: 'Problem while running', frame: { src: '/gallery/fixtures/dialogs.html?state=test-problem', height: 400 } },
     { label: 'Done', frame: { src: '/gallery/fixtures/dialogs.html?state=test-done', height: 340 } },

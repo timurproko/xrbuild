@@ -30,9 +30,10 @@ export function noticeText(m) {
 
 /**
  * Copies package `id` into `destination`. `include`: globs over paths under the package's files/ (default all).
+ * `require`: exact paths under files/ that must be present in the verified package, or nothing is written.
  * Returns [{ path, size, sha256 }] relative to `destination`, the notice included.
  */
-export async function stageVendored(id, destination, { include = ['**'], repo = REPO } = {}) {
+export async function stageVendored(id, destination, { include = ['**'], require = [], repo = REPO } = {}) {
   const dest = path.resolve(destination);
   if (dest.split(path.sep).some((s) => s.toLowerCase() === AREA)) throw new Error(`staging destination must not contain a "${AREA}" folder: ${dest}`);
   const dir = path.join(repo, AREA, id);
@@ -46,6 +47,8 @@ export async function stageVendored(id, destination, { include = ['**'], repo = 
     throw new Error(`vendored package "${id}" does not verify:\n${(failures.length ? failures : [{ path: `${AREA}/${id}/${MANIFEST}`, reason: 'missing' }])
       .map((f) => `${f.path}: ${f.reason}`).join('\n')}`);
   }
+  const absent = require.filter((p) => !Object.hasOwn(m.files, p));
+  if (absent.length) throw new Error(`vendored package "${id}" lacks ${absent.join(', ')}`);
   const chosen = Object.keys(m.files).filter((p) => p === m.licence.file || matchesAny(p, include)).sort();
   if (chosen.includes(NOTICE)) throw new Error(`package "${id}" already has a file named ${NOTICE}`);
   const byPath = new Map(entries.map((e) => [e.path, e.bytes]));

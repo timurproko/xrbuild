@@ -12,7 +12,7 @@ const later = () => new Promise(resolve => setTimeout(resolve, 10));
 
 /** What the pill shows when the assistant is unsure about "make it gold", and the buttons it draws for it. */
 async function unsure(mode) {
-  const app = new SimulatedApp('design');
+  const app = new SimulatedApp('customize', { color: 'red' });
   const assistant = new VoiceAssistant({ registry: app.registry, model: gold, settings: { unsure: mode }, fixedPhrases: false });
   let result = null;
   assistant.subscribe(event => {
@@ -73,4 +73,17 @@ test('the voice pill shows each state of the speech and follows Captions and Act
   assert.equal(view({ result: { kind: 'declined', text: 'Not a command' } }).mode, 'declined');
   const undone = view({ result: { kind: 'undone', text: 'Undid Color: Gold' } });
   assert.deepEqual([undone.mode, undone.text], ['undone', 'Color: Gold']);
+});
+
+test('the writing hint names Done and Next in the language spoken, and a refusal stays long enough to read it (intent: pill states)', () => {
+  const view = (speech, input = {}) => pillView({ speech: { ...QUIET, ...speech }, settings, awaiting: null, resultAge: 0, ...input });
+  assert.equal(view({}, { field: 'To' }).text, 'Writing in To · say "Done" or "Next"');
+  assert.equal(view({ language: 'ru' }, { field: 'Кому' }).text, 'Пишу в Кому · скажите «Готово» или «Дальше»');
+  assert.equal(view({ language: 'de' }, { field: 'An' }).text, 'Schreibe in An · sag „Fertig“ oder „Weiter“');
+  const short = { result: { kind: 'declined', text: 'Not a command' } };
+  const long = { result: { kind: 'declined', text: 'Say a number for Quantity, 1 to 99' } };
+  assert.equal(view(short, { resultAge: 4 }).mode, 'declined', 'a refusal stays longer than a result');
+  assert.equal(view(short, { resultAge: 5 }).mode, 'listening');
+  assert.equal(view(long, { resultAge: 5 }).mode, 'declined', 'more words stay longer');
+  assert.equal(view(long, { resultAge: 6 }).mode, 'listening');
 });

@@ -5,17 +5,17 @@ export type Language = SpeechLanguage;
 export const LANGUAGES = SPEECH_LANGUAGES;
 export const LANGUAGE_NAMES = SPEECH_LANGUAGE_NAMES;
 
-export type CommandKind = 'press' | 'choose' | 'ambiguous' | 'set' | 'change' | 'switch' | 'dialog' | 'action' | 'compound';
-export const COMMAND_KINDS: readonly CommandKind[] = ['press', 'choose', 'ambiguous', 'set', 'change', 'switch', 'dialog', 'action', 'compound'];
+export type CommandKind = 'press' | 'choose' | 'ambiguous' | 'set' | 'change' | 'switch' | 'text' | 'action' | 'compound';
+export const COMMAND_KINDS: readonly CommandKind[] = ['press', 'choose', 'ambiguous', 'set', 'change', 'switch', 'text', 'action', 'compound'];
 
 /**
- * One thing a person might say, in the five languages, with the screen it is said on and what it must do. `expect` lists the
- * checked actions in order: `activate:next`, `choose:color=gold`, `set:size=70`, `up:size`, `toggle:gift-wrap=on`, `open:confirmation`,
- * `custom:start_over`, `undo` or, for a sentence two controls fit, `ambiguous:color|ribbon`.
+ * One thing a person might say, in the five languages, with the step it is said on and what it must do. `expect` lists the
+ * checked actions in order: `activate:continue`, `choose:color=gold`, `set:size=7`, `up:size`, `toggle:decoration=on`, `open:city`,
+ * `fill:from`, `custom:start_over`, `undo` or, for a sentence two controls fit, `ambiguous:color|ribbon`.
  */
 export interface PhraseSpec {
   id: string; kind: CommandKind; scene: SceneId;
-  /** Values the screen starts with, over the controls' own initial ones. */
+  /** Values the step starts with, over the controls' own initial ones. */
   values?: Record<string, number | boolean | string>;
   /** The control under the pointer, and the one last changed. */
   hover?: string; recent?: string;
@@ -26,30 +26,36 @@ export interface PhraseSpec {
 }
 
 export const PHRASE_SPECS: readonly PhraseSpec[] = [
-  { id: 'continue', kind: 'press', scene: 'design', expect: ['activate:next'], text: { en: "Let's continue.", ru: 'Давай продолжим.', uk: 'Давай продовжимо.', pl: 'Kontynuujmy.', de: 'Lass uns weitermachen.' } },
-  { id: 'go-back', kind: 'press', scene: 'review', expect: ['activate:back'], text: { en: 'Go back.', ru: 'Вернись назад.', uk: 'Повернися назад.', pl: 'Wróć.', de: 'Geh zurück.' } },
-  { id: 'place-order', kind: 'press', scene: 'review', expect: ['activate:order'], text: { en: 'Place the order.', ru: 'Оформи заказ.', uk: 'Оформи замовлення.', pl: 'Złóż zamówienie.', de: 'Gib die Bestellung auf.' } },
-  { id: 'color-blue', kind: 'choose', scene: 'design', expect: ['choose:color=blue'], text: { en: 'Make it blue.', ru: 'Сделай синий.', uk: 'Зроби синій.', pl: 'Zrób niebieski.', de: 'Mach es blau.' } },
-  { id: 'color-green', kind: 'choose', scene: 'design', expect: ['choose:color=green'], text: { en: "I'd like the green one.", ru: 'Хочу зелёный.', uk: 'Хочу зелений.', pl: 'Chcę zielony.', de: 'Ich möchte das grüne.' } },
-  { id: 'ribbon-none', kind: 'choose', scene: 'design', expect: ['choose:ribbon=none'], text: { en: 'No ribbon, please.', ru: 'Без ленты, пожалуйста.', uk: 'Без стрічки, будь ласка.', pl: 'Bez wstążki, proszę.', de: 'Kein Band, bitte.' } },
-  { id: 'gold-either', kind: 'ambiguous', scene: 'design', expect: ['ambiguous:color|ribbon'], text: { en: 'Make it gold.', ru: 'Сделай золотой.', uk: 'Зроби золотий.', pl: 'Zrób złoty.', de: 'Mach es golden.' } },
-  { id: 'size-70', kind: 'set', scene: 'design', expect: ['set:size=70'], text: { en: 'Set the size to 70 percent.', ru: 'Установи размер на 70 процентов.', uk: 'Встанови розмір на 70 відсотків.', pl: 'Ustaw rozmiar na 70 procent.', de: 'Stell die Größe auf 70 Prozent.' } },
-  { id: 'glow-20', kind: 'set', scene: 'design', expect: ['set:glow=20'], text: { en: 'Set the glow to 20.', ru: 'Свечение на 20.', uk: 'Світіння на 20.', pl: 'Blask na 20.', de: 'Leuchten auf 20.' } },
+  { id: 'continue', kind: 'press', scene: 'gift', expect: ['activate:continue'], text: { en: "Let's continue.", ru: 'Давай продолжим.', uk: 'Давай продовжимо.', pl: 'Kontynuujmy.', de: 'Lass uns weitermachen.' } },
+  { id: 'go-back', kind: 'press', scene: 'card', expect: ['activate:back'], text: { en: 'Go back.', ru: 'Вернись назад.', uk: 'Повернися назад.', pl: 'Wróć.', de: 'Geh zurück.' } },
+  { id: 'back-to-gift', kind: 'press', scene: 'review', expect: ['activate:steps-gift'], text: { en: 'Go back to the gift.', ru: 'Вернись к подарку.', uk: 'Повернись до подарунка.', pl: 'Wróć do prezentu.', de: 'Geh zurück zum Geschenk.' } },
+  { id: 'edit-card', kind: 'press', scene: 'review', expect: ['activate:edit-card'], text: { en: 'Edit the card.', ru: 'Измени открытку.', uk: 'Зміни листівку.', pl: 'Zmień kartkę.', de: 'Ändere die Karte.' } },
+  { id: 'confirm-order', kind: 'press', scene: 'review', expect: ['activate:confirm-order'], text: { en: 'Confirm the order.', ru: 'Подтверди заказ.', uk: 'Підтверди замовлення.', pl: 'Potwierdź zamówienie.', de: 'Bestätige die Bestellung.' } },
+  { id: 'place-order', kind: 'press', scene: 'review-dialog', expect: ['activate:order-place-order'], text: { en: 'Place the order.', ru: 'Оформи заказ.', uk: 'Оформи замовлення.', pl: 'Złóż zamówienie.', de: 'Gib die Bestellung auf.' } },
+  { id: 'start-again', kind: 'press', scene: 'done', expect: ['activate:start-again'], text: { en: 'Start again.', ru: 'Начать заново.', uk: 'Почати знову.', pl: 'Jeszcze raz.', de: 'Noch einmal.' } },
+  { id: 'teddy-bear', kind: 'choose', scene: 'gift', expect: ['choose:gift=bear'], text: { en: "I'd like the teddy bear.", ru: 'Хочу плюшевого мишку.', uk: 'Хочу ведмедика.', pl: 'Chcę misia.', de: 'Ich möchte den Teddybär.' } },
+  { id: 'color-blue', kind: 'choose', scene: 'customize', expect: ['choose:color=blue'], text: { en: 'Make it blue.', ru: 'Сделай синий.', uk: 'Зроби синій.', pl: 'Zrób niebieski.', de: 'Mach es blau.' } },
+  { id: 'color-green', kind: 'choose', scene: 'customize', expect: ['choose:color=green'], text: { en: "I'd like the green one.", ru: 'Хочу зелёный.', uk: 'Хочу зелений.', pl: 'Chcę zielony.', de: 'Ich möchte das grüne.' } },
+  { id: 'ribbon-none', kind: 'choose', scene: 'customize', expect: ['choose:ribbon=none'], text: { en: 'No ribbon, please.', ru: 'Без ленты, пожалуйста.', uk: 'Без стрічки, будь ласка.', pl: 'Bez wstążki, proszę.', de: 'Kein Band, bitte.' } },
+  { id: 'bag', kind: 'choose', scene: 'customize', expect: ['choose:packaging=bag'], text: { en: 'Put it in a bag.', ru: 'Положи в пакет.', uk: 'Поклади в пакет.', pl: 'Włóż to do torby.', de: 'Pack es in eine Tüte.' } },
+  { id: 'style-festive', kind: 'choose', scene: 'card', expect: ['choose:card-style=festive'], text: { en: 'Use the festive style.', ru: 'Выбери праздничный стиль.', uk: 'Вибери святковий стиль.', pl: 'Wybierz świąteczny styl.', de: 'Nimm den festlichen Stil.' } },
+  { id: 'gold-either', kind: 'ambiguous', scene: 'customize', expect: ['ambiguous:color|ribbon'], text: { en: 'Make it gold.', ru: 'Сделай золотой.', uk: 'Зроби золотий.', pl: 'Zrób złoty.', de: 'Mach es golden.' } },
+  { id: 'size-7', kind: 'set', scene: 'customize', expect: ['set:size=7'], text: { en: 'Set the size to 7.', ru: 'Установи размер на 7.', uk: 'Встанови розмір на 7.', pl: 'Ustaw rozmiar na 7.', de: 'Stell die Größe auf 7.' } },
+  { id: 'size-max', kind: 'set', scene: 'customize', expect: ['set:size=10'], text: { en: 'Size to the maximum.', ru: 'Размер на максимум.', uk: 'Розмір на максимум.', pl: 'Rozmiar na maksimum.', de: 'Größe auf Maximum.' } },
   { id: 'quantity-3', kind: 'set', scene: 'review', expect: ['set:quantity=3'], text: { en: 'Three of them, please.', ru: 'Три штуки, пожалуйста.', uk: 'Три штуки, будь ласка.', pl: 'Trzy sztuki, proszę.', de: 'Drei Stück, bitte.' } },
-  { id: 'size-max', kind: 'set', scene: 'design', expect: ['set:size=100'], text: { en: 'Size to the maximum.', ru: 'Размер на максимум.', uk: 'Розмір на максимум.', pl: 'Rozmiar na maksimum.', de: 'Größe auf Maximum.' } },
-  { id: 'bigger', kind: 'change', scene: 'design', recent: 'size', expect: ['up:size'], text: { en: 'Make it a little bigger.', ru: 'Сделай чуть больше.', uk: 'Зроби трохи більше.', pl: 'Zrób trochę większe.', de: 'Mach es ein bisschen größer.' } },
-  { id: 'glow-brighter', kind: 'change', scene: 'design', expect: ['up:glow'], text: { en: 'Make the glow a lot brighter.', ru: 'Сделай свечение намного ярче.', uk: 'Зроби світіння набагато яскравішим.', pl: 'Zrób blask dużo jaśniejszy.', de: 'Mach das Leuchten viel heller.' } },
-  { id: 'this-smaller', kind: 'change', scene: 'design', hover: 'size', expect: ['down:size'], text: { en: 'Make this one smaller.', ru: 'Сделай это поменьше.', uk: 'Зроби це меншим.', pl: 'Zrób to mniejsze.', de: 'Mach das hier kleiner.' } },
-  { id: 'wrap-on', kind: 'switch', scene: 'design', expect: ['toggle:gift-wrap=on'], text: { en: 'Turn on the gift wrap.', ru: 'Включи подарочную упаковку.', uk: 'Увімкни подарункове пакування.', pl: 'Włącz papier prezentowy.', de: 'Schalte das Geschenkpapier ein.' } },
-  { id: 'wrap-off', kind: 'switch', scene: 'design', values: { 'gift-wrap': true }, expect: ['toggle:gift-wrap=off'], text: { en: 'Turn off the gift wrap.', ru: 'Выключи подарочную упаковку.', uk: 'Вимкни подарункове пакування.', pl: 'Wyłącz papier prezentowy.', de: 'Schalte das Geschenkpapier aus.' } },
-  { id: 'card-on', kind: 'switch', scene: 'review', expect: ['toggle:gift-card=on'], text: { en: 'Add a gift card.', ru: 'Добавь открытку.', uk: 'Додай листівку.', pl: 'Dodaj kartkę.', de: 'Füge eine Karte hinzu.' } },
-  { id: 'show-confirmation', kind: 'dialog', scene: 'review', expect: ['open:confirmation'], text: { en: 'Show the order confirmation.', ru: 'Покажи подтверждение заказа.', uk: 'Покажи підтвердження замовлення.', pl: 'Pokaż potwierdzenie zamówienia.', de: 'Zeig die Bestellbestätigung.' } },
-  { id: 'close-confirmation', kind: 'dialog', scene: 'review', values: { confirmation: true }, expect: ['close:confirmation'], text: { en: 'Close the confirmation.', ru: 'Закрой подтверждение.', uk: 'Закрий підтвердження.', pl: 'Zamknij potwierdzenie.', de: 'Schließ die Bestätigung.' } },
-  { id: 'undo', kind: 'action', scene: 'design', setup: [{ name: 'set_value', args: { control: 'size', value: 70 } }], expect: ['undo'], text: { en: 'Undo that.', ru: 'Отмени это.', uk: 'Скасуй це.', pl: 'Cofnij to.', de: 'Mach das rückgängig.' } },
+  { id: 'bigger', kind: 'change', scene: 'customize', recent: 'size', expect: ['up:size'], text: { en: 'Make it a little bigger.', ru: 'Сделай чуть больше.', uk: 'Зроби трохи більше.', pl: 'Zrób trochę większe.', de: 'Mach es ein bisschen größer.' } },
+  { id: 'this-smaller', kind: 'change', scene: 'customize', hover: 'size', expect: ['down:size'], text: { en: 'Make this one smaller.', ru: 'Сделай это поменьше.', uk: 'Зроби це меншим.', pl: 'Zrób to mniejsze.', de: 'Mach das hier kleiner.' } },
+  { id: 'decoration-off', kind: 'switch', scene: 'customize', expect: ['toggle:decoration=off'], text: { en: 'Turn off the decoration.', ru: 'Выключи украшения.', uk: 'Вимкни прикраси.', pl: 'Wyłącz ozdoby.', de: 'Schalte die Dekoration aus.' } },
+  { id: 'decoration-on', kind: 'switch', scene: 'customize', values: { decoration: false }, expect: ['toggle:decoration=on'], text: { en: 'Add the decoration.', ru: 'Добавь украшения.', uk: 'Додай прикраси.', pl: 'Dodaj ozdoby.', de: 'Füge die Dekoration hinzu.' } },
+  { id: 'open-message', kind: 'text', scene: 'card', expect: ['open:message'], text: { en: 'Open the message field.', ru: 'Открой поле сообщения.', uk: 'Відкрий поле повідомлення.', pl: 'Otwórz pole wiadomości.', de: 'Öffne das Nachrichtenfeld.' } },
+  { id: 'open-city', kind: 'text', scene: 'delivery', expect: ['open:city'], text: { en: 'Open the city field.', ru: 'Открой поле города.', uk: 'Відкрий поле міста.', pl: 'Otwórz pole miasto.', de: 'Öffne das Stadtfeld.' } },
+  { id: 'my-name', kind: 'text', scene: 'card', expect: ['fill:from'], text: { en: 'My name is Timur.', ru: 'Меня зовут Тимур.', uk: 'Мене звати Тимур.', pl: 'Mam na imię Timur.', de: 'Ich heiße Timur.' } },
+  { id: 'undo', kind: 'action', scene: 'customize', setup: [{ name: 'set_value', args: { control: 'size', value: 7 } }], expect: ['undo'], text: { en: 'Undo that.', ru: 'Отмени это.', uk: 'Скасуй це.', pl: 'Cofnij to.', de: 'Mach das rückgängig.' } },
   { id: 'start-over', kind: 'action', scene: 'review', expect: ['custom:start_over'], text: { en: 'Start over.', ru: 'Начни сначала.', uk: 'Почни спочатку.', pl: 'Zacznij od nowa.', de: 'Fang von vorn an.' } },
-  { id: 'gold-and-next', kind: 'compound', scene: 'design', expect: ['choose:color=gold', 'activate:next'], text: { en: 'Change the color to gold and go to the next step.', ru: 'Поменяй цвет на золотой и перейди к следующему шагу.', uk: 'Зміни колір на золотий і перейди до наступного кроку.', pl: 'Zmień kolor na złoty i przejdź do następnego kroku.', de: 'Ändere die Farbe auf Gold und geh zum nächsten Schritt.' } },
-  { id: 'wrap-and-glow', kind: 'compound', scene: 'design', expect: ['toggle:gift-wrap=on', 'set:glow=80'], text: { en: 'Turn on the gift wrap and set the glow to 80 percent.', ru: 'Включи упаковку и поставь свечение на 80 процентов.', uk: 'Увімкни пакування і постав світіння на 80 відсотків.', pl: 'Włącz papier prezentowy i ustaw blask na 80 procent.', de: 'Schalte das Geschenkpapier ein und stell das Leuchten auf 80 Prozent.' } },
-  { id: 'two-with-card', kind: 'compound', scene: 'review', expect: ['set:quantity=2', 'toggle:gift-card=on'], text: { en: 'Two of them, with a gift card.', ru: 'Две штуки, с открыткой.', uk: 'Дві штуки, з листівкою.', pl: 'Dwie sztuki, z kartką.', de: 'Zwei Stück, mit einer Karte.' } },
+  { id: 'teddy-and-continue', kind: 'compound', scene: 'gift', expect: ['choose:gift=bear', 'activate:continue'], text: { en: 'Teddy bear and continue.', ru: 'Мишку и дальше.', uk: 'Ведмедика і далі.', pl: 'Misia i dalej.', de: 'Den Teddybär und weiter.' } },
+  { id: 'gold-and-next', kind: 'compound', scene: 'customize', expect: ['choose:color=gold', 'activate:continue'], text: { en: 'Change the color to gold and go to the next step.', ru: 'Поменяй цвет на золотой и перейди к следующему шагу.', uk: 'Зміни колір на золотий і перейди до наступного кроку.', pl: 'Zmień kolor na złoty i przejdź do następnego kroku.', de: 'Ändere die Farbe auf Gold und geh zum nächsten Schritt.' } },
+  { id: 'bag-and-decoration', kind: 'compound', scene: 'customize', expect: ['choose:packaging=bag', 'toggle:decoration=off'], text: { en: 'Put it in a bag and turn off the decoration.', ru: 'Положи в пакет и выключи украшения.', uk: 'Поклади в пакет і вимкни прикраси.', pl: 'Włóż to do torby i wyłącz ozdoby.', de: 'Pack es in eine Tüte und schalte die Dekoration aus.' } },
+  { id: 'two-and-confirm', kind: 'compound', scene: 'review', expect: ['set:quantity=2', 'activate:confirm-order'], text: { en: 'Two of them, and confirm the order.', ru: 'Две штуки и подтверди заказ.', uk: 'Дві штуки і підтверди замовлення.', pl: 'Dwie sztuki i potwierdź zamówienie.', de: 'Zwei Stück und bestätige die Bestellung.' } },
 ];
 
 /**
@@ -57,22 +63,22 @@ export const PHRASE_SPECS: readonly PhraseSpec[] = [
  * accuracy says how the model does on sentences nobody fitted the prompt to. They are scored apart from the replay set.
  */
 export const UNSEEN_SPECS: readonly PhraseSpec[] = [
-  { id: 'next-step', kind: 'press', scene: 'design', expect: ['activate:next'], text: { en: 'Go to the next step.', ru: 'Перейди к следующему шагу.', uk: 'Перейди до наступного кроку.', pl: 'Przejdź do następnego kroku.', de: 'Gehe zum nächsten Schritt.' } },
-  { id: 'back-to-design', kind: 'press', scene: 'review', expect: ['activate:back'], text: { en: 'Take me back to the design.', ru: 'Верни меня к оформлению.', uk: 'Поверни мене до оформлення.', pl: 'Cofnij mnie do projektu.', de: 'Bring mich zurück zum Entwurf.' } },
-  { id: 'order-now', kind: 'press', scene: 'review', expect: ['activate:order'], text: { en: 'Order it now.', ru: 'Закажи сейчас.', uk: 'Замов зараз.', pl: 'Zamów teraz.', de: 'Bestell es jetzt.' } },
-  { id: 'color-red', kind: 'choose', scene: 'design', values: { color: 'blue' }, expect: ['choose:color=red'], text: { en: 'Switch the color to red.', ru: 'Поменяй цвет на красный.', uk: 'Зміни колір на червоний.', pl: 'Zmień kolor na czerwony.', de: 'Wechsle die Farbe auf rot.' } },
-  { id: 'ribbon-silk', kind: 'choose', scene: 'design', values: { ribbon: 'none' }, expect: ['choose:ribbon=silk'], text: { en: 'Use the silk ribbon.', ru: 'Используй шёлковую ленту.', uk: 'Використай шовкову стрічку.', pl: 'Użyj jedwabnej wstążki.', de: 'Nimm das Seidenband.' } },
-  { id: 'size-25', kind: 'set', scene: 'design', expect: ['set:size=25'], text: { en: 'Put the size at 25.', ru: 'Поставь размер на 25.', uk: 'Постав розмір на 25.', pl: 'Ustaw rozmiar na 25.', de: 'Stell die Größe auf 25.' } },
-  { id: 'glow-90', kind: 'set', scene: 'design', expect: ['set:glow=90'], text: { en: 'Glow at 90 percent.', ru: 'Свечение 90 процентов.', uk: 'Світіння 90 відсотків.', pl: 'Blask 90 procent.', de: 'Leuchten 90 Prozent.' } },
-  { id: 'glow-dimmer', kind: 'change', scene: 'design', expect: ['down:glow'], text: { en: 'Dim the glow a bit.', ru: 'Приглуши свечение.', uk: 'Приглуши світіння.', pl: 'Przyciemnij blask.', de: 'Dimm das Leuchten.' } },
-  { id: 'wrap-as-gift', kind: 'switch', scene: 'design', expect: ['toggle:gift-wrap=on'], text: { en: 'Please wrap it as a gift.', ru: 'Упакуй как подарок.', uk: 'Запакуй як подарунок.', pl: 'Zapakuj to na prezent.', de: 'Pack es als Geschenk ein.' } },
-  { id: 'card-off', kind: 'switch', scene: 'review', values: { 'gift-card': true }, expect: ['toggle:gift-card=off'], text: { en: 'Remove the gift card.', ru: 'Убери открытку.', uk: 'Прибери листівку.', pl: 'Usuń kartkę.', de: 'Entferne die Karte.' } },
-  { id: 'hide-confirmation', kind: 'dialog', scene: 'review', values: { confirmation: true }, expect: ['close:confirmation'], text: { en: 'Hide the confirmation.', ru: 'Скрой подтверждение.', uk: 'Сховай підтвердження.', pl: 'Ukryj potwierdzenie.', de: 'Blende die Bestätigung aus.' } },
+  { id: 'next-step', kind: 'press', scene: 'customize', expect: ['activate:continue'], text: { en: 'Go to the next step.', ru: 'Перейди к следующему шагу.', uk: 'Перейди до наступного кроку.', pl: 'Przejdź do następnego kroku.', de: 'Gehe zum nächsten Schritt.' } },
+  { id: 'step-back', kind: 'press', scene: 'card', expect: ['activate:back'], text: { en: 'Take me back.', ru: 'Верни меня назад.', uk: 'Поверни мене назад.', pl: 'Przejdź wstecz.', de: 'Bring mich zurück.' } },
+  { id: 'order-now', kind: 'press', scene: 'review', expect: ['activate:confirm-order'], text: { en: 'Order it now.', ru: 'Закажи сейчас.', uk: 'Замов зараз.', pl: 'Zamów teraz.', de: 'Bestell es jetzt.' } },
+  { id: 'cancel-order', kind: 'press', scene: 'review-dialog', expect: ['activate:order-cancel'], text: { en: 'Cancel.', ru: 'Нет, не надо.', uk: 'Ні, не треба.', pl: 'Anuluj.', de: 'Abbrechen.' } },
+  { id: 'color-red', kind: 'choose', scene: 'customize', values: { color: 'blue' }, expect: ['choose:color=red'], text: { en: 'Switch the color to red.', ru: 'Поменяй цвет на красный.', uk: 'Зміни колір на червоний.', pl: 'Zmień kolor na czerwony.', de: 'Wechsle die Farbe auf rot.' } },
+  { id: 'ribbon-silk', kind: 'choose', scene: 'customize', values: { ribbon: 'none' }, expect: ['choose:ribbon=silk'], text: { en: 'Use the silk ribbon.', ru: 'Используй шёлковую ленту.', uk: 'Використай шовкову стрічку.', pl: 'Użyj jedwabnej wstążki.', de: 'Nimm das Seidenband.' } },
+  { id: 'wrap-paper', kind: 'choose', scene: 'customize', expect: ['choose:packaging=paper'], text: { en: 'Wrap it in paper.', ru: 'Заверни в бумагу.', uk: 'Загорни в папір.', pl: 'Zawiń w papier.', de: 'Pack es in Papier.' } },
+  { id: 'size-3', kind: 'set', scene: 'customize', expect: ['set:size=3'], text: { en: 'Size 3, please.', ru: 'Размер 3, пожалуйста.', uk: 'Розмір 3, будь ласка.', pl: 'Rozmiar 3, proszę.', de: 'Größe 3, bitte.' } },
+  { id: 'size-smaller', kind: 'change', scene: 'customize', expect: ['down:size'], text: { en: 'Make the size smaller.', ru: 'Сделай размер меньше.', uk: 'Зроби розмір меншим.', pl: 'Zrób rozmiar mniejszy.', de: 'Mach die Größe kleiner.' } },
+  { id: 'decoration-remove', kind: 'switch', scene: 'customize', expect: ['toggle:decoration=off'], text: { en: 'Remove the decoration.', ru: 'Убери украшения.', uk: 'Прибери прикраси.', pl: 'Usuń ozdoby.', de: 'Entferne die Dekoration.' } },
+  { id: 'the-city-is', kind: 'text', scene: 'delivery', expect: ['fill:city'], text: { en: 'The city is Warsaw.', ru: 'Город Варшава.', uk: 'Місто Варшава.', pl: 'Miasto Warszawa.', de: 'Die Stadt ist Warschau.' } },
   { id: 'reset-all', kind: 'action', scene: 'review', expect: ['custom:start_over'], text: { en: 'Reset everything.', ru: 'Сбрось всё.', uk: 'Скинь усе.', pl: 'Zresetuj wszystko.', de: 'Setze alles zurück.' } },
 ];
 
 export interface Phrase extends Omit<PhraseSpec, 'text'> { language: Language; text: string; key: string }
 
-/** The replay set: every spec said in every language, 24 phrases in each of the five. */
+/** The replay set: every spec said in every language, 30 phrases in each of the five. */
 export const PHRASES: readonly Phrase[] = LANGUAGES.flatMap(language => PHRASE_SPECS.map(({ text, ...spec }) => ({ ...spec, language, text: text[language], key: `${language}:${spec.id}` })));
 export const UNSEEN_PHRASES: readonly Phrase[] = LANGUAGES.flatMap(language => UNSEEN_SPECS.map(({ text, ...spec }) => ({ ...spec, language, text: text[language], key: `${language}:${spec.id}` })));

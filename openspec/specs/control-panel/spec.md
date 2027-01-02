@@ -4754,7 +4754,7 @@ When an app has no saved publisher, Publish SHALL show the first available publi
 
 ### Requirement: Display distinguishes loading from unavailability
 
-The Display dropdown SHALL show a disabled Refreshing state while the selected app's saved choice, screen inventory or plugin-provider inventory is loading. It SHALL preserve a genuinely unavailable saved choice once loading finishes.
+The Display dropdown SHALL show a disabled Refreshing state while the selected app's saved choice, screen inventory or plugin-provider inventory is loading, and while a saved display provider is missing only from plugins read during a Rebuild or Update. It SHALL preserve a genuinely unavailable saved choice once loading finishes, without choosing or saving another.
 
 #### Scenario: Display inventory refresh
 - **WHEN** the person refreshes the display inventory for an app with a saved display
@@ -4763,6 +4763,11 @@ The Display dropdown SHALL show a disabled Refreshing state while the selected a
 #### Scenario: Provider discovery is delayed
 - **WHEN** a connected saved display's provider inventory has not yet arrived
 - **THEN** Display remains disabled and reads Refreshing until the inventory settles, then shows the connected display
+
+#### Scenario: Provider missing while plugins rebuild
+- **WHEN** plugins rebuild and the saved display provider is missing from the plugin list read meanwhile
+- **THEN** Output is disabled and reads Refreshing, and Start does not call the provider not available
+- **AND** once the rebuild has ended and the plugins are read again, Output shows the saved provider, or its name followed by (not available) when it is still missing
 
 ### Requirement: Status bar uses the page inset
 
@@ -7159,3 +7164,51 @@ On Settings and Plugins, a background redraw SHALL keep a control that is in use
 - **WHEN** a background read requests a redraw and a different saved value has changed
 - **THEN** the same dropdown stays open and the person can pick an item
 - **AND** the changed value is shown after the dropdown closes, without overwriting it with the old value
+
+### Requirement: Header run controls follow the running app
+
+While an app runs, the Apps header's Stop, Pause, capture and status SHALL belong to that app and act on it, whichever app, tab or nothing is selected; when nothing runs they SHALL belong to the selected app. Stop's tooltip and the status tooltip SHALL name the running app, without adding header text. Stop SHALL stay disabled while the app launches and SHALL be enabled once it runs. A selected app's Start blocker SHALL disable only its own Start while nothing runs, never the running app's Stop.
+
+#### Scenario: Another app is selected while one runs
+- **WHEN** UI Kit runs and Voice Assistant is selected, on any of its tabs
+- **THEN** the header shows an enabled Stop with the tooltip Stop UI Kit, an enabled Pause, the capture button and UI Kit's status, and the green dot stays on UI Kit in the list
+
+#### Scenario: Stop from another app
+- **WHEN** the person presses Stop with another app selected
+- **THEN** the running app stops, the selection stays where it is, and the header shows the selected app's Start with its own blocker if it has one
+
+#### Scenario: The running app is launching
+- **WHEN** an app launches while another app is selected
+- **THEN** its Stop stays disabled until the app runs
+
+### Requirement: Input keeps a saved Hands while plugins rebuild
+
+When the plugin facts read while a Rebuild or Update ran would hide a saved Hands choice that the plugins read before the rebuild listed, Input SHALL keep Hands checked, disabled and reading Refreshing until the plugins are read again after the rebuild. A Hands hidden before the rebuild too SHALL stay hidden, with Input enabled. The saved choice SHALL NOT change meanwhile.
+
+#### Scenario: Hand availability read during a rebuild
+- **WHEN** plugins rebuild and the hand availability read meanwhile says Hands does not run on the app's platform
+- **THEN** Input keeps Hands checked, is disabled and reads Refreshing, and once the plugins are read after the rebuild it lists Hands again or leaves it out where it really cannot run
+
+#### Scenario: Hands hidden before the rebuild
+- **WHEN** plugins rebuild for a Browser app with Hand input saved whose tracker runs natively only
+- **THEN** Input keeps listing Mouse and Keyboard without Hands, enabled, during and after the rebuild
+
+### Requirement: The Hands tab stays as it was while plugins rebuild
+
+While a Rebuild or Update runs, and until the plugins are read again after it, the Apps page SHALL show or leave out an app's Hands tab as the plugins read before the rebuild decided, even when the hand availability read meanwhile lacks the tracker being rebuilt. The tab's controls SHALL stay as they were unless their own data is missing.
+
+#### Scenario: Desktop app during a rebuild
+- **WHEN** plugins rebuild and the hand availability read meanwhile lacks a Desktop app's tracker
+- **THEN** the Hands tab stays where it was, with its preset menu as before
+
+#### Scenario: Browser app with a native-only tracker during a rebuild
+- **WHEN** plugins rebuild for a Browser app with Hand input saved whose tracker runs natively only
+- **THEN** no Hands tab appears during or after the rebuild
+
+### Requirement: The Hands preset status reads Refreshing while plugins rebuild
+
+When the Hands preset status read while a Rebuild or Update ran finds the preset's hand mesh plugin missing (Unavailable or Prerequisite), the Hands tab SHALL show the status as Refreshing, in a neutral tone, unless the status read before the rebuild said the same. The status SHALL be read again as soon as the rebuild ends, and then show what that read says.
+
+#### Scenario: Hand mesh plugin rebuilt
+- **WHEN** plugins rebuild and the preset status read meanwhile cannot find the preset's hand mesh program
+- **THEN** the status reads Refreshing, never Unavailable, and once the rebuild ends it reads Ready again, or Unavailable where the plugin is really gone

@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PREPARATION, preparationFor, wifiOnly } from '@xr-build/pc-checks/engine';
+import { diagnosticText } from './debug-test-diagnostics.ts';
 import type { Job } from './jobs.ts';
+import { environmentPair, type EnvironmentPackage } from './environment-preparation.ts';
 import type { TestPrerequisite } from '../ui/shared/models/debug-tests.ts';
 
 type StartedJob = Omit<Job, 'lines'>;
@@ -13,7 +15,7 @@ export type PreparedExe = { file: string; id: string; size: number; mtime: numbe
  * What a check is handed at Play, each item ready under Prerequisites for this very selection; `recording`, the newest
  * kept Camera recording's folder, comes from the test results rather than from a preparation.
  */
-export type Prepared = { copy?: PreparedCopy; package?: PreparedPackage; exe?: unknown; recording?: string };
+export type Prepared = { copy?: PreparedCopy; package?: PreparedPackage; exe?: unknown; recording?: string; environmentPackages?: { color: EnvironmentPackage; hdr: EnvironmentPackage } };
 /** A row's name. A step that runs over Wi-Fi alone ends on the Wi-Fi row, so it says how that Quest is connected. */
 const labelOf = (id: string, selection: PreparationSelection) => id === 'quest-wifi' && wifiOnly(selection.check, selection.part) ? 'Quest connected over Wi-Fi' : PREPARATION[id as keyof typeof PREPARATION] ?? id;
 
@@ -26,6 +28,7 @@ export type PreparationPorts = {
   packageInputs(): Promise<string>;
   copy(app: string, log: Log): Promise<PreparedCopy>;
   build(log: Log): Promise<PreparedPackage>;
+  buildEnvironment?(app: string, source: string, pair: string, variant: 'color' | 'hdr', log: Log, signal: AbortSignal): Promise<EnvironmentPackage>;
   sha256(file: string): Promise<string | null>;
   /** The one Quest on the cable, or why there is none. */
   quest(): Promise<{ serial: string } | { problem: string }>;
@@ -36,12 +39,12 @@ export type PreparationPorts = {
   setUpWifi(log: Log): Promise<void>;
   /** Reads the installed package the executable belongs to, as the Installed package check uses it. */
   identify(file: string): Promise<unknown>;
-  job(title: string, work: (log: Log) => Promise<void>): StartedJob | Promise<StartedJob>;
+  job(title: string, work: (log: Log, signal?: AbortSignal) => Promise<void>): StartedJob | Promise<StartedJob>;
 };
-type Kept = { copies: { [app: string]: PreparedCopy & { source: string; copy: string } }; package?: PreparedPackage & { inputs: string } };
+type Kept = { copies: { [app: string]: PreparedCopy & { source: string; copy: string } }; package?: PreparedPackage & { inputs: string }; environments?: Record<string, { source: string; inputs: string; pair: string; color?: EnvironmentPackage; hdr?: EnvironmentPackage }> };
 export type PreparationSelection = { check: string; platform: string; part: string; app: string; exe?: PreparedExe | null };
 export type Verb = NonNullable<TestPrerequisite['verb']>;
-const TITLES: { [id: string]: string } = { 'app-copy': 'Prepare the test copy', 'test-package': 'Build the test app package', 'test-install': 'Install the test app on the Quest', exe: 'Verify the Windows executable', 'quest-wifi': 'Set up Wi-Fi to the Quest' };
+const TITLES: { [id: string]: string } = { 'app-copy': 'Prepare the test copy', 'test-package': 'Build the test app package', 'test-install': 'Install the test app on the Quest', exe: 'Verify the Windows executable', 'quest-wifi': 'Set up Wi-Fi to the Quest', 'environment-color-package': 'Build the Color package', 'environment-hdr-package': 'Build the HDR package' };
 /** The Quest rows: each reads or changes the Quest, so each follows the rows that need no headset. */
 export const QUEST_ROWS: readonly string[] = ['test-install', 'quest-wifi'];
 
@@ -98,6 +101,16 @@ export class TestPreparation {
       if (!running && await this.digest(kept.id, fresh) !== kept.copy) return missing('prepare', 'Changed since it was prepared');
       return { id, label, state: 'ready' };
     }
+    if (id === 'environment-color-package' || id === 'environment-hdr-package') {
+      if (!selection.app) return { id, label, state: 'blocked', detail: 'Choose an app under Run first' };
+      const current = await this.digest(selection.app, fresh), pair = record.environments?.[selection.app];
+      const variant = id === 'environment-color-package' ? 'color' : 'hdr', kept = pair?.[variant];
+      if (!pair || !kept) return missing('build', 'Not built');
+      if (!current || current !== pair.source || kept.source !== pair.source || kept.pair !== pair.pair) return missing('build', 'The app changed since');
+      if (pair.inputs !== await this.ports.packageInputs().catch(() => null)) return missing('build', 'Build inputs changed since');
+      if (await this.ports.sha256(kept.apk).catch(() => null) !== kept.sha256) return missing('build', 'The package file is missing or changed');
+      return { id, label, state: 'ready' };
+    }
     if (id === 'test-package') {
       const kept = record.package;
       if (!kept) return missing('build', 'Not built');
@@ -139,7 +152,8 @@ export class TestPreparation {
       if ('problem' in quest) throw new Error(quest.problem);
       await ports.install(quest.serial, this.read().package!, log);
     };
-    return ports.job(TITLES[id] ?? 'Prepare the test', async log => {
+    return ports.job(TITLES[id] ?? 'Prepare the test', async (log, parentSignal) => {
+      const signal = parentSignal ?? new AbortController().signal;
       if (id === 'app-copy') {
         const source = await ports.digest(selection.app);
         if (!source) throw new Error('The chosen app is no longer in the workspace.');
@@ -147,8 +161,26 @@ export class TestPreparation {
         if (!copied) throw new Error('Could not read the test copy.');
         this.write(record => { record.copies[selection.app] = { ...copy, source, copy: copied }; });
         this.digests.clear();
+      } else if (id === 'environment-color-package' || id === 'environment-hdr-package') {
+        const source = await ports.digest(selection.app);
+        if (!source) throw new Error('The chosen app is no longer in the workspace.');
+        const inputs = await ports.packageInputs();
+        let pair = this.read().environments?.[selection.app];
+        if (!pair || pair.source !== source || pair.inputs !== inputs) {
+          pair = { source, inputs, pair: environmentPair(source) };
+          this.write(record => { (record.environments ??= {})[selection.app] = pair!; });
+        }
+        const variant = id === 'environment-color-package' ? 'color' : 'hdr';
+        if (!ports.buildEnvironment) throw new Error('Environment package preparation is unavailable.');
+        const built = await ports.buildEnvironment(selection.app, source, pair.pair, variant, log, signal);
+        signal.throwIfAborted();
+        if (await ports.packageInputs() !== inputs) throw new Error('Build inputs changed during preparation.');
+        this.write(record => { const current = record.environments?.[selection.app]; if (current?.pair === built.pair && current.source === built.source) current[variant] = built; });
       } else if (id === 'test-package') {
-        const inputs = await ports.packageInputs(), built = await ports.build(log);
+        const inputs = await ports.packageInputs(), built = await ports.build(log).catch(error => {
+          const reason = diagnosticText((error as Error).message).replace(/^Headset package did not finish:\s*/i, '');
+          throw new Error(`Package build failed: ${reason}`, { cause: error });
+        });
         this.write(record => { record.package = { ...built, inputs }; });
         if (!('problem' in await ports.quest().catch(() => ({ problem: '' })))) await install(log);
         else log('Connect the Quest by USB, then Install it.');
@@ -168,6 +200,8 @@ export class TestPreparation {
     const record = this.read(), ids = preparationFor(selection.check, selection.platform, selection.part), prepared: Prepared = {};
     if (ids.includes('app-copy') && record.copies[selection.app]) { const { source: _source, copy: _copy, ...copy } = record.copies[selection.app]; prepared.copy = copy; }
     if (ids.includes('test-package') && record.package) { const { inputs: _inputs, ...built } = record.package; prepared.package = built; }
+    const pair = record.environments?.[selection.app];
+    if (ids.includes('environment-color-package') && pair?.color && pair.hdr) prepared.environmentPackages = { color: pair.color, hdr: pair.hdr };
     if (ids.includes('exe') && this.identified && this.identified.exe.id === selection.exe?.id) prepared.exe = this.identified.found;
     return prepared;
   }

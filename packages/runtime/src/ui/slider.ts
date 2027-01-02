@@ -145,9 +145,13 @@ export class Slider extends Control {
     return this.steps ? Math.round(this.value * (this.steps - 1)) : 0;
   }
 
-  private showStatus(): void {
-    this.status.set(this.labels ? this.labels[this.step] : this.steps ? `Step: ${this.step + 1} / ${this.steps}` : `Value: ${this.value.toFixed(2)}`);
+  /** Writes the status line: the step's name, or the position ("5 of 10" above the control, "Step: 5 / 10" under it). */
+  showStatus(): void {
+    const above = this.titleLayout === 'above';
+    this.status.set(this.labels ? this.labels[this.step] : this.steps ? (above ? `${this.step + 1} of ${this.steps}` : `Step: ${this.step + 1} / ${this.steps}`) : (above ? this.value.toFixed(2) : `Value: ${this.value.toFixed(2)}`));
   }
+
+  protected override titleLayoutChanged(): void { this.showStatus(); }
 
   /** Moves to the value under local x; emits change (and a tick per step). */
   private moveTo(x: number, source: SliderMode): void {

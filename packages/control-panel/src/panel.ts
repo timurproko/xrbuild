@@ -895,7 +895,7 @@ export class Panel {
     this.jobs.on('line', (j: Job, text: string) => events.emit('job-line', { id: j.id, instance: j.instance, text }));
     this.runner.on('state', (s) => {
       // A call still in flight belongs to the run that made it.
-      if (s.phase === 'idle' || s.phase === 'stopping') this.retireHeadset?.();
+      if (s.phase === 'idle' || s.phase === 'stopping') { this.retireHeadset?.(); void this.screenshotFeature?.video.endBrowserRun(); }
       if (s.phase === 'idle') this.appAi.abort();
       if (s.phase === 'idle') { this.endRun(); void this.stopMesh().catch(() => { this.meshStatus = 'Skeleton fallback: mesh child cleanup failed'; }); }
       this.syncNativeHandObserver(s);
@@ -1885,7 +1885,7 @@ export class Panel {
   /** The Run declarations of the platforms discovered now: the built-ins and each available owner's checked one. */
   runRegistry(): RunRegistry { return runRegistryOf(this.packagers.found); }
 
-  packageBuild(p: Project, body: { version?: string; confirm?: string[] } & RunAdmission): Promise<Job> {
+  packageBuild(p: Project, body: import('./features/packaging/contracts.ts').PackageBuildRequest): Promise<Job> {
     return buildPackage(packagingBuildPort(this), p, body);
   }
 
@@ -3033,7 +3033,7 @@ export class Panel {
         const headsetRun = rest[0] === 'headset-run';
         const platform = headsetRun ? 'Headset' : 'Browser';
         const parse = (raw: unknown) => {
-          const body = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[]; lane?: string; attempt?: string }>(raw, headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps', 'lane', 'attempt'] : ['mode', 'token']);
+          const body = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[]; lane?: string; testEnvironment?: string; attempt?: string }>(raw, headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps', 'lane', 'attempt', 'testEnvironment'] : ['mode', 'token']);
           if (headsetRun && !isHeadsetConnection(body.connection)) throw new HttpError(400, 'connection must be cable or wifi');
           if (body.attempt !== undefined && (!headsetRun || typeof body.attempt !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(body.attempt))) throw new HttpError(400, 'attempt must be an id of a headset launch');
           if (body.mode !== 'dev' && body.mode !== 'built') throw new HttpError(400, 'standalone preview mode must be built or dev');
@@ -3048,9 +3048,10 @@ export class Panel {
         await this.afterRunShutdown(req);
         const door = this.launches.begin(p.id, platform, req);
         try {
-        const parsed = parse(await door.guard(readJson(req))), { receipt, token, connection, clickedAt, sentAt, clientSteps, lane, runMode, attempt: attemptId } = parsed;
+        const parsed = parse(await door.guard(readJson(req))), { receipt, token, connection, clickedAt, sentAt, clientSteps, lane, testEnvironment, runMode, attempt: attemptId } = parsed;
         door.action = actionOf(parsed);
         const attempt = attemptId === undefined ? undefined : this.launchAttempt(attemptId, p.id, true);
+        if (testEnvironment !== undefined && (!headsetRun || !this.testLaunchOwner() || !isTestCopy(p.id) || !['color', 'studio', 'overcast', 'coast'].includes(testEnvironment))) throw new HttpError(400, 'Invalid test Environment');
         if (headsetRun) this.metaBrowserOnly = lane === 'meta-browser' && this.debugTestHeld;
         const previewToken = typeof token === 'string' && /^[a-zA-Z0-9-]{16,80}$/.test(token) ? token : randomUUID();
         const timing = headsetRun ? new HeadsetRunTiming(clickedAt, trace?.received, trace?.wall, sentAt, clientSteps) : undefined;
@@ -3076,7 +3077,7 @@ export class Panel {
           }
           door.enter('admission');
           const admitted = { settings: await door.guard(headsetStep(timing, 'Run receipt admitted', () => this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt }))), clientPort: this.previewRequester(req),
-            launch: door, ...(headsetRun ? { connection: connection as HeadsetConnection, timing, preflightChecked: true } : {}) };
+            launch: door, ...(headsetRun ? { connection: connection as HeadsetConnection, timing, preflightChecked: true, ...(testEnvironment ? { testEnvironment: testEnvironment as 'color' | import('@app/runtime/core').EnvironmentPresetId } : {}) } : {}) };
           const unlessCancelled = () => { if (attempt?.cancelled) throw new LaunchStopped('The launch was cancelled before it started.'); };
           unlessCancelled();
           const launch = (ctx?: JobContext) => {
@@ -3229,6 +3230,16 @@ export class Panel {
         writerPid: () => this.runner.videoWriterPid(),
         start: (file, format, owner, fileId) => this.runner.startHostVideo(file, format, owner, fileId),
       },
+      videoBrowser: {
+        availability: () => this.runner.browserVideoAvailability(),
+        owner: () => this.runner.browserVideoOwner(),
+        writerPid: () => process.pid,
+        start: (file, format, owner, fileId) => this.runner.startBrowserVideo(file, format, owner, fileId, async () => {
+          const [host, offer] = await Promise.all([resolvedHostFreshness(this.repo, this.workspace), this.videoFormats.offered()]);
+          if (!host.exists) throw new Error(host.hostProblem ?? 'The display host is not built.');
+          return { exe: path.join(path.dirname(host.exe), 'ffmpeg.exe'), vendor: offer.vendor };
+        }),
+      },
       videoFormat: () => this.recorderFormat(),
       videoFormats: async () => {
         const refused = this.runner.videoRefusal();
@@ -3327,6 +3338,7 @@ export class Panel {
 
   beginDisposal(): void {
     this.disposing = true;
+    void this.screenshotFeature?.video.endBrowserRun('The panel closed before the recording was stopped.');
     this.clearHeadsetWarm();
     this.rebuild.closeKeeper();
     this.appAi.close();
@@ -3356,6 +3368,7 @@ export class Panel {
     this.retryHeadsetTab = null;
     if (this.runner.busy) await this.runner.stop();
     else await retryTab?.();
+    await this.screenshotFeature?.video.endBrowserRun('The panel closed before the recording was stopped.');
     await within(Promise.all([this.headsetCleanup, this.headsetWarmDrain]), 3_200, 'Headset cleanup').catch(() => {});
     // After the runner stop, so a preview folder that cannot be removed never skips the headset's sensor hand-back.
     await previewModels?.then(folder => fs.rm(path.dirname(folder), { recursive: true, force: true, maxRetries: 3 }), () => {}).catch(error => log(`[panel] Shutdown: preview cleanup failed: ${(error as Error).message}`));

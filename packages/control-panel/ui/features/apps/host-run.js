@@ -1,13 +1,13 @@
 // Apps page script: host-run.
 import { restartReason } from '../console/status-bar.js';
-import { appRunStatusLabel, runHasFrames } from './app-run-header.js';
+import { appRunPresentation, appRunStatusLabel, runHasFrames } from './app-run-header.js';
 import { setRunControlTarget } from '../../design-system/run-control-target.ts';
 import { runDotPhase, setHeaderRunStatus as setRunStatus } from '../shell/run-status.js';
 import { $, state } from './core.js';
 import { action, activity, api, statusBar } from './api.js';
 import { renderProjects } from './projects-list.js';
 import { runPresetMenu } from './run-params.js';
-import { selected, syncHandPresetBadges } from './detail.js';
+import { projectById, selected, syncHandPresetBadges } from './detail.js';
 import { renderStatsDock } from './debug.js';
 
 
@@ -19,6 +19,16 @@ export function renderPanelFreshness() {
   statusBar.set('restart', { needed: !!state.panel?.outdated, reason: restartReason(state.panel) });
 }
 
+
+/**
+ * The app a run belongs to while one runs, whichever app is selected (null when none runs, or for Debug's background scene):
+ * the header's controls are its controls. The page's own Play reads no name until the panel answers, so the list names it.
+ */
+export function runningApp() {
+  const r = state.run;
+  if (!appRunPresentation(r)) return null;
+  return { id: r.projectId, name: r.projectName || projectById(r.projectId)?.manifest?.name || r.projectId };
+}
 
 /** The running app's bulb in the list: the same caption and colour as the header's run status (starting, running, stopping). */
 export function runPhase() {
@@ -64,7 +74,7 @@ export function renderRun() {
   // Keep the idle Ready caption and its reserved slot visible while state arrives.
   setRunControlTarget(runState?.closest('[data-panel-run-control]'), r?.projectId ? JSON.stringify([r.projectId, r.startedMs]) : null, runHasFrames(r));
   if (runState) runState.hidden = false;
-  if (runState) setRunStatus(runState, appRunStatusLabel(r, s));
+  if (runState) setRunStatus(runState, appRunStatusLabel(r, s), runningApp()?.name);
   renderStatsDock(running ? (r.headset && !r.headset.frameReady ? null : s) : null);
   syncRunDot();
   syncHandPresetBadges();

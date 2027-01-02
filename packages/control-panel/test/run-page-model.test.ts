@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BASELINE_DISABLED_PROVIDER, BASELINE_FIELDS } from './fixtures/run-model-baseline.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
-import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runView } from '../ui/shared/models/run-page-model.ts';
+import { pageRunRegistry, runEditEffects, runFactsPending, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runView } from '../ui/shared/models/run-page-model.ts';
 import { BUILTIN_RUN_DECLARATIONS, RESERVED_RUN_MARKERS } from '../ui/shared/models/platform-declarations.ts';
 import { runFieldValues } from '../ui/shared/models/run-settings-state.ts';
 import { RESERVED_RUN_MARKERS as SERVER_MARKERS, runRegistryOf } from '../src/run-declarations.ts';
@@ -224,4 +224,16 @@ test('until the facts are known, a saved Hands still shows checked under its own
   const view = runView(registry, { manifest: { kind: 'app', target: 'webxr', inputs: ['mouse', 'hand'] }, facts: { handsAvailable: false } })!;
   const inputs = runFieldViews(view, { factsPending: true }).find(f => f.id === 'inputs')!;
   assert.deepEqual([inputs.value, inputs.options], [['mouse', 'hand'], [{ value: 'mouse', label: 'Mouse' }, { value: 'keyboard', label: 'Keyboard' }, { value: 'hand', label: 'Hands' }]]);
+});
+
+test('while plugins rebuild, facts that hide a saved Hands stay pending, so Input keeps it and reads Refreshing', () => {
+  const hidden = runView(registry, { manifest: { kind: 'app', inputs: ['mouse', 'hand'] }, facts: { handsAvailable: false } })!;
+  const offered = runView(registry, { manifest: { kind: 'app', inputs: ['mouse', 'hand'] }, facts: { handsAvailable: true } })!;
+  assert.deepEqual([runFactsPending(hidden, { loaded: true, rebuilding: true }), runFactsPending(hidden, { loaded: true, rebuilding: false }),
+    runFactsPending(offered, { loaded: true, rebuilding: true }), runFactsPending(offered, { loaded: false, rebuilding: false })], [true, false, false, true]);
+  const inputs = runFieldViews(hidden, { factsPending: runFactsPending(hidden, { loaded: true, rebuilding: true }) }).find(f => f.id === 'inputs')!;
+  assert.deepEqual([inputs.value, inputs.refreshing], [['mouse', 'hand'], true]);
+  // Facts read before the rebuild that hid Hands too (Browser with a native-only preset) leave it hidden, not Refreshing.
+  assert.deepEqual([runFactsPending(hidden, { loaded: true, rebuilding: true, settled: { handsAvailable: true } }),
+    runFactsPending(hidden, { loaded: true, rebuilding: true, settled: { handsAvailable: false } })], [true, false]);
 });

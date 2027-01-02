@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { CPU_PACKAGE_REASON } from '../src/hand-package-support.ts';
-import { handPresetBadge, handPresetReadiness } from '../ui/shared/models/hand-preset-status.ts';
+import { handPresetBadge, handPresetReadiness, rebuildReadiness } from '../ui/shared/models/hand-preset-status.ts';
 import { handPresetStatusFixture } from './hand-preset-status.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
@@ -29,6 +29,15 @@ test('only the matching run’s provider can turn Ready into green Running', () 
     assert.equal(badge({}, { ...run, status: { handState, handsHz: 0 } }).label, label);
   }
   assert.equal(badge(applied).label, 'Running');
+});
+
+test('a status read while plugins rebuild reads Refreshing where it misses the mesh plugin, unless it did before the rebuild', () => {
+  const missing = handPresetReadiness({ choice: { selected: mesh }, plugins: [] }), ready = handPresetReadiness(withMesh);
+  assert.equal(missing.label, 'Unavailable');
+  assert.deepEqual(rebuildReadiness(missing, ready), { label: 'Refreshing', tone: 'neutral', tip: 'Plugins are rebuilding' });
+  assert.equal(rebuildReadiness(missing, null)?.label, 'Refreshing', 'a page opened during the rebuild');
+  assert.equal(rebuildReadiness(missing, missing), missing, 'unavailable before the rebuild too');
+  assert.equal(rebuildReadiness(ready, missing), ready);
 });
 
 test('the tracker status text from the host replaces the generic waiting tip (XR2-454)', () => {

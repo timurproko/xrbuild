@@ -5,16 +5,17 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { VOICE_CLIP } from './voice-clip.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 test('approved Models dialog requires acceptance and keeps settings available while the fixture downloads', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const voice = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/app.json'), 'utf8'));
   const f = await componentSettingsFixture(t, { launcher: { inputs: ['mouse', 'keyboard'], componentLibraries: voice.componentLibraries }, libraries: { 'voice-assistant': voice.componentLibrary } });
-  const data = await fs.readFile(path.join(REPO, 'embedded/projects/core/voice-assistant/test/speech/clips/en-color-blue.wav'));
+  const { data } = VOICE_CLIP;
   const url = 'https://huggingface.co/test/recorded-english';
-  const file = { id: 'speech-en-ru-uk', url, path: 'speech-models/en-color-blue.wav', size: 61518,
-    sha256: '5bc09bf170d94138bb20cefd6b2bef8da91d24085ba4f7e789f0d38a62c41086', license: 'fixture', languages: ['en', 'ru', 'uk'] };
+  const file = { id: 'speech-en-ru-uk', url, path: 'speech-models/en-color-blue.wav', size: VOICE_CLIP.size,
+    sha256: VOICE_CLIP.sha256, license: 'fixture', languages: ['en', 'ru', 'uk'] };
   const catalogue = path.join(f.core, 'embedded/projects/core/voice-assistant/voice-files.json');
   await fs.mkdir(path.dirname(catalogue), { recursive: true });
   await fs.writeFile(catalogue, JSON.stringify({ version: 1, files: [file] }));

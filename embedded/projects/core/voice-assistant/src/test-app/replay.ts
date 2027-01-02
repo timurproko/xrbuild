@@ -33,6 +33,8 @@ function observe(action: CheckedAction, before: (id: string) => unknown, expecte
 export function observeChecked(result: CheckResult, before: (id: string) => unknown, expected: readonly string[]): string[] {
   const seen = result.actions.map(action => observe(action, before, expected));
   for (const ambiguity of result.ambiguous) seen.push(`ambiguous:${ambiguity.candidates.map(c => c.id).sort().join('|')}`);
+  // What cannot be taken back runs only on its own words: the model's call for it is refused, and shown as such.
+  for (const refusal of result.refused) if (refusal.code === 'guarded') seen.push('guarded');
   return seen;
 }
 

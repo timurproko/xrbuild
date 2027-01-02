@@ -17,6 +17,7 @@ test('scoped workspace builds retain the embedded-product storage boundary', asy
   assert.deepEqual(plan.projects, []); assert.match(plan.problems.join('; '), /outside embedded/);
 });
 
+const noLibraries = async () => {}; // Native library refresh has its own tests.
 // Fake executable files and synchronous probe output; configure/build are intercepted, never executed.
 test('Update host and plugin builds reuse the checked bundled CMake despite competing PATH installations', { skip: process.platform !== 'win32' }, async t => {
   // Configure commands use canonical paths, not a possible 8.3 TEMP alias.
@@ -69,29 +70,29 @@ test('Update host and plugin builds reuse the checked bundled CMake despite comp
       await fs.writeFile(path.join(output, output.endsWith('Release') ? 'app-host.exe' : 'xrb_fixture.dll'), 'synthetic binary');
     }
   } };
-  assert.deepEqual(await rebuildForUpdate(core, workspace, ctx), ['app-host', 'fixture']);
+  assert.deepEqual(await rebuildForUpdate(core, workspace, ctx, 'all', probeDesktopTools, noLibraries), ['app-host', 'fixture']);
   assert.ok(calls.some(call => call.args.includes(path.join(core, 'native/host'))));
   assert.ok(calls.some(call => call.args.includes(path.join(workspace, 'plugins/fixture'))));
   assert.equal(await updatedOutputsReady(core, `${workspace}/.`, 'all'), true, 'canonical aliases select the same verified outputs');
   const workspaceB = path.join(root, 'user-b'); await fs.mkdir(workspaceB);
   assert.equal(await updatedOutputsReady(core, workspaceB, 'core'), false, 'A cannot prove B has a host');
   calls.length = 0;
-  assert.deepEqual(await rebuildForUpdate(core, workspaceB, ctx, 'workspace'), ['app-host'], 'even a scoped retry repairs a missing host');
+  assert.deepEqual(await rebuildForUpdate(core, workspaceB, ctx, 'workspace', probeDesktopTools, noLibraries), ['app-host'], 'even a scoped retry repairs a missing host');
   assert.ok(calls.some(call => call.args.includes(path.join(core, 'native/host'))));
   assert.equal(await updatedOutputsReady(core, workspaceB, 'core'), true);
   await fs.unlink((await resolvedHostFreshness(core, workspaceB, true)).exe);
   assert.equal(await updatedOutputsReady(core, workspaceB, 'core'), false, 'a receipt cannot hide deleted native output');
   calls.length = 0;
-  assert.deepEqual(await rebuildForUpdate(core, workspace, ctx), ['fixture']);
+  assert.deepEqual(await rebuildForUpdate(core, workspace, ctx, 'all', probeDesktopTools, noLibraries), ['fixture']);
   assert.ok(calls.every(call => !call.args.includes(path.join(core, 'native/host'))), 'host-current retry still uses validated tools for plugins');
   await write('core/embedded/plugins/bundled/xrb-plugin.json', JSON.stringify({ title: 'Bundled', type: 'input', version: '1.0.0' }));
   await write('core/embedded/plugins/bundled/CMakeLists.txt', 'project(bundled_plugin)');
   await fs.writeFile(path.join(workspace, 'plugins/fixture/xrb-plugin.json'), '{invalid refused workspace source');
   calls.length = 0;
-  assert.deepEqual(await rebuildForUpdate(core, workspace, ctx, 'core'), ['bundled']);
+  assert.deepEqual(await rebuildForUpdate(core, workspace, ctx, 'core', probeDesktopTools, noLibraries), ['bundled']);
   assert.ok(calls.some(call => call.args.includes(path.join(core, 'embedded/plugins/bundled'))));
   assert.ok(calls.every(call => !call.args.some(arg => arg.startsWith(path.join(workspace, 'plugins')))), 'core scope never consumes refused workspace plugin source');
   compatible = false; calls.length = 0;
-  await assert.rejects(rebuildForUpdate(core, workspace, ctx), /Desktop build tools are not ready/);
+  await assert.rejects(rebuildForUpdate(core, workspace, ctx, 'all', probeDesktopTools, noLibraries), /Desktop build tools are not ready/);
   assert.equal(calls.length, 0, 'no unvalidated fallback when the supported installation disappears');
 });

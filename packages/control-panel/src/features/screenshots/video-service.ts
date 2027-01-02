@@ -22,6 +22,7 @@ export interface VideoPorts {
   userRoot?: string;
   run(): ScreenshotRun;
   host: VideoHostPort;
+  browser?: VideoHostPort;
   /** The video format chosen in the Recorder's settings, read each time a clip starts. */
   format(): Promise<VideoFormat>;
   /** The formats this PC's GPU records; a clip is refused in any other, whoever chose it. Left out, every format is tried. */
@@ -61,6 +62,7 @@ export class VideoService {
 
   private unavailable(run: ScreenshotRun): string | null {
     if (run.phase !== 'running' || !run.projectId || !run.platform) return 'Start an app first: there is nothing to record.';
+    if (run.platform === 'browser' && this.ports.browser) return this.ports.browser.availability();
     return UNAVAILABLE[run.platform] ?? this.ports.host.availability();
   }
 
@@ -76,11 +78,12 @@ export class VideoService {
     const reason = this.unavailable(run);
     if (reason) throw new HttpError(409, reason);
     this.reserved = true;
-    try { return await this.begin(run, this.ports.host.owner(), format); } finally { this.reserved = false; }
+    const host = run.platform === 'browser' ? this.ports.browser! : this.ports.host;
+    try { return await this.begin(run, host, host.owner(), format); } finally { this.reserved = false; }
   }
 
-  private async begin(run: ScreenshotRun, owner: object | null, asked?: VideoFormat): Promise<VideoRecord> {
-    const sameRun = () => { if (this.ports.host.owner() !== owner) throw new HttpError(409, 'The run ended before the recording started.'); };
+  private async begin(run: ScreenshotRun, host: VideoHostPort, owner: object | null, asked?: VideoFormat): Promise<VideoRecord> {
+    const sameRun = () => { if (host.owner() !== owner) throw new HttpError(409, 'The run ended before the recording started.'); };
     const free = await this.ports.freeBytes(this.store.videoRoot).catch(() => null);
     sameRun();
     if (free === null) throw new HttpError(409, 'The free space where videos are kept could not be read, so recording was not started.');
@@ -91,12 +94,12 @@ export class VideoService {
     if (offered && !offered.includes(format)) throw new HttpError(409, `This PC cannot record ${VIDEO_FORMATS.find(f => f.value === format)?.label ?? format}.${offered.length ? ' Choose another video format in the Recorder settings.' : ' It records no video format.'}`);
     const app = run.projectId!.replace(/^bundled:/, 'bundled-').replaceAll('/', '-'), platform = run.platform!;
     // The record names the process that writes the clip (the display host) by id and start time, so a recovery waits for that writer, not for this panel.
-    const writer = this.ports.host.writerPid();
+    const writer = host.writerPid();
     if (!writer) throw new HttpError(409, 'The display host is not running.');
     const writerStart = await this.store.startOf(writer);
     const record = await this.store.begin({ app, appName: run.projectName ?? run.projectId!, platform, width: 0, height: 0, owner: writer, ...(writerStart ? { ownerStart: writerStart } : {}) });
     let handle: HostClip;
-    try { sameRun(); handle = this.ports.host.start(this.store.filePath(record), format, owner, record.fileId!); } catch (error) {
+    try { sameRun(); handle = host.start(this.store.filePath(record), format, owner, record.fileId!); } catch (error) {
       await this.store.removeReservation(record).catch(() => {});
       throw error instanceof HttpError ? error : new HttpError(409, (error as Error).message);
     }
@@ -115,7 +118,7 @@ export class VideoService {
       await Promise.race([current.done.catch(() => {}), new Promise(resolve => setTimeout(resolve, this.ports.closeMs ?? 20_000).unref?.())]);
       throw error instanceof HttpError ? error : new HttpError(409, (error as Error).message);
     } finally { clearTimeout(timer); }
-    if (current.settling) return current.done;
+    if (current.settling || current.phase === 'stopping') return current.done;
     current.phase = 'recording';
     current.startedAt = Date.now();
     current.timer = setInterval(() => { void this.watchDisk(current); }, this.ports.pollMs ?? 2000);
@@ -159,6 +162,18 @@ export class VideoService {
       } finally { if (this.current === current) this.current = null; }
     })();
     return current.settling;
+  }
+
+  /** A Browser run or panel closure stops only the writer that belongs to it. */
+  async endBrowserRun(reason = 'The app ended before the recording was stopped.'): Promise<void> {
+    const current = this.current;
+    if (!current || current.record.platform !== 'browser') return;
+    if (current.phase !== 'stopping' && current.phase !== 'saving') {
+      current.reason ??= reason;
+      current.phase = 'stopping';
+      current.handle.stop();
+    }
+    await current.done.catch(() => {});
   }
 
   /** Recovers clips whose writer has ended, only while no clip is being started or recorded here. */

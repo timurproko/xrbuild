@@ -9,12 +9,13 @@ import { APPEARANCE, stylesOf } from './observations.mjs';
 import { partsFor, selectedParts, stepsOf } from './parts.mjs';
 import { familyOf } from './splits.mjs';
 import { INPUT_VARIANTS } from './summaries.mjs';
+import { BROWSER_VISIBLE, EYE_WIDTH_QUESTIONS, RECONNECT_USB, UNPLUG_USB } from './dialog-copy.mjs';
+import { VOICE_STEPS } from './voice-check.mjs';
 
 const say = (start, flags = {}) => ({ start, ...flags });
 const skippable = start => say(start, { skip: true });
 const LINKS = { cable: 'Cable', wifi: 'Wi-Fi' };
 const STYLES = { realistic: 'Realistic', simple: 'Simple ray', off: 'Off' };
-const BROWSER_OPEN = 'Is the newly opened app visible and drawing?';
 
 const switchTo = mode => skippable(`switching live to ${mode}`);
 // Camera recording's one step: the recording's start, then its cue for each third (recordingCue), which a recorder that
@@ -25,8 +26,8 @@ const LISTS = {
   inputs(part) {
     const variant = INPUT_VARIANTS[partsFor('inputs').findIndex(p => p.id === part)], start = say(`${variant.name}: starting`);
     if (variant.controllers && !variant.hands) return [start, ...stylesOf(variant).flatMap(style => [say(`${STYLES[style]}: point at a button.`), say(`${STYLES[style]}: is the dot sharp?`)])];
-    if (variant.controllers) return [start, say('Put both controllers down and raise your hands.'), say('Pick up one controller and touch a button with your other hand.')];
-    return [start, say('Raise your hands, then press a controller trigger.')];
+    if (variant.controllers) return [start, say('Put down both controllers'), say('Hold one controller')];
+    return [start, say('Raise your hands'), say('Press a trigger')];
   },
   // A hand mesh preset asks for the Meta hands, the wrist edge and the fingers; a skeleton preset starts at its own fingers
   // question, so its list drops the two it never asks. Without the Meta hands, the comparisons are passed over.
@@ -34,27 +35,28 @@ const LISTS = {
     say(/^(Bend your fingers:|You should see skeleton hands:)/, { skip: true }),
     ...['left', 'right'].map(side => say(APPEARANCE.touch(side)))],
   mode: () => [say(`${MODE_PARTS[0].name}: starting`), skippable('Put on the headset. Can you see the room?'),
-    switchTo('VR'), switchTo('MR'), skippable('Did VR show the app background')],
+    switchTo('VR'), switchTo('MR'), skippable('Did VR show the app background'), skippable('Can you see the room again in MR?')],
   eyes: part => [say(`${LINKS[part]}: starting`), switchTo('VR'), switchTo('MR'), switchTo('VR'), switchTo('MR')],
   'webxr-hands'(part) {
-    if (part === 'browser') return [say('Browser: opening the app'), say(BROWSER_OPEN), skippable('Browser: recording Hands')];
+    if (part === 'browser') return [say('Browser: opening the app'), say(BROWSER_VISIBLE), skippable('Browser: recording Hands')];
     const link = LINKS[part];
     return [say(`${link}: starting`), skippable(`${link} MR: recording Hands`), switchTo('VR'), skippable(`${link} VR: recording Hands`), switchTo('MR')];
   },
-  wake: () => [say('Take the headset off and let it fall asleep.'), skippable('Is the headset off your head with its screen dark?'), say('The panel confirmed a draw.'),
+  wake: () => [say('Take the headset off and let it fall asleep.'), skippable('Is the screen dark?'), say('The panel confirmed a draw.'),
     skippable('Put the headset on. Does the app still draw?')],
-  headset: part => part === 'wifi' ? [say('Unplug the USB cable from the Quest')] : [],
-  launch: (part, { platform }) => platform === 'browser' ? [say(BROWSER_OPEN)] : [],
-  'headset-package': part => ({ library: [say('First launch: can you see the room')], offline: [say('Offline launch: can you see the room')] })[part] ?? [],
+  headset: part => part === 'wifi' ? [say(UNPLUG_USB)] : [],
+  launch: (part, { platform }) => platform === 'browser' ? [say(BROWSER_VISIBLE)] : [],
+  'headset-package': part => ['library', 'offline'].includes(part) ? [say('Can you see the room?'), say('Can you see your hands?')] : [],
+  'voice-microphone': () => VOICE_STEPS.map(({ question }) => say(question)),
   // One row for the whole test: each step's list follows the one before it (see substepTracker).
   connection: part => ({
     cable: [say('Cable: reading the Quest awake'), say('Cable: waiting for sleep'), say('Cable: waking the Quest'), say('Cable: Play with the cable in'), say('Put on the headset')],
     recovery: [say('Recovery: Cable'), say('Recovery: WiFi Play with the cable in'), skippable('Recovery: pressing the Disconnected')],
-    wifi: [say('Unplug the USB cable from the Quest'), say('Wi-Fi: waiting for sleep'), say('Wi-Fi: app open, nobody wearing it'), say('Put on the headset'), say('Wi-Fi: plug the USB cable back into the Quest')],
+    wifi: [say(/^(Unplug the USB cable|Is the USB cable unplugged)/), say('Wi-Fi: waiting for sleep'), say('Leave the headset off'), say('Put on the headset'), say(RECONNECT_USB)],
   })[part],
   'pointer-input': part => [say(`${stepsOf('pointer-input').find(p => p.id === part).name}: starting`), ...LIVE_STEPS[part].map(step => say(step.question))],
   record: part => part === 'capture' ? RECORDING : [],
-  eyewidth: part => part === 'visual' ? [say('Do thin edges, small text and your hand look the same')] : [],
+  eyewidth: part => part === 'visual' ? EYE_WIDTH_QUESTIONS.map(([, question]) => say(question)) : [],
 };
 
 /** The substeps of one step of a check, for the run's options (the platform decides App launch's). */
@@ -84,8 +86,6 @@ function substepTracker(check, options, report) {
   const send = () => { sizes.set(step, Math.max(1, list.length)); report(state()); };
   return {
     part(id) {
-      // App launch's own step inside WebXR Hands' Browser step is not one of WebXR Hands' steps, and Headset VR and MR
-      // begins its lane again for the lane's second saved Mode, which is the same step.
       if (id === step || !partsFor(check).some(part => part.id === id)) return;
       step = id; list = substepsFor(check, id, options); current = -1; relaunched = false; fixed = !list[0]?.lead;
       sizes = new Map(selectedParts(check, options.part).map(part => { const one = part.id ?? part; return [one, Math.max(1, one === id ? list.length : substepsFor(check, one, options).length)]; }));

@@ -15,7 +15,7 @@ import { debugRunValues, headsetCheckSource } from './headset-test-settings.mjs'
 import { headsetWear } from './headset-wear.mjs';
 import { gpuTraceLine, openGpuProfiler } from './gpu-profiler.mjs';
 import { liveSwitchUnavailableReason, renderChosen, renderDrawn, renderFaults, renderGaps, renderPatch, renderResults, renderSetting } from './render-results.mjs';
-import { dialogSettings } from './dialog-copy.mjs';
+import { BROWSER_VISIBLE, dialogSettings, EYE_WIDTH_QUESTIONS, UNPLUG_USB } from './dialog-copy.mjs';
 export { liveSwitchUnavailableReason, MODE_LANES, matrixResults, renderResults };
 import { HEADSET_LAUNCH_PARTS, PREPARATION, partsFor, platformsFor, questReason, selectedParts, stepAt, stepsOf, underSteps } from './parts.mjs';
 import { launchCheck } from './launch-steps.mjs';
@@ -40,12 +40,13 @@ import { captureInstalledPackage } from './installed-package.mjs';
 import { wakeCheck } from './wake.mjs';
 import { closeRunningApp, folderSize, keptRecording } from './camera-tests.mjs';
 import { connectionCheck, panelAdb } from './connection.mjs';
-import { YES_NO, yesNoOther, isYes } from './answers.mjs';
+import { YES_NO, isYes } from './answers.mjs';
 import { recordingsCheck } from './recordings-check.mjs';
 import { videoCheck } from './video-check.mjs';
 export { playClock, until } from './play-clock.mjs';
 import { until } from './play-clock.mjs';
 import { eyesCheck } from './eyes-check.mjs';
+import { environmentCheck } from './environment-check.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
 import { CAMERA_IMAGES, INPUT_VARIANTS, SETTLE_S, SHAKE_SYNC, SHAKE_VARIANTS, SMOOTHING, lowest, pacingSummary, phaseSummary, sampleTable, settledTimeline, signed,
   eyeWidthFaults, eyeWidthGaps, eyeWidthResults, inputsFaults, inputsGaps, inputsResults, presentGaps, presentResults, shakeResults, shakeSyncGap, RENDER_VARIANTS } from './summaries.mjs';
@@ -97,6 +98,7 @@ export const CHECKS = withSplits([
   { id: 'render', title: 'Headset Render variants', headsetRenderComparison: true, seconds: 2, about: s => `starts the test copy of the app on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s, then changes Anti-aliasing and Render scale while one copy runs`, minutes: 13 },
   { id: 'wake', title: 'Play on a sleeping headset', about: () => `lets the Quest fall asleep, presses Play over the cable without touching the headset, checks that Play wakes it and the app draws, then leaves the headset off with the app open until adb has read it asleep for a minute, at most 3 minutes, and reports whether the run is still going`, minutes: 4 },
   { id: 'headset-package', number: 16, title: 'Embedded Headset package', about: () => 'opens the prepared UI Kit package on the Quest, reopens it with Wi-Fi off and checks its server after 3 minutes off-head', minutes: 5 },
+  { id: 'environment', number: 38, debugOnly: true, title: 'VR Environment: Color and HDR', seconds: 8, minutes: 5, about: () => 'compares Color and HDR on the Quest with prepared packages and off-head frame readings' },
   { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 8, about: s => `starts in MR over cable with XR Build Dev and the Dev server, checks VR, then returns to MR; up to two minutes worn, with ${s} s per appearance`, minutes: 5 },
   { id: 'inputs', number: 18, title: 'Headset Hands and Controllers', seconds: 40, about: s => `starts the test copy of the app on the Quest three times (Hands only, Controllers only, Both), holding each for ${s} s while you pick up and put down controllers and raise your hands, and logs which hands, controllers and only-tracked controllers the session reported`, minutes: 6 },
   { id: 'installed-package', number: 19, title: 'Installed Windows package', seconds: 60, about: s => `runs the installed executable, waits for hands, then records ${s} s and its fresh host log`, minutes: 7 },
@@ -598,7 +600,7 @@ export class AppRun {
   }
 
   /** One lane of the Headset VR and MR matrix (mode-lane.mjs); `native` holds a page that keeps VR native instead of switching. */
-  runHeadsetLane(lane, seconds, step, options = {}) { return runLane(this, lane, seconds, step, { api, launchHeadset, sleep, movable, context, ...options }); }
+  runHeadsetLane(lane, seconds, step, options = {}) { return runLane(this, lane, seconds, step, { api, launchHeadset, sleep, movable, context, cleanup: work => execution.run({ ...context(), signal: context().play?.cleanup ?? context().signal }, work), ...options }); }
 
   /**
    * One Input choice on the Quest, by itself: the disposable app saves the ticks (`inputs`, the Display > Input list; null keeps
@@ -948,7 +950,7 @@ const RUNNERS = {
   },
   async launch(run, options, step) {
     const platform = options.platform ?? 'desktop';
-    if (platform !== 'headset') return launchCheck(run, options, { api, sleep, ask, begin, step, context, withRelaunch, movable, parts: selectedParts('launch', options.part), keep: !!options.keep }, { ...launchReadings, ...context().launchReadings });
+    if (platform !== 'headset') return launchCheck(run, options, { api, sleep, ask, begin, step, context, withRelaunch, movable, parts: selectedParts('launch', options.part), keep: !!options.keep, parentPart: options.check === 'webxr-hands' ? 'browser' : undefined }, { ...launchReadings, ...context().launchReadings });
     let previous = null;
     // Next ends this launch's wait for the app, so the step goes on with what the app had shown by then.
     const launch = async () => {
@@ -981,7 +983,7 @@ const RUNNERS = {
           if (Date.now() > deadline) throw new Error('The selected app did not become ready.');
           if (await next.pause(500)) break;
         }
-        if (platform === 'browser' && !isYes(await ask('Is the newly opened app visible and drawing?', YES_NO))) throw new Error('The new browser view was not confirmed.');
+        if (platform === 'browser' && !isYes(await ask(BROWSER_VISIBLE, YES_NO))) throw new Error('The new browser view was not confirmed.');
       }
       return next.moved();
     };
@@ -998,6 +1000,10 @@ const RUNNERS = {
     }
     return { results };
   },
+  async environment(run, options, step) {
+    return environmentCheck(run, options, { step, begin, withRelaunch, ask, answer: context().answer, signal: context().signal });
+  },
+
   async headset(run, options, step) {
     const seconds = Math.min(2, secondsOf('headset', options)), results = [];
     if (begin(options, 'cable')) {
@@ -1007,10 +1013,10 @@ const RUNNERS = {
     if (!begin(options, 'wifi')) return { results };
     step('starting Dev server on the Wi-Fi link while the USB cable is still connected.');
     const wifi = await withRelaunch(run, () => run.runOnHeadset('wifi', seconds, run.headsetSource, async next => {
-      step('unplug the USB cable from the Quest. Leave the headset on the same Wi-Fi as this PC.');
+      step(UNPLUG_USB);
       if (!context().answer) run.note(`Unattended run: waiting up to ${UNPLUG_WAIT_S} s for the cable to be unplugged.`);
       const waited = Date.now(), limit = (context().answer ? UNPLUG_ASKED_S : UNPLUG_WAIT_S) * 1000;
-      const count = countDown(limit / 1000, 'Still on the cable. Stopping.', { upTo: true, show: wait => context().instruction?.('Unplug the USB cable from the Quest', undefined, 'Unplug the USB cable from the Quest', undefined, wait) });
+      const count = countDown(limit / 1000, 'Still on the cable. Stopping.', { upTo: true, show: wait => context().instruction?.(UNPLUG_USB, undefined, UNPLUG_USB, undefined, wait) });
       for (;;) {
         const usb = await api(run.port, 'GET', '/api/headset/device?connection=cable');
         if (!usb.quest || usb.quest.transport !== 'usb') break;
@@ -1142,7 +1148,10 @@ const RUNNERS = {
       const row = await withRelaunch(run, () => run.runHeadsetLane(lane, Math.min(8, secondsOf('mode', options)), step, {
         measure: true,
         ready: context().answer ? async () => isYes(await ask('Put on the headset. Can you see the room?', YES_NO)) : null,
-        finish: context().answer ? () => ask('Did VR show the app background, and is the room visible again in MR?', YES_NO, { question: 'Did VR show the app and MR show the room again?' }) : null,
+        finish: context().answer ? async () => {
+          await ask('Did VR show the app background?', YES_NO);
+          await ask('Can you see the room again in MR?', YES_NO);
+        } : null,
       }));
       if (row.skipped) context().reading?.({ label: 'Output', skipped: true, link: lane.connection, server: lane.server });
       const missing = row.skipped ? [{ part: lane.id, text: row.skipped }] : row.measured ? [] : [{ part: null, text: row.gap ? `Frame times missing: ${row.gap}.` : 'Frame times missing.' }];
@@ -1353,7 +1362,7 @@ const CAMERA_RECORD = 6;
 async function trackerPreflight(run) {
   let host;
   try { host = await api(run.port, 'GET', '/api/host'); }
-  catch (error) { note(`The panel did not say which host and hand tracker builds it runs (${error.message}), so the check runs them as they are.`); return; }
+  catch (error) { run.note(`Using existing builds: ${error.message}`); return; }
   const rebuild = rebuildNeeded(host);
   if (rebuild) throw new Error(rebuild);
   run.note(trackerBuilds(host).length ? `Host: ${host.exe}, with a current hand tracker build.` : `Host: ${host.exe}; the panel lists no hand tracker build.`);
@@ -1582,9 +1591,7 @@ async function switchEyeWidth(run, mode) {
 }
 
 /**
- * The panel alternates Full and Panel itself, holding each for a few counted seconds, then asks one Yes or No whether thin
- * edges, small text and the hand looked the same at both. Other is for a look neither answer fits (shimmer, or a different
- * depth), which only the wearer can describe. Null in an unattended run, which asks nothing.
+ * The panel alternates Full and Panel before asking; it leaves the app at Panel for all three answers.
  */
 const EYE_WIDTH_LOOK_S = 6;
 async function askEyeWidthVerdict(run) {
@@ -1594,9 +1601,12 @@ async function askEyeWidthVerdict(run) {
     context().instruction?.(`Eye width ${EYE_WIDTH_NAMES[mode]}`, `Eye width ${EYE_WIDTH_NAMES[mode]}`);
     await countedPause(EYE_WIDTH_LOOK_S, 'Asking what you saw.', ms => run.sleep?.(ms) ?? new Promise(done => setTimeout(done, ms)));
   }
-  const reply = await ask('Do thin edges, small text and your hand look the same at both widths?',
-    yesNoOther('Shimmer or a different depth between the widths fits neither Yes nor No, and only the wearer can describe it.'));
-  return isYes(reply) ? 'The same at both widths' : reply === 'No' ? 'Different between the widths' : reply;
+  const replies = [];
+  for (const [label, question] of EYE_WIDTH_QUESTIONS) {
+    const reply = await ask(question, YES_NO);
+    replies.push(`${label}: ${isYes(reply) ? 'same' : 'different'}`);
+  }
+  return replies.join('; ');
 }
 
 /** One cue per third of the recording, so it holds a hand at rest, slow moves and fast moves. */
@@ -1940,7 +1950,7 @@ async function captureCheck(options) {
     }
     run.wear = context().wear;
     // A Turn wait or Tracker tuning step begins at its replay, after the setup checks.
-    if (!['record', 'mode', 'turn', 'tune'].includes(family) && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
+    if (!['record', 'mode', 'turn', 'tune', 'environment'].includes(family) && partsFor(check.id).length === 1) begin(options, partsFor(check.id)[0].id);
     outcome = await RUNNERS[family](run, options, step);
   };
   const io = context(), headset = (options.platform ?? platformsFor(check.id)[0]) === 'headset';
@@ -1964,7 +1974,7 @@ async function captureCheck(options) {
     }
     if (outcome) context().measurements?.(outcome);
     const logs = await run?.close().catch(error => { failure ??= error; return null; }) ?? { panelLines: [], hostLines: null };
-    const putBack = !['headset', 'render', 'wake', 'mode', 'eyes', 'inputs', 'connection', 'pointer-input', 'voice-microphone'].includes(family) && run ? await run.restorePlatform() : null;
+    const putBack = !['headset', 'render', 'wake', 'mode', 'environment', 'eyes', 'inputs', 'connection', 'pointer-input', 'voice-microphone'].includes(family) && run ? await run.restorePlatform() : null;
     if (page) { try { fs.writeFileSync(page.file, page.text); } catch (error) { failure ??= error; log.record(`Could not restore the test copy's page: ${error.message}`); } }
     step('results');
     log.say(LINE);

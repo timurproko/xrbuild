@@ -33,7 +33,7 @@ export async function voiceFiles(core: string): Promise<VoiceFile[]> {
   for (const entry of data.files) {
     if (!entry || !/^[a-z0-9-]+$/.test(entry.id) || ids.has(entry.id) || paths.has(entry.path)
       || !/^(?:[a-zA-Z0-9@._-]+\/)*[a-zA-Z0-9@._-]+$/.test(entry.path) || entry.path.split('/').some(part => part === '.' || part === '..')
-      || !/^https:\/\/(?:huggingface\.co|cdn\.jsdelivr\.net|dkaraush\.github\.io)\//.test(entry.url)
+      || !/^https:\/\/(?:huggingface\.co|cdn\.jsdelivr\.net)\//.test(entry.url)
       || !/^[a-f0-9]{64}$/.test(entry.sha256) || !Number.isSafeInteger(entry.size) || entry.size <= 0
       || typeof entry.license !== 'string' || !entry.license
       || entry.languages && (!Array.isArray(entry.languages) || entry.languages.some(language => !languages.includes(language)))) {

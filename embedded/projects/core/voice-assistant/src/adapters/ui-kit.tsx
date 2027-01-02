@@ -102,7 +102,7 @@ export function VoiceSlider({ voiceId, voiceLabel, voiceAliases, range, values, 
     const value = steps ? Math.round(norm * (steps - 1)) / (steps - 1) : Math.min(1, Math.max(0, norm));
     if (value === slider.value) return;
     slider.value = value;
-    slider.status.set(slider.labels ? slider.labels[slider.step] : steps ? `Step: ${slider.step + 1} / ${steps}` : `Value: ${value.toFixed(2)}`);
+    slider.showStatus();
     raise(slider, 'change', { value, step: slider.step });
   };
   useVoiceControl({ id: voiceId, kind: options ? 'choice' : 'slider', label: voiceLabel ?? props.title, aliases: voiceAliases, options, range: options ? undefined : span,
@@ -153,9 +153,10 @@ export function VoiceTrackball({ voiceId, voiceLabel, voiceAliases, onAxis, ...p
   return <Trackball {...props} ref={mergeRefs(ref, props.ref)} />;
 }
 
+/** A dialog is a window while it is open: only it takes voice, and cancel, close or no close it. */
 export function VoiceDialog({ voiceId, voiceLabel, voiceAliases, ...props }: DialogProps & VoiceProps) {
   const ref = useRef<Kit.Dialog>(null);
-  useVoiceControl({ id: voiceId, kind: 'dialog', label: voiceLabel ?? props.title ?? voiceId, aliases: voiceAliases,
+  useVoiceControl({ id: voiceId, kind: 'dialog', label: voiceLabel ?? props.title ?? voiceId, aliases: voiceAliases, window: voiceId,
     highlight: markedByVoice(ref),
     read: () => stateOf(ref.current, props, ref.current?.isOpen ?? false),
     perform: action => { if (action.type === 'open') ref.current?.open('code'); else if (action.type === 'close') ref.current?.close('code'); } });
@@ -164,17 +165,25 @@ export function VoiceDialog({ voiceId, voiceLabel, voiceAliases, ...props }: Dia
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'action';
 
+/**
+ * How a card shown over the scene as a window is heard: while it shows, only its actions take voice. `dismiss` is the action that
+ * closes it without doing anything (cancel, close and no press it); `guarded` are the actions that cannot be taken back, which
+ * voice presses only on their own names.
+ */
+export interface VoiceWindow { dismiss?: string; guarded?: readonly string[] }
+
 /** A card's action buttons are buttons of their own: `voiceId-<action text>` for each. */
-export function VoiceGlassCard({ voiceId, voiceAliases, ...props }: GlassCardProps & { voiceId: string; voiceAliases?: Record<string, readonly string[]> }) {
+export function VoiceGlassCard({ voiceId, voiceAliases, voiceWindow, ...props }: GlassCardProps & { voiceId: string; voiceAliases?: Record<string, readonly string[]>; voiceWindow?: VoiceWindow }) {
   const ref = useRef<Kit.GlassCard>(null);
   return <>
-    {(props.actions ?? []).map((text, index) => <CardAction key={text} id={`${voiceId}-${slug(text)}`} label={text} aliases={voiceAliases?.[text]} card={ref} index={index} enabled={props.enabled} visible={props.visible} />)}
+    {(props.actions ?? []).map((text, index) => <CardAction key={text} id={`${voiceId}-${slug(text)}`} label={text} aliases={voiceAliases?.[text]} card={ref} index={index} enabled={props.enabled} visible={props.visible}
+      window={voiceWindow ? voiceId : undefined} dismiss={voiceWindow?.dismiss === text} guarded={voiceWindow?.guarded?.includes(text) ?? false} />)}
     <GlassCard {...props} ref={mergeRefs(ref, props.ref)} />
   </>;
 }
 
-function CardAction({ id, label, aliases, card, index, enabled, visible }: { id: string; label: string; aliases?: readonly string[]; card: { current: Kit.GlassCard | null }; index: number; enabled?: boolean; visible?: boolean }) {
-  useVoiceControl({ id, kind: 'button', label, aliases,
+function CardAction({ id, label, aliases, card, index, enabled, visible, window, dismiss, guarded }: { id: string; label: string; aliases?: readonly string[]; card: { current: Kit.GlassCard | null }; index: number; enabled?: boolean; visible?: boolean; window?: string; dismiss: boolean; guarded: boolean }) {
+  useVoiceControl({ id, kind: 'button', label, aliases, window, dismiss, guarded,
     highlight: markedByVoice({ get current() { return card.current?.actions[index] ?? null; } }),
     read: () => stateOf(card.current?.actions[index] ?? null, { enabled, visible }),
     perform: action => { if (action.type === 'activate') raise(card.current?.actions[index], 'click', {}); } });
@@ -213,34 +222,35 @@ export function VoiceOptionTiles({ voiceId, voiceLabel, voiceAliases, optionAlia
  * A stepper as a number control: "set the quantity to 3", "one more", "a bit less". "Up" or "down" without an amount moves by one.
  * The number speaks in the stepper's own units, from `min` to `max`.
  */
-export function VoiceStepper({ voiceId, voiceLabel, voiceAliases, unit, ...props }: StepperProps & VoiceProps & { unit?: string }) {
+export function VoiceStepper({ voiceId, voiceLabel, voiceAliases, unit, ...props }: StepperProps & VoiceProps & { unit?: string | [string, string] }) {
   const ref = useRef<Kit.Stepper>(null);
-  const range: ControlRange = { min: props.min, max: props.max, step: 1, nudge: 1, unit };
+  const range: ControlRange = { min: props.min, max: props.max, step: 1, nudge: 1, unit: typeof unit === 'string' ? unit : unit?.[1] };
   useVoiceControl({ id: voiceId, kind: 'slider', label: voiceLabel ?? props.title, aliases: voiceAliases, range,
     highlight: markedByVoice(ref),
     read: () => stateOf(ref.current, props, ref.current?.value ?? props.value),
     perform: action => { if (action.type === 'set') ref.current?.set(action.value, 'voice'); } });
-  return <Stepper {...props} ref={mergeRefs(ref, props.ref)} />;
+  return <Stepper {...props} unit={unit} ref={mergeRefs(ref, props.ref)} />;
 }
 
 /**
- * A step bar as go-to-step actions: one button per step, `voiceId-<step name>`, named by the step's own name and the
- * `stepAliases[i]` it is given ("back to the gift"). A step can be pressed only once reached and while it is not the current
- * one, so voice is told a later step is turned off, as it is for a hand.
+ * A step bar as go-to-step actions: one button per step, `voiceId-<step name>`, named by the step's own name, its number ("step 3",
+ * "the third step") and the `stepAliases[i]` it is given ("back to the gift"). A step can be pressed only once reached and while
+ * it is not the current one, as for a hand; voice then says why, with `stepWhy(i)` for a step not reached yet ("Choose a gift first").
  */
-export function VoiceStepBar({ voiceId, stepAliases, ...props }: StepBarProps & { voiceId: string; stepAliases?: readonly (readonly string[])[] }) {
+export function VoiceStepBar({ voiceId, stepAliases, stepWhy, ...props }: StepBarProps & { voiceId: string; stepAliases?: readonly (readonly string[])[]; stepWhy?(index: number): string | undefined }) {
   const ref = useRef<Kit.StepBar>(null);
   return <>
     {props.names.map((name, index) => <StepAction key={name} id={`${voiceId}-${slug(name)}`} label={name} aliases={stepAliases?.[index]} bar={ref} index={index} enabled={props.enabled} visible={props.visible}
-      reachable={index <= Math.max(props.reached ?? props.current, props.current) && index !== props.current} />)}
+      reachable={index <= Math.max(props.reached ?? props.current, props.current) && index !== props.current}
+      why={index === props.current ? `You are on ${name} already` : index > Math.max(props.reached ?? props.current, props.current) ? stepWhy?.(index) ?? `${name} is not open yet` : undefined} />)}
     <StepBar {...props} ref={mergeRefs(ref, props.ref)} />
   </>;
 }
 
-function StepAction({ id, label, aliases, bar, index, enabled, visible, reachable }: { id: string; label: string; aliases?: readonly string[]; bar: { current: Kit.StepBar | null }; index: number; enabled?: boolean; visible?: boolean; reachable: boolean }) {
-  useVoiceControl({ id, kind: 'button', label, aliases,
+function StepAction({ id, label, aliases, bar, index, enabled, visible, reachable, why }: { id: string; label: string; aliases?: readonly string[]; bar: { current: Kit.StepBar | null }; index: number; enabled?: boolean; visible?: boolean; reachable: boolean; why?: string }) {
+  useVoiceControl({ id, kind: 'button', label, aliases, step: index + 1,
     highlight: markedByVoice(bar),
-    read: () => stateOf(bar.current, { enabled: (enabled ?? true) && (bar.current ? bar.current.canGo(index) : reachable), visible }),
+    read: () => ({ ...stateOf(bar.current, { enabled: (enabled ?? true) && (bar.current ? bar.current.canGo(index) : reachable), visible }), why }),
     perform: action => { if (action.type === 'activate') bar.current?.go(index, 'voice'); } });
   return null;
 }

@@ -8,7 +8,8 @@ export interface Choice { value: string; label: string; disabled?: boolean }
 export interface HandsPageState {
   /** The side panel's selected tab (setup, geometry, appearance, post). */
   tab: string;
-  provider: { choices: Choice[]; value: string; disabled: boolean; title: string };
+  /** `busyLabel` (Refreshing) stands in for the chosen provider while a rebuild may have hidden it. */
+  provider: { choices: Choice[]; value: string; disabled: boolean; title: string; busyLabel?: string | null };
   animation: { visible: boolean; value: string; disabled: boolean; choices: Choice[] };
   object: { value: string; choices: Choice[] };
   /** Object position in mm; '' is a field the person is still typing in. */

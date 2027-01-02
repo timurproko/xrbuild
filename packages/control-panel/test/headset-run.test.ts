@@ -1252,7 +1252,9 @@ test('real Vite CSS HMR keeps the current XR document; a full reload stays in th
       assert.equal(await evaluate('window.__active'), false);
       assert.equal(await evaluate(`!!${enter}`), false);
       const fallback = `document.querySelector('[data-app-headset-ended]')`;
-      assert.equal(await evaluate(`!!${fallback}`), false, 'no flash while the browser is being asked to close the page');
+      // Stop now also waits for the Dev server to be confirmed gone, so it may outlast the page's grace: the flash is only early if it shows before that grace has passed since Stop began.
+      const [shown, sinceEnded] = await evaluate(`[!!${fallback}, Date.now() - endedSince]`) as [boolean, number];
+      assert.ok(!shown || sinceEnded >= 3800, 'no flash while the browser is being asked to close the page');
       await until(() => evaluate(`!!${fallback}`), 'the page that could not be closed gets the fallback');
       const dialog = `${fallback}.shadowRoot.querySelector('dialog')`;
       assert.deepEqual(await evaluate(`[${dialog}.matches(':modal'), ${dialog}.querySelector('h1').textContent, ${dialog}.querySelector('p').textContent, document.body.inert, Date.now()-endedSince >= 3800]`), [true, 'Run ended', 'Start it again in the development panel.', true, true]);

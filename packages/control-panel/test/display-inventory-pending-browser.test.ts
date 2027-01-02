@@ -46,3 +46,48 @@ test('Display waits for provider inventory before deciding a saved display is un
     await capture('display-resolved.png');
   });
 });
+
+// A provider missing only because plugins rebuild is not called unavailable, and returns by itself.
+test('Output reads Refreshing for a saved provider missing while plugins rebuild, then shows it again or as not available', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
+  const { server } = await componentSettingsFixture(t, { plain: { name: 'Viewer', display: 'stereo-panel' } });
+  const provider = { name: 'stereo-panel', role: 'display' as const, builtin: false, path: null, version: '1', description: 'Display' };
+  let providers = [provider];
+  server.panel.nativeProviders = async () => ({ providers, error: null, rejected: [] });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const button = `document.querySelector('#component-settings[data-dropdown-scope="plain:host:"] [name="display"]')?.closest('.dropdown')?.querySelector('.dropdown-btn')`;
+    const until = async (expression: string, message: string) => {
+      for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(50); }
+      assert.fail(`${message}: ${JSON.stringify(await evaluate(`[${button}?.textContent.trim(), ${button}?.disabled]`))}`);
+    };
+    const capture = async (name: string) => {
+      if (!process.env.XRB_PROOF_DIR) return;
+      await mkdir(process.env.XRB_PROOF_DIR, { recursive: true });
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(path.join(process.env.XRB_PROOF_DIR, name), Buffer.from(data, 'base64'));
+    };
+    const shows = (label: string) => `${button}?.textContent.trim() === ${JSON.stringify(label)} && !${button}.disabled`;
+    await navigate(`${server.url}?project=launcher`, `document.body?.hasAttribute('data-panel-loaded') && !!document.querySelector('.proj[data-id="plain"]')`);
+    await evaluate(`document.querySelector('.proj[data-id="plain"]').click()`);
+    await until(shows('stereo-panel'), 'Output shows the saved provider');
+    const rebuild = async (after: typeof providers, settled: string, shot: string) => {
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      const job = server.panel.jobs.start('host-rebuild', null, 'Fixture Rebuild', () => held);
+      try {
+        await until(`[...document.xrbConsole.jobs.values()].some(job => job.kind === 'host-rebuild' && job.state === 'running')`, 'the page sees the rebuild');
+        // The plugin list read while the rebuild runs lacks the provider being rebuilt.
+        providers = [];
+        server.hub.send('plugins-changed', {});
+        await until(`${button}?.textContent.trim() === 'Refreshing' && ${button}.disabled`, 'Output reads Refreshing while the rebuild runs');
+        await sleep(500);
+        assert.deepEqual(await evaluate(`[${button}.textContent.trim(), ${button}.disabled]`), ['Refreshing', true], 'Output never reads not available meanwhile');
+        await capture(shot);
+        providers = after;
+      } finally { release(); await server.panel.jobs.wait(job); }
+      await until(shows(settled), 'the rebuild ended and the plugins were read again');
+    };
+    await rebuild([provider], 'stereo-panel', 'output-refreshing-during-rebuild.png');
+    await rebuild([], 'stereo-panel (not available)', 'output-refreshing-before-gone.png');
+    await capture('output-not-available-after-rebuild.png');
+  });
+});

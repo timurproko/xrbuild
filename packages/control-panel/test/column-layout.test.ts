@@ -25,8 +25,8 @@ test('console labels and ordering match the visible actions', () => {
     assert.equal(navigateTab({ key, preventDefault() { prevented = true; } }, button)?.label, expected);
     assert.ok(prevented, `${key} does not scroll the page`);
   }
-  // Run's one button is the header's Start (syncRunDock): it has a tooltip only for Start/Stop or why it cannot run.
-  assert.match(app, /const title = state\.lastKnown \? 'Refreshing' : running \? 'Stop' : noQuest \?\? blocker \?\? 'Start';/);
+  // Run's one button is the header's Start (syncRunDock): it has a tooltip only for Start, Stop with the running app or why it cannot run.
+  assert.match(app, /const title = state\.lastKnown \? 'Refreshing' : running \? `Stop \$\{runApp\.name\}` : noQuest \?\? blocker \?\? 'Start';/);
 });
 
 test('folder glyph is optically raised without moving its SVG container', () => {

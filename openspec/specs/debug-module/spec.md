@@ -1368,7 +1368,7 @@ An unknown headset preparation failure SHALL show a short line naming the failed
 
 #### Scenario: Headset package build fails
 - **WHEN** a headset package preparation job fails for an otherwise unknown reason
-- **THEN** the test window names the package build and its first reason sentence and points to the log
+- **THEN** the Prerequisites job window names the failed package build and shows the first useful reason without local paths in its warning block; full detail stays in the job log
 
 #### Scenario: No reason is available
 - **WHEN** headset preparation fails without a reason
@@ -1499,3 +1499,19 @@ A Debug Test window SHALL show the test's name, the step's name as its title, th
 #### Scenario: Resizing
 - **WHEN** the window is scaled with its bottom-right handle
 - **THEN** every row scales in proportion
+
+#### Scenario: A failed run reaches its result
+- **WHEN** a run ends in failure, even if some observations were recorded
+- **THEN** the result says what failed rather than reporting successful measurements
+
+### Requirement: Headset Environment comparison
+Debug Tests SHALL prepare matched Color and HDR packages before Play and compare the variants within the shared five-minute Play-to-Results deadline. The report SHALL state package sizes, launch-to-first-frame, HDR load time and frame times, identifying unread values as missing. Technical readings SHALL be collected off-head, with a wearer asked only for a visual observation.
+
+#### Scenario: Preparation is stale
+- **WHEN** the selected app or build inputs change after a package is prepared
+- **THEN** the corresponding preparation is no longer ready
+
+#### Scenario: A session changes while measuring
+- **WHEN** the headset document or session changes during a sample
+- **THEN** the earlier session's frames are not reported as the current sample
+- **AND** cleanup does not stop a replacement run

@@ -7,7 +7,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { compatibleLaunchUrl } from './launch-aliases.ts';
 import { randomUUID } from 'node:crypto';
-import { previewPageCapture } from './preview-browser.ts';
+import { ownedPreview, previewPageCapture } from './preview-browser.ts';
+import { checkBrowserVideoPreview, startBrowserVideo } from './browser-video.ts';
 import type { InputCaptureTargetState } from './capture-targets.ts';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
@@ -177,6 +178,8 @@ export class HostRunner extends EventEmitter {
     if (links.length) {
       for (const link of links) this.addLog(`[panel] live core: using ${link.source} instead of ${link.folder}/ for this run`);
     }
+    if (req.environmentAssets) env.XRB_ENVIRONMENT_ASSETS = req.environmentAssets;
+    else delete env.XRB_ENVIRONMENT_ASSETS;
     if (req.controllerAssets) env.XRB_CONTROLLER_ASSETS = req.controllerAssets;
     else delete env.XRB_CONTROLLER_ASSETS;
     if (req.devHead) {
@@ -700,6 +703,34 @@ export class HostRunner extends EventEmitter {
       this.on('state', ended);
       pipe.write(`c${id},${file}\n`, error => { if (error) finish(error); });
     });
+  }
+
+  /** A Browser video can name only the preview child and DevTools target this run launched. */
+  browserVideoOwner(): ChildProcess | null {
+    const child = this.preview;
+    return this.s.phase === 'running' && this.s.platform === 'browser' && child && ownedPreview(child) ? child : null;
+  }
+
+  private browserVideoCheck: { owner: ChildProcess; checked: number; checking: boolean; reason: string | null } | null = null;
+
+  browserVideoAvailability(): string | null {
+    const child = this.browserVideoOwner();
+    if (!child) return 'This browser cannot provide a verified preview for video. Use a managed Chromium preview.';
+    if (this.browserVideoCheck?.owner !== child) this.browserVideoCheck = { owner: child, checked: 0, checking: false, reason: 'Checking whether this preview can record video.' };
+    const state = this.browserVideoCheck;
+    if (!state.checking && Date.now() - state.checked >= 1000) {
+      state.checking = true; state.checked = Date.now();
+      void ownedPreview(child)!.then(checkBrowserVideoPreview).then(() => { state.reason = null; }, error => { state.reason = (error as Error).message; }).finally(() => { state.checking = false; });
+    }
+    return state.reason;
+  }
+
+  startBrowserVideo(file: string, format: VideoFormat, owner: object | null, fileId: string, encoder: () => Promise<{ exe: string; vendor: number }>): HostClip {
+    const child = this.browserVideoOwner();
+    if (!child || owner !== child) throw new Error('The run this video was started in has ended.');
+    let url: string | null = null;
+    const preview = ownedPreview(child)!.then(bound => { url = bound.url; return bound; });
+    return startBrowserVideo({ preview, file, fileId, format, encoder: encoder(), address: () => this.browserVideoOwner() === child ? url : null });
   }
 
   /** The running browser preview's page as a PNG, read through the connection its browser was started with. */

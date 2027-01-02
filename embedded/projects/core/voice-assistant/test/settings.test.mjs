@@ -60,6 +60,13 @@ test('an app that was given no settings gets the approved defaults, and an unkno
   assert.equal(readVoiceSettings({ unsure: 'guess', device: 'tpu' }).device, 'gpu');
 });
 
+test('Spoken language offers only the chosen languages, and one that is not chosen reads as Detect automatically', () => {
+  assert.equal(componentLibrary.parameters.spoken.optionsFrom, 'languages');
+  assert.equal(readVoiceSettings({ languages: 'en|ru', spoken: 'ru' }).spoken, 'ru');
+  assert.equal(readVoiceSettings({ languages: 'en|ru', spoken: 'uk' }).spoken, 'auto', 'no speech pack is loaded for a language that is off');
+  assert.equal(readVoiceSettings({ languages: 'xx', spoken: 'de' }).spoken, 'de', 'with no known language chosen, all five are on');
+});
+
 test('the languages setting keeps only the languages the app knows and never ends up empty', () => {
   assert.deepEqual(readVoiceSettings({ languages: 'de|xx|en' }).languages, ['de', 'en']);
   assert.deepEqual(readVoiceSettings({ languages: '' }).languages, ALL);

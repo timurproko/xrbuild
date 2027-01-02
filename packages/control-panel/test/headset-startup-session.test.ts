@@ -25,3 +25,16 @@ test('the headset startup counts each accepted session start and exit once and k
     assert.equal(send('loaded', next, page), 204); assert.equal(count(), 0, 'a new page starts its own count');
   } finally { startup.revoke(); }
 });
+
+test('HDR load timing does not survive into another headset session', () => {
+  const origin = 'http://127.0.0.1:1', seen: HeadsetReadiness[] = [];
+  const startup = new ManualHeadsetStartup(`${origin}/app/?app-project=p`, state => seen.push(state), () => {}, 60_000);
+  const document = '11111111-1111-4111-8111-111111111111';
+  const send = (stage: string) => startup.receive(origin, { token: startup.token, stage, document });
+  try {
+    send('loaded'); send('session'); send('frame'); send('environment-load:42');
+    assert.equal(seen.at(-1)!.environmentLoadMs, 42);
+    send('exited'); send('session'); send('frame');
+    assert.equal(seen.at(-1)!.environmentLoadMs, undefined);
+  } finally { startup.revoke(); }
+});

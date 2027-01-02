@@ -9,6 +9,7 @@ import { embeddedProjectEnvironment, withEmbeddedProjectLock } from '../../embed
 import { effectiveProjectOutput } from '../../embedded-project-output.ts';
 import { DebugTools } from '../../debug-tools.ts';
 import { stageControllerModels } from '../../controller-models.ts';
+import { preparedFolder } from '@xr-build/pc-checks/preparation';
 import { type PreparationRequest } from '../../preparations.ts';
 import { type ServiceReadiness } from '../../service-artifacts.ts';
 import { requireProjectOutput, projectPreviewRoute, type ProjectOutput } from '../../project-build.ts';
@@ -133,16 +134,16 @@ export class RunLaunch<Precheck = unknown> {
   constructor(ports: RunLaunchPorts<Precheck>) { this.ports = ports; }
 
   /** Starts one panel-owned standalone WebXR browser preview and returns its app URL. A caller that did not take the lock at the door takes it here. */
-  async preview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: PreviewRequester; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset; launch?: Launch; attempt?: LaunchAttempt }, prepared?: JobContext): Promise<string | Job> {
+  async preview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: PreviewRequester; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset; launch?: Launch; attempt?: LaunchAttempt; testEnvironment?: 'color' | import('@app/runtime/core').EnvironmentPresetId }, prepared?: JobContext): Promise<string | Job> {
     const launch = options.launch ?? this.ports.launches.begin(p.id, options.connection ? 'Headset' : 'Browser');
     try { return await this.startPreview(p, mode, token, { ...options, launch }, prepared); }
     catch (error) { if (!options.launch) launch.fail(error); throw error; }
     finally { if (!options.launch) launch.settle(); }
   }
-  async startPreview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: PreviewRequester; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset; launch: Launch; attempt?: LaunchAttempt }, prepared?: JobContext): Promise<string | Job> {
+  async startPreview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: PreviewRequester; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset; launch: Launch; attempt?: LaunchAttempt; testEnvironment?: 'color' | import('@app/runtime/core').EnvironmentPresetId }, prepared?: JobContext): Promise<string | Job> {
     const h = this.ports, { launch } = options;
     // A headset run is a preview whose page opens in Quest Browser instead of a window on this PC.
-    const { connection, timing } = options, settings = await launch.guard(h.admitLaunch(p, connection ? 'headset-run' : 'browser-preview', options)), next = { clientPort: options.clientPort, settings, connection, timing, launch, attempt: options.attempt };
+    const { connection, timing } = options, settings = await launch.guard(h.admitLaunch(p, connection ? 'headset-run' : 'browser-preview', options)), next = { clientPort: options.clientPort, settings, connection, timing, launch, attempt: options.attempt, testEnvironment: options.testEnvironment };
     if (!prepared && !options.preflightChecked && await launch.guard(headsetStep(timing, 'preview prerequisites', () => h.preparationNeeded({ action: 'browser' }))))
       return launch.handOver(h.startJob('preview-run', p.id, `Prepare and run: ${p.manifest?.name ?? p.id}`, ctx => h.cancellableLaunch(ctx, launch, launch.captured(async () => ({ url: await this.preview(p, mode, token, next, ctx) })))));
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
@@ -167,12 +168,12 @@ export class RunLaunch<Precheck = unknown> {
         const effective = mode === 'dev' || p.workingRoot ? await headsetStep(timing, 'app working copy', () => h.prepareProject(p)) : p;
         await headsetStep(timing, 'catalog preparation', () => h.prepareCatalogIcons(effective, prepared));
         launch.throwIfStopped();
-        return this.preparePreview(effective, mode, settings, token, options.clientPort, launch, connection, timing, warm, options.attempt);
+        return this.preparePreview(effective, mode, settings, token, options.clientPort, launch, connection, timing, warm, options.attempt, options.testEnvironment);
       }, release => h.launchDescription.holdProjectRun(release));
     }
     finally { if (warm && !options.warmed) h.retireHeadsetWarm(warm); }
   }
-  async preparePreview(p: Project, mode: RunMode, settings: AdmittedRunSettings, token: string, clientPort: PreviewRequester, launch: Launch, connection?: HeadsetConnection, timing?: HeadsetRunTiming, warm?: WarmHeadset, attempt?: LaunchAttempt): Promise<string> {
+  async preparePreview(p: Project, mode: RunMode, settings: AdmittedRunSettings, token: string, clientPort: PreviewRequester, launch: Launch, connection?: HeadsetConnection, timing?: HeadsetRunTiming, warm?: WarmHeadset, attempt?: LaunchAttempt, testEnvironment?: 'color' | import('@app/runtime/core').EnvironmentPresetId): Promise<string> {
     const h = this.ports;
     const m = await headsetStep(timing, 'launch manifest', () => h.launchDescription.launchManifest(p, settings)), projection = settings.flat ? 'orthographic' : 'perspective', { fullscreen } = settings, placement = settings.bindings.monitor ?? { kind: 'primary' };
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
@@ -196,7 +197,7 @@ export class RunLaunch<Precheck = unknown> {
     const selection = connection ? { ...delivered, handPolicy: 'webxr' as const } : delivered;
     const controllers = connection ? (await headsetStep(timing, 'resolve controller mapping', () => h.admitDelivery(p, 'headset-run', { settings }))).controllers : null;
     timing?.mark('preview settings checked');
-    const headset = connection && selection.headsetInputs ? { inputs: { ...selection.headsetInputs, live: true }, controllers: controllers ? stampedControllerMapping(controllers) : null } : undefined;
+    const headset = connection && selection.headsetInputs ? { inputs: { ...selection.headsetInputs, live: true, ...(testEnvironment ? { testEnvironment } : {}) }, controllers: controllers ? stampedControllerMapping(controllers) : null } : undefined;
     const testOwner = !connection ? h.testLaunchOwner() : undefined;
     const builtDocument = (headset || testOwner) && mode === 'built' ? { project: p, entry: bundledOutput?.entry ?? await projectPath(p, m.entry ?? defaultEntry(m.kind)), timing, testOwner } : undefined;
     const mouseEnabled = selection.inputs.includes('mouse');
@@ -240,7 +241,7 @@ export class RunLaunch<Precheck = unknown> {
       launch.startedRunner = true;
       if (attempt) attempt.reserved = true;
       await h.runner.startPreview({ launch: launch.progress, screenshotPlatform: connection ? 'headset' : 'browser', captureInputKinds:[...new Set([...(selection.inputs??[]).filter(n=>n!=='none'),...(selection.handPolicy==='off'?[]:['webxr-hands'])])], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(h.repo, h.projects, p) ?? h.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime, flat: settings.flat,
-        ...(headset ? { headsetTiming: timing, headsetCleanup: () => h.headsetCleanup,
+        ...(headset ? { ...(testEnvironment && testEnvironment !== 'color' ? { environmentAssets: path.join(preparedFolder(h.workspace), 'environment-assets') } : {}), headsetTiming: timing, headsetCleanup: () => h.headsetCleanup,
           // Wi-Fi connect can restart adbd on first setup. Only read-only cable checks run ahead of Vite.
           headsetDev: warm?.dev,
           // A Run can turn Controllers on while it plays, so the model files are staged whatever Input it started with.

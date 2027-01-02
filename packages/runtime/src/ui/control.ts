@@ -71,6 +71,7 @@ export abstract class Control extends THREE.Group {
       this.layout = layout;
       this.title.setAlign('center'); this.status.setAlign('center');
       this.title.position.set(0, this.belowY, 0.001); this.status.position.set(0, this.belowY - 0.0115, 0.001);
+      this.titleLayoutChanged();
       return;
     }
     const body = this.bodyBounds();
@@ -79,7 +80,11 @@ export abstract class Control extends THREE.Group {
     this.title.setAlign('left'); this.status.setAlign('right');
     this.title.position.set(body.minX, body.maxY + 0.0115, 0.001);
     this.status.position.set(body.maxX, body.maxY + 0.0115, 0.001);
+    this.titleLayoutChanged();
   }
+
+  /** Above the control the status sits beside the title, so a control says only its value there (Gold, 5 of 10); a control with a longer status line redraws it here. */
+  protected titleLayoutChanged(): void {}
 
   /** Voice (or anything else that is not a hand) just changed this control: a ring is drawn around its body until this is turned off. */
   highlighted = false;

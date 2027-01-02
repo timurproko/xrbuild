@@ -8,6 +8,7 @@ import { scanDeliveryFile } from '../src/delivery-scan.ts';
 import { deliveryFindings } from '../src/delivery-gates.ts';
 import { generateVendorPathReviews } from '../src/vendor-path-review-generator.ts';
 import { reviewFixture } from './vendor-review.fixture.ts';
+import { surfacePackageFixturePaths } from './native-package-paths.fixture.ts';
 import { authorPathMatrix, AUTHOR_MATRIX_SIZE, WINDOWS_DIRECTORY_PUNCTUATION, percentBytes } from './vendor-author-matrix.fixture.ts';
 
 async function verifier(t: TestContext) {
@@ -119,4 +120,17 @@ test('a build-configuration or output folder name is not an author fingerprint; 
   assert.equal(authorRootBackstop([host, app]).test(supplier), false);
   assert.equal(authorRootBackstop([host, app]).test(Buffer.from('C:\\x\\h-1234abcd\\b-p1\\Release\\app-host.pdb', 'latin1')), true);
   assert.equal(authorRootBackstop([host, app]).test(Buffer.from('/srv/demo-app/index.html', 'latin1')), true);
+});
+
+test('native package fixture roots do not collide with supplier strings', () => {
+  const root = 'Q:/Build/prerequisite-fixture-7a8c';
+  const { app, sourceRoot, generation, userRoot } = surfacePackageFixturePaths(root);
+  const roots = [root, app, sourceRoot, generation, userRoot];
+  const filter = authorRootBackstop(roots);
+  for (const word of ['app', 'layer', 'g1']) {
+    assert.equal(filter.test(Buffer.from(`supplier_${word}\0`)), false, word);
+  }
+  for (const authorPath of roots) {
+    assert.equal(filter.test(Buffer.from(`${authorPath}/private-source.cpp\0`, 'utf16le')), true, authorPath);
+  }
 });

@@ -7,9 +7,9 @@ import { ordinaryDirectory, regular } from './input-json.mjs';
 import { boundedJSON, validateManifest, journalPath, journalRecord, JOURNAL_MAX } from './capture-journal.mjs';
 import { assembleAndPublish, persistManifest } from './capture-publish.mjs';
 import { openRecording } from './input-reader.mjs';
-import { RecordingLibrary, handsPlace, LIBRARY_LOCK } from './library.mjs';
+import { RecordingLibrary, handsPlace, LIBRARY_LOCK, deleteStages } from './library.mjs';
 import { publishTake } from './capture-writer.mjs';
-function alive(pid) { try { process.kill(pid,0); return true; } catch(e) { if(e.code==='ESRCH') return false; throw new Error('Owner liveness is unknown'); } }
+import { claimJournal, endedJournalClaim, endedLock, processIsAlive as alive } from './owner-lock.mjs';
 async function prefix(dir,m) {
   const streams=[];let total=0;
   try {
@@ -81,38 +81,57 @@ async function recoverTake(library,files,id,offlineGeneration) {
  * that link, and one never linked, which was never visible. Nothing else can be in that stage while the lock is held.
  */
 async function releaseEndedLock(library,id) {
-  const file=path.join(library.root,LIBRARY_LOCK),unknown='The recording library lock has an owner that cannot be checked; it is left for investigation';
-  let read; try{read=await boundedJSON(file,4096);}catch(e){if(e.code==='ENOENT')return false;throw new Error(unknown);}
-  const v=read.value,o=v?.owner;
-  demand(v&&typeof v==='object'&&!Array.isArray(v)&&v.version===1&&typeof v.id==='string'&&UUID.test(v.id)&&o&&typeof o==='object'&&Number.isSafeInteger(o.pid)&&o.pid>0&&typeof o.startedAt==='string'&&o.host===os.hostname(),unknown);
-  let live; try{live=alive(o.pid);}catch{throw new Error(unknown);}
-  demand(!live,'Recording library is busy; retry');
-  demand(v.id===id,`The recording library lock was left by an operation on recording ${v.id}; recover that recording to release it`);
+  const file=path.join(library.root,LIBRARY_LOCK);
+  const lock=await endedLock(file,'Recording library',take=>{
+    demand(take===id,`The recording library lock was left by an operation on recording ${take}; recover that recording to release it`);
+  });
+  if(!lock)return null;
+  const names=await fs.readdir(library.root), result=await library.reconcileDelete(id,names,lock.value.deleteToken,lock.check);
   const staged=path.basename(library.paths(id).meta)+'.partial-';
-  for(const name of await fs.readdir(library.root))if(name.startsWith(staged)){const copy=path.join(library.root,name),s=await fs.lstat(copy);demand(s.isFile()&&!s.isSymbolicLink(),'Staged recording metadata is not a file');await fs.unlink(copy);}
-  // Only the lock that was read and judged is released, and only while it is still that lock.
-  const now=await boundedJSON(file,4096).catch(()=>null);demand(now?.hash===read.hash,'The recording library lock changed during recovery');
-  await fs.unlink(file).catch(e=>{if(e.code!=='ENOENT')throw e;});
-  return true;
+  for(const name of names)if(name.startsWith(staged)){const copy=path.join(library.root,name),s=await fs.lstat(copy);demand(s.isFile()&&!s.isSymbolicLink(),'Staged recording metadata is not a file');await lock.check();await fs.unlink(copy);}
+  await lock.release();
+  return {result};
 }
-/** The library that holds `id`: the folder the panel saves Hands takes in, or else the flat one older versions used. */
+const missing=e=>{if(e.code==='ENOENT')return null;throw e;};
+/** The library that holds `id`, including a Delete whose visible files are both gone. */
 async function locate(home,id) {
   const places=typeof home==='string'?[handsPlace(home),home]:[home];
+  let held=null;
   for(const place of places){
     const library=new RecordingLibrary(place);
-    for(const name of [id+'.xrtake',id+'.meta.json',id+'.json','.partial-'+id])if(await fs.lstat(path.join(library.root,name)).then(()=>true,()=>false))return place;
+    if(!await library.ensure())continue;
+    for(const name of [id+'.xrtake',id+'.meta.json',id+'.json','.partial-'+id])if(await fs.lstat(path.join(library.root,name)).catch(missing))return place;
+    const note=await boundedJSON(path.join(library.root,LIBRARY_LOCK),4096).catch(()=>null);
+    if(note?.value?.id===id){
+      if(deleteStages(id,await fs.readdir(library.root)).length)return place;
+      held??=place;
+    }
   }
-  return places.at(-1);
+  return held??places.at(-1);
 }
 export async function recoverCapture(home,id,{offlineGeneration=null}={}) {
-  demand(typeof id==='string'&&UUID.test(id),'Recovery requires a UUID');home=await locate(home,id);const library=new RecordingLibrary(home),dir=path.join(library.root,'.partial-'+id);
+  demand(typeof id==='string'&&UUID.test(id),'Recovery requires a UUID');
+  home=await locate(home,id);
+  const library=new RecordingLibrary(home);
+  return library.serializeStillAndDelete(()=>recoverLockedPath(home,library,id,offlineGeneration));
+}
+async function recoverLockedPath(home,library,id,offlineGeneration) {
+  const dir=path.join(library.root,'.partial-'+id);
   const released=await releaseEndedLock(library,id);
+  if(released?.result?.deleted)return released.result;
   // The committed metadata names the file a take is in; without it a binary take is the one with no legacy journal beside it.
   const binary=library.paths(id),committed=await boundedJSON(binary.meta).then(r=>r.value,()=>null),exists=file=>fs.lstat(file).then(()=>true,e=>{if(e.code==='ENOENT')return false;throw e;});
   if(committed?committed.format==='xrtake':await exists(binary.take)&&!await exists(dir))return recoverTake(library,binary,id,offlineGeneration);
   // An older saved take whose journal is gone has nothing left to publish once the lock its edit or Play left is released.
   if(released&&committed&&!await exists(dir))return library.entry(id);
+  // Match Delete: serialize with stills first, take the library lock, then claim the journal.
+  return library.locked(()=>recoverLegacy(home,library,id,dir,offlineGeneration,released?.result),false,id);
+}
+async function recoverLegacy(home,library,id,dir,offlineGeneration,reconciled) {
   await ordinaryDirectory(dir);
+  const ended=await endedJournalClaim(dir,id);
+  if(ended)await ended.release();
+  if(reconciled)return reconciled;
   const manifestFile=path.join(dir,'manifest.json'),snapshot=await boundedJSON(manifestFile),m=validateManifest(snapshot.value,id);m.tracks.forEach(validateTrack);
   // Returning an already visible matching item is read-only, not owner takeover.
   const files=library.paths(id),meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
@@ -127,7 +146,7 @@ export async function recoverCapture(home,id,{offlineGeneration=null}={}) {
     demand((local&&owner)||offlineGeneration===m.generation,'Owner is unverifiable; explicit offline generation required');
   }
   if(offlineGeneration!==null)demand(offlineGeneration===m.generation,'Offline generation changed');
-  const lock=path.join(dir,'.recovery.lock'),h=await fs.open(lock,'wx');
+  const claim=await claimJournal(dir,id);
   try{
     demand((await boundedJSON(manifestFile)).hash===snapshot.hash,'Manifest changed before recovery');
     if(owner){const now=(await boundedJSON(ownerFile)).value;demand(JSON.stringify(now)===JSON.stringify(owner),'Owner changed before recovery');}
@@ -145,7 +164,7 @@ export async function recoverCapture(home,id,{offlineGeneration=null}={}) {
       const reason=offlineGeneration?'recovered-prefix-offline-confirmed':'recovered-prefix';
       m.final={header:{kind:'xrbuild-input-session',version:3,id,createdUtc:m.createdUtc,durationMs:result.durationMs,complete:false,stopReason:reason,integrity:{endMs:result.durationMs,reason},timeline:{clock:'active-monotonic',pausedTime:'excluded',latenessMs:m.latenessMs}},name:m.final?.name??'Untitled take',hash:null,stage:'sealed'};
     }
-    await persistManifest(dir,m);const entry=await assembleAndPublish(home,dir,m,{maxClipSequence});m.released=true;await persistManifest(dir,m);
+    await persistManifest(dir,m);const entry=await assembleAndPublish(home,dir,m,{maxClipSequence,underLibraryLock:work=>work()});m.released=true;await persistManifest(dir,m);
     if(owner)await fs.unlink(ownerFile);return entry;
-  }finally{await h.close();await fs.unlink(lock);}
+  }finally{await claim.close();await claim.release();}
 }
