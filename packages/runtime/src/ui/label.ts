@@ -90,7 +90,8 @@ export class Label extends THREE.Object3D {
     this.add(this.mesh);
     // Drawn again once the font's real face has loaded (kit-font.ts): a first draw may use a fallback face.
     this.unwatch = watchKitText(this);
-    this.set(text);
+    // Forced: an empty label still sizes its plane to its (tiny) canvas, or it stays a one-metre plane until it first has text.
+    this.draw(text, this.color, true);
     this.resources.capture(this);
     if (options.theme) this.setTheme(options.theme);
   }

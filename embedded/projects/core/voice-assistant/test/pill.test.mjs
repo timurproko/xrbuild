@@ -12,7 +12,7 @@ const later = () => new Promise(resolve => setTimeout(resolve, 10));
 
 /** What the pill shows when the assistant is unsure about "make it gold", and the buttons it draws for it. */
 async function unsure(mode) {
-  const app = new SimulatedApp('design');
+  const app = new SimulatedApp('customize', { color: 'red' });
   const assistant = new VoiceAssistant({ registry: app.registry, model: gold, settings: { unsure: mode }, fixedPhrases: false });
   let result = null;
   assistant.subscribe(event => {
