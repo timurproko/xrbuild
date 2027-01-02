@@ -80,7 +80,7 @@ test('Run on a 3D display with a saved Run preset and Dev server starts with the
     await sleep(600);
     await until(`document.querySelector('header .ds-run-button')?.getAttribute('aria-label') === 'Stop'`, 'the header offers Stop: ' + JSON.stringify({ starts, state: runner.state() }) + await evaluate(`[...document.querySelectorAll('dialog[open], .ds-toast')].map(d => d.textContent.replace(/\\s+/g, ' ').slice(0, 200)).join(' || ')`) + await evaluate(`document.querySelector('header .ds-run-button')?.outerHTML.slice(0, 160)`));
     assert.equal(await evaluate(`${projection}.closest('.ds-switch').dataset.dsTooltipTitle`), hint, 'the live switch keeps the projection hint');
-    assert.equal(await evaluate(`document.querySelector('header .ds-run-button').dataset.tooltip`), 'Stop', 'the run dock names the action while running');
+    assert.equal(await evaluate(`document.querySelector('header .ds-run-button').dataset.tooltip`), 'Stop Ascendis', 'the run dock names the action and the running app');
     await evaluate(`document.querySelector('header .ds-run-button').click()`);
     await until(`!document.querySelector('[data-run-locked]')`, 'the page shows the app stopped');
     await sleep(400);
