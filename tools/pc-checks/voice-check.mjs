@@ -26,7 +26,7 @@ export async function collectVoice(run, io) {
 
 /** One line per question; the answers themselves are in the report. */
 export function voiceResults(rows) {
-  const lines = ['Voice microphone in the headset (the answers are in the report; a headset opens its own microphone, so Settings offers System default alone):'];
+  const lines = ['Voice microphone in the headset (the answers are in the report; a headset opens its own microphone, so Settings shows Headset microphone):'];
   for (const row of rows) lines.push(`  ${row.label}: asked in ${row.mode ?? 'an unknown'} session${row.movedOn ? ', moved on by the person, so not an answer' : ''}`);
   return lines;
 }
