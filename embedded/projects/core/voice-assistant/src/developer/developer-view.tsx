@@ -87,11 +87,23 @@ export function DeveloperView({ assistant, model: source, onClose }: { assistant
   </div>;
 }
 
+/** Context as the panel's one small opener. This overlay loads no panel stylesheet, so the opener's size, colour and chevron (design-system.css, .ds-disclosure) are drawn inline. */
+function ContextEntry({ count, text }: { count: number; text: string }) {
+  const [open, setOpen] = useState(false);
+  return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary style={{ display: 'flex', alignItems: 'baseline', gap: 6, listStyle: 'none', cursor: 'pointer', color: '#97a2b3', fontSize: '.78rem', fontWeight: 500 }}>
+      <span aria-hidden style={{ flex: 'none', alignSelf: 'center', width: 5, height: 5, boxSizing: 'border-box', border: 'solid currentColor', borderWidth: '0 2px 2px 0', transform: `rotate(${open ? 45 : -45}deg)`, transition: 'transform .12s' }} />
+      Context ({count} controls)
+    </summary>
+    <pre style={{ whiteSpace: 'pre-wrap', margin: '6px 0 0' }}>{text}</pre>
+  </details>;
+}
+
 function LogLine({ entry }: { entry: Entry }) {
   const { event } = entry;
   switch (event.type) {
     case 'heard': return <div style={{ color: '#8fb4ff' }}>› {event.text}</div>;
-    case 'context': return <details><summary>Context ({event.context.controls.length} controls)</summary><pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{event.text}</pre></details>;
+    case 'context': return <ContextEntry count={event.context.controls.length} text={event.text} />;
     case 'model': return <div>model {Math.round(event.ms)} ms: <code>{event.output}</code></div>;
     case 'matched': return <div>fixed phrase: {event.calls.map(call => `${call.name}(${Object.entries(call.args).map(([k, v]) => `${k}=${v}`).join(', ')})`).join('; ')}</div>;
     case 'calls': return <div>calls: {event.calls.map(call => `${call.name}(${Object.entries(call.args).map(([k, v]) => `${k}=${v}`).join(', ')})`).join('; ') || 'none'}</div>;
