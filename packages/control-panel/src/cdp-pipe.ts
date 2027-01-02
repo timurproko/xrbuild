@@ -2,11 +2,19 @@
 // two inherited handles, with no listening port for another program to reach. Messages are JSON ending in a NUL byte.
 import type { Readable, Writable } from 'node:stream';
 
+export interface CdpEvent { method: string; sessionId?: string; params?: Record<string, unknown> }
+
 export class CdpPipe {
   private next = 1;
   private buffer = '';
   private readonly pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
   private closed = false;
+  private readonly listeners = new Set<(event: CdpEvent) => void>();
+
+  onEvent(listener: (event: CdpEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
   private readonly toBrowser: Writable;
   constructor(toBrowser: Writable, fromBrowser: Readable) {
     this.toBrowser = toBrowser;
@@ -22,10 +30,13 @@ export class CdpPipe {
     for (let end = this.buffer.indexOf('\0'); end >= 0; end = this.buffer.indexOf('\0')) {
       const text = this.buffer.slice(0, end);
       this.buffer = this.buffer.slice(end + 1);
-      let message: { id?: number; result?: unknown; error?: { message?: string } };
+      let message: { id?: number; result?: unknown; error?: { message?: string }; method?: string; sessionId?: string; params?: Record<string, unknown> };
       try { message = JSON.parse(text); } catch { continue; }
       const waiting = typeof message.id === 'number' ? this.pending.get(message.id) : undefined;
-      if (!waiting) continue;
+      if (!waiting) {
+        if (typeof message.method === 'string') for (const listener of this.listeners) listener(message as CdpEvent);
+        continue;
+      }
       this.pending.delete(message.id!);
       clearTimeout(waiting.timer);
       if (message.error) waiting.reject(new Error(message.error.message ?? 'The browser refused the request'));
@@ -34,7 +45,9 @@ export class CdpPipe {
   }
 
   private close(error: Error): void {
+    if (this.closed) return;
     this.closed = true;
+    for (const listener of this.listeners) listener({ method: 'Browser.pipeClosed' });
     for (const [id, waiting] of this.pending) { clearTimeout(waiting.timer); waiting.reject(error); this.pending.delete(id); }
   }
 
