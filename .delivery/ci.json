@@ -263,7 +263,16 @@
         "tools/**/*.test.{ts,mjs,js}"
       ],
       "ignore": [
-        "packages/control-panel/test/**"
+        "packages/control-panel/test/**",
+        "tools/module-boundaries/file-size.test.mjs",
+        "tools/pc-checks/answers.test.mjs",
+        "tools/pr-automation/ci-policy.test.mjs",
+        "tools/public-history/boundary.test.mjs",
+        "packages/runtime/test/entries.test.ts",
+        "packages/runtime/test/controller-models.test.ts",
+        "packages/ui-kit/test/jsx-runtime.test.ts",
+        "packages/sdk/test/gestures.test.ts",
+        "packages/sdk/test/hand-signal.test.ts"
       ],
       "test_minutes": 20,
       "duration_seconds": 565

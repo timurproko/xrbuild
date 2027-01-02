@@ -22,3 +22,12 @@ A whole job with `covers` that a first run reaches only through `reads` SHALL co
 
 - **WHEN** a pull request changes a path that a Node test declares in `reads`
 - **THEN** the plan counts the Node tests job at its declared duration against the limit
+
+### Requirement: Folder-reading tests that a whole job would cover run in the always job
+
+A test with a `reads` entry that the Node tests job would otherwise cover SHALL be excluded from that job's covers and run in the Name guard job on every pull request, so a change to what it reads never runs the whole job. The test SHALL keep its rule and limits.
+
+#### Scenario: A change under a folder that a Node test reads
+
+- **WHEN** a pull request changes a file under a folder that a Node test declares in `reads`
+- **THEN** the Name guard job runs that test, and the Node tests job does not run for it alone
