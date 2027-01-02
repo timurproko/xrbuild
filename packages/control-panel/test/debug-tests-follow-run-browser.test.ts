@@ -78,7 +78,7 @@ type Page = { evaluate(expression: string): Promise<any>; tests: { active: Check
 const DIALOG = `(()=>{const d=document.querySelector('dialog[aria-labelledby="test-run-title"][open]');if(!d)return null;
   return {title:d.querySelector('.ds-dialog-title').textContent,step:d.querySelector('span.muted').textContent,question:d.querySelector('.ds-dialog-instruction').textContent,
     answers:[...d.querySelectorAll('button:not(.ds-drag-handle):not(.ds-dialog-resize)')].map(b=>b.textContent),next:document.querySelector('#test-run-controls button[aria-label="Next step"]')?.disabled===false};})()`;
-const showing = (title: string, prompt: CheckRun['prompt'], next = false) => ({ title, step: title === 'Hands only' ? 'Step 1 of 3' : 'Step 2 of 3', question: prompt?.id === HANDS.id ? 'Raise your hands and press a trigger: what works?' : prompt?.id === AIM.id || prompt?.id === NEXT_AIM.id ? 'Point at a button: where is the dot?' : prompt?.question ?? NEXT_STYLE, answers: prompt ? [...prompt.choices, 'Other'] : [], next });
+const showing = (title: string, prompt: CheckRun['prompt'], next = false) => ({ title, step: title === 'Hands only' ? '1 of 3' : '2 of 3', question: prompt?.id === HANDS.id ? 'Raise your hands and press a trigger: what works?' : prompt?.id === AIM.id || prompt?.id === NEXT_AIM.id ? 'Point at a button: where is the dot?' : prompt?.question ?? NEXT_STYLE, answers: prompt ? [...prompt.choices, 'Other'] : [], next });
 const TOAST = `document.querySelector('.ds-toast[data-toast-id="debug-notice"]')?.textContent ?? null`;
 async function shows(page: Page, expected: unknown, withinMs: number, what: string) {
   const from = Date.now();

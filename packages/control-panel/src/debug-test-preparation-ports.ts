@@ -3,14 +3,23 @@ import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { buildTestPackage, fileSha256, headsetPackageAdb, installedTestVersion, installTestPackage, panelRequest, prepareAppCopy, preparedFolder, usbQuest } from '@xr-build/pc-checks/preparation';
 import { verifyInstalledPackage } from '@xr-build/pc-checks/installed-package';
-import { localDependencyFingerprint } from './build-inputs.ts';
-import type { Job } from './jobs.ts';
-import type { Panel } from './panel.ts';
-import type { Project } from './projects.ts';
+import { localDependencyFingerprint, type BuildInputs } from './build-inputs.ts';
+import type { HeadsetConnection, HeadsetLink, HeadsetStatus } from './headset-adb.ts';
+import type { Job, JobRunner } from './jobs.ts';
+import type { Manifest, Project } from './projects.ts';
 import type { PreparationPorts } from './debug-test-preparation.ts';
 
 const exec = promisify(execFile);
 const UI_KIT = 'bundled:ui-kit';
+/** What preparation uses of the panel, which server.ts hands in. */
+type PanelParts = {
+  editableManifest(p: Project): Manifest;
+  rebuild: { browserBuild: { buildInputsOf(p: Project, m: Manifest): Promise<BuildInputs> } };
+  jobs: Pick<JobRunner, 'on' | 'off'>;
+  headsetStatus(connection: HeadsetConnection, fresh?: boolean): Promise<HeadsetStatus>;
+  headsetAdb(): Promise<HeadsetLink>;
+  startJob(...args: Parameters<JobRunner['start']>): Job;
+};
 
 /**
  * Debug Tests' preparation through the panel itself: a test copy is duplicated as Duplicate does, the test package is built
@@ -18,7 +27,7 @@ const UI_KIT = 'bundled:ui-kit';
  * panel job, so it shows in the same progress dialog and status bar as Install and Rebuild.
  */
 export function testPreparationPorts({ panel, core, port, workspace, projects, findProject }: {
-  panel: Panel; core: string; port: number; workspace: string; projects: string; findProject(id: string): Promise<Project>;
+  panel: PanelParts; core: string; port: number; workspace: string; projects: string; findProject(id: string): Promise<Project>;
 }): PreparationPorts {
   const manifestOf = (p: Project) => { try { return panel.editableManifest(p); } catch { return p.manifest; } };
   const digest = async (id: string) => {
