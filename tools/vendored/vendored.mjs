@@ -8,6 +8,8 @@
 //   node tools/vendored/vendored.mjs add <id> --archive <https url> --name <name> --home <https url> --version <v>
 //        --licence-id <SPDX> [--root <prefix/>] [--include <glob>]... [--licence <path>]
 //   node tools/vendored/vendored.mjs update <id> --archive <https url> --version <v> [--include <glob>]... [other add options]
+//   node tools/vendored/vendored.mjs add|update <id> --file <name>=<https url>... --licence <name> --name <n> --home <url> --version <v>
+//        --licence-id <SPDX>   (public material published only as single files; hosts: FILE_HOSTS in manifest.mjs)
 //   node tools/vendored/vendored.mjs remove <id>
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -15,7 +17,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readArchive } from './archive.mjs';
-import { AREA, FILES, MANIFEST, inArea, manifestProblems, matchesAny, packageOf, sha256, verifyArea } from './manifest.mjs';
+import { AREA, FILES, FILE_HOSTS, MANIFEST, inArea, isPackageId, manifestProblems, matchesAny, packageOf, sha256, verifyArea } from './manifest.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO = path.resolve(HERE, '../..');
@@ -92,14 +94,29 @@ export async function changedPackages(repo, base) {
   return [...ids].filter((id) => present.has(id)).sort();
 }
 
+/** Fetches `url`, following up to five redirects only while every hop is https on one of `hosts`. */
+async function fetchWithin(url, hosts, fetchFn) {
+  let current = url;
+  for (let hop = 0; hop <= 5; hop++) {
+    let u;
+    try { u = new URL(current); } catch { throw new Error(`not a URL: ${current}`); }
+    if (u.protocol !== 'https:' || u.username || u.password || !hosts.includes(u.hostname)) throw new Error(`download host "${u.hostname}" is not allowed (${hosts.join(', ')})`);
+    const res = await fetchFn(current, { redirect: 'manual' });
+    const location = res.status >= 300 && res.status < 400 ? res.headers?.get?.('location') : null;
+    if (!location) return res;
+    current = new URL(location, current).href;
+  }
+  throw new Error(`too many redirects for ${url}`);
+}
+
 /** The archive's bytes, from the cache or downloaded, checked against `expected` when given. */
-export async function fetchArchive(url, expected, { cacheDir = path.join(REPO, '.cache', 'vendored'), fetchFn = fetch, log = () => {} } = {}) {
+export async function fetchArchive(url, expected, { cacheDir = path.join(REPO, '.cache', 'vendored'), fetchFn = fetch, log = () => {}, hosts = null } = {}) {
   if (expected) {
     const cached = await fs.readFile(path.join(cacheDir, expected)).catch(() => null);
     if (cached && sha256(cached) === expected) return cached;
   }
   log(`downloading ${url}`);
-  const res = await fetchFn(url, { redirect: 'follow' });
+  const res = await (hosts ? fetchWithin(url, hosts, fetchFn) : fetchFn(url, { redirect: 'follow' }));
   if (!res.ok) throw new Error(`download failed: HTTP ${res.status} for ${url}`);
   const bytes = Buffer.from(await res.arrayBuffer());
   const actual = sha256(bytes);
@@ -109,8 +126,22 @@ export async function fetchArchive(url, expected, { cacheDir = path.join(REPO, '
   return bytes;
 }
 
+/** Failures of a package of pinned single files: each file's upstream bytes must equal the manifest's size and hash. */
+async function fileFailures(id, manifest, options) {
+  const out = [];
+  for (const [name, want] of Object.entries(manifest.files)) {
+    const p = `${AREA}/${id}/${FILES}/${name}`;
+    try {
+      const bytes = await fetchArchive(manifest.upstream.files[name], want.sha256, { ...options, hosts: FILE_HOSTS });
+      if (bytes.length !== want.size || sha256(bytes) !== want.sha256) out.push({ path: p, reason: 'differs from the upstream file' });
+    } catch (e) { out.push({ path: p, reason: e.message }); }
+  }
+  return out;
+}
+
 /** Failures of one verified package against its upstream archive: [{ path, reason }]. */
 export async function upstreamFailures(repo, id, manifest, options = {}) {
+  if (manifest.upstream.files) return fileFailures(id, manifest, options);
   const a = manifest.upstream.archive;
   let entries;
   try { entries = readArchive(await fetchArchive(a.url, a.sha256, options)); }
@@ -173,7 +204,8 @@ async function writePackage(repo, id, { manifest, bytes }, { replace = false } =
   const exists = await fs.stat(dir).then(() => true, () => false);
   if (exists && !replace) throw new Error(`${AREA}/${id} exists; use update`);
   if (!exists && replace) throw new Error(`${AREA}/${id} does not exist; use add`);
-  const tmp = path.join(repo, AREA, `.${id}.partial`);
+  const tmp = path.join(repo, AREA, `.${id}.partial`), old = path.join(repo, AREA, `.${id}.previous`);
+  await recoverPrevious(repo, id);
   await fs.rm(tmp, { recursive: true, force: true });
   for (const [p, b] of bytes) {
     const to = path.join(tmp, FILES, ...p.split('/'));
@@ -181,21 +213,51 @@ async function writePackage(repo, id, { manifest, bytes }, { replace = false } =
     await fs.writeFile(to, b);
   }
   await fs.writeFile(path.join(tmp, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
-  if (exists) await fs.rm(dir, { recursive: true });
-  await fs.rename(tmp, dir);
-  const { failures } = verifyArea((await walk(dir)).map((f) => ({
-    path: `${AREA}/${id}/${f.rel}`, mode: '100644', bytes: readFileSync(path.join(dir, ...f.rel.split('/'))),
+  // The replacement must verify where it was written, before anything existing is touched.
+  const { failures } = verifyArea((await walk(tmp)).map((f) => ({
+    path: `${AREA}/${id}/${f.rel}`, mode: f.link ? '120000' : '100644', bytes: f.link ? null : readFileSync(path.join(tmp, ...f.rel.split('/'))),
   })));
-  if (failures.length) throw new Error(`written package does not verify:\n${failures.map((f) => `${f.path}: ${f.reason}`).join('\n')}`);
+  if (failures.length) {
+    await fs.rm(tmp, { recursive: true, force: true });
+    throw new Error(`written package does not verify:\n${failures.map((f) => `${f.path}: ${f.reason}`).join('\n')}`);
+  }
+  if (exists) await fs.rename(dir, old);
+  try { await fs.rename(tmp, dir); } catch (e) {
+    if (exists) await fs.rename(old, dir);
+    throw e;
+  }
+  await fs.rm(old, { recursive: true, force: true });
+}
+
+/**
+ * A swap interrupted between moving the old folder aside and moving the new one in leaves the only copy as `.<id>.previous`:
+ * it is put back before anything else, and a leftover beside a present folder is never deleted unseen.
+ */
+async function recoverPrevious(repo, id) {
+  const dir = path.join(repo, AREA, id), old = path.join(repo, AREA, `.${id}.previous`);
+  if (!await fs.stat(old).then(() => true, () => false)) return;
+  if (!await fs.stat(dir).then(() => true, () => false)) { await fs.rename(old, dir); return; }
+  throw new Error(`${AREA}/.${id}.previous is left from an interrupted update of ${AREA}/${id}; check it and remove it, then retry`);
+}
+
+/** An update may replace only a package folder that verifies as it stands. */
+async function requireVerifiedPackage(repo, id) {
+  const entries = (await workingAreaEntries(repo)).filter((e) => packageOf(e.path) === id);
+  const { failures, packages } = verifyArea(entries);
+  if (failures.length || !packages.has(id)) {
+    throw new Error(`${AREA}/${id} does not verify, so it is not replaced:\n${failures.map((f) => `${f.path}: ${f.reason}`).join('\n')}`);
+  }
+  return packages.get(id);
 }
 
 /** `add` (new package) or `update` (re-vendor an existing one from a new archive). */
 export async function vendor(repo, id, opts, { update = false, ...options } = {}) {
   let previous = null;
+  if (!isPackageId(id)) throw new Error(`"${id}" is not a package id (lower-case letters, digits and hyphens, starting with a letter, at most 40 characters)`);
+  await recoverPrevious(repo, id);
   if (update) {
-    const raw = await fs.readFile(path.join(repo, AREA, id, MANIFEST), 'utf8').catch(() => null);
-    if (!raw) throw new Error(`${AREA}/${id} has no ${MANIFEST}; use add`);
-    previous = JSON.parse(raw);
+    if (!await fs.stat(path.join(repo, AREA, id, MANIFEST)).then(() => true, () => false)) throw new Error(`${AREA}/${id} has no ${MANIFEST}; use add`);
+    previous = await requireVerifiedPackage(repo, id);
   } else if (await fs.stat(path.join(repo, AREA, id)).then(() => true, () => false)) {
     throw new Error(`${AREA}/${id} exists; use update`);
   }
@@ -206,7 +268,7 @@ export async function vendor(repo, id, opts, { update = false, ...options } = {}
   const keep = (key, fallback) => opts[key] ?? fallback;
   const selection = {
     id,
-    root: keep('root', previous?.upstream.archive.root ?? ''),
+    root: keep('root', previous?.upstream.archive?.root ?? ''),
     include: opts.include?.length ? opts.include : previous ? Object.keys(previous.files) : ['**'],
     licence: keep('licence', previous?.licence.file),
     licenceId: keep('licenceId', previous?.licence.id),
@@ -226,6 +288,47 @@ export async function vendor(repo, id, opts, { update = false, ...options } = {}
   return result.manifest;
 }
 
+/**
+ * `add` or `update` a package of single upstream files: `opts.file` maps each file name to its https URL and `opts.licence`
+ * names the licence file among them. Each file is downloaded; the manifest pins its size and SHA-256.
+ */
+export async function vendorFiles(repo, id, opts, { update = false, ...options } = {}) {
+  // Everything that can be judged without the network or the disk is judged first.
+  if (!isPackageId(id)) throw new Error(`"${id}" is not a package id (lower-case letters, digits and hyphens, starting with a letter, at most 40 characters)`);
+  const urls = opts.file ?? {};
+  if (!Object.keys(urls).length) throw new Error('--file <name>=<https url> is required');
+  const pin = { size: 0, sha256: '0'.repeat(64) };
+  const draft = {
+    version: 1, id,
+    upstream: { name: opts.name, url: opts.home, version: opts.version, files: { ...urls } },
+    licence: { id: opts.licenceId, file: opts.licence },
+    files: Object.fromEntries(Object.keys(urls).map((n) => [n, pin])),
+  };
+  const early = manifestProblems(draft, id);
+  if (early.length) throw new Error(early.join('\n'));
+  await recoverPrevious(repo, id);
+  const exists = await fs.stat(path.join(repo, AREA, id)).then(() => true, () => false);
+  if (exists && !update) throw new Error(`${AREA}/${id} exists; use update`);
+  if (!exists && update) throw new Error(`${AREA}/${id} does not exist; use add`);
+  if (update) await requireVerifiedPackage(repo, id);
+  const bytes = new Map(), files = {};
+  for (const name of Object.keys(urls).sort()) {
+    const data = await fetchArchive(urls[name], null, { ...options, hosts: FILE_HOSTS });
+    bytes.set(name, data);
+    files[name] = { size: data.length, sha256: sha256(data) };
+  }
+  const manifest = {
+    version: 1, id,
+    upstream: { name: opts.name, url: opts.home, version: opts.version, files: Object.fromEntries(Object.keys(files).map((n) => [n, urls[n]])) },
+    licence: { id: opts.licenceId, file: opts.licence },
+    files,
+  };
+  const problems = manifestProblems(manifest, id);
+  if (problems.length) throw new Error(problems.join('\n'));
+  await writePackage(repo, id, { manifest, bytes }, { replace: update });
+  return manifest;
+}
+
 export async function remove(repo, id) {
   const dir = path.join(repo, AREA, id);
   if (!await fs.stat(path.join(dir, MANIFEST)).then(() => true, () => false)) throw new Error(`${AREA}/${id} is not a vendored package`);
@@ -240,6 +343,10 @@ export function parseArgs(argv) {
     const a = argv[i];
     if (a === '--upstream') opts.upstream = true;
     else if (a === '--include') opts.include.push(argv[++i]);
+    else if (a === '--file') {
+      const [name, ...url] = String(argv[++i]).split('=');
+      (opts.file ??= {})[name] = url.join('=');
+    }
     else if (flags[a]) opts[flags[a]] = argv[++i];
     else if (a.startsWith('--')) throw new Error(`unknown option ${a}`);
     else opts.ids.push(a);
@@ -251,7 +358,7 @@ async function main([cmd, ...rest]) {
   const opts = parseArgs(rest);
   if (cmd === 'verify') return (await verify(REPO, opts)).length ? 1 : 0;
   if ((cmd === 'add' || cmd === 'update') && opts.ids.length === 1) {
-    const m = await vendor(REPO, opts.ids[0], opts, { update: cmd === 'update', log: console.log });
+    const m = await (opts.file ? vendorFiles : vendor)(REPO, opts.ids[0], opts, { update: cmd === 'update', log: console.log });
     console.log(`vendored: wrote ${AREA}/${m.id} (${Object.keys(m.files).length} files, ${m.licence.id}); review and commit it`);
     return 0;
   }

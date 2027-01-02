@@ -4,7 +4,7 @@ export interface CheckItem { id: string; title: string; number: number; family?:
 /** The family whose runner, substeps and Prerequisites a test uses: its own id unless it is split (splits.mjs). */
 export function familyOf(id: string): string;
 /** What a test prepares before Play, each a Prerequisites row (parts.mjs); a check is handed it in CheckOptions.prepared. */
-export type PreparationId = 'app-copy' | 'test-package' | 'test-install' | 'exe' | 'quest-wifi';
+export type PreparationId = 'app-copy' | 'environment-color-package' | 'environment-hdr-package' | 'test-package' | 'test-install' | 'exe' | 'quest-wifi';
 export const PREPARATION: Readonly<Record<string, string>>;
 export function preparationFor(check: string, platform: string, part?: string): PreparationId[];
 /** A step that runs over Wi-Fi alone: its last Prerequisites row is the Quest connected over Wi-Fi. */

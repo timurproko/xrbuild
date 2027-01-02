@@ -99,3 +99,11 @@ test('a held poll body read after re-entry is not drawn, another page\'s answer 
   other.env.beforeFrame(true);
   assert.equal(other.env.shown, '#000000');
 });
+
+test('only a valid test Environment stamp opts into HDR and keeps the saved Color', () => {
+  const saved = { color: '#112233', view: 'hdr', preset: 'coast' };
+  assert.deepEqual(headsetInputs('webxr', { environment: saved }).environment, { color: '#112233' });
+  assert.deepEqual(headsetInputs('webxr', { environment: saved, testEnvironment: 'studio' }).environment,
+    { view: 'hdr', preset: 'studio', color: '#112233' });
+  assert.deepEqual(headsetInputs('webxr', { environment: saved, testEnvironment: 'invalid' }).environment, { color: '#112233' });
+});

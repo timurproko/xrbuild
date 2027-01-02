@@ -96,6 +96,7 @@ export interface PreviewRequest {
   /** Start optional read-only device checks while waiting for Vite. Fenced to this runner epoch. */
   headsetPrepare?: (current: () => boolean) => void;
   controllerAssets?: string;
+  environmentAssets?: string;
   headsetAssetsPrepare?: (current: () => boolean) => Promise<string>;
   headsetDev?: import('./headset-dev-prewarm.ts').PreparedHeadsetDev;
   captureInputKinds?: string[];

@@ -7,10 +7,11 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-staging.ts';
 import type { PackagerBuildOptions } from '../src/packagers.ts';
 import type { VoiceFile } from '../src/voice-model-store.ts';
+import { VOICE_CLIP } from './voice-clip.fixture.ts';
 
 const core = fileURLToPath(new URL('../../../', import.meta.url));
 const recording: VoiceFile = { id: 'recorded-english', url: 'https://huggingface.co/recorded-english', path: 'en-color-blue.wav',
-  sha256: '5bc09bf170d94138bb20cefd6b2bef8da91d24085ba4f7e789f0d38a62c41086', size: 61518, license: 'fixture' };
+  sha256: VOICE_CLIP.sha256, size: VOICE_CLIP.size, license: 'fixture' };
 
 test('approved offline staging includes supplied voice inputs and notices and omits assets without a voice input', async t => {
   const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'voice-package' }));

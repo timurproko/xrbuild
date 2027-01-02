@@ -19,7 +19,7 @@ import { redrawSettingsCard, renderSettingsRollback, restoreAppSettingsFields } 
 import { pointerSavePending } from './run-params/pointer-saves.ts';
 import { renderDetail, showFieldErrors } from './workflow.js';
 import { renderRun } from './host-run.js';
-import { pressPauseDock, pressRunDock } from './run-dock.js';
+import { pressHeaderRun, pressPauseDock } from './run-dock.js';
 
 
 let pollingDiscovery = false, releaseForLegacyDiscovery;
@@ -446,7 +446,7 @@ busyFields = new Set();
 /** The last failure shown per project, so repaints never re-raise the same toast. */
 shownSaveErrors = state.shownSaveErrors;
 
-updateRunDock = mountRunDock($('#run-dock'), { onRun: action(pressRunDock), onPause: action(pressPauseDock) });
+updateRunDock = mountRunDock($('#run-dock'), { onRun: action(pressHeaderRun), onPause: action(pressPauseDock) });
 
 updateRunDock({ running: false, hidden: false, disabled: true, title: 'Start', paused: false, pauseEnabled: false });
 

@@ -135,7 +135,7 @@ export async function launchHeadset(run, body, api, sleep, previous, wait = {}) 
   // A request still open when the wait ends is cancelled by the caller's Stop; its rejection is already handled above.
   let head = null, thrown = null;
   try { head = await freshImmersion(run, () => launch, api, sleep, previous, { over: body.connection, ...wait, pending: () => pending, failure: () => failure }); } catch (error) { thrown = error; }
-  if (!head) {
+  if (!head) await (wait.cleanup ?? (work => work()))(async () => {
     // Next or Stop before the first frame: the panel is asked to cancel this attempt, and its answer (not the request's) says whether
     // the launch can still start. The waits here ignore the check's stop signal, which is already set when Stop is what ended the wait.
     const settle = wait.settle ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
@@ -147,7 +147,7 @@ export async function launchHeadset(run, body, api, sleep, previous, wait = {}) 
     if (!answer?.cancelled && !answer?.started) { run.launchUnconfirmed = true; thrown ??= new Error('The headset launch could not be cancelled in the panel, so it may still start and its disposable copy is kept.'); }
     else {
       // The panel counts a cancel only before the runner is reserved. A launch past that point (started) is not cancelled: the caller's owned stop ends it once the Run is seen; a queued job is cancelled to a confirmed terminal state.
-      if (answer.started) { for (let until = Date.now() + (wait.startedMs ?? 30000); pending && Date.now() < until;) { const state = await run.state(); if (state.projectId === run.project.id && state.phase !== 'idle') break; await settle(250); } }
+      if (answer.started) { for (let until = Date.now() + (wait.startedMs ?? 30000); pending && Date.now() < until;) { const state = await run.state(); if (state.projectId === run.project.id && state.phase !== 'idle') { run.startedMs = state.startedMs; break; } await settle(250); } }
       const job = answer.job ?? launch?.id ?? null;
       if (job !== null) {
         await api(run.port, 'POST', `/api/jobs/${job}/cancel`, {}).catch(() => {});
@@ -160,7 +160,7 @@ export async function launchHeadset(run, body, api, sleep, previous, wait = {}) 
         if (!ended) { run.launchUnconfirmed = true; thrown ??= new Error('The headset launch could not be confirmed ended, so its disposable copy is kept.'); }
       }
     }
-  }
+  });
   if (thrown) throw thrown;
   return { head, job: launch };
 }
