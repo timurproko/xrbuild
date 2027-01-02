@@ -18,7 +18,7 @@ The Headset Run tab SHALL show the connection's status and let the person pick C
 - **WHEN** adb is installed and no headset is plugged in
 - **THEN** the Run tab shows no setup warning, only the status and Run's tooltip
 
-#### Scenario: A switch between Cable and Wi-Fi
+#### Scenario: A switch between Cable and WiFi
 - **WHEN** the person opens the Run tab with Headset chosen, chooses Headset, or switches between Cable and Wi-Fi
 - **THEN** the connection dropdown shows a spinner in place of its chevron and reports itself busy, screen readers hear Refreshing, nothing shows beside Platform, and the status pill appears once the read ends
 
