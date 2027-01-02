@@ -279,6 +279,14 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   launch. Request records omit queries, headers and bodies. The trace reads Chrome's events on a second DevTools
   connection to the page: a panel page sends about 1 MB of Network events, and on the test's own connection a
   readiness check's reply waited behind them past its 10 s limit.
+  The trace's `commands` name the last DevTools command Chrome answered, each command that ran out of time (when it
+  was sent, what it asked the page to run without addresses, and `lateReplyMs` when Chrome's reply came after its time
+  ran out) and the commands still unanswered. Its `testEventLoop` lists each time the test process's own event loop
+  ran at least 250 ms late, with when the stall ended (`endedMs`) and how long it lasted (`lateMs`). A `Timed out:`
+  failure then reads three ways. A stall across the command, with `lateReplyMs` a few milliseconds after `timedOutMs`:
+  the test process stalled, and Chrome had answered in time. No stall, and the page state and screenshot taken after
+  it have no capture error: the page answered other commands, and the command itself did not finish, such as a page
+  promise it awaited. No stall, and the page state and screenshot also timed out: the page stopped answering.
   The fixture does not retry the test or extend its deadlines.
   A page that is not ready in time fails with `Page not ready` and its address, then names what it still waited for:
   the previous document, the body's `workspace-pending` class or `data-page-shell-pending`, each `[data-page-pending]`
