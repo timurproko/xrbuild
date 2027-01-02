@@ -7,7 +7,7 @@
   "handProviders": [
     { "version": 1, "id": "hand-tracking", "transport": "native", "runtimeName": "hand-tracking", "purpose": "synthetic" }
   ],
-  "exports": { "hands-recordings": "./hands-tools.mjs" },
+  "exports": { "hands-recordings": "./hands-tools.mjs", "native-rebuild": "./native-rebuild.mjs" },
   "debugTopics": [
     { "topic": "synthetic", "title": "Synthetic samples", "group": "Input", "kind": "metrics", "fields": [
       { "key": "sampleHz", "label": "Generated sample rate", "unit": "Hz" },

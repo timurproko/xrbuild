@@ -131,9 +131,6 @@ export async function fitSpatialCalibration(value:CalibrationInput):Promise<Spat
   return immutable({format:'xrbuild-spatial-calibration',version:1,privateEvaluationOnly:true,input,inputSha256,worldFrame:'camera-a-optical',transform:'pA = rotationRowMajor * pB + translationMeters',bToA,sourceHashes:{a,b},
     ...(input.evidence.automaticMarker?{validation:moving?'paired-relative-pose-frames' as const:'temporal-held-out-only' as const,accuracy:'unverified' as const,...(poseRepeatabilityM!==undefined?{poseRepeatabilityM}:{})}:{}),residuals,fit:fitSummary,check:checkSummary,spatialQualified:reasons.length===0,reasons,physicalValidation:'operator-required',temporalAlignment:null,fusionEnabled:false});
 }
-export async function assertCurrentSources(result:SpatialCalibration,a:Calibration,b:Calibration):Promise<void>{
-  if(await metadataHash(calibrationMetadata(a))!==result.sourceHashes.a||await metadataHash(calibrationMetadata(b))!==result.sourceHashes.b)throw new Error('Camera serial/profile/calibration changed; clear and recalibrate');
-}
 export function exportSpatialCalibration(value:SpatialCalibration):Blob {
   const file=json(value);if(file.size>65536)throw new Error('Calibration exceeds 64 KiB; reduce target count/description');return file;
 }

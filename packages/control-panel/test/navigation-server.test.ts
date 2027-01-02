@@ -92,6 +92,8 @@ test('managed tool starts once on its panel route and owns only declared paths',
     }
     assert.equal((await fetch(base+'/old-managed/',{method:'HEAD',redirect:'manual'})).status,302);
     assert.equal((await fetch(base+'/old-managed/',{method:'POST',headers:{Origin:base},redirect:'manual'})).status,405);
+    const retired=await fetch(base+'/calibration/',{redirect:'manual'});assert.equal(retired.status,302);assert.equal(retired.headers.get('location'),'/');
+    assert.equal((await fetch(base+'/calibration/',{method:'POST',headers:{Origin:base},redirect:'manual'})).status,405);
     assert.equal((await fetch(base+'/api/tools/managed/status').then(response=>response.json())).state,'idle','aliases do not start a tool');
     const starts = await Promise.all([fetch(base + '/managed/'), fetch(base + '/managed/')]);
     assert.deepEqual(starts.map((response) => response.status), [200, 200]);

@@ -11,6 +11,7 @@ import { setupEmbeddedServices, embeddedServiceReadiness, embeddedServiceRuntime
 import { runUpdate, UpdateFailure } from '../src/update.ts';
 import type { JobContext } from '../src/jobs.ts';
 import { readProject } from '../src/projects.ts';
+import { staleContributions } from '../src/plugin-native-rebuild.ts';
 import { fixture, git } from './helpers/update-fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { withReceipt } from './run-settings.client.ts';
@@ -26,9 +27,11 @@ async function components(t: TestContext, options: { reload?: string | null; pub
   await write('embedded/package.json', { private: true, packageManager: 'pnpm@9.15.9' });
   await write('embedded/pnpm-workspace.yaml', "packages:\n  - 'projects/*/*'\n  - 'plugins/*'\n");
   await write('embedded/pnpm-lock.yaml', "lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .: {}\n  plugins/demo: {}\n");
-  await write('embedded/plugins/demo/xrb-plugin.json', { title: 'Demo', type: 'publisher', version: '1.0.0', 
+  await write('embedded/plugins/demo/xrb-plugin.json', { title: 'Demo', type: 'publisher', version: '1.0.0', exports: { 'native-rebuild': './native-rebuild.mjs' },
+    
     ...(options.tool ? { panel: { tools: [{ id: 'demo-tool', label: 'Demo tool', route: '/demo-tool/', module: 'tool.mjs' }] } } : {}) });
   if (options.tool) await write('embedded/plugins/demo/tool.mjs', toolModule('before'));
+  await write('embedded/plugins/demo/native-rebuild.mjs', `export async function nativeCurrent(){return {current:true};}export async function rebuildNative(){}`);
   const reload = options.reload === undefined ? 'in-place' : options.reload;
   await write('embedded/plugins/demo/package.json', { name: 'demo', type: 'module', xrBuild: { publisher: './publisher.mjs', packager: './packager.mjs', ...(reload ? { reload } : {}) } });
   await write('embedded/plugins/demo/packager.mjs', `import fs from 'node:fs/promises';import path from 'node:path';export const packager={name:'demo-pack',target:'webxr',standalone:true,identityFields:[],validate:()=>[],async build(o){await fs.mkdir(o.out,{recursive:true});const file=path.join(o.out,'fixture.zip');await fs.writeFile(file,'fake-package');return {file,sizeBytes:12};}};`);
@@ -104,6 +107,14 @@ test('isolated startup prepares missing declared components through the same rec
   assert.equal(f.counts().nativeBuilds, 0, 'startup is readiness-driven, not a forced Rebuild');
   assert.equal(f.counts().launches, 0, 'startup starts no app or device');
   assert.ok(lines.some(line => line.includes('runtime is ready')));
+});
+
+test('explicit Rebuild refreshes idle native-rebuild generations from the pulled sources', async t => {
+  const f = await components(t);
+  assert.deepEqual(await staleContributions(f.core, f.user), [], 'the fixture starts current');
+  await f.write('embedded/plugins/demo/native-rebuild.mjs', `export async function nativeCurrent(){return {current:false,reason:'fixture after'};}export async function rebuildNative(){}`);
+  await f.coreRepo.publish(); git(f.core, 'pull', '--ff-only');
+  assert.deepEqual(await staleContributions(f.core, f.user), ['demo: fixture after'], 'a fresh check reads the pulled generation');
 });
 
 test('explicit Rebuild installs missing service dependencies', async t => {
