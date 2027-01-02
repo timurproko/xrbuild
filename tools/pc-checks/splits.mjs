@@ -35,7 +35,7 @@ export const SPLITS = Object.freeze({
     about: () => 'replays the newest Camera recording 14 times on CUDA, with the second-hand search, depth sample and smoothing variants at two tracking rates, and says whether to keep each setting' },
   hvideo: { family: 'hvideo', parts: ['cable'], title: 'Headset video probe: Cable', minutes: 4,
     about: () => 'tries Meta\'s capture service for a video on the Quest over the cable in MR and VR, copies each clip into the result and keeps its frame, and logs the answers, the file, its size, frame rate, length and stereo tag; the Quest\'s own copy stays on it' },
-  'hvideo-wifi': { family: 'hvideo', parts: ['wifi'], number: 40, title: 'Headset video probe: Wi-Fi', minutes: 4,
+  'hvideo-wifi': { family: 'hvideo', parts: ['wifi'], number: 41, title: 'Headset video probe: Wi-Fi', minutes: 4,
     about: () => 'tries Meta\'s capture service for a video on the Quest over Wi-Fi in MR and VR, copies each clip into the result and keeps its frame, and logs the answers, the file, its size, frame rate, length and stereo tag; the Quest\'s own copy stays on it' },
   'pointer-input': { family: 'pointer-input', parts: ['pointer'], title: 'Live Pointer', minutes: 4,
     about: () => 'starts the test copy of the app on the Quest, changes the Controller switch, Ray pointer\'s and Dot\'s Modes and the pointer\'s look while it runs, asks what you see after each change, and checks the saved values after Stop' },
