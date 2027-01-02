@@ -70,6 +70,7 @@ test('Compare\'s line and handle drag with the mouse and by touch, keep the resi
       await ui.until(`!!${VIEWER}.querySelector('.cp-wipe-line')`, 'Compare opens');
       await waitForViewerImagePaint(evaluate, ui.until);
       await move(5, 500);
+      await ui.until(`getComputedStyle(${VIEWER}.querySelector('.shot-overlay')).opacity === '1'`, 'the viewer bar is fully visible');
       const start = await evaluate(WIPE) as Wipe;
       assert.equal(share(start), 50, `${name}: Compare opens with the divider in the middle`);
 
