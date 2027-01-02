@@ -37,7 +37,7 @@ import { captureInstalledPackage } from './installed-package.mjs';
 import { wakeCheck } from './wake.mjs';
 import { connectionCheck, panelAdb } from './connection.mjs';
 import { YES_NO, yesNoOther, isYes } from './answers.mjs';
-import { recordingsCheck } from './recordings-check.mjs';
+import { recordingsCheck, WAIT_S as RECORDER_WAIT_S } from './recordings-check.mjs';
 import { eyesCheck } from './eyes-check.mjs';
 import { isWakeEvidence } from './wake-evidence.mjs';
 import { CAMERA_IMAGES, INPUT_VARIANTS, SETTLE_S, SHAKE_SYNC, SHAKE_VARIANTS, SMOOTHING, lowest, pacingSummary, phaseSummary, sampleTable, settledTimeline, signed,
@@ -270,6 +270,17 @@ export class AppRun {
     this.platformSwitch = null;
     // While the check runs the app with a Hands preset of its own: the saved Run values it replaced, and the preset it chose.
     this.handSwitch = null;
+    // The moment a check's Play-to-result budget ends (its owned cleanup gets 15 s more), or null for no budget.
+    this.by = null; this.cleaning = false; this.stopping = null;
+  }
+
+  // Each request ends with the budget and none starts after it; only the owned app's close still runs, each request cut at 10 s.
+  left(ms) {
+    if (!this.by) return ms;
+    const room = this.by + 15000 - Date.now();
+    if (this.cleaning) return Math.max(1, Math.min(ms, Math.max(room, 10000)));
+    if (room <= 0) throw new Error('The limit from Play ran out.');
+    return Math.min(ms, room);
   }
 
   note(text) { this.log.say(`[${clock()}] ${text}`); }
@@ -282,7 +293,7 @@ export class AppRun {
     }
     this.waiting(text, progress);
   }
-  state() { return api(this.port, 'GET', '/api/run/state'); }
+  async state() { return api(this.port, 'GET', '/api/run/state', undefined, this.left(120000)); }
 
   async stopAny() {
     const state = await this.state();
@@ -293,12 +304,14 @@ export class AppRun {
   }
 
   /** Asks the panel to stop the app it runs and waits up to 30 s for it to close; true when a stop was sent, false when there was no run of this check to stop. */
-  async stopRun() {
+  stopRun() { return this.stopping ??= this.stop().finally(() => { this.stopping = null; }); }
+
+  async stop() {
     if (context().ownedOnly) {
       const state = await this.state();
       if (state.phase === 'idle' || !this.started || state.projectId !== this.project?.id) return false;
-      await api(this.port, 'POST', '/api/run/stop-owned', { projectId: this.project.id, startedMs: this.startedMs ?? state.startedMs });
-    } else await api(this.port, 'POST', '/api/run/stop', {});
+      await api(this.port, 'POST', '/api/run/stop-owned', { projectId: this.project.id, startedMs: this.startedMs ?? state.startedMs }, this.left(120000));
+    } else await api(this.port, 'POST', '/api/run/stop', {}, this.left(120000));
     for (let i = 0; i < 60; i++) { if ((await this.state()).phase === 'idle') return true; await sleep(500); }
     throw new Error('Could not close the owned app within 30 seconds.');
   }
@@ -311,10 +324,10 @@ export class AppRun {
   async start({ handTimeline, launch }, again = false) {
     this.timeline = { id: null, phase: null };
     await this.stopAny();
-    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`, undefined, this.left(120000));
     if (view.platform !== 'desktop') view = await this.runOnDesktop(view);
     const body = { receipt: view.receipt, ...(handTimeline ? { handTimeline: true } : {}), ...(launch ?? {}) };
-    const started = await api(this.port, 'POST', `/api/projects/${this.id}/run`, body, 600000).catch(error => {
+    const started = await api(this.port, 'POST', `/api/projects/${this.id}/run`, body, this.left(600000)).catch(error => {
       if (launch && /presentNextRefresh|syncRender/.test(error.message)) throw new Error('This XR Build cannot start the app with the present option yet. Use Update in the panel menu, then run this again.');
       throw handTimeline && /handTimeline/.test(error.message) ? new Error('This XR Build has no hand timeline yet. Use Update in the panel menu, then run this again.') : error;
     });
@@ -324,11 +337,12 @@ export class AppRun {
     let last = '', state;
     for (;;) {
       if (Date.now() - begun > 20 * 60000) throw new Error(`${this.label} did not start within 20 minutes.`);
+      this.left(1);
       state = await this.state();
       if (state.phase === 'running' && state.projectId === this.project.id && state.status) break;
       let job = null;
       if (jobId && state.phase === 'idle') {
-        job = await api(this.port, 'GET', `/api/jobs/${jobId}`).catch(() => null);
+        job = await api(this.port, 'GET', `/api/jobs/${jobId}`, undefined, this.left(120000)).catch(() => null);
         if (job && ['failed', 'cancelled'].includes(job.state)) throw new Error(`The panel could not start ${this.label}: ${job.error ?? job.state}. ${(job.lines ?? []).slice(-3).join(' | ')}`);
       }
       const line = job && job.state !== 'done' ? `Preparing ${this.label} (it builds first if it needs to)` : `${this.label} is ${state.phase}`;
@@ -834,8 +848,9 @@ export class AppRun {
   /** Closes the app if this run started it, then reads its panel log lines and its host.log. */
   async close() {
     let panelLines = [];
+    this.cleaning = true;
     if (this.started) {
-      try { panelLines = ((await api(this.port, 'GET', '/api/run')).log ?? []).filter(line => line.startsWith('[panel]')); } catch { panelLines = []; }
+      try { panelLines = ((await api(this.port, 'GET', '/api/run', undefined, this.left(120000))).log ?? []).filter(line => line.startsWith('[panel]')); } catch { panelLines = []; }
     }
     if (this.started) {
       try { await this.stopRun(); } catch (error) { if (context().ownedOnly) throw error; this.note(`Could not close ${this.label}: ${error.message}`); }
@@ -1974,6 +1989,7 @@ async function captureCheck(options) {
         if (['inputs','pointer-input'].includes(check.id)) fs.appendFileSync(run.headsetSource, '<meta name="app-input-diagnostics" content="counts">');
       }
     } else run = new AppRun(panel, log);
+    if (check.id === 'recordings') run.by = options.playedAt + RECORDER_WAIT_S.limit * 1000;
     if (run.copy) {
       const frozen = context().ownedOnly ? await api(panel.port, 'GET', `/api/projects/${panel.project.id.split('/').map(encodeURIComponent).join('/')}/portable-run/platform/${platform}`) : null;
       if (frozen || platform === 'headset') {

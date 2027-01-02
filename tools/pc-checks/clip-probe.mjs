@@ -19,7 +19,7 @@ const run = (program, args, timeout) => new Promise((resolve, reject) => {
  * Reads `bytes` (one clip) and returns its codec and size, how many pictures decode, when they are shown and where a seek to the middle lands, or `{ error }`.
  */
 export async function probeClip(tools, bytes, timeoutMs = 60_000) {
-  const until = Date.now() + timeoutMs, left = () => Math.max(1000, until - Date.now());  // one limit for the three reads
+  const until = Date.now() + timeoutMs, left = () => Math.max(1, until - Date.now());  // one limit for the three reads
   let folder = null;
   try {
     folder = await mkdtemp(path.join(tmpdir(), 'xrb-clip-probe-'));

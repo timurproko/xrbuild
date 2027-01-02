@@ -810,13 +810,13 @@ for (const mode of Object.keys(VIDEO_TITLES)) test(`the recordings Video part ${
   assert.match(text, /Video H\.264 3D source: the app kept its mode and size while it was recorded\./);
 });
 
-// A display too slow to reach its views cannot stretch the test past its limit: once the limit has run out no clip is started and each view left is reported as not recorded.
+// A display too slow to reach its views cannot stretch the test past its limit: once the limit has run out no clip is started and the Video part is reported as not run.
 test('the recordings Video part starts no clip once its time limit has run out', async () => {
   const started = [];
   const api = async (port, method, url) => url.endsWith('/video-formats') ? { formats: ['h264', 'hevc'] } : url.endsWith('/video-start') ? (started.push(url), { id: 'late' }) : url.endsWith('/api/screenshots/list') ? { screenshots: [], videos: [], video: { id: null, phase: 'idle' } } : {};
   const outcome = await recordingsCheck({ label: 'App', port: 1, start: async () => {} }, { step: () => {}, api, sleep: async () => {}, move: '', wants: part => part === 'video', limitS: 0 });
   assert.deepEqual(started, []);
-  assert.deepEqual(outcome.missing.map(finding => finding.text), ['H.264 2D', 'H.264 3D', 'HEVC 2D', 'HEVC 3D'].map(view => `Video ${view}: the 0 s limit from Play ran out before it ran.`));
+  assert.deepEqual(outcome.missing.map(finding => finding.text), ['Video: the 0 s limit from Play ran out before it ran.']);
 });
 
 // Work under way when the limit runs out is cut with it: every request ends by the limit and the teardown still reads the recorder, so a display that answers nothing cannot stretch the check.
@@ -833,20 +833,60 @@ test('the recordings Video part ends every request by the limit from Play when n
   assert.ok(outcome.missing.some(finding => /Video teardown: the library could not be read/.test(finding.text)), 'the teardown still reads the recorder');
 });
 
-// A Start that got no answer can still open its clip in the panel: it is stopped before the next case, and a clip it could not stop is a fault.
-for (const [name, stops] of [['a stopped late Start leaves no live clip and no fault', true], ['a late Start that cannot be stopped is a fault', false]]) test(`the recordings Video part: ${name}`, async () => {
-  let phase = 'idle', stopped = 0;
+// A Start that got no answer can still open its clip in the panel, which reads idle until it does. Only a clip of its own that ended, or an idle recorder through the whole window, settles it; an older clip is not its own, and one that cannot be stopped ends the owned app and the cases after it.
+for (const [name, mode] of [['a stopped late Start leaves no live clip and no fault', 'stops'], ['a late Start that cannot be stopped is a fault and ends the app', 'stuck'], ['a Start that opens after idle reads is found by its own ended clip', 'late'], ['a Start that never opens beside an older clip is no clip of its own', 'never']]) test(`the recordings Video part: ${name}`, async () => {
+  let phase = 'idle', reads = 0, started = 0, stopped = 0, appStops = 0;
   const api = async (port, method, url) => {
     if (url.endsWith('/video-formats')) return { formats: ['h264'] };
-    if (url.endsWith('/video-start')) { phase = 'recording'; throw new Error('The operation was aborted due to timeout'); }
-    if (url.endsWith('/video-stop')) { stopped++; if (stops) phase = 'idle'; return {}; }
+    if (url.endsWith('/video-start')) { started++; if (mode === 'stops' || mode === 'stuck') phase = 'recording'; throw new Error('The operation was aborted due to timeout'); }
+    if (url.endsWith('/video-stop')) { stopped++; if (mode === 'stops') phase = 'idle'; return {}; }
     if (url.endsWith('/api/run/state')) return { status: { stereo: false, eyeW: 320, eyeH: 120 } };
-    if (url.endsWith('/api/screenshots/list')) return { screenshots: [], videos: [], video: { id: 'late', phase } };
+    if (url.endsWith('/api/screenshots/list')) return { screenshots: [], videos: mode === 'never' ? [{ id: 'old' }] : mode === 'late' && started && reads++ > 3 ? [{ id: 'late' }] : [], video: { id: phase === 'idle' ? null : 'late', phase } };
     return {};
   };
-  const outcome = await recordingsCheck({ label: 'App', port: 1, start: async () => {} }, { step: () => {}, api, sleep: async () => {}, move: '', wants: part => part === 'video', waits: { ...WAIT_S, lost: 1 } });
-  assert.ok(stopped > 0 && outcome.missing.some(finding => /H\.264 2D: the recording did not start/.test(finding.text)), 'the Start stays unobserved and the clip is stopped');
-  assert.equal(outcome.faults.some(finding => /still recording after a Start that got no answer/.test(finding.text)), !stops);
+  const outcome = await recordingsCheck({ label: 'App', port: 1, start: async () => {}, stopRun: async () => { appStops++; } }, { step: () => {}, api, sleep: async () => {}, move: '', wants: part => part === 'video', waits: { ...WAIT_S, lost: 1 } });
+  const text = outcome.results.join('\n'), said = list => list.map(finding => finding.text).join('\n');
+  assert.match(said(outcome.missing), /H\.264 2D: the recording did not start/, 'the Start stays unobserved');
+  if (mode === 'stuck') {
+    assert.ok(stopped > 0 && appStops > 0 && started === 1, 'the app is closed and no later case starts');
+    assert.match(said(outcome.faults), /still recording after a Start that got no answer/);
+    return assert.match(said(outcome.missing), /remaining Video cases were not run/);
+  }
+  assert.deepEqual(outcome.faults, []);
+  assert.equal(appStops, 0);
+  assert.match(text, mode === 'late' ? /its clip ended/ : /no clip was opened/);
+  assert.equal(stopped > 0, mode === 'stops');
+});
+
+// A photo or Hands request that got no answer leaves that reading unobserved (incomplete); one the recorder refused is a failure. Video still runs after either.
+for (const [name, status] of [['expired', undefined], ['refused', 500]]) test(`the recordings check: a Photo request that ${name} does not stop the Video part`, async () => {
+  const asked = [];
+  const api = async (port, method, url) => {
+    asked.push(url);
+    if (url.endsWith('/video-formats')) return { formats: [] };
+    throw Object.assign(new Error('POST /api/screenshots/capture failed'), { status });
+  };
+  const outcome = await recordingsCheck({ label: 'App', port: 1, start: async () => {} }, { step: () => {}, api, sleep: async () => {}, move: '', wants: () => true });
+  const said = list => list.filter(finding => finding.part === 'capture').map(finding => finding.text).join('\n');
+  assert.ok(asked.some(url => url.endsWith('/video-formats')), 'Video still ran');
+  assert.match(status ? said(outcome.faults) : said(outcome.missing), status ? /^Photo: /m : /^Photo: not observed/m);
+  assert.equal(said(status ? outcome.missing : outcome.faults), '');
+});
+
+// The app run's requests end with the Play budget and none starts after it; only its owned close still runs, and a second Stop is never sent while one is under way.
+test('an app run ends its requests with the Play budget and sends one Stop', async t => {
+  const posts = [];
+  const server = http.createServer((req, res) => { if (req.method === 'POST') posts.push(req.url); res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(req.url === '/api/run/state' ? { phase: 'idle' } : {})); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const run = new AppRun({ port: server.address().port, project: { id: 'launcher' }, label: 'App', workspace: null }, { say() {}, progress() {}, clearProgress() {} });
+  run.by = Date.now() - 20_000;
+  await assert.rejects(run.start({}), /limit from Play ran out/);
+  assert.deepEqual(posts, [], 'no launch is sent after the budget');
+  run.started = run.cleaning = true;
+  await Promise.all([run.stopRun(), run.stopRun()]);
+  assert.deepEqual(posts, ['/api/run/stop'], 'one Stop, not two');
+  await run.close();
 });
 
 // The app exits and keeps its clip between the library read that saw it recording and the Stop the check sends: the run's own ownership recheck finds it idle, so no Stop is sent.

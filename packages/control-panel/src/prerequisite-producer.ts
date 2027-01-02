@@ -392,7 +392,7 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // an Intel refusal set up none and left the reserved file's identity unchanged. Prerequisite admission, setup resources and dependency pins are unchanged.
 // Reviewed for the Intel refusal test's start with an otherwise valid reservation: host_tests.cpp reserves an empty file, passes its independently read identity to Recorder::start
 // and asserts the same file stays empty. frameSetups() counts entries into makeFrames, probes included. Prerequisite admission, setup resources and dependency pins are unchanged.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'd56d37f3dfa0c002a4aefe726f4c75713f712f4cd68b90ed0c810c258d9d1df5';
+export const REVIEWED_PREREQUISITE_PRODUCER = '6b478eacb851d57e4cc6e99abb0f8d2d6dbb768e8b90b46f4315c1647763aea7';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

@@ -17,27 +17,30 @@ export const VIDEO_FORMATS = Object.keys(FORMAT_NAMES).length;
 export async function recordingsCheck(run, { step, api, sleep, move, wants = () => true, begin = () => {}, reading = () => {}, limitS = WAIT_S.limit, playedAt = Date.now(), waits = WAIT_S }) {
   // One budget from Play: the launch counts, each request, probe and wait is cut to what is left of it, and a clip or case starts only with WAIT_S.need left, so the check ends by it. The teardown keeps its own last seconds.
   const deadline = playedAt + limitS * 1000, workBy = deadline - waits.teardown * 1000;
-  const within = (ms, by = workBy) => Math.max(1, Math.min(ms, by - Date.now())), over = () => Date.now() >= workBy, fits = () => workBy - Date.now() >= waits.need * 1000;
-  const call = (method, url, body, ms = 10_000, by = workBy) => api(run.port, method, url, body, within(ms, by));
+  const within = (ms, by = workBy) => Math.max(1, Math.min(ms, by - Date.now())), over = () => Date.now() >= workBy, fits = () => !halted && workBy - Date.now() >= waits.need * 1000;
+  const call = (method, url, body, ms = 10_000, by = workBy) => by - Date.now() <= 0 ? Promise.reject(new Error('the limit from Play ran out')) : api(run.port, method, url, body, within(ms, by));
   const hard = (method, url, body) => call(method, url, body, 30_000, deadline);
   const ranOut = what => `${what}: the ${limitS} s limit from Play ran out before it ran.`;
   const recorder = '/api/panel-extensions/bundled%3Ahand-recorder/';
   step(`starting ${run.label} with its saved settings. The first start after an update can take a few minutes.`);
   await run.start({ handTimeline: false });
   const results = [], faults = [], missing = [], used = new Set();
-  if (wants('capture')) { begin('capture'); await photoAndHands(); }
-  if (wants('video')) {
-    begin('video');
+  let halted = false, handsTake = null;
+  // A finding with no step hides every step's outcome on All steps, so each step's findings carry theirs.
+  const carry = async (part, work) => {
+    begin(part);
     const from = [faults.length, missing.length];
-    await video();
-    // A finding with no step hides every step's outcome on All steps, so the Video findings carry theirs.
-    [faults, missing].forEach((list, i) => list.splice(from[i], list.length, ...list.slice(from[i]).map(text => ({ part: 'video', text }))));
-  }
+    await work();
+    [faults, missing].forEach((list, i) => list.splice(from[i], list.length, ...list.slice(from[i]).map(text => ({ part, text }))));
+  };
+  if (wants('capture')) await carry('capture', photoAndHands);
+  if (wants('video')) await carry('video', video);
   return { phases: [], results, faults, missing };
 
   // One test, every format this GPU records, both views of the Station display: each clip is recorded in 2D, then in 3D, and read back the same way.
   async function video() {
     let reached = false;
+    if (over()) { missing.push(ranOut('Video')); return; }
     const offered = await call('GET', '/api/screenshots/video-formats').catch(error => ({ error: error.message }));
     if (offered.error || !offered.formats?.length) {
       const why = offered.error ? `the formats this PC records could not be read (${offered.error})` : `this PC records no video format${offered.reason ? ` (${offered.reason})` : ''}`;
@@ -48,7 +51,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const missed = new Set();
     for (const format of offered.formats) for (const [name, flat] of [['2D', true], ['3D', false]]) {
       if (missed.has(name)) continue;
-      if (!fits()) { missing.push(ranOut(`Video ${FORMAT_NAMES[format] ?? format} ${name}`)); continue; }
+      if (!fits()) { if (!halted) missing.push(ranOut(`Video ${FORMAT_NAMES[format] ?? format} ${name}`)); continue; }
       step(`switching the display to ${name} for the video.`);
       const switched = await call('POST', '/api/run/view', { flat }, 20_000).catch(error => ({ error: error.message }));
       if (switched.error) { missed.add(name); results.push(`Video ${name}: not tested, this display cannot switch to ${name} (${switched.error}).`); missing.push(`Video ${name}: the display cannot switch to ${name}.`); continue; }
@@ -100,7 +103,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     if (!before) { results.push(`${tag}: not recorded, the library could not be read before it started.`); missing.push(`${tag}: the library could not be read before the recording.`); return; }
     const known = new Set(before.videos.map(entry => entry.id));
     const started = await call('POST', '/api/screenshots/video-start', { format }, 20_000).catch(error => ({ error: error.message }));
-    if (started.error) { results.push(`${tag}: not recorded (${started.error}).`); missing.push(`${tag}: the recording did not start.`); await lostStart(tag, started.error); return; }
+    if (started.error) { results.push(`${tag}: not recorded (${started.error}).`); missing.push(`${tag}: the recording did not start.`); await lostStart(tag, started.error, known); return; }
     if (known.has(started.id)) { faults.push(`${tag}: the panel gave back a clip id already in the library.`); return; }
     if (!fresh(tag, started.id)) return;
     const onFirst = await pageRate(WAIT_S.rate[1]);
@@ -190,20 +193,31 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     return library;
   }
 
-  async function lossAndEnd() { for (const [what, part] of [['resize', resize], ['app end', appEnd]]) if (fits()) await part(); else missing.push(ranOut(`Video ${what}`)); }
+  async function lossAndEnd() { for (const [what, part] of [['resize', resize], ['app end', appEnd]]) if (fits()) await part(); else if (!halted) missing.push(ranOut(`Video ${what}`)); }
 
-  // A Start that got no answer in time may still open its clip in the panel (native open alone may take 30 s): stop it and wait for the recorder to be idle before the next case. What the Start did stays unobserved, so the case stays incomplete.
-  async function lostStart(tag, error) {
+  // A Start that got no answer in time may still open its clip in the panel (native open alone may take 30 s), and until it does the panel reads idle. The attempt is settled only by a clip of its own that ended, or by an idle recorder through the whole window; otherwise the owned app is closed and the remaining cases are not run.
+  async function lostStart(tag, error, known) {
     if (/ answered \d{3}:/.test(error)) return;
     const until = Date.now() + within(waits.lost * 1000);
-    let phase = 'not read';
-    for (let first = true; first || (phase !== 'idle' && Date.now() < until); first = false) {
-      if (!first) await sleep(Math.min(500, Math.max(1, until - Date.now())));
-      if (phase === 'recording' || phase === 'starting') await call('POST', '/api/screenshots/video-stop', {}, 20_000).catch(() => null);
-      phase = phaseOf(await listed(within(5000, until)));
+    let read = null, ended = null;
+    while (!ended && Date.now() < until) {
+      read = await listed(within(5000, until));
+      if (phaseOf(read) === 'recording') await call('POST', '/api/screenshots/video-stop', {}, 20_000).catch(() => null);
+      else if (Array.isArray(read?.videos) && !read.video?.id) ended = read.videos.find(entry => !known.has(entry.id));
+      if (!ended) await sleep(Math.min(500, Math.max(1, until - Date.now())));
     }
-    results.push(`${tag}: the Start got no answer; the recorder is ${phase === 'idle' ? 'idle' : phase === 'not read' ? 'not read' : `still ${phase}`} afterwards.`);
-    if (phase === 'not read') missing.push(`${tag}: the recorder could not be read after the Start got no answer.`); else if (phase !== 'idle') faults.push(`${tag}: the recorder is still ${phase} after a Start that got no answer was stopped.`);
+    const phase = phaseOf(read), idle = Array.isArray(read?.videos) && phase === 'idle' && !read.video?.id;
+    results.push(`${tag}: the Start got no answer; ${ended ? 'its clip ended' : idle ? 'no clip was opened' : 'its clip could not be settled'}.`);
+    if (ended || idle) return;
+    halted = true;
+    missing.push(`${tag}: the Start got no answer and its clip could not be settled, so the remaining Video cases were not run.`);
+    if (phase !== 'not read') faults.push(`${tag}: the recorder is still ${phase} after a Start that got no answer.`);
+    await stopApp();
+  }
+
+  async function stopApp() {
+    let cutOff;
+    return Promise.race([Promise.resolve().then(() => run.stopRun()).catch(() => null), new Promise(resolve => { cutOff = setTimeout(resolve, within(waits.close * 1000), null); })]).finally(() => clearTimeout(cutOff));
   }
 
   // The library lists finished clips only; the clip being recorded is `video.id` with its `video.phase`. One bounded settlement for the owned clip:
@@ -237,7 +251,7 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const known = await baseline('Video resize');
     if (!known) return;
     const started = await call('POST', '/api/screenshots/video-start', {}, 20_000).catch(error => ({ error: error.message }));
-    if (started.error) { results.push(`Video resize: not tested (${started.error}).`); missing.push('Video resize: the recording did not start.'); await lostStart('Video resize', started.error); return; }
+    if (started.error) { results.push(`Video resize: not tested (${started.error}).`); missing.push('Video resize: the recording did not start.'); await lostStart('Video resize', started.error, new Set(known.videos.map(entry => entry.id))); return; }
     if (known.videos.some(entry => entry.id === started.id)) { faults.push('Video resize: the panel gave back a clip id already in the library.'); return; }
     if (!fresh('Video resize', started.id)) return;
     await sleep(WAIT_S.resize[0] * 1000);
@@ -277,13 +291,13 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     const before = await baseline('Video app end');
     if (!before) return;
     const second = await call('POST', '/api/screenshots/video-start', {}, 20_000).catch(error => ({ error: error.message }));
-    if (second.error) { results.push(`Video app end: not tested (${second.error}).`); missing.push('Video app end: the recording did not start.'); await lostStart('Video app end', second.error); return; }
+    if (second.error) { results.push(`Video app end: not tested (${second.error}).`); missing.push('Video app end: the recording did not start.'); await lostStart('Video app end', second.error, new Set(before.videos.map(entry => entry.id))); return; }
     if (before.videos.some(entry => entry.id === second.id)) { faults.push('Video app end: the panel gave back a clip id already in the library.'); return; }
     if (!fresh('Video app end', second.id)) return;
     await sleep(WAIT_S.end * 1000);
     // The owned clip must be recording when the app closes: a clip already finished is no save on close.
     const live = await recordingNow(second.id);
-    let cutOff; const closed = await Promise.race([run.stopRun().catch(() => null), new Promise(resolve => { cutOff = setTimeout(resolve, within(waits.close * 1000), null); })]).finally(() => clearTimeout(cutOff));
+    const closed = await stopApp();
     const { library: after, clip: found, unread, active, phase } = await settle(second.id, WAIT_S.settle * 1000);
     const ended = found ?? null;
     if (!live) { results.push('Video app end: not checked, the library could not be read before the app closed.'); missing.push('Video app end: the library could not be read before the app closed.'); return; }
@@ -298,6 +312,20 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   }
 
   async function photoAndHands() {
+  await observed('Photo', photo);
+  await observed('Hands', handsPart);
+  }
+
+  // A request that got no answer leaves the reading unobserved (incomplete), never a stored but unopened file; a take still recording is stopped.
+  async function observed(label, part) {
+    try { await part(); } catch (error) {
+      if (error.status !== undefined) { results.push(`${label}: refused (${error.message}).`); faults.push(`${label}: ${error.message}.`); }
+      else { results.push(`${label}: not observed (${error.message}).`); missing.push(`${label}: not observed, ${error.message}.`); }
+      if (handsTake) await call('POST', recorder + 'capture-stop', { takeId: handsTake }, 10_000, deadline).catch(() => {});
+    }
+  }
+
+  async function photo() {
   step('taking a photo of the running app.');
   const photo = await hard('POST', '/api/screenshots/capture', {});
   const library = await hard('GET', '/api/screenshots/list');
@@ -315,6 +343,9 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
     } catch (error) { results.push(`Headset eyes: the photo could not be read back (${error.message}).`); }
   }
   reading(photoReading);
+  }
+
+  async function handsPart() {
   step('looking for a Hands recording target in the running app.');
   const before = await hard('GET', recorder + 'state');
   const target = before.capture?.targets?.find(entry => entry.groups ? entry.groups.hands === '' : entry.eligible);
@@ -327,13 +358,15 @@ export async function recordingsCheck(run, { step, api, sleep, move, wants = () 
   await hard('POST', recorder + 'capture-start', { commandId: randomUUID(), headerId: target.headerId, targetEpoch: target.targetEpoch, only: 'hands' });
   await countedPause(WAIT_S.hands, 'Reading the take back.', sleep);
   const active = recordingTake((await hard('GET', recorder + 'state')).capture);
+  handsTake = active?.id ?? null;
   if (!active) return hands('Hands: the recording ended before it was stopped.', { reason: 'The recording ended before it was stopped.' });
   await hard('POST', recorder + 'capture-stop', { takeId: active.id });
+  handsTake = null;
   step('reading the Hands recording back.');
   let take = null;
   for (let i = 0; i < WAIT_S.handsRead * 2 && !take && Date.now() < workBy; i++) { take = (await hard('GET', recorder + 'state')).entries.find(entry => entry.id === active.id) ?? null; if (!take) await sleep(500); }
   if (!take) return hands('Hands: the recording was not listed in Recordings after it stopped.', { reason: 'The recording was not listed in Recordings after it stopped.' });
-  const skeleton = await hard('POST', recorder + 'skeleton', { id: take.id }).catch(error => ({ error: error.message }));
+  const skeleton = await hard('POST', recorder + 'skeleton', { id: take.id }).catch(error => { if (error.status === undefined) throw error; return { error: error.message }; });
   // The viewer keeps at most 48 evenly spaced samples of a take to draw its preview: that count is not the take's frame count.
   results.push(skeleton.error ? `Hands: stored ${shown(take.duration)}, but it could not be opened again (${skeleton.error}).` : `Hands: stored ${shown(take.duration)}${take.platform ? ` on ${take.platform}` : ''}; opened again with ${skeleton.frames.length} preview samples over ${shown(skeleton.durationMs / 1000)}.`);
   reading({ label: 'Hands recording', stored: true, opened: !skeleton.error, seconds: take.duration, platform: take.platform, ...(skeleton.error ? { reason: skeleton.error } : { previewSamples: skeleton.frames.length }) });
