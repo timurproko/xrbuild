@@ -271,6 +271,11 @@ The `cameraview` check SHALL run the app with the camera view off, then on, for 
 - **WHEN** the panel reports that the hand tracker build is older than its source
 - **THEN** the check stops at its second step, naming the changed file and saying to press Rebuild, and starts no app
 
+#### Scenario: The host preflight request fails
+
+- **WHEN** the Camera view check cannot read the panel's host build information
+- **THEN** the check logs why the preflight request failed and continues with the existing builds
+
 ### Requirement: The present check compares the present option off and on
 
 The present check SHALL start the app twice in one run with Sync render with tracking off, first with the host's present option off and then on, each with the hand timeline, and SHALL print for both the present call, present to sync, draw to paint, sample to sync, page fps, tracking fps and the display refreshes that repeated a picture, then a verdict. It SHALL change no saved setting and say not tested when the host did not take the option.

@@ -1466,6 +1466,18 @@ for (const streamed of [true, false]) test(`the cameraview check reports each ru
   assert.deepEqual(outcome.missing, [...(streamed ? [] : [{ part: 'on', text: 'View on: camera images not streamed.' }]), { part: 'off', text: 'View off: no tracking rate.' }, { part: 'on', text: 'View on: no tracking rate.' }]);
 });
 
+test('the cameraview check keeps existing builds and logs a failed host preflight', async t => {
+  const panel = await standInCameraPanel(t, { host: null, cameras: on => [200, { cameraView: on }] });
+  const out = await temporaryDirectory(t, { prefix: 'pc-checks-out' });
+  setEnv(t, { LOCALAPPDATA: out });
+  const [log] = await runCheck({ ...optionsFor(['cameraview', '--app', 'Ascendis', '--port', String(panel.port), '--out', out]), holdSeconds: 0 });
+  assert.match(fs.readFileSync(log, 'utf8'), /Using existing builds: GET \/api\/host answered 404: not found/);
+  assert.deepEqual(posts(panel.requests).filter(line => line !== 'POST /api/run/stop'), [
+    'POST /api/projects/apps/ascendis/run', 'POST /api/run/cameras',
+    'POST /api/projects/apps/ascendis/run', 'POST /api/run/cameras',
+  ]);
+});
+
 test('the cameraview check stops before starting the app when the hand tracker needs Rebuild', async t => {
   const changed = 'plugins/input-tracker/src/camera_capture.cpp';
   const host = { ...builtHost, plugins: [{ dir: 'input-tracker', built: true, outdated: true, newestSource: changed }] };

@@ -1353,7 +1353,7 @@ const CAMERA_RECORD = 6;
 async function trackerPreflight(run) {
   let host;
   try { host = await api(run.port, 'GET', '/api/host'); }
-  catch (error) { note(`The panel did not say which host and hand tracker builds it runs (${error.message}), so the check runs them as they are.`); return; }
+  catch (error) { run.note(`Using existing builds: ${error.message}`); return; }
   const rebuild = rebuildNeeded(host);
   if (rebuild) throw new Error(rebuild);
   run.note(trackerBuilds(host).length ? `Host: ${host.exe}, with a current hand tracker build.` : `Host: ${host.exe}; the panel lists no hand tracker build.`);
