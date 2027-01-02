@@ -9,7 +9,7 @@ import { boxVisual } from './default-visuals.ts';
 import { Label, wrapText } from './label.ts';
 import { play } from './sound.ts';
 import { COLORS, approach, material } from './theme.ts';
-import type { ThemeOptions } from './visual-theme.ts';
+import { styleMesh, type GeometryInput, type ThemeOptions } from './visual-theme.ts';
 
 export interface TextFieldOptions extends ThemeOptions {
   title: string;
@@ -92,10 +92,13 @@ export class TextField extends Control {
     this.required = !!options.required;
     this.height = this.lines === 1 ? SINGLE_H : PAD * 2 + LINE * this.lines;
     const w = this.width, h = this.height;
-    this.well = boxVisual('segmentWell', w, h, 0.004, 0.007, material(COLORS.well, { roughness: 0.9, metalness: 0 }));
-    this.ring = new THREE.Mesh(ringGeometry(w + 0.003, h + 0.003, 0.0085, 0.0014), new THREE.MeshBasicMaterial({ color: COLORS.accent, transparent: true, opacity: 0, depthWrite: false }));
+    this.well = boxVisual('fieldWell', w, h, 0.004, 0.007, material(COLORS.well, { roughness: 0.9, metalness: 0 }));
+    // Flat marks like the touch cursor: every theme draws them as authored, and they stay part of the theme's own geometry swap.
+    const mark = (geometry: THREE.BufferGeometry, input: GeometryInput) => styleMesh(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: COLORS.accent, transparent: true, opacity: 0, depthWrite: false })), 'touchCursor', input, {}, { opacity: true });
+    const outline = () => ringGeometry(w + 0.003, h + 0.003, 0.0085, 0.0014);
+    this.ring = mark(outline(), { shape: 'empty', args: [], finish: outline }) as typeof this.ring;
     this.ring.position.z = 0.0046;
-    this.caret = new THREE.Mesh(new THREE.PlaneGeometry(0.0009, 0.0125), new THREE.MeshBasicMaterial({ color: COLORS.accent, transparent: true, opacity: 0, depthWrite: false }));
+    this.caret = mark(new THREE.PlaneGeometry(0.0009, 0.0125), { shape: 'plane', args: [0.0009, 0.0125] }) as typeof this.caret;
     for (const lit of [this.ring, this.caret]) { lit.raycast = () => {}; lit.userData.keepLook = true; }
     this.heading = new Label(options.title, { size: 0.0082, weight: 700, align: 'left' });
     this.heading.position.set(-w / 2 + 0.001, h / 2 + 0.0085, 0.001);

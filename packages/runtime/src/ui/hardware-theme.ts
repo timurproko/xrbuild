@@ -53,7 +53,7 @@ function geometry(role: VisualRole, input: GeometryInput): THREE.BufferGeometry 
     }
     // The switch thumb is the slider thumb's block without a light: the strip below shows the state.
     case 'switchKnob': { const [r, d] = a, size = r * 1.8; return slab(size, size, d, 0.0014, 0.0008); }
-    case 'segmentWell': { const [w, h, d] = a; return slab(w, h, d, 0.0024, 0.0008); }
+    case 'segmentWell': case 'fieldWell': { const [w, h, d] = a; return slab(w, h, d, 0.0024, 0.0008); }
     case 'segmentCap': {
       // A key with its own indicator strip along the lower edge, like the switch's, centred in its tray.
       const [w, h, d] = a;
@@ -113,7 +113,7 @@ function material(role: VisualRole, authored: THREE.Material): THREE.Material {
     // Buttons are dark keys like the tabs' (a fixed housing); hover and press still show as the cyan emissive tint.
     case 'buttonRound': case 'buttonPill': finish(null, 0.45, 0.35); return led(authored, { housing: HOUSING });
     case 'switchKnob': finish(null, 0.4, 0.4); return led(authored, { housing: THUMB });
-    case 'segmentWell': finish('#14181f', 0.6, 0.4); return authored;
+    case 'segmentWell': case 'fieldWell': finish('#14181f', 0.6, 0.4); return authored;
     case 'sliderTrack': finish(RAIL, 0.35, 0.6); return authored;
     case 'sliderDetent': finish('#5b6372', 0.3, 0.8); return authored;
     default: return authored;
