@@ -903,6 +903,44 @@ test('A saved key\'s three-dot menu stays open on the click that opens it, and i
   });
 });
 
+// Intent: a late plugin read, a plugin's answer or a projects-changed event draws the Settings page again. That redraw used to
+// rebuild the AI card and close a saved key's open menu under the pointer, so Test was lost when it landed between two clicks.
+test('A Settings page redraw keeps a saved key\'s open menu open, and its Test can still be clicked', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__seedSavedKey = true;' });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
+    await chooseStore(evaluate, 'cloudflare');
+    await evaluate(`[...document.querySelectorAll('[data-agents-storage] button')].find(b => b.textContent.trim() === 'Sign in').click()`);
+    await wait(`document.querySelector('[data-storage-state]').dataset.storageState === 'ready'`);
+    const press = async (element: string) => {
+      const point = await evaluate(`(() => { const r = (${element}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+    };
+    const menu = `document.querySelector('[aria-label="Actions for Example AI key"]').parentElement.querySelector('[role=menu]')`;
+    await evaluate(`document.querySelector('.settings-owner-heading [data-tab=keys]').click()`);
+    // The page redraws at moments the test does not choose while it finishes loading; this test sends its own redraw.
+    await wait(`document.body.hasAttribute('data-panel-loaded')`);
+    for (let i = 0; i < 100 && !server.hub.size; i++) await sleep(20);
+    await press(`document.querySelector('[aria-label="Actions for Example AI key"]')`);
+    await wait(`${menu}.hidden === false`);
+    // The Apps card's Theme form is made again on every redraw of the page.
+    const reads = await evaluate(`(window.__theme = document.getElementById('panel-appearance'), window.__calls.filter(c => c.action === 'state').length)`);
+    server.hub.send('projects-changed', {});
+    await wait(`!!document.getElementById('panel-appearance') && document.getElementById('panel-appearance') !== window.__theme`);
+    assert.equal(await evaluate(`${menu}.hidden`), false, 'the menu is still open after the page drew itself again');
+    await wait(`window.__calls.filter(c => c.action === 'state').length > ${reads}`);
+    await press(`[...${menu}.querySelectorAll('[role=menuitem]')].find(item => item.textContent.trim() === 'Test')`);
+    await wait(`window.__calls.some(c => c.action === 'key/test')`);
+    assert.deepEqual(await evaluate(`window.__calls.find(c => c.action === 'key/test').body`), { id: 'example-ai', keyId: 'default', storage: 'cloudflare' });
+  });
+});
+
 test('Key dialog normalizes whitespace, masks a pending key and routes errors to their own field', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -1275,9 +1313,10 @@ test('Sign-in and relay poll reads never busy the AI header', options, async t =
     await wait(`window.__calls.length > window.__readsBefore`);
     await sleep(330);
     assert.equal(await evaluate(spinner), false, 'a poll read');
-    await evaluate(`window.__readsBefore=window.__calls.length; document.querySelector('[data-agents-section]').dataset.drawn='first'`);
+    // The AI section stays through a redraw; the plugin's description is made again on each one.
+    await evaluate(`window.__readsBefore=window.__calls.length; window.__described=document.querySelector('.plugin-description'); true`);
     await evaluate(`import('/features/plugins/plugin-manager.ts').then(manager => manager.loadManagedPlugins())`);
-    await wait(`document.querySelector('[data-agents-section]')?.dataset.drawn !== 'first' && window.__calls.length > window.__readsBefore`);
+    await wait(`!!document.querySelector('.plugin-description') && document.querySelector('.plugin-description') !== window.__described && window.__calls.length > window.__readsBefore`);
     await sleep(330);
     assert.equal(await evaluate(spinner), false, 'the card drawn again after a plugin list reload');
     await evaluate('window.__releaseState()');

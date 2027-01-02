@@ -185,7 +185,8 @@ test('every CI test command runs inside one managed run', () => {
 test('native GUI isolation preserves the canonical host CLI and runs actual packages before independent live checks', () => {
   const native = job('native');
   assert.match(native, /XRB_TEST_DESKTOP_RUNNER:.*prerequisite-desktop-runner\.exe/);
-  assert.match(native, /prerequisite-desktop-runner\.exe -- node tools\/test-runner\/run\.mjs --exec -- pnpm host --workspace=\.artifacts\/native-ci --core-only --tests(?:\r?\n|$)/);
+  assert.match(native, /prerequisite-desktop-runner\.exe -- node tools\/test-runner\/run\.mjs --exec -- pnpm host --workspace=\.artifacts\/native-ci --core-only --tests --offline-only(?:\r?\n|$)/);
+  for (const file of ['ci.yml', 'ci-lanes.yml']) assert.match(readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), 'utf8'), /pnpm host [^\r\n]*--core-only --tests --offline-only/, `${file}: a hosted runner has no supported GPU, so its host tests run offline only`);
   assert.doesNotMatch(native, /-- node packages\/control-panel\/src\/rebuild-host\.ts/);
   const packages = native.indexOf('name: Real Desktop and station first-run packages in both Embed modes');
   const live = native.indexOf('name: Isolated live session SDK browser checks');

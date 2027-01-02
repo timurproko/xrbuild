@@ -771,11 +771,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // Git recovery, job cancellation and opening a file/folder in the shell are independent of discovery too.
     const opensShell = method === 'POST' && ['open-folder', 'open-manifest'].includes(api.at(-1)!);
     // Headset Play supplies its own combined fresh discovery/readiness gate before admission.
-    const headsetPlay = is('POST', 'projects', '*', 'headset-run') ||
+    const headsetPlay = is('POST', 'projects', '*', 'headset-run') || is('POST', 'projects', '*', 'headset-run-cancel') ||
       (/^(?:(?:bundled|workspace):)?archive$/.test(api[1] ?? '') && is('POST', 'projects', '*', '*', 'headset-run'));
     // An activity line or clearing the list touches only the panel's in-memory log.
+    const updateHoldAck = is('POST', 'update-activation', 'ack');
     const activityWrite = is('POST', 'activity') || is('POST', 'activity', 'clear');
-    if (!routeMatch && !independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !headsetPlay && !activityWrite) {
+    if (!routeMatch && !independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !headsetPlay && !activityWrite && !updateHoldAck) {
       if (method === 'GET') {
         // Portable Run views check live capabilities and return a receipt, so they wait for the real scan unless a job
         // runs (Panel.readsUseLoadedServices): the scan cannot change those services then, and an action still checks the
@@ -787,6 +788,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         if (pending) res.setHeader('x-ds-plugin-discovery', 'checking');
       } else await panel.synchronizePluginServices(true);
     }
+    if (updateHoldAck) {
+      const body = await readJson<{ page?: unknown; jobId?: unknown }>(req);
+      if (typeof body.page === 'string' && body.page && Number.isSafeInteger(body.jobId)) panel.acknowledgeUpdateHold(body.page, body.jobId as number);
+      return sendJson(res, 200, { ok: true });
+    }
     if (is('GET', 'events')) {
       if (closing || panel.restartPending) { res.setHeader('connection', 'close'); return sendJson(res, 503, { error: 'The panel is restarting' }); }
       // The page names the publication status revision its project list was read at (Panel.publicationStatusRevision),
@@ -796,7 +802,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         ...seen !== null && seen !== panel.publicationStatusRevision ? [{ type: 'publication-status', data: {} }] : [],
         // A missed job comes with its lines, which take the place of the ones the page holds.
         ...seenJobs !== null ? panel.missedJobs(seenJobs).map(job => ({ type: 'job', data: job })) : [],
-      ]);
+      ], url.searchParams.get('page') || undefined);
       events.emit('run', panel.runner.state());
       // A page loaded or reconnected during a Debug test, or after one ended while it was away, reads the hold as it reads the run.
       events.emit('debug-test-hold', { held: panel.debugTestHeld });

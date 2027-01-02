@@ -109,3 +109,17 @@ test('a retired source learns the hook\'s current document from the host before 
   await assert.rejects(a.r.setPaused(false,undefined,a.exchange(async()=>({kind:'control',runEpoch:'run-1',phase:'status',status:'current',applied:{paused:true,revision:5,commandId:'x'},documentEpoch:null,sourceEpoch:null}))),/no registered document/);
   a.broker.close();
 });
+
+// Intent (XR2-979 review): an Intel-only PC's refusal comes from the running host's status and reaches Start, whatever formats are offered.
+test('a running host that reports Video off carries its reason to Start, and an older host reports it was built before video', async () => {
+  const r: any = new HostRunner(async () => [], async () => {});
+  r.host = { pid: 1 };
+  r.set({ projectId: 'app', phase: 'running', startedMs: 1, status: { videoCapture: true } });
+  assert.equal(r.videoAvailability(), null);
+  const intel = 'Intel Quick Sync recording is not available in this release.';
+  r.set({ status: { videoCapture: false, videoOff: intel } });
+  assert.equal(r.videoAvailability(), intel);
+  assert.throws(() => r.startHostVideo('C:/clips/a.mp4', 'h264', r.videoOwner(), 'id'), /Intel Quick Sync/);
+  r.set({ status: {} });
+  assert.match(r.videoAvailability(), /built before video recording/);
+});

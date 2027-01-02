@@ -24,6 +24,8 @@ const HOST_FILES = new Set(['app-host.exe', 'chrome_100_percent.pak', 'chrome_20
 const BAD_SEGMENT = /^(?:\..*|node_modules|src|source|sources|third_party|recordings|screenshots|logs|coverage|testpages|test-plugins|tests?|builds?|config|credentials?|secrets?|private|id_rsa|id_ed25519)$/i;
 const BAD_FILE = /(?:\.(?:pem|key|pfx|p12|jks|keystore|pdb|lib|exp|map|log|ts|tsx|cpp|c|h|hpp|ps1|bat|cmd)$|(?:^|[-_.])(?:secret|credentials?|password|signing)(?:[-_.]|$)|^(?:app\.json|package(?:-lock)?\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|xrb-(?:project|plugins|panel|app)\.json|run\.json|(?:vite|webpack|rollup|tsconfig|jsconfig)[.-].*|build\.(?:js|mjs|cjs))$)/i;
 const APP_EXTENSIONS = new Set(['.html', '.htm', '.js', '.mjs', '.css', '.json', '.wasm', '.bin', '.dat', '.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.svg', '.ico', '.mp3', '.mp4', '.ogg', '.opus', '.wav', '.m4a', '.aac', '.flac', '.webm', '.glb', '.gltf', '.ktx', '.ktx2', '.basis', '.hdr', '.exr', '.woff', '.woff2', '.ttf', '.otf', '.txt', '.xml', '.webmanifest', '.pdf', '.usdz']);
+/** FFmpeg's pinned libraries and the two programs the panel runs beside them; they must sit together because Windows finds a program's libraries in its own folder. */
+const FFMPEG_FILE = /^(?:(?:avcodec|avformat|avutil|avdevice|avfilter|swresample|swscale|postproc)-\d+\.dll|ffmpeg\.exe|ffprobe\.exe)$/i;
 const LICENSE = /^(?:licen[cs]e|notice|copying|copyright)(?:[-_.][a-z0-9._-]+)?$/i;
 const inside = (root: string, file: string) => { const relative = path.relative(root, file); return !relative || relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative); };
 /** Files in flight in one package pass. Measured on 22,600 small files: 2 workers gave 2.0x, 4 gave 3.5x. */
@@ -140,7 +142,7 @@ async function hostContentPass(root: string): Promise<ContentPlan> {
   const files: string[] = [];
   for (const name of await fs.readdir(root)) {
     const file = path.join(root, name);
-    if (HOST_FILES.has(name) || LICENSE.test(name)) {
+    if (HOST_FILES.has(name) || FFMPEG_FILE.test(name) || LICENSE.test(name)) {
       await plainPath(file); if (!(await fs.lstat(file)).isFile()) throw new Error('Host runtime file is not regular'); files.push(name);
     } else if (name === 'locales') {
       await plainPath(file);
@@ -148,7 +150,7 @@ async function hostContentPass(root: string): Promise<ContentPlan> {
         if (!HOST_LOCALE_FILE.test(locale)) continue;
         files.push(`locales/${locale}`);
       }
-    } else if (name.toLowerCase() === 'licenses') {
+    } else if (name.toLowerCase() === 'licenses' || name === 'ffmpeg') {
       const notices = await walk(root, name);
       if (notices.some(notice => !/\.(?:txt|md|html)$/i.test(notice))) throw new Error('Runtime license directory contains unexpected files');
       files.push(...notices);

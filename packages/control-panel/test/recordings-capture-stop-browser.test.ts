@@ -130,9 +130,9 @@ function runBar({ evaluate, send }: Session) {
       // own colour, the check stays on the chosen row, and the menu keeps its minimum width with no name cut.
       assert.deepEqual(await evaluate(`import('/design-system/enhancers/icons.js').then(({ iconSvg }) => { const m = ${item}.closest('[role=menu]'), drawn = name => Object.assign(document.createElement('span'), { innerHTML: iconSvg(name) }).innerHTML;
         return { minWidth: m.getBoundingClientRect().width === parseFloat(getComputedStyle(m).minWidth), rows: [...m.querySelectorAll('[role=menuitemradio]')].map(b => { const i = b.firstElementChild, s = getComputedStyle(b);
-          return [b.textContent, i.innerHTML === drawn(b.textContent === 'Photo' ? 'camera' : 'hand-filled'), i.getBoundingClientRect().left - b.getBoundingClientRect().left === parseFloat(s.paddingLeft), getComputedStyle(i).color === s.color,
+          return [b.textContent, i.innerHTML === drawn({ Photo: 'camera', Video: 'video-camera' }[b.textContent] ?? 'hand-filled'), i.getBoundingClientRect().left - b.getBoundingClientRect().left === parseFloat(s.paddingLeft), getComputedStyle(i).color === s.color,
             b.scrollWidth <= b.clientWidth, (getComputedStyle(b, '::after').content !== 'none') === (b.getAttribute('aria-checked') === 'true')]; }) }; })`),
-        { minWidth: true, rows: [['Photo', true, true, true, true, true], ['Hands', true, true, true, true, true]] });
+        { minWidth: true, rows: [['Photo', true, true, true, true, true], ['Video', true, true, true, true, true], ['Hands', true, true, true, true, true]] });
       await evaluate(`${item}.click()`);
       await until(`${SLOT}.dataset.mode === ${JSON.stringify(mode)}`, `the button takes ${mode}`);
     },

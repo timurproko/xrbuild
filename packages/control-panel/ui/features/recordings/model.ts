@@ -5,7 +5,7 @@ import { dateTime } from '../../shared/date-time.ts';
 
 export const PLATFORMS = ['browser', 'desktop', 'station', 'headset'] as const;
 export const PLATFORM_LABELS: Record<string, string> = { all: 'All platforms', browser: 'Browser', desktop: 'Desktop', station: 'Station', headset: 'Headset', unknown: 'Unknown' };
-export const FORMAT_LABELS: Record<string, string> = { all: 'All formats', photo: 'Photo', hands: 'Hands', input: 'App input' };
+export const FORMAT_LABELS: Record<string, string> = { all: 'All formats', photo: 'Photo', hands: 'Hands', video: 'Video', input: 'App input' };
 
 export interface Photo { id: string; app: string; appName: string; platform: string; layout: 'single' | 'sbs'; width: number; height: number; takenAt: number; origin: 'user' | 'workspace'; scene?: 'app'; mode?: 'mr' | 'vr'; mono?: string }
 /** The one fact a photo's tile tooltip adds, when there is one: why it has one eye, or that it holds only the app's scene. */
@@ -14,12 +14,14 @@ export function photoFact(photo: Photo): string | undefined {
   return photo.scene === 'app' ? 'App scene only' : undefined;
 }
 /**
- * A tile's tooltip: when the recording was made, then the one fact a photo adds. The kind is already in the tile's badge
+ * A tile's tooltip: when the recording was made, then the one fact a photo adds, or why a video ended early. The kind is already in the tile's badge
  * and accessible name; a recording with no time at all names its kind, so the tooltip is never empty.
  */
 export function tileHint(item: Item): string {
-  return [item.at ? dateTime(item.at) : FORMAT_LABELS[item.type], item.photo && photoFact(item.photo)].filter(Boolean).join(' · ');
+  return [item.at ? dateTime(item.at) : FORMAT_LABELS[item.type], item.photo && photoFact(item.photo), item.video?.state === 'partial' && item.video.reason].filter(Boolean).join(' · ');
 }
+export interface Video { id: string; app: string; appName: string; platform: string; width: number; height: number; takenAt: number; durationMs: number; state: 'recording' | 'complete' | 'partial'; reason?: string; dropped?: number }
+export interface VideoStatus { phase: 'idle' | 'starting' | 'recording' | 'stopping' | 'saving'; id: string | null; elapsedMs: number; available: boolean; reason: string | null }
 /** `fileUtc` is when the take's file was last written, sent for an older take saved without `createdUtc`. */
 export interface Take { id: string; name: string; duration: number; in: number; out: number; revision: string; createdUtc?: string; fileUtc?: string; kinds?: string[]; platform?: string; origin?: 'user' | 'workspace' }
 export interface PhotoCapture { available: boolean; platform: string | null; busy: boolean }
@@ -36,12 +38,12 @@ export function liveTake(capture: HandsCapture | null): HandsCapture['take'] {
 
 /** One tile of the drawer: a photo or a take. A take with hands is Hands; one with only mouse input is App input. */
 export interface Item {
-  key: string; type: 'photo' | 'hands' | 'input'; title: string; platform: string; at: number; stereo: boolean;
-  photo?: Photo; take?: Take;
+  key: string; type: 'photo' | 'video' | 'hands' | 'input'; title: string; platform: string; at: number; stereo: boolean;
+  photo?: Photo; video?: Video; take?: Take;
 }
 
 export interface RecordingsState {
-  photos: Photo[]; photoCapture: PhotoCapture; takes: Take[]; handsCapture: HandsCapture | null;
+  photos: Photo[]; photoCapture: PhotoCapture; videos: Video[]; video: VideoStatus | null; takes: Take[]; handsCapture: HandsCapture | null;
   platform: string; format: string;
   /**
    * Keys of the items deleted on this page, hidden from the moment Delete is confirmed. A key stays after its deletion
@@ -49,7 +51,7 @@ export interface RecordingsState {
    */
   deleted: string[];
 }
-export const initial: RecordingsState = { photos: [], photoCapture: { available: false, platform: null, busy: false }, takes: [], handsCapture: null, platform: 'all', format: 'all', deleted: [] };
+export const initial: RecordingsState = { photos: [], photoCapture: { available: false, platform: null, busy: false }, videos: [], video: null, takes: [], handsCapture: null, platform: 'all', format: 'all', deleted: [] };
 
 export function createStore() {
   let state = initial;
@@ -65,8 +67,9 @@ export const useStore = (store: Store) => useSyncExternalStore(store.subscribe, 
 
 const knownPlatform = (value: string | undefined) => PLATFORMS.includes(value as typeof PLATFORMS[number]) ? value as string : 'unknown';
 
-export function itemsOf(state: Pick<RecordingsState, 'photos' | 'takes'> & Partial<Pick<RecordingsState, 'deleted'>>): Item[] {
+export function itemsOf(state: Pick<RecordingsState, 'photos' | 'videos' | 'takes'> & Partial<Pick<RecordingsState, 'deleted'>>): Item[] {
   const items: Item[] = state.photos.map(photo => ({ key: `photo:${photo.id}`, type: 'photo', title: photo.appName, platform: knownPlatform(photo.platform), at: photo.takenAt, stereo: photo.layout === 'sbs', photo }));
+  for (const video of state.videos) items.push({ key: `video:${video.id}`, type: 'video', title: video.appName, platform: knownPlatform(video.platform), at: video.takenAt, stereo: false, video });
   for (const take of state.takes) {
     items.push({ key: `take:${take.id}`, type: take.kinds && !take.kinds.includes('hands') && !take.kinds.includes('webxr-hands') ? 'input' : 'hands', title: take.name, platform: knownPlatform(take.platform), at: Date.parse(take.createdUtc ?? '') || Date.parse(take.fileUtc ?? '') || 0, stereo: false, take });
   }

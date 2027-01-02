@@ -6,26 +6,26 @@ import os from 'node:os';
 import { Worker } from 'node:worker_threads';
 import { plainPath } from './package-content.ts';
 import { scanDeliveryFile } from './delivery-scan.ts';
-import { REVIEWED_RUNTIME_PATH_HASHES } from './delivery-gates.ts';
+import { REVIEWED_RUNTIME_PATH_HASHES, REVIEWED_SUPPLIER_FILES, reviewedSupplierFile, supplierScanMatches, type ReviewedSupplierFile } from './delivery-gates.ts';
 import { SCAN_WINDOW, scanOverlap, scanWindow, windowLeaks, type ScanReply, type ScanRequest } from './portable-scan-worker.ts';
 
 /**
  * Raise when a verdict of the files below could differ: a runtime verified by another number is scanned again in full.
  * The roots and the reviewed supplier hashes are part of the verification key itself.
  */
-export const PORTABLE_VERIFIER = 3;
+export const PORTABLE_VERIFIER = 5;
 export const PORTABLE_VERIFIER_FILES: readonly string[] = ['packages/control-panel/src/portable-scan.ts', 'packages/control-panel/src/portable-scan-worker.ts',
-  'packages/control-panel/src/delivery-scan.ts', 'packages/control-panel/src/radiance-pixels.ts', 'packages/control-panel/src/vendor-path-reviews.ts', 'packages/control-panel/src/author-root-backstop.ts'];
+  'packages/control-panel/src/delivery-scan.ts', 'packages/control-panel/src/radiance-pixels.ts', 'packages/control-panel/src/vendor-path-reviews.ts', 'packages/control-panel/src/author-root-backstop.ts', 'packages/control-panel/src/delivery-gates.ts'];
 
 /** The package-native selection: the files whose bytes are searched. */
 export const isPortableNativeMember = (relative: string) => /\.(exe|dll)$/i.test(relative);
 
 /**
  * What a file's verdict depends on besides its path and bytes; a receipt records it as `portableCheck`. Callers use the
- * defaults; the reviewed table and verifier are parameters so tests can build keys from fixed inputs.
+ * defaults; the supplier records, reviewed table and verifier are parameters so tests can build keys from fixed inputs.
  */
-export function portableVerificationKey(roots: readonly string[], reviewed: Readonly<Record<string, string>> = REVIEWED_RUNTIME_PATH_HASHES, verifier = PORTABLE_VERIFIER): string {
-  return createHash('sha256').update(JSON.stringify({ verifier, roots: [...roots], reviewed: Object.entries(reviewed).sort() })).digest('hex');
+export function portableVerificationKey(roots: readonly string[], suppliers: Readonly<Record<string, ReviewedSupplierFile>> = REVIEWED_SUPPLIER_FILES, reviewed: Readonly<Record<string, string>> = REVIEWED_RUNTIME_PATH_HASHES, verifier = PORTABLE_VERIFIER): string {
+  return createHash('sha256').update(JSON.stringify({ verifier, roots: [...roots], reviewed: Object.entries(reviewed).sort(), suppliers: Object.entries(suppliers).sort() })).digest('hex');
 }
 
 /**
@@ -139,7 +139,9 @@ export async function rootLeak(file: string, roots: readonly string[], signal?: 
  * A runtime file's verdict: a path the marker scan finds blocks it unless its exact supplier hash is reviewed (core-authored
  * host/helper bytes never qualify), and any actual author or build root blocks it, reviewed supplier files included.
  */
-export async function portableFileLeaks(file: string, relative: string, hash: string, roots: readonly string[], signal?: AbortSignal, pool?: RootScanPool, reviewed: Readonly<Record<string, string>> = REVIEWED_RUNTIME_PATH_HASHES): Promise<boolean> {
-  const leaks = await scanDeliveryFile(file, relative, false, signal);
-  return (leaks.author && reviewed[relative] !== hash) || await rootLeak(file, roots, signal, pool);
+export async function portableFileLeaks(file: string, relative: string, hash: string, roots: readonly string[], signal?: AbortSignal, pool?: RootScanPool, reviewed: Readonly<Record<string, string>> = REVIEWED_RUNTIME_PATH_HASHES, suppliers: Readonly<Record<string, ReviewedSupplierFile>> = REVIEWED_SUPPLIER_FILES): Promise<boolean> {
+  const supplier = reviewedSupplierFile(relative, hash, suppliers);
+  const leaks = await scanDeliveryFile(file, relative, false, signal, !!supplier, supplier ? roots : []);
+  const recorded = !!supplier && supplierScanMatches(supplier, leaks);
+  return (leaks.author && reviewed[relative] !== hash && !recorded) || (!!supplier && !recorded) || await rootLeak(file, roots, signal, pool);
 }

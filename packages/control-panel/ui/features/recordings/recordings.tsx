@@ -1,14 +1,15 @@
 // The Recordings drawer: photos and Hands takes in one newest-first grid, their full-window viewer, and the capture slot
 // in the run bar. Core mounts it when the bundled Recorder is on; photos use core's /api/screenshots route and takes the
 // Recorder's own route, each through an extension host.
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
+import { runControlTarget, type RunControlHost } from '../../design-system/run-control-target.ts';
+import { forwardRef, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
 import { createPortal } from 'react-dom';
-import { Grid, Icon, IconButton, Media, MediaCard, ResizeHandle, SecondaryTabs, Select, Slider, Timeline, type TimelineRange, type XrbIconName } from '../../design-system/components/index.ts';
+import { Badge, Grid, Icon, IconButton, Media, MediaCard, ResizeHandle, SecondaryTabs, Select, Slider, Timeline, type TimelineRange, type XrbIconName } from '../../design-system/components/index.ts';
 import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
 import { drawPose, loadTable, newPose, poseAt, stillTable, type Framing, type FrameTable } from './hand-canvas.ts';
-import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, liveTake, tileHint, useStore, type HandsCapture, type Item, type Photo, type PhotoCapture, type RecordingsState, type Store, type Take } from './model.ts';
+import { FORMAT_LABELS, PLATFORMS, PLATFORM_LABELS, clock, createStore, filtered, itemsOf, liveTake, tileHint, useStore, type HandsCapture, type Item, type Photo, type PhotoCapture, type RecordingsState, type Store, type Take, type Video } from './model.ts';
 
 type Eye = 'left' | 'right';
 type View = Eye | 'compare';
@@ -16,8 +17,10 @@ type View = Eye | 'compare';
 type Host = any;
 /** A joint a WebXR page reported as invalid is null; it is neither drawn nor given a position. */
 interface Skeleton { durationMs: number; bones: number[][]; frames: { t: number; hands: { handedness: string; k: (number[] | null)[]; s: number }[] }[]; poster: number | null; view: Framing | null }
+/** The mode chosen in the capture menu outlives each bar's slot, which the run bars may rebuild; `seen` is the run each bar last named by its identity (app and start time), so a bar that names a different or a new run starts on Photo once; readiness changes within a run keep the choice. */
+interface CaptureChoice { mode: 'photo' | 'video' | 'hands'; seen: WeakMap<Element, { id: string | null }> }
 interface Context {
-  photos: Host; hands: Host; store: Store;
+  photos: Host; hands: Host; store: Store; choice: CaptureChoice;
   refreshPhotos(): Promise<void>; refreshHands(): Promise<void>; refreshCapture(): Promise<void>;
   addPhoto(photo: Photo): void;
 }
@@ -38,18 +41,20 @@ const EYE_KEY = 'panel.screenshotEye';
 const storedEye = (): Eye => { try { return localStorage.getItem(EYE_KEY) === 'right' ? 'right' : 'left'; } catch { return 'left'; } };
 /** Every drawer tile shares one ratio; a capture of another shape is cropped to it, as in the design prototype. */
 const TILE_RATIO = '16 / 9';
-const typeIcon = { photo: 'camera', hands: 'hand', input: 'video-camera' } as const;
+const typeIcon = { photo: 'camera', video: 'video-camera', hands: 'hand', input: 'video-camera' } as const;
 /** What the viewer's accessible name says after the recording's name. */
-const KIND_WORD = { photo: 'photo', hands: 'Hands take', input: 'App input take' } as const;
+const KIND_WORD = { photo: 'photo', video: 'video', hands: 'Hands take', input: 'App input take' } as const;
 
+/** What a photo and a video share: both eyes side by side in one picture, or one view. */
+type Shape = Pick<Photo, 'width' | 'height'> & { layout?: Photo['layout'] };
 /** One eye's shape as width over height; the stage gives the picture the largest box of this shape. */
-function shape(photo: Photo): React.CSSProperties {
+function shape(photo: Shape): React.CSSProperties {
   const ratio = (photo.layout === 'sbs' ? photo.width / 2 : photo.width) / photo.height;
   return { aspectRatio: String(ratio), ['--frame-ratio' as string]: String(ratio) };
 }
 /** Source columns of the eye's inner edge that stay out of view: the filter blends the other eye into them. */
 const EYE_CROP_PX = 1.5;
-function eyeCrop(photo: Photo): React.CSSProperties {
+function eyeCrop(photo: Shape): React.CSSProperties {
   const half = photo.width / 2;
   return { ['--eye-width' as string]: `${200 * half / (half - EYE_CROP_PX)}%`, ['--eye-shift' as string]: `${-100 * (half + EYE_CROP_PX) / (half - EYE_CROP_PX)}%` };
 }
@@ -127,14 +132,16 @@ function useFrameTable(host: Host | null, take: Take): FrameTable | null | undef
 function Tile({ item, ctx, current, onOpen, onMenu }: { item: Item; ctx: Context; current: boolean; onOpen(): void; onMenu(event: MouseEvent): void }) {
   const skeleton = useStill(item.take ? ctx.hands : null, item.take ?? ({ id: '', revision: '' } as Take));
   const [broken, setBroken] = useState(false);
-  const photo = item.photo;
-  const picture = photo
+  const photo = item.photo, video = item.video;
+  const picture = video
+    ? broken ? null : <video className="rec-eye" src={`${ctx.photos.assetUrl(`video?id=${video.id}`)}#t=0.1`} preload="metadata" muted playsInline onError={() => setBroken(true)} />
+    : photo
     ? broken ? null : <img className="rec-eye" data-layout={photo.layout} src={ctx.photos.assetUrl(`image?id=${photo.id}`)} alt="" draggable={false} style={photo.layout === 'sbs' ? eyeCrop(photo) : undefined} onError={() => setBroken(true)} />
     : skeleton && skeleton.poster !== null ? <Pose skeleton={skeleton} index={skeleton.poster} /> : null;
   return <MediaCard current={current} onClick={onOpen} onContextMenu={onMenu} aria-label={`${item.title}, ${PLATFORM_LABELS[item.platform]}, ${FORMAT_LABELS[item.type]}`} data-tooltip={tileHint(item)}
-    ratio={TILE_RATIO} picture={picture} empty={photo && broken ? 'Cannot be shown' : undefined}
+    ratio={TILE_RATIO} picture={picture} empty={(photo || video) && broken ? 'Cannot be shown' : undefined}
     marks={<>{item.stereo ? <span role="img" aria-label="Stereo"><Icon name="stereo" /></span> : null}<Icon name={typeIcon[item.type]} /></>}
-    name={item.title} meta={PLATFORM_LABELS[item.platform]} />;
+    name={item.title} meta={PLATFORM_LABELS[item.platform]} corner={video ? clock(video.durationMs) : undefined} />;
 }
 
 interface MenuRow { label: string; disabled?: boolean; tone?: 'danger'; run(): void }
@@ -175,7 +182,7 @@ const percent = (value: number) => Math.min(100, Math.max(0, value));
  * The divider is the panel's resize handle, as wide as its round handle along the whole line: a drag on the line or the
  * handle moves it by as much as the pointer moves, keeps moving it off the line, and moves nothing else.
  */
-function Wipe({ photo, wipe, onWipe, children }: { photo: Photo; wipe: number; onWipe(value: number): void; children: React.ReactNode }) {
+function Wipe({ photo, wipe, onWipe, children }: { photo: Shape; wipe: number; onWipe(value: number): void; children: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const drag = (event: ReactPointer<HTMLDivElement>) => {
     if (event.button !== 0) return;
@@ -290,6 +297,71 @@ function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu = [], transpo
         </div>
       </div>
     </dialog>
+  );
+}
+
+const VideoFrame = forwardRef<HTMLVideoElement, { video: Video; src: string; loop: boolean; onBroken(): void; onPlaying(playing: boolean): void; onEnded(): void }>(function VideoFrame({ video, src, loop, onBroken, onPlaying, onEnded }, ref) {
+  return <Media className="shot-frame" style={shape(video)}>
+    <video ref={ref} src={src} preload="auto" autoPlay muted playsInline loop={loop} onError={onBroken} onPlay={() => onPlaying(true)} onPause={() => onPlaying(false)} onEnded={onEnded} />
+  </Media>;
+});
+
+/**
+ * The save dialog opens on the press that chose the row, before any bytes arrive, and the file streams into it, so a long
+ * clip is never held in memory and a cancelled dialog fetches nothing. A browser without the dialog downloads from the
+ * address itself, which streams as well.
+ */
+const failureOf = async (response: Response) => ((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not save the video';
+async function saveVideo(name: string, url: string) {
+  const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+  // Without the dialog the browser's own download streams the file from its address, and it does not save an error answer as a download.
+  // The clip is asked for one byte first, so a refusal is shown here.
+  if (!picker) {
+    const probe = await fetch(url, { headers: { Range: 'bytes=0-0' } });
+    if (!probe.ok) throw new Error(await failureOf(probe));
+    void probe.body?.cancel();
+    const link = document.createElement('a'); link.href = url; link.download = name; document.body.append(link); link.click(); link.remove();
+    return;
+  }
+  let handle: FileSystemFileHandle;
+  try { handle = await picker.call(window, { suggestedName: name, types: [{ description: 'MP4 video', accept: { 'video/mp4': ['.mp4'] } }] }); }
+  catch (error) { if ((error as Error).name === 'AbortError') return; throw error; }
+  const file = await handle.createWritable();
+  try {
+    const response = await fetch(url);
+    if (!response.ok || !response.body) throw new Error(await failureOf(response));
+    await response.body.pipeTo(file);
+  } catch (error) { await file.abort().catch(() => {}); throw error; }
+}
+
+function VideoViewer({ ctx, item, place, onStep, onClose, onDelete }: FormatViewerProps) {
+  const video = item.video!, src = ctx.photos.assetUrl(`video?id=${video.id}`);
+  const [broken, setBroken] = useState(false);
+  const [at, setAt] = useState(0), [playing, setPlaying] = useState(false), [repeat, toggleRepeat] = useRepeat();
+  const main = useRef<HTMLVideoElement>(null);
+  const fail = (message: string) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message, tone: 'warn' });
+  useEffect(() => {
+    if (!playing) return;
+    let handle = 0;
+    const tick = () => { const player = main.current; if (!player) return; setAt(player.currentTime * 1000); handle = requestAnimationFrame(tick); };
+    handle = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(handle);
+  }, [playing]);
+  const toggle = () => {
+    const player = main.current; if (!player) return;
+    if (playing) { player.pause(); return; }
+    if (player.ended) { player.currentTime = 0; setAt(0); }
+    void player.play().catch(() => setBroken(true));
+  };
+  const seek = (ms: number) => { if (main.current) main.current.currentTime = ms / 1000; setAt(ms); };
+  const menu: MenuRow[] = [{ label: 'Save…', run: () => void saveVideo(`${item.title}.mp4`, src).catch(error => fail((error as Error).message)) }];
+  return (
+    <Viewer item={item} place={place} onStep={onStep} onClose={onClose} menu={menu} onDelete={onDelete}
+      transport={{ playing, onToggle: toggle, repeat, onRepeat: toggleRepeat, at, length: video.durationMs, step: 100, onSeek: seek, disabled: broken }}>
+      {broken ? <EmptyState variant="plain">Cannot be shown</EmptyState> : <>
+        <VideoFrame ref={main} video={video} src={src} loop={repeat} onBroken={() => setBroken(true)} onPlaying={setPlaying} onEnded={() => setAt(video.durationMs)} />
+      </>}
+    </Viewer>
   );
 }
 
@@ -427,12 +499,12 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ item: Item; at: { x: number; y: number } } | null>(null);
   const [arrived, setArrived] = useState(0);
-  const all = useMemo(() => itemsOf(state), [state.photos, state.takes, state.deleted]);
+  const all = useMemo(() => itemsOf(state), [state.photos, state.videos, state.takes, state.deleted]);
   const shown = useMemo(() => filtered(all, state.platform, state.format), [all, state.platform, state.format]);
   const index = open ? shown.findIndex(item => item.key === open) : -1;
   const item = index >= 0 ? shown[index] : null;
   useEffect(() => { if (open && index < 0) setOpen(null); }, [open, index]);
-  const host = (target: Item) => target.photo ? ctx.photos : ctx.hands;
+  const host = (target: Item) => target.photo || target.video ? ctx.photos : ctx.hands;
   const fail = (message: string) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message, tone: 'warn' });
   // The Recorder's library refuses a change while another holds its lock, so deletions are sent one after another. The
   // tiles do not wait for that: each leaves the moment its Delete is confirmed.
@@ -450,7 +522,7 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
     const hidden = (on: boolean) => { const { deleted } = ctx.store.get(); ctx.store.set({ deleted: on ? [...deleted, target.key] : deleted.filter(key => key !== target.key) }); };
     hidden(true);
     // The Recorder deletes a take only at the revision it last listed; a poll or a range save may have renewed it while this one waited.
-    const body = () => target.take ? { id: target.take.id, revision: ctx.store.get().takes.find(take => take.id === target.take!.id)?.revision ?? target.take.revision } : { id: target.photo!.id };
+    const body = () => target.take ? { id: target.take.id, revision: ctx.store.get().takes.find(take => take.id === target.take!.id)?.revision ?? target.take.revision } : { id: target.video?.id ?? target.photo!.id, kind: target.video ? 'video' : 'photo' };
     const request = sending.current.then(() => host(target).request('delete', { method: 'POST', body: body() }));
     sending.current = request.catch(() => {});
     try { await request; } catch (error) {
@@ -459,15 +531,15 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
       hidden(false); fail(`Could not delete ${target.title}: ${(error as Error).message}`);
     }
   };
-  // Photos and takes open through the one route: the panel finds the file of a listed recording and opens its folder with it selected.
-  const reveal = async (target: Item) => { try { await ctx.photos.request('open-folder', { method: 'POST', body: target.take ? { take: target.take.id } : { id: target.photo?.id ?? '' } }); } catch (error) { fail((error as Error).message); } };
+  // Photos, videos and takes open through the one route: the panel finds the file of a listed recording and opens its folder with it selected.
+  const reveal = async (target: Item) => { try { await ctx.photos.request('open-folder', { method: 'POST', body: target.take ? { take: target.take.id } : { id: target.photo?.id ?? target.video?.id ?? '', kind: target.video ? 'video' : 'photo' } }); } catch (error) { fail((error as Error).message); } };
   const show = (key: string, arrow = 0) => { setArrived(arrow); setOpen(key); setCurrent(key); };
   const step = (by: number, arrow = false) => show(shown[Math.min(shown.length - 1, Math.max(0, index + by))].key, arrow ? by : 0);
   const place: Place = { index, total: shown.length, arrived };
   return <>
     {createPortal(<>
       <Select compact name="recordings-platform" value={state.platform} options={['all', ...PLATFORMS, 'unknown']} labels={PLATFORM_LABELS} buttonAttributes={{ 'aria-label': 'Platform' }} onChange={value => ctx.store.set({ platform: value })} />
-      <Select compact name="recordings-format" value={state.format} options={['all', 'photo', 'hands']} labels={FORMAT_LABELS} buttonAttributes={{ 'aria-label': 'Format' }} onChange={value => ctx.store.set({ format: value })} />
+      <Select compact name="recordings-format" value={state.format} options={['all', 'photo', 'video', 'hands']} labels={FORMAT_LABELS} buttonAttributes={{ 'aria-label': 'Format' }} onChange={value => ctx.store.set({ format: value })} />
     </>, center)}
     <div className="shots">
       {shown.length === 0
@@ -479,6 +551,7 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
       <MenuItem tone="danger" onClick={() => { const target = menu!.item; setMenu(null); void remove(target); }}>Delete</MenuItem>
     </ContextMenu>
     {item?.photo ? <PhotoViewer key={item.key} ctx={ctx} item={item} place={place} onStep={step} onClose={() => setOpen(null)} onDelete={() => void remove(item)} /> : null}
+    {item?.video ? <VideoViewer key={item.key} ctx={ctx} item={item} place={place} onStep={step} onClose={() => setOpen(null)} onDelete={() => void remove(item)} /> : null}
     {item?.take ? <HandsViewer key={item.key} ctx={ctx} item={item} place={place} onStep={step} onClose={() => setOpen(null)} onReveal={() => void reveal(item)} onDelete={() => void remove(item)} /> : null}
   </>;
 }
@@ -486,62 +559,93 @@ function Panel({ ctx, center }: { ctx: Context; center: HTMLElement }) {
 /** The capture button of one run bar: one press takes a photo (or starts and stops Hands); a right-click, the menu key or a touch-hold picks the mode. */
 /** While a Debug Tests run is active its report notes each capture under the step it happened in; with no run active the panel answers 409 and nothing is noted. */
 /** The icon of each kind the capture button takes: on the button, and at the start of the kind's row in its menu. */
-const CAPTURE_ICONS = { photo: 'camera', hands: 'hand-filled' } as const satisfies Record<string, XrbIconName>;
-const noteCapture = (kind: 'photo' | 'hands') => fetch('/api/debug/tests/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind }) }).catch(() => {});
+const CAPTURE_ICONS = { photo: 'camera', video: 'video-camera', hands: 'hand-filled' } as const satisfies Record<string, XrbIconName>;
+const noteCapture = (kind: 'photo' | 'video' | 'hands') => fetch('/api/debug/tests/capture', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind }) }).catch(() => {});
 
-function Slot({ ctx, setStatus }: { ctx: Context; setStatus?(status: { recordingMs: number } | { saving: true } | null): void }) {
+function Slot({ ctx, host, setStatus }: { ctx: Context; host: RunControlHost | null; setStatus?(status: { recordingMs: number } | { saving: true } | { text: string } | null): void }) {
   const state = useStore(ctx.store);
-  const [mode, setMode] = useState<'photo' | 'hands'>('photo');
+  const [mode, setModeState] = useState(ctx.choice.mode);
+  const setMode = (next: CaptureChoice['mode']) => { ctx.choice.mode = next; setModeState(next); };
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  // The press whose request is still out: starting or stopping a take, or taking a photo.
-  const [pending, setPending] = useState<'start' | 'stop' | 'photo' | null>(null);
+  // The press whose request is still out: starting or stopping a take or a clip, or taking a photo.
+  const [pending, setPending] = useState<'start' | 'vstart' | 'stop' | 'photo' | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const hold = useRef<ReturnType<typeof setTimeout> | null>(null), held = useRef(false);
-  const capture = state.handsCapture, take = liveTake(capture), recording = !!take || pending === 'start';
-  const saving = capture?.phase === 'saving' || pending === 'stop' || pending === 'photo', counting = capture?.phase === 'recording' && !take?.paused;
+  const capture = state.handsCapture, take = liveTake(capture), clip = state.video, clipRecording = clip?.phase === 'recording';
+  const recording = !!take || clipRecording || pending === 'start';
+  const clipSaving = clip?.phase === 'stopping' || clip?.phase === 'saving';
+  const saving = capture?.phase === 'saving' || pending === 'stop' || pending === 'photo' || clipSaving, counting = clipRecording || (capture?.phase === 'recording' && !take?.paused);
   // Hands is offered on its own: a run that also takes Mouse input still records Hands when only Hands is chosen.
   const target = capture?.targets.find(t => t.groups ? t.groups.hands === '' : t.eligible);
   // The poll reports elapsed time every 2 s; between polls the clock runs from the last reading so the status counts each second.
-  // The reading is updated in an effect, after the render that first sees a new take: that render must not extend the previous reading's age onto the new take, so the reading names its take.
+  // The reading is updated in an effect, after the render that first sees a new take or clip: that render must not extend the previous reading's age onto it, so the reading names its id.
   const reading = useRef({ at: Date.now(), ms: 0, id: '' }), [, tick] = useState(0);
-  useEffect(() => { reading.current = { at: Date.now(), ms: take?.elapsedMs ?? 0, id: take?.id ?? '' }; }, [take?.id, take?.elapsedMs]);
+  const readingId = take?.id ?? (clipRecording ? clip!.id ?? '' : '');
+  useEffect(() => { reading.current = { at: Date.now(), ms: clipRecording ? clip!.elapsedMs : take?.elapsedMs ?? 0, id: readingId }; }, [readingId, take?.elapsedMs, clipRecording, clip?.elapsedMs]);
   useEffect(() => { if (!counting) return; const timer = setInterval(() => tick(n => n + 1), 500); return () => clearInterval(timer); }, [counting]);
   // Readings reach the page after varying delays, so a fresh one can land a little behind the running estimate: within a take the shown time never steps back.
   const shown = useRef({ id: '', ms: 0 });
-  if (shown.current.id !== (take?.id ?? '')) shown.current = { id: take?.id ?? '', ms: 0 };
-  const current = reading.current.id === (take?.id ?? '');
-  shown.current.ms = Math.max(shown.current.ms, Math.min(take?.maxMs ?? Infinity, current ? reading.current.ms + (counting ? Date.now() - reading.current.at : 0) : take?.elapsedMs ?? 0));
+  if (shown.current.id !== readingId) shown.current = { id: readingId, ms: 0 };
+  const current = reading.current.id === readingId;
+  shown.current.ms = Math.max(shown.current.ms, Math.min(take?.maxMs ?? Infinity, current ? reading.current.ms + (counting ? Date.now() - reading.current.at : 0) : clipRecording ? clip!.elapsedMs : take?.elapsedMs ?? 0));
   const second = Math.floor(shown.current.ms / 1000);
-  useEffect(() => { setStatus?.(saving ? { saving: true } : recording ? { recordingMs: second * 1000 } : null); }, [recording, saving, second]);
-  const disabled = !!pending || capture?.phase === 'saving' || (recording ? false : mode === 'photo' ? !state.photoCapture.available || state.photoCapture.busy : !target);
+  useEffect(() => { setStatus?.(clip?.phase === 'starting' || (pending === 'vstart' && !clipRecording && !clipSaving) ? { text: 'Starting' } : clip?.phase === 'stopping' ? { text: 'Stopping' } : saving ? { saving: true } : recording ? { recordingMs: second * 1000 } : null); }, [recording, saving, second, clip?.phase, pending]);
+  // A new run starts on Photo: the run control host names its run, so the mode drops when a different run is named, not when availability or frames flicker.
+  const follow = useRef<() => void>(() => {});
+  useEffect(() => {
+    follow.current = () => {
+      if (!host) return;
+      const { id } = runControlTarget(host), before = ctx.choice.seen.get(host);
+      // A new run is only noted once it can reset the mode: while the old clip is still closing the reset waits and replays.
+      if (before !== undefined && id !== null && id !== before.id && recordingRef.current) return;
+      ctx.choice.seen.set(host, { id });
+      if (before !== undefined && id !== null && id !== before.id) setMode('photo');
+    };
+    const run = () => follow.current();
+    run(); host?.addEventListener('ds-run-target-changed', run);
+    return () => host?.removeEventListener('ds-run-target-changed', run);
+  }, [host]);
+  useEffect(() => { if (!recording) follow.current(); }, [recording]);
+  const recordingRef = useRef(false); recordingRef.current = recording;
+  const videoOff = mode === 'video' && !clipRecording && !clip?.available;
+  // While a run is live a button without a usable mode stays enabled, so its menu can be reached from the keyboard; with no run there is nothing to choose.
+  const disabled = !!pending || capture?.phase === 'saving' || clip?.phase === 'starting' || clipSaving || (recording ? false : mode === 'video' ? !state.photoCapture.available : mode === 'photo' ? !state.photoCapture.available || state.photoCapture.busy : !target);
   const fail = (error: unknown) => ctx.photos.ui.notify({ id: 'recordings-error', title: 'Recordings', message: (error as Error).message || 'Could not capture', tone: 'warn' });
   const press = async () => {
     if (held.current) { held.current = false; return; }
-    const kind = take ? 'stop' : mode === 'photo' ? 'photo' : 'start';
+    if (videoOff) { const r = buttonRef.current?.getBoundingClientRect(); if (r) openMenu(r.left, r.bottom); return; }
+    const kind = take || clipRecording ? 'stop' : mode === 'photo' ? 'photo' : mode === 'video' ? 'vstart' : 'start';
     setPending(kind);
     try {
-      if (kind === 'stop') await ctx.hands.request('capture-stop', { method: 'POST', body: { takeId: take!.id } });
+      if (kind === 'stop' && clipRecording) { await ctx.photos.request('video-stop', { method: 'POST', body: {} }); void noteCapture('video'); }
+      else if (kind === 'stop') await ctx.hands.request('capture-stop', { method: 'POST', body: { takeId: take!.id } });
       else if (kind === 'photo') { ctx.addPhoto(await ctx.photos.request('capture', { method: 'POST', body: {} })); void noteCapture('photo'); }
+      else if (kind === 'vstart') await ctx.photos.request('video-start', { method: 'POST', body: {} });
       else { await ctx.hands.request('capture-start', { method: 'POST', body: { commandId: crypto.randomUUID(), headerId: target!.headerId, targetEpoch: target!.targetEpoch, only: 'hands' } }); void noteCapture('hands'); }
-      if (kind !== 'photo') await ctx.refreshHands().catch(() => {});
+      if (kind === 'vstart' || clipRecording) await ctx.refreshPhotos().catch(() => {});
+      else if (kind !== 'photo') await ctx.refreshHands().catch(() => {});
     } catch (error) { fail(error); } finally {
       setPending(null);
       if (kind === 'photo') void ctx.refreshCapture().catch(() => {});
     }
   };
   const openMenu = (x: number, y: number) => { if (!recording) setMenu({ x, y }); };
-  const label = recording ? 'Stop recording' : mode === 'hands' ? 'Record hands' : 'Take photo';
+  const hand = !(clipRecording || (mode === 'video' && !take)) && (!!take || mode === 'hands');
+  const label = recording ? 'Stop recording' : videoOff ? 'Video unavailable, choose a capture mode' : mode === 'hands' ? 'Record hands' : mode === 'video' ? 'Record video' : 'Take photo';
   return <>
-    <button type="button" className={`ds-run-button shot-camera${recording ? ' recorder-record' : ''}`} aria-label={label} aria-pressed={recording} aria-haspopup="menu" data-tooltip={label} disabled={disabled} data-mode={mode}
+    <button type="button" className={`ds-run-button shot-camera${recording ? ' recorder-record' : ''}`} aria-label={label} aria-pressed={recording} aria-haspopup="menu" data-tooltip={label} disabled={disabled} ref={buttonRef} data-mode={mode} data-glyph={hand ? 'hand' : undefined} data-video-unavailable={videoOff || undefined}
       onClick={() => void press()}
       onContextMenu={event => { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); openMenu(event.clientX || r.left, event.clientY || r.bottom); }}
       onKeyDown={event => { if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); openMenu(r.left, r.bottom); } }}
       onPointerDown={(event: ReactPointer<HTMLButtonElement>) => { if (event.pointerType !== 'touch') return; held.current = false; hold.current = setTimeout(() => { held.current = true; openMenu(event.clientX, event.clientY); }, 500); }}
       onPointerUp={() => { if (hold.current) clearTimeout(hold.current); }} onPointerCancel={() => { if (hold.current) clearTimeout(hold.current); }}>
-      <Icon name={CAPTURE_ICONS[recording ? 'hands' : mode]} />
+      <Icon name={CAPTURE_ICONS[clipRecording || (mode === 'video' && !take) ? 'video' : hand ? 'hands' : 'photo']} />
     </button>
     <ContextMenu label="Capture" className="rec-capture-menu" at={menu} onClose={() => setMenu(null)}>
       <MenuItem checked={mode === 'photo'} onClick={() => { setMenu(null); setMode('photo'); }}><Icon name={CAPTURE_ICONS.photo} />Photo</MenuItem>
+      <MenuItem checked={mode === 'video'} disabled={!clip?.available} onClick={() => { setMenu(null); setMode('video'); }}><Icon name={CAPTURE_ICONS.video} />Video</MenuItem>
       <MenuItem checked={mode === 'hands'} disabled={!target} onClick={() => { setMenu(null); setMode('hands'); }}><Icon name={CAPTURE_ICONS.hands} />Hands</MenuItem>
+      {clip && !clip.available && clip.reason ? <p className="rec-menu-note" role="note">{clip.reason}</p> : null}
     </ContextMenu>
   </>;
 }
@@ -560,11 +664,11 @@ export default {
     const update = (patch: Partial<RecordingsState>) => {
       if (Object.entries(patch).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(base.get()[key as keyof RecordingsState]))) base.set(patch);
     };
-    const photoList = orderedReading<{ screenshots: Photo[] }>(() => photos.request('list'), shots => update({ photos: shots.screenshots }));
+    const photoList = orderedReading<{ screenshots: Photo[]; videos: Video[]; video: RecordingsState['video'] }>(() => photos.request('list'), shots => update({ photos: shots.screenshots, videos: shots.videos, video: shots.video }));
     const handList = orderedReading<{ entries: Take[]; capture: HandsCapture }>(() => hands.request('state'), state => update({ takes: state.entries, handsCapture: state.capture }));
     const capture = orderedReading<PhotoCapture>(() => photos.request('state'), photoCapture => update({ photoCapture }));
     const ctx: Context = {
-      photos, hands, store: base,
+      photos, hands, store: base, choice: { mode: 'photo', seen: new WeakMap() },
       refreshPhotos: photoList.refresh, refreshHands: handList.refresh, refreshCapture: capture.refresh,
       addPhoto(photo) {
         photoList.supersede();
@@ -575,7 +679,7 @@ export default {
     // Each run bar gets a slot of its own; both the Apps bar and the header's control are live at once.
     hands.runControls.register((slot: { element: HTMLElement; setStatus?(status: unknown): void }) => {
       const mountPoint = document.createElement('span'); mountPoint.style.display = 'contents'; slot.element.replaceChildren(mountPoint);
-      const stop = drawInto(mountPoint, <Slot ctx={ctx} setStatus={slot.setStatus as never} />);
+      const stop = drawInto(mountPoint, <Slot ctx={ctx} host={slot.element.closest<RunControlHost>('[data-panel-run-control]') ?? slot.element} setStatus={slot.setStatus as never} />);
       return () => { stop(); mountPoint.remove(); };
     });
     // A launch or stop can change capture eligibility before either library can be read.

@@ -73,6 +73,6 @@ export function choiceProperty(plugin: Plugin, setting: PluginSetting, ctx: Plug
   const details = Object.fromEntries(options.filter(option => option.detail).map(option => [option.value, option.detail!]));
   const hint = entry?.problem || (stale ? 'This saved value is no longer offered. Choose another one.' : setting.hint);
   return { kind: 'select', select: { label: setting.label, name: setting.key, value: value ?? '', options: values, labels, details, raw: true, defaultLabel: options.length ? 'Choose…' : 'None',
-    disabled: disabled || !!entry?.loading || !values.length, busyLabel: entry?.loading ? 'Loading…' : null, hint,
+    disabled: disabled || !!entry?.loading || !values.length, busyLabel: entry?.loading ? 'Refreshing' : null, hint,
     attributes: link, buttonAttributes: stale ? { 'aria-invalid': true, 'data-choice-stale': '' } : undefined } };
 }

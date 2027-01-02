@@ -231,9 +231,11 @@ void Presenter::createDevice(int pageW, int pageH) {
   LUID luid{};
   ComPtr<IDXGIFactory4> f4;
   if (highPerformanceAdapter(&luid) && SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&f4)))) f4->EnumAdapterByLuid(luid, IID_PPV_ARGS(&chosen));
-  check(D3D11CreateDevice(chosen.Get(), chosen ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0,
-                          D3D11_SDK_VERSION, &dev_, &fl, &ctx_),
-        "D3D11CreateDevice");
+  // Video support lets the GPU convert pages for the video encoder; a driver that refuses the flag still runs the app.
+  const auto create = [&](UINT flags) {
+    return D3D11CreateDevice(chosen.Get(), chosen ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION, &dev_, &fl, &ctx_);
+  };
+  if (FAILED(create(D3D11_CREATE_DEVICE_VIDEO_SUPPORT))) check(create(0), "D3D11CreateDevice");
   check(dev_.As(&dev1_), "ID3D11Device1");
   ComPtr<IDXGIDevice> dxgiDev;
   dev_.As(&dxgiDev);
@@ -365,6 +367,7 @@ void Presenter::copySharedTexture(HANDLE handle) {
     timing_->image = handtimeline::ImageCopy::submitted(copyId, sd.Width, sd.Height, pageW_, pageH_);
     timeline_->put({handtimeline::copy, copyId, paintId, timing_->image.whole, 0, channel::hostTimeMs()});
   }
+  tapPage();
   frames_++;
   sharedFrames_++;
 }
@@ -376,6 +379,7 @@ void Presenter::copySoftwareFrame(const void* bgra, int w, int h) {
   ctx_->UpdateSubresource(page_.Get(), 0, nullptr, bgra, (UINT)w * 4, 0);
   queuePageFrame();
   displayDelay_.copied(channel::hostTimeMs());
+  tapPage();
   frames_++;
   softwareFrames_++;
 }
@@ -537,6 +541,17 @@ HRESULT Presenter::tracedPresent(bool black) {
   const double qpcMs = stats.SyncQPCTime.QuadPart * (1000.0 / freq.QuadPart);
   timeline_->put({handtimeline::sync, matched, stats.PresentCount, stats.PresentRefreshCount, stats.SyncRefreshCount, qpcMs, end});
   return result;
+}
+
+void Presenter::setPageTap(std::function<bool(ID3D11Device*, ID3D11DeviceContext*, ID3D11Texture2D*, double)> sink) {
+  tap_ = std::move(sink);
+}
+
+void Presenter::retapPage() { tapPage(); }
+
+void Presenter::tapPage() {
+  if (!tap_ || !page_) return;
+  if (!tap_(dev_.Get(), ctx_.Get(), page_.Get(), channel::hostTimeMs())) tap_ = nullptr;
 }
 
 bool Presenter::savePagePng(const std::wstring& path, bool keepAlpha) {

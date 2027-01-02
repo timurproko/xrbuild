@@ -43,6 +43,7 @@ export class UpdateFeature implements UpdateRoutePort {
   private statusRead: Promise<UpdateStatus> | null = null;
   private activation: { jobId: number; message: string; notBefore: number } | null = null;
   private activationTimer: NodeJS.Timeout | null = null;
+  private readonly heldPages = new Set<string>();
   private queued = false;
   private queuedHeldReview: string | null = null;
   private queuedRetry: NodeJS.Timeout | null = null;
@@ -181,16 +182,32 @@ export class UpdateFeature implements UpdateRoutePort {
     if (this.ports.restartPending()) return;
     const changed = result.repositories.flatMap(repo => repo.updateFrom && repo.to && repo.updateFrom !== repo.to
       ? [`${repo.role === 'core' ? 'core' : 'workspace'} ${repo.updateFrom.slice(0, 7)} → ${repo.to.slice(0, 7)}`] : []);
+    this.heldPages.clear();
     this.activation = { jobId, message: changed.length ? `Updated ${changed.join(' and ')}.` : 'Update installed.', notBefore: Date.now() + 900 };
     this.ports.emit('update-activation', this.updateActivation());
     if (this.activationTimer) return;
-    const check = () => {
-      this.activationTimer = null;
-      if (this.ports.restartPending() || this.ports.restartPreparing() || !this.activation) return;
-      if (Date.now() >= this.activation.notBefore && !this.ports.maintenanceActivity().length) this.ports.beginRestart();
-      else this.activationTimer = setTimeout(check, 250).unref();
-    };
-    this.activationTimer = setTimeout(check, 250).unref();
+    this.activationTimer = setTimeout(() => this.checkActivation(), 250).unref();
+  }
+
+  /** The restart goes once the grace passed, or once every connected page confirmed it holds its reads; never during maintenance work. */
+  private checkActivation(): void {
+    if (this.activationTimer) clearTimeout(this.activationTimer);
+    this.activationTimer = null;
+    if (this.ports.restartPending() || this.ports.restartPreparing() || !this.activation) return;
+    if ((Date.now() >= this.activation.notBefore || this.allPagesHold()) && !this.ports.maintenanceActivity().length) this.ports.beginRestart();
+    else this.activationTimer = setTimeout(() => this.checkActivation(), 250).unref();
+  }
+
+  private allPagesHold(): boolean {
+    const pages = this.ports.connectedPages?.() ?? [];
+    return pages.length > 0 && pages.every(page => this.heldPages.has(page));
+  }
+
+  /** A connected page says it heard this Update's announcement and holds its reads. */
+  acknowledgeHold(page: string, jobId: number): void {
+    if (!this.activation || this.activation.jobId !== jobId || !this.ports.connectedPages?.().includes(page)) return;
+    this.heldPages.add(page);
+    if (this.allPagesHold()) this.checkActivation();
   }
 
   startUpdateJob(heldReviewToken?: string, reviewed?: ReviewedCommits): Job {
@@ -341,6 +358,7 @@ export class UpdateFeature implements UpdateRoutePort {
     if (this.activationTimer) clearTimeout(this.activationTimer);
     this.activationTimer = null;
     this.activation = null;
+    this.heldPages.clear();
   }
 
   async waitForReads(): Promise<void> {

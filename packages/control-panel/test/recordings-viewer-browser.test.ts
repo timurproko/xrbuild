@@ -11,6 +11,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { waitForViewerImagePaint } from './helpers/viewer-image-paint.ts';
 import { drawer, fixture, LATER_HAND, tile, type Session } from './recordings-fixture.ts';
 
 const VIEWER = `document.querySelector('dialog.shot-viewer[open]')`;
@@ -67,7 +68,9 @@ test('Compare\'s line and handle drag with the mouse and by touch, keep the resi
       await ui.until(`!!${VIEWER}?.querySelector('.shot-frame')`, `${name} opens`);
       await ui.press(`${VIEWER}.querySelector('.shot-eyes [role="tab"]:nth-child(3)')`);
       await ui.until(`!!${VIEWER}.querySelector('.cp-wipe-line')`, 'Compare opens');
+      await waitForViewerImagePaint(evaluate, ui.until);
       await move(5, 500);
+      await ui.until(`getComputedStyle(${VIEWER}.querySelector('.shot-overlay')).opacity === '1'`, 'the viewer bar is fully visible');
       const start = await evaluate(WIPE) as Wipe;
       assert.equal(share(start), 50, `${name}: Compare opens with the divider in the middle`);
 

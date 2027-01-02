@@ -16,7 +16,7 @@ import { renderFaults, renderGaps } from './render-results.mjs';
 import { eyeWidthFaults, eyeWidthGaps, inputsFaults, inputsGaps, presentGaps, shakeSyncGap } from './summaries.mjs';
 import { askDuringReading, askWhileReading } from './observations.mjs';
 import { timelineReading } from './timeline.mjs';
-import { headsetWaitText, StartTimer } from './immersive.mjs';
+import { headsetWaitText, launchHeadset, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
 import { partsFor } from './parts.mjs';
 import { watchSubsteps } from './fixtures/substeps-watch.mjs';
@@ -2273,6 +2273,8 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
     if (route === `/api/projects/${id}/portable-run` && req.method === 'GET') return send({ platform: 'headset', workingRevision: saved.revision, receipt: { platform: 'headset', revision: saved.revision }, values: saved.values });
     if (route === `/api/projects/${id}/portable-run` && req.method === 'PUT') { saved = { values: body.values, revision: `${saved.revision}+` }; return send({}); }
     if (route?.startsWith('/api/headset/device')) return send(device);
+    // The panel's cancel by attempt; the reservation boundary is covered by the panel tests.
+    if (route === `/api/projects/${id}/headset-run-cancel`) return send({ cancelled: true, started: false, job: null });
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
       // A launch after Stop (the test's next part) goes through the same run states again.
       if (stopped) { stopped = false; polls = 0; open = new Promise(resolve => { release = resolve; }); }
@@ -2891,4 +2893,55 @@ test('Headset VR and MR that Play opens in Meta Browser stops before Press Enter
   assert.match(log, /Cable · XR Build Dev · Dev server: skipped, Play opened Meta Browser, and this test measures XR Build Dev only\. XR Build Dev not used: Java JDK is not installed \(Headset setup\)\./);
   assert.doesNotMatch(log, /Press Enter in Meta Browser|Put on the headset/);
   assert.deepEqual(questions, []);
+});
+
+// A headset launch that waits to draw after Next or Stop is cancelled in the panel by its own attempt before the test moves on.
+for (const how of ['Next', 'Stop']) {
+  test(`${how} while the second headset launch waits to draw cancels that attempt in the panel and confirms it before moving on`, async () => {
+    const attempts = [], cancels = [];
+    let drawn = true;
+    const api = async (_port, method, url, body) => {
+      if (url.endsWith('/headset-run') && method === 'POST') { attempts.push(body.attempt); return new Promise(() => {}); }
+      if (url.endsWith('/headset-run-cancel')) { cancels.push(body.attempt); return { cancelled: true, started: false, job: null }; }
+      if (url === '/api/run') return { state: { phase: drawn ? 'running' : 'idle', projectId: 'launcher', startedMs: 1, headset: drawn ? { frameReady: true, frameDocument: 'first', stage: 'immersive' } : undefined }, log: [] };
+      throw new Error(`Unexpected ${method} ${url}`);
+    };
+    const run = { port: 1, id: 'launcher', project: { id: 'launcher' }, waiting() {}, state: async () => ({}) };
+    const first = await launchHeadset(run, { mode: 'dev', connection: 'cable' }, api, async () => {}, undefined, { drawn: 'App open' });
+    assert.equal(first.head.frameDocument, 'first');
+    assert.deepEqual(cancels, [], 'a launch that drew is not cancelled');
+    drawn = false;
+    let polls = 0, moved = false;
+    const sleep = async () => { if (++polls > 2) { if (how === 'Stop') throw new Error('stopped'); moved = true; } };
+    const second = launchHeadset(run, { mode: 'dev', connection: 'cable' }, api, sleep, 'first', { drawn: 'App open', moved: () => moved, settle: async () => {} });
+    if (how === 'Stop') await assert.rejects(second, /stopped/); else assert.equal((await second).head, null);
+    assert.equal(attempts.length, 2);
+    assert.notEqual(attempts[0], attempts[1]);
+    assert.deepEqual(cancels, [attempts[1]], 'only the waiting launch is cancelled, by its own attempt');
+    assert.notEqual(run.launchUnconfirmed, true);
+  });
+}
+
+test('a headset launch the panel does not confirm cancelled is kept as unconfirmed, never reported stopped', async () => {
+  const api = async (_port, method, url) => {
+    if (url.endsWith('/headset-run-cancel')) throw new Error('no answer');
+    if (url.endsWith('/headset-run')) return new Promise(() => {});
+    return { state: { phase: 'idle', projectId: 'launcher' }, log: [] };
+  };
+  const run = { port: 1, id: 'launcher', project: { id: 'launcher' }, waiting() {}, state: async () => ({}) };
+  await assert.rejects(launchHeadset(run, { mode: 'dev', connection: 'cable' }, api, async () => {}, undefined, { drawn: 'App open', moved: () => true, settle: async () => {} }), /could not be cancelled in the panel/);
+  assert.equal(run.launchUnconfirmed, true);
+});
+
+test('a headset launch the panel says already started is left to the owned Stop, not counted as cancelled or as unconfirmed', async () => {
+  let running = false;
+  const api = async (_port, method, url) => {
+    if (url.endsWith('/headset-run-cancel')) { running = true; return { cancelled: false, started: true, job: null }; }
+    if (url.endsWith('/headset-run')) return new Promise(() => {});
+    return { state: { phase: 'idle', projectId: 'launcher' }, log: [] };
+  };
+  const run = { port: 1, id: 'launcher', project: { id: 'launcher' }, waiting() {}, state: async () => ({ projectId: 'launcher', phase: running ? 'running' : 'idle' }) };
+  const result = await launchHeadset(run, { mode: 'dev', connection: 'cable' }, api, async () => {}, undefined, { drawn: 'App open', moved: () => true, settle: async () => {} });
+  assert.equal(result.head, null);
+  assert.notEqual(run.launchUnconfirmed, true);
 });

@@ -1,5 +1,7 @@
 // Unit tests for the host's pure functions. Run: build\Release\host-tests.exe
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <atomic>
 #include <memory>
 #include <cmath>
@@ -38,6 +40,15 @@
 #include "plugins.h"
 #include "providers.h"
 #include "status_report.h"
+#include "video_recorder.h"
+#include <windows.h>
+#include <objbase.h>
+#include <d3d11.h>
+#include <dxgi.h>
+#include <wrl/client.h>
+// rpcndr.h (via objbase.h) defines `small` as `char`, which breaks the older tests that use it as a name.
+#undef small
+#include <cstdlib>
 #include "xrb_plugin.h"
 
 #include <cstddef>
@@ -1805,6 +1816,364 @@ static void testSharedDataFolder() {
   std::filesystem::remove_all(root, ec);
 }
 
+// Video recording on FFmpeg. Pictures are read back through the shipped ffprobe and ffmpeg.
+static std::wstring toolPath(const wchar_t* name) {
+  wchar_t exe[MAX_PATH];
+  GetModuleFileNameW(nullptr, exe, MAX_PATH);
+  return (std::filesystem::path(exe).parent_path() / name).wstring();
+}
+
+static std::vector<uint8_t> runTool(const wchar_t* tool, const std::wstring& args, bool bareEnvironment = false) {
+  std::vector<uint8_t> out;
+  SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
+  HANDLE read = nullptr, write = nullptr;
+  if (!CreatePipe(&read, &write, &inherit, 1 << 20)) return out;
+  SetHandleInformation(read, HANDLE_FLAG_INHERIT, 0);
+  STARTUPINFOW startup{sizeof startup};
+  startup.dwFlags = STARTF_USESTDHANDLES;
+  startup.hStdOutput = write;
+  startup.hStdError = INVALID_HANDLE_VALUE;
+  std::wstring command = L"\"" + toolPath(tool) + L"\" -v error " + args;
+  PROCESS_INFORMATION process{};
+  // A bare environment has no PATH, so a program that runs finds its libraries in its own folder.
+  std::wstring bare(L"SystemRoot=");
+  { wchar_t root[MAX_PATH]; GetEnvironmentVariableW(L"SystemRoot", root, MAX_PATH); bare += root; bare.push_back(L'\0'); }
+  if (CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, bareEnvironment ? bare.data() : nullptr, nullptr, &startup, &process)) {
+    CloseHandle(write);
+    uint8_t chunk[65536];
+    DWORD got = 0;
+    while (ReadFile(read, chunk, sizeof chunk, &got, nullptr) && got) out.insert(out.end(), chunk, chunk + got);
+    WaitForSingleObject(process.hProcess, 60000);
+    CloseHandle(process.hProcess);
+    CloseHandle(process.hThread);
+  } else CloseHandle(write);
+  CloseHandle(read);
+  return out;
+}
+
+static std::string probeText(const std::wstring& path, const std::wstring& entries) {
+  const auto out = runTool(L"ffprobe.exe", L"-select_streams v:0 -show_entries " + entries + L" -of default=nw=1 \"" + path + L"\"");
+  return std::string(out.begin(), out.end());
+}
+
+// One decoded picture's RGB at the point (x, y) of a w x h picture, `seekSeconds` into the clip. False when it cannot be read.
+static bool pixelAt(const std::wstring& path, double seekSeconds, int w, int h, int x, int y, std::array<int, 3>* rgb) {
+  const auto out = runTool(L"ffmpeg.exe", L"-ss " + std::to_wstring(seekSeconds) + L" -i \"" + path + L"\" -frames:v 1 -f rawvideo -pix_fmt rgb24 -");
+  if (out.size() != size_t(w) * h * 3) return false;
+  for (int c = 0; c < 3; c++) (*rgb)[c] = out[(size_t(y) * w + x) * 3 + c];
+  return true;
+}
+
+static bool closeTo(const std::array<int, 3>& px, int r, int g, int b) { return std::abs(px[0] - r) < 24 && std::abs(px[1] - g) < 24 && std::abs(px[2] - b) < 24; }
+
+// Intent: the page's quarters tell the eyes and the top from the bottom: top-left red, top-right blue, bottom green.
+// With `solid` (B, G, R) the whole page is that one colour, for telling one picture from the next.
+static Microsoft::WRL::ComPtr<ID3D11Texture2D> makeTestPage(ID3D11Device* device, ID3D11DeviceContext* context, int w, int h, const uint8_t* solid = nullptr) {
+  std::vector<uint8_t> pixels(size_t(w) * h * 4);
+  for (int y = 0; y < h; y++)
+    for (int x = 0; x < w; x++) {
+      uint8_t* p = &pixels[(size_t(y) * w + x) * 4];  // B, G, R, A
+      const bool left = x < w / 2, top = y < h / 2;
+      p[0] = solid ? solid[0] : top && !left ? 255 : 0;
+      p[1] = solid ? solid[1] : top ? 0 : 255;
+      p[2] = solid ? solid[2] : top && left ? 255 : 0;
+      p[3] = 255;
+    }
+  D3D11_TEXTURE2D_DESC desc{};
+  desc.Width = w;
+  desc.Height = h;
+  desc.MipLevels = desc.ArraySize = 1;
+  desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+  desc.SampleDesc = {1, 0};
+  desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+  Microsoft::WRL::ComPtr<ID3D11Texture2D> page;
+  if (FAILED(device->CreateTexture2D(&desc, nullptr, &page))) return nullptr;
+  context->UpdateSubresource(page.Get(), 0, nullptr, pixels.data(), UINT(w) * 4, 0);
+  return page;
+}
+
+// What the live GPU recording could not prove on this machine, counted so the run never reports green for a recording it did not make.
+static int g_liveNotProven = 0;
+// Intel admission is its own reading: a machine without an Intel adapter leaves it not proven without touching the live encode result.
+static int g_intelNotProven = 0;
+
+// Records `seconds` of a 30 fps page that never changes, the way a quiet app is recorded, then stops `holdMs` after the last picture.
+static videorec::Result recordPage(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* page, int w, int h, bool stereo, const std::string& format, const std::wstring& path, int frames, double holdMs) {
+  videorec::Recorder rec;
+  videorec::Result none;
+  { std::ofstream reserved(path, std::ios::binary); }  // the panel reserves the clip's name by creating it empty
+  if (!rec.start(path, device, w, h, stereo, format, &none.reason)) return none;
+  std::string reason;
+  const auto began = std::chrono::steady_clock::now();
+  double at = 1000.0;
+  // The encoder opens on the worker; a quiet page is submitted again once it has.
+  while (!rec.proven() && std::chrono::steady_clock::now() - began < std::chrono::seconds(60)) {
+    if (rec.takeFrameRequest()) rec.write({device, context, page, at}, &reason);
+    if (videorec::Result early; rec.poll(&early)) return early;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  for (int i = 1; i < frames; i++) {
+    at += 1000.0 / videorec::kFps;
+    rec.write({device, context, page, at}, &reason);
+    std::this_thread::sleep_for(std::chrono::milliseconds(33));
+  }
+  return rec.stop(at + holdMs);
+}
+
+// The identity the host reads from a handle, "<volume serial>:<file index>"; the panel's own reading of the same file is compared against it in video-store.test.ts.
+static std::string fileIdOf(const std::wstring& file) {
+  const HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  BY_HANDLE_FILE_INFORMATION info{};
+  const bool read = h != INVALID_HANDLE_VALUE && GetFileInformationByHandle(h, &info);
+  if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+  return read ? std::to_string(info.dwVolumeSerialNumber) + ":" + std::to_string((uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow) : std::string();
+}
+
+// The Recorder's own Start on an Intel adapter named by DXGI alone, so the refusal never depends on the mapping under test: it is refused with the vendor's reason, never records or proves a frame, and leaves the reserved file as it was.
+static void testIntelRefusal(const std::wstring& dir) {
+  Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
+  Microsoft::WRL::ComPtr<ID3D11Device> device;
+  if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
+    Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+    for (UINT i = 0; !device && factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; i++) {
+      DXGI_ADAPTER_DESC1 desc{};
+      if (SUCCEEDED(adapter->GetDesc1(&desc)) && desc.VendorId == 0x8086 && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
+        D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr);
+    }
+  }
+  if (!device) { std::printf("NOT PROVEN: no Intel adapter here, so the Intel refusal at Start was not run\n"); g_intelNotProven++; return; }
+  const std::wstring file = dir + L"\\intel.mp4";
+  { std::ofstream reserved(file, std::ios::binary); }  // An empty reservation, the only file the app-host route lets the Recorder adopt.
+  const std::string reservedId = fileIdOf(file);
+  const int setups = videorec::frameSetups();
+  videorec::Recorder rec;
+  std::string reason;
+  videorec::Result result;
+  bool ended = !rec.start(file, device.Get(), 1280, 720, false, "h264", &reason, reservedId);
+  for (auto began = std::chrono::steady_clock::now(); !ended && std::chrono::steady_clock::now() - began < std::chrono::seconds(10);) {
+    if (rec.poll(&result)) { ended = true; reason = result.reason; } else std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  EXPECT(ended);
+  // The fixed Intel reason, spelled here and not read back from the function under test: the counter below is what shows no frame pool was set up first.
+  EXPECT(reason == "Intel Quick Sync recording is not available in this release.");
+  // Recorder::poll resets its core, so proven() after it proves nothing: the settled result carries the frame count.
+  EXPECT(!result.recorded && result.frames == 0);
+  EXPECT(videorec::frameSetups() == setups);
+  EXPECT(!reservedId.empty() && fileIdOf(file) == reservedId);
+  std::error_code sized;
+  EXPECT(std::filesystem::file_size(file, sized) == 0 && !sized);
+}
+
+static void testVideoRecorder() {
+  // Intent: sizes, scaling and bitrates the plan fixes: 0.15, 0.10 and 0.08 bit per pixel at 30 fps held between 2 and 40 Mb/s.
+  EXPECT(videorec::codedSize(1923, 1081, false, "h264") == (videorec::Size{1922, 1080}));
+  EXPECT(videorec::codedSize(3843, 1081, true, "hevc") == (videorec::Size{1920, 1080}));
+  EXPECT(videorec::codedSize(7680, 2160, true, "h264") == (videorec::Size{3840, 2160}));
+  EXPECT(videorec::codedSize(7680, 2160, true, "av1") == (videorec::Size{3840, 2160}));
+  EXPECT(videorec::codedSize(8192, 4320, false, "h264") == (videorec::Size{4096, 2160}));
+  EXPECT(videorec::codedSize(16384, 4320, true, "h264") == (videorec::Size{4096, 2160}));
+  EXPECT(videorec::codedSize(24, 24, true, "h264").width == 0);
+  EXPECT(videorec::codedSize(8, 8, false, "h264").width == 0);
+  EXPECT(videorec::bitrateFor(1920, 1080, "h264") == 9331200 && videorec::bitrateFor(1920, 1080, "hevc") == 6220800 && videorec::bitrateFor(1920, 1080, "av1") == 4976640);
+  EXPECT(videorec::bitrateFor(64, 64, "h264") == 2000000 && videorec::bitrateFor(7680, 2160, "h264") == 40000000);
+  EXPECT(videorec::allFormats() == (std::vector<std::string>{"h264", "hevc", "av1"}));
+  EXPECT(videorec::refusalFor(0x8086).find("Intel Quick Sync") != std::string::npos);
+  EXPECT(videorec::refusalFor(0x10DE).empty() && videorec::refusalFor(0x1002).empty());
+  const std::string missing = videorec::unavailable();
+  EXPECT(missing.empty());
+  if (!missing.empty()) { std::printf("FFmpeg is not beside the host: %s\n", missing.c_str()); return; }
+  for (const wchar_t* tool : {L"ffmpeg.exe", L"ffprobe.exe"}) {
+    const auto banner = runTool(tool, L"-version", true);
+    EXPECT(std::string(banner.begin(), banner.end()).find(" version ") != std::string::npos);
+  }
+
+  // A folder of this run alone, so the clean-up never touches another run's files.
+  const std::wstring dir = (std::filesystem::temp_directory_path() / (L"xrb-video-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()))).wstring();
+  std::filesystem::create_directories(dir);
+  testIntelRefusal(dir);
+  // The live GPU path needs a hardware D3D11 device and a hardware encoder. A machine without them says the encode is not proven; never a pass.
+  Microsoft::WRL::ComPtr<ID3D11Device> device;
+  Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+  if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context))) {
+    std::printf("NOT PROVEN: no hardware D3D11 device here, so the live GPU recording was not run\n");
+    g_liveNotProven++;
+  } else {
+    const std::vector<videorec::Offered> offered = videorec::probeFormats(device.Get());
+    if (offered.empty()) { std::printf("NOT PROVEN: no hardware encoder here opens any format\n"); g_liveNotProven++; }
+    constexpr int w = 1280, h = 360;
+    auto page = makeTestPage(device.Get(), context.Get(), w, h);
+    EXPECT(page != nullptr);
+    for (const videorec::Offered& entry : offered) {
+      const std::string& format = entry.format;
+      if (!page) break;
+      for (const bool stereo : {false, true}) {
+        const std::wstring path = dir + L"\\" + std::wstring(format.begin(), format.end()) + (stereo ? L"-left-eye.mp4" : L"-mono.mp4");
+        const int outW = stereo ? w / 2 : w;  // a stereo page records its left eye alone: the coded picture is one eye wide
+        const videorec::Result result = recordPage(device.Get(), context.Get(), page.Get(), w, h, stereo, format, path, 120, 2000.0);
+        EXPECT(result.ok && result.recorded && result.frames >= 100 && result.width == outW && result.height == h);
+        EXPECT(std::fabs(result.durationMs - 6000.0) < 2 * 1000.0 / 30);
+        const std::string codec = format == "h264" ? "h264" : format;
+        std::string text = probeText(path, L"stream=codec_name,width,height,codec_tag_string");
+        text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());  // ffprobe ends its lines with CR LF on Windows
+        EXPECT(text.find("codec_name=" + codec) != std::string::npos && text.find("width=" + std::to_string(outW) + "\n") != std::string::npos && text.find("height=360") != std::string::npos);
+        if (format == "hevc") EXPECT(text.find("codec_tag_string=hvc1") != std::string::npos);  // plays in more players than hev1
+        std::array<int, 3> px{};
+        { std::ifstream in(path, std::ios::binary); const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); EXPECT(bytes.find("xrb_eyes") == std::string::npos); }  // nothing in the file says stereo
+        // The page's left eye survives the encode and the top is the top; the mono page's right half is blue, so a stereo clip
+        // holding no blue anywhere shows the right eye was never encoded.
+        EXPECT(pixelAt(path, 0, outW, h, w / 4, h / 4, &px) && closeTo(px, 255, 0, 0));
+        EXPECT(pixelAt(path, 0, outW, h, w / 4, 3 * h / 4, &px) && closeTo(px, 0, 255, 0));
+        if (!stereo) EXPECT(pixelAt(path, 0, outW, h, 3 * w / 4, h / 4, &px) && closeTo(px, 0, 0, 255));
+        else EXPECT(pixelAt(path, 0, outW, h, outW - 8, h / 4, &px) && !closeTo(px, 0, 0, 255));
+        EXPECT(pixelAt(path, 3.0, outW, h, w / 4, h / 4, &px) && closeTo(px, 255, 0, 0));
+      }
+    }
+    if (page && !offered.empty()) {
+      const std::string format = offered.front().format;
+      const std::wstring taken = dir + L"\\taken.mp4";
+      { std::ofstream(taken, std::ios::binary) << "not a video"; }
+      videorec::Recorder occupied;
+      std::string occupiedWhy;
+      EXPECT(!occupied.start(taken, device.Get(), w, h, false, format, &occupiedWhy) || occupied.stop(0, 5000).reason.find("left as it is") != std::string::npos);
+      std::ifstream kept(taken, std::ios::binary);
+      EXPECT(std::string(std::istreambuf_iterator<char>(kept), {}) == "not a video");
+
+      // Intent (own-output-from-first-open): the host adopts exactly the file the panel reserved, named by "<volume serial>:<file index>".
+      // An empty file that is not that one is refused and left alone; the adopted one cannot be moved or deleted while it is written.
+      const std::wstring other = dir + L"\\other.mp4";
+      { std::ofstream(other, std::ios::binary); }
+      videorec::Recorder misnamed;
+      std::string misnamedWhy;
+      EXPECT(!misnamed.start(other, device.Get(), w, h, false, format, &misnamedWhy, "1:2") || misnamed.stop(0, 5000).reason.find("left as it is") != std::string::npos);
+      EXPECT(std::filesystem::exists(other) && std::filesystem::file_size(other) == 0);
+
+      const std::wstring quiet = dir + L"\\quiet.mp4";
+      videorec::Recorder rec;
+      std::string reason;
+      { std::ofstream reserved(quiet, std::ios::binary); }
+      EXPECT(rec.start(quiet, device.Get(), w, h, false, format, &reason, fileIdOf(quiet)));
+      double at = 1000.0;
+      for (const auto began = std::chrono::steady_clock::now(); !rec.proven() && std::chrono::steady_clock::now() - began < std::chrono::seconds(60);) {
+        if (rec.takeFrameRequest()) rec.write({device.Get(), context.Get(), page.Get(), at}, &reason);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      EXPECT(!MoveFileW(quiet.c_str(), (quiet + L".moved").c_str()) && !DeleteFileW(quiet.c_str()) && std::filesystem::exists(quiet));
+      std::this_thread::sleep_for(std::chrono::milliseconds(4500));  // the page stays still after its one initial picture; nothing is written
+      // A file still being written has no total length yet: its last picture's time says how far the readable clip runs.
+      const std::string shown = probeText(quiet, L"packet=pts_time");
+      double lastShown = 0;
+      for (size_t pos = shown.find("pts_time="); pos != std::string::npos; pos = shown.find("pts_time=", pos + 1)) lastShown = (std::max)(lastShown, std::atof(shown.c_str() + pos + 9));
+      EXPECT(lastShown > 3.0);  // the clip on disk already runs into the quiet time
+      // A single initial picture decodes inside the hold while the clip is still open, and so does a copy cut short past a committed fragment.
+      std::array<int, 3> live{}, cut{};
+      EXPECT(pixelAt(quiet, 3.0, w, h, w / 4, h / 4, &live) && closeTo(live, 255, 0, 0));
+      const std::wstring cutCopy = dir + L"\\quiet-cut.mp4";
+      std::filesystem::copy_file(quiet, cutCopy, std::filesystem::copy_options::overwrite_existing);
+      std::filesystem::resize_file(cutCopy, std::filesystem::file_size(cutCopy) - 20);
+      EXPECT(pixelAt(cutCopy, 1.5, w, h, w / 4, h / 4, &cut) && closeTo(cut, 255, 0, 0));
+      const videorec::Result closed = rec.stop(at + 4500.0);
+      EXPECT(closed.ok && closed.recorded);
+      std::array<int, 3> quietPixel{};
+      EXPECT(pixelAt(quiet, 3.0, w, h, w / 4, h / 4, &quietPixel) && closeTo(quietPixel, 255, 0, 0));  // a seek inside the hold lands on the page
+
+      const uint8_t bgrRed[3] = {0, 0, 255}, bgrGreen[3] = {0, 255, 0};
+      auto red = makeTestPage(device.Get(), context.Get(), w, h, bgrRed), green = makeTestPage(device.Get(), context.Get(), w, h, bgrGreen);
+      const std::wstring flipping = dir + L"\\flipping.mp4";
+      videorec::Recorder flip;
+      { std::ofstream reserved(flipping, std::ios::binary); }
+      EXPECT(flip.start(flipping, device.Get(), w, h, false, format, &reason) && red && green);
+      double when = 1000.0;
+      for (const auto began = std::chrono::steady_clock::now(); !flip.proven() && std::chrono::steady_clock::now() - began < std::chrono::seconds(60);) {
+        if (flip.takeFrameRequest()) flip.write({device.Get(), context.Get(), red.Get(), when}, &reason);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      for (int i = 1; i < 60; i++) { when += 1000.0 / videorec::kFps; flip.write({device.Get(), context.Get(), i % 2 ? green.Get() : red.Get(), when}, &reason); std::this_thread::sleep_for(std::chrono::milliseconds(4)); }
+      const videorec::Result flipped = flip.stop(when + 1000.0 / videorec::kFps);
+      EXPECT(flipped.ok && flipped.recorded);
+      if (flipped.dropped == 0) {
+        int wrong = 0;
+        for (int i = 1; i < 59; i++) {
+          std::array<int, 3> got{};
+          const bool right = pixelAt(flipping, i / double(videorec::kFps) - 0.01, w, h, w / 2, h / 2, &got) && (i % 2 ? closeTo(got, 0, 255, 0) : closeTo(got, 255, 0, 0));
+          wrong += right ? 0 : 1;
+        }
+        EXPECT(wrong == 0);  // pictures written in quick succession keep their own colour
+      } else { std::printf("NOT PROVEN: %llu frames dropped, so the in-flight pictures were not compared\n", static_cast<unsigned long long>(flipped.dropped)); g_liveNotProven++; }
+    }
+    if (page && !offered.empty()) {
+      const std::string format = offered.front().format;
+      std::string why;
+      const auto draw = [&](videorec::Recorder& r, double at) { r.write({device.Get(), context.Get(), page.Get(), at}, &why); };
+      const auto open = [&](videorec::Recorder& r, const std::wstring& name, bool untilProven) {
+        { std::ofstream reserved(name, std::ios::binary); }
+        if (!r.start(name, device.Get(), w, h, false, format, &why)) return false;
+        for (const auto began = std::chrono::steady_clock::now(); untilProven && !r.proven() && std::chrono::steady_clock::now() - began < std::chrono::seconds(60);) {
+          if (r.takeFrameRequest()) draw(r, 1000.0);
+          std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return !untilProven || r.proven();
+      };
+      videorec::Recorder held;
+      EXPECT(open(held, dir + L"\\held.mp4", true));
+      held.holdWorker(true);
+      for (int i = 1; i <= 3; i++) draw(held, 1000.0 + 40.0 * i);
+      const auto markers = held.pendingMarkers();
+      EXPECT(markers.size() == 3 && markers[0] && markers[0] != markers[1] && markers[1] != markers[2] && markers[0] != markers[2]);
+      held.holdWorker(false);
+      EXPECT(held.stop(1200.0).ok);
+      {
+        videorec::Recorder gated;
+        EXPECT(open(gated, dir + L"\\gated.mp4", true));
+        const int before = videorec::encodeCalls();
+        videorec::stallFence(true);
+        draw(gated, 1500.0);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        EXPECT(videorec::encodeCalls() == before);
+        videorec::stallFence(false);
+        for (const auto began = std::chrono::steady_clock::now(); videorec::encodeCalls() == before && std::chrono::steady_clock::now() - began < std::chrono::seconds(5);) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        EXPECT(videorec::encodeCalls() > before);
+        EXPECT(gated.stop(2000.0).ok);
+      }
+      for (int kind : {1, 2, 3}) {
+        videorec::Recorder r;
+        if (kind == 1) videorec::injectFailure(1);
+        EXPECT(open(r, dir + L"\\fail" + std::to_wstring(kind) + L".mp4", false));
+        videorec::Result outcome;
+        bool settled = false, injected = kind == 1, asked = false;
+        for (const auto began = std::chrono::steady_clock::now(); !settled && std::chrono::steady_clock::now() - began < std::chrono::seconds(kind == 3 ? 4 : 30);) {
+          if (r.takeFrameRequest()) draw(r, 1000.0);
+          if (!injected && r.proven()) { videorec::injectFailure(kind); injected = true; }
+          if (kind == 3 && injected && !asked) { r.requestStop(1500.0); asked = true; }
+          settled = r.poll(&outcome);
+          std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        // A close that failed is not a release: that clip is never announced, the others are, once, with their reason.
+        EXPECT(kind == 3 ? !settled : settled && !outcome.ok && !outcome.reason.empty());
+        videorec::Result again;
+        EXPECT(!r.poll(&again));  // one outcome
+      }
+      // Intent (commit-quiet-fragments-and-stop-on-failure): a close that fails on a clip that took no picture is no release either.
+      {
+        videorec::injectFailure(3);
+        videorec::Recorder r;
+        EXPECT(open(r, dir + L"\\early.mp4", false));
+        r.requestStop(0.0);
+        videorec::Result outcome;
+        bool settled = false;
+        for (const auto began = std::chrono::steady_clock::now(); !settled && std::chrono::steady_clock::now() - began < std::chrono::seconds(3);) { settled = r.poll(&outcome); std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        EXPECT(!settled);
+      }
+    }
+    // Intent: a clip that never took a frame leaves no file, and a refused start names why.
+    if (page) {
+      const std::wstring none = dir + L"\\none.mp4";
+      const videorec::Result refused = recordPage(device.Get(), context.Get(), page.Get(), w, h, false, "vp9", none, 1, 0.0);
+      EXPECT(!refused.ok && !refused.recorded && refused.reason.find("vp9") != std::string::npos && std::filesystem::file_size(none) == 0);
+    }
+  }
+  std::filesystem::remove_all(dir);
+}
+
 int main(int argc, char** argv) {
   if (argc == 2 && std::string(argv[1]) == "args") {
     testArgs();
@@ -1815,6 +2184,16 @@ int main(int argc, char** argv) {
     g_failures += testFrameGovernors();
     testFrameGovernorSwitch();
     std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "frame governor tests passed", g_failures);
+    return g_failures ? 1 : 0;
+  }
+  if (argc == 3 && std::string(argv[1]) == "video-id") {
+    std::printf("%s", fileIdOf(std::wstring(argv[2], argv[2] + std::strlen(argv[2]))).c_str());
+    return 0;
+  }
+  if (argc == 2 && std::string(argv[1]) == "video") {
+    testVideoRecorder();
+    std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "video tests passed", g_failures);
+    if (!g_failures && g_liveNotProven) { std::printf("not green: the live recording was not proven here\n"); return 3; }
     return g_failures ? 1 : 0;
   }
   if (argc == 2 && std::string(argv[1]) == "hand-timeline") {
@@ -1849,6 +2228,7 @@ int main(int argc, char** argv) {
   testChannelV2();
   testDisplayDelay();
   testRecordReplay();
+  testVideoRecorder();
   testPluginCatalog();
   testHostConfig();
   testMonitorPlacement();
@@ -1860,6 +2240,14 @@ int main(int argc, char** argv) {
   testFrameGovernorSwitch();
   testFaviconPixels();
   testResolveAppPath();
-  std::printf("%s (%d failures)\n", g_failures ? "FAILED" : "all host tests passed", g_failures);
-  return g_failures ? 1 : 0;
+  // Offline acceptance and the live GPU recording are reported apart: a machine that could not make the live recording is
+  // never reported as having passed it. Only a lane that has no GPU by design (--offline-only) may end 0 without it.
+  const bool offlineOnly = [&] { for (int i = 1; i < argc; i++) if (std::string(argv[i]) == "--offline-only") return true; return false; }();
+  std::printf("offline acceptance: %s (%d failures)\n", g_failures ? "FAILED" : "passed", g_failures);
+  std::printf("live GPU recording: %s\n", g_liveNotProven ? "NOT PROVEN on this machine" : "proven");
+  std::printf("Intel refusal at Start: %s\n", g_intelNotProven ? "NOT PROVEN on this machine (no Intel adapter)" : "proven");
+  if (g_failures) return 1;
+  if (g_liveNotProven && !offlineOnly) { std::printf("not green: the live recording was not proven here (pass --offline-only on a lane without a GPU)\n"); return 3; }
+  std::printf("all host tests passed\n");
+  return 0;
 }
