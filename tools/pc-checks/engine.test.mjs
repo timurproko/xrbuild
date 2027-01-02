@@ -2273,6 +2273,8 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
     if (route === `/api/projects/${id}/portable-run` && req.method === 'GET') return send({ platform: 'headset', workingRevision: saved.revision, receipt: { platform: 'headset', revision: saved.revision }, values: saved.values });
     if (route === `/api/projects/${id}/portable-run` && req.method === 'PUT') { saved = { values: body.values, revision: `${saved.revision}+` }; return send({}); }
     if (route?.startsWith('/api/headset/device')) return send(device);
+    // The panel's cancel by attempt; the reservation boundary is covered by the panel tests.
+    if (route === `/api/projects/${id}/headset-run-cancel`) return send({ cancelled: true, started: false, job: null });
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
       // A launch after Stop (the test's next part) goes through the same run states again.
       if (stopped) { stopped = false; polls = 0; open = new Promise(resolve => { release = resolve; }); }
