@@ -4636,7 +4636,7 @@ When the front's loaded files are unchanged, the panel SHALL keep its public loo
 
 #### Scenario: Idle restart switches workers
 - **WHEN** a replacement prepares successfully and the old worker becomes idle
-- **THEN** the front drains admitted requests, the old worker releases services and exits, and the replacement activates from its prepared discovery before held requests resume
+- **THEN** the front drains admitted requests except unfinished host status reads held for replay after Update, the old worker releases services and exits, and the replacement activates from its prepared discovery before held requests resume
 - **AND** the existing event stream ends and the page reconnects to the replacement
 
 #### Scenario: Exclusive service cannot close
@@ -7069,3 +7069,24 @@ During an eligible Headset Run the panel SHALL apply a Color change from Display
 
 - **WHEN** the Run stops
 - **THEN** the saved color applies again
+
+### Requirement: Host status reads do not hold Update handoff
+
+During a warm restart after Update, unfinished host status reads SHALL NOT delay transfer of the old worker's services. Other requests SHALL retain the existing warm-handoff drain and ownership rules.
+
+#### Scenario: An old host status read is still running
+- **WHEN** a warm transfer begins while an old-worker GET /api/host has not committed its response
+- **THEN** the front stops that upstream read and holds the client request until a worker is selected
+- **AND** it reissues the read to the selected worker and sends at most one response
+
+#### Scenario: Transfer does not proceed
+- **WHEN** the handoff returns to the old worker after holding a host status read
+- **THEN** the front reissues the held read to the old worker without dropping or duplicating its response
+
+#### Scenario: Other requests remain protected
+- **WHEN** an admitted request is not an unfinished GET /api/host
+- **THEN** the existing request drain and exclusive service ownership rules continue to apply
+
+#### Scenario: A held client disconnects
+- **WHEN** a client disconnects while its host status read is held for handoff
+- **THEN** the front releases the held request without reissuing it or affecting the transfer
