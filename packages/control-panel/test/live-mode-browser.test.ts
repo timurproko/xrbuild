@@ -77,6 +77,7 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
       const readySize = await evaluate(`(r=>[r.width,r.height])(${button}.getBoundingClientRect())`);
       await until(`document.body.hasAttribute('data-panel-loaded')`);
       await evaluate(`window.__modeButton=${button}; window.__modeStatus=document.querySelector('.runtime-settings .runtime-output-group > [role="status"]'); window.__otherField=document.querySelector('[name="headsetInputs"]'); window.__modeButton.focus(); true`);
+      assert.equal(await evaluate('!!window.__modeStatus'), true, 'the Output announcement exists before the stability checks');
       await withBrowser(async ({ navigate: navigateSecond, evaluate: evaluateSecond, send: sendSecond, on: onSecond }) => {
       await sendSecond('Runtime.enable'); watchWrites('second', onSecond);
       await sendSecond('Page.addScriptToEvaluateOnNewDocument', { source: `const read=fetch;window.fetch=async(...args)=>{if(args[1]?.method==='PUT'&&String(args[0]).endsWith('/runtime-settings')){const h=JSON.parse(args[1].body).headset,m=h?.mode||h?.modeProbe;if(m)console.log('MODE_WRITE '+JSON.stringify({at:Date.now(),kind:h.mode?'switch':'probe',requestId:m.requestId,supersedes:m.supersedes||null}));}const response=await read(...args);if(args[1]?.method==='PUT'&&String(args[0]).endsWith('/runtime-settings')&&JSON.parse(args[1].body).headset?.modeProbe)window.__secondProbeWrites=(window.__secondProbeWrites||0)+1;if(args[1]?.method==='GET'&&String(args[0]).endsWith('/runtime-settings')&&response.ok){const data=await response.clone().json();if(window.__expectedPending&&data.headset?.mode?.requestId===window.__expectedPending){window.__sawPending=true;setTimeout(()=>window.__secondReadSettled=true,0)}}return response;};` });
@@ -108,6 +109,7 @@ test('Headset Run Mode follows confirmed frames and recovers after timeout and r
         assert.equal(await evaluate(`window.__allProbeWrites||0`), 0, 'a second panel observes a pending switch without probing');
         assert.equal((await settings()).mode?.requestId, firstRequest, 'opening another panel does not cancel the pending switch');
         await evaluate(`window.__modeButton=${button}; window.__modeStatus=document.querySelector('.runtime-settings .runtime-output-group > [role="status"]'); true`);
+        assert.equal(await evaluate('!!window.__modeStatus'), true, 'the Output announcement exists after the second panel opens');
         assert.equal((await fetch(new URL('/api/headset/frame', origin), { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: previousReport })).status, 204);
         assert.equal(await evaluate(`${field}.value==='mr' && ${button}.disabled`), true);
         await resume();

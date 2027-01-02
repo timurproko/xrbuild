@@ -840,7 +840,7 @@ test('built Headset Run is Running on page load, gates frames independently, and
   assert.deepEqual(devtools.targets.map(target => target.id), ['keep', 'own']);
   assert.equal((await frame(fixture, page, 'loaded', competing)).status, 404);
   assert.equal((await frame(fixture, page, 'session', competing)).status, 404);
-  { const { environmentPage, ...headset } = (await state(fixture)).headset; assert.deepEqual(headset, { stage: 'enter', pageLoaded: true, frameReady: false, environmentSession: 0 }); assert.equal(typeof environmentPage, 'string', 'the accepted page is named for Environment'); }
+  { const { environmentPage, ...headset } = (await state(fixture)).headset; assert.deepEqual(headset, { stage: 'enter', pageLoaded: true, frameReady: false, environmentSession: 0 }); assert.equal(environmentPage, document, 'the page that sent Loaded is the one named for Environment'); }
   assert.equal((await state(fixture)).phase, 'running');
   assert.equal(panel.runner.captureState().running, false);
   assert.equal((await frame(fixture, page, 'session', document)).status, 204);
@@ -1235,7 +1235,7 @@ test('real Vite CSS HMR keeps the current XR document; a full reload stays in th
       assert.equal((await frame(fixture, address, 'frame', owner)).status, 404);
       const reloaded = await state(fixture);
       assert.equal(reloaded.phase, 'running');
-      { const { environmentPage, ...headset } = reloaded.headset; assert.deepEqual(headset, { stage: 'enter', pageLoaded: true, frameReady: false, environmentSession: 0 }); assert.equal(typeof environmentPage, 'string', 'the reloaded page is named for Environment'); }
+      { const { environmentPage, ...headset } = reloaded.headset; assert.deepEqual(headset, { stage: 'enter', pageLoaded: true, frameReady: false, environmentSession: 0 }); assert.equal(environmentPage, await evaluate(`sessionStorage.getItem('app.headset.owner').split(':')[1]`), 'the reloaded page is named for its own browser owner'); }
       await evaluate(`${enter}.click()`);
       await until(async () => (await state(fixture)).headset?.frameReady, 'first XR frame after reload');
       const nextDocument = (await state(fixture)).headset?.frameDocument;
