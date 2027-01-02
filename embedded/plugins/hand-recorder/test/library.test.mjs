@@ -163,10 +163,13 @@ test('a process exit at either Delete rename does not hide other takes and expli
     const item = await seed(library), other = await seed(library), { raw, meta } = library.paths(item.id);
     const bytes = await fs.readFile(raw), lock = path.join(library.root, LIBRARY_LOCK);
     const args = id => ['--home', home, '--id', id];
-    await exitStorage(home, phase, item.id);
-    const pending = await fs.readdir(library.root);
+    const { stdout: suffix } = await exitStorage(home, phase, item.id);
+    assert.match(suffix, /^\.deleting-[0-9a-f-]{36}$/);
+    const note = await fs.readFile(lock, 'utf8');
     assert.deepEqual((await library.list()).map(entry => entry.id), [other.id]);
-    assert.deepEqual(await fs.readdir(library.root), pending, 'inventory is read-only');
+    assert.equal(await fs.readFile(lock, 'utf8'), note, 'inventory leaves the lock alone');
+    assert.deepEqual(await fs.readFile(raw + suffix), bytes, 'inventory leaves the staged take alone');
+    await assert.rejects(fs.access(raw), { code: 'ENOENT' });
     await assert.rejects(recover(args(other.id)), /recover that recording/);
     if (phase === 'delete-between') {
       await fs.copyFile(library.paths(other.id).raw, raw);
@@ -181,7 +184,7 @@ test('a process exit at either Delete rename does not hide other takes and expli
       assert.deepEqual((await library.list()).map(entry => entry.id), [other.id]);
     }
     await assert.rejects(fs.access(lock), { code: 'ENOENT' });
-    assert.ok(!(await fs.readdir(library.root)).some(name => name.includes('.deleting-')));
+    for (const stage of [raw + suffix, meta + suffix]) await assert.rejects(fs.access(stage), { code: 'ENOENT' });
     assert.equal((await library.edit('rename', { ...other, name: 'Still editable' })).name, 'Still editable');
   }
 });

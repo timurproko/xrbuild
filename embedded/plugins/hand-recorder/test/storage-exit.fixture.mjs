@@ -1,3 +1,4 @@
+import { writeSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { RecordingLibrary, handsPlace } from '../library.mjs';
@@ -10,8 +11,11 @@ const library = new RecordingLibrary(phase === 'delete-committed' ? handsPlace(h
 const { raw, meta } = library.paths(id), dir = path.join(library.root, `.partial-${id}`), rename = fs.rename;
 fs.rename = async (from, to) => {
   const result = await rename(from, to);
-  if ((phase === 'delete-between' && from === raw) || (phase === 'delete-committed' && from === meta) ||
-      (phase === 'recover-journal' && to === path.join(dir, 'manifest.json'))) process.exit(0);
+  if ((phase === 'delete-between' && from === raw) || (phase === 'delete-committed' && from === meta)) {
+    writeSync(1, to.slice(from.length));
+    process.exit(0);
+  }
+  if (phase === 'recover-journal' && to === path.join(dir, 'manifest.json')) process.exit(0);
   return result;
 };
 if (phase === 'delete-between') {
