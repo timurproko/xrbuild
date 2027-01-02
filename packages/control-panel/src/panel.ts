@@ -2932,7 +2932,7 @@ export class Panel {
         const entry = this.launchAttempt(attempt, p.id, false);
         entry.cancelled = true;
         if (entry.job !== undefined) { try { this.jobs.cancel(entry.job); } catch { /* already ended */ } }
-        sendJson(res, 200, { cancelled: true, started: entry.reserved, job: entry.job ?? null });
+        sendJson(res, 200, { cancelled: !entry.reserved, started: entry.reserved, job: entry.job ?? null });
         return true;
       }
       case 'preview': case 'headset-run': {

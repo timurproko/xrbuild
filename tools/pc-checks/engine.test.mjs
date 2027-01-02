@@ -2930,3 +2930,16 @@ test('a headset launch the panel does not confirm cancelled is kept as unconfirm
   await assert.rejects(launchHeadset(run, { mode: 'dev', connection: 'cable' }, api, async () => {}, undefined, { drawn: 'App open', moved: () => true, settle: async () => {} }), /could not be cancelled in the panel/);
   assert.equal(run.launchUnconfirmed, true);
 });
+
+test('a headset launch the panel says already started is left to the owned Stop, not counted as cancelled or as unconfirmed', async () => {
+  let running = false;
+  const api = async (_port, method, url) => {
+    if (url.endsWith('/headset-run-cancel')) { running = true; return { cancelled: false, started: true, job: null }; }
+    if (url.endsWith('/headset-run')) return new Promise(() => {});
+    return { state: { phase: 'idle', projectId: 'launcher' }, log: [] };
+  };
+  const run = { port: 1, id: 'launcher', project: { id: 'launcher' }, waiting() {}, state: async () => ({ projectId: 'launcher', phase: running ? 'running' : 'idle' }) };
+  const result = await launchHeadset(run, { mode: 'dev', connection: 'cable' }, api, async () => {}, undefined, { drawn: 'App open', moved: () => true, settle: async () => {} });
+  assert.equal(result.head, null);
+  assert.notEqual(run.launchUnconfirmed, true);
+});

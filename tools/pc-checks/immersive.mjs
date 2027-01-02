@@ -140,13 +140,13 @@ export async function launchHeadset(run, body, api, sleep, previous, wait = {}) 
     // the launch can still start. The waits here ignore the check's stop signal, which is already set when Stop is what ended the wait.
     const settle = wait.settle ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
     let answer = null;
-    for (let tries = 0; tries < 3 && !answer?.cancelled; tries++) {
+    for (let tries = 0; tries < 3 && !answer?.cancelled && !answer?.started; tries++) {
       answer = await api(run.port, 'POST', `/api/projects/${run.id}/headset-run-cancel`, { attempt }, 10000).catch(() => null);
-      if (!answer?.cancelled) await settle(500);
+      if (!answer?.cancelled && !answer?.started) await settle(500);
     }
-    if (!answer?.cancelled) { run.launchUnconfirmed = true; thrown ??= new Error('The headset launch could not be cancelled in the panel, so it may still start and its disposable copy is kept.'); }
+    if (!answer?.cancelled && !answer?.started) { run.launchUnconfirmed = true; thrown ??= new Error('The headset launch could not be cancelled in the panel, so it may still start and its disposable copy is kept.'); }
     else {
-      // A launch that had already started is ended by the caller's owned stop once the Run is seen; a queued job is cancelled to a confirmed terminal state.
+      // The panel counts a cancel only before the runner is reserved. A launch past that point (started) is not cancelled: the caller's owned stop ends it once the Run is seen; a queued job is cancelled to a confirmed terminal state.
       if (answer.started) { while (pending) { const state = await run.state(); if (state.projectId === run.project.id && state.phase !== 'idle') break; await settle(250); } }
       const job = answer.job ?? launch?.id ?? null;
       if (job !== null) {

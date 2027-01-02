@@ -2075,3 +2075,48 @@ test('a Dev Headset page head carries the chosen Hands preset\'s profile', { tim
   await admitted.report('left');
   assert.equal((await stopping).json.phase, 'idle');
 });
+
+// XR2-1370: a test's launch is cancelled by its attempt up to the runner reservation; later, the cancel is not confirmed and Stop ends the Run.
+async function launchWithAttempt(f: Fixture, attempt: string) {
+  const view = await f.client.view('launcher');
+  return f.f.request('POST', '/api/projects/launcher/headset-run', { receipt: view.receipt, mode: 'built', token: 'headset-token-1234567890', connection: 'cable', attempt });
+}
+const cancelAttempt = ({ f }: Fixture, attempt: string) => f.request('POST', '/api/projects/launcher/headset-run-cancel', { attempt });
+
+test('a launch held during preparation and cancelled by its attempt never reserves the runner or opens the app', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  const original = panel.launchDescription.launchManifest.bind(panel.launchDescription);
+  let reached!: () => void, release!: () => void, held = false;
+  const atPreparation = new Promise<void>(resolve => { reached = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+  panel.launchDescription.launchManifest = async (...args: unknown[]) => { if (!held) { held = true; reached(); await gate; } return original(...args); };
+  const starting = launchWithAttempt(f, 'attempt-held-preparation');
+  await atPreparation;
+  assert.equal(panel.runner.busy, false, 'preparation has not reserved the runner yet');
+  const answer = await cancelAttempt(f, 'attempt-held-preparation');
+  assert.deepEqual(answer.json, { cancelled: true, started: false, job: null });
+  release();
+  const refused = await starting;
+  assert.equal(refused.status, 409);
+  assert.match(JSON.stringify(refused.json), /cancelled before it started/);
+  assert.equal(panel.runner.busy, false, 'nothing was reserved');
+  assert.equal(panel.previewProjection ?? null, null, 'no preview was set up');
+  assert.equal(launches(adb).length, 0, 'the app was never opened on the headset');
+  assert.equal((await state(f)).phase, 'idle');
+});
+
+test('a cancel that arrives after the runner is reserved is not a confirmed cancel, and Stop is what ends the Run', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  const opened = nextLaunch(adb), starting = launchWithAttempt(f, 'attempt-after-reservation');
+  await Promise.race([opened, starting.then(result => { throw new Error(`Headset Play answered ${result.status} without opening the test page`); })]);
+  assert.equal(panel.runner.busy, true, 'the runner is reserved once the app opens');
+  const answer = await cancelAttempt(f, 'attempt-after-reservation');
+  assert.equal(answer.json.cancelled, false, 'a reserved launch is not reported as cancelled');
+  assert.equal(answer.json.started, true);
+  assert.equal(launches(adb).length, 1);
+  await stop(f);
+  await until(async () => (await state(f)).phase === 'idle', 'Stop ends the reserved Run');
+  await starting.catch(() => {});
+  assert.equal(panel.runner.busy, false);
+});
