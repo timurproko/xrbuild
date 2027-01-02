@@ -569,7 +569,6 @@ export class HostRunner extends EventEmitter {
     this.dev = null;
   }
   readonly devTracker = new DevTrees({ log: line => this.addLog(line) });
-
   /** Clean stop; forced only if the host is still there after the grace period. */
   async stop(graceMs = STOP_GRACE_MS): Promise<void> {
     await this.devTracker.combine(() => this.stopOwned(graceMs)); }
