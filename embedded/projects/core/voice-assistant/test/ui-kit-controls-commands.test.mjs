@@ -69,12 +69,11 @@ test('the ring around a control voice changed shows for 1.5 seconds, and never w
     await on.say('make it gold');
     assert.equal(colour.highlighted, true);
     assert.equal(colour.highlightRing.visible, true);
-    const shownAt = Date.now();
-    await wait(1300);
-    assert.equal(colour.highlighted, true, 'still shown before 1.5 seconds');
-    while (colour.highlighted && Date.now() - shownAt < 4000) await wait(50);
+    // The app runs on the harness's own timers: the ring is taken off by the one timer set for 1.5 seconds.
+    assert.deepEqual([...on.state.pending.values()].map(timer => timer.delay).filter(delay => delay === 1500), [1500], 'one timer for 1.5 seconds');
+    await on.state.fire(1500);
     assert.equal(colour.highlighted, false, 'gone after 1.5 seconds');
-    assert.ok(Date.now() - shownAt >= 1300, 'it was shown for the whole time');
+    assert.equal(colour.highlightRing.visible, false);
   } finally { await on.state.dispose(); }
   const off = await mounted({ feedback: false });
   try {
@@ -82,5 +81,6 @@ test('the ring around a control voice changed shows for 1.5 seconds, and never w
     assert.equal(titled(off.state, 'Color').index, 1);
     assert.equal(titled(off.state, 'Color').highlighted, false);
     assert.equal(titled(off.state, 'Color').highlightRing, null);
+    assert.equal([...off.state.pending.values()].some(timer => timer.delay === 1500), false, 'no timer for a ring');
   } finally { await off.state.dispose(); }
 });
