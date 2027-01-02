@@ -129,3 +129,12 @@ test('a skeleton layer test lists Smoothing', async t => {
   available = true;
   assert.deepEqual(await rows('shake-smoothing'), [['smoothing', 'ready']]);
 });
+
+test('Voice Assistant on Quest 2 lists the voice model files and names where a missing one is downloaded', async t => {
+  let missing = 3;
+  const { rows } = await debugTests(t, { workspace: await builtWorkspace(t), voiceModelsMissing: async () => missing });
+  assert.deepEqual(await rows('voice-quest'), [['voice-models', 'blocked', '3 missing. Download them in App > Models']]);
+  missing = 0;
+  assert.deepEqual(await rows('voice-quest'), [['voice-models', 'ready']]);
+  assert.deepEqual(await rows('voice-microphone'), [], 'the microphone test needs no model files');
+});
