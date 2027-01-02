@@ -261,6 +261,45 @@ test('a delete that cannot check the moved media, or cannot put it back, keeps t
   assert.equal((await fs.readdir(folder)).some(name => name.endsWith('.del')), true, 'the media is kept under its new name');
 });
 
+test('an interrupted video Delete keeps other clips visible and recovery finishes only the ended local Delete', async t => {
+  for (const phase of ['staged', 'unlinked']) {
+    const user = await temporaryDirectory(t, { prefix: 'video-delete-exit' }), store = new VideoStore(user);
+    const record = await clipOf(store), other = await clipOf(store);
+    assert.ok(await store.finish(record, {}));
+    assert.ok(await store.finish(other, {}));
+    const script = `
+      import fs from 'node:fs/promises';
+      import { VideoStore } from ${JSON.stringify(import.meta.resolve('../src/recordings-video.ts'))};
+      const [user, bytes, phase] = process.argv.slice(1);
+      const store = new VideoStore(user), record = JSON.parse(bytes), media = store.filePath(record);
+      const rename = fs.rename, remove = fs.rm;
+      fs.rename = async (from, to) => { await rename(from, to); if (phase === 'staged' && from === media) process.exit(0); };
+      fs.rm = async (file, options) => { await remove(file, options); if (phase === 'unlinked' && file.startsWith(media) && file.endsWith('.del')) process.exit(0); };
+      await store.remove(record);
+      process.exit(3);
+    `;
+    execFileSync(process.execPath, ['--input-type=module', '--eval', script, user, JSON.stringify(record), phase]);
+    const peer = new VideoStore(user), media = peer.filePath(record), folder = path.dirname(media);
+    const lock = path.join(folder, `${record.id}.delete.lock`), note = await fs.readFile(lock, 'utf8'), claim = JSON.parse(note);
+    const staged = `${media}.${claim.stage}.del`;
+    assert.deepEqual((await peer.list()).map(clip => clip.id), [other.id]);
+    if (phase === 'staged') await fs.access(staged);
+    for (const owner of [{ pid: process.pid }, { host: 'different-host' }]) {
+      const updated = JSON.stringify({ ...claim, ...owner });
+      await fs.writeFile(lock, updated);
+      await peer.recover();
+      assert.equal(await fs.readFile(lock, 'utf8'), updated);
+      await fs.access(path.join(folder, `${record.id}.json`));
+    }
+    await fs.writeFile(lock, note);
+    await peer.recover();
+    assert.deepEqual((await peer.list()).map(clip => clip.id), [other.id]);
+    for (const file of [lock, media, staged, path.join(folder, `${record.id}.json`), path.join(folder, `${record.id}.final.json`)]) {
+      await assert.rejects(fs.access(file), { code: 'ENOENT' });
+    }
+  }
+});
+
 test('an outcome left without its reservation by a finisher that died after linking is cleared, and a finisher of a replaced id ends nothing', async t => {
   const user = await temporaryDirectory(t, { prefix: 'video-store' }), store = new VideoStore(user), folder = path.join(store.videoRoot, 'cube');
   const record = await clipOf(store);
