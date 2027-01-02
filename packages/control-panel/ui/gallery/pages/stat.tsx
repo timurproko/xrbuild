@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { showHeaderRates } from '/features/apps/header-rates.tsx';
+import { showHeaderRates } from '/features/apps/header-rate-dock.tsx';
 import { Stat, StatDock } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
-// The app bar's frame rates, drawn by the app's own header-rates.tsx into its dock.
+// The app bar's frame rates, drawn by the app's own header-rate-dock.tsx into its dock.
 function HeaderRates() {
   const dock = useRef<HTMLDivElement>(null);
   useEffect(() => {

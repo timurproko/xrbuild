@@ -1,7 +1,5 @@
 import { pageLoading } from '../features/shell/page-loading.js';
 import { whenShown } from '../shared/prerender.js';
-// header-rates.tsx shadows header-rates.js for type resolution, and it lacks these exports.
-// @ts-expect-error The browser loads header-rates.js, which does export them.
 import { IDLE_RATE, headerRateText, headerRateTone } from '../features/apps/header-rates.js';
 import { handsActivity } from '../features/hands/hands-activity.js';
 import { toast, closeToast, listenForToasts } from '../design-system/enhancers/toast.js';
@@ -21,12 +19,32 @@ import { HANDS_TABS } from '../features/hands/tabs.tsx';
 import { rememberedTab, rememberTab } from '../features/hands/hands-tab-memory.js';
 import { recorderActions } from '../features/hands/recorder.tsx';
 import { rebuildReads, rebuildRunning } from '../shared/models/plugin-rebuild.ts';
+// What this page reads of a Hands state the server answers with; fields it does not read are not named.
+interface HandsKey { owner: string; id: string }
+interface HandsProvider extends HandsKey { label: string; available: boolean }
+interface HandsSnapshot {
+  presetId: string;
+  providers: HandsProvider[];
+  selected?: HandsKey | null;
+  runtime?: unknown;
+  runningApp?: unknown;
+  handState?: string;
+  revision?: unknown;
+  registryRevision?: unknown;
+  drawing?: Record<string, boolean> | null;
+  profile?: Record<string, any> | null;
+  appearanceDefaults?: Record<string, any>;
+  delivery?: string;
+  deliveryState?: string;
+  presetProblem?: string;
+}
+type HandsPresetsMenu = ReturnType<typeof import('../features/hands/hands-presets.js').mountHandsPresets>;
 // Page elements are looked up by id and their kinds vary per call site, so $ returns any rather than a cast at each use.
 const $ = (id: string): any => document.getElementById(id), key = (p: { owner: string; id: string } | null | undefined) => p ? `${p.owner}/${p.id}` : '';
 mountPanelSplitter($('hands-workspace'), $('hands-splitter'));
 mountTabOverflow(document.querySelector('.hands-adjustment-tabs') as HTMLElement);
-let snapshot: any = null, view: any = null, session: any = null, adjustments: any = null, disposed = false, profileKey = '', profileGeneration = 0, writes = 0, readGeneration = 0;
-let sourceEdit: any = null, sourceConflict: any = null, sourceBusy = false, sourceReadError = false, presetsMenu: any = null;
+let snapshot: HandsSnapshot | null = null, view: any = null, session: any = null, adjustments: any = null, disposed = false, profileKey = '', profileGeneration = 0, writes = 0, readGeneration = 0;
+let sourceEdit: { base: HandsSnapshot; value: string } | null = null, sourceConflict: HandsSnapshot | null = null, sourceBusy = false, sourceReadError = false, presetsMenu: HandsPresetsMenu | null = null;
 const enqueue = handsWriteQueue();
 // The console (status bar) keeps the panel's jobs: a provider read while plugins rebuild may lack the one being rebuilt.
 const providerReads = rebuildReads(() => rebuildRunning((document as any).xrbConsole?.jobs?.values() ?? []));
@@ -65,14 +83,14 @@ function renderSource() {
   if (!snapshot) return;
   renderDisplayChoices();
   const selected = sourceEdit?.value ?? key(snapshot.selected);
-  const missing = selected && !snapshot.providers.some((p: any) => key(p) === selected);
+  const missing = selected && !snapshot.providers.some((p) =>key(p) === selected);
   // Real trackers installed in the workspace and the built-in synthetic hands are offered; replay and WebXR sources
   // stay hidden unless one is already the saved choice.
-  const listed = snapshot.providers.filter((p: any) => p.owner.startsWith('workspace:') || key(p) === 'core/simulated' || key(p) === selected);
+  const listed = snapshot.providers.filter((p) =>p.owner.startsWith('workspace:') || key(p) === 'core/simulated' || key(p) === selected);
   const options = [null, ...listed, ...(missing ? [{ owner: selected.split('/')[0], id: selected.split('/')[1], label: `${selected} (missing)`, available: false }] : [])];
-  const choices = options.map((p: any) => p ? { value: key(p), label: `${p.label}${p.available ? '' : ' (unavailable)'}`, disabled: !p.available } : { value: '', label: 'Choose a provider' });
+  const choices = options.map(p => p ?{ value: key(p), label: `${p.label}${p.available ? '' : ' (unavailable)'}`, disabled: !p.available } : { value: '', label: 'Choose a provider' });
   // A chosen provider missing or unavailable while plugins rebuild may only be being rebuilt: it stays chosen and reads Refreshing.
-  const refreshing = !!selected && !snapshot.providers.some((p: any) => key(p) === selected && p.available) && providerReads.refreshing();
+  const refreshing = !!selected && !snapshot.providers.some((p) =>key(p) === selected && p.available) && providerReads.refreshing();
   updateHandsPage({ provider: { choices, value: selected, disabled: sourceBusy || !!snapshot.runtime || refreshing, busyLabel: refreshing ? 'Refreshing' : null,
     title: snapshot.runtime ? PROVIDER_FIXED_TITLE : PROVIDER_SAVED_TITLE },
     recovery: { visible: false, discard: !!sourceConflict } });
@@ -111,7 +129,7 @@ async function mountAdjustments(data: any) {
 async function load(discard = false) {
   const read = ++readGeneration, generation = profileGeneration, epoch = adjustments?.deliveryEpoch, shown = providerReads.begin();
   try {
-    const data = await request('GET'); if (disposed || read !== readGeneration || writes) return;
+    const data: HandsSnapshot = await request('GET'); if (disposed || read !== readGeneration || writes) return;
     if (data.presetProblem) toast({ title: 'Hand presets', message: data.presetProblem, tone: 'err', id: 'hands-presets-state' }); else closeToast('hands-presets-state');
     if (snapshot?.presetId && data.presetId !== snapshot.presetId) {
       // A run boundary always retires its drafts. They must never leak into an idle preset or another app.
@@ -148,16 +166,16 @@ async function saveSource(review = false) {
     snapshot = result; sourceEdit = sourceConflict = null; message();
   } catch (error: any) {
     if (disposed) return;
-    sourceConflict = error.current ?? null;
-    const saved = sourceConflict ? sourceConflict.providers.find((p: any) => key(p) === key(sourceConflict.selected))?.label ?? (key(sourceConflict.selected) || 'No provider') : '';
-    message(sourceConflict ? `Changed elsewhere. Saved: ${saved}. Retry your choice or use saved.` : `Couldn't save provider. ${error.message.replace(/;?\s*reload before (saving|applying)/ig, '')}`);
+    const conflict: HandsSnapshot | null = error.current ?? null; sourceConflict = conflict;
+    const saved = conflict ? conflict.providers.find(p => key(p) === key(conflict.selected))?.label ?? (key(conflict.selected) || 'No provider') : '';
+    message(conflict ?`Changed elsewhere. Saved: ${saved}. Retry your choice or use saved.` : `Couldn't save provider. ${error.message.replace(/;?\s*reload before (saving|applying)/ig, '')}`);
   } finally { sourceBusy = false; if (!disposed) { renderSource(); void load(); } }
 }
 // A choice in the source form comes back through the page model's callbacks; the page draws every control from the model.
 const sourceCallbacks = {
   provider(value: string) {
     if (!snapshot || sourceBusy || snapshot.runtime) return;
-    if (value && !snapshot.providers.some((p: any) => key(p) === value && p.available)) { renderSource(); return; }
+    if (value && !snapshot.providers.some((p) =>key(p) === value && p.available)) { renderSource(); return; }
     sourceEdit = { base: snapshot, value }; sourceConflict = null; void saveSource();
   },
   retry() { if (sourceEdit) void saveSource(true); else { message(); void load(); } },
@@ -316,7 +334,7 @@ let layerOrder: { last: any; first: any } = { last: null, first: null };
 const applyLayerColors = () => view?.setLayerColors?.({ last: layerColors[layerOrder.last], first: layerColors[layerOrder.first] });
 /** "SOMA hand mesh" -> "SOMA": the group heading already says Hand mesh. */
 /** The selected skeleton provider's name for the Skeleton group, or a plain Skeleton before one is known. */
-const skeletonName = () => snapshot?.providers?.find((p: any) => key(p) === key(snapshot.selected))?.label ?? 'Skeleton';
+const skeletonName = () => snapshot?.providers?.find((p) =>key(p) === key(snapshot?.selected))?.label ?? 'Skeleton';
 const toggleDisplay = (choice: string, on?: boolean) => {
   const next = displayValue().filter((item: string) => item !== choice); if (on) next.push(choice);
   $('hands-display-options').value = JSON.stringify(next); $('hands-display-options').dispatchEvent(new Event('change'));
@@ -404,7 +422,7 @@ jointAxesEditor = constraints;
 renderJointAxes();
 // Only the newest reload applies: one overtaken while its reads were out (a passive selection, a follow of Custom) must not render over it.
 let reloadGeneration = 0, latestReload: any = null;
-function reloadPreset(data = null) {
+function reloadPreset(data: HandsSnapshot | null = null) {
   const mine = ++reloadGeneration;
   const reload = (async () => {
     const next = data ?? await request('GET');

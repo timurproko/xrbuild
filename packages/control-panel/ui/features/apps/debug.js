@@ -1,7 +1,7 @@
 // Apps page script: debug.
 import { HAND_STATE_STATUS, statusWord } from '../../design-system/status-words.ts';
 import { gb } from '../../shared/panel-format.js';
-import { showHeaderRates } from './header-rates.tsx';
+import { showHeaderRates } from './header-rate-dock.tsx';
 import { headerRateText } from './header-rates.js';
 import { showBuilds } from './workflow-card.tsx';
 import { action, activity, api, ask, report, runSettings } from './api.js';

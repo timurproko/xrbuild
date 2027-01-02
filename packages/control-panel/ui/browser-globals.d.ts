@@ -1,6 +1,6 @@
 interface Window {
   xrbTheme: { get(): 'light' | 'dark' | 'system'; set(theme: string): void };
-  xrbRateTone?: string;
+  xrbRateTone?: (value: HTMLElement, text: string, good: number, warn: number) => void;
 }
 
 interface Document {
