@@ -16,13 +16,31 @@ export const close = (a: string, b: string): boolean => CLOSE[a]?.includes(b) ??
 const SHORT_SPEECH = 2;
 
 /**
- * How sure TinyLID must be, on all the speech of a finished sentence, to move it away from the language of the sentences
- * before it. The language the speaker has been using weighs strongly: a short sentence needs more, and a move between
- * close languages more again. Below the bar the sentence stays in that language.
+ * TinyLID gives a short Russian sentence to Ukrainian far more often than the reverse. Of the two languages' share, it
+ * gives Ukrainian 0.71, 0.88 and 1.00 for three of the 13 recorded Russian commands, and 0.81 or more to every Ukrainian
+ * one; on whole sentences read by people it is clear either way. Where no earlier sentence was in either language,
+ * Ukrainian needs this share of the two; Russian needs only to lead.
  */
-export function moveBar(speechSeconds: number, from: string, to: string): number {
-  const short = speechSeconds < SHORT_SPEECH;
-  return close(from, to) ? (short ? 0.95 : 0.85) : (short ? 0.85 : 0.6);
+const LEAN: Readonly<Record<string, number>> = { uk: 0.75 };
+
+/**
+ * The language a sentence is recognised in, from TinyLID's verdict on its speech and `from`, the language of the
+ * sentences before it, or null while none is known. The earlier language weighs strongly: moving away needs 0.85 of the
+ * chosen languages on a short sentence and 0.6 on a longer one, and between close languages 0.95 and 0.85 of the two.
+ * The first sentence goes to the likeliest chosen language.
+ */
+export function decide(verdict: Verdict, from: SpeechLanguage | null, speechSeconds: number): SpeechLanguage {
+  const short = speechSeconds < SHORT_SPEECH, to = verdict.language, shares = verdict.shares;
+  const kin = (CLOSE[to] ?? []).find(code => code in shares) as SpeechLanguage | undefined;
+  if (kin) {
+    // TinyLID is sure of the pair sooner than of either language in it: the pair's share moves a sentence to it.
+    const pair = shares[to]! + shares[kin]!, within = pair > 0 ? shares[to]! / pair : 0;
+    if (from === kin) return within >= (short ? 0.95 : 0.85) ? to : kin;
+    if (from === to) return to;
+    const pick = within >= (LEAN[to] ?? 0.5) ? to : kin;
+    return from === null || pair >= (short ? 0.85 : 0.6) ? pick : from;
+  }
+  return from === null || to === from || verdict.p >= (short ? 0.85 : 0.6) ? to : from;
 }
 
 /**
@@ -37,6 +55,8 @@ const OUTSIDE_SPEECH = 2, OUTSIDE_SURE = 0.95, OUTSIDE_HELD = 0.03;
 export interface Verdict {
   /** The likeliest of the chosen languages, with its probability among them only. */
   language: SpeechLanguage; p: number;
+  /** Each chosen language's probability among them only. */
+  shares: Partial<Record<SpeechLanguage, number>>;
   /** The language heard when the speech is in none of the chosen ones, by the bar above. */
   outside?: { code: string; p: number };
 }
@@ -46,15 +66,18 @@ export function judge(reading: LidReading, codes: readonly string[], chosen: rea
   const { raw, restricted, speechSeconds } = reading;
   if (!raw || !restricted) return null;
   let held = 0, shared = 0, best: SpeechLanguage | null = null, bestP = 0, outside: { code: string; p: number } | undefined;
+  const shares: Partial<Record<SpeechLanguage, number>> = {};
   codes.forEach((code, i) => {
     if ((chosen as readonly string[]).includes(code)) {
       held += raw[i] ?? 0;
       shared += restricted[i] ?? 0;
+      shares[code as SpeechLanguage] = restricted[i] ?? 0;
       if ((restricted[i] ?? 0) > bestP) { best = code as SpeechLanguage; bestP = restricted[i]; }
     } else if (code !== 'other' && code !== 'nospeech' && (!outside || raw[i] > outside.p)) outside = { code, p: raw[i] };
   });
   if (!best) return null;
-  const verdict: Verdict = { language: best, p: shared > 0 ? bestP / shared : 0 };
+  for (const code of Object.keys(shares) as SpeechLanguage[]) shares[code] = shared > 0 ? shares[code]! / shared : 0;
+  const verdict: Verdict = { language: best, p: shares[best as SpeechLanguage]!, shares };
   if (outside && speechSeconds >= OUTSIDE_SPEECH && held < OUTSIDE_HELD && outside.p >= OUTSIDE_SURE) verdict.outside = outside;
   return verdict;
 }

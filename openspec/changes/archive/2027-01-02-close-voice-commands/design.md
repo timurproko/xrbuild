@@ -26,6 +26,14 @@ Sentences were played through the real recogniser, language identifier and contr
   on more; between Russian and Ukrainian 0.95 and 0.85. A mid-sentence move between those two waits for the end.
   Below the bar the sentence is recognised again in the earlier language. Comparing both transcripts was not used: the
   recogniser gives no confidence, and a second recognition doubles the cost of every sentence.
+- **The whole sentence has the last word, and the first sentence has no earlier language.** A reading during the
+  sentence may switch the recogniser early, but the reading on all its speech decides, also for a long sentence. Until
+  one sentence's language is detected no language counts as known, and the first goes to the likeliest chosen language.
+  Of 74 Russian sentences read by people, the identifier hears 26 as Ukrainian on their first second and none on the
+  whole sentence.
+- **Russian leads Ukrainian when neither came before.** The identifier gives short Russian commands to Ukrainian far
+  more often than the reverse, so without an earlier sentence in either language Ukrainian needs 0.75 of the two
+  languages' share: three of 13 Russian commands get 0.71 to 1.00, every Ukrainian one 0.81 or more.
 - **Refuse only what fits none of the chosen languages.** A sentence is refused when it has at least 2 s of speech, one
   language that is not chosen holds 0.95 or more, and the chosen languages together hold under 0.03. Under every choice
   of the five languages no recorded sentence in a chosen language reaches it; clearly spoken English or Ukrainian with

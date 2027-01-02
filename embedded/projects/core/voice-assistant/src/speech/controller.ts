@@ -1,7 +1,7 @@
 import type { VoiceAssistant, Outcome } from '../assistant.ts';
 import type { SpeechLanguage, VoiceEvent, VoiceSettings } from '../types.ts';
 import { wordsText, type Accuracy, type AsrEvent, type LidReading, type Word } from './core.ts';
-import { close, judge, languageName, LID_AT, moveBar, type Verdict } from './language.ts';
+import { close, decide, judge, languageName, LID_AT, type Verdict } from './language.ts';
 import type { MicrophoneFailure } from './capture.ts';
 
 /** One recognition at a time. The controller serialises every call, so an implementation may be a worker or a plain object. */
@@ -99,8 +99,8 @@ interface OpenTurn {
    * language may write no word for a sentence, so speech is noticed here too.
    */
   speech: number; voicedAt: number;
-  /** TinyLID was sure of the language at the bar of the speech heard so far; `sureSpeech` is how much speech that verdict had. */
-  sure: boolean; sureSpeech: number; stage: number; checkedAt: number;
+  /** TinyLID was sure of the language at the bar of the speech heard so far. */
+  sure: boolean; stage: number; checkedAt: number;
   refused?: string; refusedText?: string;
   changedAt: number; firstWordAt: number | null; endAt: number | null; asrMs: number; lidMs: number;
 }
@@ -118,6 +118,8 @@ export class SpeechController {
   private queue: Promise<void> = Promise.resolve();
   private turn: OpenTurn | null = null;
   private last: SpeechLanguage;
+  /** A sentence's language was detected since listening started, so `last` is the speaker's and not only a place to start. */
+  private known = false;
   private holding = false;
   private running = false;
   private device = 'default';
@@ -298,7 +300,7 @@ export class SpeechController {
 
   private blank(): OpenTurn {
     const fixed = this.settings.spoken !== 'auto', language = fixed ? this.settings.spoken as SpeechLanguage : this.last;
-    return { language, from: language, source: fixed ? 'fixed' : 'kept', chunks: [], samples: 0, at: 0, words: [], open: '', said: '', spoken: false, speech: 0, voicedAt: 0, sure: fixed, sureSpeech: 0, stage: 0, checkedAt: 0, changedAt: 0, firstWordAt: null, endAt: null, asrMs: 0, lidMs: 0 };
+    return { language, from: language, source: fixed ? 'fixed' : 'kept', chunks: [], samples: 0, at: 0, words: [], open: '', said: '', spoken: false, speech: 0, voicedAt: 0, sure: fixed, stage: 0, checkedAt: 0, changedAt: 0, firstWordAt: null, endAt: null, asrMs: 0, lidMs: 0 };
   }
 
   private async openTurn(): Promise<void> {
@@ -369,9 +371,11 @@ export class SpeechController {
     const verdict = await this.listen(turn, asking ? seconds : Infinity, seconds);
     if (!verdict || !asking) return false;
     turn.stage++;
-    if (verdict.outside || verdict.p < bar || close(turn.language, verdict.language)) return false;
-    turn.sure = true; turn.sureSpeech = turn.speech;
-    return this.switchTo(turn, verdict.language, 'detected');
+    if (verdict.outside || verdict.p < bar) return false;
+    const language = decide(verdict, this.known ? turn.from : null, turn.speech);
+    if (language === turn.language || close(turn.language, language)) return false;
+    turn.sure = true;
+    return this.switchTo(turn, language, 'detected');
   }
 
   /** TinyLID's verdict on the turn so far, or null while there is less than `minSeconds` of speech in it. Notes how much speech the voice detector heard. */
@@ -434,7 +438,7 @@ export class SpeechController {
     } catch (error) {
       this.snapResult({ kind: 'error', text: error instanceof Error ? error.message : String(error) });
     }
-    if (this.settings.spoken === 'auto' && turn.source === 'detected') this.last = turn.language;
+    if (this.settings.spoken === 'auto' && turn.source === 'detected') { this.last = turn.language; this.known = true; }
     const timing = (outcome: Outcome | null, commandMs: number): Timing => ({
       audioSeconds: turn.at / RATE, firstWordAt: turn.firstWordAt, endOfTurnAt: turn.endAt, asrMs: turn.asrMs, lidMs: turn.lidMs,
       afterEndMs: this.now() - endedAt, commandMs,
@@ -456,28 +460,27 @@ export class SpeechController {
   }
 
   /**
-   * TinyLID's verdict on all the speech of a finished sentence, or null when none is needed: one language and no choice, no
-   * speech, or a language settled on two seconds of speech or more. A verdict on the first second of a short sentence is
-   * not the last word, since its opening may sound like a close relative (Russian "Подтверди" is heard as Ukrainian).
+   * TinyLID's verdict on all the speech of a finished sentence, or null when none is needed: one language and no choice,
+   * or no speech. A verdict during the sentence is never the last word: of 74 Russian sentences read by people, TinyLID
+   * hears 26 as Ukrainian on their first second of speech, 11 on their first two seconds and none on the whole sentence.
    */
   private async settleReading(turn: OpenTurn): Promise<Verdict | null> {
     if (!this.measured || !this.heard(turn)) return null;
-    if (this.settings.spoken === 'auto' && turn.sure && turn.sureSpeech >= LID_AT[1][0]) return null;
     return this.listen(turn, 0.3, 20);
   }
 
   /**
    * Decides the finished sentence's language from the verdict on all its speech. Speech that fits none of the chosen
-   * languages is refused; a fixed Spoken language keeps its language. On automatic the sentence moves away from the
-   * language of the sentences before it only at `moveBar`, else it is recognised in that language, also when a check on its
-   * first second had moved it.
+   * languages is refused; a fixed Spoken language keeps its language. On automatic `decide` picks it, also when a check on
+   * its first second had moved it elsewhere.
    */
   private async settle(turn: OpenTurn, verdict: Verdict, flush: () => Promise<void>): Promise<void> {
     if (verdict.outside) { this.refuse(turn, verdict.outside); return; }
     if (this.settings.spoken !== 'auto') return;
-    const moves = verdict.language === turn.from || verdict.p >= moveBar(turn.speech, turn.from, verdict.language);
-    const language = moves ? verdict.language : turn.from;
-    if (language !== turn.language) { await this.switchTo(turn, language, moves ? 'detected' : 'kept'); await flush(); } else if (moves) turn.source = 'detected';
+    const from = this.known ? turn.from : null, language = decide(verdict, from, turn.speech);
+    // Kept: the sentence stays in the earlier language against TinyLID's pick.
+    const source = language === from && verdict.language !== from ? 'kept' : 'detected';
+    if (language !== turn.language) { await this.switchTo(turn, language, source); await flush(); } else turn.source = source;
   }
 
   private idleState(): SpeechState { return !this.running ? 'off' : this.settings.listening === 'continuous' ? 'listening' : 'waiting'; }
