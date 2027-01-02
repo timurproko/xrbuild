@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./ui-kit": "./src/adapters/ui-kit.tsx",
+    "./pill": "./src/pill/voice-pill.tsx",
     "./developer-view": "./src/developer/developer-view.tsx"
   },
   "scripts": {
