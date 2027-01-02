@@ -122,13 +122,16 @@ export interface RunLaunchPorts<Precheck = unknown> {
   headsetRuntimeRoot: () => string;
 }
 
+/** A test's own launch attempt: cancelled before the runner is reserved, it never starts; once reserved, only the owned stop ends it. */
+export interface LaunchAttempt { cancelled: boolean; reserved: boolean }
+
 /** Starts a browser preview, a headset run and a native Run: their admission, preparation and host start. */
 export class RunLaunch<Precheck = unknown> {
   private readonly ports: RunLaunchPorts<Precheck>;
   constructor(ports: RunLaunchPorts<Precheck>) { this.ports = ports; }
 
   /** Starts one panel-owned standalone WebXR browser preview and returns its app URL. */
-  async preview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: PreviewRequester; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset }, prepared?: JobContext): Promise<string | Job> {
+  async preview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: PreviewRequester; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset; attempt?: LaunchAttempt }, prepared?: JobContext): Promise<string | Job> {
     const h = this.ports;
     try { return await this.startPreview(p, mode, token, options, prepared); }
     catch (error) { throw this.loggedLaunchRefusal(p, !!options.connection, error); }
@@ -140,10 +143,10 @@ export class RunLaunch<Precheck = unknown> {
     log(`[panel] ${headset ? 'Headset' : 'Browser'} launch of ${p.id} refused (${typeof reason === 'string' ? reason : 'error'}): ${typeof details?.log === 'string' ? details.log : (error as Error).message}`);
     return error;
   }
-  async startPreview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: PreviewRequester; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset }, prepared?: JobContext): Promise<string | Job> {
+  async startPreview(p: Project, mode: RunMode, token: string, options: RunAdmission & { clientPort: PreviewRequester; connection?: HeadsetConnection; timing?: HeadsetRunTiming; preflightChecked?: boolean; servicesChecked?: boolean; warmed?: WarmHeadset; attempt?: LaunchAttempt }, prepared?: JobContext): Promise<string | Job> {
     const h = this.ports;
     // A headset run is a preview whose page opens in Quest Browser instead of a window on this PC.
-    const { connection, timing } = options, settings = await h.admitLaunch(p, connection ? 'headset-run' : 'browser-preview', options), launch = { clientPort: options.clientPort, settings, connection, timing };
+    const { connection, timing } = options, settings = await h.admitLaunch(p, connection ? 'headset-run' : 'browser-preview', options), launch = { clientPort: options.clientPort, settings, connection, timing, attempt: options.attempt };
     if (!prepared && !options.preflightChecked && await headsetStep(timing, 'preview prerequisites', () => h.preparationNeeded({ action: 'browser' })))
       return h.startJob('preview-run', p.id, `Prepare and run: ${p.manifest?.name ?? p.id}`, ctx => h.cancellableLaunch(ctx, async () => ({ url: await this.preview(p, mode, token, launch, ctx) })));
     if (mode === 'dev' && !p.manifest?.scripts?.dev) throw new HttpError(409, `${p.id} has no dev script`);
@@ -162,12 +165,12 @@ export class RunLaunch<Precheck = unknown> {
         timing?.mark('preview project lock', lockAt);
         const effective = mode === 'dev' || p.workingRoot ? await headsetStep(timing, 'app working copy', () => h.prepareProject(p)) : p;
         await headsetStep(timing, 'catalog preparation', () => h.prepareCatalogIcons(effective, prepared));
-        return this.preparePreview(effective, mode, settings, token, options.clientPort, connection, timing, warm);
+        return this.preparePreview(effective, mode, settings, token, options.clientPort, connection, timing, warm, options.attempt);
       }, release => h.launchDescription.holdProjectRun(release));
     }
     finally { if (warm && !options.warmed) h.retireHeadsetWarm(warm); h.preparingPreview = false; h.startQueuedUpdate(); }
   }
-  async preparePreview(p: Project, mode: RunMode, settings: AdmittedRunSettings, token: string, clientPort: PreviewRequester, connection?: HeadsetConnection, timing?: HeadsetRunTiming, warm?: WarmHeadset): Promise<string> {
+  async preparePreview(p: Project, mode: RunMode, settings: AdmittedRunSettings, token: string, clientPort: PreviewRequester, connection?: HeadsetConnection, timing?: HeadsetRunTiming, warm?: WarmHeadset, attempt?: LaunchAttempt): Promise<string> {
     const h = this.ports;
     const m = await headsetStep(timing, 'launch manifest', () => h.launchDescription.launchManifest(p, settings)), projection = settings.flat ? 'orthographic' : 'perspective', { fullscreen } = settings, placement = settings.bindings.monitor ?? { kind: 'primary' };
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
@@ -198,6 +201,7 @@ export class RunLaunch<Precheck = unknown> {
     h.activeHandSource = selection.handSource;
     // Settings/provider reads yielded: another request may have reserved the runner meanwhile.
     if (h.runner.busy) throw new HttpError(409, 'stop the running app first');
+    if (attempt?.cancelled) throw new HttpError(409, 'The launch was cancelled before it started.');
     h.activeRun = { projectId: p.id, manifest: m };
     h.previewProjection = { route, token, session, fullscreen, projection,
       projectId: p.id, handPolicy: selection.handPolicy === 'off' ? 'off' : 'webxr', headset, builtDocument };
@@ -209,6 +213,9 @@ export class RunLaunch<Precheck = unknown> {
     let href = '';
     let checked: ReturnType<RunLaunchPorts<Precheck>['checkHeadsetForRun']> | undefined;
     try {
+      // The last point before the runner is reserved; nothing awaits between this check and the reservation.
+      if (attempt?.cancelled) throw new HttpError(409, 'The launch was cancelled before it started.');
+      if (attempt) attempt.reserved = true;
       const open = async (address: string, started: (child: ChildProcess) => void, launchCurrent: () => boolean) => {
         const monitors = () => h.monitors();
         if (placement.kind === 'primary') return h.launchBrowser(address, clientPort, placement, fullscreen, { started, current: launchCurrent, monitors, log: line => log(`[panel] ${line}`) });

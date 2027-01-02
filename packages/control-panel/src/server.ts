@@ -771,7 +771,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // Git recovery, job cancellation and opening a file/folder in the shell are independent of discovery too.
     const opensShell = method === 'POST' && ['open-folder', 'open-manifest'].includes(api.at(-1)!);
     // Headset Play supplies its own combined fresh discovery/readiness gate before admission.
-    const headsetPlay = is('POST', 'projects', '*', 'headset-run') ||
+    const headsetPlay = is('POST', 'projects', '*', 'headset-run') || is('POST', 'projects', '*', 'headset-run-cancel') ||
       (/^(?:(?:bundled|workspace):)?archive$/.test(api[1] ?? '') && is('POST', 'projects', '*', '*', 'headset-run'));
     // An activity line or clearing the list touches only the panel's in-memory log.
     const activityWrite = is('POST', 'activity') || is('POST', 'activity', 'clear');

@@ -117,7 +117,7 @@ import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts'
 import { RunHandsDelivery, type NativeHandObserver } from './features/run/hands-delivery.ts';
 import { LaunchDescription } from './features/run/launch-description.ts';
 import type { PreviewBuiltDocument, PreviewFilePorts, PreviewScope, RunAdmission, RunOptions, RunRoutePorts, WarmHeadset, WarmHeadsetTransport } from './features/run/contracts.ts';
-import { RunLaunch } from './features/run/launch-core.ts';
+import { RunLaunch, type LaunchAttempt } from './features/run/launch-core.ts';
 import { correctionKey } from './hand-correction-state.ts';
 import { HandCorrectionArtifacts } from './hand-correction-artifacts.ts';
 import { HandsRunOverrides, isRunHandsId, type HandsRunContext } from './hands-run-overrides.ts';
@@ -294,6 +294,8 @@ export class Panel {
   private meshRun: HandMeshRun | null = null;
   private meshStatus = 'None';
   private readonly meshRetirement = new HandMeshRetirement();
+  /** Headset launches that a Debug test named by an attempt id, so that it can cancel one before the runner is reserved (`headset-run-cancel`). */
+  private readonly launchAttempts = new Map<string, LaunchAttempt & { project: string; job?: number; at: number }>();
   private handsFeature!: HandsService;
   private get activeMeshRun(): HandMeshRun | null { return this.handsFeature.activeMeshRun(); }
   private applyMeshChoice(state: Pick<HandsState, 'raw' | 'revision'>, registry: HandMeshRegistry, run = this.activeMeshRun): boolean { return this.handsFeature.applyMeshChoice(state, registry, run); }
@@ -2869,6 +2871,17 @@ export class Panel {
     await requireVoiceFiles(this.repo, this.workspace, await this.requiredVoiceFiles(manifest), manifest.name);
   }
 
+  /** An attempt belongs to one project and one request: a second request with its id, or another project's, is refused. */
+  private launchAttempt(id: string, project: string, request: boolean): LaunchAttempt & { project: string; job?: number; at: number } {
+    const now = Date.now();
+    for (const [key, entry] of this.launchAttempts) if (now - entry.at > 3600000) this.launchAttempts.delete(key);
+    let entry = this.launchAttempts.get(id);
+    if (!entry) { entry = { project, cancelled: false, reserved: false, at: now }; this.launchAttempts.set(id, entry); return entry; }
+    if (entry.project !== project) throw new HttpError(409, 'That launch attempt belongs to another app.');
+    if (request) throw new HttpError(409, entry.cancelled ? 'The launch was cancelled before it started.' : 'That launch attempt was already used.');
+    return entry;
+  }
+
   /** Routes under /api/projects/<id>/... ; true when handled. */
   async projectRoute(method: string, p: Project, rest: string[], req: IncomingMessage, res: ServerResponse, trace?: { received: number; wall: number; backgroundThrough: number; projectLookup: number; projectResolved: number }): Promise<boolean> {
     if (rest.length === 2 && rest[0] === 'voice-models' && rest[1] === 'open-folder' && method === 'POST') {
@@ -2915,9 +2928,24 @@ export class Panel {
     if (rebuildProjectRoute(this.rebuild, method, p, rest, req, res)) return true;
     if (method !== 'POST' || rest.length !== 1) return false;
     switch (rest[0]) {
+      case 'headset-run-cancel': {
+        // Answers whether the launch can still start: never once cancelled (a request that arrives later is refused), and not after the runner is reserved, which the caller ends through its owned stop.
+        // It changes no Run setting, so it carries no receipt, only the attempt.
+        const raw = await readJson(req) as { attempt?: unknown } | null;
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(key => key !== 'attempt')) throw new HttpError(400, 'The request must hold only an attempt');
+        const { attempt } = raw;
+        if (typeof attempt !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(attempt)) throw new HttpError(400, 'attempt must be an id');
+        const entry = this.launchAttempt(attempt, p.id, false);
+        entry.cancelled = true;
+        if (entry.job !== undefined) { try { this.jobs.cancel(entry.job); } catch { /* already ended */ } }
+        sendJson(res, 200, { cancelled: !entry.reserved, started: entry.reserved, job: entry.job ?? null });
+        return true;
+      }
       case 'preview': case 'headset-run': {
         const headsetRun = rest[0] === 'headset-run';
-        const { receipt, mode, token, connection, clickedAt, sentAt, clientSteps, lane } = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[]; lane?: string }>(await readJson(req), headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps', 'lane'] : ['mode', 'token']);
+        const { receipt, mode, token, connection, clickedAt, sentAt, clientSteps, lane, attempt: attemptId } = actionBody<{ mode?: RunMode; token?: string; connection?: string; clickedAt?: number; sentAt?: number; clientSteps?: number[]; lane?: string; attempt?: string }>(await readJson(req), headsetRun ? ['mode', 'token', 'connection', 'clickedAt', 'sentAt', 'clientSteps', 'lane', 'attempt'] : ['mode', 'token']);
+        if (attemptId !== undefined && (!headsetRun || typeof attemptId !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(attemptId))) throw new HttpError(400, 'attempt must be an id of a headset launch');
+        const attempt = attemptId === undefined ? undefined : this.launchAttempt(attemptId, p.id, true);
         if (headsetRun) this.metaBrowserOnly = lane === 'meta-browser' && this.debugTestHeld;
         if (headsetRun && !isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
         if (mode !== 'dev' && mode !== 'built') throw new HttpError(400, 'standalone preview mode must be built or dev');
@@ -2945,9 +2973,12 @@ export class Panel {
           }
           const admitted = { settings: await headsetStep(timing, 'Run receipt admitted', () => this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt }).catch(error => { throw this.loggedLaunchRefusal(p, headsetRun, error); })), clientPort: this.previewRequester(req),
             ...(headsetRun ? { connection: connection as HeadsetConnection, timing, preflightChecked: true } : {}) };
+          const unlessCancelled = () => { if (attempt?.cancelled) throw new HttpError(409, 'The launch was cancelled before it started.'); };
+          unlessCancelled();
           const launch = (ctx?: JobContext) => {
             const lockedAt = performance.now();
             return this.actionProjectLock(p, ctx, async () => {
+              unlessCancelled();
               timing?.mark('launch project lock', lockedAt);
               const warmed = headsetRun ? this.takeHeadsetWarm(p.id, runMode, connection as HeadsetConnection) : undefined;
               try {
@@ -2965,7 +2996,8 @@ export class Panel {
                   });
                   if (p.origin === 'bundled') p = await headsetStep(timing, 'reload prepared project', () => this.reloadPreparedProject(p));
                 }
-                return await this.preview(p, runMode, previewToken, { ...admitted, warmed, servicesChecked: headsetRun && !ctx && !build }, ctx);
+                unlessCancelled();
+                return await this.preview(p, runMode, previewToken, { ...admitted, warmed, servicesChecked: headsetRun && !ctx && !build, attempt }, ctx);
               } finally { if (warmed) this.retireHeadsetWarm(warmed); }
             });
           };
@@ -2977,6 +3009,7 @@ export class Panel {
               return { url: await launch(ctx) };
             }), null, null, null, { key: `preview-run\0${p.id}\0${runMode}` });
             if (timing) void this.jobs.wait(job).then(done => { if (done.state !== 'done') timing.finish?.(done.state === 'cancelled' ? 'stopped' : 'failed'); });
+            if (attempt) { attempt.job = job.id; if (attempt.cancelled) this.jobs.cancel(job.id); }
             sendJson(res, 202, jobSummary(job)); return true;
           }
           const url = await launch();

@@ -976,6 +976,22 @@ test('headset project routing preserves request and project-resolution timings',
   }
 });
 
+test('a headset launch attempt is cancelled before it starts, belongs to one app and one request, and the cancel route checks its id', async () => {
+  const cancel = (attempt: unknown, project = 'rig-check') => request('POST', `/api/projects/${project}/headset-run-cancel`, { body: JSON.stringify({ attempt }) });
+  const launch = (attempt: string) => request('POST', '/api/projects/rig-check/headset-run', { body: JSON.stringify({ receipt: { platform: 'headset', revision: 'a'.repeat(64) }, mode: 'built', connection: 'cable', attempt }) });
+  assert.equal((await cancel('no')).status, 400);
+  assert.equal((await launch('bad id')).status, 400);
+  const first = await cancel('attempt-cancel-first');
+  assert.equal(first.status, 200, first.body);
+  assert.deepEqual(first.json, { cancelled: true, started: false, job: null });
+  const late = await launch('attempt-cancel-first');
+  assert.equal(late.status, 409, late.body);
+  assert.match(late.body, /cancelled before it started/);
+  assert.doesNotMatch((await launch('attempt-never-cancelled')).body, /cancelled before it started|already used/, 'an attempt nobody cancelled is not refused as cancelled');
+  assert.match((await launch('attempt-never-cancelled')).body, /already used/, 'a repeated request with the same attempt is refused');
+  assert.match((await cancel('attempt-cancel-first', 'demo')).body, /belongs to another app/, 'another app cannot cancel an attempt');
+});
+
 test('Plugins Manager and Settings have stable standalone routes', async () => {
   const plugins = await request('GET', '/plugins/');
   assert.equal(plugins.status, 200, plugins.body);
