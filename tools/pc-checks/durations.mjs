@@ -64,7 +64,7 @@ export const EXPECTED_S = {
   'tune-sweep-tensorrt': 152, 'tune-sweep-cuda': 152, scene: 203, cameraview: 175, present: 177,
   headset: 95, shake: 181, 'shake-smoothing': 269, handpresets: 133, render: 176, 'render-foveation': 168, wake: 258, 'headset-package': 270, mode: 89, inputs: 245,
   'installed-package': 85, recordings: 38, 'recorder-video': 235, eyes: 95, 'webxr-hands': 144, handlook: 177, launch: 138, connection: 178, 'connection-wifi': 227,
-  environment: 180, 'voice-microphone': 73, 'pointer-input': 234, 'pointer-models': 161,
+  environment: 180, 'voice-microphone': 73, 'voice-quest': 270, 'pointer-input': 234, 'pointer-models': 161,
 };
 
 /**

@@ -8,6 +8,11 @@ import { publishSpeechDebug } from './speech/debug.ts';
 import { TALK_ACTION, TALK_KEY, isTypingTarget } from './speech/talk.ts';
 import { DeveloperView } from './developer/developer-view.tsx';
 import { TestScene } from './test-app/scene.tsx';
+import { MeasureClient } from './measure/client.ts';
+import { MeasureMicrophone, measureQuest } from './measure/measure.ts';
+import { FrameProbe, MeasurePrompt, PromptStore } from './measure/prompt.tsx';
+import { loadClips } from './measure/clips.ts';
+import { FrameClock } from './measure/stats.ts';
 
 await import.meta.hot?.data.teardown;
 const lifetime = new AbortController();
@@ -29,16 +34,25 @@ const modelHost = loopback ? query.get('voice-models') ?? undefined : undefined;
 const runtimeHost = loopback ? query.get('voice-runtime') ?? undefined : undefined;
 const dtype = loopback ? (query.get('voice-dtype') as 'q4f16' | 'q4' | 'fp16' | null) ?? undefined : undefined;
 
+// A Debug Test may ask this run to measure itself (docs/pc-checks.md, Voice Assistant on Quest 2); an ordinary run is never asked.
+const measureClient = MeasureClient.forPage();
+const measureAsk = measureClient ? await measureClient.ask() : null;
+const measureRun = measureAsk?.run ?? null;
+const measureMic = measureRun ? new MeasureMicrophone(createMicrophone()) : null;
+const frameClock = new FrameClock(), prompt = new PromptStore();
+
+const extras = measureRun ? <><FrameProbe clock={frameClock} /><MeasurePrompt store={prompt} /></> : null;
+
 const model = createWorkerModel({ device: voice.device, modelHost, runtimeHost, dtype });
 const assistant = new VoiceAssistant({ registry: new VoiceRegistry(), model, settings: voice });
 // The microphone opens only when listening starts: at the start of the app in Continuous, at the first press in Push to talk.
-const speech = new SpeechController({ assistant, engine: createWorkerEngine({ hosts: loopback ? { runtime: query.get('voice-speech-runtime') ?? undefined, models: query.get('voice-speech-models') ?? undefined } : undefined }), microphone: createMicrophone() });
+const speech = new SpeechController({ assistant, engine: createWorkerEngine({ hosts: loopback ? { runtime: query.get('voice-speech-runtime') ?? undefined, models: query.get('voice-speech-models') ?? undefined } : undefined }), microphone: measureMic ?? createMicrophone() });
 // Which models load, and where, is read once at the start: a change to those settings applies at the next start.
 if (voice.load === 'start') { void model.load(); if (voice.voice) void speech.load().catch(() => undefined); }
 // Continuous listening starts with the app (Voice on): the plan's default. Push to talk opens the microphone at the first press.
 if (voice.voice && voice.listening === 'continuous') void speech.enable();
 
-const mount = mountApp(document.body, <VoiceAssistantProvider assistant={assistant}><VoiceSpeechProvider controller={speech}><TestScene theme={settings.props.theme as never} accentColor={settings.props.accentColor} /></VoiceSpeechProvider></VoiceAssistantProvider>, {
+const mount = mountApp(document.body, <VoiceAssistantProvider assistant={assistant}><VoiceSpeechProvider controller={speech}><TestScene theme={settings.props.theme as never} accentColor={settings.props.accentColor} />{extras}</VoiceSpeechProvider></VoiceAssistantProvider>, {
   camera: { position: [0, 0, 0.6], near: 0.01, far: 5, perspectiveFov: 38, orthographicHeight: 0.336 },
   runtime: { mapping: { mode: 'world', center: new THREE.Vector3(), scale: 1 }, pointer: false },
 });
@@ -65,7 +79,7 @@ const offSettings = settings.subscribe(props => {
   assistant.settings = { ...assistant.settings, ...voice, device: assistant.settings.device, load: assistant.settings.load };
   showDeveloperView(voice.developer);
   void speech.sync();
-  mount.update(<VoiceAssistantProvider assistant={assistant}><VoiceSpeechProvider controller={speech}><TestScene theme={props.theme as never} accentColor={props.accentColor} /></VoiceSpeechProvider></VoiceAssistantProvider>);
+  mount.update(<VoiceAssistantProvider assistant={assistant}><VoiceSpeechProvider controller={speech}><TestScene theme={props.theme as never} accentColor={props.accentColor} />{extras}</VoiceSpeechProvider></VoiceAssistantProvider>);
 });
 // The talk key and the controller action do what the microphone button does. A key pressed while typing is left to the field.
 let keyDown = false;
@@ -93,3 +107,13 @@ function onPageHide(event: PageTransitionEvent) { if (!event.persisted) void dis
 window.addEventListener('pagehide', onPageHide);
 if (import.meta.hot) import.meta.hot.dispose(data => { data.teardown = dispose(); });
 await mount.ready;
+if (measureRun && measureClient && measureMic) {
+  const memory = () => (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? null;
+  void loadClips().then(clips => measureQuest({
+    report: readings => { void measureClient.report(measureRun, readings); },
+    released: async () => (await measureClient.ask()).go,
+    loadModel: () => model.load(), speech, assistant, microphone: measureMic, clips, frames: frameClock,
+    prompt: text => prompt.set(text), memoryMb: () => { const bytes = memory(); return bytes === null ? null : bytes / 1e6; },
+    now: () => performance.now(), sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+  })).catch(error => measureClient.report(measureRun, [{ name: 'Measurement', value: `failed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300) }]));
+}

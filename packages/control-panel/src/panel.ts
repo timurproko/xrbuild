@@ -138,6 +138,7 @@ import { appVersionDocument, receiptMatchesOutput, verifyBuildReceipt } from './
 import { listMonitors } from './monitors.ts';
 import { RunSettings } from './run-settings-api.ts';
 import { AppAi } from './app-ai.ts';
+import { AppMeasurements } from './app-measurements.ts';
 import type { PluginServicesAvailability } from './plugin-services-availability.ts';
 import { HEADSET_ANDROID_TOOLS, HEADSET_WIFI_OTHER } from '../ui/shared/models/headset-notices.ts';
 import { clientPortOf } from './client-port.ts';
@@ -1864,6 +1865,9 @@ export class Panel {
    * saved. An unset saved field stays absent, so the app's own defaults apply to it instead of Auto and 100%.
    */
   appRendering(p: Project): RenderingChoice { return this.settingsFeature.appRendering(p); }
+
+  /** What a Debug Test asked a running app to measure, and what the app reported. */
+  readonly appMeasurements = new AppMeasurements();
 
   /** A run's own page reports its WebXR hand joints; only the run that is active for this project may. */
   reportAppHands(query: URLSearchParams, body: unknown): { record: boolean; panelNowMs: number } {

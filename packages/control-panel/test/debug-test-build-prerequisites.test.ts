@@ -34,8 +34,8 @@ async function debugTests(t: TestContext, builds: Partial<BuildPorts> & { worksp
     const response = await fetch(`http://127.0.0.1:${port}${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return { status: response.status, body: await response.json() };
   };
-  const rows = async (check: string, part = 'all', fresh = false) => ((await post('/prerequisites', { check, platform: 'desktop', part, ...fresh ? { fresh } : {} })).body as TestPrerequisites).items
-    .map(({ id, state, detail, fix }) => [id, state, ...detail ? [detail] : [], ...fix ? [fix] : []]);
+  const rows = async (check: string, part = 'all', fresh = false, platform = 'desktop') => { const answer = await post('/prerequisites', { check, platform, part, ...fresh ? { fresh } : {} }); if (!(answer.body as TestPrerequisites).items) throw new Error(JSON.stringify(answer)); return (answer.body as TestPrerequisites).items
+    .map(({ id, state, detail, fix }) => [id, state, ...detail ? [detail] : [], ...fix ? [fix] : []]);; };
   return { rows, start: (check: string) => post('/start', { check, platform: 'desktop', part: 'all', app: /^(record|turn|tune)\b/.test(check) ? '' : 'bundled:launcher' }), started: () => started };
 }
 
@@ -128,4 +128,14 @@ test('a skeleton layer test lists Smoothing', async t => {
   assert.deepEqual(await rows('shake', 'no-layer'), [], 'a step without a skeleton layer');
   available = true;
   assert.deepEqual(await rows('shake-smoothing'), [['smoothing', 'ready']]);
+});
+
+test('Voice Assistant on Quest 2 lists the voice model files and names where a missing one is downloaded', async t => {
+  let missing = 3;
+  const { rows } = await debugTests(t, { workspace: await builtWorkspace(t), voiceModelsMissing: async () => missing });
+  const models = async (check = 'voice-quest') => (await rows(check, 'all', false, 'headset')).filter(row => row[0] === 'voice-models');
+  assert.deepEqual(await models(), [['voice-models', 'blocked', '3 missing. Download them in App > Models']]);
+  missing = 0;
+  assert.deepEqual(await models(), [['voice-models', 'ready']]);
+  assert.deepEqual(await models('voice-microphone'), [], 'the microphone test needs no model files');
 });

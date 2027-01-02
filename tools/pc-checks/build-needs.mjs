@@ -80,11 +80,13 @@ export function benchCommandsFor(check, part = 'all') {
 /**
  * What a test needs built, or brought by Update, before Play: 'host' (XR Build's host built), 'hand-tracker' (its builds
  * current), 'camera-recorder' (BENCH_EXE), 'bench-hands' (the commands benchCommandsFor names), 'ascendis' (a built
- * Ascendis) and 'smoothing' (the Smoothing layer, for the shake variants that run it).
+ * Ascendis), 'smoothing' (the Smoothing layer, for the shake variants that run it) and 'voice-models' (Voice Assistant's
+ * model files on this PC, which the panel serves to the Quest).
  */
 export function buildNeedsFor(check, part = 'all') {
   const family = familyOf(check);
   if (family === 'recorder-video') return ['host'];
+  if (family === 'voice-quest') return ['voice-models'];
   if (family === 'cameraview') return ['host', 'hand-tracker'];
   if (family === 'record') return ['camera-recorder', 'bench-hands'];
   if (family === 'turn' || family === 'tune') return ['host', 'hand-tracker', 'camera-recorder', 'bench-hands', 'ascendis'];

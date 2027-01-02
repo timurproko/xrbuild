@@ -10,7 +10,7 @@ export function preparationFor(check: string, platform: string, part?: string): 
 /** A step that runs over Wi-Fi alone: its last Prerequisites row is the Quest connected over Wi-Fi. */
 export function wifiOnly(check: string, part?: string): boolean;
 /** What a test needs built, or brought by Update, before Play (build-needs.mjs). */
-export type BuildNeed = 'host' | 'hand-tracker' | 'camera-recorder' | 'bench-hands' | 'ascendis' | 'smoothing';
+export type BuildNeed = 'host' | 'hand-tracker' | 'camera-recorder' | 'bench-hands' | 'ascendis' | 'smoothing' | 'voice-models';
 /**
  * What a test needs installed, built or brought by Update before Play, as the groups the panel lists under Prerequisites
  * (parts.mjs); 'camera-recording' is a kept Camera recording result, which the replay tests read.
