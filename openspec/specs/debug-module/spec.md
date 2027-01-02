@@ -412,7 +412,7 @@ The overlay SHALL isolate widgets from application styles, keep every chart with
 
 ### Requirement: Debug page uses a shared tabbed sidebar
 
-Debug SHALL place Widgets and Overlay in a shared right sidebar with selection indicators, matching panels and keyboard navigation, plus the same Presets icon menu as Hands. The sidebar SHALL fit active content within desktop height, scroll internally when needed and stack below the board on narrow screens. Lowercase lifecycle badges SHALL follow restart, rebuild and update slots; the board SHALL not repeat the page title or status.
+Debug SHALL place Widgets and Overlay in a shared right sidebar with selection indicators, matching panels and keyboard navigation, plus the same Presets icon menu as Hands. The sidebar SHALL fit active content within desktop height, scroll internally when needed and stack below the board on narrow screens. Capitalised lifecycle badges SHALL follow restart, rebuild and update slots; the board SHALL not repeat the page title or status.
 
 #### Scenario: Sidebar tabs
 - **WHEN** a person selects a sidebar tab with a pointer or arrow, Home or End key
@@ -420,7 +420,7 @@ Debug SHALL place Widgets and Overlay in a shared right sidebar with selection i
 
 #### Scenario: Header lifecycle labels
 - **WHEN** Apps, Hands or Debug changes lifecycle state or maintenance labels appear
-- **THEN** the lowercase status remains after restart, rebuild and update, and the Debug board shows no repeated title or running-status text
+- **THEN** the capitalised status remains after restart, rebuild and update, and the Debug board shows no repeated title or running-status text
 
 #### Scenario: Remove controls
 - **WHEN** a widget appears on the editable board
@@ -1004,8 +1004,8 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 - **AND** the row's length is fixed when the step starts, or before its first substep when the step learns it then, and the row never grows or moves back, fills a substep the run skips and keeps one dot for a question asked again
 
 #### Scenario: No dots for one substep or preparation
-- **WHEN** the running step has a single question or instruction, or the test is still preparing
-- **THEN** no dots show, and preparation keeps its numbered checklist under Prepare test
+- **WHEN** the running step has a single question or instruction, or the test has not reached its first step
+- **THEN** no dots show, and the window names the first step: preparation is done under Prerequisites before Play, so the window shows no preparation checklist
 
 #### Scenario: A relaunch question keeps the dots
 - **WHEN** a running step asks whether to relaunch the step or save the failure
@@ -1016,10 +1016,10 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 - **THEN** no buttons sit beside the title: it uses the header's full width, because the dialog holds only the answers, Other and Record below the instruction, and Stop and Next step sit in the page header's run control
 
 #### Scenario: Stop and Next step in the page header
-- **WHEN** a test runs, in any state, preparation and Not ready included, on any platform
+- **WHEN** a test runs, in any state, Blocked before its first step included, on any platform
 - **THEN** the page header's run control shows Stop, then Next step, then the camera and Running, each visible and pressable above the hidden page and reached by keyboard
 - **AND** Stop ends the test, and Next step, with the tooltip Next step, ends the wait or measurement the step is in; it is enabled only while the step can move on and no question is open, and otherwise disabled in its place
-- **AND** between tests the run control shows Start with no Next step
+- **AND** between tests the run control shows Start with Next step disabled in its place
 
 #### Scenario: Incompatible platform
 - **WHEN** the selected test cannot start because something the person must do or have is missing
@@ -1093,7 +1093,7 @@ Debug SHALL offer Overlay and Tests modes, listing Overlay first and opening on 
 - **WHEN** a running test has opened its app and asks a question
 - **THEN** the header camera takes a photo of that app as in a normal run, and Recordings opened from the status bar shows it without a reload
 - **AND** Copy image in its viewer puts the photo on the clipboard while the test keeps the same question
-- **AND** while the test prepares its app and no app is running yet, the camera stays disabled
+- **AND** until the test has opened its app, the camera stays disabled
 
 #### Scenario: A drawer beside a running test
 - **WHEN** a person opens Recordings, Jobs or Logs from the status bar while a test runs
@@ -1319,11 +1319,11 @@ Everything a Debug Test needs installed SHALL be listed in the page's Prerequisi
 
 ### Requirement: The Debug Test window holds only the test
 
-A running Debug Test's window SHALL show only the test: its own steps, questions and progress for the work the app does by itself, such as building, transferring and verifying a test app. It SHALL NOT install, update or repair a tool or ask for a license or terms.
+A running Debug Test's window SHALL show only the test: its first page SHALL be what the person does, with its own steps, questions and progress. It SHALL NOT build, copy, transfer, install or verify a test app, install, update or repair a tool, or ask for a license or terms.
 
 #### Scenario: A test that needed installs runs
 - **WHEN** a person presses Play on the Embedded Headset package test with every item ready
-- **THEN** its window shows the test's own step and substep dots, with no install, license or setup row, and its preparation lists no Headset setup step
+- **THEN** its window shows the test's own step and substep dots, with no install, license, setup or build page, and its title is the first step's name
 
 #### Scenario: An item goes missing after Play
 - **WHEN** an item was ready at Play and is no longer ready when the run uses it or when the run fails
@@ -1414,3 +1414,88 @@ The Prerequisites card SHALL fold from a chevron at its heading's right, remembe
 #### Scenario: Folded with the Quest disconnected
 - **WHEN** the Quest reads Disconnected
 - **THEN** the heading shows an amber "2 of 3 Ready" and an amber Disconnected, Play is disabled with the Quest's reason, and the card stays folded after a reload
+
+### Requirement: Debug Test preparation is a Prerequisites row before Play
+
+Everything a Debug Test builds, copies, transfers, installs, exports or verifies SHALL be a Prerequisites row with its own button, made ready before Play. One press SHALL do that row and every missing row before it, in order, with the panel's progress and a failure reason on the row. A row SHALL be ready only for the exact app, sources, settings and Quest the test uses, and a ready one SHALL be reused.
+
+#### Scenario: The embedded package test
+- **WHEN** a person selects Embedded Headset package with Headset setup ready and nothing built
+- **THEN** Prerequisites shows Test app package with Build, Test app on the Quest needing it first, and last Exactly one Quest connected over USB
+- **AND** Build builds the package and, with the Quest connected, installs it, and Play stays disabled until both read Ready
+
+#### Scenario: A second run
+- **WHEN** a person runs the same test again with the same app, sources, settings and Quest
+- **THEN** every preparation row reads Ready and nothing is built, copied or installed again
+
+#### Scenario: Something changed
+- **WHEN** the app's sources, UI Kit, its saved Headset settings or XR Build changed, or another Quest is connected
+- **THEN** the affected row reads missing with the reason and its button, and Play is disabled until it is ready
+
+#### Scenario: A step over Wi-Fi
+- **WHEN** a person selects a headset step that runs over Wi-Fi
+- **THEN** Prerequisites shows Wi-Fi to the Quest with Set up before the Quest row, and a step over Wi-Fi alone ends on Quest connected over Wi-Fi without needing the cable
+
+#### Scenario: A check prepares after Play
+- **WHEN** a check source other than the preparation module asks the panel for a copy or a package, or installs or removes an app on the Quest
+- **THEN** the control panel's tests fail and name the file and line
+
+### Requirement: Prerequisites lists only rows with a state
+
+Prerequisites SHALL list only what must be done or true before Play, each row with a state the panel reads. What the person does during a test, such as wearing the headset, SHALL be asked by the test when it is time and SHALL NOT be a row. The shared code SHALL accept no row without a state.
+
+#### Scenario: A headset test
+- **WHEN** a person selects a headset test
+- **THEN** the last row is the connected Quest, with nothing under it
+
+#### Scenario: A row without a state
+- **WHEN** a test's rows include one with no state
+- **THEN** the control panel's tests fail and name the test, platform and step
+
+### Requirement: The folded Prerequisites header shows one true count
+
+The folded Prerequisites header SHALL take each badge's word and colour from its row and count only rows that read Ready, Connected or Free. It SHALL show a count only once every row is read, drawing until then the last result for the same test, platform, app and steps, or Refreshing when none is known, with the rows' names. A remembered result SHALL NOT let Play start before the new read. The panel SHALL read the rows at once.
+
+#### Scenario: An asleep Quest
+- **WHEN** every other row reads Ready and the Quest reads Asleep
+- **THEN** the header shows one fewer than all Ready and an Asleep badge in the row's colour
+
+#### Scenario: A slow read
+- **WHEN** a page loads with nothing known and one row's read takes longer than the others
+- **THEN** the header reads Refreshing, then the one true count, and never a count of the rows read so far
+
+#### Scenario: A reload
+- **WHEN** the page loads again for a selection read before
+- **THEN** the header shows the last count at once, Play waits for the new read, and the header changes only if the result did
+
+### Requirement: Every test window has one layout
+A Debug Test window SHALL show the test's name, the step's name as its title, the step count with one row of dots for the whole test, then one status line that says what is going on now or what broke. It SHALL show no second bold title, no numbered preparation list and no Running pill.
+
+#### Scenario: The rows
+- **WHEN** any test window opens
+- **THEN** the name is small at the top, the step is the large title, the count is alone (such as `2 of 5`) with the dots at its right, and the status line is regular weight at 18.4px
+- **AND** a timed wait shows a large monospaced countdown at the status line's right with no label, and a wait with nothing to do shows a spinner and `Nothing to do`
+
+#### Scenario: One status line
+- **WHEN** a step runs, waits, asks or fails
+- **THEN** exactly one status line shows under the step count, and it changes as the run moves
+
+#### Scenario: The dots of a long test
+- **WHEN** the row of dots for the whole test does not fit the window's width
+- **THEN** only the current step's dots show
+
+#### Scenario: A problem
+- **WHEN** a test is blocked or fails
+- **THEN** the status line says what broke, and a warning block says what to do (amber) or what failed (red), with no icon
+
+#### Scenario: Questions and answers
+- **WHEN** a step asks a question
+- **THEN** answers show as buttons 44px tall, **Other** stays highlighted while it opens **What did you see?** with **Save**, and a press that confirms keeps one primary button in its own words
+
+#### Scenario: A run that ends by itself
+- **WHEN** a run ends without **Stop**
+- **THEN** its window stays with the outcome badge, what broke and **Close** as the only button, and **Stop** closes the window at once
+
+#### Scenario: Resizing
+- **WHEN** the window is scaled with its bottom-right handle
+- **THEN** every row scales in proportion

@@ -1,7 +1,7 @@
 // An independent deny filter over raw bytes. This never parses a candidate path or grants relief.
 // Trusted roots supply literal fingerprints; ambiguous hits deliberately fail closed.
 // Build configurations and output folders (Release, x64, dist) are generic too: vendor binaries name them everywhere.
-const GENERIC_COMPONENT = /^(?:bin|lib|lib64|include|src|source|third_party|dependencies|plugins?|runtime|workspace|cache|builds?|tests?|tmp|temp|users?|home|projects?|release|debug|relwithdebinfo|minsizerel|x64|x86|win32|win64|obj|out|output|dist)$/i;
+const GENERIC_COMPONENT = /^(?:bin|lib|lib64|include|src|source|third_party|dependencies|plugins?|runtime|workspace|cache|builds?|tests?|inputs?|tmp|temp|users?|home|projects?|release|debug|relwithdebinfo|minsizerel|x64|x86|win32|win64|obj|out|output|dist)$/i;
 export interface AuthorRootBackstop { readonly overlap: number; test(bytes: Buffer): boolean }
 const cache = new Map<string, AuthorRootBackstop>();
 const hex = (byte: number) => `\\x${byte.toString(16).padStart(2, '0')}`;
@@ -34,7 +34,7 @@ export function authorRootFingerprints(roots: readonly string[]): readonly strin
     if (!full) throw new Error('Supplier reviews require a distinctive protected author root');
     needles.add(full);
     const parts = full.split('/').filter(p => p && !/^[a-z]:$/i.test(p));
-    if (parts.length) needles.add(parts.slice(-2).join('/'));
+    if (parts.length > 1) needles.add(parts.slice(-2).join('/'));
     const distinctive = [...parts].reverse().find(p => !GENERIC_COMPONENT.test(p));
     if (distinctive) needles.add(distinctive);
   }

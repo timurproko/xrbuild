@@ -198,9 +198,9 @@ export class PanelExtensions {
     return { version: 1, extensions: [...this.loaded.values()].map(e => e.descriptor), problems: this.problems };
   }
   /** Without reconcile, the request is answered from the extensions already loaded, without reading their declarations. */
-  async handle(req: IncomingMessage, res: ServerResponse, { reconcile = true } = {}): Promise<boolean> {
+  async handle(req: IncomingMessage, res: ServerResponse, { reconcile = true, updateRestartPending = false } = {}): Promise<boolean> {
     const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
-    if (pathname === '/api/panel-extensions' && req.method === 'GET') { sendJson(res, 200, await this.status({ reconcile })); return true; }
+    if (pathname === '/api/panel-extensions' && req.method === 'GET') { sendJson(res, 200, { ...await this.status({ reconcile }), updateRestartPending }); return true; }
     const asset = pathname.startsWith('/panel-extensions/'), api = pathname.startsWith('/api/panel-extensions/');
     if (!asset && !api) return false;
     if (reconcile) await this.refresh();

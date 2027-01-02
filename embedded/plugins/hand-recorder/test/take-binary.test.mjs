@@ -16,7 +16,7 @@ import { SCHEMAS } from '../input-format.mjs';
 import { MAGIC, crc32, headFrame, frameChunk, encodeBody, encodeRecord, newMemory, decodeRecords } from '../take-codec.mjs';
 import os from 'node:os';
 import { createRequire } from 'node:module';
-import { track, event, scratch } from './storage-fixtures.mjs';
+import { track, event, scratch, roundedFileIds } from './storage-fixtures.mjs';
 
 const candidate = e => { const { clipSequence, ...rest } = e; return rest; };
 const all = async reader => { const out = []; for await (const e of reader.events()) out.push(e); return out; };
@@ -451,8 +451,8 @@ test('damage to both of a seal\'s fields is damage, a footer that is only partly
   const cut = path.join(dir, 'lost-footer.xrtake'); await fs.writeFile(cut, bytes.subarray(0, index)); const r = await openRecording(cut); assert.notEqual(r.hash, saved.sha256); await r.close();
 });
 
-test('a take the writer has finished with is replaced only while it is still the file it held, and nothing but its own staging is ever removed', async t => {
-  const x = webxrTrack(), open = fs.open;
+test('a take the writer has finished with is replaced only while it is still the file it held, and nothing but its own staging is ever removed, even when two files\' 64-bit IDs read as the same number', async t => {
+  await roundedFileIds(t); const x = webxrTrack(), open = fs.open;
   const staged = async (during, expected) => {
     const home = await scratch(t); let after = null;
     const opened = mock.method(fs, 'open', async (...args) => {

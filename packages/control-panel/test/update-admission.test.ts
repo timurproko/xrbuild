@@ -23,7 +23,6 @@ async function serverFixture(t: TestContext) {
   const f = await fixture(t), builds: boolean[] = [], buildScopes: string[] = [];
   const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
   // These tests own explicit Update/status Git. Passive discovery has separate real-Git coverage.
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   cleanup.push(async () => { await server.close(); await Promise.all(server.panel.jobs.active().map(job => server.panel.jobs.wait(job))); });
   server.panel.desktopSetup = { isBusy: async () => false } as never;
   server.panel.updateDeps = { core: f.core.checkout, git: f.runner, outputsReady: async scope => buildScopes.includes('all') || buildScopes.includes(scope), rebuild: async (pluginsOnly, _ctx, scope) => { builds.push(pluginsOnly); buildScopes.push(scope ?? 'all'); return []; } };
@@ -191,8 +190,11 @@ for (const kind of ['native', 'preview', 'hands']) test(`launch winning the fina
   const f = await serverFixture(t), checked = gate(), check = gate(), launchEntered = gate(), launch = gate();
   f.onCleanup(() => { check.release(); launch.release(); });
   await f.core.publish(); const before = f.core.head();
-  // This gate is about preparation and Update; which settings a launch is admitted with has its own tests.
-  f.server.panel.runSettings.capture = async () => ({}) as never;
+  // This gate is about preparation and Update; which settings a launch is admitted with has its own tests. A launch still
+  // projects the app through its admitted settings (Voice Assistant's model check), so they are a plain Desktop run's.
+  f.server.panel.runSettings.capture = async (_project, operation) => ({ operation, projectKey: 'demo', platform: 'desktop', revision: '', slotRevision: '', workingRevision: '',
+    libraryRevision: '', references: {}, choice: { kind: 'custom' }, intent: {}, owner: { runPlatform: 'desktop', ownerKey: 'desktop' }, target: 'host:',
+    selection: { inputs: [], display: 'desktop', platform: '' }, flat: false, fullscreen: false, bindings: {}, notices: [] });
   f.server.panel.synchronizePluginServices = async () => {};
   let first = true;
   f.server.panel.desktopSetup = { isBusy: async () => {

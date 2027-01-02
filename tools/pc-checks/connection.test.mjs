@@ -11,6 +11,8 @@ import { classifyMiss, connectionVerdicts, describeInventory, readInventory, rea
 import { connectionCheck } from './connection.mjs';
 import { catalog } from './engine.mjs';
 import { watchSubsteps } from './fixtures/substeps-watch.mjs';
+import { preparationFor } from './parts.mjs';
+import { runsStep } from './splits.mjs';
 
 const SERIAL = '2G0YC1ZF8K03EY', ADDRESS = '192.168.1.42:5555';
 const usbRow = state => `${SERIAL}         ${state} usb:1-1 product:eureka model:Quest_3 device:eureka transport_id:1`;
@@ -197,20 +199,23 @@ test('with adb unreadable the unplug is asked as Yes or No, and the panel asks n
 });
 
 // The Debug dialog's dots (substeps.mjs): one row for the whole test, each chosen step going through its real sequence.
-async function substepRun(part, standing) {
+// All steps of a split test begins only the steps it runs, as the engine's begin does (splits.mjs).
+async function substepRun(check, part, standing) {
   const { run, readers, io } = standing;
-  const watch = watchSubsteps('connection', { platform: 'headset', part }, { answer: async (_question, choices) => choices[0] });
+  const watch = watchSubsteps(check, { platform: 'headset', part }, { answer: async (_question, choices) => choices[0] });
   const panel = watch.direct();
-  await connectionCheck(run, { ...io, step: panel.say, instruction: text => { io.instruction(text); panel.say(text); }, ask: panel.ask, begin: id => (part === 'all' || part === id) && (panel.begin(id), true) }, { readers, times: TIMES });
+  const begin = id => (part === 'all' ? runsStep(check, id) : part === id) && (panel.begin(id), true);
+  await connectionCheck(run, { ...io, step: panel.say, instruction: text => { io.instruction(text); panel.say(text); }, ask: panel.ask, begin }, { readers, times: TIMES });
   return watch.verify();
 }
 
-test('Quest connection draws one row of dots for all steps and moves along it in order', { timeout: 60000 }, async () => {
-  assert.deepEqual(await substepRun('all', standIn({ wifi: true })), [{ part: 'cable', count: 5, reached: 5 }, { part: 'recovery', count: 3, reached: 3 }, { part: 'wifi', count: 5, reached: 5 }]);
+test('each Quest connection test draws one row of dots for its steps and moves along it in order', { timeout: 60000 }, async () => {
+  assert.deepEqual(await substepRun('connection', 'all', standIn({ wifi: true })), [{ part: 'cable', count: 5, reached: 5 }]);
+  assert.deepEqual(await substepRun('connection-wifi', 'all', standIn({ wifi: true })), [{ part: 'recovery', count: 3, reached: 3 }, { part: 'wifi', count: 5, reached: 5 }]);
 });
 
 test('Quest connection\'s Cable after Wi-Fi reaches its press dot when Cable misses', { timeout: 30000 }, async () => {
-  assert.deepEqual(await substepRun('recovery', standIn()), [{ part: 'recovery', count: 3, reached: 3 }]);
+  assert.deepEqual(await substepRun('connection-wifi', 'recovery', standIn()), [{ part: 'recovery', count: 3, reached: 3 }]);
 });
 
 test('the Cable step records whether the app drew again after the headset was off, and whether Enter was asked for', { timeout: 60000 }, async () => {
@@ -225,8 +230,12 @@ test('the Cable step records whether the app drew again after the headset was of
   assert.deepEqual(await cableReading({ stage: 'enter', frameReady: false, enterBlocked: true }), { appDrewAfterOff: false, enterNeeded: true });
 });
 
-test('Debug Tests offers the Quest connection check with its three steps', () => {
-  const check = catalog().find(item => item.id === 'connection');
-  assert.deepEqual([check.number, check.platforms, check.parts.map(part => part.id), check.parts.map(part => part.name)],
-    [22, ['headset'], ['cable', 'recovery', 'wifi'], ['Cable', 'Cable after Wi-Fi', 'Wi-Fi']]);
+// Intent: Quest connection is split so that each test takes at most five minutes: Cable alone, and Wi-Fi with Cable after
+// Wi-Fi, each with only the Prerequisites its own steps need.
+test('Debug Tests offers Quest connection as two tests, Cable, and Wi-Fi with Cable after Wi-Fi', () => {
+  const shown = id => { const check = catalog().find(item => item.id === id); return [check.number, check.family, check.platforms, check.parts.map(part => `${part.id}: ${part.name}`)]; };
+  assert.deepEqual(shown('connection'), [22, 'connection', ['headset'], ['cable: Cable']]);
+  assert.deepEqual(shown('connection-wifi'), [28, 'connection', ['headset'], ['recovery: Cable after Wi-Fi', 'wifi: Wi-Fi']]);
+  assert.deepEqual(preparationFor('connection', 'headset'), ['app-copy'], 'Cable needs no Wi-Fi to the Quest');
+  assert.deepEqual(preparationFor('connection-wifi', 'headset'), ['app-copy', 'quest-wifi']);
 });

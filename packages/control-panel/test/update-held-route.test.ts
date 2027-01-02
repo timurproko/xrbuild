@@ -16,7 +16,6 @@ async function heldServer(t: TestContext) {
   const held = await fastForward(dir, f.ctx, { git: f.runner, role: 'workspace', lfs: 'required', marker: WORKSPACE_MARKER });
   assert.deepEqual(held.held, ['shared.txt']);
   const server = createServer({ repo: f.core.checkout, workspace: dir, port: await freePort() });
-  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   server.panel.desktopSetup = { isBusy: async () => false } as never;
   server.panel.updateDeps = { git: f.runner, outputsReady: async () => true, rebuild: async () => [] };
   t.after(async () => { await server.close(); await Promise.all(server.panel.jobs.active().map(job => server.panel.jobs.wait(job))); });

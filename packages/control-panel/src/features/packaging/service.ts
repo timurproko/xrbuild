@@ -36,6 +36,9 @@ const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'Web
 const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
 
+/** A platform's name as it is written in a title: Headset. */
+const cap = (name: string) => name ? `${name[0].toUpperCase()}${name.slice(1)}` : name;
+
 export function packagingOf(manifest: Manifest | null, registry: PackagerDiscovery, metadataOnly = false): Packaging {
   const none = (platform: string, reason: string, channel = platform): Packaging => ({ available: false, platform, channel, packager: null, fields: [], errors: [], reason });
   if (!manifest) return none('', 'the manifest has errors');
@@ -200,6 +203,7 @@ export async function packageBuild(port: PackagingBuildPort, project: Project, b
   // The Domain a package freezes is the admitted Desktop value, which may replace app.json's (already checked) one.
   try { checkedDomain(manifest.domain); }
   catch (error) { throw new HttpError(400, (error as Error).message); }
+  await port.voicePackageInput?.(manifest);
   await port.checkHandPackageSupport(settings);
   const prepare = () => port.withPluginServices(async () => preparePackageBuild(port, await port.prepareProject(project), body, admission));
   if (waiting) return port.startPackageJob(project.id, `Build package: ${manifest.name}`, async context => (await prepare()).work(context));
@@ -286,7 +290,7 @@ export async function preparePackageBuild(port: PackagingBuildPort, project: Pro
     catch (error) { throw new HttpError(409, (error as Error).message); }
   }
   const label = str('id') ?? m.name, platform = packaging.platform;
-  return { title: `Build and package (${packager.name}): ${label} ${version}`, work: async context => {
+  return { title: `Build and package (${cap(packager.name)}): ${label} ${version}`, work: async context => {
     throwIfJobCancelled(context);
     await port.delivery.runSettings.recheck(settings);
     await packager.prepareBuild?.({ identity: Object.freeze({ ...identity }), log: line => context.line(line), signal: context.signal });
@@ -319,6 +323,7 @@ export async function preparePackageBuild(port: PackagingBuildPort, project: Pro
       ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
       handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed,
       ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
+      ...(embed !== false && !publication.content ? { voice: await port.voicePackageInput?.(m) } : {}),
       appSettings: embed !== false && !publication.content && m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
       icon: packageIcon, iconColor: m.iconColor, signal: context.signal, ...renderDeliveryOptions(m),
       ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), ...(relay.config ? { ai: relay.config } : {}),
@@ -352,7 +357,7 @@ export async function preparePackageSetup(port: PackagingSetupPort, project: imp
   if (step !== undefined) return installPackagerStep(packager, status, step, acceptTerms, (title, work) => port.startJob(project.id, title, work));
   if (status.state !== 'setup-required') throw new HttpError(409, status.reason ?? `packager is ${status.state}; setup is not available`);
   if (status.termsUrl && !acceptTerms) throw new HttpError(409, 'acknowledge the packager terms before setup', { termsUrl: status.termsUrl });
-  return port.startJob(project.id, `Set up package tools (${packager.name})`, async context => {
+  return port.startJob(project.id, `Set up package tools (${cap(packager.name)})`, async context => {
     await port.checkEffectiveManifest(project);
     await packager.setup!({ log: context.line, acceptTerms });
     const ready = await port.setupStatus(project, manifest);
@@ -368,7 +373,7 @@ export function installPackagerStep(packager: Packager, status: PackagerSetupSta
   const target = status.steps?.find(item => item.id === step);
   if (!packager.setup || !packager.setupStatus || !target?.installable || target.state !== 'missing') throw new HttpError(409, 'this setup step cannot be installed now; refresh the checklist');
   if (target.termsUrl && !acceptTerms) throw new HttpError(409, 'accept the license before installing', { termsUrl: target.termsUrl });
-  return start(`Install ${target.label} (${packager.name})`, async context => {
+  return start(`Install ${target.label} (${cap(packager.name)})`, async context => {
     try { await packager.setup!({ log: context.line, acceptTerms, step, signal: context.signal }); }
     catch (error) { throwIfJobCancelled(context); throw error; }
     // Setup can alter plugin configuration; a recheck inside its job cannot pass through the discovery gate.

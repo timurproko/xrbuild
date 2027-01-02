@@ -4,7 +4,7 @@ import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { test, type TestContext } from 'node:test';
 import { digest } from '../src/package-content.ts';
-import { deliveryFindings, verifyDelivery, pinnedVendorScan } from '../src/delivery-gates.ts';
+import { deliveryFindings, verifyDelivery, pinnedVendorScan, pinnedVoicePathReview } from '../src/delivery-gates.ts';
 import { scanDeliveryFile } from '../src/delivery-scan.ts';
 import { peImports } from '../src/pe-imports.ts';
 import { peFixture } from './pe.fixture.ts';
@@ -213,6 +213,26 @@ test('the short name rule passes chance letters in real vendor libraries and min
   await f.write('plugins/tracker/inference-builder-resource.dll', pe('\0$xrb\0'));
   await f.write('app/assets/index.js', 'class P{constructor(){this.xrButton=null}}function g(xrb){return xrb+1}');
   await verifyDelivery(f.root, f.declared);
+});
+
+test('voice path reviews apply only to the exact package destination and public pinned bytes', () => {
+  const file = 'app/voice-assets/commands-model/onnx-community/functiongemma-270m-it-ONNX/resolve/main/onnx/model_fp16.onnx';
+  const sha = '16bf5d6e9249e11e52306a3dc7fc8a9b2e85eac1a7e3f9e884614d4eb6465b4c';
+  assert.ok(pinnedVoicePathReview(file, sha));
+  assert.equal(pinnedVoicePathReview(file, '0'.repeat(64)), undefined);
+  assert.equal(pinnedVoicePathReview('app/voice-assets/other.onnx', sha), undefined);
+  assert.equal(pinnedVoicePathReview('app/other/model_fp16.onnx', sha), undefined);
+});
+
+test('escaped Unicode character classes in generated scripts are not UNC paths', async t => {
+  const f = await fixture(t);
+  await f.write('app/assets/index.js', String.raw`const chars=RegExp("^[:A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF]$");`);
+  const scan = await scanDeliveryFile(path.join(f.root, 'app/assets/index.js'), 'app/assets/index.js', true, undefined, true);
+  assert.equal(scan.author, false);
+  assert.ok(scan.paths.length, 'v1 supplier-review findings remain unchanged');
+  await verifyDelivery(f.root, f.declared);
+  await f.write('app/assets/path.js', String.raw`const path="\\u00D6\\u00D8\\private\\source.js";`);
+  await assert.rejects(verifyDelivery(f.root, f.declared), /absolute author path/);
 });
 
 test('neutral host and plugin names pass without warnings', async t => {

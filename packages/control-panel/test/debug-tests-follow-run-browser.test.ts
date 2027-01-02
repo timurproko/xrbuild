@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
-import { catalog } from '@xr-build/pc-checks/engine';
+import { catalog, LIVE_STEPS } from '@xr-build/pc-checks/engine';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
@@ -78,7 +78,7 @@ type Page = { evaluate(expression: string): Promise<any>; tests: { active: Check
 const DIALOG = `(()=>{const d=document.querySelector('dialog[aria-labelledby="test-run-title"][open]');if(!d)return null;
   return {title:d.querySelector('.ds-dialog-title').textContent,step:d.querySelector('span.muted').textContent,question:d.querySelector('.ds-dialog-instruction').textContent,
     answers:[...d.querySelectorAll('button:not(.ds-drag-handle):not(.ds-dialog-resize)')].map(b=>b.textContent),next:document.querySelector('#test-run-controls button[aria-label="Next step"]')?.disabled===false};})()`;
-const showing = (title: string, prompt: CheckRun['prompt'], next = false) => ({ title, step: title === 'Hands only' ? 'Step 1 of 3' : 'Step 2 of 3', question: prompt?.id === HANDS.id ? 'Raise your hands and press a trigger: what works?' : prompt?.id === AIM.id || prompt?.id === NEXT_AIM.id ? 'Point at a button: where is the dot?' : prompt?.question ?? NEXT_STYLE, answers: prompt ? [...prompt.choices, 'Other'] : [], next });
+const showing = (title: string, prompt: CheckRun['prompt'], next = false) => ({ title, step: title === 'Hands only' ? '1 of 3' : '2 of 3', question: prompt?.id === HANDS.id ? 'Raise your hands and press a trigger: what works?' : prompt?.id === AIM.id || prompt?.id === NEXT_AIM.id ? 'Point at a button: where is the dot?' : prompt?.question ?? NEXT_STYLE, answers: prompt ? [...prompt.choices, 'Other'] : [], next });
 const TOAST = `document.querySelector('.ds-toast[data-toast-id="debug-notice"]')?.textContent ?? null`;
 async function shows(page: Page, expected: unknown, withinMs: number, what: string) {
   const from = Date.now();
@@ -110,6 +110,18 @@ test('a running Debug Tests page follows the run to its next step while events k
     // The next question comes with no event at all.
     tests.active = runAt('controllers', LOOK);
     await shows(page, showing('Controllers only', LOOK), 2500, 'with its event lost, the next question shows');
+
+    for (const [family, label, check, part, title, step, question, answers] of [
+      ['pointer', 'Dot Style Ring', 'pointer-input', 'pointer', 'Live Pointer', '1 of 1', 'Is the dot a ring?', ['Yes', 'No']],
+      ['pointer', 'Hand ray dot on tip', 'pointer-input', 'pointer', 'Live Pointer', '1 of 1', 'Aim a hand ray at a button and lean back 30 cm. Is the dot on the tip?', ['Yes', 'No', 'Other']],
+      ['input', 'Hands added', 'pointer-models', 'input', 'Live Input', '2 of 2', 'Put down the controllers and touch a button. Did it press?', ['Yes', 'No']],
+    ] as const) {
+      const spec = LIVE_STEPS[family].find(item => item.label === label)!;
+      const prompt = { id: label, ...spec.display, choices: spec.choices.filter(choice => choice !== 'Other'), other: spec.choices.includes('Other') };
+      tests.active = { ...runAt('controllers', prompt), id: check, check, current: part, completed: [], displayInstruction: prompt.question };
+      page.changed();
+      await shows(page, { title, step, question, answers, next: false }, 5000, label);
+    }
   });
 });
 

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { digest, entriesFingerprint, inPool, plainPath, runtimePortableFile, withPathPass } from './package-content.ts';
 import { peImports, systemLibrary } from './pe-imports.ts';
 import { scanDeliveryFile, containsDeliveryPath, namesBuildTool, type PinnedVendorScan } from './delivery-scan.ts';
@@ -36,6 +37,19 @@ export const PINNED_VENDOR_SCANS: Readonly<Record<string, { name: string; scan: 
   'd952ff9cfc9d6a0f7f545fdc38a2122eda3de1042658e6973d96bad93d280510': { name: 'nvinfer_10.dll', scan: { pathInventory: true } },
   'd97cf6c3a0ef02c277970aa5b0aa605852eb762d501431006fb71f21dcbef2d5': { name: 'nvinfer_builder_resource_sm89_10.dll', scan: { marker: true } },
 });
+// Exact path findings from the public, pinned FunctionGemma graph and Transformers/ONNX Web runtimes.
+const VOICE_PATH_REVIEWS: Readonly<Record<string, { sha256: string; findings: { count: number; sha256: string } }>> = Object.freeze({
+  'app/voice-assets/commands-model/onnx-community/functiongemma-270m-it-ONNX/resolve/main/onnx/model_fp16.onnx': { sha256: '16bf5d6e9249e11e52306a3dc7fc8a9b2e85eac1a7e3f9e884614d4eb6465b4c', findings: { count: 1, sha256: 'd856a6f4c583417128ea1493c84719d81d7cb5959253736aad51a30d1e5bc272' } },
+  'app/voice-assets/commands-runtime/@huggingface/transformers@4.4.0/dist/transformers.web.min.js': { sha256: '7e3daf9b01dc987c4470fb3809d1553601a20c55b1c555dca0640f1dccd42fd1', findings: { count: 14, sha256: 'e2f0deaddeaa3329ed629e0e01def7f49afd2b4d486265afad49267c6e65e1c2' } },
+  'app/voice-assets/commands-runtime/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.asyncify.mjs': { sha256: '59cf781530e1a16df2a291d78798e3ec1152467edaec402d6f9599d85047c302', findings: { count: 1, sha256: '7d999791a88bba670b5493a7e590daa7b952b4771674afeddfa028c7d5098a67' } },
+  'app/voice-assets/commands-runtime/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.asyncify.wasm': { sha256: 'ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec', findings: { count: 670, sha256: '143988fc1328576d95bb63c38269e9d5a6a61be2356028df4f208acdb5378176' } },
+  'app/voice-assets/commands-runtime/onnxruntime-web@1.31.1/dist/ort.webgpu.bundle.min.mjs': { sha256: 'c90275ffcd0e74e8929f527840ce9339399bfd45f11a74887e4b81a893907b70', findings: { count: 1, sha256: '60ced3375c1d92f0343d4476233022a4d0ff594b53a24d72c77d9dd83f205ccf' } },
+});
+export function pinnedVoicePathReview(relative: string, hash: string | undefined) {
+  const review = Object.hasOwn(VOICE_PATH_REVIEWS, relative) ? VOICE_PATH_REVIEWS[relative] : undefined;
+  return review && review.sha256 === hash ? structuredClone(review) : undefined;
+}
+
 export function pinnedVendorScan(relative: string, hash: string | undefined): PinnedVendorScan | undefined {
   const pin = hash ? PINNED_VENDOR_SCANS[hash] : undefined;
   return pin && /^(?:native\/)?plugins\//.test(relative) && path.posix.basename(relative).toLowerCase() === pin.name ? pin.scan : undefined;
@@ -78,6 +92,7 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
       const hashOf = () => member ? rangeDigest(file, member.offset, member.size, signal) : digest(file, signal);
       hash = await hashOf();
       const review = reviews.files.get(relative.toLowerCase());
+      const voiceReview = profile === 'package' && !member ? pinnedVoicePathReview(relative, hash) : undefined;
       if (member) { if (hash !== member.hash) findings.push({ path: relative, reason: 'declared content changed' }); }
       else if (!Object.hasOwn(declared, relative)) findings.push({ path: relative, reason: 'undeclared file outside the closure' });
       else if (hash !== declared[relative]) findings.push({ path: relative, reason: 'declared content changed' });
@@ -85,7 +100,8 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
       const targetConfig = relative === 'config.json' && targetContext;
       const view = targetConfig ? await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig) : undefined;
       const pinned = member ? undefined : pinnedVendorScan(relative, hash);
-      const leaks = await scanContent(file, relative, profile === 'source' || !!review, signal, !!review || !!targetConfig, review || pinned ? reviews.protectedRoots : [], member, pinned);
+      const roots = voiceReview ? [os.homedir(), process.cwd(), root, ...reviews.protectedRoots] : review || pinned ? reviews.protectedRoots : [];
+      const leaks = await scanContent(file, relative, profile === 'source' || !!review, signal, !!review || !!voiceReview || !!targetConfig, roots, member, pinned);
       if (pinned && (leaks.protectedAuthor || leaks.sensitive)) findings.push({ path: relative, reason: 'protected author path or credential content in a pinned vendor file' });
       if (targetConfig && leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content in configuration' });
       if (targetConfig) await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig);
@@ -97,11 +113,12 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
         findings.push({ path: relative, reason: named ? `${base}; the marker is in the file name: rename the file, or remove it if it is a leftover of an earlier build` : base });
       }
       let reviewed = false;
-      if (review) {
-        used = relative.toLowerCase();
+      const pathReview = review ?? voiceReview;
+      if (pathReview) {
+        if (review) used = relative.toLowerCase();
         runtimePortableFile(relative);
         const summary = summarizePathFindings(leaks.paths);
-        if (hash !== review.sha256 || await hashOf() !== review.sha256 || summary.count !== review.findings.count || summary.sha256 !== review.findings.sha256) findings.push({ path: relative, reason: 'reviewed upstream path hash or exact finding set does not match' });
+        if (hash !== pathReview.sha256 || await hashOf() !== pathReview.sha256 || summary.count !== pathReview.findings.count || summary.sha256 !== pathReview.findings.sha256) findings.push({ path: relative, reason: 'reviewed upstream path hash or exact finding set does not match' });
         else reviewed = true;
         if (leaks.protectedAuthor) { reviewed = false; findings.push({ path: relative, reason: 'protected author path cannot be reviewed as upstream' }); }
         if (leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content cannot be reviewed as upstream' });

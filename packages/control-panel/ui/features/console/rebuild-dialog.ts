@@ -70,7 +70,7 @@ const joinNames = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).
  * a warning that they could not be read. Pure: the controller draws it, tests read it.
  */
 export function reviewPresentation({ phase, read = null, cached = null, error = '' }: {phase: 'checking' | 'result'; read?: IncomingReadRecord | null; cached?: IncomingReadRecord | null; error?: string}, now = Date.now()): ReviewView {
-  const group = (repo: IncomingRepoRecord, extra: {warning?: string} = {}) => ({ key: repo.role, label: checkoutLabel(repo), changes: (repo.changes ?? []).map(change => ({ sha: change.sha, name: change.name, body: change.body, pull: change.pull, ago: agoText(Date.parse(change.at), now) })), ...extra });
+  const group = (repo: IncomingRepoRecord, extra: {warning?: string} = {}) => ({ key: repo.role, label: checkoutLabel(repo), changes: (repo.changes ?? []).map(change => ({ sha: change.sha, name: change.name, body: change.body, pull: change.pull, ago: agoText(Date.parse(change.at), now).replace(/^just now$/, 'Just now') })), ...extra });
   const none = { update: null, retry: null, close: false };
   if (phase === 'checking') return { state: 'running', title: 'Checking for updates', message: 'Refreshing from origin…', groups: [], ...none };
   const repos = read?.repositories ?? [];

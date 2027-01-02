@@ -11,7 +11,7 @@ function PluginGap({ long }: { long: boolean }) {
   return <>
     <Sidebar as="nav" style={box} aria-label="Plugins example">
       <SidebarList><SidebarSection><SidebarItem details className="proj" aria-current="true" aria-label={long ? `Example plugin, Unavailable. ${reason}` : 'Example plugin'}>
-        <SidebarRowContent icon={<Glyph symbol="🧩" />} name="Example plugin with a long name" meta="plugin" pill={long ? <SidebarStatusDot plugin phase="warn" label={`Unavailable. ${reason}`} /> : undefined} />
+        <SidebarRowContent icon={<Glyph symbol="🧩" />} name="Example plugin with a long name" meta="Plugin" pill={long ? <SidebarStatusDot plugin phase="warn" label={`Unavailable. ${reason}`} /> : undefined} />
       </SidebarItem></SidebarSection></SidebarList>
     </Sidebar>
     <PluginContent paused unavailable={long}><Card><h2>Settings</h2><Field label="Name"><Input name="sample-plugin-name" defaultValue="Previously loaded value" /></Field></Card></PluginContent>

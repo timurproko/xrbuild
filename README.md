@@ -67,6 +67,7 @@ Authorized developers clone the independent private `.xrbuild` repository at `<c
   projects/unsorted/<name>/     projects in no section (and new ones)
   projects/archive/<name>/      archived projects
   plugins/<name>/               plugins: a native CMake project and/or a packager package; built files in bin/
+  models/voice-assistant/       verified voice models and runtimes shared by apps
   xrb-panel.json                the panel's project list layout
   third_party/, builds/         pinned plugin dependencies (LFS in .xrbuild), build output (ignored)
 ```

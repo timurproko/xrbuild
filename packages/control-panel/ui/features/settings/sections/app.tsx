@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Card, CardHeading, ColorSwatch, FoldingTabControls, Grid, Help, Icon, SecondaryTabs, Section, Switch, packFields } from '../../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { useFoldingTabs } from '../folding-tabs.ts';
@@ -8,6 +8,7 @@ import type { SettingsModel } from '../../../state/types.ts';
 import type { AppControl, LibraryField } from '../../../state/types.ts';
 import { AI_LOCAL_ONLY, AiSettings, useAiSettings } from './ai.tsx';
 import { AI_SETTINGS_TARGET, aiSettingsHref } from '../../plugins/agents/storage-picker.ts';
+import { VoiceModels } from './voice-models.tsx';
 
 /** An App setting as a property: the script that saves a text input finds it by data-app-setting-text, and a number is always required. */
 const appProperty = (control: AppControl): Property => control.kind === 'text' ? { ...control, attributes: { 'data-app-setting-text': '' } } : control.kind === 'number' ? { ...control, required: true } : control;
@@ -42,7 +43,9 @@ function libraryProperty(field: Exclude<LibraryField, { kind: 'heading' }>): Pro
 /** A library's fields as drawn: the ungrouped ones, then each sub-heading over its settings with a line above all but the first. */
 function LibraryGroups({ libraryId, fields }: { libraryId: string; fields: LibraryField[] }) {
   return <>{libraryGroups(fields).map((group, index) => {
-    const grid = <Grid className="settings-grid">{group.fields.map(field => <PropertyField key={field.kind === 'select' ? field.select.name : field.name} property={libraryProperty(field)} />)}</Grid>;
+    const grid = <Grid className="settings-grid">{packFields(group.fields.map(field => ({
+      key: field.kind === 'select' ? field.select.name : field.name, compact: field.kind === 'boolean', node: <PropertyField property={libraryProperty(field)} />,
+    })))}</Grid>;
     if (!group.heading) return <div key={`ungrouped-${index}`} className="settings-library-group">{grid}</div>;
     const id = `${libraryKey(libraryId)}-${group.heading.name}`;
     return (
@@ -89,6 +92,7 @@ const ownGrid = (controls: AppControl[]) => <Grid className="settings-grid">{pac
  */
 export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
   const { own, libraries } = model.app;
+  const [voiceAttention, setVoiceAttention] = useState(false);
   const ai = useAiSettings(model.ai?.projectId, model.ai?.locked || model.ai?.agentsEnabled === false);
   const aiDisabled = ai.locked;
   const packagingWarning = model.ai?.packageable && model.ai.agentsEnabled !== false && ai.enabled && !ai.services.servicesAbsent ? ai.liveAnswer?.packagingWarning : null;
@@ -104,10 +108,16 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   const ownLibrary = libraries.find(library => library.own);
   const libraryDrawing = (library: typeof libraries[number], title: string) => {
     const key = libraryKey(library.id), { pinned, subtabs } = librarySubtabs(library.fields);
-    return { dot: ownerDot(subtabs), content: <>
+    const voice = library.id === 'bundled:voice-assistant', attention: SubtabDot = { dot: 'warning', dotLabel: 'Needs attention' };
+    const models = voice ? <VoiceModels projectId={model.ownerId} onAttention={setVoiceAttention} /> : null;
+    // The Models row ends the Performance small tab; that tab and the tab holding it show its attention.
+    const modelsTab = voice && subtabs.some(subtab => subtab.key === 'performanceTab') ? 'performanceTab' : null;
+    return { dot: ownerDot(subtabs) ?? (voice && voiceAttention ? attention : null), content: <>
       <LibraryGroups libraryId={library.id} fields={pinned} />
       {subtabs.length ? <Subtabs label={`${title} settings`} section={key} storageKey={`panel.appSubtab.${library.id}`}
-        tabs={subtabs.map(subtab => ({ key: subtab.key, title: subtab.title, dot: subtabDot(subtab.fields), content: <LibraryGroups libraryId={library.id} fields={subtab.fields} /> }))} /> : null}
+        tabs={subtabs.map(subtab => ({ key: subtab.key, title: subtab.title, dot: subtabDot(subtab.fields) ?? (subtab.key === modelsTab && voiceAttention ? attention : null),
+          content: <><LibraryGroups libraryId={library.id} fields={subtab.fields} />{subtab.key === modelsTab ? models : null}</> }))} /> : null}
+      {modelsTab ? null : models}
     </> };
   };
   const sections: AppSection[] = [];
@@ -158,7 +168,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
         <h2 id="app-settings-title" className={collapsed ? 'ds-visually-hidden' : undefined}>{shown[0]?.title ?? APP_TITLE}</h2>
         <FoldingTabControls label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-"
           tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}`, ...(section.dot ?? {}),
-            ...(section.key === 'ai' && packagingWarning ? { dot: 'warning' as const, dotLabel: AI_LOCAL_ONLY } : {}) }))} selected={active} onSelect={select}
+            ...(section.key === 'ai' && packagingWarning ? { dot: 'warning' as const, dotLabel: AI_LOCAL_ONLY } : {}), }))} selected={active} onSelect={select}
           collapseName="app" collapseLabel="application" collapsed={collapsed} onToggle={toggle}>
           {aiInCardHeading ? aiActions : null}
         </FoldingTabControls>

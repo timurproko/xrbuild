@@ -31,8 +31,7 @@ const dtype = loopback ? (query.get('voice-dtype') as 'q4f16' | 'q4' | 'fp16' | 
 
 const model = createWorkerModel({ device: voice.device, modelHost, runtimeHost, dtype });
 const assistant = new VoiceAssistant({ registry: new VoiceRegistry(), model, settings: voice });
-// The speech files come from the public hosts; a page on this machine may point at a test server. The microphone opens only
-// when listening starts: at the start of the app in Continuous, at the first press in Push to talk.
+// The microphone opens only when listening starts: at the start of the app in Continuous, at the first press in Push to talk.
 const speech = new SpeechController({ assistant, engine: createWorkerEngine({ hosts: loopback ? { runtime: query.get('voice-speech-runtime') ?? undefined, models: query.get('voice-speech-models') ?? undefined } : undefined }), microphone: createMicrophone() });
 // Which models load, and where, is read once at the start: a change to those settings applies at the next start.
 if (voice.load === 'start') { void model.load(); if (voice.voice) void speech.load().catch(() => undefined); }

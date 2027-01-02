@@ -26,7 +26,6 @@ test('left list sidebars share Apps geometry without sharing selection or search
     await write(root, `plugins/${id}/xrb-plugin.json`, { title, type: 'input', version: '0.1.0', settings: [{ key: 'active', label: 'Active', type: 'boolean', default: false }] });
   }
   const port = await freePort(), panel = createServer({ repo, workspace, port, developerMode: true });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   onTeardown(t, () => panel.close());
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -130,7 +129,7 @@ test('left list sidebars share Apps geometry without sharing selection or search
     await evaluate(`document.querySelector('.ds-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`);
     await until(`!!document.querySelector('.hero-tag .state')`);
     assert.deepEqual(await tone(`document.querySelector('#projects .pill .state')`), ['Archived', true, false, true], 'the label keeps its shape on the selected row');
-    assert.deepEqual(await tone(`document.querySelector('.hero-tag .state')`), ['archived', true, false, true], 'its card marks it archived with the same grey label');
+    assert.deepEqual(await tone(`document.querySelector('.hero-tag .state')`), ['Archived', true, false, true], 'its card marks it archived with the same grey label');
     await search('beta');
     assert.equal(await evaluate(`${projectRow}.draggable`), false, 'search results are not draggable');
     await evaluate(`document.querySelector('.ds-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`);
@@ -227,7 +226,6 @@ test('left list sidebars share Apps geometry without sharing selection or search
 test('sorting an empty Plugins sidebar keeps the empty message and hides details', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'empty-plugins' });
   const port = await freePort(), panel = createServer({ repo: path.join(workspace, 'core'), workspace, port });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   onTeardown(t, () => panel.close());
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   await withBrowser(async ({ navigate, evaluate }) => {
@@ -251,7 +249,6 @@ test('a wrapped project stays reachable and the Apps footer resizes without a gl
   }
   await fs.writeFile(path.join(workspace, 'xrb-panel.json'), JSON.stringify({ sections: [{ name: 'Apps', items: ids }] }));
   const port = await freePort(), panel = createServer({ repo: path.join(workspace, 'core'), workspace, port });
-  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   onTeardown(t, () => panel.close());
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   await withBrowser(async ({ navigate, evaluate, send }) => {

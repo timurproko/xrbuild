@@ -22,6 +22,7 @@ export interface ControllerRayInput {
 
 interface Drawn {
   hit: boolean;
+  unitDotScale: number;
   beam: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
   cursor: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   /** metres from the beam's tip to the dot's centre as three last drew them; null before the dot is drawn */
@@ -88,7 +89,8 @@ export class ControllerRays extends THREE.Group {
         d.cursor.material.color.set(look.dotColor);
         d.cursor.position.copy(hit).addScaledVector(c.ray.direction, -0.001 * unitsPerMetre);
         const tighten = (onTarget ? RING_HOVER_SCALE : 1) * (pointer?.down ? DOT_PRESSED_SCALE : 1);
-        d.cursor.scale.setScalar(CONTROLLER_RAY_LOOK.cursorRadius * look.dotScale * tighten * unitsPerMetre);
+        d.unitDotScale = CONTROLLER_RAY_LOOK.cursorRadius * tighten * unitsPerMetre;
+        d.cursor.scale.setScalar(d.unitDotScale * look.dotScale);
       }
     }
     for (const [id, d] of [...this.drawn]) if (!present.has(id)) this.drop(id, d);
@@ -100,6 +102,17 @@ export class ControllerRays extends THREE.Group {
     return { hit: !!drawn?.hit, offsetMm: drawn?.cursor.visible && input.ray && unitsPerMetre > 0
       ? Math.round(input.ray.distanceToPoint(drawn.cursor.position) / unitsPerMetre * 1000) : null,
       tipGapMm: drawn?.cursor.visible && drawn.beam.visible && drawn.tipGap !== null ? Math.round(drawn.tipGap * 1000) : null };
+  }
+
+  /** The visible meshes for one input, not the settings that asked for them. */
+  appearance(input: ControllerRayInput) {
+    const d = this.drawn.get(input.id);
+    if (!d || !input.ray) return null;
+    return { beam: d.beam.visible, dot: d.cursor.visible, hit: d.hit,
+      rayColor: d.beam.visible ? d.beam.material.color.getHexString() : '-',
+      dotColor: d.cursor.visible ? d.cursor.material.color.getHexString() : '-',
+      dotScale: d.cursor.visible && d.unitDotScale > 0 ? Math.round(d.cursor.scale.x / d.unitDotScale * 100) : 0,
+      dotStyle: !d.cursor.visible ? '-' : d.cursor.geometry === this.dotGeometries.dot && !d.cursor.material.depthTest ? 'dot' : d.cursor.geometry === this.dotGeometries.ring ? 'ring' : 'other' };
   }
 
   /** The input whose ray meets a control, else the first with a ray: either hand may be the one pointing. */
@@ -123,7 +136,7 @@ export class ControllerRays extends THREE.Group {
     let d = this.drawn.get(id);
     if (!d) {
       const look = (color: string, opacity: number) => outsideCrop(new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
-      d = { hit: false, tipGap: null, beam: new THREE.Mesh(this.beamGeometry, look(this.look.rayColor, BEAM_OPACITY)), cursor: new THREE.Mesh(this.dotGeometries[this.look.dotStyle], look(this.look.dotColor, DOT_OPACITY)) };
+      d = { hit: false, unitDotScale: 0, tipGap: null, beam: new THREE.Mesh(this.beamGeometry, look(this.look.rayColor, BEAM_OPACITY)), cursor: new THREE.Mesh(this.dotGeometries[this.look.dotStyle], look(this.look.dotColor, DOT_OPACITY)) };
       for (const m of [d.beam, d.cursor]) { m.raycast = () => {}; m.renderOrder = 1001; m.visible = false; m.name = `controller-${id}`; }
       d.cursor.material.depthTest = false;
       d.cursor.renderOrder = 1002;

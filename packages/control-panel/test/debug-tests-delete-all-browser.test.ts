@@ -14,6 +14,7 @@ import { freePort } from '../src/host-runner.ts';
 import type { CheckRun, TestState } from '../ui/shared/models/debug-tests.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { prepareDebugTest } from './helpers/debug-test-preparation.ts';
 
 test('Delete all results asks first, then deletes the selected test\'s results and keeps other tests\' results', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'debug-test-delete-all' }), diagnosticsDir = path.join(workspace, 'diagnostics');
@@ -28,6 +29,7 @@ test('Delete all results asks first, then deletes the selected test\'s results a
     for (const end = Date.now() + 20000; Date.now() < end && !(await state()).history.some(run => run.id === id); await sleep(50));
     return id;
   };
+  await prepareDebugTest(server.url, { check: 'launch', part: 'open', platform: 'browser', app: 'bundled:ui-kit' });
   await finish('launch', 'open'); await finish('launch', 'open');
   // Another test's saved result, written straight into the disposable folder.
   const archive = new TestArchive(diagnosticsDir), other = { id: randomUUID(), check: 'sync', part: 'all', platform: 'desktop', app: 'bundled:ui-kit', start: Date.now(), build: 'unavailable', status: 'Running', outcome: 'running', current: null, completed: [], instruction: '', attempt: 1 } as unknown as CheckRun;
@@ -52,7 +54,7 @@ test('Delete all results asks first, then deletes the selected test\'s results a
     await evaluate(`${item}.click()`);
     await wait(evaluate, `!!${dialog} && ${dialog}.open`);
     assert.equal(await evaluate(`document.getElementById('test-delete-all-title').textContent`), 'Delete all results?');
-    assert.match(String(await evaluate(`${dialog}.querySelector('.ds-dialog-description').textContent`)), /^2 results of .+ will be permanently deleted with their reports and logs\. This cannot be undone\.$/);
+    assert.match(String(await evaluate(`${dialog}.querySelector('.ds-dialog-description').textContent`)), /^All logs will be permanently deleted\.$/);
     assert.deepEqual(await evaluate(`[...${dialog}.querySelectorAll('button')].map(b=>b.textContent.trim())`), ['Cancel', 'Delete all']);
     await press('Cancel');
     await wait(evaluate, `!${dialog}`);

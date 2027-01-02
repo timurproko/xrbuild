@@ -1,5 +1,6 @@
 import type { CommandsModel, VoiceSettings } from '../types.ts';
 import type { WorkerReply, WorkerRequest } from './worker.ts';
+import { voiceAssetHosts } from '../asset-hosts.ts';
 
 export interface ModelStatus { state: 'idle' | 'loading' | 'ready' | 'failed'; device?: string; loadMs?: number; message?: string; loaded?: number; total?: number }
 
@@ -8,9 +9,9 @@ export interface ModelStatusSource { readonly status: ModelStatus; subscribe(lis
 
 export interface WorkerModelOptions {
   device: VoiceSettings['device'];
-  /** A server holding the model files; without it they come from the public model host. */
+  /** Overrides the managed or packaged model host; public pages use the public host by default. */
   modelHost?: string;
-  /** A server holding the model runtime (transformers.js and ONNX Runtime Web) under its npm paths; without it the public one. */
+  /** Overrides the managed or packaged runtime host; public pages use the public host by default. */
   runtimeHost?: string;
   /** The weights' precision; the default is the one the device runs best. */
   dtype?: 'q4f16' | 'q4' | 'fp16';
@@ -26,6 +27,7 @@ const DEVICES = { gpu: ['webgpu'], cpu: ['wasm'], either: ['webgpu', 'wasm'] } a
  * sentence when the app chose to load on first use. `Either` tries the graphics card and falls back to the processor.
  */
 export function createWorkerModel(options: WorkerModelOptions): CommandsModel & ModelStatusSource & { load(): Promise<ModelStatus> } {
+  const local = voiceAssetHosts();
   let worker: Worker | null = null, serial = 0, loading: Promise<ModelStatus> | null = null;
   let status: ModelStatus = { state: 'idle' };
   const waiting = new Map<number, { resolve(reply: WorkerReply): void; progress?(reply: WorkerReply): void }>();
@@ -63,7 +65,8 @@ export function createWorkerModel(options: WorkerModelOptions): CommandsModel & 
     // A page with no Web Worker or a worker that cannot start is a failed model, shown as one, not an unhandled rejection.
     try {
       for (const device of DEVICES[options.device]) {
-        const reply = await request({ type: 'load', id: ++serial, options: { device, modelHost: options.modelHost, runtimeHost: options.runtimeHost, dtype: options.dtype } },
+        // Managed run URLs change on each launch; caching them would duplicate the shared model on every run.
+        const reply = await request({ type: 'load', id: ++serial, options: { device, modelHost: options.modelHost ?? local?.commands, runtimeHost: options.runtimeHost ?? local?.runtime, dtype: options.dtype, useBrowserCache: local && !options.modelHost ? false : undefined } },
           progress => { if (progress.type === 'progress' && progress.total) set({ state: 'loading', loaded: progress.loaded, total: progress.total }); });
         if (reply.type === 'ready') { set({ state: 'ready', device: reply.device, loadMs: reply.loadMs }); return status; }
         if (reply.type === 'error') failure = reply.message;

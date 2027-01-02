@@ -11,7 +11,6 @@ test('progress and Jobs copy full retained logs, while failed Update copies its 
   const root=path.resolve(import.meta.dirname,'../../..');
   const workspace=await temporaryDirectory(t,{prefix:'job-copy'}),port=await freePort(),panel=createServer({repo:root,workspace,port,developerMode:true});
   onTeardown(t,()=>panel.close());
-  panel.panel.remoteUpdates.git=async()=>({code:1,output:''});
   const lines=Array.from({length:500},(_,i)=>`build line ${i}`);
   const job=panel.panel.jobs.start('web-build',null,'Copy fixture',async ctx=>{for(const line of lines)ctx.line(line);});
   await new Promise<void>(resolve=>setImmediate(resolve));

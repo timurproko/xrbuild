@@ -5,13 +5,17 @@ import http from 'node:http';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
 
-import { ADB_MISSING, prep } from './parts.mjs';
+import { ADB_MISSING, PREPARATION } from './parts.mjs';
 import { movable } from './next.mjs';
-import { countedPause } from './waits.mjs';
+import { countDown } from './waits.mjs';
 import { diagnosticText } from './diagnostics.mjs';
 import { checkChoices, YES_NO, isYes } from './answers.mjs';
 
 const execAdb = promisify(execFile);
+/** How long Still serving after 3 minutes leaves the headset off before it reads the embedded page over USB. */
+export const SERVING_S = 180;
+/** How often Still serving after 3 minutes reads the page during its wait, so a miss shows when the server stopped. */
+export const SERVING_READ_S = 30;
 export const headsetPackageIdentity = Object.freeze({ id:'dev.embeddedcheck.app', title:'Embedded Check', version:'1.0.0' });
 const ID = headsetPackageIdentity.id;
 const port = 20000 + Number(BigInt('0x' + createHash('sha256').update(ID).digest('hex')) % 20000n);
@@ -36,7 +40,7 @@ export function offHeadVerdict(wakefulness, processRunning) {
   const asleep = /^(asleep|dozing)$/i.test(wakefulness ?? '');
   const app = processRunning === null ? 'the app process could not be read' : processRunning ? 'the app process was still running' : 'the app process was gone';
   return asleep
-    ? `Device asleep: the Quest was ${wakefulness} after the ten minutes; ${app}.`
+    ? `Device asleep: the Quest was ${wakefulness} after the 3 minutes; ${app}.`
     : `Server stopped: the Quest was awake${wakefulness ? ` (${wakefulness})` : ''}; ${app}.`;
 }
 
@@ -58,30 +62,8 @@ export async function headsetPackageAdb(workspace) {
   throw new Error(ADB_MISSING);
 }
 
-export async function packageJob(run, api, sleep, receipt, version, watchPackage) {
-  const record = text => run.log.record(diagnosticText(String(text)));
-  const lines = [], stop = watchPackage?.(decodeURIComponent(run.id), line => lines.push(diagnosticText(String(line))));
-  const output = job => { for (const line of stop ? lines : job?.lines ?? []) record(`Package job line: ${line}`); };
-  let job;
-  try {
-    let started;
-    try { started = await api(run.port, 'POST', `/api/projects/${run.id}/package`, { receipt, version }, 600000); }
-    catch (error) { record(`Package request failed: ${error.message}`); output(); throw error; }
-    const until = Date.now() + 1800000;
-    try {
-      do { job = await api(run.port, 'GET', `/api/jobs/${started.id}`); if (['done', 'failed', 'cancelled'].includes(job.state)) break; await sleep(1000); } while (Date.now() < until);
-    } catch (error) { record(`Package job request failed: ${error.message}`); output(job); throw error; }
-    if (job?.state !== 'done' || !job.result?.zip) {
-      record(`Package job: ${job?.state ?? 'no job'}${job?.error ? `: ${job.error}` : ''}`);
-      output(job);
-      throw new Error(`Headset package did not finish: ${job?.error ?? job?.state ?? 'no job'}.`);
-    }
-    return job;
-  } finally { stop?.(); }
-}
-
-export async function headsetPackageCheck(run, step, api, sleep, { begin, wants, answer, reading, advance, signal, watchPackage }) {
-  const root = run.workspace, adb = run.packageAdb, exec = run.exec ?? execAdb;
+export async function headsetPackageCheck(run, step, api, sleep, { begin, wants, answer, reading, advance, signal }) {
+  const adb = run.packageAdb, exec = run.exec ?? execAdb, prepared = run.testPackage;
   const status=await api(run.port,'GET','/api/headset/device?connection=cable');
   if(!status.quest || status.quest.transport!=='usb' || status.problem)throw new Error(status.reason ?? 'Connect one Quest by USB and allow debugging.');
   const listing=(await exec(adb,['devices','-l'],{timeout:10000,windowsHide:true})).stdout;
@@ -92,40 +74,20 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
     try { return (await exec(adb,['-s',serial,...args],{timeout:60000,windowsHide:true,maxBuffer:2*1024*1024})).stdout.trim(); }
     catch (error) { throw Object.assign(new Error(`Android command failed: ${args.slice(0,2).join(' ')}.`),{code:error.code}); }
   };
-  let installed = false, installedPath = null, forwarded = false, wifiChanged = false, wifiWasOn = false;
+  let forwarded = false, wifiChanged = false, wifiWasOn = false;
+  // The test app stays installed: Prerequisites built, installed and verified it before Play, and the next run reuses it.
   const cleanup = async () => {
     const failures = [];
     if (wifiChanged) { try { await command('shell','svc','wifi',wifiWasOn?'enable':'disable'); wifiChanged=false; } catch { failures.push('restore Wi-Fi'); } }
     if (forwarded) { try { const list=await command('forward','--list'); if(list.split(/\r?\n/).some(line=>line.trim().split(/\s+/).slice(-2).join(' ')===`tcp:${port} tcp:${port}`))await command('forward','--remove',`tcp:${port}`); forwarded=false; } catch { failures.push('remove the adb forward'); } }
-    if (installed) { try { const current=await command('shell','pm','path',ID); if(!installedPath || current!==installedPath)throw new Error('Package changed'); await command('uninstall',ID); installed=false; } catch { failures.push('remove the test app'); } }
     if (failures.length) throw new Error(`Could not ${failures.join(', ')}.`);
   };
   run.cleanup = cleanup;
   try {
-    step('Preparing the package. Leave the headset off.');
-    await command('get-state');
-    let present=false;
-    try { present=/^package:/m.test(await command('shell','pm','path',ID)); }
-    catch (error) { if(error.code!==1)throw error; }
-    if(present)throw new Error('The test package is already installed. Preserve it; this check does not replace existing apps.');
-    const check = await api(run.port,'GET',`/api/projects/${run.id}`);
-    const headset={...(check.manifest.plugins?.headset ?? {}),...headsetPackageIdentity};
-    delete headset.embed;
-    const manifest={...check.manifest,target:'webxr',platform:'headset',plugins:{...check.manifest.plugins,headset}};
-    await api(run.port,'PUT',`/api/projects/${run.id}/manifest`,{manifest,mtimeMs:check.manifestMtimeMs});
-    let view=await api(run.port,'GET',`/api/projects/${run.id}/portable-run`);
-    if(view.platform!=='headset')view=await run.runOnDesktop(view,'headset');
-    const receipt=(await api(run.port,'GET',`/api/projects/${run.id}/portable-run/build`)).receipt;
-    const major=Math.floor(Date.now()/1000)%200000+1,version=`${major}.0.0`;
-    step('building the embedded test package. This part cannot be cut short.', prep.build);
-    const job=await packageJob(run,api,sleep,receipt,version,watchPackage);
-    const apk=await fs.realpath(job.result.zip),builds=await fs.realpath(path.join(root,'builds'));
-    if(!within(builds,apk)||!apk.toLowerCase().endsWith('.apk'))throw new Error('The package result is outside the workspace builds folder.');
-    step('transferring and installing the owned package on the headset', prep.install);
-    await command('install',apk);installed=true;
-    step('verifying the installed package on this headset', prep.verify);
-    installedPath=await command('shell','pm','path',ID);
-    if(!/^package:\/[^\r\n]+$/.test(installedPath))throw new Error('Could not identify the installed test package.');
+    // Play read the rows again; this confirms once more that this Quest holds the test app Prerequisites installed.
+    let installed = null;
+    try { installed = prepared ? /versionName=(\S+)/.exec(await command('shell','dumpsys','package',ID))?.[1] ?? null : null; } catch { installed = null; }
+    if (!prepared || installed !== prepared.version) throw new Error(`${PREPARATION['test-install']} is no longer ready. See Prerequisites.`);
     reading?.({label:'Package verified'});
     const activities=(dump,onlyResumed)=>{
       const task=new RegExp(`Task\\{[^\\n]*#(\\d+)[^\\n]*\\bA=[^\\s]*:${ID.replaceAll('.', '\\.')}(?:\\s|\\})`);
@@ -147,6 +109,20 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
         const wanted=new RegExp(`TWA|TrustedWeb|Digital ?Asset|verif|AndroidRuntime|FATAL|EmbeddedLauncher|EmbeddedServer|${ID.replaceAll('.','\\.')}`,'i');
         for(const line of log.split(/\r?\n/).filter(line=>wanted.test(line)).slice(-80))record(`Logcat line: ${line.trim()}`);
       } catch (error) { record(`Open diagnostics could not be read: ${error.message}`); }
+    };
+    // What a miss after the wait leaves for the report: the forward, the app's service, what listens on its port and the
+    // Quest's log since the wait began, kept to the app, the browser and the embedded server.
+    const missEvidence=async questSince=>{
+      const record=line=>run.log.record(diagnosticText(String(line)));
+      const read=async(label,args,keep)=>{
+        try { for(const line of (await command(...args)).split(/\r?\n/).filter(keep).slice(-200))record(`${label}: ${line.trim()}`); }
+        catch (error) { record(`${label} could not be read: ${error.message}`); }
+      };
+      const pattern=new RegExp(`${ID.replaceAll('.','\\.')}|com\\.oculus\\.browser|EmbeddedServer|EmbeddedLauncher|EmbeddedService|AndroidRuntime|FATAL`,'i');
+      await read('adb forward',['forward','--list'],line=>line.trim().length>0);
+      await read('Service line',['shell','dumpsys','activity','services',ID],line=>line.trim().length>0);
+      await read('Listening',['shell','netstat','-ltn'],line=>line.includes(`:${port}`));
+      await read('Logcat since the wait',['logcat','-d','-v','threadtime','-b','events,main,system,crash',...(questSince?['-T',`'${questSince}'`]:['-t','3000'])],line=>pattern.test(line));
     };
     const awake=async()=>{
       const until=Date.now()+15000;
@@ -183,6 +159,7 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
     const wifi=await command('shell','cmd','wifi','status');
     if(/wi-?fi is enabled/i.test(wifi))wifiWasOn=true;
     else if(!/wi-?fi is disabled/i.test(wifi))throw new Error('Could not determine the original Quest Wi-Fi state.');
+    run.log.record(`Wi-Fi before the reopen: ${wifiWasOn ? 'On, turned Off for it' : 'Off already'}.`);
     if(wifiWasOn){
       wifiChanged=true;await command('shell','svc','wifi','disable');
       const deadline=Date.now()+15000;let current='';
@@ -193,27 +170,42 @@ export async function headsetPackageCheck(run, step, api, sleep, { begin, wants,
     await open();reading?.({label:'Offline activity resumed'});results.push(await observe('Offline launch'));
     }
     run.wear?.end();
-    if(begin('ten-min')) {
-    if(wifiChanged) { await command('shell','svc','wifi',wifiWasOn?'enable':'disable');wifiChanged=false; }
-    step('Leave the headset off. Checking the embedded server after 10 minutes.');
-    if(!wants('library')&&!wants('offline')){await wear();await open();run.wear?.end();step('Leave the headset off. Checking the embedded server after 10 minutes.');}
+    if(begin('three-min')) {
+    if(wifiChanged) { await command('shell','svc','wifi',wifiWasOn?'enable':'disable');wifiChanged=false;run.log.record('Wi-Fi restored to On after the reopen.'); }
+    step('Leave the headset off. Checking the embedded server after 3 minutes.');
+    if(!wants('library')&&!wants('offline')){await wear();await open();run.wear?.end();step('Leave the headset off. Checking the embedded server after 3 minutes.');}
     const sleepBefore=await wakefulness();
     await command('forward','--no-rebind',`tcp:${port}`,`tcp:${port}`);forwarded=true;
-    const next=movable(advance,signal),since=Date.now();
-    let moved;try { moved=await countedPause(600,'Checking the embedded server.',ms=>next.pause(ms)); } finally { next.end(); }
+    // The Quest's own clock, so the logcat read after a miss starts where the wait began.
+    const questSince=await command('shell','date',"'+%m-%d %H:%M:%S.000'").catch(()=>null);
+    const next=movable(advance,signal),since=Date.now(),until=since+SERVING_S*1000,count=countDown(SERVING_S,'Checking the embedded server.');
+    // Read every SERVING_READ_S during the wait, so a server that stops before the end shows when it stopped.
+    let moved=false,firstMiss=null;
+    try {
+      while(Date.now()<until) {
+        if(await next.pause(Math.min(SERVING_READ_S*1000,until-Date.now()))) { moved=true; break; }
+        if(Date.now()<until-1000 && firstMiss===null && !await embeddedPage(port,3000)) { firstMiss=Math.round((Date.now()-since)/1000); run.log.record(`First miss during the wait: no answer ${firstMiss} s after the headset came off.`); }
+      }
+    } finally { count.end(); next.end(); }
     const length=await embeddedPage(port),sleepAfter=await wakefulness();
-    run.log.record(`Ten minutes off-head: the Quest was ${sleepBefore ?? 'unreadable'} before and ${sleepAfter ?? 'unreadable'} after.`);
+    run.log.record(`3 minutes off-head: the Quest was ${sleepBefore ?? 'unreadable'} before and ${sleepAfter ?? 'unreadable'} after.`);
     if(!length) {
       const running=await command('shell','pidof',ID).then(out=>out.length>0,error=>error.code===1?false:null);
-      const gap=`The embedded server did not answer with the headset off; off-head persistence was not confirmed. ${offHeadVerdict(sleepAfter,running)}`;
-      return {phases:[],results:[...results,gap],missing:[{part:'ten-min',text:gap}]};
+      // The server serves while the app's browser task is open (EmbeddedService stops with the task), so whether the task is
+      // still there says whether a stopped server is a fault or the Quest closing the app.
+      const open=await command('shell','dumpsys','activity','activities').then(dump=>activities(dump,false).length>0,()=>null);
+      await evidence('no answer after 3 minutes');
+      await missEvidence(questSince);
+      const task=open===null?'Whether its browser task was still open could not be read.':open?'Its browser task was still open.':'Its browser task was gone, and the server stops with it.';
+      const gap=`The embedded server did not answer with the headset off${firstMiss===null?'':` (first miss after ${firstMiss} s)`}; off-head persistence was not confirmed. ${offHeadVerdict(sleepAfter,running)} ${task}`;
+      return {phases:[],results:[...results,gap],missing:[{part:'three-min',text:gap}]};
     }
-    reading?.({label:'Serving after ten minutes',...(moved ? { movedOn: true } : {})});
-    results.push(moved ? `Moved on after ${Math.round((Date.now()-since)/1000)} s; the embedded server answered then.` : 'The embedded server answered after 10 minutes off-head. No XR frames or continuous availability were measured.');
+    reading?.({label:'Serving after 3 minutes',...(moved ? { movedOn: true } : {})});
+    results.push(moved ? `Moved on after ${Math.round((Date.now()-since)/1000)} s; the embedded server answered then.` : 'The embedded server answered after 3 minutes off-head. No XR frames or continuous availability were measured.');
     }
     return {phases:[],results};
   } finally {
-    if(wifiChanged||forwarded||installed)step('restoring the Quest\'s Wi-Fi, removing the adb forward and the test app. This cannot be cut short, so Next waits until it is done.');
+    if(wifiChanged||forwarded)step('restoring the Quest\'s Wi-Fi and removing the adb forward. This cannot be cut short, so Next waits until it is done.');
     await cleanup();run.cleanup=null;
   }
 }

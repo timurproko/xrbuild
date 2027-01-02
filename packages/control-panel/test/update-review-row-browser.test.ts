@@ -11,7 +11,6 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 async function panelUrl(t: TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'update-review-row' });
   const app = createServer({ repo: REPO, workspace: path.join(root, 'workspace'), port: await freePort(), developerMode: false });
-  app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>((resolve, reject) => app.server.once('error', reject).listen(app.port, '127.0.0.1', resolve));
   t.after(() => app.close());
   return app.url.replace(/\/$/, '');

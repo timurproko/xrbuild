@@ -24,7 +24,6 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
   const panel = createServer({ repo: root, workspace, port });
   onTeardown(t, () => panel.close());
   // Layout checks must not depend on real Git/network latency or passive admission work.
-  panel.panel.remoteUpdates.git = async () => ({code:1,output:''});
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   try {
     await withBrowser(async ({ send, evaluate, navigate }) => {
@@ -41,11 +40,11 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
       // Hand-related lines (the tracker plugin and its debug output) are the one Hands source, with one Hands tag.
       assert.equal(await evaluate(`!!document.querySelector('#log-debug [data-source="tracker debug"]')`), false, 'no second Hands chip');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#run-log .entry')].filter(e=>e.textContent.includes('debug check')).map(e=>[e.dataset.source,e.querySelector('.badge').textContent])`), [['hands', 'Hands']], 'one Hands tag');
-      assert.equal(await evaluate(`document.querySelector('#log-debug [data-source="pointer debug"] .ds-filter-label').textContent`), 'pointer debug', 'other plugins keep their own debug chip');
+      assert.equal(await evaluate(`document.querySelector('#log-debug [data-source="pointer debug"] .ds-filter-label').textContent`), 'Pointer debug', 'other plugins keep their own debug chip');
       assert.deepEqual(await evaluate(`[...new Set([...document.querySelectorAll('#run-log .badge')].map(b=>b.textContent))].filter(t=>['Hands','Host','Pointer','hands','host','pointer'].includes(t)).sort()`), ['Hands', 'Host', 'Pointer'], 'row tags start with a capital letter');
       const completed = panel.panel.jobs.start('web-build', null, 'Completed check', async () => {});
       await panel.panel.jobs.wait(completed);
-      await until(`document.querySelector('details[data-job="${completed.id}"]')?.closest('.item').querySelector('.state')?.textContent==='done'`);
+      await until(`document.querySelector('details[data-job="${completed.id}"]')?.closest('.item').querySelector('.state')?.textContent==='Done'`);
       for (const width of [1500, 900, 500]) {
         await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
         for (const tab of ['jobs', 'log']) {
@@ -79,7 +78,7 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
       const started = new Promise<void>(resolve => admitted = resolve);
       const active = panel.panel.jobs.start('host-rebuild', null, 'Running check', () => { admitted();return new Promise<void>(resolve => finish = resolve); });
       await started;
-      await until(`document.querySelector('details[data-job="${active.id}"]')?.closest('.item').querySelector('.state')?.textContent==='running'`);
+      await until(`document.querySelector('details[data-job="${active.id}"]')?.closest('.item').querySelector('.state')?.textContent==='Running'`);
       await evaluate(`document.querySelector('#jobs-clear').click()`);
       for(let n=0;n<100&&panel.panel.jobs.get(completed.id);n++)await sleep(20);
       assert.equal(panel.panel.jobs.get(completed.id), undefined);
@@ -96,8 +95,8 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
       await navigate(panel.url, `document.querySelector('#activity-jobs-tab')?.getAttribute('aria-selected')==='true'`);
       const appsFavicon = await evaluate(`document.querySelector('link[rel=icon]').href`);
       await navigate(`${panel.url}settings/`, `!!document.querySelector('#panel-appearance') && !!document.querySelector('[data-settings-filter="all"]')`);
-      assert.equal(await evaluate(`document.querySelector('[data-settings-filter="all"] .meta').textContent`), 'settings');
-      assert.equal(await evaluate(`document.querySelector('[data-settings-filter="control-panel"] .meta').textContent`), 'core');
+      assert.equal(await evaluate(`document.querySelector('[data-settings-filter="all"] .meta').textContent`), 'Settings');
+      assert.equal(await evaluate(`document.querySelector('[data-settings-filter="control-panel"] .meta').textContent`), 'Core');
       const appsEmoji = await evaluate(`document.querySelector('[data-settings-filter="control-panel"] .plugin-symbol-emoji').textContent`);
       assert.ok(decodeURIComponent(appsFavicon).includes(appsEmoji), 'Settings Apps shares the favicon emoji');
       let previousFavicon = '', previousAppsFavicon = '';

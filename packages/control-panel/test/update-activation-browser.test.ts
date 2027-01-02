@@ -35,7 +35,6 @@ async function activationFixture(t: TestContext, { coreAdvances = true, prepareR
   let oldRestarts = 0, replacementRestarts = 0, replacement: ReturnType<typeof createServer> | undefined;
   const make = () => {
     const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port, developerMode: true });
-    server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
     // The page's Update reads the desktop setup checklist first; a ready one lets it start.
     server.panel.desktopSetup = { isBusy: async () => false, check: async () => ({ canBuild: true }) } as never;
     server.panel.updateDeps = { git: f.runner, outputsReady: async scope => builds.includes(scope),
@@ -1005,4 +1004,68 @@ test('Update that merges the default into a live branch rebuilds, restarts by it
     assert.equal(git(dir, 'show', 'HEAD:incoming.txt'), 'from the default branch');
     assert.equal(git(dir, 'status', '--porcelain'), '?? draft.txt');
   });
+});
+
+for (const failed of [false, true]) test(`an Update changing an extension keeps its tab and control until ${failed ? 'restart fails' : 'the replacement answers'}`, options, async t => {
+  const replacementRead = Promise.withResolvers<void>();
+  let replacementRequested = false;
+  const f = await activationFixture(t, {
+    async prepareReplacement(server) {
+      await server.panel.loadInitialServices();
+      interceptReads(server, (route, response, forward) => {
+        if (route?.split('?')[0] !== '/api/panel-extensions') return false;
+        replacementRequested = true;
+        void replacementRead.promise.then(() => { if (!response.destroyed) forward(); });
+        return true;
+      });
+    },
+  });
+  try {
+    await writeStationPlugin(f.workspace.publisher);
+    git(f.workspace.publisher, 'add', '.'); git(f.workspace.publisher, 'commit', '-qm', 'station plugin'); git(f.workspace.publisher, 'push', '-q', 'origin', 'HEAD:main');
+    git(f.workspace.checkout, 'pull', '-q', '--no-rebase');
+    const extensionFile = 'plugins/station/extension.mjs';
+    await f.workspace.publish(extensionFile, `${await fs.readFile(path.join(f.workspace.publisher, extensionFile), 'utf8')}\n// updated module\n`);
+    await writeWorkspaceFile(f.workspace.checkout, 'projects/apps/viewer/app.json', { name: 'Viewer', kind: 'app', entry: 'dist' });
+    await writeWorkspaceFile(f.workspace.checkout, 'projects/apps/viewer/dist/index.html', '<title>Viewer</title>');
+    await f.original.panel.loadInitialServices();
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      const proof = process.env.XRB_PROOF_DIR;
+      if (proof && !failed) await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      const snap = async (phase: string) => {
+        if (!proof || failed) return;
+        await fs.mkdir(proof, { recursive: true });
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        await fs.writeFile(path.join(proof, `extension-update-${phase}.png`), Buffer.from(data, 'base64'));
+      };
+      const tab = `[data-console-item="plugin-workspace-station-recordings"]`;
+      const camera = `.ds-run-extension button`;
+      await navigate(f.url, `document.body.hasAttribute('data-panel-loaded') && !!document.querySelector('${tab}') && !!document.querySelector('${camera}')`);
+      await until(() => evaluate(`!!JSON.parse(localStorage.getItem('panel.lastExtensions') || '{}')['workspace:station']`), 'extension drawing is remembered');
+      const memory = await evaluate(`localStorage.getItem('panel.lastExtensions')`);
+      await snap('before');
+      await f.start(123);
+      assert.match(await fs.readFile(path.join(f.workspace.checkout, extensionFile), 'utf8'), /updated module/, 'Update installed the changed extension');
+      const retired = await f.request('/api/panel-extensions').then(r => r.json());
+      assert.equal(retired.updateRestartPending, true);
+      assert.equal(retired.extensions.some((entry: { key: string }) => entry.key === 'workspace:station'), false, 'the old server refuses changed code');
+      const refused = await f.request('/api/panel-extensions/workspace%3Astation/state');
+      assert.equal(refused.status, 404, 'retired operations remain unavailable');
+      f.original.hub.send('plugins-changed', {});
+      await until(() => evaluate(`!!document.querySelector('${tab}') && !!document.querySelector('${camera}') && document.querySelector('${camera}').disabled`), 'the old page retains its disabled extension controls');
+      await snap('waiting');
+      assert.equal(await evaluate(`document.querySelector('${camera}').dataset.tooltip`), 'Refreshing');
+      assert.equal(await evaluate(`localStorage.getItem('panel.lastExtensions')`), memory, 'the shortened old list is not remembered');
+      if (failed) {
+        await evaluate(`document.dispatchEvent(new CustomEvent('ds-update-restart', {detail:{phase:'failed'}}))`);
+        await until(() => evaluate(`!document.querySelector('${tab}') && !document.querySelector('${camera}')`), 'a failed restart releases the retired extension');
+      }
+      f.setRun(null);
+      await until(() => replacementRequested, 'the replacement extension read starts');
+      if (!failed) assert.equal(await evaluate(`!!document.querySelector('${tab}') && !!document.querySelector('${camera}')`), true, 'controls remain drawn while the replacement answers');
+      replacementRead.resolve();
+      await until(() => evaluate(`!!document.querySelector('${tab}') && !!document.querySelector('${camera}') && !document.querySelector('${camera}').disabled`), 'the replacement restores the live extension');
+      await snap('after');
+    });
+  } finally { replacementRead.resolve(); }
 });

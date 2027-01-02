@@ -12,8 +12,9 @@ export async function assembleAndPublish(home,dir,m,{maxClipSequence=Infinity,pu
   const final=m.final; demand(final,'Take is not sealed'); validateInputHeader(final.header); m.tracks.forEach(validateTrack);
   const library=new RecordingLibrary(home), files=library.paths(m.id), staging=path.join(dir,'assembled.json');
   // Reconcile our exact hardlink alias if interrupted between link and unlink.
-  const rawStat=await fs.lstat(files.raw).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
-  if(rawStat?.nlink===2 && final.hash){ const own=await fs.lstat(staging); demand(own.isFile()&&!own.isSymbolicLink()&&rawStat.ino===own.ino&&rawStat.dev===own.dev,'Foreign raw link'); await fs.unlink(staging); }
+  // Identities are read as bigints, so two 64-bit file IDs that differ beyond a number's precision are never taken for one file.
+  const rawStat=await fs.lstat(files.raw,{bigint:true}).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+  if(rawStat?.nlink===2n && final.hash){ const own=await fs.lstat(staging,{bigint:true}); demand(own.isFile()&&!own.isSymbolicLink()&&rawStat.ino===own.ino&&rawStat.dev===own.dev,'Foreign raw link'); await fs.unlink(staging); }
   if(!rawStat && final.hash===null){
     const old=await fs.lstat(staging).catch(e=>{if(e.code==='ENOENT')return null;throw e;}); if(old){ await regular(staging); await fs.unlink(staging); }
     const output=await fs.open(staging,'wx');

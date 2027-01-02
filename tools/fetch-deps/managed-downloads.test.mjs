@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { temporaryDirectory } from '../test-runner/temp.mjs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { onTeardown, temporaryDirectory } from '../test-runner/temp.mjs';
 import { depGroups, syncGroup, syncSources, managedDownloadPaths, HashMismatchError } from './fetch-deps.mjs';
-import { isManagedDownloads } from './managed-downloads.mjs';
+import { PAYLOAD_OWNER, isManagedDownloads, removeRecorded } from './managed-downloads.mjs';
 
 const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32', 'tar.exe') : 'tar';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -205,4 +205,33 @@ test('legacy adoption needs full equivalence: an extracted-tree marker tamper ke
   assert.ok(find(again.cleanup, 'kept', 'extracted-tree-modified'));
   assert.equal(await fs.readFile(path.join(tree, 'lib.dll'), 'utf8'), 'runtime-Z');
   assert.deepEqual(f.calls, []);
+});
+
+// fs.rm's own maxRetries repeat at every folder level, so a running program this deep held the delete for minutes.
+test('a superseded payload with a program running three folders down is left within seconds and removed once it ends', { timeout: 180_000 }, async t => {
+  if (process.platform !== 'win32' && process.getuid?.() === 0) return t.skip('root deletes files from read-only folders');
+  const root = await temporaryDirectory(t, { prefix: 'held-payload' }), retired = path.join(root, '.cef.old-1-000000000000');
+  const file = path.join(retired, 'Release', 'swiftshader', 'holder.exe');
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  let release;
+  if (process.platform === 'win32') {
+    await fs.copyFile(path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32', 'waitfor.exe'), file);
+    const child = spawn(file, ['/T', '120', `xrbheld${process.pid}`], { stdio: 'ignore', windowsHide: true });
+    await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
+    const exited = new Promise(resolve => child.once('exit', resolve));
+    release = async () => { child.kill(); await exited; };
+  } else {
+    await fs.writeFile(file, ''); await fs.chmod(path.dirname(file), 0o555);
+    release = () => fs.chmod(path.dirname(file), 0o755);
+  }
+  onTeardown(t, release);
+  const cleanup = [], began = Date.now();
+  assert.equal(await removeRecorded(cleanup, root, PAYLOAD_OWNER, path.basename(retired), retired, 'superseded-verified-payload'), false);
+  const took = Date.now() - began;
+  assert.ok(took < 10_000, `given up after ${took} ms`);
+  assert.equal(cleanup[0].state, 'failed');
+  assert.ok(await exists(file), 'the held payload is left for a later run');
+  await release();
+  assert.equal(await removeRecorded(cleanup, root, PAYLOAD_OWNER, path.basename(retired), retired, 'superseded-verified-payload'), true);
+  assert.equal(await exists(retired), false);
 });

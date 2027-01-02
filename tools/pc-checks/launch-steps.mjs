@@ -13,7 +13,8 @@ const DRAWING_WAIT_MS = 10000;
 const reasonOf = error => String(error?.message ?? error).replace(/^.*? answered \d+: /s, '');
 
 /**
- * Runs the selected parts. `deps` is the engine's: api, sleep, ask, begin, step, context, withRelaunch, movable.
+ * Runs the selected parts. `deps` is the engine's: api, sleep, ask, begin, step, context, withRelaunch, movable; with
+ * `keep`, the last app opened stays running for the caller, as WebXR Hands records it.
  * `probes` reads the PC (default: launch-readings.mjs); tests give recorded answers.
  */
 export async function launchCheck(run, options, deps, probes = readings) {
@@ -167,7 +168,7 @@ export async function launchCheck(run, options, deps, probes = readings) {
     else if (part.id === 'second-press') await secondPress();
     else if (part.id === 'monitors') await eachMonitor();
   }
-  await retire();
+  if (!deps.keep) await retire();
   if (failures.length) throw Object.assign(new Error(`App launch on ${platform} failed: ${failures.map(failure => failure.text).join(' ')}`), { faults: failures });
   return { results };
 

@@ -36,7 +36,7 @@ async function originPanel(t: TestContext, changed: 'core' | 'workspace' = 'core
     }
     return f.runner(args, cwd, opts);
   };
-  const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
+  const server = createServer({ askOrigin: true, repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
   const panel = server.panel;
   onTeardown(t, () => { origin.release(); return server.close(); });
   panel.updateDeps = { git: runner, outputsReady: async () => true };

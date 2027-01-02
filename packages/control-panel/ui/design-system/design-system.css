@@ -30,6 +30,8 @@ button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 /
 .ds-setup-checks { display: grid; margin: 0; padding: 0; list-style: none; }
 .ds-setup-checks .ds-setup-step { padding-block: var(--ds-space-8); align-items: center; }
 .ds-setup-checks .ds-setup-step:first-child { padding-top: 0; }
+/* Debug Tests' Prerequisites badges and buttons end where the badges of Tests and Results end. */
+#test-prerequisites-body > .ds-setup-step { padding-inline-end: var(--ds-space-row-end); }
 .ds-setup-checks .ds-setup-label { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); }
 .ds-setup-checks .ds-setup-step:last-child { border-bottom: 0; padding-bottom: 0; }
 .ds-setup-even { grid-auto-rows: 1fr; }
@@ -536,6 +538,19 @@ button.ds-icon-button[aria-pressed="true"]:hover:not(:disabled) { background: co
 .ds-tooltip.ds-tooltip-chips { display: flex; flex-wrap: wrap; gap: var(--ds-space-chip); max-width: min(320px, calc(100vw - 16px)); padding: var(--ds-space-8); background: var(--ds-surface-raised); white-space: normal; line-height: var(--ds-line-height-normal); }
 button.ds-button-large { min-height: 44px; padding: var(--ds-space-8) var(--ds-space-16); }
 .ds-dialog-instruction { font-size: var(--ds-font-size-lg); margin: 0; }
+/* The running test window's rows. Its step line holds the count and, at its right, one unbroken row of dots for the whole
+   test; the status line is the window's one secondary title, with the countdown or the outcome at its right. */
+.ds-test-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-8); min-height: 26px; }
+.ds-test-line .ds-step-dots { flex-wrap: nowrap; justify-content: flex-end; min-width: 0; }
+.ds-test-status { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ds-space-12); }
+.ds-dialog-small .ds-dialog-instruction { line-height: var(--ds-line-height-normal); font-weight: var(--ds-font-weight-regular); min-width: 0; overflow-wrap: anywhere; }
+.ds-test-wait { color: var(--ds-text-secondary); font-size: var(--ds-font-size-base); line-height: var(--ds-line-height-normal); }
+.ds-test-settings { display: grid; gap: var(--ds-space-4); margin: 0; font-size: var(--ds-font-size-base); line-height: var(--ds-line-height-normal); }
+.ds-test-settings > div { display: grid; grid-template-columns: auto 1fr; gap: var(--ds-space-12); }
+.ds-test-settings dt { color: var(--ds-text-secondary); }
+.ds-test-settings dd { margin: 0; }
+/* A large button that opens something (Other opens its field) stays highlighted while it is open. */
+button.ds-button-large[aria-pressed="true"] { background: var(--ds-interactive-subtle); color: var(--ds-interactive); }
 button.action-button { min-width: var(--action-button-w); height: 34px; padding: var(--ds-space-6) var(--ds-space-12); }
 input, select { font: inherit; font-size: var(--ds-font-size-base); color: var(--ds-text-primary); background: var(--ds-surface-subtle); border: 1px solid transparent; border-radius: var(--ds-radius-md); padding: var(--ds-space-8) var(--ds-space-10); width: 100%; }
 /* Every field shares the dropdown's hover border; a number field highlights while its stepper is hovered too. */
@@ -579,6 +594,7 @@ input[type="radio"]:checked::before { opacity: 1; }
 input[type="radio"]:disabled { opacity: var(--ds-opacity-disabled); }
 
 /* Design-system primitives (ui/design-system/components): sizes, loading and the rule. */
+.ds-input-large { min-height: 44px; padding-block: var(--ds-space-8); }
 .ds-input-small, .ds-number-control[data-size="sm"] input { min-height: 30px; padding-block: var(--ds-space-4); }
 .ds-icon > svg { display: block; }
 .ds-icon[data-size="sm"] svg { width: 14px; height: 14px; }
@@ -599,7 +615,12 @@ button.ds-drag-handle:active, [data-dragging] button.ds-drag-handle { cursor: gr
 
 /* Shared control and form variations */
 .ds-control-group { display: grid; gap: var(--ds-space-stack); }
-.ds-disclosure > summary { cursor: pointer; color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-medium); }
+/* The one small opener (a Disclosure): a capitalised word after a chevron, closed pointing right, open pointing down. Output, Report,
+   Details and Advanced all draw it, in every panel page and plugin page that loads this sheet. */
+.ds-disclosure > summary { display: flex; align-items: baseline; gap: var(--ds-space-6); list-style: none; cursor: pointer; color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-medium); }
+.ds-disclosure > summary::-webkit-details-marker { display: none; }
+.ds-disclosure > summary::before { content: ""; flex: none; width: var(--ds-dropdown-chevron-size); height: var(--ds-dropdown-chevron-size); border: solid currentColor; border-width: 0 var(--ds-dropdown-mark-stroke) var(--ds-dropdown-mark-stroke) 0; transform: rotate(-45deg); align-self: center; transition: transform var(--ds-duration-fast); }
+.ds-disclosure[open] > summary::before { transform: rotate(45deg); }
 .ds-disclosure > summary:hover { color: var(--ds-text-primary); }
 .ds-disclosure[open] > summary { margin-bottom: var(--ds-space-stack); }
 .ds-button-row { display: flex; align-items: center; gap: var(--ds-space-8); flex-wrap: wrap; }
@@ -723,6 +744,7 @@ input.ds-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-
 .ds-step-dots { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-6); }
 .ds-step-dot { flex: none; width: var(--ds-space-8); height: var(--ds-space-8); border-radius: var(--ds-radius-pill); background: var(--ds-border-hover); transition: background-color var(--ds-duration-base); }
 .ds-step-dot[data-state="done"] { background: var(--ds-success); }
+.ds-step-dot[data-state="failed"] { background: var(--ds-error); }
 /* The current dot also wears a thin ring with a gap, easy to find at a glance and in a headset. An outline takes no
    layout space, so the row never moves as the current dot changes, and it clears the neighbours inside their gap. */
 .ds-step-dot[data-state="current"] { background: var(--ds-interactive); outline: calc(var(--ds-space-1) * 1.5) solid var(--ds-interactive); outline-offset: var(--ds-space-2); }
@@ -812,6 +834,7 @@ button.state[aria-busy="true"] .ds-icon svg { animation: ds-spin var(--ds-durati
 /* Countdown: the time left of a timed wait. The time keeps one width so the line never moves while it counts. */
 .ds-countdown { display: inline-flex; flex: none; align-items: baseline; gap: var(--ds-space-6); white-space: nowrap; }
 .ds-countdown-time { min-width: 5ch; text-align: right; font-family: var(--font-mono); font-size: var(--ds-font-size-lg); font-variant-numeric: tabular-nums; }
+.ds-countdown-large .ds-countdown-time { font-size: var(--ds-font-size-3xl); line-height: 1.1; font-weight: var(--ds-font-weight-semibold); color: var(--ds-text-primary); }
 .ds-countdown-label { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); }
 
 /* Menus */
@@ -1189,9 +1212,10 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .item .ds-icon-button:where(:not(.ds-icon-button-danger)):hover:not(:disabled),
 .item .ds-icon-button:where(:not(.ds-icon-button-danger)):focus-visible { background: var(--ds-surface-raised); color: var(--ds-text-primary); outline: none; }
 .item .body { grid-column: 2 / -1; margin-top: var(--ds-space-6); min-width: 0; }
-.item details { position: relative; }
-.item details summary { cursor: pointer; font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); padding-right: var(--ds-space-32); }
-.item details .ds-copy-block { margin-top: var(--ds-space-6); }
+.item .ds-disclosure { position: relative; }
+.item .ds-disclosure > summary { padding-right: var(--ds-space-32); }
+.item .ds-disclosure[open] > summary { margin-bottom: 0; }
+.item .ds-disclosure .ds-copy-block { margin-top: var(--ds-space-6); }
 /* An output list (ItemList output: Jobs, Debug test results, the Update review). A row's status pill or number and its
    actions share the value line at the top, a neutral pill stands out from the row, an open output keeps the row's end
    padding below it, and the time sits at the right of the output's summary line (alone on that line in a row without
@@ -1200,8 +1224,8 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .ds-output-list .item .value { display: flex; align-items: center; gap: var(--ds-space-8); }
 .ds-output-list .state.neutral { background: var(--ds-surface-raised); }
 .ds-output-list .item:has(> .body > details[open]) { --ds-item-block-end: var(--ds-space-12); }
-.ds-output-list .item .job-time { font-family: var(--font-mono); font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
-.ds-output-list .item details > summary .job-time { position: absolute; top: 0; right: 0; }
+.ds-output-list .item .job-time { font-family: var(--font-mono); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-medium); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
+.ds-output-list .item .ds-disclosure > summary .job-time { position: absolute; top: 0; right: 0; }
 .ds-output-list .item > .body > .job-time { display: block; text-align: right; }
 /* A row action shown while its row is hovered, holds focus or has its output open (a delete); without hover (touch) it always shows. */
 .item .ds-item-reveal { opacity: 0; transition: opacity var(--ds-duration-fast); }

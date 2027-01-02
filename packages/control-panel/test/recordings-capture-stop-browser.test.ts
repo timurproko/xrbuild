@@ -63,7 +63,6 @@ async function fixture(t: TestContext) {
   const port = await freePort(), server = createServer({ repo: REPO, workspace, port }), panel = server.panel as any, origin = `http://127.0.0.1:${port}`;
   onTeardown(t, () => server.close());
   try {
-    panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
     panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
     await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
     // The Recorder puts takes in the person's own folder, which it reads once as it loads: here, the temporary one.

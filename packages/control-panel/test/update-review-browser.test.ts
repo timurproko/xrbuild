@@ -25,7 +25,7 @@ test('Update with no list checks in the small dialog, lists only what is new and
   const notes = ['Shows what comes before Update runs.', '', ...Array.from({ length: 40 }, (_, line) => `Line ${line + 1} of the description.`)].join('\n');
   const coreTip = await f.core.publish('shared.txt', 'two\n', `feat(core): list the incoming changes (#41)\n\n${notes}`);
   const before = { core: f.core.head(), workspace: f.workspace.head() };
-  const server = createServer({ repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
+  const server = createServer({ askOrigin: true, repo: f.core.checkout, workspace: f.workspace.checkout, port: await freePort() });
   const panel = server.panel;
   onTeardown(t, () => server.close());
   panel.updateDeps = { git: f.runner, outputsReady: async () => true };
