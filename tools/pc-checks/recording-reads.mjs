@@ -19,12 +19,12 @@ const size = value => Number.isSafeInteger(value) && value >= 0;
  * open, or whose frames do not hold together, to `{ broken }`. Either names the reason.
  */
 export async function readHandsTake(call, recorder, id) {
-  const ask = body => call('POST', `${recorder}skeleton`, body).catch(error => { throw Object.assign(error, { asked: true }); });
+  const request = body => call('POST', `${recorder}skeleton`, body).catch(error => { throw Object.assign(error, { asked: true }); });
   let answer = null;
   try {
-    answer = await ask({ id });
+    answer = await request({ id });
     if (answer?.id !== id || !Number.isFinite(answer.durationMs)) throw invalid();
-    const tracks = answer.batched ? await receive(ask, id, answer) : (Array.isArray(answer.tracks) ? answer.tracks : [answer])
+    const tracks = answer.batched ? await receive(request, id, answer) : (Array.isArray(answer.tracks) ? answer.tracks : [answer])
       .map(track => ({ count: track?.count, entries: track?.entries, arrays: ARRAYS.map(name => typeof track?.[name] === 'string' ? Buffer.from(track[name], 'base64') : null) }));
     if (!tracks.length) throw invalid();
     let frames = 0, hands = 0, valid = 0;
@@ -32,19 +32,19 @@ export async function readHandsTake(call, recorder, id) {
     return { durationMs: answer.durationMs, frames, hands, validJoints: hands ? Math.round(100 * valid / (hands * JOINTS)) : null };
   } catch (error) {
     // The Recorder ends a transfer with its last part; one left part way is given up so its table is let go.
-    if (answer?.batched?.build) await ask({ id, build: answer.batched.build, release: true }).catch(() => {});
+    if (answer?.batched?.build) await request({ id, build: answer.batched.build, release: true }).catch(() => {});
     if (!error.asked) return { broken: INVALID };
     return unanswered(error.status) ? { unread: error.message } : { broken: error.message };
   }
 }
 
 /** The arrays of a large take, asked for part after part: each track's times, offsets, ids and joints, in that order. */
-async function receive(ask, id, answer) {
+async function receive(request, id, answer) {
   const { build, parts } = answer.batched, shapes = Array.isArray(answer.tracks) ? answer.tracks : [answer];
   if (!Number.isSafeInteger(parts) || parts < 1 || !shapes.every(shape => Array.isArray(shape?.sizes) && shape.sizes.length === ARRAYS.length && shape.sizes.every(size))) throw invalid();
   const chunks = [];
   for (let part = 0; part < parts; part++) {
-    const reply = await ask({ id, build, part });
+    const reply = await request({ id, build, part });
     if (reply?.part !== part || reply.build !== build || typeof reply.data !== 'string') throw invalid();
     chunks.push(Buffer.from(reply.data, 'base64'));
   }
