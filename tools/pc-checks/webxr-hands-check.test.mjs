@@ -1,29 +1,31 @@
 // Intent (captain, XR2-968 and standing direction on comparison checks): one Debug Tests test runs the Browser and the Quest's VR and
 // MR over Cable and Wi-Fi by itself and saves one sanitized log. A refused source logs its reason and starts nothing; an accepted one
 // records Hands only and reads the take back; a Browser run ends mid-take; a lane the Quest cannot run is skipped and named.
-// Intent: each take, refusal and lane also reaches report.json as a reading, not only the log, and the log
-// calls the viewer's read-back samples preview samples, not frames, with the take's length rounded.
+// Intent: each take, refusal and lane also reaches report.json as a reading, not only the log, with the take's length rounded.
+// Intent: a take is read back in the format the Recorder answers now, its frame table, whole or part after part, and the
+// share of valid joints is worked out from every frame it holds.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webxrHandsCheck } from './webxr-hands-check.mjs';
 import { watchSubsteps } from './fixtures/substeps-watch.mjs';
+import { batchedTable, handTable } from './fixtures/hand-table.mjs';
 
 /**
  * Answers as the Recorder does: its last take stays in its state once saved, and only the phase says it still records.
- * `endsEarly`: each take ends by itself (the headset slept) before the check stops it.
+ * `endsEarly`: each take ends by itself (the headset slept) before the check stops it. `skeleton` answers the readback; by
+ * default a take of three frames, a hand with all 21 joints valid, the same hand with 14, then no hand: 35 of 42 joints valid.
  */
-function fixture({ hands = '', platform = 'browser', endsEarly = false } = {}) {
+function fixture({ hands = '', platform = 'browser', endsEarly = false, skeleton = body => handTable(body.id, 5000, [[21], [14], []]) } = {}) {
   const calls = [];
   let phase = 'idle', take = null, nextTake = 0;
   const entries = [];
   const save = duration => { entries.push({ id: take.id, duration, kinds: ['webxr-hands'], platform }); phase = 'saved'; };
-  const frames = [{ t: 0, hands: [{ handedness: 'right', k: [[0, 0, 0], null, [1, 1, 1], [2, 2, 2]], s: 0.75 }] }, { t: 16, hands: [] }];
   const api = async (port, method, path, body) => {
     calls.push(`${method} ${path.split('/').at(-1)}${body?.only ? ` only=${body.only}` : ''}`);
     if (path.endsWith('/state')) return { entries: [...entries], capture: { phase, take, targets: [{ headerId: 'h', targetEpoch: 'e', platform, eligible: hands === '', reason: hands, groups: { hands } }] } };
     if (path.endsWith('/capture-start')) { take = { id: `take-${++nextTake}` }; phase = 'recording'; if (endsEarly) save(2); return {}; }
     if (path.endsWith('/capture-stop')) { if (phase === 'recording') save(5); return {}; }
-    if (path.endsWith('/skeleton')) return { id: body.id, durationMs: 5000, bones: [], frames, poster: 0 };
+    if (path.endsWith('/skeleton')) return skeleton(body);
     throw new Error(path);
   };
   const run = { port: 1, label: 'Fixture app', started: true, async stopRun() { if (phase === 'recording') save(3); } };
@@ -46,12 +48,12 @@ test('the Browser step records Hands only, then ends the run mid-take and reads 
   const f = fixture();
   const { results } = await webxrHandsCheck(f.run, parts('browser'), io(f));
   assert.deepEqual(f.calls.filter(c => c.includes('capture-start')), ['POST capture-start only=hands', 'POST capture-start only=hands']);
-  assert.match(results[1], /^Browser: stored 5\.0 s \(stopped by the person\) as webxr-hands on browser; 2 preview samples read back, 75% of joints valid\./);
+  assert.match(results[1], /^Browser: stored 5\.0 s \(stopped by the person\) as webxr-hands on browser; 3 frames read back, 83% of joints valid\./);
   assert.match(results[2], /stored 3\.0 s \(the run ended during the take\)/);
   assert.equal(f.run.started, false);
   assert.deepEqual(f.readings, [
-    { label: 'Hands recording', step: 'Browser', ending: 'stopped', stored: true, opened: true, seconds: 5, platform: 'browser', previewSamples: 2, validJoints: 75 },
-    { label: 'Hands recording', step: 'Browser', ending: 'run ended', stored: true, opened: true, seconds: 3, platform: 'browser', previewSamples: 2, validJoints: 75 },
+    { label: 'Hands recording', step: 'Browser', ending: 'stopped', stored: true, opened: true, seconds: 5, platform: 'browser', validJoints: 83 },
+    { label: 'Hands recording', step: 'Browser', ending: 'run ended', stored: true, opened: true, seconds: 3, platform: 'browser', validJoints: 83 },
   ]);
 });
 
@@ -117,4 +119,36 @@ test('the log carries no address, port or serial', async () => {
   lanes(f);
   const { results } = await webxrHandsCheck(f.run, parts('browser', 'cable'), io(f));
   assert.doesNotMatch(results.join('\n'), /https?:|127\.0\.0\.1|:\d{4}|serial/i);
+});
+
+test('a temporary Hands readback error is not proof of a broken take', async () => {
+  const f = fixture(), api = f.api;
+  f.api = async (...args) => { if (args[2].endsWith('/skeleton')) throw Object.assign(new Error('Read answered 503'), { status:503 }); return api(...args); };
+  await webxrHandsCheck(f.run, parts('browser'), io(f));
+  assert.deepEqual(f.readings.map(row => [row.stored, row.opened]), [[true,null],[true,null]]);
+});
+
+// A take too large for one answer comes part after part, and the share is the same as read whole. A readback that never
+// answered leaves the take's result missing (Incomplete); a table that does not hold together is a broken take (Failed).
+test('a large take is read part by part; an unanswered part is missing and a broken table fails', async () => {
+  const browser = async skeleton => { const f = fixture({ skeleton }); const { results } = await webxrHandsCheck(f.run, parts('browser'), io(f)); return { line: results[1], reading: f.readings[0] }; };
+  const large = batchedTable(handTable('take-1', 5000, [[21], [14], []]), 100), asked = [];
+  const whole = await browser(body => { asked.push(body.release ? 'release' : body.part ?? 'first'); return body.build === undefined ? { ...large.first, id: body.id } : large.part(body.part); });
+  assert.match(whole.line, /; 3 frames read back, 83% of joints valid\./);
+  assert.deepEqual(asked.slice(0, 7), ['first', 0, 1, 2, 3, 4, 5]);
+  assert.equal(asked.includes('release'), false);
+
+  const released = [];
+  const unread = await browser(body => {
+    if (body.release) { released.push(body.build); return {}; }
+    if (body.part === 1) throw Object.assign(new Error('Read answered 503'), { status: 503 });
+    return body.build === undefined ? { ...large.first, id: body.id } : large.part(body.part);
+  });
+  assert.deepEqual([unread.reading.stored, unread.reading.opened, unread.reading.reason], [true, null, 'Read answered 503']);
+  assert.match(unread.line, /but readback was not observed \(Read answered 503\)\./);
+  assert.deepEqual(released, ['build-1', 'build-1']);
+
+  const broken = await browser(body => ({ ...handTable(body.id, 5000, [[21], [14], []]), entries: 3 }));
+  assert.deepEqual([broken.reading.stored, broken.reading.opened, broken.reading.reason], [true, false, 'Invalid hand frames']);
+  assert.match(broken.line, /but it could not be opened again \(Invalid hand frames\)\./);
 });

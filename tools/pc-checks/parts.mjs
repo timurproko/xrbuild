@@ -21,7 +21,7 @@ const specs = {
   handpresets: [['first','First Hands preset'], ['second','Second Hands preset']],
   'installed-package': [['installed','Capture installed package']], launch: [['open','Open app'], ['reopen','Relaunch app'], ['stop-launching','Stop while the app is launching'], ['second-press','A second press while the app is launching'], ['monitors','Each connected monitor in turn']],
   connection: [['cable','Cable'], ['recovery','Cable after Wi-Fi'], ['wifi','Wi-Fi']],
-  recordings: [['capture','Photo and Hands']], 'webxr-hands': [['browser','Browser'], ['cable','Cable: MR, VR'], ['wifi','Wi-Fi: MR, VR']],
+  recordings: [['capture','Photo and Hands']], 'recorder-video': [['video','Video']], 'webxr-hands': [['browser','Browser'], ['cable','Cable: MR, VR'], ['wifi','Wi-Fi: MR, VR']],
   eyes: [['cable','Cable: VR, MR, VR'], ['wifi','Wi-Fi: VR, MR, VR']],
   'voice-microphone': [['headset','Microphone, speech and Push to talk']],
   'pointer-input': [['models','Realistic models'], ['pointer','Live Pointer'], ['input','Live Input']],

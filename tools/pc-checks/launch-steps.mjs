@@ -12,6 +12,9 @@ const AFTER_STOP_WATCH_MS = 20000;
 const READY_DEADLINE_MS = 240000;
 const DRAWING_WAIT_MS = 10000;
 const reasonOf = error => String(error?.message ?? error).replace(/^.*? answered \d+: /s, '');
+// The panel's refusal of a launch that Stop ended: "The preview was stopped" on Browser (preview-browser.ts) and "Native launch
+// was cancelled" on Desktop (host-runner.ts).
+const STOPPED = /was stopped|^Native launch was cancelled$/i;
 
 /**
  * Runs the selected parts. `deps` is the engine's: api, sleep, ask, begin, step, context, withRelaunch, movable; with
@@ -217,7 +220,7 @@ export async function launchCheck(run, options, deps, probes = readings) {
       `  Launch ended with: ${reason ? `refusal "${reason}"` : 'an answer with no refusal'}. ${started ? `The app started anyway: the run state read ${started.phase} after Stop.` : `The run state stayed idle for ${watchAfterStopMs / 1000} s after Stop.`}`,
       `  ${readings.leftoverLine(before, after)}`]);
     // A launch that was refused for its own reason never opened, so the test had no launch to stop.
-    if (reason && !/was stopped/i.test(reason)) fail(`Stop while launching: the launch never opened (${reason}).`);
+    if (reason && !STOPPED.test(reason)) fail(`Stop while launching: the launch never opened (${reason}).`);
     if (started) fail('Stop while launching: the app started after Stop.');
     if (before && after?.some(p => !before.some(b => b.pid === p.pid))) fail('Stop while launching: Stop left an app process.');
   }

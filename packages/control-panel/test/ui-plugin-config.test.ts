@@ -204,7 +204,7 @@ test('Settings sections require renderable controls, not hidden Debug shortcut m
     assert.equal(hasPluginSettings({ id: 'configured', ...controls }), true);
   }
   assert.equal(hasPluginSettings({ id: 'bundled:debug', config: [{ key: 'shortcut' }, { key: 'host' }] }), true);
-  assert.match(fn('function renderManagedPlugins'), /const hasSettings = hasPluginSettings\(p\)/);
+  assert.match(fn('function renderManagedPlugins'), /hasSettings: hasPluginSettings\(p\)/);
   const listed = settingsFilters([{ id: 'broken', problem: 'x', settings: [{}] }, { id: 'empty' }, { id: 'configured', settings: [{}] }] as any[]).plugins.map((item: any) => item.id);
   assert.deepEqual(listed, ['configured'], 'Settings lists plugins with something to set and no load problem');
 });
@@ -236,7 +236,7 @@ test('invalid values show inline and stale saves reload what is on disk', async 
 });
 
 test('switches save instantly, configuration fields only remember drafts, and a destination switch redraws', () => {
-  assert.match(fn('async function onSettingsChange'), /target\.form === form\) return whilePluginSaving\(form\.dataset\.pluginSettings!, \(\) => savePluginSettings\(form\)\);[^\n]*\/\/ not a configuration field inside a destination row/);
+  assert.match(fn('async function onSettingsChange'), /if \(form && target\.form === form\) \{[^}]*savePluginSettings\(form, target\)/);
   assert.match(source, /host\.addEventListener\('input', rememberConfigDraft\)/);
   const save = fn('async function savePluginSettings');
   assert.match(save, /if \(plugin\.config\?\.some\(\(setting: PluginSetting\) => setting\.shownWhen\)\) \{\n\s+\/\/[^\n]*\n\s+await loadManagedPlugins\(\)\.catch\(\(\) => \{\}\);\n\s+renderSettingsViews\(\);/);
@@ -328,7 +328,7 @@ test('a choice field shows the plugin\'s options, flags a saved value no longer 
   const storage = (html: string) => html.slice(html.indexOf('Storage account'));
   // First draw: the plugin has not answered yet.
   const loading = storage(await draw({ loading: true, options: [], problem: '' }));
-  assert.match(loading, /Loading…/);
+  assert.match(loading, /Refreshing/);
   // Loaded: the offered options plus the saved value, flagged.
   const loaded = storage(await draw({ loading: false, options: [{ value: 'xrdemoapps', label: 'xrdemoapps', detail: 'West Europe' }], problem: '' }));
   assert.match(loaded, /gone \(not offered\)/);

@@ -120,7 +120,7 @@ Continuous SHALL listen from the start of the app while Voice is on. Push to tal
 
 ### Requirement: Dictation is separate from commands
 
-While a text control has focus, a sentence SHALL fill it, added after what it holds, and SHALL NOT be run as a command. The word "done" in any of the five languages SHALL give the voice back to commands.
+While a text control has focus, a sentence SHALL fill it, added after what it holds, and SHALL NOT be run as a command, except the fixed field phrases of the next requirement. The word "done" in any of the five languages SHALL leave the field and give the voice back to commands. While a field has focus the status line SHALL read Writing in the field's name.
 
 #### Scenario: A command word in a field
 - **WHEN** a text control has focus and "Let's continue" is said
@@ -234,3 +234,51 @@ A voice model download that loses its connection SHALL retry a bounded number of
 #### Scenario: A download is cancelled
 - **WHEN** a person presses Cancel, also while a retry waits
 - **THEN** the download stops at once and keeps no partial file
+
+### Requirement: Text fields are opened, emptied and replaced by fixed phrases
+
+The text kind SHALL accept open (focus) and close (leave) as well as fill. In English, Russian, Ukrainian, Polish and German, saying a field's name, or "open the X field", SHALL open it; "done" SHALL leave it; "next field" SHALL leave it and open the following one; "clear the X field" SHALL empty it and "replace it with ..." SHALL set its text.
+
+#### Scenario: Opening and leaving
+- **WHEN** "open the city field" and then "done" are said
+- **THEN** the City field takes focus, then gives the voice back to commands
+
+### Requirement: Text fields keep their words and their required state
+
+A sentence that only starts with a field phrase and says more SHALL stay text while a field is focused. Undo SHALL restore the text the last fill replaced. A button declared as submit SHALL be refused while a required text control is empty, SHALL say which are missing (for example "City is needed") and SHALL mark each of them.
+
+#### Scenario: A sentence that starts like a phrase
+- **WHEN** a field is focused and "Clear skies over the city" is said
+- **THEN** the field appends it as text
+
+#### Scenario: Clear and replace
+- **WHEN** the City field is open and "clear the city field", then "replace it with Paris" are said
+- **THEN** the field is empty, then holds Paris
+
+#### Scenario: Continue with a required field empty
+- **WHEN** Continue is said while the required City field is empty
+- **THEN** the app does not move on and says City is needed
+
+### Requirement: Voice marks a set control with a ring
+
+When Action feedback is on, a control set by voice SHALL show a ring around its body for 1.5 seconds. With Action feedback off, no ring SHALL show. Voice SHALL NOT write "Set by voice" in a control's status line.
+
+#### Scenario: The ring shows and goes
+- **WHEN** a control is set by voice with Action feedback on
+- **THEN** the ring shows for 1.5 seconds and then goes
+
+#### Scenario: Feedback off
+- **WHEN** a control is set by voice with Action feedback off
+- **THEN** no ring shows
+
+### Requirement: Swatches, tiles, steppers and step bars can be driven by voice
+
+VoiceSwatches and VoiceOptionTiles SHALL be choice controls whose options accept aliases. VoiceStepper SHALL be a number control: a set value, up and down, where up and down without an amount move by one. VoiceStepBar SHALL offer one go-to-step action per step, refused as disabled for steps not reached and for the current step. All SHALL work in English, Russian, Ukrainian, Polish and German.
+
+#### Scenario: Picking a tile
+- **WHEN** "teddy" is said for tiles named Gift box and Teddy bear
+- **THEN** Teddy bear is picked
+
+#### Scenario: Going to a step not reached
+- **WHEN** "go to done" is said and that step is not reached
+- **THEN** the step bar stays where it is and the request is declined

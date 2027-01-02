@@ -10,7 +10,7 @@ import { ArrowRight } from 'lucide';
 import { Segmented } from '../src/segmented.ts';
 import { Slider } from '../src/slider.ts';
 import { Label } from '../src/label.ts';
-import { GlassCard } from '../src/index.ts';
+import { GlassCard, Keyboard, OptionTiles, StepBar, Stepper, Swatches, TextField } from '../src/index.ts';
 import { setMuted } from '../src/sound.ts';
 import { Switch } from '../src/switch.ts';
 import { Trackball } from '../src/trackball.ts';
@@ -781,4 +781,174 @@ test('controller: step actions move a Slider, a stepped Slider, a Dial and a Seg
   e.frame(); e.ix.rayMove(CTRL, rayAt(0, 0)); e.frame();
   e.ix.rayStep(CTRL, 1); e.ix.rayStep(CTRL, 1); e.ix.rayStep(CTRL, 1);
   assert.equal(seg.index, 2, 'stops at the last option');
+});
+test('text field: a focused field takes the keyboard (type, Backspace, Shift+Enter, Tab or Enter for the next field, Esc leaves)', () => {
+  const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown };
+  const saved = [g.addEventListener, g.removeEventListener];
+  const handlers = new Set<(event: unknown) => void>();
+  g.addEventListener = (type: string, fn: (event: unknown) => void) => { if (type === 'keydown') handlers.add(fn); };
+  g.removeEventListener = (type: string, fn: (event: unknown) => void) => { if (type === 'keydown') handlers.delete(fn); };
+  try {
+    const press = (key: string, shiftKey = false) => { for (const fn of [...handlers]) fn({ key, shiftKey, ctrlKey: false, metaKey: false, altKey: false, target: null, preventDefault() {} }); };
+    const name = new TextField({ title: 'Name', required: true });
+    const note = new TextField({ title: 'Note', lines: 3 });
+    const seen = events(name, ['change', 'open', 'close', 'action']);
+    const noteSeen = events(note, ['open', 'close', 'action']);
+    press('a');
+    assert.equal(name.value, '', 'an unfocused field takes no keys');
+    name.focus();
+    for (const key of 'Ann') press(key);
+    press('x'); press('Backspace');
+    assert.equal(name.value, 'Ann');
+    // Enter moves to the next field; Esc leaves it.
+    press('Enter');
+    assert.equal(name.focused, false); assert.equal(note.focused, true);
+    press('Enter', true); press('Z');
+    assert.equal(note.value, '\nZ');
+    press('Escape');
+    assert.equal(note.focused, false);
+    assert.equal(handlers.size, 0, 'a field that lost focus listens to no keys');
+    assert.deepEqual(seen.map((e) => e.type), ['open', 'change', 'change', 'change', 'change', 'change', 'close', 'action']);
+    assert.deepEqual(noteSeen.map((e) => e.type), ['open', 'close']);
+    assert.equal(seen.at(-1)!.detail.type, 'next');
+    // Hints: Required while empty, Type or speak while focused, the dictating hint while dictating, a red error before all.
+    const hint = (field: TextField) => (field as unknown as { hint: Label }).hint.value;
+    name.setValue('');
+    assert.equal(hint(name), 'Required');
+    name.focus(); assert.equal(hint(name), 'Type or speak');
+    name.setDictating(true); assert.equal(hint(name), 'Dictating · say "Done" to finish');
+    name.setError('City is needed'); assert.equal(hint(name), 'City is needed');
+    name.setValue('x'); assert.equal(hint(name), 'Dictating · say "Done" to finish', 'typing takes the error away');
+    name.dispose(); note.dispose();
+    assert.equal(handlers.size, 0);
+  } finally { [g.addEventListener, g.removeEventListener] = saved; }
+});
+
+// ---- on-screen keyboard ------------------------------------------------------------------------
+
+function keyboardBoard(headset: boolean) {
+  const field = new TextField({ title: 'Name' });
+  const kb = new Keyboard({ presenting: () => headset, tilt: 0 });
+  const { ix, frame } = board(kb);
+  const run = (hands: SceneHand[] = []) => { frame(hands); field.update(1 / 60); };
+  for (let i = 0; i < 40; i++) run();
+  return { field, kb, ix, run };
+}
+const keyAt = (kb: Keyboard, id: string) => {
+  const key = (kb as unknown as { keys: { id: string; cap: THREE.Object3D }[] }).keys.find(k => k.id === id)!;
+  return key.cap.position;
+};
+
+test('keyboard: never shown on a desktop; shown in a headset only while a field has the focus, and hidden again when it is left', () => {
+  const desktop = keyboardBoard(false);
+  desktop.field.focus();
+  for (let i = 0; i < 60; i++) desktop.run();
+  assert.equal(desktop.kb.visible, false);
+  desktop.field.blur(); desktop.field.dispose();
+  const headset = keyboardBoard(true);
+  assert.equal(headset.kb.visible, false, 'no field, no keyboard');
+  headset.field.focus();
+  for (let i = 0; i < 60; i++) headset.run();
+  assert.equal(headset.kb.visible, true);
+  headset.field.blur();
+  for (let i = 0; i < 90; i++) headset.run();
+  assert.equal(headset.kb.visible, false);
+  headset.field.dispose();
+});
+
+test('keyboard: a hand poke and a controller ray each type a letter, and Done leaves the field', () => {
+  const { field, kb, ix, run } = keyboardBoard(true);
+  const got = events(field, ['change', 'close']);
+  field.focus();
+  for (let i = 0; i < 60; i++) run();
+  const a = keyAt(kb, '10'), s = keyAt(kb, '11');
+  const tip = (p: THREE.Vector3, z: number) => hand(1, { tip: [p.x, p.y, z] });
+  run([tip(a, 0.08)]); run([tip(a, 0.006 - 0.005)]); run([tip(a, 0.08)]);
+  assert.equal(field.value, 'a');
+  ix.rayMove(CTRL, rayAt(s.x, s.y)); run();
+  assert.ok(ix.rayDown(CTRL, rayAt(s.x, s.y))); run(); ix.rayUp(CTRL); run();
+  assert.equal(field.value, 'as');
+  assert.deepEqual(got.map(e => `${e.type}:${e.detail.source}`), ['change:hand', 'change:controller']);
+  // Shift types one capital; 123 shows digits; Backspace deletes.
+  kb.press('shift'); kb.press('11'); assert.equal(field.value, 'asS');
+  kb.press('layer'); kb.press('00'); assert.equal(field.value, 'asS1');
+  kb.press('back'); assert.equal(field.value, 'asS');
+  const done = keyAt(kb, 'done');
+  ix.rayMove(CTRL, rayAt(done.x, done.y)); run();
+  assert.ok(ix.rayDown(CTRL, rayAt(done.x, done.y))); run(); ix.rayUp(CTRL); run();
+  assert.equal(field.focused, false);
+  assert.equal(got.at(-1)!.type, 'close');
+  for (let i = 0; i < 90; i++) run();
+  assert.equal(kb.visible, false);
+  field.dispose();
+});
+
+test('swatches and option tiles: one picked, announced by its value; a disabled control ignores input but code and voice may still pick', () => {
+  const swatches = new Swatches('Color', [{ value: 'red', label: 'Red', color: '#d9443b' }, { value: 'gold', label: 'Gold', color: '#d8a93b' }, { value: 'blue', label: 'Blue', color: '#4a7dff' }], 0);
+  const seen = events(swatches, ['change']);
+  swatches.select(1, 'mouse'); swatches.select(1, 'mouse'); swatches.select(9, 'mouse');
+  assert.deepEqual(seen.map((e) => e.detail), [{ index: 1, value: 'gold', source: 'mouse' }]);
+  assert.equal(swatches.status.value, 'Selected: Gold');
+  swatches.setEnabled(false);
+  swatches.select(2, 'hand');
+  assert.equal(swatches.index, 1, 'a disabled control ignores a hand');
+  swatches.select(2, 'voice');
+  assert.equal(swatches.index, 2);
+  const tiles = new OptionTiles('Gift', [{ value: 'box', label: 'Box', caption: 'Wrapped', model: new THREE.Group() }, { value: 'ball', label: 'Ball', caption: 'Round', model: new THREE.Group() }]);
+  const tileSeen = events(tiles, ['change']);
+  assert.equal(tiles.index, -1);
+  assert.equal(tiles.status.value, 'Nothing picked');
+  tiles.select(1, 'hand');
+  assert.deepEqual(tileSeen.map((e) => e.detail), [{ index: 1, value: 'ball', source: 'hand' }]);
+  const model = tiles.items[1].model;
+  const before = model.rotation.y;
+  tiles.update(0.5);
+  assert.notEqual(model.rotation.y, before, 'the picked tile\'s model turns');
+  swatches.dispose(); tiles.dispose();
+});
+
+test('step bar: reached steps go back when pressed, the current and later ones do not; stepper stays in its range', () => {
+  const bar = new StepBar(['Gift', 'Card', 'Delivery', 'Done']);
+  const seen = events(bar, ['change']);
+  bar.set(2, 2);
+  assert.deepEqual([0, 1, 2, 3].map((i) => bar.canGo(i)), [true, true, false, false]);
+  bar.go(3, 'mouse'); bar.go(2, 'mouse'); bar.go(0, 'mouse');
+  assert.deepEqual(seen.map((e) => e.detail), [{ index: 0, source: 'mouse' }]);
+  bar.set(1, 2);
+  assert.equal(bar.canGo(2), true, 'a step reached earlier stays reachable after going back');
+  bar.setEnabled(false);
+  bar.go(0, 'hand');
+  assert.equal(seen.length, 1);
+  const locked = new StepBar(['Gift', 'Card', 'Done'], { lockAtEnd: true });
+  locked.set(2, 2);
+  assert.deepEqual([0, 1, 2].map((i) => locked.canGo(i)), [false, false, false], 'a finished flow cannot go back when the app locks the bar at its end');
+  locked.set(1, 2);
+  assert.equal(locked.canGo(0), true);
+  locked.dispose();
+  const stepper = new Stepper('Quantity', 2, 1, 3);
+  const changes = events(stepper, ['change']);
+  stepper.set(3, 'mouse'); stepper.set(4, 'mouse'); stepper.set(0, 'voice');
+  assert.deepEqual(changes.map((e) => e.detail), [{ value: 3, source: 'mouse' }, { value: 1, source: 'voice' }]);
+  assert.equal(stepper.status.value, 'Value: 1');
+  bar.dispose(); stepper.dispose();
+});
+
+test('the voice highlight draws a ring around a control\'s body, never its title, and takes it away; a title can sit above with the value at the right', () => {
+  const toggle = new Switch('Switch');
+  assert.equal(toggle.highlightRing, null, 'no ring until one is asked for');
+  toggle.setHighlighted(true);
+  const ring = toggle.highlightRing!;
+  assert.ok(toggle.highlighted && ring.on && ring.visible);
+  assert.ok(Math.abs(ring.position.y) < 0.001, 'centred on the body, not stretched down to the title');
+  toggle.setHighlighted(false);
+  assert.ok(!toggle.highlighted && !ring.on);
+  const field = new TextField({ title: 'Name', width: 0.13 });
+  field.setHighlighted(true);
+  assert.ok(Math.abs(field.highlightRing!.position.y) < 0.001, 'a field\'s ring is around its well, not its title or hint');
+  toggle.setTitleLayout('above');
+  assert.ok(toggle.title.position.y > 0 && toggle.status.position.y === toggle.title.position.y);
+  assert.ok(toggle.title.position.x < 0 && toggle.status.position.x > 0, 'title at the left edge, value at the right');
+  toggle.setTitleLayout('below');
+  assert.ok(toggle.title.position.y < 0 && toggle.title.position.x === 0);
+  toggle.dispose(); field.dispose();
 });

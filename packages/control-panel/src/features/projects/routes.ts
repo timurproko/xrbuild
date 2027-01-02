@@ -172,7 +172,8 @@ export const projects = defineFeature<ProjectRoutePort>('projects', (service, ro
   for (const prefix of ['projects/:project', 'projects/archive/:project', 'projects/bundled:archive/:project'])
     routes.push(route('GET', `${prefix}/icon`, 'independent', false, context => handle({ ...context, params: { ...context.params, rest: 'icon' } })));
   for (const prefix of ['projects/:project', 'projects/archive/:project', 'projects/bundled:archive/:project'])
-    routes.push(route('POST', `${prefix}/headset-run`, 'independent', false, context => handle({ ...context, params: { ...context.params, rest: 'headset-run' } })));
+    for (const action of ['headset-run', 'headset-run-cancel'])
+      routes.push(route('POST', `${prefix}/${action}`, 'independent', false, context => handle({ ...context, params: { ...context.params, rest: action } })));
   for (const action of ['open-folder', 'open-manifest'])
     routes.push(route('POST', `projects/:project/${action}`, 'independent', false, context => handle({ ...context, params: { ...context.params, rest: action } })));
   // An app's own settings write only its manifest, icon and Run documents, validated from files on disk; a view they answer with

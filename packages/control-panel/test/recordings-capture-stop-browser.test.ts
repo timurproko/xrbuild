@@ -58,17 +58,12 @@ async function fixture(t: TestContext) {
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist', target: 'webxr', inputs: ['hand'] }));
   await fs.writeFile(path.join(project, 'dist/index.html'), '<h1>Sample</h1>');
-  const profile = process.env.USERPROFILE;
-  process.env.USERPROFILE = await temporaryDirectory(t, { prefix: 'capture-stop-profile' });
-  const port = await freePort(), server = createServer({ repo: REPO, workspace, port }), panel = server.panel as any, origin = `http://127.0.0.1:${port}`;
+  const port = await freePort(), server = createServer({ repo: REPO, workspace, port, recordingsRoot: path.join(root, 'profile') }), panel = server.panel as any, origin = `http://127.0.0.1:${port}`;
   onTeardown(t, () => server.close());
-  try {
-    panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
-    await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
-    // The Recorder puts takes in the person's own folder, which it reads once as it loads: here, the temporary one.
-    await fetch(new URL('/api/panel-extensions', origin), { headers: { origin } });
-    assert.equal(panel.extensions.has('bundled:hand-recorder'), true, 'the Recorder loaded');
-  } finally { process.env.USERPROFILE = profile; } // Chrome cannot start without the real one.
+  panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+  await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
+  await fetch(new URL('/api/panel-extensions', origin), { headers: { origin } });
+  assert.equal(panel.extensions.has('bundled:hand-recorder'), true, 'the Recorder loaded');
   // A Hands preset whose tracker is the page's own WebXR hands, as a person picks it in Run.
   const list = await mutateHandPresets(REPO, workspace, 'add', undefined, { name: 'Headset hands', revision: (await readHandPresetsState(REPO, workspace)).revision });
   await writeHandPresetState(REPO, workspace, list.selected, list.revision, () => ({ provider: { owner: 'core', id: 'webxr' }, sizeFactor: 1 }));
@@ -130,9 +125,9 @@ function runBar({ evaluate, send }: Session) {
       // own colour, the check stays on the chosen row, and the menu keeps its minimum width with no name cut.
       assert.deepEqual(await evaluate(`import('/design-system/enhancers/icons.js').then(({ iconSvg }) => { const m = ${item}.closest('[role=menu]'), drawn = name => Object.assign(document.createElement('span'), { innerHTML: iconSvg(name) }).innerHTML;
         return { minWidth: m.getBoundingClientRect().width === parseFloat(getComputedStyle(m).minWidth), rows: [...m.querySelectorAll('[role=menuitemradio]')].map(b => { const i = b.firstElementChild, s = getComputedStyle(b);
-          return [b.textContent, i.innerHTML === drawn(b.textContent === 'Photo' ? 'camera' : 'hand-filled'), i.getBoundingClientRect().left - b.getBoundingClientRect().left === parseFloat(s.paddingLeft), getComputedStyle(i).color === s.color,
+          return [b.textContent, i.innerHTML === drawn({ Photo: 'camera', Video: 'video-camera' }[b.textContent] ?? 'hand-filled'), i.getBoundingClientRect().left - b.getBoundingClientRect().left === parseFloat(s.paddingLeft), getComputedStyle(i).color === s.color,
             b.scrollWidth <= b.clientWidth, (getComputedStyle(b, '::after').content !== 'none') === (b.getAttribute('aria-checked') === 'true')]; }) }; })`),
-        { minWidth: true, rows: [['Photo', true, true, true, true, true], ['Hands', true, true, true, true, true]] });
+        { minWidth: true, rows: [['Photo', true, true, true, true, true], ['Video', true, true, true, true, true], ['Hands', true, true, true, true, true]] });
       await evaluate(`${item}.click()`);
       await until(`${SLOT}.dataset.mode === ${JSON.stringify(mode)}`, `the button takes ${mode}`);
     },

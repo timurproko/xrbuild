@@ -21,6 +21,8 @@ export interface ComponentProps<T> extends Kit.ThemeOptions {
   compact?: boolean;
   /** Distance (metres) from the control's centre down to its title, so controls in a row can share one title line. */
   titleOffset?: number;
+  /** Puts the title above the control's left edge and its value (the status line) above the right edge, instead of under it. */
+  titleAbove?: boolean;
   /** Construction-time customization; use a key to construct a different instance. */
   configure?: (object: T) => void;
   onClick?: Handler;
@@ -55,6 +57,7 @@ function useObject<T extends Owned>(create: () => T, props: ComponentProps<T>, u
     if (owned instanceof Kit.Control) {
       if (props.compact) owned.title.visible = owned.status.visible = false;
       if (props.titleOffset !== undefined) owned.setTitleOffset(props.titleOffset);
+      if (props.titleAbove !== undefined) owned.setTitleLayout(props.titleAbove ? 'above' : 'below');
       owned.setEnabled(props.enabled ?? true);
     }
     updateRef.current?.(owned);
@@ -82,6 +85,7 @@ function useObject<T extends Owned>(create: () => T, props: ComponentProps<T>, u
       else owned.attach(app.runtime.interaction);
       if (props.compact !== undefined) owned.title.visible = owned.status.visible = !props.compact;
       if (props.titleOffset !== undefined) owned.setTitleOffset(props.titleOffset);
+      if (props.titleAbove !== undefined) owned.setTitleLayout(props.titleAbove ? 'above' : 'below');
     }
     updateRef.current?.(owned);
   });
@@ -131,4 +135,61 @@ export function Board(props: BoardProps) { return <Adapter {...props} create={()
 export type GlassCardProps = ComponentProps<Kit.GlassCard> & Kit.GlassCardOptions;
 export function GlassCard(props: GlassCardProps) {
   return <Adapter {...props} create={() => new Kit.GlassCard(props)} apply={object => object.setText(props.text)} />;
+}
+
+/**
+ * A text field. `value` is controlled: the app sets it and learns of typing through onChange `{ value, source }`. onOpen and
+ * onClose fire as it gains and loses focus; onAction `{ type: 'next' | 'end' }` when Tab or Enter leaves it. `partial`
+ * is words still being heard (grey), `dictating` shows the dictating hint and `error` a red line. Width, lines, title and
+ * placeholder are fixed at construction.
+ */
+export type TextFieldProps = ComponentProps<Kit.TextField> & Kit.TextFieldOptions & { value?: string; partial?: string; dictating?: boolean; error?: string; highlighted?: boolean };
+export function TextField(props: TextFieldProps) {
+  return <Adapter {...props} create={() => new Kit.TextField(props)} apply={object => {
+    if (props.value !== undefined && props.value !== object.value) object.setValue(props.value);
+    if (props.dictating !== undefined && props.dictating !== object.dictating) object.setDictating(props.dictating);
+    if (props.partial !== undefined && props.partial !== object.partial) object.setPartial(props.partial);
+    if (props.error !== undefined && props.error !== object.error) object.setError(props.error);
+    if (props.highlighted !== undefined) object.setHighlighted(props.highlighted);
+  }} />;
+}
+
+/**
+ * The on-screen keyboard: it shows tilted while a text field has the focus in a headset session (never on a desktop, unless
+ * `showWhen="field"`), and types into that field. Place it under the voice pill. onClick is not used; onChange is not fired.
+ */
+export type KeyboardProps = ComponentProps<Kit.Keyboard> & Omit<Kit.KeyboardOptions, 'presenting'>;
+export function Keyboard(props: KeyboardProps) {
+  const app = useRuntime();
+  return <Adapter {...props} create={() => new Kit.Keyboard({ ...props, presenting: () => app.runtime.presenting })} />;
+}
+
+/** Round colour chips, one picked (`initialIndex`, or `value` to follow the app). onChange gets `{ index, value, source }`. Items are fixed at construction. */
+export type SwatchesProps = ComponentProps<Kit.Swatches> & { title: string; items: readonly Kit.SwatchItem[]; initialIndex?: number; value?: string };
+export function Swatches(props: SwatchesProps) {
+  return <Adapter {...props} create={() => new Kit.Swatches(props.title, props.items, props.initialIndex, props)} apply={object => {
+    const at = props.value === undefined ? -1 : props.items.findIndex(item => item.value === props.value);
+    if (at >= 0) object.select(at, 'code');
+  }} />;
+}
+
+/** Large cards with a turning model, a name and a caption, none or one picked (`initialIndex`, or `value`). onChange gets `{ index, value, source }`. */
+export type OptionTilesProps = ComponentProps<Kit.OptionTiles> & { title: string; items: readonly Kit.OptionTile[]; initialIndex?: number; value?: string };
+export function OptionTiles(props: OptionTilesProps) {
+  return <Adapter {...props} create={() => new Kit.OptionTiles(props.title, props.items, props.initialIndex, props)} apply={object => {
+    const at = props.value === undefined ? -1 : props.items.findIndex(item => item.value === props.value);
+    if (at >= 0) object.select(at, 'code');
+  }} />;
+}
+
+/** Numbered steps: `current` is lit, steps up to `reached` show a check and go back when pressed (onChange `{ index, source }`), later ones stay disabled. Names are fixed at construction. */
+export type StepBarProps = ComponentProps<Kit.StepBar> & { names: readonly string[]; current: number; reached?: number };
+export function StepBar(props: StepBarProps) {
+  return <Adapter {...props} create={() => new Kit.StepBar(props.names, props)} apply={object => object.set(props.current, props.reached)} />;
+}
+
+/** A whole number with minus and plus, kept between `min` and `max`. `value` follows the app; onChange gets `{ value, source }`. */
+export type StepperProps = ComponentProps<Kit.Stepper> & { title: string; value: number; min: number; max: number };
+export function Stepper(props: StepperProps) {
+  return <Adapter {...props} create={() => new Kit.Stepper(props.title, props.value, props.min, props.max, props)} apply={object => object.set(props.value, 'code')} />;
 }

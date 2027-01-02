@@ -1,7 +1,6 @@
 // The Add key / Replace key dialog. The typed key lives only in this component's state, which goes away when the dialog
 // closes, and the request body is the only place it travels.
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
-import { createPortal } from 'react-dom';
 import { Button, Field, IconButton, Input, tip } from '../../../design-system/components/index.ts';
 import { Dialog, DialogActions, DialogError } from '../../../design-system/composites/index.ts';
 import type { KeyNameRule, KeyResult, ProviderCatalogEntry, ProviderState } from '../../../../src/agents-contract.ts';
@@ -91,7 +90,7 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
   };
   const visibilityLabel = show ? 'Hide key' : 'Show key';
   const close = () => { if (!busyRef.current) { setKey(''); onClose(); } };
-  return createPortal(
+  return (
     <dialog ref={dialog} className="ds-dialog ds-dialog-small ask" aria-labelledby="agents-key-title" data-agents-key-dialog={provider.id}
       onCancel={event => { event.preventDefault(); close(); }}
       onClick={event => { if ((event.target as HTMLElement).closest('[data-agents-close]')) close(); }}>
@@ -129,5 +128,6 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
           {keyError ? <DialogError as="span">{keyError}</DialogError> : null}
         </Field>
       </Dialog>
-    </dialog>, document.body);
+    </dialog>
+  );
 }

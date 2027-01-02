@@ -97,7 +97,7 @@ jobs:
           XRB_TEST_ACQUISITION_CHILD: ${{ github.workspace }}/.artifacts/provider-session/Release/acquisition-tests.exe
       - name: Build and test the managed host
         if: inputs.lane == 'native'
-        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs --exec -- pnpm host --workspace=.artifacts/native-ci --core-only --tests
+        run: .artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe -- node tools/test-runner/run.mjs --exec -- pnpm host --workspace=.artifacts/native-ci --core-only --tests --offline-only
         env:
           XRB_TEST_ROOT: ${{ runner.temp }}/host-tests
           APP_REQUIRE_HAND_TIMELINE_FIXTURE: '1'
@@ -225,6 +225,14 @@ jobs:
         run: cmake --build .artifacts/dev-launcher --config Release
       - if: inputs.lane == 'files'
         run: corepack install
+      # ci-policy.test.mjs plans changes with the shared planner, as in Name guard, and fails in CI without it.
+      - if: inputs.lane == 'files' && contains(inputs.files, 'tools/pr-automation/ci-policy.test.mjs')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: timurproko/MyWorkflows
+          ref: main
+          path: .artifacts/workflow
+          persist-credentials: false
       - name: Run the named test files back to back
         if: inputs.lane == 'files'
         shell: bash
@@ -239,6 +247,7 @@ jobs:
           XRB_TEST_FILE_LIMIT_MS: '480000'
           XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/control-panel-browser-failures
           XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
+          XRB_WORKFLOW_HOME: ${{ github.workspace }}/.artifacts/workflow
           # The checkout is the selected core, as the host gives plugin scripts: embedded plugin owner tests resolve the
           # plugin API from these and throw at load without them.
           XRB_CORE: ${{ github.workspace }}

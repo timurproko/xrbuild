@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { MODE_LANES } from './mode-matrix.mjs';
 import { countedPause } from './waits.mjs';
+import { readHandsTake } from './recording-reads.mjs';
 
 const RECORDER = '/api/panel-extensions/bundled%3Ahand-recorder/';
 /** Each take's length in seconds: the Browser's, the Browser's second take the run ends in, and each Quest mode's. */
@@ -12,10 +13,6 @@ export const TAKE_S = Object.freeze({ browser: 5, ending: 3, quest: 4 });
 const LINKS = [['cable', 'Cable'], ['wifi', 'Wi-Fi']];
 /** The take still recording: the Recorder keeps its last take after saving it, so the take alone does not say it runs. */
 export const recordingTake = capture => ['arming', 'recording'].includes(capture?.phase) ? capture.take : null;
-const share = frames => {
-  const joints = frames.flatMap(frame => frame.hands.flatMap(hand => hand.k));
-  return joints.length ? Math.round(100 * joints.filter(Boolean).length / joints.length) : null;
-};
 
 /** A take's length as its log line gives it. */
 export const takeLength = value => typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(1)} s` : 'an unknown length';
@@ -99,14 +96,14 @@ async function listed(state, sleep, id, tolerant = false) {
 }
 
 async function described(run, api, reading, label, take, how) {
-  const skeleton = await api(run.port, 'POST', RECORDER + 'skeleton', { id: take.id }).catch(error => ({ error: error.message }));
+  const read = await readHandsTake((method, route, body) => api(run.port, method, route, body), RECORDER, take.id);
   const ending = how === 'stopped by the person' ? 'stopped' : 'run ended';
-  if (skeleton.error) {
-    reading({ label: 'Hands recording', step: label, ending, stored: true, opened: false, seconds: take.duration, platform: take.platform, reason: skeleton.error });
-    return `${label}: stored ${takeLength(take.duration)} (${how}), but it could not be opened again (${skeleton.error}).`;
+  if (read.unread !== undefined || read.broken !== undefined) {
+    const reason = read.unread ?? read.broken;
+    reading({ label: 'Hands recording', step: label, ending, stored: true, opened: read.unread !== undefined ? null : false, seconds: take.duration, platform: take.platform, reason });
+    return `${label}: stored ${takeLength(take.duration)} (${how}), but ${read.unread !== undefined ? 'readback was not observed' : 'it could not be opened again'} (${reason}).`;
   }
-  const valid = share(skeleton.frames);
-  reading({ label: 'Hands recording', step: label, ending, stored: true, opened: true, seconds: take.duration, platform: take.platform, previewSamples: skeleton.frames.length, validJoints: valid });
-  // The viewer keeps at most 48 evenly spaced samples of a take to draw its preview: that count is not the take's frame count.
-  return `${label}: stored ${takeLength(take.duration)} (${how}) as ${(take.kinds ?? []).join(' and ') || 'unknown kind'}${take.platform ? ` on ${take.platform}` : ''}; ${skeleton.frames.length} preview samples read back, ${valid === null ? 'no hand seen' : `${valid}% of joints valid`}. Replay stays in the viewer.`;
+  const valid = read.validJoints;
+  reading({ label: 'Hands recording', step: label, ending, stored: true, opened: true, seconds: take.duration, platform: take.platform, validJoints: valid });
+  return `${label}: stored ${takeLength(take.duration)} (${how}) as ${(take.kinds ?? []).join(' and ') || 'unknown kind'}${take.platform ? ` on ${take.platform}` : ''}; ${read.frames} frames read back, ${valid === null ? 'no hand seen' : `${valid}% of joints valid`}. Replay stays in the viewer.`;
 }

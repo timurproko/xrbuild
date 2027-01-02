@@ -34,6 +34,15 @@ export function setAgentsTab(workspace: string | null, owner: string, tab: Agent
   if (workspace) writeStored(key, tab);
 }
 
+// A link to AI Settings chooses the store from outside the AI section, which page redraws keep: it is drawn anew for a new link.
+let linked = 0;
+export const agentsLinkRevision = () => linked;
+export function linkAgentsView(workspace: string | null, owner: string, storage: AppAiStorage) {
+  setAgentsStorageView(workspace, owner, storage);
+  setAgentsTab(workspace, owner, 'settings');
+  linked++;
+}
+
 // Resolve the live workspace before reading any preference, including after a fresh document or a panel restart.
 let workspace: string | undefined, pending: Promise<string | null> | null = null;
 export const knownAgentsWorkspace = () => workspace;

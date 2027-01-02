@@ -13,14 +13,17 @@ const REFUSAL = 'Selected monitor: the browser exited before its window appeared
 const LIST = [{ index: 0, device: '\\\\.\\DISPLAY5', name: 'SAMSUNG', primary: true }];
 const PARTS = ids => ids.map(id => ({ id, name: id }));
 
-/** A panel that starts an app `launchMs` after a press. `ignoresStop` keeps the launch going after Stop, as the real panel did. */
-function standIn({ launchMs = 120, refuse = false, ignoresStop = false, orphans = [] } = {}) {
+/**
+ * A panel that starts an app `launchMs` after a press. `ignoresStop` keeps the launch going after Stop, as the real panel did.
+ * With `stopRefusal`, the press is answered once the app runs and refused in those words when Stop ends the launch first, as the real panel does.
+ */
+function standIn({ launchMs = 120, refuse = false, ignoresStop = false, orphans = [], stopRefusal = null } = {}) {
   const panel = { state: { phase: 'idle' }, presses: 0, stops: 0, leftovers: [], timer: null, notes: [] };
   const start = () => { panel.state = { phase: 'running', projectId: 'app', startedMs: Date.now(), pid: 500, status: { pageFps: 60 } }; panel.leftovers = [{ pid: 500, name: 'chrome.exe' }]; };
   const api = async (port, method, route) => {
     if (route === '/api/projects/app/portable-run') return { platform: 'browser', receipt: 'r', workingRevision: 'w' };
     if (route === '/api/monitors') return { monitors: [{ handle: null, index: 0, name: 'SAMSUNG', primary: true, slots: [] }] };
-    if (route === '/api/projects/app/preview') {
+    if (route === '/api/projects/app/preview' || route === '/api/projects/app/run') {
       panel.presses++;
       panel.state = { phase: 'starting', projectId: 'app', startedMs: Date.now() };
       if (refuse) {
@@ -28,12 +31,16 @@ function standIn({ launchMs = 120, refuse = false, ignoresStop = false, orphans 
         panel.state = { phase: 'idle', last: { projectId: 'app', exitCode: 13, endedMs: Date.now(), lines: ['[panel] chrome.exe --user-data-dir'] } };
         throw Object.assign(new Error(`POST ${route} answered 409: ${REFUSAL}`), { status: 409 });
       }
+      if (stopRefusal) return new Promise((resolve, reject) => {
+        panel.timer = setTimeout(() => { start(); resolve({ id: 1 }); }, launchMs);
+        panel.refuseStopped = () => reject(Object.assign(new Error(`POST ${route} answered 409: ${stopRefusal}`), { status: 409 }));
+      });
       panel.timer = setTimeout(start, launchMs);
       return { id: 1, kind: 'preview' };
     }
     if (route === '/api/run/stop') {
       panel.stops++;
-      if (!ignoresStop) clearTimeout(panel.timer);
+      if (!ignoresStop) { clearTimeout(panel.timer); panel.refuseStopped?.(); }
       panel.state = { phase: 'idle' }; panel.leftovers = orphans;
       return {};
     }
@@ -100,6 +107,17 @@ test('Stop while launching passes when the launch ends and the app never starts'
   await launchCheck(run, { platform: 'browser', part: 'stop-launching' }, deps(['stop-launching']), probes);
   assert.equal(panel.stops, 1);
   assert.match(notes.join('\n'), /The run state stayed idle for 0\.6 s after Stop\./);
+});
+
+// Source: the nightly App launch run with the real host, where Desktop's Stop while launching failed as "the launch never opened
+// (Native launch was cancelled)": the panel refuses a launch that Stop ended in these words, on each platform.
+test('Stop while launching passes when the panel refuses the launch Stop ended, on Browser and on Desktop', async () => {
+  for (const [platform, words] of [['browser', 'The preview was stopped'], ['desktop', 'Native launch was cancelled']]) {
+    const { panel, notes, run, probes, deps } = harness({ launchMs: 300, stopRefusal: words });
+    await launchCheck(run, { platform, part: 'stop-launching' }, deps(['stop-launching']), probes);
+    assert.equal(panel.stops, 1);
+    assert.match(notes.join('\n'), new RegExp(`Launch ended with: refusal "${words}"\\. The run state stayed idle for 0\\.6 s after Stop\\.`), platform);
+  }
 });
 
 test('Stop while launching fails when the app starts anyway after Stop', async () => {

@@ -667,11 +667,11 @@ While a headset Debug Test waits for its app, the dialog SHALL name the panel's 
 - **THEN** its own text replaces the waiting text before the test reads, asks or records anything else
 
 ### Requirement: Recorder and Hands recording tests report each result
-The Recorder photo and Hands test and the WebXR Hands recording test SHALL give each photo, take, refusal and Quest lane to the report as a reading saying whether it was stored and opened again, with its size or length and the reason it is missing. Checks that export a hand timeline SHALL report whether it was saved. The log SHALL round a take's length to 0.1 s and call the viewer's read-back samples preview samples.
+The Recorder photo and Hands test and the WebXR Hands recording test SHALL give each photo, take, refusal and Quest lane to the report as a reading saying whether it was stored and opened again, with its size or length and the reason it is missing. Checks that export a hand timeline SHALL report whether it was saved. Both tests SHALL read a take back through one reader of the Recorder's frame table and log its frames, with its length rounded to 0.1 s.
 
 #### Scenario: A photo and take that open again
-- **WHEN** the Recorder photo and Hands test stores a photo and a 5.0633 s take that the viewer reads back as 48 samples
-- **THEN** the log says `Hands: stored 5.1 s on desktop; opened again with 48 preview samples over 5.1 s.` and report.json holds both readings with the photo's bytes and size and the take's length
+- **WHEN** the Recorder photo and Hands test stores a photo and a 5.0633 s take whose frame table holds 304 frames
+- **THEN** the log says `Hands: stored 5.1 s on desktop; opened again with 304 frames over 5.1 s.` and report.json holds both readings with the photo's bytes and size and the take's length
 
 #### Scenario: A take that does not open again
 - **WHEN** the Recorder cannot open a stored take again
@@ -684,6 +684,14 @@ The Recorder photo and Hands test and the WebXR Hands recording test SHALL give 
 #### Scenario: Hands not offered or refused
 - **WHEN** the running app offers no Hands recording, or a Hands source refuses with a reason
 - **THEN** the reading records that it was skipped or refused and why; a skipped Hands leaves the run incomplete and a refusal does not
+
+#### Scenario: The share of valid joints of a WebXR Hands take
+- **WHEN** the WebXR Hands recording test reads back a take of three frames whose hands report 21 and 14 of their 21 joints valid, sent whole or in parts
+- **THEN** the log says `3 frames read back, 83% of joints valid` and the take's reading holds 83 as its valid joints
+
+#### Scenario: A readback that never answers
+- **WHEN** the Recorder's answer to a take's readback, or to one of its parts, never comes
+- **THEN** the take's reading says stored with its opening unknown, and the run is incomplete, not failed
 
 ### Requirement: Debug tests list the substeps of each step
 Each Debug test SHALL list, for each of its steps, the questions and the instructions to act on that the step gives, in order, built from the tables the test runs. The run SHALL report the substep the step has reached and the list's length, so the Debug dialog can show them. Status lines and the launch's waiting lines are not substeps.
@@ -1054,3 +1062,24 @@ One Play in Debug Tests SHALL compare the 40- and 60-second Turn wait windows us
 #### Scenario: A measurement case times out or is incomplete
 - **WHEN** any case runs out of time or cannot be measured reliably
 - **THEN** the comparison does not pass and names the missing result without offering a verdict for the affected comparison
+
+### Requirement: Recorder video comparison
+
+Debug Tests SHALL offer a separate Recorder video test. One Play SHALL compare the offered formats in 2D and 3D, and check resize and app-end settlement. It SHALL read saved clips back and leave unobserved evidence Incomplete and observed broken output Failed.
+
+#### Scenario: An unidentified Video Start
+- **WHEN** Start does not return the clip identity
+- **THEN** the check closes its own app and ends the comparison without sending a Video Stop or crediting another clip
+
+#### Scenario: Eye identity on Station
+- **WHEN** the Recorder video test compares a stereo clip from its prepared Station app copy
+- **THEN** the log credits the known left-eye marker, fails a known right-eye marker, or leaves unclear or unread evidence Incomplete, independently of size, codec, cadence and seek
+- **AND** ordinary runs and packages do not draw the test marker
+
+### Requirement: Play to saved Results deadline
+
+All Debug Tests SHALL share one monotonic five-minute limit from Play through admission, app launch, execution, owned cleanup, and saving Results. Preparing Prerequisites SHALL remain outside that limit.
+
+#### Scenario: The run reaches its deadline
+- **WHEN** a Debug Test lacks time for more work after Play
+- **THEN** it stops admitting work, uses the reserved time for cleanup and Results, and does not report missing evidence as a pass

@@ -1,5 +1,7 @@
 // How long each Debug Test's All steps takes from Play to its result, and the waits it declares, against the five-minute
 // limit a test in the headset may take (docs/pc-checks.md, Time limit). durations.test.mjs holds every test to it.
+import { videoWaits } from './video-check.mjs';
+import { HANDS_S, HANDS_POLLS } from './recordings-check.mjs';
 import { catalog } from './engine.mjs';
 import { WAKE_WAIT_S } from './wake.mjs';
 import { SERVING_S } from './headset-package.mjs';
@@ -22,6 +24,8 @@ const hold = id => catalog().find(check => check.id === id).parts[0].seconds;
 /** The live changes of the Render variants test `id` runs, each its own step in the family's order. */
 const liveChanges = id => partsFor(id).reduce((n, part) => n + (RENDER_VARIANTS[stepsOf('render').findIndex(step => step.id === part.id)].live?.length ?? 0), 0);
 const EXTRA = {
+  recordings: [['Hands capture and readback', HANDS_S + HANDS_POLLS / 2]],
+  'recorder-video': [['Video rates, display and clip settlement', videoWaits]],
   // Delay, Present and Shake hold each step's timeline 62 s, 2 s past the 60 s the catalog shows for it.
   delay: [['Delay timeline margin', 2]],
   present: [['Timeline margins', 2 * 2]],
@@ -58,7 +62,7 @@ export const EXPECTED_S = {
   hands: 85, delay: 89, sync: 127, record: 40, eyewidth: 160, turn: 150, 'turn-cuda': 150, 'turn-compare': 150, tune: 300, 'tune-fresh-cuda': 300,
   'tune-sweep-tensorrt': 152, 'tune-sweep-cuda': 152, scene: 203, cameraview: 175, present: 177,
   headset: 95, shake: 181, 'shake-smoothing': 269, handpresets: 133, render: 176, 'render-foveation': 168, wake: 258, 'headset-package': 270, mode: 89, inputs: 245,
-  'installed-package': 85, recordings: 38, eyes: 95, 'webxr-hands': 144, handlook: 177, launch: 138, connection: 178, 'connection-wifi': 227,
+  'installed-package': 85, recordings: 38, 'recorder-video': 235, eyes: 95, 'webxr-hands': 144, handlook: 177, launch: 138, connection: 178, 'connection-wifi': 227,
   'voice-microphone': 73, 'pointer-input': 234, 'pointer-models': 161,
 };
 

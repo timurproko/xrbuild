@@ -13,9 +13,9 @@ import { MODEL_SEARCH } from '../../../shared/model-search.ts';
 import { createRefreshFeedback } from '../../../design-system/enhancers/refresh-feedback.ts';
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { ExtensionGap, extensionGap, watchExtensionGaps } from '../../../shared/extension-availability.js';
-import { agentsStorageView, agentsTab, isAiStorage, knownAgentsWorkspace, readAgentsWorkspace, setAgentsStorageView, setAgentsTab, storagePicker, type AgentsViewTab } from './storage-picker.ts';
+import { agentsLinkRevision, agentsStorageView, agentsTab, isAiStorage, knownAgentsWorkspace, readAgentsWorkspace, setAgentsStorageView, setAgentsTab, storagePicker, type AgentsViewTab } from './storage-picker.ts';
 
-/** What the last answer was, so a redraw of the page (the Settings page remounts its content) starts from it, not from blank. */
+/** What the last answer was, so a view drawn anew (another store, or the page opened again) starts from it, not from blank. */
 const lastState = new Map<string, AgentsState>();
 const lastOptions = new Map<string, KeyStorageOption[]>();
 type Write = Promise<AgentsAnswer>;
@@ -341,7 +341,7 @@ function AgentsTabs({ count, devices, selected, select, id, disabled }: { count:
 }
 
 export type SettingsHeadingBusy = boolean | 'refreshing';
-interface SectionProps { owner: string; enabled: boolean; paused?: boolean; unavailable?: boolean; heading(action?: ReactNode, tabs?: ReactNode, saving?: SettingsHeadingBusy): ReactNode }
+interface SectionProps { owner: string; enabled: boolean; paused?: boolean; unavailable?: boolean; redraw?: number; heading(action?: ReactNode, tabs?: ReactNode, saving?: SettingsHeadingBusy): ReactNode }
 export function AgentsSection(props: SectionProps) {
   const [workspace, setWorkspace] = useState<string | null | undefined>(knownAgentsWorkspace);
   useEffect(() => {
@@ -351,7 +351,7 @@ export function AgentsSection(props: SectionProps) {
     return () => { mounted = false; };
   }, [workspace]);
   // Wait for identity, not for the store's state: the first picker already shows the remembered view.
-  return workspace === undefined ? null : <AgentsStoragePreference key={props.owner} {...props} workspace={workspace} />;
+  return workspace === undefined ? null : <AgentsStoragePreference key={`${props.owner}:${agentsLinkRevision()}`} {...props} workspace={workspace} />;
 }
 
 function AgentsStoragePreference({ workspace, ...props }: SectionProps & { workspace: string | null }) {
@@ -359,7 +359,7 @@ function AgentsStoragePreference({ workspace, ...props }: SectionProps & { works
   return <AgentsStorageView key={`${props.owner}/${storage}`} {...props} workspace={workspace} storage={storage} choose={id => { setAgentsStorageView(workspace, props.owner, id); setStorage(id); }} />;
 }
 
-function AgentsStorageView({ owner, enabled, paused, unavailable, heading, workspace, storage, choose }: SectionProps & { workspace: string | null; storage: AppAiStorage; choose(id: AppAiStorage): void }) {
+function AgentsStorageView({ owner, enabled, paused, unavailable, redraw, heading, workspace, storage, choose }: SectionProps & { workspace: string | null; storage: AppAiStorage; choose(id: AppAiStorage): void }) {
   const cacheKey = `${owner}/${storage}`;
   const gap = useSyncExternalStore(watchExtensionGaps, () => extensionGap(owner));
   const [liveState, setState] = useState<AgentsState | null>(lastState.get(cacheKey) ?? null);
@@ -430,8 +430,8 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     }
     finally { if (alive.current) setBusy(current => current === label ? null : current); }
   }, [owner, storage, cacheKey, paused, accept, refresh]);
-  // The plugin card is drawn again after each plugin list reload. A view that already holds its last answer re-reads quietly, so the header never shows a spinner for it.
-  useEffect(() => { if (enabled && !relayWrites.has(owner)) void refresh(!lastState.has(cacheKey)); }, [enabled, owner, cacheKey, refresh]);
+  // The plugin card is drawn again after each plugin list reload (a new `redraw`). A view that already holds its last answer re-reads quietly, so the header never shows a spinner for it.
+  useEffect(() => { if (enabled && !relayWrites.has(owner)) void refresh(!lastState.has(cacheKey)); }, [enabled, owner, cacheKey, refresh, redraw]);
   useEffect(() => {
     if (!enabled || paused || gap || storage !== 'cloudflare') return;
     let checking = false;

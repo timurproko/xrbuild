@@ -13,7 +13,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 test('the Debug Tests header carries the capture slot after Start and the Recordings drawer opens there', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'debug-capture-header' });
-  const server = createServer({ repo: REPO, workspace, diagnosticsDir: `${workspace}/diagnostics`, port: await freePort() });
+  const server = createServer({ repo: REPO, workspace, recordingsRoot: `${workspace}/profile`, diagnosticsDir: `${workspace}/diagnostics`, port: await freePort() });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve)); t.after(() => server.close());
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (expression: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
@@ -33,7 +33,7 @@ test('the Debug Tests header carries the capture slot after Start and the Record
 // took it back at once, which started the slot again and looped without end, freezing the page.
 test('a Debug test stopping while its app draws keeps one capture target and a responsive page', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'debug-capture-stopping' });
-  const server = createServer({ repo: REPO, workspace, diagnosticsDir: `${workspace}/diagnostics`, port: await freePort() });
+  const server = createServer({ repo: REPO, workspace, recordingsRoot: `${workspace}/profile`, diagnosticsDir: `${workspace}/diagnostics`, port: await freePort() });
   const runner = server.panel.runner, idle = runner.state();
   t.mock.method(runner, 'state', () => ({ ...idle, projectId: 'bundled:ui-kit', projectName: 'UI Kit', platform: 'desktop', phase: 'running', mode: 'dev', startedMs: 1 }));
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve)); t.after(() => server.close());

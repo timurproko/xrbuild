@@ -4,7 +4,13 @@ import type { DesktopSetupBody, RebuildRoutePort } from './contracts.ts';
 
 export const rebuild = defineFeature<RebuildRoutePort>('rebuild', (service, route) => [
   route('GET', 'host', 'independent', false, async ({ res }) => {
-    sendJson(res, 200, await service.hostStatus());
+    let disconnected!: () => void;
+    const closed = new Promise<null>(resolve => { disconnected = () => resolve(null); });
+    res.once('close', disconnected);
+    try {
+      const status = await Promise.race([service.hostStatus(), closed]);
+      if (status !== null && !res.destroyed) sendJson(res, 200, status);
+    } finally { res.off('close', disconnected); }
     return { handled: true };
   }),
   route('GET', 'background-rebuild', 'wait', false, ({ res }) => {

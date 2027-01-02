@@ -11,7 +11,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 test('Hands keeps the open Recordings selection across navigation and late registration', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'extension-navigation' });
-  const server = createServer({ repo: REPO, workspace, port: await freePort() });
+  const server = createServer({ repo: REPO, workspace, port: await freePort(), recordingsRoot: path.join(workspace, 'profile') });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   onTeardown(t, () => server.close());
@@ -40,7 +40,7 @@ test('Hands keeps the open Recordings selection across navigation and late regis
 // Asked for: "i want when recording pannel disabled the recording button also hides".
 test('unticking Recordings in Panels hides the header Record button, and ticking it shows it again', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'extension-record-hide' });
-  const server = createServer({ repo: REPO, workspace, port: await freePort() });
+  const server = createServer({ repo: REPO, workspace, port: await freePort(), recordingsRoot: path.join(workspace, 'profile') });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   onTeardown(t, () => server.close());
@@ -67,7 +67,7 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ type: 'plugin', title: 'Example', version: '0.1.0', exports: { 'panel-extension': './server.mjs' } }));
   await fs.writeFile(path.join(plugin, 'server.mjs'), `export function createPanelExtension(){return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},request(){return {}}}}`);
   await fs.writeFile(path.join(plugin, 'browser.mjs'), `export const version=1;export function mount(host){window.__extensionHost=host;const tab=host.consoleTabs.register({id:'example',label:'Example'});tab.body.innerHTML='<div class="empty-note">No examples yet.</div>';tab.strip.textContent='Fixed strip';tab.center.textContent='Header controls';host.runControls.register(context=>{(window.__extensionRuns??=[]).push(context);const {element}=context;const b=element.ownerDocument.createElement('button');b.textContent='Example control';element.append(b);return ()=>b.remove()});}`);
-  const server = createServer({ repo: REPO, workspace, port: await freePort() });
+  const server = createServer({ repo: REPO, workspace, port: await freePort(), recordingsRoot: path.join(workspace, 'profile') });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
   onTeardown(t, () => server.close());

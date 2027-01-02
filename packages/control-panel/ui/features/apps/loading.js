@@ -14,6 +14,7 @@ import { servicesOf, withKnownServices } from '../../shared/models/known-service
 import { serialReads } from '../../shared/models/serial-reads.ts';
 import { redrawSettingsCard } from './run-params.js';
 import { observeLiveMode } from './detail/live-mode.ts';
+import { observeLiveEnvironment } from './detail/live-environment.ts';
 
 
 
@@ -159,6 +160,9 @@ export async function loadProjects(afterDiscovery = false) {
 let updateFiles = null, updateRestart = null;
 const heldReads = new Map();
 const updateHolds = () => updateFiles === 'running' || updateFiles === 'restart' && updateRestart !== 'waits' && updateRestart !== 'failed';
+
+/** Whether this page holds its reads for an Update's restart now. */
+export const holdingForUpdate = () => updateHolds();
 
 /** Whether `read` waits for the Update: it then runs once the reads go again, the last one asked for under `key`. */
 export function heldForUpdate(key, read) {
@@ -485,6 +489,7 @@ export async function loadRun() {
   if (state.run !== run || state.status !== status) return;
   state.run = r?.state ?? null;
   observeLiveMode(state.run);
+  observeLiveEnvironment(state.run);
   state.status = state.run?.status ?? null;
   // Opened on an app that is already drawing: its rates are settled, show them at once.
   state.statsSince = state.status?.pageFps > 0 ? performance.now() - STATS_SETTLE_MS : null;

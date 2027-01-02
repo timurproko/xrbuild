@@ -15,7 +15,7 @@ const previewAccent = import.meta.env.DEV ? new URLSearchParams(location.search)
 const preview = <T extends object>(props: T): T => ({ ...props, ...(previewTheme ? { theme: previewTheme } : {}), ...(previewAccent ? { accentColor: `#${previewAccent.replace('#', '')}` } : {}) });
 let Scene = UiKitScene;
 const mount = mountApp(document.body, <Scene {...preview(settings.props)} />, {
-  camera: { position: [0, 0, 0.6], near: 0.01, far: 5, perspectiveFov: 38, orthographicHeight: 0.336 },
+  camera: { position: [0, -0.116, 0.9], target: [0, -0.116, 0], near: 0.01, far: 5, perspectiveFov: 38, orthographicHeight: 0.66 },
   runtime: { mapping: { mode: 'world', center: new THREE.Vector3(), scale: 1 }, pointer: false, icon: { create: createIcon } },
 });
 const offSettings = settings.subscribe(props => mount.update(<Scene {...preview(props)} />));

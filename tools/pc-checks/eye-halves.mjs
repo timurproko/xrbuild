@@ -19,10 +19,15 @@ export function decodePng(bytes) {
   }
   if (!header || header.depth !== 8 || ![2, 6].includes(header.color) || header.interlace) throw new Error('only 8-bit RGB or RGBA PNGs are read');
   const { width, height } = header, channels = header.color === 6 ? 4 : 3, stride = width * channels;
-  const raw = inflateSync(Buffer.concat(data)), out = Buffer.alloc(width * height * 4, 255);
+  if (!width || !height) throw new Error('Empty PNG');
+  const size = height * (stride + 1), raw = inflateSync(Buffer.concat(data), { maxOutputLength: size });
+  if (raw.length !== size) throw new Error('Incomplete PNG pixels');
+  const out = Buffer.alloc(width * height * 4, 255);
   const line = Buffer.alloc(stride), previous = Buffer.alloc(stride);
   for (let y = 0; y < height; y++) {
-    const filter = raw[y * (stride + 1)], source = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    const filter = raw[y * (stride + 1)];
+    if (filter > 4) throw new Error('Invalid PNG filter');
+    const source = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
     for (let x = 0; x < stride; x++) {
       const left = x >= channels ? line[x - channels] : 0, up = previous[x], upLeft = x >= channels ? previous[x - channels] : 0;
       const predictor = filter === 1 ? left : filter === 2 ? up : filter === 3 ? (left + up) >> 1
@@ -50,6 +55,25 @@ export function readEyeHalves(bytes, tolerance = 8) {
 }
 
 const near = (value, target) => Math.abs(value - target) <= 40;
+const markerColour = (r, g, b) => near(r, 255) && near(g, 0) && near(b, 255) ? 'magenta'
+  : near(r, 0) && near(g, 255) && near(b, 255) ? 'cyan' : null;
+
+export const VIDEO_EYE_SAMPLE_SIZE = 32;
+/** A small RGB frame: both swatch interiors must agree, not just a pixel of the right colour. */
+export function readVideoEye(rgb) {
+  const size = VIDEO_EYE_SAMPLE_SIZE;
+  if (rgb?.length !== size * size * 3) return null;
+  const swatch = start => {
+    const colours = new Set();
+    for (let y = 5; y < 7; y++) for (let x = start; x < start + 2; x++) {
+      const i = (y * size + x) * 3;
+      colours.add(markerColour(rgb[i], rgb[i + 1], rgb[i + 2]));
+    }
+    return colours.size === 1 ? colours.values().next().value : null;
+  };
+  const first = swatch(5), second = swatch(9);
+  return first === 'magenta' && second === 'cyan' ? 'left' : first === 'cyan' && second === 'magenta' ? 'right' : null;
+}
 /**
  * Where the two test-only eye boxes landed (EYE_MARKER_COLORS in xr-eye-capture.ts: magenta for the left eye, cyan for the right):
  * how many pixels of each colour each half holds. A real left/right route puts magenta only in the left half and cyan only in the right.
@@ -61,8 +85,8 @@ export function readEyeMarkers(bytes) {
     const i = (y * width + x) * 4, r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
     if (rgba[i + 3] < 255) continue;
     const side = x < half ? 'Left' : 'Right';
-    if (near(r, 255) && near(g, 0) && near(b, 255)) found[`magenta${side}`]++;
-    else if (near(r, 0) && near(g, 255) && near(b, 255)) found[`cyan${side}`]++;
+    const colour = markerColour(r, g, b);
+    if (colour) found[`${colour}${side}`]++;
   }
   const routed = found.magentaLeft > 0 && found.cyanRight > 0 && found.cyanLeft === 0 && found.magentaRight === 0;
   const seen = found.magentaLeft + found.cyanRight + found.cyanLeft + found.magentaRight > 0;

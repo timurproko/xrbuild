@@ -31,6 +31,8 @@ export interface UpdateFeaturePorts {
   activationState(): { restarting: boolean; restartPreparing: boolean; restartFailure: string | null; restartFailureCode: 'rebuild-required' | null; appRun: number | null };
   maintenanceActivity(): string[];
   beginRestart(): void;
+  /** The ids of the pages whose event stream is open. */
+  connectedPages?(): string[];
   emit(type: 'update-activation' | 'update-queued', payload: unknown): void;
   startJob(...args: Parameters<JobRunner['start']>): Job;
   jobs: Pick<JobRunner, 'active' | 'wait'>;

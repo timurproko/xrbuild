@@ -775,7 +775,7 @@ async function recorder(t: any, f: Awaited<ReturnType<typeof setup>>, clip: Retu
   const extensions = new PanelExtensions(REPO, home, scope => {
     const cap = f.broker.capability(scope);
     return { recordedInputV1: cap, inputActivityV1: f.broker.activities.capability(scope) };
-  });
+  }, () => home);
   const server = http.createServer((req, res) => { void extensions.handle(req, res).catch(e => { res.writeHead(e.status ?? 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.message })); }); });
   server.listen(0, '127.0.0.1'); await once(server, 'listening'); const origin = `http://127.0.0.1:${(server.address() as any).port}`;
   onTeardown(t, async () => { await extensions.close(); server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); });

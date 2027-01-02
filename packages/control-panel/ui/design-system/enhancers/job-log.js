@@ -72,11 +72,25 @@ export async function readJobLog(origin, job, fallback = '') {
   }
   return current.lines?.length ? current.lines.join('\n') : fallback;
 }
-export function positionActionPill(button, pill) {
+const pillPlaces = new WeakMap();
+/**
+ * Puts an action pill 6 px before its button, centred on the button's row, then runs `after`, a caller's own adjustment.
+ * It is placed in pixels from its host, so a window resize that moves the button along the row would leave it behind:
+ * while it shows, each size change of the host places it again and runs `after` again.
+ */
+export function positionActionPill(button, pill, after) {
   const host = button.parentElement;
   host.classList.add('ds-action-pill-host'); pill.classList.add('ds-action-pill');
-  const box = button.getBoundingClientRect(), parent = host.getBoundingClientRect();
-  pill.style.left = `${box.left - parent.left - 6}px`; pill.style.top = `${box.top - parent.top + box.height / 2}px`;
+  const place = () => {
+    if (!button.isConnected) return;
+    const box = button.getBoundingClientRect(), parent = host.getBoundingClientRect();
+    pill.style.left = `${box.left - parent.left - 6}px`; pill.style.top = `${box.top - parent.top + box.height / 2}px`;
+    after?.(pill);
+  };
+  place();
+  const Observer = host.ownerDocument.defaultView?.ResizeObserver;
+  if (!pillPlaces.has(pill) && Observer) new Observer(() => { if (pill.classList.contains('is-shown')) pillPlaces.get(pill)(); }).observe(host);
+  pillPlaces.set(pill, place);
 }
 const copyTimers = new WeakMap();
 /**
@@ -84,7 +98,7 @@ const copyTimers = new WeakMap();
  * "Copied" status pill, like Hands' Ready label, just before the copy icon; "Copy failed" in the error tone. It is a
  * polite live region, so screen readers hear it too, and fades out after a moment.
  */
-export function showCopyStatus(button, ok = true) {
+export function showCopyStatus(button, ok = true, after) {
   const block = button.closest('.ds-copy-block') ?? button.parentElement;
   let pill = block.querySelector(':scope > .ds-copy-pill');
   if (!pill) {
@@ -93,9 +107,10 @@ export function showCopyStatus(button, ok = true) {
     pill.setAttribute('role', 'status'); pill.setAttribute('aria-live', 'polite');
     block.insertBefore(pill, button);
   }
-  if (!block.classList.contains('ds-copy-block')) positionActionPill(button,pill);
   pill.textContent = ok ? 'Copied' : 'Copy failed';
   pill.classList.toggle('neutral', ok); pill.classList.toggle('err', !ok);
+  // Placed once its words are in, so `after` measures the pill as it will show.
+  if (!block.classList.contains('ds-copy-block')) positionActionPill(button, pill, after);
   pill.classList.add('is-shown');
   clearTimeout(copyTimers.get(block));
   copyTimers.set(block, setTimeout(() => pill.classList.remove('is-shown'), 1800));

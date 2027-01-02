@@ -4636,7 +4636,7 @@ When the front's loaded files are unchanged, the panel SHALL keep its public loo
 
 #### Scenario: Idle restart switches workers
 - **WHEN** a replacement prepares successfully and the old worker becomes idle
-- **THEN** the front drains admitted requests, the old worker releases services and exits, and the replacement activates from its prepared discovery before held requests resume
+- **THEN** the front drains admitted requests except unfinished host status reads held for replay after Update, the old worker releases services and exits, and the replacement activates from its prepared discovery before held requests resume
 - **AND** the existing event stream ends and the page reconnects to the replacement
 
 #### Scenario: Exclusive service cannot close
@@ -7046,3 +7046,57 @@ Every small opener with a chevron, such as Output, Report, Details and Advanced,
 #### Scenario: An opener
 - **WHEN** a row offers Output, Report or Details
 - **THEN** it draws the shared chevron and a capitalised word, closed pointing right and open pointing down
+
+### Requirement: Headset VR Environment control
+
+For a Headset app with Output VR, Build Display SHALL show an Environment section directly under Output with a Color swatch and no View type select. Output MR SHALL hide Environment without discarding the choice. An app saved with an HDR choice by a test build SHALL open as Color.
+
+#### Scenario: Choose a color
+
+- **WHEN** the person picks a color
+- **THEN** it is saved with the app's Headset choices and applies to Run, Build and Publish
+
+#### Scenario: Output MR
+
+- **WHEN** Output is MR
+- **THEN** Environment is hidden and the saved color is kept
+
+### Requirement: Live Environment during a Headset Run
+
+During an eligible Headset Run the panel SHALL apply a Color change from Display without restarting the session, keep the last confirmed color visible, and disable only the swatch with "Refreshing" until a drawn frame confirms it or a concise warning says it could not be confirmed. Build's copy SHALL stay locked while the app runs.
+
+#### Scenario: Stop
+
+- **WHEN** the Run stops
+- **THEN** the saved color applies again
+
+### Requirement: Host status reads do not hold Update handoff
+
+During a warm restart after Update, unfinished host status reads SHALL NOT delay transfer of the old worker's services. Other requests SHALL retain the existing warm-handoff drain and ownership rules.
+
+#### Scenario: An old host status read is still running
+- **WHEN** a warm transfer begins while an old-worker GET /api/host has not committed its response
+- **THEN** the front stops that upstream read and holds the client request until a worker is selected
+- **AND** it reissues the read to the selected worker and sends at most one response
+
+#### Scenario: Transfer does not proceed
+- **WHEN** the handoff returns to the old worker after holding a host status read
+- **THEN** the front reissues the held read to the old worker without dropping or duplicating its response
+
+#### Scenario: Other requests remain protected
+- **WHEN** an admitted request is not an unfinished GET /api/host
+- **THEN** the existing request drain and exclusive service ownership rules continue to apply
+
+#### Scenario: A held client disconnects
+- **WHEN** a client disconnects while its host status read is held for handoff
+- **THEN** the front releases the held request without reissuing it or affecting the transfer
+
+### Requirement: Plugin controls stay usable during a background redraw
+
+On Settings and Plugins, a background redraw SHALL keep a control that is in use, including its open dropdown, menu or dialog. A pending read SHALL leave the normal controls drawn with their last known values. After the interaction, the view SHALL show the latest saved values without losing the choice the person made.
+
+#### Scenario: An inventory read answers while a dropdown is open
+- **GIVEN** a person has opened a dropdown on a plugin card
+- **WHEN** a background read requests a redraw and a different saved value has changed
+- **THEN** the same dropdown stays open and the person can pick an item
+- **AND** the changed value is shown after the dropdown closes, without overwriting it with the old value

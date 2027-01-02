@@ -35,6 +35,9 @@ import type { RunMode, HostStatusLine, ForeignHost, RunState, PreviewRequest, Ru
 import { hostLaunchArgs, SCREENSHOT_TIMEOUT_MS, PLACEMENT_TIMEOUT_MS, PLACEMENT_MARK, PlacementWait, EXIT_ALREADY_RUNNING, parseHostLine, LaunchWait, FIRST_STATUS_TIMEOUT_MS, PAGE_LOAD_GRACE_MS, hostFailureNote, hostLaunchFailure, pageLoadError, type HostFailureNotes } from './host-status.ts';
 import type { AppliedPauseExchange, AppliedPauseRun } from './host-channel.ts';
 import { sendSetView, sendSetCameras, sendSetProjection, sendSetPause, SET_APPLIED_PAUSE, APPLIED_PAUSE_STATUS, appliedPauseAuthority, exchangeAppliedPause, confirmGovernorCommand } from './host-channel.ts';
+import type { HostClip } from './host-video.ts';
+import { HostVideoClips } from './host-video.ts';
+import type { VideoFormat } from './video-formats.ts';
 import { devProcessEnvironment, rawObservationLaunch, freePort, closeUntilGone, httpReady, sleep, taskkill, findHosts } from './host-process.ts';
 export * from './host-status.ts';
 export * from './host-channel.ts';
@@ -289,7 +292,7 @@ export class HostRunner extends EventEmitter {
   headsetReadiness(child: ChildProcess, headset: NonNullable<RunState['headset']>): void {
     if (this.preview !== child || this.previewStopping || this.s.phase === 'stopping') return;
     const before = this.s.headset;
-    if (before?.stage === headset.stage && before.diagnostic === headset.diagnostic && before.pageLoaded === headset.pageLoaded && before.frameReady === headset.frameReady && before.automatic === headset.automatic && before.frameDocument === headset.frameDocument && before.mrFallback === headset.mrFallback && before.vrRecovery === headset.vrRecovery && before.enterBlocked === headset.enterBlocked && before.modeAvailable === headset.modeAvailable && before.modeUnavailableReason === headset.modeUnavailableReason && before.mode?.requestId === headset.mode?.requestId && before.mode?.mode === headset.mode?.mode && before.inputs?.hands === headset.inputs?.hands && before.inputs?.controllers === headset.inputs?.controllers && before.inputs?.tracked === headset.inputs?.tracked && before.frames?.seq === headset.frames?.seq && before.frameDrops?.count === headset.frameDrops?.count) return;
+    if (before?.stage === headset.stage && before.diagnostic === headset.diagnostic && before.pageLoaded === headset.pageLoaded && before.frameReady === headset.frameReady && before.automatic === headset.automatic && before.frameDocument === headset.frameDocument && before.environmentSession === headset.environmentSession && before.environmentPage === headset.environmentPage && before.mrFallback === headset.mrFallback && before.vrRecovery === headset.vrRecovery && before.enterBlocked === headset.enterBlocked && before.modeAvailable === headset.modeAvailable && before.modeUnavailableReason === headset.modeUnavailableReason && before.mode?.requestId === headset.mode?.requestId && before.mode?.mode === headset.mode?.mode && before.inputs?.hands === headset.inputs?.hands && before.inputs?.controllers === headset.inputs?.controllers && before.inputs?.tracked === headset.inputs?.tracked && before.frames?.seq === headset.frames?.seq && before.frameDrops?.count === headset.frameDrops?.count) return;
     this.set({ headset, phase: headset.pageLoaded ? 'running' : 'starting' });
   }
 
@@ -401,6 +404,12 @@ export class HostRunner extends EventEmitter {
         if (shotAt >= 0) {
           if (shotAt > 0) this.onHostLine(line.slice(0, shotAt));
           try { if (line.length - shotAt > 4096) throw new Error(); this.shotAnswered(JSON.parse(line.slice(shotAt + 12))); } catch { /* an unreadable answer ends in the capture's own timeout */ }
+          return;
+        }
+        const videoAt = line.indexOf('@video ');
+        if (videoAt >= 0) {
+          if (videoAt > 0) this.onHostLine(line.slice(0, videoAt));
+          try { if (line.length - videoAt > 4096) throw new Error(); this.videos.answered(JSON.parse(line.slice(videoAt + 7))); } catch { /* an unreadable answer leaves the clip to its own terminal answer */ }
           return;
         }
         const inputAt = line.indexOf('@recorded-input ');
@@ -639,6 +648,34 @@ export class HostRunner extends EventEmitter {
     if (!waiting) return;
     if (answer.ok === true) waiting.resolve(answer.stereo === true);
     else waiting.reject(new Error('The display host could not save its page'));
+  }
+
+  private readonly videos = new HostVideoClips();
+
+  /** Identity of the display host process now running, so a clip can tell its own run from a later one. */
+  videoOwner(): object | null { return this.host; }
+  /** The display host's process id: the writer of a clip, which a recovery must see gone before it touches the file. */
+  videoWriterPid(): number | null { return this.host?.pid ?? null; }
+
+  /** The running display host's own refusal to record (its rendering GPU), apart from there being no host at all. */
+  videoRefusal(): string | null { return this.s.phase === 'running' && this.host ? this.s.status?.videoOff ?? null : null; }
+
+  /** Why the running display host cannot record video, or null when it can. */
+  videoAvailability(): string | null {
+    if (this.s.phase !== 'running' || !this.host) return 'The display host is not running.';
+    if (this.s.status?.videoOff) return this.s.status.videoOff;
+    return this.s.status?.videoCapture === true ? null : 'This display host was built before video recording. Rebuild it to record video.';
+  }
+
+  /**
+   * Has the running display host start writing an MP4 of its page to `file` in `format`: `opened` settles once its encoder accepted
+   * a first real frame, `closed` once the writer is gone.
+   */
+  startHostVideo(file: string, format: VideoFormat, owner: object | null, fileId: string): HostClip {
+    if (owner !== this.host) throw new Error('The run this video was started in has ended');
+    const unavailable = this.videoAvailability();
+    if (unavailable || !this.host) throw new Error(unavailable ?? 'The display host is not running');
+    return this.videos.start(this.host, file, format, fileId);
   }
 
   /**

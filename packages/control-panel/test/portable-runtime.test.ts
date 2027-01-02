@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
-import { createHash } from 'node:crypto';
 import { nativeBuildRootLeak, portableNativeFiles, verifyPortableNativeRuntime } from '../src/portable-native.ts';
 import { PORTABLE_VERIFIER, portableFileLeaks, portableVerificationKey, RootScanPool, rootLeak } from '../src/portable-scan.ts';
-import { REVIEWED_RUNTIME_PATH_HASHES } from '../src/delivery-gates.ts';
+import { REVIEWED_RUNTIME_PATH_HASHES, REVIEWED_SUPPLIER_FILES, supplierScanMatches, type ReviewedSupplierFile } from '../src/delivery-gates.ts';
+import { scanDeliveryFile } from '../src/delivery-scan.ts';
 import { SCAN_WINDOW, scanOverlap } from '../src/portable-scan-worker.ts';
-import { containsProtectedAuthorPath } from '../src/vendor-path-reviews.ts';
+import { containsProtectedAuthorPath, summarizePathFindings } from '../src/vendor-path-reviews.ts';
 import { digest, plainPath } from '../src/package-content.ts';
 
 async function scratch(t: TestContext) {
@@ -145,14 +146,48 @@ test('a reviewed supplier hash still allows its marker-scan path, never a root',
   assert.equal(await portableFileLeaks(file, relative, hash, ['C:/Users/supplier-builder'], undefined, undefined, { [relative]: hash }), true, 'a root blocks reviewed bytes');
 });
 
-test('the verification key a receipt records is the SHA-256 of fixed JSON: the verifier, the roots in their order and the reviewed hashes sorted by path', () => {
-  // The text is written by hand and the hash was computed outside Node (sha256sum and Python hashlib over its UTF-8
-  // bytes). The inputs are chosen to pin the format: roots out of alphabetical order, one with backslashes and a
-  // non-ASCII letter, and a reviewed table given out of path order with its hashes in the opposite order to its paths.
-  const text = String.raw`{"verifier":7,"roots":["D:/Dependencies/third_party","C:\\Users\\Exämple\\checkouts"],"reviewed":[["runtime/dxil.dll","22"],["runtime/libcef.dll","11"]]}`;
-  const expected = 'a592b66e9a69442385bab1deae239d8dc4341905d260f8677f969aefd342f098';
+test('a reviewed supplier record admits only the exact bytes and the exact scan it recorded', async t => {
+  const root = await scratch(t), relative = 'runtime/avformat-63.dll', roots = ['C:/Users/supplier-builder'];
+  const file = path.join(root, 'avformat-63.dll');
+  // One path as a supplier ships it (an SFTP default), plus a PEM header literal of its key parser.
+  const bytes = 'C:/ProgramData/ssh/ssh_config\0-----BEGIN RSA PRIVATE KEY-----\0';
+  await fs.writeFile(file, bytes);
+  const hash = await digest(file), scan = await scanDeliveryFile(file, relative, true, undefined, true, []);
+  assert.equal(scan.paths.length, 1, 'the bytes hold one path finding');
+  const record: ReviewedSupplierFile = { sha256: hash, archive: 'supplier zip', member: 'bin/avformat-63.dll', findings: summarizePathFindings(scan.paths), credentials: scan.credentials, reason: 'test record' };
+  const leaks = (records: Record<string, ReviewedSupplierFile>, from = roots) => portableFileLeaks(file, relative, hash, from, undefined, undefined, {}, records);
+  assert.equal(await leaks({}), true, 'no record: the path blocks');
+  assert.equal(await leaks({ [relative]: record }), false, 'the recorded bytes and findings pass');
+  assert.equal(await leaks({ [relative]: { ...record, findings: { ...record.findings, count: 2 } } }), true, 'another finding count blocks');
+  assert.equal(await leaks({ [relative]: { ...record, findings: { ...record.findings, sha256: '0'.repeat(64) } } }), true, 'another finding digest blocks');
+  assert.deepEqual(scan.credentials.map(match => [match.offset, match.encoding]), [[bytes.indexOf('-----BEGIN'), 'latin1']], 'the scan names where the credential-format literal stands');
+  assert.equal(await leaks({ [relative]: { ...record, credentials: [] } }), true, 'a credential-format literal the record lacks blocks');
+  assert.equal(await leaks({ [relative]: { ...record, credentials: [{ ...record.credentials[0], offset: record.credentials[0].offset + 1 }] } }), true, 'a literal at another place blocks');
+  assert.equal(await leaks({ [relative]: { ...record, credentials: [{ ...record.credentials[0], sha256: '0'.repeat(64) }] } }), true, 'another literal blocks');
+  assert.equal(await leaks({ [relative]: { ...record, sha256: '0'.repeat(64) } }), true, 'other bytes do not inherit the record');
+  await fs.appendFile(file, 'D:/Users/supplier-builder/src/x.c');
+  assert.equal(await portableFileLeaks(file, relative, await digest(file), roots, undefined, undefined, {}, { [relative]: record }), true, 'changed bytes do not inherit the record');
+  // A record made from bytes that also hold a protected root still blocks: the hash and the findings match, the root does not pass.
+  const rooted = path.join(root, 'rooted.dll'), withRoot = `${bytes}${roots[0]}/src/x.c\0`;
+  await fs.writeFile(rooted, withRoot);
+  const rootedScan = await scanDeliveryFile(rooted, relative, true, undefined, true, roots), rootedHash = await digest(rooted);
+  const rootedRecord: ReviewedSupplierFile = { ...record, sha256: rootedHash, findings: summarizePathFindings(rootedScan.paths), credentials: rootedScan.credentials };
+  assert.equal(await portableFileLeaks(rooted, relative, rootedHash, roots, undefined, undefined, {}, { [relative]: rootedRecord }), true, 'a protected root blocks whatever the record says');
+  assert.ok(!Object.hasOwn(REVIEWED_RUNTIME_PATH_HASHES, 'runtime/avcodec-63.dll'), 'no FFmpeg file keeps a whole-file exception');
+});
+
+test('the verification key a receipt records is the SHA-256 of fixed JSON: the verifier, the roots in their order, the reviewed hashes and the supplier records sorted by path', () => {
+  // The text is written by hand and the hash was computed outside Node (Python hashlib over its UTF-8 bytes). The inputs
+  // pin the format: roots out of alphabetical order, one with backslashes and a non-ASCII letter, and reviewed and supplier
+  // tables given out of path order.
+  const text = String.raw`{"verifier":7,"roots":["D:/Dependencies/third_party","C:\\Users\\Exämple\\checkouts"],"reviewed":[["runtime/dxil.dll","22"],["runtime/libcef.dll","11"]],"suppliers":[["runtime/alpha.dll",{"sha256":"aa","archive":"zip one","member":"bin/alpha.dll","findings":{"count":2,"sha256":"bb"},"credentials":[{"offset":5,"encoding":"latin1","sha256":"cc"}],"reason":"first"}],["runtime/omega.dll",{"sha256":"dd","archive":"zip two","member":"bin/omega.dll","findings":{"count":1,"sha256":"ee"},"credentials":[],"reason":"second"}]]}`;
+  const expected = '1dc1009065324454a56699a1c8f1a38014c44688072c2b72d673e49ec45bc555';
   assert.equal(createHash('sha256').update(text, 'utf8').digest('hex'), expected, 'the written text is the one that was hashed');
-  assert.equal(portableVerificationKey(['D:/Dependencies/third_party', 'C:\\Users\\Exämple\\checkouts'], { 'runtime/libcef.dll': '11', 'runtime/dxil.dll': '22' }, 7), expected);
+  const suppliers = {
+    'runtime/omega.dll': { sha256: 'dd', archive: 'zip two', member: 'bin/omega.dll', findings: { count: 1, sha256: 'ee' }, credentials: [], reason: 'second' },
+    'runtime/alpha.dll': { sha256: 'aa', archive: 'zip one', member: 'bin/alpha.dll', findings: { count: 2, sha256: 'bb' }, credentials: [{ offset: 5, encoding: 'latin1' as const, sha256: 'cc' }], reason: 'first' },
+  };
+  assert.equal(portableVerificationKey(['D:/Dependencies/third_party', 'C:\\Users\\Exämple\\checkouts'], suppliers, { 'runtime/libcef.dll': '11', 'runtime/dxil.dll': '22' }, 7), expected);
 });
 
 test('verification skips only files verified with the same path, bytes, roots, reviewed hashes and verifier', async t => {
@@ -162,8 +197,10 @@ test('verification skips only files verified with the same path, bytes, roots, r
   await fs.writeFile(path.join(runtime, 'app-host.exe'), 'host bytes v2');
   // Percent-encoded, so only the root search can find it: the marker scan sees no drive path.
   await fs.writeFile(path.join(runtime, 'dxcompiler.dll'), `supplier ${encodeURIComponent(rootB)}%2Fshader.cc`);
-  const files = await portableNativeFiles(runtime), key = (roots: string[], verifier = PORTABLE_VERIFIER, reviewed: Readonly<Record<string, string>> = REVIEWED_RUNTIME_PATH_HASHES) =>
-    portableVerificationKey(roots, reviewed, verifier);
+  const files = await portableNativeFiles(runtime), key = (roots: string[], verifier = PORTABLE_VERIFIER, reviewed: Readonly<Record<string, string>> = REVIEWED_RUNTIME_PATH_HASHES, suppliers = REVIEWED_SUPPLIER_FILES) =>
+    portableVerificationKey(roots, suppliers, reviewed, verifier);
+  const other = { ...REVIEWED_SUPPLIER_FILES['runtime/avfilter-12.dll'], credentials: [{ offset: 1, encoding: 'latin1' as const, sha256: '0'.repeat(64) }] };
+  assert.notEqual(key([rootA, rootB]), key([rootA, rootB], PORTABLE_VERIFIER, REVIEWED_RUNTIME_PATH_HASHES, { ...REVIEWED_SUPPLIER_FILES, 'runtime/avfilter-12.dll': other }), 'a receipt that differs only in one supplier record has another key');
   const caught = /runtime\/dxcompiler.dll: absolute author\/build path/;
   await assert.rejects(verifyPortableNativeRuntime(runtime, [rootA, rootB]), caught, 'no record: scanned');
   for (const [label, record] of [
@@ -171,6 +208,7 @@ test('verification skips only files verified with the same path, bytes, roots, r
     ['previous verifier version', { check: key([rootA, rootB], PORTABLE_VERIFIER - 1), files }],
     ['newer verifier version', { check: key([rootA, rootB], PORTABLE_VERIFIER + 1), files }],
     ['another reviewed table', { check: key([rootA, rootB], PORTABLE_VERIFIER, {}), files }],
+    ['another supplier record', { check: key([rootA, rootB], PORTABLE_VERIFIER, REVIEWED_RUNTIME_PATH_HASHES, { ...REVIEWED_SUPPLIER_FILES, 'runtime/avfilter-12.dll': other }), files }],
     ['no recorded key', { check: null, files }],
     ['other bytes at the path', { check: key([rootA, rootB]), files: files.map(([relative, hash]): [string, string] => [relative, relative === 'dxcompiler.dll' ? '0'.repeat(64) : hash]) }],
     ['the bytes at another path', { check: key([rootA, rootB]), files: files.map(([relative, hash]): [string, string] => [relative === 'dxcompiler.dll' ? 'vulkan-1.dll' : relative, hash]) }],
@@ -183,4 +221,63 @@ test('verification skips only files verified with the same path, bytes, roots, r
   // A reused file is still re-hashed: bytes that change after planning fail as before.
   await fs.writeFile(path.join(runtime, 'app-host.exe'), Buffer.from(`host ${rootA}/main.cc`, 'utf16le'));
   await assert.rejects(verifyPortableNativeRuntime(runtime, [rootA, rootB], undefined, { check: key([rootA, rootB]), files: clean }), /app-host.exe: absolute author\/build path/, 'a changed executable is scanned');
+});
+
+// A supplier record admits only the exact literals it lists; a differently spelled or extra literal, a changed staged path and a protected root reject, and a file with more literals than the inventory keeps fails closed.
+test('a supplier record rejects an unlisted literal spelling, a changed staged path, and a literal list past the inventory bound', async t => {
+  const root = await scratch(t), relative = 'runtime/avformat-63.dll', roots = ['C:/Users/supplier-builder'];
+  const listed = Buffer.from('C:/ProgramData/ssh/ssh_config\0-----BEGIN RSA PRIVATE KEY-----\0', 'latin1');
+  const file = path.join(root, 'avformat-63.dll');
+  await fs.writeFile(file, listed);
+  const hash = await digest(file), scan = await scanDeliveryFile(file, relative, true, undefined, true, []);
+  const record: ReviewedSupplierFile = { sha256: hash, archive: 'supplier zip', member: 'bin/avformat-63.dll', findings: summarizePathFindings(scan.paths), credentials: scan.credentials, reason: 'test record' };
+  // The literal's place, encoding and digest are stated here, not read back from the scanner under test.
+  const header = '-----BEGIN RSA PRIVATE KEY-----', expected = { offset: 'C:/ProgramData/ssh/ssh_config\0'.length, encoding: 'latin1', sha256: createHash('sha256').update(header, 'latin1').digest('hex') };
+  assert.equal(listed.indexOf(header, 0, 'latin1'), expected.offset);
+  assert.deepEqual(scan.credentials, [expected], 'the scanner reports the one listed literal where it stands');
+  const leaks = (name: string, at = relative) => portableFileLeaks(path.join(root, name), at, hash, roots, undefined, undefined, {}, { [relative]: record });
+  assert.equal(await leaks('avformat-63.dll'), false, 'the listed bytes at the recorded path pass');
+  assert.equal(await leaks('avformat-63.dll', 'runtime/other-63.dll'), true, 'the same bytes at another staged path do not inherit the record');
+  // The same header spelled in UTF-16 stands at another place with another digest: it is not the literal the record lists.
+  const other = path.join(root, 'utf16.dll');
+  await fs.writeFile(other, Buffer.from('-----BEGIN RSA PRIVATE KEY-----', 'utf16le'));
+  const otherHash = await digest(other);
+  assert.equal(await portableFileLeaks(other, relative, otherHash, roots, undefined, undefined, {}, { [relative]: { ...record, sha256: otherHash } }), true, 'a literal the record does not list blocks even when the hash is recorded');
+  // Both gates judge a supplier file by supplierScanMatches (the delivery gate in delivery-gates.ts, the managed activation gate through portableFileLeaks): an extra literal, a protected root or a build-tool marker rejects the file even when its own hash is the recorded one.
+  for (const [label, extra] of [['an extra literal', '\0-----BEGIN EC PRIVATE KEY-----'], ['a protected root', '\0C:/Users/supplier-builder/src/main.cc'], ['a build-tool marker', '\0xrbuild']] as const) {
+    const mutated = path.join(root, 'mutated.dll');
+    await fs.writeFile(mutated, Buffer.concat([listed, Buffer.from(extra, 'latin1')]));
+    const mutatedHash = await digest(mutated), named = { ...record, sha256: mutatedHash };
+    assert.equal(supplierScanMatches(named, await scanDeliveryFile(mutated, relative, true, undefined, true, roots)), false, `the delivery gate's predicate rejects ${label}`);
+    assert.equal(await portableFileLeaks(mutated, relative, mutatedHash, roots, undefined, undefined, {}, { [relative]: named }), true, `the managed gate rejects ${label}`);
+  }
+  const many = path.join(root, 'many.dll');
+  await fs.writeFile(many, Buffer.from(Array.from({ length: 80 }, () => '-----BEGIN RSA PRIVATE KEY-----').join('\0'), 'latin1'));
+  const manyHash = await digest(many), manyScan = await scanDeliveryFile(many, relative, true, undefined, true, []);
+  assert.equal(manyScan.credentials.length, 64, 'the inventory keeps at most 64 matches');
+  const manyRecord: ReviewedSupplierFile = { ...record, sha256: manyHash, findings: summarizePathFindings(manyScan.paths), credentials: manyScan.credentials };
+  assert.equal(await portableFileLeaks(many, relative, manyHash, roots, undefined, undefined, {}, { [relative]: manyRecord }), true, 'a record made from a truncated inventory cannot admit the file');
+});
+
+// Intent (XR2-979 review): the delivery gate itself, on a staged disposable tree, admits the reviewed avfilter bytes at their own path and nothing beside them.
+// The gate reads the reviewed table directly, so an extra match or a changed byte also changes the hash and is refused as unreviewed; the recorded-hash predicate is pinned above.
+test('the delivery gate admits the reviewed supplier file at its staged path, and not a copy elsewhere, with an extra match or under a protected root', async t => {
+  const cached = path.join(REPO, '.cache', 'native-deps', 'ffmpeg', 'bin', 'avfilter-12.dll');
+  const bytes = await fs.readFile(cached).catch(() => null);
+  if (!bytes || createHash('sha256').update(bytes).digest('hex') !== REVIEWED_SUPPLIER_FILES['runtime/avfilter-12.dll'].sha256) return t.skip('the reviewed FFmpeg bytes are not in the cache');
+  const root = await temporaryDirectory(t, { prefix: 'delivery-supplier' });
+  await fs.mkdir(path.join(root, 'runtime'));
+  const stage = async (name: string, content: Buffer) => { await fs.writeFile(path.join(root, 'runtime', name), content); return { [`runtime/${name}`]: createHash('sha256').update(content).digest('hex') }; };
+  const { deliveryFindings } = await import('../src/delivery-gates.ts');
+  const { createVendorReviewContext } = await import('../src/vendor-path-reviews.ts');
+  const declared = await stage('avfilter-12.dll', bytes);
+  assert.deepEqual(await deliveryFindings(root, declared), [], 'the reviewed bytes at the reviewed path pass');
+  const inventoried = (await scanDeliveryFile(cached, 'runtime/avfilter-12.dll', true, undefined, true, [])).paths[0].value;
+  const context = await createVendorReviewContext(root, declared, [], [inventoried]);
+  const protectedFindings = await deliveryFindings(root, declared, 'package', undefined, context);
+  assert.ok(protectedFindings.some(finding => /protected author path|no longer matches/.test(finding.reason)), `an already-inventoried path that is protected is refused: ${JSON.stringify(protectedFindings)}`);
+  await fs.rm(path.join(root, 'runtime', 'avfilter-12.dll'));
+  assert.ok((await deliveryFindings(root, await stage('other-12.dll', bytes))).some(finding => finding.path === 'runtime/other-12.dll'), 'the same bytes at another staged path are refused');
+  await fs.rm(path.join(root, 'runtime', 'other-12.dll'));
+  assert.ok((await deliveryFindings(root, await stage('avfilter-12.dll', Buffer.concat([bytes, Buffer.from('\0-----BEGIN EC PRIVATE KEY-----', 'latin1')])))).length > 0, 'an extra match is refused');
 });

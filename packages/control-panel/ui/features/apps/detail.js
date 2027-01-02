@@ -9,6 +9,7 @@ import { patchRenderIntent, renderIntent } from '../../shared/models/render-sett
 import { GOVERNOR_TUNING } from '../../shared/models/frame-governor-tuning.ts';
 import { onControllerMappingsLoaded } from '../hands/controller-mapping.js';
 import { runGroupValues } from '../../shared/models/run-settings-state.ts';
+import { liveColorDrag } from './detail/live-environment.ts';
 import { logicalInputNames } from '../../shared/models/provider-choice.ts';
 import { handPresetReadiness, handPresetBadge } from '../../shared/models/hand-preset-status.ts';
 import { PLATFORM_SLOT_MAPPING } from '../../shared/models/platform-declarations.ts';
@@ -80,6 +81,8 @@ document.addEventListener('click', (event) => {
   if (!swatch) return;
   const input = swatch.closest('form')?.querySelector(`input[name="${CSS.escape(swatch.dataset.componentColor)}"]`);
   if (!input) return;
+  // Only the Display surface of a running Headset app edits its Environment live; Build's copy never reaches the run.
+  if (input.name === 'environmentColor' && projectRunning(selected()) && projectSurface(selected()) !== 'display') return;
   const show = (color) => { swatch.style.backgroundColor = color; if (inReactRoot(swatch)) swatch.dataset.dsTooltipTitle = color; else swatch.title = color; };
   // While the app runs, dragging recolours it live (play-mode style: temporary run settings, never saved, so Stop
   // restores the saved colour). Updates are throttled to one in flight; the last colour always lands.
@@ -101,9 +104,18 @@ document.addEventListener('click', (event) => {
       sending = false;
     })();
   };
+  // An unset color (the app's own) stays unset until a color is picked: opening and closing changes nothing, and a first black counts.
+  // A live Environment pick belongs to the project, run and page it opened in: after a restart, Stop or a new page it is dropped, never saved.
+  let edited = false;
+  const runAtOpen = projectRunning(selected());
+  const drag = input.name === 'environmentColor' && runAtOpen ? liveColorDrag(selected()) : null;
   openColorPopover(swatch, {
-    value: input.value || '#000000', onInput: (color) => { show(color); live(color); },
-    onClose: (color) => { if (color === input.value) return; input.value = color; show(color); input.dispatchEvent(new Event('change', { bubbles: true })); },
+    value: input.value || '#000000', onInput: (color) => { edited = true; if (!drag) show(color); live(color); drag?.send(color); },
+    onClose: (color) => {
+      if (input.name === 'environmentColor' && (runAtOpen ? !drag?.stillHere() : projectRunning(selected()))) { show(input.value); return; }
+      // A live pick goes through its own channel and never through the saved form; closing without an edit sends nothing, not the unset swatch's black.
+      if (drag) { if (edited) drag.send(color); return; }
+      if (color === input.value || (input.value === '' && !edited)) return; input.value = color; if (!drag) show(color); input.dispatchEvent(new Event('change', { bubbles: true })); },
   });
 });
 

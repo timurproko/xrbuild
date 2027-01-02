@@ -16,10 +16,11 @@ import { renderFaults, renderGaps } from './render-results.mjs';
 import { eyeWidthFaults, eyeWidthGaps, inputsFaults, inputsGaps, presentGaps, shakeSyncGap } from './summaries.mjs';
 import { askDuringReading, askWhileReading } from './observations.mjs';
 import { timelineReading } from './timeline.mjs';
-import { headsetWaitText, StartTimer } from './immersive.mjs';
+import { headsetWaitText, launchHeadset, StartTimer } from './immersive.mjs';
 import { movable } from './next.mjs';
 import { partsFor } from './parts.mjs';
 import { watchSubsteps } from './fixtures/substeps-watch.mjs';
+import { handTable } from './fixtures/hand-table.mjs';
 import { APPEARANCE } from './observations.mjs';
 import { LIVE_STEPS } from './live.mjs';
 
@@ -706,8 +707,8 @@ test('the present check starts the app with the option off, then on, and prints 
 
 // Intent (XR2-968): a Debug Tests check takes a photo and, where the running app offers it, a Hands recording, and says what was stored and whether each opens again.
 // Intent: each result also reaches report.json as a reading saying whether it was stored and opened again, so a take that
-// does not open again reads as failed there (debug-test-outcome.test.ts); the log rounds the take's length and calls the
-// read-back samples preview samples.
+// does not open again reads as failed there (debug-test-outcome.test.ts); the log rounds the take's length and gives the
+// frames the take's frame table holds.
 // The Recorder stand-in answers as the Recorder does: it keeps the take once saved, and only its phase says it records. The
 // take's length is a Hands take's real one, 5.0633 s, and a take the Recorder cannot open answers as its closed Recorder does.
 for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings check stores a photo and ${hands === 'not offered' ? 'says the app offers no Hands recording' : `a Hands recording that ${hands === 'opened' ? 'opens' : 'does not open'} again`}, and reports each`, async t => {
@@ -717,7 +718,8 @@ for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings 
   fs.mkdirSync(path.join(local, 'XRBuild', 'logs'), { recursive: true });
   const calls = [];
   let phase = 'idle', recording = null;
-  const photo = { id: 'photo-1', width: 1920, height: 1080, layout: 'single', platform: 'desktop' };
+  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+  const photo = { id: 'photo-1', width: 1, height: 1, layout: 'single', platform: 'desktop' };
   const take = { id: 'take-1', duration: 5.0633, platform: 'desktop' };
   const server = http.createServer((req, res) => {
     let body = '';
@@ -736,11 +738,11 @@ for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings 
       if (url.pathname === '/api/run') return send({ log: [] });
       if (url.pathname === '/api/screenshots/capture') return send(photo);
       if (url.pathname === '/api/screenshots/list') return send({ screenshots: [photo], capture: { available: true, platform: 'desktop', busy: false } });
-      if (url.pathname === '/api/screenshots/image') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(Buffer.alloc(2048, 1)); }
+      if (url.pathname === '/api/screenshots/image') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(image); }
       if (url.pathname.endsWith('hand-recorder/state')) return send({ entries: recording ? [take] : [], capture: { busy: !!recording?.active, phase: recording ? (recording.active ? 'recording' : 'saved') : 'idle', take: recording ? { id: take.id } : null, targets: [{ headerId: 'h', targetEpoch: 1, eligible: offered, reason: 'This app does not read hands' }] } });
-      if (url.pathname.endsWith('/capture-start')) { recording = { active: true }; return send({}); }
+      if (url.pathname.endsWith('/capture-start')) { recording = { active: true }; return send({ phase: 'recording', take }); }
       if (url.pathname.endsWith('/capture-stop')) { recording = { active: false }; return send({}); }
-      if (url.pathname.endsWith('/skeleton')) return hands === 'opened' ? send({ id: take.id, durationMs: 5063, bones: [], frames: Array(48).fill({ t: 0, hands: [] }), poster: 0 }) : send({ error: 'Recorder is closed' }, 409);
+      if (url.pathname.endsWith('/skeleton')) return hands === 'opened' ? send(handTable(take.id, 5063, Array.from({ length: 304 }, (_, i) => i % 2 ? [21, 20] : [21]))) : send({ error: 'Recorder is closed' }, 409);
       send({ error: `no ${url.pathname}` }, 404);
     });
   });
@@ -753,12 +755,12 @@ for (const hands of ['opened', 'unopened', 'not offered']) test(`the recordings 
   const readings = [];
   const files = await executeCheck({ check: 'recordings', id: 'capture', part: 'capture', platform: 'desktop', app: 'launcher', port: server.address().port, out, render: null, tracking: null, step: null, seconds: null }, { ownedOnly: false, reading: value => readings.push(value) });
   const text = fs.readFileSync(files[0], 'utf8');
-  assert.match(text, /Photo: 1920x1080 single desktop; opened again, 2048 bytes\./);
-  assert.deepEqual(readings[0], { label: 'Photo', stored: true, opened: true, bytes: 2048, width: 1920, height: 1080, layout: 'single', platform: 'desktop' });
+  assert.match(text, /Photo: 1x1 single desktop; opened again, \d+ bytes\./);
+  assert.deepEqual(readings[0], { label: 'Photo', stored: true, opened: true, bytes: image.length, width: 1, height: 1, layout: 'single', platform: 'desktop' });
   if (hands === 'opened') {
-    assert.match(text, /Hands: stored 5\.1 s on desktop; opened again with 48 preview samples over 5\.1 s\./);
+    assert.match(text, /Hands: stored 5\.1 s on desktop; opened again with 304 frames over 5\.1 s\./);
     assert.ok(calls.includes('POST /api/panel-extensions/bundled%3Ahand-recorder/capture-stop'));
-    assert.deepEqual(readings[1], { label: 'Hands recording', stored: true, opened: true, seconds: 5.0633, platform: 'desktop', previewSamples: 48 });
+    assert.deepEqual(readings[1], { label: 'Hands recording', stored: true, opened: true, seconds: 5.0633, platform: 'desktop' });
   } else if (hands === 'unopened') {
     assert.match(text, /Hands: stored 5\.1 s, but it could not be opened again \(.*Recorder is closed\)\./);
     assert.deepEqual(readings[1], { label: 'Hands recording', stored: true, opened: false, seconds: 5.0633, platform: 'desktop', reason: 'POST /api/panel-extensions/bundled%3Ahand-recorder/skeleton answered 409: Recorder is closed' });
@@ -2273,6 +2275,8 @@ async function questPanel(t, { states, again = states, launch, check = 'inputs',
     if (route === `/api/projects/${id}/portable-run` && req.method === 'GET') return send({ platform: 'headset', workingRevision: saved.revision, receipt: { platform: 'headset', revision: saved.revision }, values: saved.values });
     if (route === `/api/projects/${id}/portable-run` && req.method === 'PUT') { saved = { values: body.values, revision: `${saved.revision}+` }; return send({}); }
     if (route?.startsWith('/api/headset/device')) return send(device);
+    // The panel's cancel by attempt; the reservation boundary is covered by the panel tests.
+    if (route === `/api/projects/${id}/headset-run-cancel`) return send({ cancelled: true, started: false, job: null });
     if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
       // A launch after Stop (the test's next part) goes through the same run states again.
       if (stopped) { stopped = false; polls = 0; open = new Promise(resolve => { release = resolve; }); }
@@ -2891,4 +2895,55 @@ test('Headset VR and MR that Play opens in Meta Browser stops before Press Enter
   assert.match(log, /Cable · XR Build Dev · Dev server: skipped, Play opened Meta Browser, and this test measures XR Build Dev only\. XR Build Dev not used: Java JDK is not installed \(Headset setup\)\./);
   assert.doesNotMatch(log, /Press Enter in Meta Browser|Put on the headset/);
   assert.deepEqual(questions, []);
+});
+
+// A headset launch that waits to draw after Next or Stop is cancelled in the panel by its own attempt before the test moves on.
+for (const how of ['Next', 'Stop']) {
+  test(`${how} while the second headset launch waits to draw cancels that attempt in the panel and confirms it before moving on`, async () => {
+    const attempts = [], cancels = [];
+    let drawn = true;
+    const api = async (_port, method, url, body) => {
+      if (url.endsWith('/headset-run') && method === 'POST') { attempts.push(body.attempt); return new Promise(() => {}); }
+      if (url.endsWith('/headset-run-cancel')) { cancels.push(body.attempt); return { cancelled: true, started: false, job: null }; }
+      if (url === '/api/run') return { state: { phase: drawn ? 'running' : 'idle', projectId: 'launcher', startedMs: 1, headset: drawn ? { frameReady: true, frameDocument: 'first', stage: 'immersive' } : undefined }, log: [] };
+      throw new Error(`Unexpected ${method} ${url}`);
+    };
+    const run = { port: 1, id: 'launcher', project: { id: 'launcher' }, waiting() {}, state: async () => ({}) };
+    const first = await launchHeadset(run, { mode: 'dev', connection: 'cable' }, api, async () => {}, undefined, { drawn: 'App open' });
+    assert.equal(first.head.frameDocument, 'first');
+    assert.deepEqual(cancels, [], 'a launch that drew is not cancelled');
+    drawn = false;
+    let polls = 0, moved = false;
+    const sleep = async () => { if (++polls > 2) { if (how === 'Stop') throw new Error('stopped'); moved = true; } };
+    const second = launchHeadset(run, { mode: 'dev', connection: 'cable' }, api, sleep, 'first', { drawn: 'App open', moved: () => moved, settle: async () => {} });
+    if (how === 'Stop') await assert.rejects(second, /stopped/); else assert.equal((await second).head, null);
+    assert.equal(attempts.length, 2);
+    assert.notEqual(attempts[0], attempts[1]);
+    assert.deepEqual(cancels, [attempts[1]], 'only the waiting launch is cancelled, by its own attempt');
+    assert.notEqual(run.launchUnconfirmed, true);
+  });
+}
+
+test('a headset launch the panel does not confirm cancelled is kept as unconfirmed, never reported stopped', async () => {
+  const api = async (_port, method, url) => {
+    if (url.endsWith('/headset-run-cancel')) throw new Error('no answer');
+    if (url.endsWith('/headset-run')) return new Promise(() => {});
+    return { state: { phase: 'idle', projectId: 'launcher' }, log: [] };
+  };
+  const run = { port: 1, id: 'launcher', project: { id: 'launcher' }, waiting() {}, state: async () => ({}) };
+  await assert.rejects(launchHeadset(run, { mode: 'dev', connection: 'cable' }, api, async () => {}, undefined, { drawn: 'App open', moved: () => true, settle: async () => {} }), /could not be cancelled in the panel/);
+  assert.equal(run.launchUnconfirmed, true);
+});
+
+test('a headset launch the panel says already started is left to the owned Stop, not counted as cancelled or as unconfirmed', async () => {
+  let running = false;
+  const api = async (_port, method, url) => {
+    if (url.endsWith('/headset-run-cancel')) { running = true; return { cancelled: false, started: true, job: null }; }
+    if (url.endsWith('/headset-run')) return new Promise(() => {});
+    return { state: { phase: 'idle', projectId: 'launcher' }, log: [] };
+  };
+  const run = { port: 1, id: 'launcher', project: { id: 'launcher' }, waiting() {}, state: async () => ({ projectId: 'launcher', phase: running ? 'running' : 'idle' }) };
+  const result = await launchHeadset(run, { mode: 'dev', connection: 'cable' }, api, async () => {}, undefined, { drawn: 'App open', moved: () => true, settle: async () => {} });
+  assert.equal(result.head, null);
+  assert.notEqual(run.launchUnconfirmed, true);
 });

@@ -840,7 +840,7 @@ test('built Headset Run is Running on page load, gates frames independently, and
   assert.deepEqual(devtools.targets.map(target => target.id), ['keep', 'own']);
   assert.equal((await frame(fixture, page, 'loaded', competing)).status, 404);
   assert.equal((await frame(fixture, page, 'session', competing)).status, 404);
-  assert.deepEqual((await state(fixture)).headset, { stage: 'enter', pageLoaded: true, frameReady: false });
+  { const { environmentPage, ...headset } = (await state(fixture)).headset; assert.deepEqual(headset, { stage: 'enter', pageLoaded: true, frameReady: false, environmentSession: 0 }); assert.equal(environmentPage, document, 'the page that sent Loaded is the one named for Environment'); }
   assert.equal((await state(fixture)).phase, 'running');
   assert.equal(panel.runner.captureState().running, false);
   assert.equal((await frame(fixture, page, 'session', document)).status, 204);
@@ -1241,7 +1241,7 @@ test('real Vite CSS HMR keeps the current XR document; a full reload stays in th
       assert.equal((await frame(fixture, address, 'frame', owner)).status, 404);
       const reloaded = await state(fixture);
       assert.equal(reloaded.phase, 'running');
-      assert.deepEqual(reloaded.headset, { stage: 'enter', pageLoaded: true, frameReady: false });
+      { const { environmentPage, ...headset } = reloaded.headset; assert.deepEqual(headset, { stage: 'enter', pageLoaded: true, frameReady: false, environmentSession: 0 }); assert.equal(environmentPage, await evaluate(`sessionStorage.getItem('app.headset.owner').split(':')[1]`), 'the reloaded page is named for its own browser owner'); }
       await evaluate(`${enter}.click()`);
       await until(async () => (await state(fixture)).headset?.frameReady, 'first XR frame after reload');
       const nextDocument = (await state(fixture)).headset?.frameDocument;
@@ -2074,4 +2074,49 @@ test('a Dev Headset page head carries the chosen Hands preset\'s profile', { tim
   await runtimeRequest(adb, '/__xrb-headset/reload', { cookie: admitted.cookie, body: {} }).catch(() => null);
   await admitted.report('left');
   assert.equal((await stopping).json.phase, 'idle');
+});
+
+// XR2-1370: a test's launch is cancelled by its attempt up to the runner reservation; later, the cancel is not confirmed and Stop ends the Run.
+async function launchWithAttempt(f: Fixture, attempt: string) {
+  const view = await f.client.view('launcher');
+  return f.f.request('POST', '/api/projects/launcher/headset-run', { receipt: view.receipt, mode: 'built', token: 'headset-token-1234567890', connection: 'cable', attempt });
+}
+const cancelAttempt = ({ f }: Fixture, attempt: string) => f.request('POST', '/api/projects/launcher/headset-run-cancel', { attempt });
+
+test('a launch held during preparation and cancelled by its attempt never reserves the runner or opens the app', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  const original = panel.launchDescription.launchManifest.bind(panel.launchDescription);
+  let reached!: () => void, release!: () => void, held = false;
+  const atPreparation = new Promise<void>(resolve => { reached = resolve; }), gate = new Promise<void>(resolve => { release = resolve; });
+  panel.launchDescription.launchManifest = async (...args: unknown[]) => { if (!held) { held = true; reached(); await gate; } return original(...args); };
+  const starting = launchWithAttempt(f, 'attempt-held-preparation');
+  await atPreparation;
+  assert.equal(panel.runner.busy, false, 'preparation has not reserved the runner yet');
+  const answer = await cancelAttempt(f, 'attempt-held-preparation');
+  assert.deepEqual(answer.json, { cancelled: true, started: false, job: null });
+  release();
+  const refused = await starting;
+  assert.equal(refused.status, 409);
+  assert.match(JSON.stringify(refused.json), /cancelled before it started/);
+  assert.equal(panel.runner.busy, false, 'nothing was reserved');
+  assert.equal(panel.previewProjection ?? null, null, 'no preview was set up');
+  assert.equal(launches(adb).length, 0, 'the app was never opened on the headset');
+  assert.equal((await state(f)).phase, 'idle');
+});
+
+test('a cancel that arrives after the runner is reserved is not a confirmed cancel, and Stop is what ends the Run', { timeout: 25_000 }, async t => {
+  const f = await headsetFixture(t), { adb, panel } = f;
+  await withRuntime(f);
+  const opened = nextLaunch(adb), starting = launchWithAttempt(f, 'attempt-after-reservation');
+  await Promise.race([opened, starting.then(result => { throw new Error(`Headset Play answered ${result.status} without opening the test page`); })]);
+  assert.equal(panel.runner.busy, true, 'the runner is reserved once the app opens');
+  const answer = await cancelAttempt(f, 'attempt-after-reservation');
+  assert.equal(answer.json.cancelled, false, 'a reserved launch is not reported as cancelled');
+  assert.equal(answer.json.started, true);
+  assert.equal(launches(adb).length, 1);
+  await stop(f);
+  await until(async () => (await state(f)).phase === 'idle', 'Stop ends the reserved Run');
+  await starting.catch(() => {});
+  assert.equal(panel.runner.busy, false);
 });

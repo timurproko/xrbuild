@@ -2,6 +2,7 @@ import type { ControlOption, RawCall, VoiceControl } from './types.ts';
 import type { VoiceRegistry } from './registry.ts';
 import { normalize } from './validator.ts';
 import { RECENT_WORD } from './vocabulary.ts';
+import { matchFieldPhrase } from './field-phrases.ts';
 
 /**
  * Common commands matched by rules before the commands model is asked. The model alone understood too few sentences, and a
@@ -66,6 +67,8 @@ export function matchFixedPhrase(text: string, registry: VoiceRegistry): RawCall
   for (const part of text.split(SPLIT)) {
     const clause = normalize(part);
     if (!clause) continue;
+    const fieldCalls = matchFieldPhrase(part, registry);
+    if (fieldCalls) { calls.push(...fieldCalls); continue; }
     const call = clauseCall(clause, visible, registry);
     if (!call) return undefined;
     calls.push(call);

@@ -12,11 +12,12 @@ import { installShortcutCapture } from '../../shared/shortcut-ui.ts';
 import { pageLoading } from '../shell/page-loading.js';
 import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, isAgentsPlugin, managerName, managerType, typeLabel, runtimeSettingShown, settingsFilters, shownConfigFields, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.ts';
 import { pluginConfigDrafts, notifyPluginUi, settingsSaving, SETTINGS_SAVING_DELAY_MS } from './plugin-ui.ts';
-import { isAiStorage, readAgentsWorkspace, setAgentsStorageView, setAgentsTab } from './agents/storage-picker.ts';
+import { isAiStorage, linkAgentsView, readAgentsWorkspace } from './agents/storage-picker.ts';
 import { mergePluginAvailability } from './plugin-availability.ts';
 import { rememberPluginSettings, savedPluginSettings } from './settings-snapshot.ts';
 import { extensionAnswered, extensionGap } from '../../shared/extension-availability.js';
 import { mountPluginsPage, showPluginDetail, showPluginList, showPluginSortMenu } from './plugins-page.tsx';
+import { pluginRedraw } from './plugin-redraw.ts';
 import { mountSettingsPage, showSettingsContent, showSettingsFilters } from '../settings/settings-page.tsx';
 import { $, projectUrl, state } from '../apps/core.js';
 import { action, api, ask } from '../apps/api.js';
@@ -125,9 +126,7 @@ async function applyAgentsLink() {
   if (!plugin) return;
   const storage = url.searchParams.get('storage');
   if (isAiStorage(storage)) {
-    const workspace = await readAgentsWorkspace();
-    setAgentsStorageView(workspace, plugin.key, storage);
-    setAgentsTab(workspace, plugin.key, 'settings');
+    linkAgentsView(await readAgentsWorkspace(), plugin.key, storage);
   }
   state.managedId = plugin.id;
   localStorage.setItem('panel.managedPlugin', plugin.id);
@@ -205,7 +204,7 @@ const choiceKey = (plugin: Plugin, setting: PluginSetting) => `${plugin.id}\0${s
 const pluginSettingInput = (setting: PluginSetting, input: HTMLInputElement | HTMLSelectElement) => ({ checked: setting.type === 'boolean' ? (input as HTMLInputElement).checked : false, value: input.value });
 
 /**
- * Asks each shown choice field's plugin for its options once per set of dependency values; the page draws "Loading…"
+ * Asks each shown choice field's plugin for its options once per set of dependency values; the page draws "Refreshing"
  * until the answer arrives and draws again then. A field waiting for its dependency, or of a disabled plugin, asks nothing.
  */
 function prepareChoices(plugins: Plugin[]) {
@@ -250,7 +249,7 @@ function openPluginSortMenu(button: HTMLButtonElement) {
 function selectPlugin(id: string) {
   state.managedId = id;
   localStorage.setItem('panel.managedPlugin', id);
-  renderManagedPlugins();
+  renderManagedPlugins(true, true);
 }
 
 function renderPluginList() {
@@ -294,14 +293,26 @@ function submitPluginConfig(event: FormEvent<HTMLFormElement>, form: HTMLFormEle
   return action(() => whilePluginSaving(form.dataset.pluginConfig!, () => savePluginConfig(form)))();
 }
 
-function renderManagedPlugins(remount = true) {
+let pluginsRedraw: ReturnType<typeof pluginRedraw>, settingsRedraw: ReturnType<typeof pluginRedraw>;
+
+function renderManagedPlugins(remount = true, navigate = false) {
   renderPluginList();
   const p = state.managedPlugins.find((item) => item.id === state.managedId);
-  if (!p) { showPluginDetail(null); return; }
-  const hasSettings = hasPluginSettings(p);
-  if (hasSettings && !p.problem && !pluginPaused(p)) prepareChoices([p]);
-  showPluginDetail({ plugin: p, ctx: pluginContext, hasSettings, actions: detailActions(p) }, remount);
+  if (p && hasPluginSettings(p) && !p.problem && !pluginPaused(p)) prepareChoices([p]);
+  const reset = remount || pluginRemountPending;
+  pluginRemountPending = reset;
+  pluginsRedraw.draw(() => {
+    pluginRemountPending = false;
+    if (!p) { showPluginDetail(null); return; }
+    const detail = $('#plugin-detail');
+    const focused = drawnPlugin === p.id ? focusIn(detail) : null;
+    showPluginDetail({ plugin: p, ctx: pluginContext, hasSettings: hasPluginSettings(p), actions: detailActions(p) }, reset);
+    drawnPlugin = p.id;
+    if (focused && document.activeElement !== focused.element) giveFocusBack(detail, focused);
+  }, navigate);
 }
+
+let pluginRemountPending = false, drawnPlugin: string | undefined;
 
 const APPS_GLYPH = '🎛️';
 
@@ -311,18 +322,13 @@ function selectSettingsFilter(id: string) {
   if (state.settingsFilter === 'all') url.searchParams.delete('module');
   else url.searchParams.set('module', state.settingsFilter);
   history.replaceState(null, '', url);
-  renderGlobalSettings();
+  renderGlobalSettings(true);
 }
 
-function renderGlobalSettings() {
+function renderGlobalSettings(navigate = false) {
   // Provider scans may finish before the requested settings module/preferences arrive.
   // Do not expose default preferences or discard route intent from an incomplete inventory.
   if (!state.settingsReady) return;
-  // A late plugin inventory or a plugin's answer draws the page again, often just after a person chose a Theme or
-  // tabbed into a field: focus goes back to that control. Plugins can share field names, so it is looked for again
-  // in its own module's section only.
-  const content = $('#settings-content');
-  const focusedModule = document.activeElement?.closest<HTMLElement>('#settings-content [data-settings-module]') ?? null, focused = focusIn(focusedModule);
   const { plugins, defaultFilter, ids: filters } = settingsFilters(state.managedPlugins);
   const requestedModule = new URLSearchParams(location.search).get('module');
   // Links from other pages may name a plugin by its origin-qualified key; select that plugin's own entry.
@@ -342,9 +348,15 @@ function renderGlobalSettings() {
   showSettingsFilters({ rows, selected: state.settingsFilter, onSelect: selectSettingsFilter });
   const shownPlugins = state.settingsFilter === 'all' ? plugins : plugins.filter((plugin) => plugin.id === state.settingsFilter);
   prepareChoices(shownPlugins);
-  showSettingsContent({ filter: state.settingsFilter, plugins: shownPlugins, theme: window.xrbTheme.get(), ctx: pluginContext, onConfigSubmit: submitPluginConfig });
-  const redrawnModule = focused && focusedModule && content.querySelector(`[data-settings-module="${CSS.escape(focusedModule.dataset.settingsModule!)}"]`);
-  if (redrawnModule && focused) giveFocusBack(redrawnModule, focused);
+  settingsRedraw.draw(() => {
+    // Plugins can share field names: restore focus only inside the same module.
+    const content = $('#settings-content');
+    const focusedModule = document.activeElement?.closest<HTMLElement>('#settings-content [data-settings-module]') ?? null;
+    const focused = focusIn(focusedModule);
+    showSettingsContent({ filter: state.settingsFilter, plugins: shownPlugins, theme: window.xrbTheme.get(), ctx: pluginContext, onConfigSubmit: submitPluginConfig });
+    const redrawnModule = focused && focusedModule && content.querySelector(`[data-settings-module="${CSS.escape(focusedModule.dataset.settingsModule!)}"]`);
+    if (redrawnModule && focused && document.activeElement !== focused.element) giveFocusBack(redrawnModule, focused);
+  }, navigate);
 }
 
 /** Plugin settings live on both Settings and Plugins: redraw whichever page is open. */
@@ -411,15 +423,18 @@ async function savePluginConfig(form: HTMLFormElement) {
   const group = form.dataset.configGroup ?? '';
   const fields = plugin ? shownConfigFields(plugin).filter((setting) => (setting.shownWhen ?? '') === group) : [];
   if (!plugin || !fields.length || pluginPaused(plugin)) return;
-  // Hidden destinations keep their stored values: only shown fields are sent.
-  const values = Object.fromEntries(fields.map((setting) => [setting.key, configControlValue(setting, pluginSettingInput(setting, form.elements.namedItem(setting.key) as HTMLInputElement | HTMLSelectElement))]));
+  // A deferred redraw may leave a newly shown field off the form. Never submit a value for it.
+  const values = Object.fromEntries(fields.flatMap((setting) => {
+    const input = form.elements.namedItem(setting.key) as HTMLInputElement | HTMLSelectElement | null;
+    return input ? [[setting.key, configControlValue(setting, pluginSettingInput(setting, input))]] : [];
+  }));
   const status = document.getElementById(`plugin-settings-status-${plugin.id}`);
   const showError = (formId: string, message: string) => { const box = document.getElementById(`${formId}-error`); if (box) { box.textContent = message; box.hidden = !message; } };
   const controls = () => [...form.elements] as Array<HTMLInputElement | HTMLButtonElement | HTMLSelectElement | HTMLTextAreaElement | HTMLFieldSetElement>;
   showError(form.id, '');
   controls().forEach((control) => { control.disabled = true; });
   try {
-    const saved = await api<{ values: Record<string, unknown>; revision: string }>('PUT', `/api/plugins/manage/${encodeURIComponent(plugin.id)}/config`, { values, revision: plugin.configRevision });
+    const saved = await api<{ values: Record<string, unknown>; revision: string }>('PUT', `/api/plugins/manage/${encodeURIComponent(plugin.id)}/config`, { values, revision: form.dataset.configRevision ?? plugin.configRevision });
     plugin.configValues = saved.values; plugin.configRevision = saved.revision;
     const draft = { ...pluginConfigDrafts.get(plugin.id) };
     for (const [key, value] of Object.entries(values)) if (draft[key] === value) delete draft[key];
@@ -465,18 +480,16 @@ async function whilePluginSaving(id: string, work: () => Promise<unknown>) {
 
 
 
-async function savePluginSettings(form: HTMLFormElement) {
+async function savePluginSettings(form: HTMLFormElement, input: HTMLInputElement | HTMLSelectElement) {
   const plugin = state.managedPlugins.find((candidate) => candidate.id === form.dataset.pluginSettings);
   const scope = form.dataset.settingsScope;
-  const fields: PluginSetting[] | undefined = scope === 'panelSettings' ? plugin?.panelSettings : plugin?.settings;
-  if (!plugin || pluginPaused(plugin) || !fields || (scope !== 'settings' && scope !== 'panelSettings')) return;
+  const fields = scope === 'panelSettings' ? plugin?.panelSettings : plugin?.settings;
+  const setting: PluginSetting | undefined = fields?.find((field: PluginSetting) => field.key === input.name);
+  if (!plugin || !fields || !setting || !plugin.enabled || pluginPaused(plugin) || (scope !== 'settings' && scope !== 'panelSettings')) return;
   const current = (scope === 'panelSettings' ? plugin.panelValues : plugin.values) ?? {};
-  const values = Object.fromEntries(fields.flatMap((setting: PluginSetting) => {
-    const input = form.elements.namedItem(setting.key) as HTMLInputElement | HTMLSelectElement | null;
-    // The request replaces the runtime settings object; absent controls must not erase saved values.
-    if (!input) return Object.hasOwn(current, setting.key) ? [[setting.key, current[setting.key]]] : [];
-    return [[setting.key, setting.type === 'boolean' ? (input as HTMLInputElement).checked : setting.type === 'number' ? Number(input.value) : input.value]];
-  }));
+  // The form may still show older values. Only the changed field should override the latest saved settings.
+  const value = setting.type === 'boolean' ? (input as HTMLInputElement).checked : setting.type === 'number' ? Number(input.value) : input.value;
+  const values = { ...current, [setting.key]: value };
   form.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input[name],button').forEach((control) => { if (!control.form || control.form === form) control.disabled = true; });
   // The Plugins page's settings card has no status label (Settings has one): save there all the same, without it.
   const statusId = `plugin-settings-status-${plugin.id}`, timerKey = plugin.id;
@@ -487,9 +500,11 @@ async function savePluginSettings(form: HTMLFormElement) {
   try {
     await api('PUT', `/api/plugins/manage/${encodeURIComponent(plugin.id)}`, { [scope]: values });
     clearTimeout(pluginSettingsTimers.get(timerKey));
-    if (scope === 'panelSettings') plugin.panelValues = values;
-    else {
-      plugin.values = values;
+    const latest = state.managedPlugins.find(candidate => candidate.id === plugin.id);
+    const key = scope === 'panelSettings' ? 'panelValues' : 'values';
+    plugin[key] = values;
+    if (latest && latest !== plugin) latest[key] = { ...latest[key], [setting.key]: value };
+    if (scope === 'settings') {
       if (plugin.config?.some((setting: PluginSetting) => setting.shownWhen)) {
         // A destination opened or closed: reload its ready/not configured state and redraw (drafts are kept).
         await loadManagedPlugins().catch(() => {});
@@ -545,8 +560,8 @@ export async function showPage(page: string) {
   $('#panel-menu-button').textContent = title;
   syncPanelIdentity();
   renderPanelNavigation();
-  if (page === 'plugins') { syncPluginServicesToast(state.pluginServices); renderManagedPlugins(); scrollTo(0, 0); }
-  else if (page === 'settings') { renderGlobalSettings(); scrollTo(0, 0); }
+  if (page === 'plugins') { syncPluginServicesToast(state.pluginServices); renderManagedPlugins(true, true); scrollTo(0, 0); }
+  else if (page === 'settings') { renderGlobalSettings(true); scrollTo(0, 0); }
   else {
     renderProjects(); renderDetail(true); syncEmptyProjectUi();
     scrollTo(0, state.dashboardScroll);
@@ -569,7 +584,11 @@ function syncPanelIdentity() {
 async function onSettingsChange(event: Event) {
   const target = event.target as HTMLInputElement | HTMLSelectElement;
   const form = target.closest?.<HTMLFormElement>('form[data-plugin-settings]');
-  if (form && target.form === form) return whilePluginSaving(form.dataset.pluginSettings!, () => savePluginSettings(form));  // not a configuration field inside a destination row
+  // A configuration field inside a destination row does not belong to the runtime form.
+  if (form && target.form === form) {
+    const redraw = state.page === 'plugins' ? pluginsRedraw : settingsRedraw;
+    return redraw.save(() => whilePluginSaving(form.dataset.pluginSettings!, () => savePluginSettings(form, target)));
+  }
   // A committed configuration field saves at once through its group's form, so the spinner and errors match a Save.
   const config = target.form?.dataset?.configGroup !== undefined ? target.form : null;
   if (config) return config.requestSubmit();
@@ -582,8 +601,11 @@ export function init() {
 
 pluginSortMenu = $('#plugin-sort-menu');
 
-mountPluginsPage({ nav: $('#plugin-nav'), detail: $('#plugin-detail'), sortMenu: pluginSortMenu });
-mountSettingsPage({ nav: $('#settings-nav'), content: $('#settings-content') });
+const detail = $('#plugin-detail'), content = $('#settings-content');
+pluginsRedraw = pluginRedraw(detail);
+settingsRedraw = pluginRedraw(content);
+mountPluginsPage({ nav: $('#plugin-nav'), detail, sortMenu: pluginSortMenu });
+mountSettingsPage({ nav: $('#settings-nav'), content });
 
 pluginSortMenu.addEventListener('keydown', (event: KeyboardEvent) => {
   if (event.key === 'Tab') dismissPluginSort();
