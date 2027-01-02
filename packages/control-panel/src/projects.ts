@@ -13,7 +13,7 @@ import { removeHeldFolder } from './held-folder.ts';
 import { log } from './env.ts';
 import { checkedDomain } from './package-storage.ts';
 import { appSettingSectionErrors, type AppSettingSection } from '../ui/shared/models/app-setting-sections.ts';
-import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isPointerColor, isPointerDotStyle, POINTER_DOT_STYLES, resolvePointerLook, type PointerLook, isCursorStyle, isStoredCursorScale, isQualityPreset, renderingChoiceErrors, selectRendering, type RenderingChoice } from '@app/runtime';
+import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isPointerColor, isPointerDotStyle, POINTER_DOT_STYLES, resolvePointerLook, type PointerLook, isCursorStyle, isStoredCursorScale, isQualityPreset, renderingChoiceErrors, selectRendering, type RenderingChoice, isEnvironmentColor, resolveEnvironment, type EnvironmentChoice } from '@app/runtime';
 import { componentMetadataErrors, type ComponentMetadata } from '@app/runtime/core';
 
 import { appActionsErrors, appSettingDeclarationErrors, appSettingValueErrors, isControllerSchemaId, type AppControllerAction, type AppSetting, type AppSettingValues } from '@app/runtime';
@@ -140,21 +140,37 @@ export interface HeadsetSettings {
   controllerRay?: boolean;
   /** the ray's colour and the dot's look; each field unset reads as today's look (`DEFAULT_POINTER_LOOK`) */
   pointer?: Partial<PointerLook>;
+  /** the Color VR shows behind the app when it sets no background of its own; unset is the app's own look */
+  environment?: StoredEnvironment;
   /** what the session shows behind the app: `mr` (unset) the room when the browser can, or `vr` the app's own background */
   mode?: HeadsetMode;
 }
+/** The saved Headset Environment. An earlier build also saved a View type and an HDR preset; they are accepted and read as Color. */
+export interface StoredEnvironment { color?: string; view?: string; preset?: string }
 export const HEADSET_MODES = ['vr', 'mr'] as const;
 export type HeadsetMode = typeof HEADSET_MODES[number];
 export const CONTROLLER_MODES = ['realistic', 'simple', 'off'] as const;
 export type ControllerModelsMode = typeof CONTROLLER_MODES[number];
-export interface HeadsetInputs { hands: boolean; controllers: boolean; handRay: boolean; controllerModels: ControllerModelsMode; mode: HeadsetMode; pointer: PointerLook;
+export interface HeadsetInputs { environment?: EnvironmentChoice; hands: boolean; controllers: boolean; handRay: boolean; controllerModels: ControllerModelsMode; mode: HeadsetMode; pointer: PointerLook;
   /** present only as `false`: a realistic model without its ray */
   controllerRay?: false }
 /** The headset inputs of an app: hands, controllers and a model's ray on unless `false`, the hand ray off unless `true`, realistic controller models unless set. */
 export function headsetInputsOf(m: Pick<Manifest, 'headset'>): HeadsetInputs {
   const mode = m.headset?.controllerModels;
   return { hands: m.headset?.hands !== false, controllers: m.headset?.controllers !== false, handRay: m.headset?.handRay === true,
-    controllerModels: mode && CONTROLLER_MODES.includes(mode) ? mode : 'realistic', ...(m.headset?.controllerRay === false ? { controllerRay: false as const } : {}), mode: m.headset?.mode === 'vr' ? 'vr' : 'mr', pointer: resolvePointerLook(m.headset?.pointer) };
+    controllerModels: mode && CONTROLLER_MODES.includes(mode) ? mode : 'realistic', ...(m.headset?.controllerRay === false ? { controllerRay: false as const } : {}), mode: m.headset?.mode === 'vr' ? 'vr' : 'mr', pointer: resolvePointerLook(m.headset?.pointer),
+    ...(resolveEnvironment(m.headset?.environment) ? { environment: resolveEnvironment(m.headset?.environment) } : {}) };
+}
+
+/** Each stored field of `headset.environment` with the reason it is refused; a View type or preset from an earlier build is accepted and ignored. */
+export function environmentErrors(value: unknown): [string, string][] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return [['', 'headset.environment must be an object']];
+  const out: [string, string][] = [];
+  for (const [key, v] of Object.entries(value)) {
+    if (key === 'color') { if (!isEnvironmentColor(v)) out.push([key, 'headset.environment.color must be a colour like #ffffff']); }
+    else if (key !== 'view' && key !== 'preset') out.push([key, `headset.environment.${key} is not an environment setting`]);
+  }
+  return out;
 }
 
 /** Each stored field of `headset.pointer` with the reason it is refused; an unknown field is refused too. */
@@ -228,8 +244,9 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
       if (k === 'browser' || k === 'runtime') continue; // Old launch preferences are ignored; there is no app-level browser choice.
       if (k === 'controllerModels') { if (!CONTROLLER_MODES.includes(h[k] as ControllerModelsMode)) err(`headset.${k}`, `headset.${k} must be one of ${CONTROLLER_MODES.join(', ')}`); }
       else if (k === 'mode') { if (!HEADSET_MODES.includes(h[k] as HeadsetMode)) err(`headset.${k}`, `headset.${k} must be one of ${HEADSET_MODES.join(', ')}`); }
+      else if (k === 'environment') environmentErrors(h[k]).forEach(([field, message]) => err(`headset.environment.${field}`.replace(/\.$/, ''), message));
       else if (k === 'pointer') pointerErrors(h[k]).forEach(([field, message]) => err(`headset.pointer.${field}`, message));
-      else if (k !== 'hands' && k !== 'controllers' && k !== 'handRay' && k !== 'controllerRay') err(`headset.${k}`, `headset.${k} is not a headset setting; use hands, controllers, handRay, controllerModels, controllerRay, mode or pointer`);
+      else if (k !== 'hands' && k !== 'controllers' && k !== 'handRay' && k !== 'controllerRay') err(`headset.${k}`, `headset.${k} is not a headset setting; use hands, controllers, handRay, controllerModels, controllerRay, mode, pointer or environment`);
       else if (typeof h[k] !== 'boolean') err(`headset.${k}`, `headset.${k} must be true or false`);
     }
   }

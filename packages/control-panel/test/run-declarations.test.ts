@@ -45,7 +45,7 @@ test('the public Headset declaration gives the base Headset fields and is admitt
     ['controllerRay', 'Controller ray', 'switch', true], ['dev', 'Dev server', 'switch', false]]);
   assert.deepEqual(d[3].options, [['off', 'Off'], ['simple', 'Simple ray'], ['realistic', 'Realistic']], 'Off first');
   assert.deepEqual([d[0].label, d[0].default, d[0].options], ['Output', 'mr', [['mr', 'MR'], ['vr', 'VR']]], 'MR then VR, MR by default');
-  assert.equal(HEADSET_DECLARATION.parameters.find(p => p.id === 'mode')!.tooltip, "VR uses the app's background. MR shows your room behind the app when the headset browser supports it.");
+  assert.equal(HEADSET_DECLARATION.parameters.find(p => p.id === 'mode')!.tooltip, "VR uses the app's own background, or the Environment you choose when the app sets none. MR shows your room behind the app when the headset browser supports it.");
   assert.deepEqual(HEADSET_DECLARATION.tabs.map(t => t.feature), ['pointer', 'hands', 'controller-left', 'controller-right'], 'a headset has a Pointer tab for its rays; it tracks hands itself, so its Hands tab holds the preset layers');
   assert.deepEqual(HEADSET_DECLARATION.capabilities, {}, 'no Debug overlay on Headset');
   const workspaceCopy = admitRunDeclaration(HEADSET_RUN, { pluginKey: 'workspace:platform-headset', platform: 'headset', where: 'workspace:platform-headset' });

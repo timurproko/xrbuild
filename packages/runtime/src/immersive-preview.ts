@@ -1,6 +1,6 @@
 import { showHeadsetEnded } from './headset-ended.ts';
 
-type Report = 'unsupported' | 'rejected' | 'reenter-blocked' | 'renderer' | 'xr-requested' | 'session' | 'frame' | 'exited' | 'mr-fallback' | 'mr-active' | 'vr-recovery' | 'mode-available' | 'mode-opt-out' | 'mode-no-ar' | `diagnostic:${string}` | `inputs:${number}:${number}:${number}` | `mode:${'mr' | 'vr'}:${string}` | `frames:${string}`;
+type Report = 'unsupported' | 'rejected' | 'reenter-blocked' | 'renderer' | 'xr-requested' | 'session' | 'frame' | 'exited' | 'mr-fallback' | 'mr-active' | 'vr-recovery' | 'mode-available' | 'mode-opt-out' | 'mode-no-ar' | `diagnostic:${string}` | `inputs:${number}:${number}:${number}` | `mode:${'mr' | 'vr'}:${string}` | `frames:${string}` | `environment:${string}`;
 
 const loopback = (url: URL) => url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) && !!url.port && !url.username && !url.password;
 
@@ -26,6 +26,8 @@ const TAB_OWNER = 'app.headset.owner';
 
 class ManualImmersivePreview {
   private readonly id: string;
+  /** The document's own name, which the panel compares with the page it accepted (see `watchHeadsetPointer`). */
+  get pageId(): string { return this.id; }
   private previous: string | null = null;
   private until = 0;
   private stopped = false;
@@ -41,6 +43,8 @@ class ManualImmersivePreview {
   private endSession: () => Promise<void> = async () => {};
   private onEnded = () => {};
   private onLapse = () => {};
+  /** The host's answer to a report of a drawn Environment: counted (204) or refused (205). A refusal does not end the page. */
+  outcome: (stage: string, accepted: boolean) => void = () => {};
   private leave = () => { void this.end(true, true, CLOSE_GRACE_MS); };
 
   private readonly endpoint: URL | null;
@@ -124,9 +128,13 @@ class ManualImmersivePreview {
         }, Math.max(0, this.until - Date.now()));
         this.changed();
         while (this.reports.length && this.usable()) {
-          const report = await this.send(this.reports[0]!);
-          if (report.status !== 204) { void this.end(true, false, CLOSE_GRACE_MS); return; }
-          this.reports.shift();
+          const sending = this.reports[0]!, report = await this.send(sending);
+          const environment = sending.startsWith('environment:');
+          if (report.status !== 204 && !(environment && report.status === 205)) { void this.end(true, false, CLOSE_GRACE_MS); return; }
+          if (environment) this.outcome(sending, report.status === 204);
+          // The one that was sent: a newer histogram may have replaced it in the queue meanwhile, and the next report must stay.
+          const at = this.reports.indexOf(sending);
+          if (at >= 0) this.reports.splice(at, 1);
         }
       } else if (response.status !== 409 && !(this.claimed && response.status >= 500)) {
         // A refusal (the run ended or the page was replaced) ends the page. A gateway that cannot reach the panel answers 5xx, as a dropped link does.

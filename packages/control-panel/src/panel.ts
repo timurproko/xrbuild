@@ -696,7 +696,7 @@ export class Panel {
     this.settingsFeature = new SettingsService({
       core: repo, workspace, projects,
       runningManifest: project => this.launchDescription.runningManifest(project),
-      run: () => { const state = this.runner.state(); return { busy: this.runner.busy, projectId: state.projectId, startedMs: state.startedMs, phase: state.phase, frameDocument: state.headset?.frameReady ? state.headset.frameDocument : undefined }; },
+      run: () => { const state = this.runner.state(); return { busy: this.runner.busy, projectId: state.projectId, startedMs: state.startedMs, phase: state.phase, frameDocument: state.headset?.frameReady ? state.headset.frameDocument : undefined, environmentOutput: state.headset?.frameReady && state.headset.frameDocument ? `${state.headset.mode?.requestId ?? ''}:${state.headset.environmentSession ?? 0}` : undefined, nativeOutput: state.headset?.modeAvailable === false && (state.headset.modeUnavailableReason === 'recovery' || state.headset.modeUnavailableReason === 'no-ar') }; },
       previewScope: () => { const preview = this.previewProjection; return preview ? { token: preview.token, session: preview.session, route: preview.route } : null; },
       nativeRunId: () => this.nativeHandPolicy !== null && this.liveHands ? this.liveHands.envelope.runId : null,
       isHeadsetRun: projectId => !!this.previewProjection?.headset && this.previewProjection.projectId === projectId,
@@ -1888,6 +1888,7 @@ export class Panel {
    * starts (keyed by project and run start). Delivery of each kind reads its part through `runtimeSettings`.
    */
   runtimeSettings(projectId: string): RuntimeSettings | null { return this.settingsFeature.runtimeSettings(projectId); }
+  environmentOutput(projectId: string): string | null { return this.settingsFeature.environmentOutput(projectId); }
   /**
    * A temporary change for one run (PUT runtime-settings): `run` names the run it was made in (its start time). It
    * applies to that run only and is never saved; once that run has ended, or another has started, it is refused, so an
@@ -1904,15 +1905,17 @@ export class Panel {
     this.settingsFeature.outputLog.pageStatus(age, hidden === '1');
   }
   /** What a running headset page reads live (GET /api/headset-pointer): this run's temporary choices over what it was admitted with. */
-  headsetPointer(p: Project): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; controllerRay: boolean; handRay: boolean; pointer: PointerLook; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string }; capture?: { requestId: string } } | null {
+  headsetPointer(p: Project, page: string | null = null): { hands: boolean; controllers: boolean; controllerModels: ControllerModelsMode; controllerRay: boolean; handRay: boolean; pointer: PointerLook; mode?: { requestId: string; mode: 'mr' | 'vr' }; modeProbe?: { requestId: string }; capture?: { requestId: string }; environmentSession?: number; environmentPage?: string; environment?: { requestId: string; color: string; remainingMs: number }; environmentConfirmed?: { requestId: string; color: string } } | null {
     const admitted = this.previewProjection?.headset?.inputs;
     if (!admitted || this.previewProjection?.projectId !== p.id) return null;
     const live = this.runtimeSettings(p.id)?.headset ?? {}, look = resolvePointerLook({ ...admitted.pointer, ...live.pointer });
     const state = this.runner.state(), document = state.phase === 'running' ? state.headset?.frameDocument : undefined;
+    // The Environment part belongs to the page that asked: the one this run's host accepted now, not a page it replaced or one that has not claimed yet.
+    const ownPage = !!page && state.headset?.environmentPage === page;
     this.settingsFeature.outputLog.observeDocument(document);
     if (live.mode && live.mode.document === document) this.settingsFeature.outputLog.read(live.mode.requestId, document);
     return { hands: live.hands ?? admitted.hands, controllers: live.controllers ?? admitted.controllers, controllerModels: live.controllerModels ?? admitted.controllerModels,
-      controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}) };
+      controllerRay: live.controllerRay ?? admitted.controllerRay !== false, handRay: live.handRay ?? admitted.handRay, pointer: look, ...(live.mode && live.mode.document === document ? { mode: { mode: live.mode.mode, requestId: live.mode.requestId } } : {}), ...(live.modeProbe && live.modeProbe.document === document ? { modeProbe: { requestId: live.modeProbe.requestId } } : {}), ...(this.headsetEyes.requestId ? { capture: { requestId: this.headsetEyes.requestId } } : {}), ...(ownPage && live.environment && document && live.environment.document === document && this.environmentLive(p.id, live.environment) ? { environment: { requestId: live.environment.requestId, color: live.environment.color, remainingMs: this.settingsFeature.environmentRemaining(live.environment) } } : {}), ...(ownPage ? { environmentPage: page!, environmentSession: state.headset?.environmentSession ?? 0 } : {}), ...(ownPage && live.confirmedEnvironment && document && live.confirmedEnvironment.document === document ? { environmentConfirmed: { requestId: live.confirmedEnvironment.requestId, color: live.confirmedEnvironment.color } } : {}) };
   }
   setRuntimeSettings(projectId: string, values: RuntimeSettings): RuntimeSettings { return this.settingsFeature.setRuntimeSettings(projectId, values); }
 
@@ -2247,9 +2250,22 @@ export class Panel {
   private retireHeadset: (() => void) | null = null;
   private retryHeadsetTab: (() => Promise<unknown>) | null = null;
 
+  /** An unconfirmed Environment request is served, drawn and confirmed only in the Output and session it was made in, and only for its lifetime. */
+  environmentLive(projectId: string, request: { output?: string; sent?: number }): boolean { return this.settingsFeature.environmentLive(projectId, request); }
+
   headsetFrame(origin: string, input: HeadsetReport | null): number {
     const result = this.headsetStartup?.receive(origin, input) ?? 404;
     if (result !== 204 || typeof input?.stage !== 'string') return result;
+    const environmentSeen = /^environment:([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}):ok$/i.exec(input.stage);
+    if (environmentSeen) {
+      const environmentProject = this.previewProjection?.projectId, current = environmentProject ? this.runtimeSettings(environmentProject)?.headset : undefined;
+      const state = this.runner.state(), frame = state.phase === 'running' ? state.headset?.frameDocument : undefined;
+      // A report the host already counted (its answer was lost and the page retried) keeps that answer.
+      if (environmentProject && frame && current?.confirmedEnvironment?.requestId === environmentSeen[1] && current.confirmedEnvironment.document === frame) return result;
+      if (environmentProject && current?.environment && frame && current.environment.document === frame && current.environment.requestId === environmentSeen[1] && this.environmentLive(environmentProject, current.environment)) { this.setRuntimeSettings(environmentProject, { headset: { ...current, confirmedEnvironment: current.environment } }); return result; }
+      // The page learns from the report itself that this draw did not count (205), so it need not wait for a poll; it does not end the run.
+      return 205;
+    }
     const seen = /^mode:(mr|vr):([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.exec(input.stage);
     const projectId = this.previewProjection?.projectId;
     if (!seen || !projectId) return result;

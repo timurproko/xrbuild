@@ -14,6 +14,7 @@ import { servicesOf, withKnownServices } from '../../shared/models/known-service
 import { serialReads } from '../../shared/models/serial-reads.ts';
 import { redrawSettingsCard } from './run-params.js';
 import { observeLiveMode } from './detail/live-mode.ts';
+import { observeLiveEnvironment } from './detail/live-environment.ts';
 
 
 
@@ -485,6 +486,7 @@ export async function loadRun() {
   if (state.run !== run || state.status !== status) return;
   state.run = r?.state ?? null;
   observeLiveMode(state.run);
+  observeLiveEnvironment(state.run);
   state.status = state.run?.status ?? null;
   // Opened on an app that is already drawing: its rates are settled, show them at once.
   state.statsSince = state.status?.pageFps > 0 ? performance.now() - STATS_SETTLE_MS : null;

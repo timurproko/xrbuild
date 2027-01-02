@@ -10,7 +10,7 @@ import { ArrowRight } from 'lucide';
 import { Segmented } from '../src/segmented.ts';
 import { Slider } from '../src/slider.ts';
 import { Label } from '../src/label.ts';
-import { GlassCard, OptionTiles, StepBar, Stepper, Swatches, TextField } from '../src/index.ts';
+import { GlassCard, Keyboard, OptionTiles, StepBar, Stepper, Swatches, TextField } from '../src/index.ts';
 import { setMuted } from '../src/sound.ts';
 import { Switch } from '../src/switch.ts';
 import { Trackball } from '../src/trackball.ts';
@@ -824,6 +824,65 @@ test('text field: a focused field takes the keyboard (type, Backspace, Shift+Ent
   } finally { [g.addEventListener, g.removeEventListener] = saved; }
 });
 
+// ---- on-screen keyboard ------------------------------------------------------------------------
+
+function keyboardBoard(headset: boolean) {
+  const field = new TextField({ title: 'Name' });
+  const kb = new Keyboard({ presenting: () => headset, tilt: 0 });
+  const { ix, frame } = board(kb);
+  const run = (hands: SceneHand[] = []) => { frame(hands); field.update(1 / 60); };
+  for (let i = 0; i < 40; i++) run();
+  return { field, kb, ix, run };
+}
+const keyAt = (kb: Keyboard, id: string) => {
+  const key = (kb as unknown as { keys: { id: string; cap: THREE.Object3D }[] }).keys.find(k => k.id === id)!;
+  return key.cap.position;
+};
+
+test('keyboard: never shown on a desktop; shown in a headset only while a field has the focus, and hidden again when it is left', () => {
+  const desktop = keyboardBoard(false);
+  desktop.field.focus();
+  for (let i = 0; i < 60; i++) desktop.run();
+  assert.equal(desktop.kb.visible, false);
+  desktop.field.blur(); desktop.field.dispose();
+  const headset = keyboardBoard(true);
+  assert.equal(headset.kb.visible, false, 'no field, no keyboard');
+  headset.field.focus();
+  for (let i = 0; i < 60; i++) headset.run();
+  assert.equal(headset.kb.visible, true);
+  headset.field.blur();
+  for (let i = 0; i < 90; i++) headset.run();
+  assert.equal(headset.kb.visible, false);
+  headset.field.dispose();
+});
+
+test('keyboard: a hand poke and a controller ray each type a letter, and Done leaves the field', () => {
+  const { field, kb, ix, run } = keyboardBoard(true);
+  const got = events(field, ['change', 'close']);
+  field.focus();
+  for (let i = 0; i < 60; i++) run();
+  const a = keyAt(kb, '10'), s = keyAt(kb, '11');
+  const tip = (p: THREE.Vector3, z: number) => hand(1, { tip: [p.x, p.y, z] });
+  run([tip(a, 0.08)]); run([tip(a, 0.006 - 0.005)]); run([tip(a, 0.08)]);
+  assert.equal(field.value, 'a');
+  ix.rayMove(CTRL, rayAt(s.x, s.y)); run();
+  assert.ok(ix.rayDown(CTRL, rayAt(s.x, s.y))); run(); ix.rayUp(CTRL); run();
+  assert.equal(field.value, 'as');
+  assert.deepEqual(got.map(e => `${e.type}:${e.detail.source}`), ['change:hand', 'change:controller']);
+  // Shift types one capital; 123 shows digits; Backspace deletes.
+  kb.press('shift'); kb.press('11'); assert.equal(field.value, 'asS');
+  kb.press('layer'); kb.press('00'); assert.equal(field.value, 'asS1');
+  kb.press('back'); assert.equal(field.value, 'asS');
+  const done = keyAt(kb, 'done');
+  ix.rayMove(CTRL, rayAt(done.x, done.y)); run();
+  assert.ok(ix.rayDown(CTRL, rayAt(done.x, done.y))); run(); ix.rayUp(CTRL); run();
+  assert.equal(field.focused, false);
+  assert.equal(got.at(-1)!.type, 'close');
+  for (let i = 0; i < 90; i++) run();
+  assert.equal(kb.visible, false);
+  field.dispose();
+});
+
 test('swatches and option tiles: one picked, announced by its value; a disabled control ignores input but code and voice may still pick', () => {
   const swatches = new Swatches('Color', [{ value: 'red', label: 'Red', color: '#d9443b' }, { value: 'gold', label: 'Gold', color: '#d8a93b' }, { value: 'blue', label: 'Blue', color: '#4a7dff' }], 0);
   const seen = events(swatches, ['change']);
@@ -860,6 +919,12 @@ test('step bar: reached steps go back when pressed, the current and later ones d
   bar.setEnabled(false);
   bar.go(0, 'hand');
   assert.equal(seen.length, 1);
+  const locked = new StepBar(['Gift', 'Card', 'Done'], { lockAtEnd: true });
+  locked.set(2, 2);
+  assert.deepEqual([0, 1, 2].map((i) => locked.canGo(i)), [false, false, false], 'a finished flow cannot go back when the app locks the bar at its end');
+  locked.set(1, 2);
+  assert.equal(locked.canGo(0), true);
+  locked.dispose();
   const stepper = new Stepper('Quantity', 2, 1, 3);
   const changes = events(stepper, ['change']);
   stepper.set(3, 'mouse'); stepper.set(4, 'mouse'); stepper.set(0, 'voice');

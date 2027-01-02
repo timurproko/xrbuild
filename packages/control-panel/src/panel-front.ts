@@ -25,6 +25,7 @@ export function createPanelFront(port: number) {
   /** Requests waiting for a panel; `answer` is how a press is told it was not started when none will come. */
   const waiting = new Set<{ run: (port: number) => void; answer?: () => Promise<void> }>();
   const upgrades = new Set<Duplex>();
+  const hostReads = new Set<() => void>();
   const events = new EventEmitter();
   let inFlight = 0;
   const drained = new Set<(complete: boolean) => void>();
@@ -42,27 +43,46 @@ export function createPanelFront(port: number) {
     if (backend !== null) return run(backend);
     const held = { run, answer };
     waiting.add(held);
-    closed(() => waiting.delete(held));
+    closed(() => { if (waiting.delete(held)) events.emit('unqueued'); });
     events.emit('queued');
   }
   const server = http.createServer((req, res) => {
     // A read needs no answer when the front closes: the page reads again from the panel that comes back.
     const answer = ['GET', 'HEAD', 'OPTIONS'].includes(req.method ?? 'GET') ? undefined : () => answerUndelivered(req, res);
-    dispatch(target => {
+    const replayable = req.method === 'GET' && /^\/api\/host(?:\?|$)/.test(req.url ?? '')
+      && !req.headers['transfer-encoding'] && (!req.headers['content-length'] || req.headers['content-length'] === '0');
+    const run = (target: number) => {
       if (res.destroyed) return;
       const done = track();
       const eventsStream = /^\/api\/events(?:\?|$)/.test(req.url ?? '');
+      let held = false;
       res.once('close', done);
       const upstream = http.request({ host: '127.0.0.1', port: target, method: req.method, path: req.url, headers: { ...req.headers, [CLIENT_PORT_HEADER]: String(req.socket.remotePort ?? '') }, agent: false }, response => {
+        hostReads.delete(hold);
+        if (held) { response.destroy(); return; }
         if (eventsStream) done();
         res.writeHead(response.statusCode ?? 502, response.headers);
         response.on('error', () => res.destroy());
         response.pipe(res);
       });
-      upstream.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); });
-      res.on('close', () => upstream.destroy());
-      req.pipe(upstream);
-    }, remove => res.once('close', remove), answer);
+      const hold = () => {
+        if (held || res.headersSent || res.destroyed) return;
+        held = true;
+        hostReads.delete(hold);
+        res.off('close', done);
+        res.off('close', onClose);
+        done();
+        upstream.destroy();
+        dispatch(run, remove => res.once('close', remove), answer);
+      };
+      if (replayable) hostReads.add(hold);
+      upstream.on('error', () => { hostReads.delete(hold); if (!held && !res.destroyed) { if (!res.headersSent) res.writeHead(502); res.end(); } });
+      const onClose = () => { hostReads.delete(hold); upstream.destroy(); };
+      res.once('close', onClose);
+      if (replayable) { req.resume(); upstream.end(); }
+      else req.pipe(upstream);
+    };
+    dispatch(run, remove => res.once('close', remove), answer);
   });
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => socket.destroy());
@@ -89,6 +109,7 @@ export function createPanelFront(port: number) {
   });
   return {
     events,
+    holdHostReads: () => { for (const hold of [...hostReads]) hold(); },
     drain: (timeoutMs = 0) => inFlight === 0 ? Promise.resolve(true) : new Promise<boolean>(resolve => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const finish = (complete: boolean) => { clearTimeout(timer); drained.delete(finish); resolve(complete); };

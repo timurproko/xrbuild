@@ -79,6 +79,7 @@ import { ComponentPointer } from './component-pointer.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from './component-pointer.ts';
 import { immersivePreview } from './immersive-preview.ts';
 import { XrOpaqueBackground } from './xr-opaque-background.ts';
+import { XrEnvironment } from './xr-environment.ts';
 import { XrLiveOutput } from './xr-live-output.ts';
 import { XrFrameTimes } from './xr-frame-times.ts';
 import { WebXrHandStream } from './webxr-hand-stream.ts';
@@ -111,6 +112,7 @@ export { fitIcon, iconControls, IconStage, loadAppIcon, updateIcon, type IconFac
 export { connectComponentSettings, managedSettingsEndpoint } from './component-settings-client.ts';
 export { appCursorEndpoint, watchAppCursor, type AppCursorChoice } from './app-cursor-client.ts';
 export { headsetPointerEndpoint, watchHeadsetPointer, type HeadsetPointerChoice } from './headset-pointer-client.ts';
+export { isEnvironmentColor, resolveEnvironment, type EnvironmentChoice } from './xr-environment.ts';
 export { DEFAULT_POINTER_LOOK, POINTER_DOT_STYLES, isPointerColor, isPointerDotStyle, resolvePointerLook, type PointerDotStyle, type PointerLook } from './pointer-look.ts';
 export { appRenderingEndpoint, watchAppRendering, type AppRenderingChoice } from './app-rendering-client.ts';
 export { ai, createAi, AiError, AI_UNAVAILABLE_OUTSIDE_RUN, type AiAvailability, type AiChatOptions, type AiChatResult, type AiContentPart, type AiImageOptions, type AiImageResult, type AiMessage, type AiUsage } from './ai-client.ts';
@@ -241,7 +243,7 @@ export class Runtime {
   private authoredRendering: RenderingChoice;
   private managedRendering: { overrides: RenderingChoice; reporter: ReturnType<typeof appRenderingReporter> } | null = null;
   private xrReadbackPending = false;
-  private readonly eyeStill = new EyeStill(() => ({ renderer: this.renderer, mixed: this.xrMode === 'immersive-ar', opaque: this.xrOutput.switchable && this.xrOutput.appearance === 'vr', passthroughBackground: this.xrOptions.passthroughBackground !== false, clipping: panelCropPlanes(this.view.panel, this.display), renderScale: this._rendering.renderScale }));
+  private readonly eyeStill = new EyeStill(() => ({ renderer: this.renderer, mixed: this.xrMode === 'immersive-ar', opaque: this.xrOutput.switchable && this.xrOutput.appearance === 'vr', passthroughBackground: this.xrOptions.passthroughBackground !== false, clipping: panelCropPlanes(this.view.panel, this.display), renderScale: this._rendering.renderScale, backdrop: this.environmentBackdrop() }));
   private drawnXrRendering: XrReadback | null = null;
   private readonly xrLayer: XrLayerBinding;
   private readonly legacyResolutionScale: number | undefined;
@@ -354,6 +356,11 @@ export class Runtime {
   private immersiveRun: ReturnType<typeof immersivePreview> = null;
   private readonly xrOpaqueBackground = new XrOpaqueBackground();
   private readonly xrOutput = new XrLiveOutput();
+  private readonly xrEnvironment = new XrEnvironment();
+  /** the last XR frame could show the Environment: VR output, no app background of its own, no opt-out */
+  private environmentOwned = false;
+  /** the Color the last XR frame drew for the Environment, for the headset photo */
+  private drawnEnvironment: string | undefined;
   private _controllerSchema: BakedControllerSchema | null = null;
 
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
@@ -402,7 +409,7 @@ export class Runtime {
     if (!this.icon) this.stopLiveCursor = watchAppCursor({ href: typeof location === 'undefined' ? '' : location.href,
       apply: ({ cursor, cursorScale }) => { if (!this.disposed) { this.setCursorStyle(cursor); this.setCursorScale(cursorScale); } } });
     // Controller models, Hand ray and the pointer's look follow the panel's Pointer settings while the app runs from it.
-    if (!this.icon) this.stopLivePointer = watchHeadsetPointer({ href: typeof location === 'undefined' ? '' : location.href, apply: choice => this.applyHeadsetPointer(choice),
+    if (!this.icon) this.stopLivePointer = watchHeadsetPointer({ href: typeof location === 'undefined' ? '' : location.href, page: () => this.immersiveRun?.pageId || undefined, apply: choice => this.applyHeadsetPointer(choice), environment: reply => this.xrEnvironment.reply(reply),
       status: () => ({ frameAgeMs: this.lastTrackedXrFrame === null ? null : performance.now() - this.lastTrackedXrFrame, hidden: ((this.renderer?.xr?.getSession?.() as unknown as XrSessionLike | null) ?? this.xrPendingSession)?.visibilityState === 'hidden' }) });
     // The Headset VR and MR test adds this marker to its disposable copy to measure a native VR session beside the switchable one.
     this.xrFrameTimes = typeof document !== 'undefined' && document.querySelector?.('meta[name=app-xr-frame-times]') ? new XrFrameTimes() : null;
@@ -431,6 +438,7 @@ export class Runtime {
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__));
     this.xrInputs = headsetInputs(this.handIngress.policy, (globalThis as { __APP_XR_INPUTS__?: unknown }).__APP_XR_INPUTS__);
     this.xrOutput.appearance = this.xrInputs.mode ?? 'mr';
+    this.xrEnvironment.enter(this.xrInputs.environment);
     // Present whenever controllers are on, so Realistic can be chosen while the app runs; it asks for no file until then.
     this.controllerModelsObject = this.xrInputs.controllers || this.xrInputs.live ? new ControllerModels() : null;
     this.controllerModelsObject?.setEnabled(this.xrInputs.controllers && this.xrInputs.controllerModels === 'realistic');
@@ -740,6 +748,7 @@ export class Runtime {
     } finally { this.xrBinding = null; }
     if (!current() || this.xrEndRequests.has(session)) { await this.endXrSession(session).catch(() => {}); this.renderer.xr.enabled = false; return; }
     this.immersiveRun?.report('session');
+    this.xrEnvironment.sessionStarted();
     if (this.xrOutput.switchable) this.immersiveRun?.report('mode-available');
     this.applyFoveation();
     // After the renderer's own end handler, so the page is no longer presenting when the view is reported.
@@ -834,6 +843,7 @@ export class Runtime {
 
   private async detectXr(): Promise<void> {
     const preview = this.immersiveRun = immersivePreview();
+    if (preview) preview.outcome = (stage, accepted) => { const id = /^environment:(.+):ok$/.exec(stage)?.[1]; if (id) this.xrEnvironment.settle(id, accepted); };
     let entered = false, lapsed = false;
     const enterAutomatic = () => {
       if (preview?.automatic && !entered && this.xrMode && preview.usable() && !this.disposed) {
@@ -911,6 +921,7 @@ export class Runtime {
   }
 
   private xrEnded(): void {
+    this.xrEnvironment.endSession();
     this.xrOutput.resetReport();
     this.xrReadbackPending = false;
     this.drawnXrRendering = null;
@@ -1401,6 +1412,7 @@ export class Runtime {
       this.reportDrawnXrRendering();
       this.immersiveRun?.frame();
       this.xrOutput.afterFrame(stage => this.immersiveRun?.report(stage));
+      this.xrEnvironment.afterFrame(stage => this.immersiveRun?.report(stage as `environment:${string}`), this.environmentOwned);
     }
     const drawEnd = performance.now();
     this.renderMs = drawEnd - t0;
@@ -1719,6 +1731,17 @@ export class Runtime {
     return this.xrControllerStates.filter((c) => c.active).map((c) => ({ id: c.id, hand: c.handedness, ray: c.ray && this.worldRay(c.ray), pressed: c.pressed, taps: c.taps, repressed: c.repressed, axes: c.axes }));
   }
 
+  /** The drawn Environment for the headset photo's offscreen eyes, or nothing when the frame drew none. */
+  private environmentBackdrop(): ((renderer: THREE.WebGLRenderer, camera: THREE.Camera) => void) | undefined {
+    const color = this.drawnEnvironment;
+    return color && this.environmentOwned ? (renderer, camera) => this.xrOpaqueBackground.draw(renderer, camera, new THREE.Color(color)) : undefined;
+  }
+
+  /** VR is the Output intent: the switch shows VR inside AR, or a native VR session whose saved Output is VR (never the MR fallback). */
+  private environmentOutputIsVr(opaqueRun: boolean): boolean {
+    return this.xrOptions.passthroughBackground !== false && (opaqueRun || this.xrMode === 'immersive-vr' && this.xrInputs.mode !== 'mr');
+  }
+
   /** Both eyes through the headset; the XR camera's parent puts the virtual panel where the mapping puts the panel. */
   private drawXr(scene: THREE.Scene, camera: AppCamera): void {
     if (camera instanceof THREE.PerspectiveCamera) this.view.syncHeadCamera(camera);
@@ -1747,9 +1770,14 @@ export class Runtime {
       if (cursor.visible && cursor.parent) deferred.push(cursor);
     }
     try {
-      if (opaqueRun) {
+      // The Environment is drawn only where VR is chosen and the app has set no background of its own; a color-less choice is the app's own clear color.
+      this.environmentOwned = !background && this.environmentOutputIsVr(opaqueRun);
+      this.xrEnvironment.beforeFrame(this.environmentOwned);
+      const environment = this.environmentOwned ? this.xrEnvironment.shown : undefined;
+      this.drawnEnvironment = environment;
+      if (opaqueRun || environment) {
         this.renderer.clippingPlanes = [];
-        const color = background instanceof THREE.Color ? background : this.renderer.getClearColor(new THREE.Color());
+        const color = environment ? new THREE.Color(environment) : background instanceof THREE.Color ? background : this.renderer.getClearColor(new THREE.Color());
         this.xrOpaqueBackground.draw(this.renderer, this.xrCamera, color);
         this.renderer.autoClear = false;
         if (background instanceof THREE.Color) scene.background = null;

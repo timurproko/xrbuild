@@ -427,6 +427,11 @@ test('only a scheduled default-branch failure automatically enters nightly triag
   assert.doesNotMatch(triage, /nightly-triage\.mjs|nightly-bisect/);
 });
 
+test('nightly bisect reuses the shared planner checkout outside the commits under test', () => {
+  assert.match(triage, /^      tools_ref: main$/m);
+  assert.match(config.bisect_command, /\bXRB_WORKFLOW_HOME="\$GITHUB_WORKSPACE\/tools" /);
+});
+
 test('the triage caller grants every permission the shared jobs use: actions write and checks read for Runner recovery, pull-requests write for labelling the draft pull request', () => {
   // A triage run opened its draft pull request and then failed with HTTP 403 labelling it, because this grant held
   // issues: write without pull-requests: write. The shared Runner recovery job asks for actions: write and
@@ -589,9 +594,11 @@ test('control-panel selection has no smoke list', () => {
 
 const workflowHome = process.env.XRB_WORKFLOW_HOME;
 
+// Every CI job that runs this file provides the planner, so there a missing checkout fails rather than passing unseen.
 test('the shared planner keeps checks and chooses only suites whose tests are reached', {
-  skip: !workflowHome && 'requires the shared planner checkout provided by Node CI',
+  skip: !workflowHome && !process.env.CI && 'requires the shared planner checkout in XRB_WORKFLOW_HOME, which CI provides',
 }, async () => {
+  assert.ok(workflowHome, 'CI runs this test with the shared planner checkout in XRB_WORKFLOW_HOME');
   const { planCi } = await import(pathToFileURL(path.resolve(workflowHome, 'scripts/ci-plan-core.mjs')).href);
   const toolTest = 'tools/pr-automation/ci-policy.test.mjs';
   const nodeTest = 'packages/runtime/test/ai-client.test.ts';
@@ -617,8 +624,9 @@ test('the shared planner keeps checks and chooses only suites whose tests are re
   }
   // A folder-reading test Node tests no longer covers runs in Name guard, which runs on every pull request.
   assert.deepEqual(running(plan([toolTest])), checks, toolTest);
-  const nameGuardRuns = job('names').split('\n').filter(line => line.startsWith('      - run: node tools/test-runner/run.mjs -- ')).flatMap(line => line.split(' '));
-  assert.ok(nameGuardRuns.includes(toolTest), `Name guard runs ${toolTest}`);
+  const nameGuardStep = job('names').split('\n      - ').find(step => step.split(/\s+/).includes(toolTest)) ?? '';
+  assert.match(nameGuardStep, /^uses: timurproko\/MyWorkflows\/actions\/ci-record@main$/m, 'Name guard records the planner test failure for nightly bisect');
+  assert.match(nameGuardStep, /^          job: names$/m);
   for (const file of embeddedTests) {
     assert.deepEqual(running(plan([file])), ['embedded', 'names', 'public-build'], file);
   }

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { PokeTarget } from '../index.ts';
 import { Control, placeCursor, sourceOf, touchCursor, type InputSource } from './control.ts';
 import { boxVisual } from './default-visuals.ts';
-import { ringGeometry } from './highlight.ts';
+import { ringGeometry, type BodyBounds } from './highlight.ts';
 import { Label } from './label.ts';
 import { play } from './sound.ts';
 import { COLORS, approach, material, roundedDisc } from './theme.ts';
@@ -79,6 +79,11 @@ export class OptionTiles extends Control {
     if (source !== 'code' && source !== 'voice') play('press');
     this.showStatus();
     this.emit('change', { index: i, value: this.items[i].value, source });
+  }
+
+  /** The ring hugs the cards exactly, not their bevels, selection rings or badges. */
+  protected override bodyBounds(): BodyBounds | null {
+    return { minX: -this.width / 2, maxX: this.width / 2, minY: -H / 2, maxY: H / 2, maxZ: 0.012 };
   }
 
   private showStatus(): void { this.status.set(this.index < 0 ? 'Nothing picked' : `Selected: ${this.items[this.index].label}`); }

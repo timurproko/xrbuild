@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useRuntime, useFrame } from '@app/runtime/react';
 import { useThree } from '@react-three/fiber';
-import { UiKitThemeProvider, useUiKitTheme, type UiKitThemeSelection, Board, Button, Dialog, Switch, Slider, Trackball, Segmented, Dial, TextField, Swatches, OptionTiles, StepBar, Stepper } from '@app/runtime/ui/react';
+import { UiKitThemeProvider, useUiKitTheme, type UiKitThemeSelection, Board, Button, Dialog, Switch, Slider, Trackball, Segmented, Dial, TextField, Keyboard, Swatches, OptionTiles, StepBar, Stepper } from '@app/runtime/ui/react';
 import { COLORS, accentThemeFor, type Control, type Dialog as DialogObject, type Trackball as TrackballObject } from '@app/runtime/ui';
 import { ArrowRight } from 'lucide';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -128,6 +128,8 @@ function UiKitContent({ stepper, reveal, scenery, segmentedTitle }: Pick<UiKitSc
       }} />
     {/* The field's own title sits above its left edge, so it takes no shared title line. */}
     <TextField ref={remember('field')} title="Text field" placeholder="Type or speak" width={0.11} position={[-0.125, 0.018, 0]} enabled={enabled} />
+    {/* Shown while the field has the focus (a showcase: a desktop shows it here, an app shows it in a headset only). */}
+    <Keyboard ref={remember('keyboard')} showWhen="field" position={[0, -0.085, 0.035]} enabled={enabled} />
     <Dial ref={remember('dial')} title="Dial" titleOffset={MIDDLE_TITLE} position={[0.215, 0.018, 0]} enabled={enabled} />
     <Button ref={remember('dialogButton')} title="Dialog" shape="pill" text="Open" position={[-0.075, 0.125, 0]} enabled={enabled}
       onClick={event => dialog.current?.open(event.source as 'hand' | 'mouse')} />

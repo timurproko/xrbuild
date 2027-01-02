@@ -12,6 +12,11 @@ import { defaultTheme, type ThemeOptions } from './visual-theme.ts';
 const STEP_H = 0.022, GAP = 0.004, NAME_SIZE = 0.0074;
 const SHEET = '#ffffff';
 
+export interface StepBarOptions extends ThemeOptions {
+  /** Once the person is on the last step, no earlier step can be pressed (a finished flow). */
+  lockAtEnd?: boolean;
+}
+
 export class StepBar extends Control {
   /** The step the person is on. */
   current = 0;
@@ -21,8 +26,11 @@ export class StepBar extends Control {
   readonly width: number;
   private readonly steps: Array<{ cap: THREE.Mesh; material: THREE.MeshStandardMaterial; number: Label; name: Label; poke: PokeTarget; cursor: ReturnType<typeof touchCursor>; hover: number; lit: number }>;
 
-  constructor(names: readonly string[], options: ThemeOptions = {}) {
+  private readonly lockAtEnd: boolean;
+
+  constructor(names: readonly string[], options: StepBarOptions = {}) {
     super('Steps', -STEP_H / 2 - 0.016);
+    this.lockAtEnd = options.lockAtEnd === true;
     this.title.visible = this.status.visible = false;
     this.names = names;
     const widths = names.map(name => 0.022 + measureText(name, NAME_SIZE, defaultTheme.typography.family, 600) + 0.012);
@@ -46,8 +54,8 @@ export class StepBar extends Control {
     this.set(0, 0);
   }
 
-  /** Whether step `i` can be pressed: reached, and not the one the person is on. */
-  canGo(i: number): boolean { return Number.isInteger(i) && i >= 0 && i < this.names.length && i <= this.reached && i !== this.current; }
+  /** Whether step `i` can be pressed: reached, not the one the person is on, and the bar not locked at its end. */
+  canGo(i: number): boolean { return Number.isInteger(i) && i >= 0 && i < this.names.length && i <= this.reached && i !== this.current && !(this.lockAtEnd && this.current === this.names.length - 1); }
 
   /** Goes back to a reached step, as a press does: raises `change` `{ index, source }` and leaves the app to show the step (call `set`). */
   go(i: number, source: InputSource | 'code' | 'voice' = 'code'): void {

@@ -21,6 +21,7 @@ export const controls = [
   () => new Kit.OptionTiles('Tiles', [{ value: 'a', label: 'A', caption: 'First', model: new THREE.Group() }, { value: 'b', label: 'B', caption: 'Second', model: new THREE.Group() }], 0),
   () => new Kit.StepBar(['Gift', 'Card', 'Done']),
   () => new Kit.Stepper('Quantity', 2, 1, 5),
+  () => new Kit.Keyboard(),
 ];
 function graphics(object: THREE.Object3D): unknown[] {
   const result: unknown[] = [];

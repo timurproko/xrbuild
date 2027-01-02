@@ -8,7 +8,7 @@ import { log } from './env.ts';
 import { createPanelFront } from './panel-front.ts';
 import type { ServerOptions } from './server.ts';
 
-type Message = { type: string; port?: number; message?: string; instanceId?: string; code?: 'rebuild-required' };
+type Message = { type: string; port?: number; message?: string; instanceId?: string; code?: 'rebuild-required'; update?: boolean };
 
 /** How long a worker that must exit before a recovery may take to release its services before it is killed. */
 const RETIRE_ALLOWANCE_MS = 10_000;
@@ -73,7 +73,7 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
     child.on('message', value => {
       const message = value as Message;
       if (child !== active || closing) return;
-      if (message.type === 'restart') void restart();
+      if (message.type === 'restart') void restart(message.update === true);
       if (message.type === 'quit') void close();
     });
     return child;
@@ -118,7 +118,7 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
       throw error;
     }
   }
-  function restart() {
+  function restart(update = false) {
     return switching ??= (async () => {
       const old = active;
       if (!old || closing) return;
@@ -134,6 +134,7 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
           const idle = await request(old, { type: 'transfer-check' }, ['transfer-idle', 'transfer-busy']);
           if (idle.type === 'transfer-busy') { await new Promise(resolve => setTimeout(resolve, 250)); continue; }
           front.select(null);
+          if (update && !cold) front.holdHostReads();
           const drained = await front.drain(250);
           // A recovery from the old worker ending holds requests for the fresh worker; they must not go to its port.
           if (closing || active !== old) return;

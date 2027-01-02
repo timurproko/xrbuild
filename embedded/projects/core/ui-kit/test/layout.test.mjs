@@ -30,7 +30,7 @@ for(const theme of ['default','accent','glass','hardware'])test(`${theme} compon
  const {UiKitScene}=await state.importEntry();state.handle.update(React.createElement(UiKitScene,{theme}));await new Promise(r=>setTimeout(r,35));
  const controls=all(state),find=title=>controls.find(c=>c.title.text===title);
  assert.ok(controls.every(c=>c.themeId===theme));
- assert.equal(controls.length,17); // sixteen controls plus Dialog's Close
+ assert.equal(controls.length,18); // seventeen controls plus Dialog's Close
  for(const [name,position]of [['Button (pill)',[-0.215,0.125,0]],['Dialog',[-0.075,0.125,0]],['Switch',[0.075,0.125,0]],['Interactable',[0.215,0.125,0]],['Stepped slider',[-0.19,-0.105,0]],['Slider',[0.19,-0.105,0]],['Trackball',[0,0.018,0.02]],['Segmented',[0,-0.105,0]],['Button (round)',[-0.215,0.018,0]],['Dial',[0.215,0.018,0]],['Text field',[-0.125,0.018,0]],['Option tiles',[-0.2,-0.28,0]],['Swatches',[0.15,-0.28,0]],['Stepper',[0.15,-0.36,0]]])assert.deepEqual(find(name).getWorldPosition(state.app.camera.position.clone()).toArray(),position,name);
  const mode=controls.find(c=>Array.isArray(c.options));assert.equal(mode.latchSelected,false);assert.equal(mode.title.visible,true,'the axis switcher has its own title');assert.equal(mode.status.visible,true);
  mode.select(2,'hand');assert.equal(find('Trackball').axis,'y');mode.select(2,'hand');assert.equal(find('Trackball').axis,'y');mode.select(0,'mouse');assert.equal(find('Trackball').axis,'free');
@@ -103,7 +103,7 @@ test('reveal and stepper, with no Glass card demo',async()=>{
  const controls=all(state),find=title=>controls.find(c=>c.title.text===title);
  const demo=controls.filter(c=>c.title.text==='Glass card');
  assert.equal(demo.length,0,'the scene has no Glass card button or card');
- assert.equal(controls.length,17,'the scene has seventeen controls');
+ assert.equal(controls.length,18,'the scene has eighteen controls');
  const start=find('Dial').position.length();assert.ok(start>0.3,'the dial starts outside its place');
  let t=1000;state.tick(t);for(let i=0;i<20;i++)state.tick(t+=16);
  assert.equal(find('Dial').position.length(),start,'the Dial waits for its stagger');

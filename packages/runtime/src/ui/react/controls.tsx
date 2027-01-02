@@ -154,6 +154,16 @@ export function TextField(props: TextFieldProps) {
   }} />;
 }
 
+/**
+ * The on-screen keyboard: it shows tilted while a text field has the focus in a headset session (never on a desktop, unless
+ * `showWhen="field"`), and types into that field. Place it under the voice pill. onClick is not used; onChange is not fired.
+ */
+export type KeyboardProps = ComponentProps<Kit.Keyboard> & Omit<Kit.KeyboardOptions, 'presenting'>;
+export function Keyboard(props: KeyboardProps) {
+  const app = useRuntime();
+  return <Adapter {...props} create={() => new Kit.Keyboard({ ...props, presenting: () => app.runtime.presenting })} />;
+}
+
 /** Round colour chips, one picked (`initialIndex`, or `value` to follow the app). onChange gets `{ index, value, source }`. Items are fixed at construction. */
 export type SwatchesProps = ComponentProps<Kit.Swatches> & { title: string; items: readonly Kit.SwatchItem[]; initialIndex?: number; value?: string };
 export function Swatches(props: SwatchesProps) {
