@@ -61,7 +61,7 @@ export const clip = name => readWav(path.join(clipDir, name));
 export const clipInfo = name => CLIPS.find(entry => entry.file === name);
 
 /** Audio to the controller as a microphone would deliver it: 100 ms chunks, a lead-in and a pause after, as people leave. */
-export async function speak(controller, audio, { lead = 0.3, pause = 2.2 } = {}) {
+export async function speak(controller, audio, { lead = 2, pause = 3.5 } = {}) {
   const padded = new Float32Array(Math.round(lead * 16000) + audio.length + Math.round(pause * 16000));
   padded.set(audio, Math.round(lead * 16000));
   for (let at = 0; at < padded.length; at += 1600) await controller.feed(padded.subarray(at, Math.min(at + 1600, padded.length)));
@@ -69,8 +69,8 @@ export async function speak(controller, audio, { lead = 0.3, pause = 2.2 } = {})
 }
 
 /** The test app held in memory with a speech controller on the real recogniser and language identification. */
-export async function speechRig({ files, settings, scene = 'design', microphone } = {}) {
-  const app = new SimulatedApp(scene);
+export async function speechRig({ files, settings, scene = 'customize', values, microphone } = {}) {
+  const app = new SimulatedApp(scene, values);
   // The rules, not the 570 MB model, read the sentences here: the speech is what is under test.
   const assistant = new VoiceAssistant({ registry: app.registry, fixedPhrases: true, settings,
     model: { async infer() { return { output: '', ms: 0 }; } } });

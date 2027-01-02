@@ -12,16 +12,16 @@ const scripted = (answers, seen = []) => ({ async infer(request) { seen.push(req
 const assistantOn = (app, answers, settings) => new VoiceAssistant({ registry: app.registry, model: scripted(answers), settings, fixedPhrases: false });
 
 test('a sentence runs on the app and one undo takes the whole sentence back, except what cannot be taken back', async () => {
-  const app = new SimulatedApp('design');
-  const assistant = assistantOn(app, { 'gold, then next': call('choose_color', { option: 'Gold' }) + call('press_next') });
-  const outcome = await assistant.handle('gold, then next');
-  assert.deepEqual(outcome, { status: 'ran', descriptions: ['Color: Gold', 'Press Next'], refused: [] });
-  assert.equal(app.value('color'), 'gold');
-  assert.equal(app.current, 'review');
+  const app = new SimulatedApp('customize');
+  const assistant = assistantOn(app, { 'blue, then next': call('choose_color', { option: 'Blue' }) + call('press_continue') });
+  const outcome = await assistant.handle('blue, then next');
+  assert.deepEqual(outcome, { status: 'ran', descriptions: ['Color: Blue', 'Press Continue'], refused: [] });
+  assert.equal(app.value('color'), 'blue');
+  assert.equal(app.current, 'card');
   assert.equal(assistant.executor.depth, 1);
   const undone = assistant.executor.undo();
-  assert.equal(undone.description, 'Undid Color: Gold and Press Next; Press Next cannot be taken back');
-  assert.equal(app.value('color'), 'red');
+  assert.equal(undone.description, 'Undid Color: Blue and Press Continue; Press Continue cannot be taken back');
+  assert.equal(app.value('color'), 'gold');
 });
 
 test('what the model is sent is the sentence and the functions of the screen it is said on', async () => {
@@ -30,27 +30,28 @@ test('what the model is sent is the sentence and the functions of the screen it 
   await new VoiceAssistant({ registry: app.registry, model: scripted({}, seen), fixedPhrases: false }).handle('Three of them');
   assert.equal(seen.length, 1);
   assert.equal(seen[0].text, 'Three of them');
-  assert.deepEqual(seen[0].tools.map(t => t.function.name), ['set_quantity', 'increase_quantity', 'decrease_quantity', 'switch_gift_card', 'press_back', 'press_order', 'open_confirmation', 'close_confirmation', 'start_over', 'undo']);
+  assert.deepEqual(seen[0].tools.map(t => t.function.name), ['press_edit_gift', 'press_edit_customize', 'press_edit_card', 'press_edit_delivery', 'set_quantity', 'increase_quantity', 'decrease_quantity', 'press_back', 'press_confirm_order',
+    'press_steps_gift', 'press_steps_customize', 'press_steps_card', 'press_steps_delivery', 'start_over', 'undo']);
 });
 
 test('text the model wrote that is no call declines and changes nothing', async () => {
-  const app = new SimulatedApp('design');
+  const app = new SimulatedApp('customize');
   const assistant = assistantOn(app, { hi: 'I can certainly help with that.' });
   assert.deepEqual(await assistant.handle('hi'), { status: 'declined', reason: 'That did not match anything on this screen' });
-  assert.equal(app.value('color'), 'red');
+  assert.equal(app.value('color'), 'gold');
 });
 
 test('Several actions off keeps only the first call of a sentence', async () => {
-  const app = new SimulatedApp('design');
-  const assistant = assistantOn(app, { both: call('choose_color', { option: 'Blue' }) + call('switch_gift_wrap', { state: 'on' }) }, { multi: false });
+  const app = new SimulatedApp('customize');
+  const assistant = assistantOn(app, { both: call('choose_color', { option: 'Blue' }) + call('switch_decoration', { state: 'off' }) }, { multi: false });
   await assistant.handle('both');
-  assert.deepEqual([app.value('color'), app.value('gift-wrap')], ['blue', false]);
+  assert.deepEqual([app.value('color'), app.value('decoration')], ['blue', true]);
 });
 
 const gold = { 'make it gold': call('choose_option', { option: 'gold' }) };
 
 test('When unsure: Ask which one asks, then the answer runs the choice', async () => {
-  const app = new SimulatedApp('design');
+  const app = new SimulatedApp('customize');
   const assistant = assistantOn(app, gold, { unsure: 'ask' });
   const outcome = await assistant.handle('make it gold');
   assert.equal(outcome.status, 'clarify');
@@ -58,11 +59,11 @@ test('When unsure: Ask which one asks, then the answer runs the choice', async (
   assert.equal(app.value('ribbon'), 'silk');
   assert.equal((await assistant.handle('ribbon')).status, 'ran');
   assert.equal(app.value('ribbon'), 'gold');
-  assert.equal(app.value('color'), 'red');
+  assert.equal(app.value('color'), 'gold');
 });
 
 test('When unsure: Show what it would do proposes the first fit and runs it only on a yes', async () => {
-  const app = new SimulatedApp('design');
+  const app = new SimulatedApp('customize', { color: 'red' });
   const assistant = assistantOn(app, gold, { unsure: 'show' });
   const outcome = await assistant.handle('make it gold');
   assert.deepEqual(outcome, { status: 'proposal', descriptions: ['Color: Gold'] });
@@ -72,14 +73,14 @@ test('When unsure: Show what it would do proposes the first fit and runs it only
 });
 
 test('When unsure: Do nothing leaves the app as it was', async () => {
-  const app = new SimulatedApp('design');
+  const app = new SimulatedApp('customize');
   const assistant = assistantOn(app, gold, { unsure: 'nothing' });
   assert.equal((await assistant.handle('make it gold')).status, 'declined');
-  assert.deepEqual([app.value('color'), app.value('ribbon')], ['red', 'silk']);
+  assert.deepEqual([app.value('color'), app.value('ribbon')], ['gold', 'silk']);
 });
 
 test('a failing model is an error event and a declined sentence, never a throw', async () => {
-  const app = new SimulatedApp('design');
+  const app = new SimulatedApp('customize');
   const assistant = new VoiceAssistant({ registry: app.registry, model: { async infer() { throw new Error('No device is available for the commands model'); } } });
   const events = [];
   assistant.subscribe(event => events.push(event.type));
@@ -89,7 +90,7 @@ test('a failing model is an error event and a declined sentence, never a throw',
 
 test('words said into a focused text field are its text and skip the model, until "done"', async () => {
   const written = [];
-  const app = new SimulatedApp('design');
+  const app = new SimulatedApp('customize');
   app.registry.registerControl({ id: 'note', kind: 'text', label: 'Note', read: () => ({ enabled: true, visible: true }), perform: action => written.push(action) });
   app.registry.setFocus('note');
   const seen = [];
@@ -116,6 +117,7 @@ function oracle(phrase) {
       case 'down': return call(`decrease_${fn}`);
       case 'open': return call(`open_${fn}`);
       case 'close': return call(`close_${fn}`);
+      case 'fill': return call(`fill_${fn}`, { text: 'Timur' });
       case 'undo': return call('undo');
       case 'custom': return call(id);
       case 'ambiguous': return call('choose_option', { option: 'gold' });
@@ -124,10 +126,10 @@ function oracle(phrase) {
   }).join('');
 }
 
-test('the 120 phrases are five languages of 24 commands, and a model that writes each expected call passes them all', async () => {
-  assert.equal(PHRASES.length, 120);
+test('the 150 phrases are five languages of 30 commands, and a model that writes each expected call passes them all', async () => {
+  assert.equal(PHRASES.length, 150);
   assert.deepEqual(LANGUAGES, ['en', 'ru', 'uk', 'pl', 'de']);
-  assert.deepEqual(COMMAND_KINDS.map(kind => PHRASES.filter(p => p.language === 'en' && p.kind === kind).length), [3, 3, 1, 4, 3, 3, 2, 2, 3]);
+  assert.deepEqual(COMMAND_KINDS.map(kind => PHRASES.filter(p => p.language === 'en' && p.kind === kind).length), [7, 6, 1, 3, 2, 2, 3, 2, 4]);
   assert.ok(PHRASES.every(p => p.text.trim().length > 0));
   const model = { async infer({ text }) { return { output: oracle(PHRASES.find(p => p.text === text)), ms: 7 }; } };
   const failed = [];
@@ -140,13 +142,13 @@ test('the 120 phrases are five languages of 24 commands, and a model that writes
 });
 
 test('a model that always writes the same wrong call is scored wrong per language and per kind', async () => {
-  const model = { async infer() { return { output: call('press_next'), ms: 3 }; } };
+  const model = { async infer() { return { output: call('press_continue'), ms: 3 }; } };
   const results = await runReplay(model, PHRASES.filter(p => p.language === 'de'), { fixedPhrases: false });
   const summary = summarize(results);
-  assert.equal(summary.byLanguage.de.total, 24);
-  assert.equal(summary.byLanguage.de.correct, 1, 'only "next" is right');
+  assert.equal(summary.byLanguage.de.total, 30);
+  assert.equal(summary.byLanguage.de.correct, 1, 'only "continue" is right');
   assert.equal(summary.byLanguage.en.total, 0);
-  assert.equal(percent(summary.byKind.press), 33);
+  assert.equal(percent(summary.byKind.press), 14);
 });
 
 test('a phrase that asks for an undo is scored on a screen where there is something to undo', async () => {
@@ -169,10 +171,10 @@ const NO_MODEL = { async infer() { throw new Error('The model must not be asked'
 
 test('common commands in five languages run from fixed phrases without asking the model', async () => {
   const says = [
-    ['design', 'Make it blue.', 'color', 'blue'], ['design', 'Сделай синий.', 'color', 'blue'], ['design', 'Зроби синій.', 'color', 'blue'],
-    ['design', 'Zrób niebieski.', 'color', 'blue'], ['design', 'Mach es blau.', 'color', 'blue'],
-    ['design', 'Turn on the gift wrap.', 'gift-wrap', true], ['design', 'Schalte das Geschenkpapier ein.', 'gift-wrap', true],
-    ['design', 'Set the size to 70 percent.', 'size', 70], ['design', 'Свечение на 20.', 'glow', 20],
+    ['customize', 'Make it blue.', 'color', 'blue'], ['customize', 'Сделай синий.', 'color', 'blue'], ['customize', 'Зроби синій.', 'color', 'blue'],
+    ['customize', 'Zrób niebieski.', 'color', 'blue'], ['customize', 'Mach es blau.', 'color', 'blue'],
+    ['customize', 'Turn off the decoration.', 'decoration', false], ['customize', 'Schalte die Dekoration aus.', 'decoration', false],
+    ['customize', 'Set the size to 7.', 'size', 7], ['gift', 'I\'d like the teddy bear.', 'gift', 'bear'],
   ];
   for (const [scene, sentence, id, expected] of says) {
     const app = new SimulatedApp(scene);
@@ -185,15 +187,15 @@ test('common commands in five languages run from fixed phrases without asking th
 
 test('a sentence the fixed phrases do not fully understand is left to the model', async () => {
   const seen = [];
-  const app = new SimulatedApp('design');
+  const app = new SimulatedApp('customize');
   const assistant = new VoiceAssistant({ registry: app.registry, model: scripted({}, seen) });
   for (const sentence of ['Make it a bit nicer.', 'Make it blue and sing a song.', 'Zrób to bardziej świąteczne.']) await assistant.handle(sentence);
   assert.deepEqual(seen.map(request => request.text), ['Make it a bit nicer.', 'Make it blue and sing a song.', 'Zrób to bardziej świąteczne.']);
-  assert.equal(app.value('color'), 'red', 'a sentence the rules only half understand changes nothing before the model answers');
+  assert.equal(app.value('color'), 'gold', 'a sentence the rules only half understand changes nothing before the model answers');
 });
 
 test('a value two controls offer, said alone, asks which control instead of the rules picking one', async () => {
-  const app = new SimulatedApp('design');
+  const app = new SimulatedApp('customize');
   const assistant = new VoiceAssistant({ registry: app.registry, model: NO_MODEL });
   const outcome = await assistant.handle('Make it gold.');
   assert.equal(outcome.status, 'clarify');
@@ -202,7 +204,7 @@ test('a value two controls offer, said alone, asks which control instead of the 
 
 test('on the replay and unseen phrases the fixed phrases never act wrongly and understand most of what they are given', async () => {
   const asks = { async infer() { return { output: '', ms: 1 }; } };
-  for (const [name, phrases, least] of [['replay', PHRASES, 18], ['unseen', UNSEEN_PHRASES, 8]]) {
+  for (const [name, phrases, least] of [['replay', PHRASES, 24], ['unseen', UNSEEN_PHRASES, 8]]) {
     const results = await runReplay(asks, phrases);
     const wrong = results.filter(r => r.source === 'rules' && !r.ok).map(r => `${r.phrase.key}: want ${r.phrase.expect} got ${r.observed}`);
     assert.deepEqual(wrong, [], `${name}: no wrong answers`);

@@ -60,7 +60,8 @@ export class Swatches extends Control {
     this.emit('change', { index: i, value: this.items[i].value, source });
   }
 
-  private showStatus(): void { this.status.set(`Selected: ${this.items[this.index]?.label ?? ''}`); }
+  private showStatus(): void { const label = this.items[this.index]?.label ?? ''; this.status.set(this.titleLayout === 'above' ? label : `Selected: ${label}`); }
+  protected override titleLayoutChanged(): void { this.showStatus(); }
 
   update(dt: number): void {
     this.chips.forEach((chip, i) => {

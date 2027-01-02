@@ -182,8 +182,8 @@ export function OptionTiles(props: OptionTilesProps) {
   }} />;
 }
 
-/** Numbered steps: `current` is lit, steps up to `reached` show a check and go back when pressed (onChange `{ index, source }`), later ones stay disabled. Names are fixed at construction. */
-export type StepBarProps = ComponentProps<Kit.StepBar> & { names: readonly string[]; current: number; reached?: number };
+/** Numbered steps: `current` is lit, steps up to `reached` show a check and go back when pressed (onChange `{ index, source }`), later ones stay disabled; `lockAtEnd` shuts them all once the last step is current. Names and `lockAtEnd` are fixed at construction. */
+export type StepBarProps = ComponentProps<Kit.StepBar> & Kit.StepBarOptions & { names: readonly string[]; current: number; reached?: number };
 export function StepBar(props: StepBarProps) {
   return <Adapter {...props} create={() => new Kit.StepBar(props.names, props)} apply={object => object.set(props.current, props.reached)} />;
 }

@@ -14,11 +14,14 @@ export class Stepper extends Control {
   value: number;
   readonly min: number;
   readonly max: number;
+  /** The word after the number when the title is above ("2 gifts"): one text, or [one, many]. */
+  unit?: string | [string, string];
   private readonly valueLabel: Label;
   private readonly keys: Array<{ cap: THREE.Group; material: THREE.MeshStandardMaterial; direction: number; poke: PokeTarget; cursor: ReturnType<typeof touchCursor>; hover: number }>;
 
-  constructor(title: string, value: number, min: number, max: number, options: ThemeOptions = {}) {
+  constructor(title: string, value: number, min: number, max: number, options: ThemeOptions & { unit?: string | [string, string] } = {}) {
     super(title, -H / 2 - 0.016);
+    this.unit = options.unit;
     this.min = Math.round(min); this.max = Math.max(this.min, Math.round(max));
     this.value = Math.min(this.max, Math.max(this.min, Math.round(value)));
     this.add(boxVisual('segmentWell', W, H, 0.004, H / 2, material(COLORS.well)));
@@ -53,7 +56,12 @@ export class Stepper extends Control {
     this.emit('change', { value: next, source });
   }
 
-  private showStatus(): void { this.status.set(`Value: ${this.value}`); }
+  private showStatus(): void {
+    const unit = this.unit ? (typeof this.unit === 'string' ? this.unit : this.value === 1 ? this.unit[0] : this.unit[1]) : '';
+    this.status.set(this.titleLayout === 'above' ? (unit ? `${this.value} ${unit}` : String(this.value)) : `Value: ${this.value}`);
+  }
+
+  protected override titleLayoutChanged(): void { this.showStatus(); }
 
   update(dt: number): void {
     const colors = this.theme.colors, live = new THREE.Color(colors.selected ?? colors.accent);

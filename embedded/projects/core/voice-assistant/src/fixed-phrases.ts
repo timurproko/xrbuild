@@ -33,6 +33,9 @@ const NUMBERS: Record<string, string> = {
 /** Where one command ends and the next begins; this runs on the sentence as said, before punctuation is dropped. */
 const SPLIT = /,|;| and then | and | then | и | і | i | oraz | und | dann /i;
 
+/** A clause that only says please is no command of its own. */
+const POLITE = new Set(['please', 'пожалуйста', 'будь ласка', 'proszę', 'bitte']);
+
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const stemmed = (names: readonly string[]) => {
   const stems = names.map(normalize).filter(Boolean).map(escape);
@@ -53,9 +56,9 @@ const namesOf = (control: VoiceControl) => [control.label, control.id.replace(/-
 function numberIn(sentence: string): number | undefined {
   const digits = /(\d+(?:[.,]\d+)?)/.exec(sentence);
   if (digits) return Number(digits[1].replace(',', '.'));
-  for (const [, forms] of Object.entries(NUMBERS)) {
+  for (const [english, forms] of Object.entries(NUMBERS)) {
     const [digit, ...words] = forms.split('|');
-    if (words.some(word => new RegExp(`(^| )${normalize(word)}( |$)`).test(sentence))) return Number(digit);
+    if ([english, ...words].some(word => new RegExp(`(^| )${normalize(word)}( |$)`).test(sentence))) return Number(digit);
   }
   return undefined;
 }
@@ -66,7 +69,7 @@ export function matchFixedPhrase(text: string, registry: VoiceRegistry): RawCall
   const calls: RawCall[] = [];
   for (const part of text.split(SPLIT)) {
     const clause = normalize(part);
-    if (!clause) continue;
+    if (!clause || POLITE.has(clause)) continue;
     const fieldCalls = matchFieldPhrase(part, registry);
     if (fieldCalls) { calls.push(...fieldCalls); continue; }
     const call = clauseCall(clause, visible, registry);
@@ -89,7 +92,8 @@ function clauseCall(clause: string, visible: VoiceControl[], registry: VoiceRegi
   const named = visible.filter(control => score.get(control)).sort((a, b) => score.get(b)! - score.get(a)!);
   // A button is pressed only when no other control is named: "the next color" is about the color.
   const buttons = named.filter(control => control.kind === 'button'), others = named.filter(control => control.kind !== 'button');
-  if (!others.length && buttons.length === 1) return { name: 'press', args: { control: buttons[0].id } };
+  // Several buttons named: the one the sentence names best, when it names one better than the rest ("back to the gift" over "back").
+  if (!others.length && buttons.length && (buttons.length === 1 || score.get(buttons[0])! > score.get(buttons[1])!)) return { name: 'press', args: { control: buttons[0].id } };
 
   const target = others[0];
   if (target?.kind === 'slider' && target.range) {

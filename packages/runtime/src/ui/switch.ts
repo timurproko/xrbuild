@@ -50,8 +50,11 @@ export class Switch extends Control {
     this.emit('change', { on, source });
   }
 
+  /** The status line above a narrow switch shares its row with the title, so there it says only On or Off. */
+  protected override titleLayoutChanged(): void { this.showStatus(); }
+
   private showStatus(): void {
-    this.status.set(`${this.isOn ? 'On' : 'Off'} (toggles: ${this.toggles})`);
+    this.status.set(this.titleLayout === 'above' ? (this.isOn ? 'On' : 'Off') : `${this.isOn ? 'On' : 'Off'} (toggles: ${this.toggles})`);
   }
 
   update(dt: number): void {
