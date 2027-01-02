@@ -127,11 +127,11 @@ function GeneralConfigBlock({ plugin, ctx, retainAccess }: { plugin: Plugin; ctx
 
 /** One empty form per shown group; its fields and Save button attach through the `form` attribute. */
 function ConfigForms({ plugin, onSubmit }: { plugin: Plugin; onSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
-  return <>{configForms(plugin).map(({ group, id }) => <form key={group} id={id} data-plugin-config={plugin.id} data-config-group={group} hidden onSubmit={event => onSubmit(event, event.currentTarget)} />)}</>;
+  return <>{configForms(plugin).map(({ group, id }) => <form key={group} id={id} data-plugin-config={plugin.id} data-config-group={group} data-config-revision={plugin.configRevision} hidden onSubmit={event => onSubmit(event, event.currentTarget)} />)}</>;
 }
 
 /** The plugin's settings card; `heading` is the card's first row (title, labels and the saving spinner). */
-export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, titlesOnly, onConfigSubmit }: { plugin: Plugin; heading(action?: ReactNode, tabs?: ReactNode, saving?: SettingsHeadingBusy): ReactNode; ctx: PluginContext; paused?: boolean; unavailable?: boolean; titlesOnly?: boolean; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
+export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, titlesOnly, redraw = 0, onConfigSubmit }: { plugin: Plugin; heading(action?: ReactNode, tabs?: ReactNode, saving?: SettingsHeadingBusy): ReactNode; ctx: PluginContext; paused?: boolean; unavailable?: boolean; titlesOnly?: boolean; redraw?: number; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
   if (titlesOnly) return null;
   const runtime: PluginSetting[] = plugin.settings ?? [], panel: PluginSetting[] = plugin.panelSettings ?? [];
   const cardHeading = (action?: ReactNode, tabs?: ReactNode, saving?: SettingsHeadingBusy) => <>{heading(action, tabs, saving)}{plugin.settingsDescription ? <p className="ds-supporting-text">{plugin.settingsDescription}</p> : null}</>;
@@ -140,8 +140,8 @@ export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, 
   const ai = isAgentsPlugin(plugin);
   return (
     <div className={`card settings-plugin-card${locked ? ' settings-card-disabled' : ''}`} data-settings-owner={plugin.id} inert={paused || undefined}>
-      {ai ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} paused={paused} unavailable={unavailable} heading={cardHeading} /> : cardHeading()}
-      <Fragment key={plugin.settingsFromSnapshot ? 'snapshot' : 'live'}><SettingsForm plugin={controls} scope="settings" fields={runtime} values={plugin.values ?? {}} ctx={ctx} />
+      {ai ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} paused={paused} unavailable={unavailable} redraw={redraw} heading={cardHeading} /> : cardHeading()}
+      <Fragment key={`${redraw}:${plugin.settingsFromSnapshot ? 'snapshot' : 'live'}`}><SettingsForm plugin={controls} scope="settings" fields={runtime} values={plugin.values ?? {}} ctx={ctx} />
       <SettingsForm plugin={controls} scope="panelSettings" fields={panel} values={plugin.panelValues ?? {}} divided={runtime.length > 0} ctx={ctx} />
       <GeneralConfigBlock plugin={controls} ctx={ctx} retainAccess={unavailable} />
       <ConfigForms plugin={controls} onSubmit={onConfigSubmit} /></Fragment>
@@ -160,12 +160,12 @@ export function OwnerHeading({ id, title, tabs, children, action, unavailable, s
 }
 
 /** The Settings page's section of one plugin: its name, the Not saved label, a saved or disabled chip, and the card. */
-export function PluginSettingsSection({ plugin, ctx, onConfigSubmit }: { plugin: Plugin; ctx: PluginContext; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
+export function PluginSettingsSection({ plugin, ctx, redraw, onConfigSubmit }: { plugin: Plugin; ctx: PluginContext; redraw?: number; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
   const { paused, show, titlesOnly } = usePluginAvailability(plugin);
   const status = <Badge id={`plugin-settings-status-${plugin.id}`} tone={plugin.enabled ? 'ok' : 'none'} hidden={plugin.enabled}>{plugin.enabled ? '' : 'Disabled'}</Badge>;
   return (
     <section className="settings-owner-section" data-settings-module={plugin.id}>
-      <PluginSettingsCard plugin={plugin} ctx={ctx} paused={paused} unavailable={show} titlesOnly={titlesOnly} onConfigSubmit={onConfigSubmit}
+      <PluginSettingsCard plugin={plugin} ctx={ctx} paused={paused} unavailable={show} titlesOnly={titlesOnly} redraw={redraw} onConfigSubmit={onConfigSubmit}
         heading={(action, tabs, saving) => <OwnerHeading id={plugin.id} title={managerName(plugin)} action={action} tabs={tabs} unavailable={show} saving={saving}><UnsavedLabel plugin={plugin} />{status}</OwnerHeading>} />
     </section>
   );

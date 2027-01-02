@@ -8,6 +8,7 @@ import { frontSupervisor, handleFrontLifetime, hiddenNodeInvocation } from './pa
 export { silentRestartInvocation } from './panel-front-lifecycle.ts';
 import { pluginEnvironment } from './plugin-api-location.ts';
 import { execFile, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import type { Job } from './jobs.ts';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
@@ -255,12 +256,25 @@ function managedAppOrigin(value: string | undefined): string | null {
   return null;
 }
 
+function testRecordingsRoot(workspace: string): string | undefined {
+  const { NODE_TEST_CONTEXT, XRB_TEST_RUN, XRB_TEST_ROOT } = process.env;
+  if (!NODE_TEST_CONTEXT && !XRB_TEST_RUN) return undefined;
+  if (XRB_TEST_RUN && XRB_TEST_ROOT && path.isAbsolute(XRB_TEST_ROOT)) {
+    const relative = path.relative(XRB_TEST_ROOT, workspace);
+    if (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
+      return path.join(XRB_TEST_ROOT, `rec-${randomUUID().slice(0, 8)}`);
+    }
+  }
+  throw new Error('Test panel needs a disposable recordingsRoot; pass one or use the managed test runner with a disposable workspace.');
+}
+
 export function createServer(opts: ServerOptions = {}): PanelServer {
   const core = opts.repo ?? opts.panel?.repo ?? REPO;
   const workspace = opts.workspace ?? opts.panel?.workspace ?? WORKSPACE;
   const projects = opts.projects ?? opts.panel?.projects ?? workspace;
   assertUserRoot(core, workspace);
   assertUserRoot(core, projects);
+  const recordingsRoot = opts.recordingsRoot || opts.panel?.recordingsUserRoot || testRecordingsRoot(workspace);
   const findProject = (id: string, scoped = false) => resolveProject(core, workspace, projects, id, scoped);
   const port = opts.port ?? DEFAULT_PORT;
   const url = `http://127.0.0.1:${port}/`;
@@ -268,7 +282,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const hub = new EventHub();
   const events = opts.panel?.events ?? new EventBus();
   const panel = opts.panel ?? new Panel(core, workspace, hub, projects, workspaceKind === 'user' || workspaceKind === 'repository', events);
-  if (opts.recordingsRoot) panel.recordingsUserRoot = opts.recordingsRoot;
+  if (recordingsRoot) panel.recordingsUserRoot = recordingsRoot;
   if (opts.panel) hub.forward(events);
   // An isolated development snapshot never offers Update, so it never reads (and fetches) the list one would open.
   if (opts.devSnapshot ?? !!process.env.XRB_DEV_SNAPSHOT) panel.remoteUpdates.prepare = null;
@@ -438,10 +452,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // What a test copies, builds, installs or verifies before Play, each from its own Prerequisites row.
     ...(opts.debugTestPrerequisites === null ? {} : { preparation: { ...testPreparationPorts({ panel, core, port, workspace, projects, findProject }), ...opts.debugTestPreparation } }),
     outputLines: since => panel.headsetOutputLines(since),
-    endCaptures: async () => {
+    endCaptures: async signal => {
       const state = await panel.extensions.invoke('bundled:hand-recorder', 'state', 'GET') as { capture?: { phase?: string; take?: { id: string } | null } } | undefined;
       // The Recorder keeps its last take after saving it; only a take still arming or recording needs stopping.
       const take = ['arming', 'recording'].includes(state?.capture?.phase ?? '') ? state?.capture?.take : null;
+      signal.throwIfAborted();
       if (take) await panel.extensions.invoke('bundled:hand-recorder', 'capture-stop', 'POST', { takeId: take.id });
     },
     changed: run => events.emit('debug-test',{run}), log: text => panel.activity.append({ source: 'panel', text }) }, opts.debugTestRunner);
@@ -771,11 +786,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     // Git recovery, job cancellation and opening a file/folder in the shell are independent of discovery too.
     const opensShell = method === 'POST' && ['open-folder', 'open-manifest'].includes(api.at(-1)!);
     // Headset Play supplies its own combined fresh discovery/readiness gate before admission.
-    const headsetPlay = is('POST', 'projects', '*', 'headset-run') ||
+    const headsetPlay = is('POST', 'projects', '*', 'headset-run') || is('POST', 'projects', '*', 'headset-run-cancel') ||
       (/^(?:(?:bundled|workspace):)?archive$/.test(api[1] ?? '') && is('POST', 'projects', '*', '*', 'headset-run'));
     // An activity line or clearing the list touches only the panel's in-memory log.
+    const updateHoldAck = is('POST', 'update-activation', 'ack');
     const activityWrite = is('POST', 'activity') || is('POST', 'activity', 'clear');
-    if (!routeMatch && !independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !headsetPlay && !activityWrite) {
+    if (!routeMatch && !independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !headsetPlay && !activityWrite && !updateHoldAck) {
       if (method === 'GET') {
         // Portable Run views check live capabilities and return a receipt, so they wait for the real scan unless a job
         // runs (Panel.readsUseLoadedServices): the scan cannot change those services then, and an action still checks the
@@ -787,6 +803,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         if (pending) res.setHeader('x-ds-plugin-discovery', 'checking');
       } else await panel.synchronizePluginServices(true);
     }
+    if (updateHoldAck) {
+      const body = await readJson<{ page?: unknown; jobId?: unknown }>(req);
+      if (typeof body.page === 'string' && body.page && Number.isSafeInteger(body.jobId)) panel.acknowledgeUpdateHold(body.page, body.jobId as number);
+      return sendJson(res, 200, { ok: true });
+    }
     if (is('GET', 'events')) {
       if (closing || panel.restartPending) { res.setHeader('connection', 'close'); return sendJson(res, 503, { error: 'The panel is restarting' }); }
       // The page names the publication status revision its project list was read at (Panel.publicationStatusRevision),
@@ -796,7 +817,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         ...seen !== null && seen !== panel.publicationStatusRevision ? [{ type: 'publication-status', data: {} }] : [],
         // A missed job comes with its lines, which take the place of the ones the page holds.
         ...seenJobs !== null ? panel.missedJobs(seenJobs).map(job => ({ type: 'job', data: job })) : [],
-      ]);
+      ], url.searchParams.get('page') || undefined);
       events.emit('run', panel.runner.state());
       // A page loaded or reconnected during a Debug test, or after one ended while it was away, reads the hold as it reads the run.
       events.emit('debug-test-hold', { held: panel.debugTestHeld });
@@ -838,7 +859,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('vary', 'Origin');
     }
     const dispatch = () => route(req, res);
-    handlers.set(req, (debugTests.ownsRequest(req) ? panel.withTestCapture(dispatch) : dispatch()).catch((e: unknown) => {
+    handlers.set(req, (debugTests.ownsRequest(req) ? panel.withTestCapture(dispatch, debugTests.launchSignal) : dispatch()).catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : 500;
       if (status >= 500) log(`[http] ${req.method} ${req.url}: ${(e as Error).stack ?? e}`);
       if (res.headersSent) return res.end();

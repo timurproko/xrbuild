@@ -43,6 +43,13 @@ export function wrapText(text: string, width: number, size: number, family = 'sy
   return out;
 }
 
+/** The width in metres of `text` drawn at font size `size` (no wrapping). */
+export function measureText(text: string, size: number, family = 'system-ui, sans-serif', weight = 400): number {
+  const ctx = document.createElement('canvas').getContext('2d')!;
+  ctx.font = `${weight} ${FONT_PX}px ${family}`;
+  return ctx.measureText(text).width * (size / FONT_PX);
+}
+
 export class Label extends THREE.Object3D {
   private readonly canvas = document.createElement('canvas');
   private readonly texture = new THREE.CanvasTexture(this.canvas);
@@ -91,6 +98,13 @@ export class Label extends THREE.Object3D {
   setTheme(theme: UiKitThemeSelection): void { if (resolveUiKitTheme(theme) !== this.theme) this.resources.setTheme(theme); }
 
   dispose(): void { this.unwatch(); this.resources.dispose(); this.removeFromParent(); }
+
+  /** Anchors the text at its centre (the default), left edge or right edge. */
+  setAlign(align: 'left' | 'center' | 'right'): void {
+    if (this.o.align === align) return;
+    this.o.align = align;
+    this.draw(this.text, this.color, true);
+  }
 
   /** Draws the text again with the same content (its font's face arrived). */
   redrawText(): void { this.draw(this.text, this.color, true); }

@@ -14,6 +14,7 @@ import { freePort } from '../src/host-runner.ts';
 import { EYE_FALLBACKS } from '../src/headset-eye-capture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
+import { waitForViewerImagePaint } from './helpers/viewer-image-paint.ts';
 
 function crc32(bytes: Buffer): number {
   let c, crc = 0xffffffff;
@@ -115,17 +116,10 @@ test('Screenshots is a panel: tiles show the left eye, the preview switches eyes
       const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       await fs.writeFile(path.join(process.env.XRB_EVIDENCE_DIR, `${name}.png`), Buffer.from(data, 'base64'));
     };
-    // The frame has the recording's shape from its details at once but shows the picture only once the image has loaded and
-    // decoded; a screenshot before then reads the page through the empty frame. This waits for both and for a drawn frame.
-    const painted = async () => {
-      const images = `[...document.querySelectorAll('dialog.shot-viewer .shot-frame img')]`;
-      await until(`${images}.length > 0 && ${images}.every(i => i.complete && i.naturalWidth > 0)`);
-      await evaluate(`Promise.all(${images}.map(i => i.decode())).then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))`);
-    };
     // Colour of the picture's three inner columns at one side of the frame, read from a real screenshot: the fixture's left eye is
     // pure red and its right eye pure blue, so any blue in the left view (or red in the right) is the other eye showing.
     const edge = async (side: 'left' | 'right') => {
-      await painted();
+      await waitForViewerImagePaint(evaluate, until);
       const { data } = await send('Page.captureScreenshot', { format: 'png' }) as { data: string };
       return await evaluate(`(async () => {
         const f = document.querySelector('dialog.shot-viewer .shot-frame').getBoundingClientRect();

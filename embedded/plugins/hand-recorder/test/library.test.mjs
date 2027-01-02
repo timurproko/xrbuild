@@ -96,6 +96,31 @@ test('delete affects only the named revision and cannot delete an active file', 
   assert.equal((await library.list()).length, 1); assert.equal((await library.list())[0].id, b.id);
 });
 
+test('a confirmed Delete waits for this library’s thumbnail write, then removes the take before answering', async t => {
+  const { library } = await fixture(t), thumbnail = await seed(library), target = await seed(library);
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  let publishing = false;
+  const locked = library.locked.bind(library);
+  t.mock.method(library, 'locked', (work, create, id) => {
+    if (id === target.id) assert.equal(publishing, false, 'Delete does not try to take the lock while the thumbnail holds it');
+    return locked(work, create, id);
+  });
+  const still = library.publishStill(async () => {
+    publishing = true;
+    entered.resolve();
+    await release.promise;
+  }, thumbnail.id).finally(() => { publishing = false; });
+  await entered.promise;
+  const deleting = library.edit('delete', target);
+  release.resolve();
+  const [, result] = await Promise.all([still, deleting]);
+  assert.deepEqual(result, { deleted: target.id });
+  const files = library.paths(target.id);
+  await assert.rejects(fs.stat(files.raw), { code: 'ENOENT' });
+  await assert.rejects(fs.stat(files.meta), { code: 'ENOENT' });
+  await fs.access(library.paths(thumbnail.id).raw);
+});
+
 test('invalid IDs, linked metadata, invalid ranges, overlong names and concurrent locks refuse safely', async t => {
   const { library } = await fixture(t), a = await seed(library);
   assert.throws(() => library.paths('../outside'), /ID/);

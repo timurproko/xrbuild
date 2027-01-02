@@ -308,16 +308,32 @@ test('independent preference writers preserve unrelated settings without lost up
 test('real plugin-source form resolves conflict and switches services without restarting panel', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await fixture(t), instance = f.panel.instanceId;
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(`${f.server.url}plugins/`, `!!document.querySelector('#plugin-source-form')`);
+    await navigate(`${f.server.url}plugins/`, `!!document.querySelector('#plugin-source-form') && document.body.hasAttribute('data-panel-loaded')`);
     assert.equal(await evaluate(`document.querySelector('.plugin-enable').disabled`), true);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#plugin-nav .proj .meta')].map(el => el.textContent)`), ['Publisher', 'Publisher']);
-    await evaluate(`document.querySelector('#plugin-source-form .dropdown-btn').click()`);
+    const stores = `import('/state/panel-store.ts').then(({ panelStore }) => panelStore)`;
+    await evaluate(`${stores}.then(store => {
+      window.__sidebar = store.pluginList.getSnapshot(); window.__detail = store.pluginDetail.getSnapshot();
+      document.querySelector('#plugin-source-form .dropdown-btn').click();
+    })`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(el => el.textContent)`), ['Embedded', 'Custom']);
-    await evaluate(`document.querySelector('#plugin-source-form .dropdown-btn').click()`);
+    await evaluate(`import('/features/plugins/plugin-manager.ts').then(({ loadManagedPlugins }) => loadManagedPlugins())`);
+    const received = `${stores}.then(store => store.pluginList.getSnapshot() !== window.__sidebar)`;
+    assert.equal(await evaluate(received), true, 'the plugin inventory answered');
+    const drawn = `${stores}.then(store => store.pluginDetail.getSnapshot() !== window.__detail)`;
+    assert.equal(await evaluate(drawn), false, 'the open dropdown holds the detail redraw');
+    await evaluate(`(() => {
+      document.querySelector('.dropdown-list [role="option"]').click();
+      window.__otherDialog = document.createElement('dialog'); document.body.append(window.__otherDialog); window.__otherDialog.showModal();
+    })()`);
+    for (let i = 0; i < 100 && !await evaluate(drawn); i++) await sleep(30);
+    assert.equal(await evaluate(drawn), true, 'the queued redraw ran when the dropdown closed, without waiting on the unrelated dialog');
+    await evaluate(`window.__otherDialog.close(); window.__otherDialog.remove();`);
+    assert.equal(await evaluate(`document.querySelector('#plugin-source-form [name="origin"]').value`), 'bundled', 'the source choice stays until submitted');
     assert.equal(await evaluate(`document.querySelector('#setup-bundled-services')`), null);
     assert.equal(await evaluate(`document.querySelectorAll('#plugin-nav > .card, #plugin-nav > .action-button').length`), 0);
     for (const origin of ['bundled', 'workspace']) {
-      await evaluate(`(() => { const form=document.querySelector('#plugin-source-form'); const select=form.querySelector('[name="origin"]'); select.value='${origin}'; form.requestSubmit(); })()`);
+      await evaluate(`(() => { const form=document.querySelector('#plugin-source-form'); if (${JSON.stringify(origin)} === 'workspace') { form.querySelector('.dropdown-btn').click(); document.querySelector('.dropdown-list [data-i="1"]').click(); } form.requestSubmit(); })()`);
       for (let n = 0; n < 100 && f.panel.publishers.found[0]?.plugin?.origin !== origin; n++) await sleep(50);
       assert.equal(f.panel.publishers.found[0]?.plugin?.origin, origin);
       assert.equal(f.panel.packagers.found[0]?.plugin?.origin, origin);

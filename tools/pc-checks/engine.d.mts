@@ -58,7 +58,11 @@ export interface TestWait { until: number; upTo?: true; then: string }
  * about the run as a whole and leaves every step's own result as it is.
  */
 export type Finding = string | { part: string | null; text: string };
+export interface PlayClock { work: AbortSignal; cleanup: AbortSignal; save: AbortSignal }
+export function playClock(limit?: number): PlayClock;
+export function until<T>(signal: AbortSignal, read: () => Promise<T>): Promise<T>;
 export interface CheckIO {
+  play?: PlayClock;
   sessionHeader: string; signal: AbortSignal; ownedOnly: boolean;
   /** Throws with a short reason when something the test needs installed is no longer ready; never installs. */
   prerequisites?(): Promise<void>;

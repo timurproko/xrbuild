@@ -128,7 +128,7 @@ export function checkCalls(calls: readonly RawCall[], registry: VoiceRegistry): 
       if (!(AMOUNTS as readonly string[]).includes(amount)) return refuse(call, 'bad-value', `"${amount}" is not small, medium or large`);
       if (typeof current !== 'number') return refuse(call, 'bad-value', `${control.label} has no value to change`);
       const step = range.step ?? (range.max - range.min) / 100;
-      const change = Math.max(step, snap(AMOUNT_SHARE[amount as typeof AMOUNTS[number]] * (range.max - range.min) + range.min) - range.min);
+      const change = range.nudge && call.args.amount === undefined ? range.nudge : Math.max(step, snap(AMOUNT_SHARE[amount as typeof AMOUNTS[number]] * (range.max - range.min) + range.min) - range.min);
       value = Math.min(range.max, Math.max(range.min, current + (direction === 'up' ? change : -change)));
     }
     value = Number(snap(value).toFixed(6));

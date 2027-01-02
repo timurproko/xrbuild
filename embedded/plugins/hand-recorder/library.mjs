@@ -61,6 +61,7 @@ function checked(value, id) {
 export const handsPlace = home => ({ home, folder: path.join('recordings', 'hands') });
 /** A plain home keeps the older flat `<home>/recordings`; a place from `handsPlace` names its own folder. */
 export const libraryRoot = place => typeof place === 'string' ? path.join(path.resolve(place), 'recordings') : path.join(path.resolve(place.home), place.folder);
+const stillAndDelete = new Map();
 export class RecordingLibrary {
   #sidecarOperations = new Map();
   constructor(home, { active = () => null } = {}) { this.root = libraryRoot(home); this.active = active; }
@@ -70,6 +71,14 @@ export class RecordingLibrary {
     this.#sidecarOperations.set(file, work);
     return work.finally(() => { if (this.#sidecarOperations.get(file) === work) this.#sidecarOperations.delete(file); });
   }
+  serializeStillAndDelete(operation) {
+    const work = (stillAndDelete.get(this.root) ?? Promise.resolve()).then(operation), queued = work.catch(() => {});
+    stillAndDelete.set(this.root, queued);
+    void queued.then(() => { if (stillAndDelete.get(this.root) === queued) stillAndDelete.delete(this.root); });
+    return work;
+  }
+  /** A thumbnail in this panel must not make a confirmed Delete lose the library lock. Other holders still refuse it. */
+  publishStill(work, id) { return this.serializeStillAndDelete(() => this.locked(work, false, id)); }
   /** `format` is what the take's own metadata says it was committed as; without one the take is the JSON file older versions wrote. */
   paths(id, format) {
     if (typeof id !== 'string' || !UUID.test(id)) throw new LibraryError('Invalid recording ID');
@@ -152,7 +161,7 @@ export class RecordingLibrary {
   async edit(action, input) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new LibraryError('Recording operation requires an ID and revision');
     const deleteToken = action === 'delete' ? randomUUID() : null;
-    return this.locked(async () => {
+    const edit = () => this.locked(async () => {
       if (this.active() === input.id) throw new LibraryError('Finish this recording operation before changing the file', 409);
       const current = await this.entry(input.id);
       if (input.revision !== current.revision) throw new LibraryError('Recording changed; reload before editing', 409);
@@ -178,6 +187,7 @@ export class RecordingLibrary {
       await this.writeMeta(value.id, value, true);
       return this.entry(value.id);
     }, false, input.id, deleteToken);
+    return action === 'delete' ? this.serializeStillAndDelete(edit) : edit();
   }
   /** Only called under the named, ended holder's lock. The metadata rename is the Delete commit. */
   async reconcileDelete(id, names, token, checkLock) {

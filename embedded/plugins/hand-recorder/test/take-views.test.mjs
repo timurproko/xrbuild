@@ -692,16 +692,16 @@ test('a still asked for while Delete wins the race is refused, never answered wi
   const userHome = await scratch(t), { entry } = await save(userHome, 20), raw = rawOf(userHome, entry.id), extension = await service(t, userHome);
   await fs.rm(stillPath(raw));
   // The tile's read is done; Delete runs before the tile takes the library lock to publish its still.
-  let release, reached; const gate = new Promise(resolve => { release = resolve; }), held = new Promise(resolve => { reached = resolve; }), locked = RecordingLibraries.prototype.locked; let once = true;
-  RecordingLibraries.prototype.locked = async function (work, create, id) { if (once && id === entry.id) { once = false; reached(); await gate; } return locked.call(this, work, create, id); };
+  let release, reached; const gate = new Promise(resolve => { release = resolve; }), held = new Promise(resolve => { reached = resolve; }), publish = RecordingLibraries.prototype.publishStill; let once = true;
+  RecordingLibraries.prototype.publishStill = async function (work, id) { if (once && id === entry.id) { once = false; reached(); await gate; } return publish.call(this, work, id); };
   try {
     const tile = extension.request('still', 'POST', { id: entry.id }).then(value => ({ value }), error => ({ error }));
-    await held;
+    await Promise.race([held, tile.then(() => assert.fail('the tile never reached thumbnail publication'))]);
     assert.deepEqual(await extension.request('delete', 'POST', { id: entry.id, revision: entry.revision }), { deleted: entry.id });
     release();
     const answer = await tile;
     assert.equal(answer.value, undefined, 'no pose is painted for a take that is gone'); assert.ok(answer.error);
-  } finally { RecordingLibraries.prototype.locked = locked; release(); }
+  } finally { RecordingLibraries.prototype.publishStill = publish; release(); }
   await assert.rejects(fs.stat(stillPath(raw)), { code: 'ENOENT' });
 });
 

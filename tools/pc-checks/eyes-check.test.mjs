@@ -69,10 +69,11 @@ test('a photo that shows the product wrong is a fault, and one not taken or a mo
 // XR2-1204: a photo the panel took whose image it then did not give back was taken and lost, so it did not open again and
 // the run fails. The stand-in panel answers the three routes photoReading calls, the image route as a removed photo.
 test('a photo whose image does not come back did not open again, and the run fails with it', async t => {
+  let imageStatus = 404;
   const server = http.createServer((req, res) => {
     const send = (status, value) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
     if (req.url === '/api/screenshots/capture') return send(200, { id: 'shot-1', width: 1920, height: 1080, layout: 'single', scene: null, mode: 'mr', mono: null });
-    if (req.url?.startsWith('/api/screenshots/image')) return send(404, { error: 'No such photo' });
+    if (req.url?.startsWith('/api/screenshots/image')) return send(imageStatus, { error: 'Image unavailable' });
     if (req.url === '/api/screenshots/delete') return send(200, { deleted: 'shot-1' });
     send(404, { error: `no ${req.url}` });
   });
@@ -85,6 +86,9 @@ test('a photo whose image does not come back did not open again, and the run fai
   assert.deepEqual([passed, lines, faults], [false, ['      the photo did not open again (the panel answered 404)'], ['Photo did not open again.']]);
   assert.deepEqual(eyeFaults([lane('Cable · XR Build Dev · Dev server', [{ name: 'MR', mode: 'mr', reading }, { name: 'VR (back)', mode: 'vr', reading: stereo('vr') }])]),
     ['Cable MR: Photo did not open again.']);
+  imageStatus = 503;
+  const unread = photoLines('mr', await photoReading({ port: server.address().port }, api));
+  assert.deepEqual([unread.faults, unread.missing], [[], ['Photo readback missing.']]);
 });
 
 // XR2-1238: a run that took no valid photo reads incomplete, with each photo that is not one: none taken, one the panel did not

@@ -230,3 +230,27 @@ test('a reviewed commit must be a Git object name per checkout', () => {
   assert.equal(reviewedCommits(undefined), undefined);
   assert.throws(() => reviewedCommits({ core: '--upload-pack=evil' }), (error: unknown) => error instanceof HttpError && error.status === 400);
 });
+
+// Source: the ask to restart once the connected pages confirm they hold their reads, with the 900 ms wait kept as the limit.
+test('the Update restart goes when every connected page holds its reads, and at the limit for a page that never answers', async () => {
+  const run = async (pages: string[], acknowledge: string[], busy: string[] = []) => {
+    let began = 0;
+    const feature = new UpdateFeature({ repo: '', workspace: '', restartPending: () => false, restartPreparing: () => false, instanceId: () => 'i',
+      activationState: () => ({}), emit: () => {}, maintenanceActivity: () => busy, connectedPages: () => pages, beginRestart: () => { began = Date.now(); } } as unknown as UpdateFeaturePorts);
+    const start = Date.now();
+    feature.queueUpdateActivation(7, { repositories: [] } as never);
+    for (const page of acknowledge) feature.acknowledgeHold(page, 7);
+    feature.acknowledgeHold('stranger', 7);
+    feature.acknowledgeHold(acknowledge[0] ?? 'a', 8);
+    await sleep(60);
+    const early = began > 0;
+    await sleep(1300);
+    feature.disposeActivation();
+    return { early, at: began - start, began: began > 0 };
+  };
+  assert.equal((await run(['a', 'b'], ['a', 'b'])).early, true, 'all pages confirmed');
+  assert.equal((await run(['a', 'b'], ['a'])).early, false, 'one page is still unconfirmed');
+  const silent = await run(['a'], []);
+  assert.ok(!silent.early && silent.at >= 900 && silent.at < 1400, 'a silent page waits out the limit');
+  assert.equal((await run(['a'], ['a'], ['job'])).began, false, 'maintenance work refuses the restart');
+});

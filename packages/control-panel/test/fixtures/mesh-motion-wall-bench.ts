@@ -21,7 +21,7 @@ await fs.mkdir(out, { recursive: true });
 const profile = process.env.XRB_BENCH_PROFILE ?? 'heavy', omissions = process.env.XRB_BENCH_OMISSIONS ?? 'none';
 const seconds = Number(process.env.XRB_BENCH_SECONDS ?? 5);
 const core = path.resolve(import.meta.dirname, '../../../..'), workspace = await temporaryDirectory(undefined, { prefix: 'wall-workspace' }), port = await freePort();
-const app = createServer({ repo: core, workspace, port }); app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
+const app = createServer({ repo: core, workspace, port, recordingsRoot: path.join(workspace, 'test-profile') }); app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
 const runs = Array.from({ length: 3 }, () => new HandMeshRun(() => [new URL(app.url).origin], () => {}, { supervisor: process.env.XRB_TEST_MESH_SUPERVISOR }));
 // Bench-only observation around actual dispatch/completion; no product telemetry or wire extension.
 const workerRows: { policy: string; sequence: number; workerRoundTripMs: number }[] = [];

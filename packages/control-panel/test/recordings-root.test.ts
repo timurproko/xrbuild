@@ -36,3 +36,20 @@ test('the own-recordings check refuses a panel whose Recorder reads a different 
   panel.panel.recordingsUserRoot = await temporaryDirectory(t, { prefix: 'rec-root-other' });
   await assert.rejects(assertOwnRecordingsOnly(panel), /reads only the recordings root the panel was given/);
 });
+
+test('a managed test panel with no override gets its own recordings root; an unmanaged one fails at startup', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'rec-root-workspace' });
+  const panel = createServer({ repo: REPO, workspace });
+  onTeardown(t, () => panel.close());
+  const root = panel.panel.recordingsUserRoot;
+  assert.ok(root, 'a managed test panel never falls back to the profile');
+  assert.equal(path.dirname(root), path.resolve(process.env.XRB_TEST_ROOT!));
+  await assertOwnRecordingsOnly(panel);
+  const photo = await panel.panel.screenshots.begin('sample', 'station', 'png');
+  assert.equal(path.dirname(photo.target), path.join(root, 'recordings', 'photo', 'sample'));
+
+  const run = process.env.XRB_TEST_RUN;
+  delete process.env.XRB_TEST_RUN;
+  try { assert.throws(() => createServer({ repo: REPO, workspace }), /Test panel needs a disposable recordingsRoot/); }
+  finally { if (run !== undefined) process.env.XRB_TEST_RUN = run; }
+});

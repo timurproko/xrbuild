@@ -110,7 +110,13 @@ async function locate(home,id) {
   return held??places.at(-1);
 }
 export async function recoverCapture(home,id,{offlineGeneration=null}={}) {
-  demand(typeof id==='string'&&UUID.test(id),'Recovery requires a UUID');home=await locate(home,id);const library=new RecordingLibrary(home),dir=path.join(library.root,'.partial-'+id);
+  demand(typeof id==='string'&&UUID.test(id),'Recovery requires a UUID');
+  home=await locate(home,id);
+  const library=new RecordingLibrary(home);
+  return library.serializeStillAndDelete(()=>recoverLockedPath(home,library,id,offlineGeneration));
+}
+async function recoverLockedPath(home,library,id,offlineGeneration) {
+  const dir=path.join(library.root,'.partial-'+id);
   const released=await releaseEndedLock(library,id);
   if(released?.result?.deleted)return released.result;
   // The committed metadata names the file a take is in; without it a binary take is the one with no legacy journal beside it.
@@ -118,10 +124,14 @@ export async function recoverCapture(home,id,{offlineGeneration=null}={}) {
   if(committed?committed.format==='xrtake':await exists(binary.take)&&!await exists(dir))return recoverTake(library,binary,id,offlineGeneration);
   // An older saved take whose journal is gone has nothing left to publish once the lock its edit or Play left is released.
   if(released&&committed&&!await exists(dir))return library.entry(id);
+  // Match Delete: serialize with stills first, take the library lock, then claim the journal.
+  return library.locked(()=>recoverLegacy(home,library,id,dir,offlineGeneration,released?.result),false,id);
+}
+async function recoverLegacy(home,library,id,dir,offlineGeneration,reconciled) {
   await ordinaryDirectory(dir);
   const ended=await endedJournalClaim(dir,id);
   if(ended)await ended.release();
-  if(released?.result)return released.result;
+  if(reconciled)return reconciled;
   const manifestFile=path.join(dir,'manifest.json'),snapshot=await boundedJSON(manifestFile),m=validateManifest(snapshot.value,id);m.tracks.forEach(validateTrack);
   // Returning an already visible matching item is read-only, not owner takeover.
   const files=library.paths(id),meta=await fs.lstat(files.meta).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
@@ -154,7 +164,7 @@ export async function recoverCapture(home,id,{offlineGeneration=null}={}) {
       const reason=offlineGeneration?'recovered-prefix-offline-confirmed':'recovered-prefix';
       m.final={header:{kind:'xrbuild-input-session',version:3,id,createdUtc:m.createdUtc,durationMs:result.durationMs,complete:false,stopReason:reason,integrity:{endMs:result.durationMs,reason},timeline:{clock:'active-monotonic',pausedTime:'excluded',latenessMs:m.latenessMs}},name:m.final?.name??'Untitled take',hash:null,stage:'sealed'};
     }
-    await persistManifest(dir,m);const entry=await assembleAndPublish(home,dir,m,{maxClipSequence});m.released=true;await persistManifest(dir,m);
+    await persistManifest(dir,m);const entry=await assembleAndPublish(home,dir,m,{maxClipSequence,underLibraryLock:work=>work()});m.released=true;await persistManifest(dir,m);
     if(owner)await fs.unlink(ownerFile);return entry;
   }finally{await claim.close();await claim.release();}
 }
