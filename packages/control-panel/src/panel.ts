@@ -29,6 +29,7 @@ import type { PackageStorage } from './package-storage.ts';
 import { stageControllerModels } from './controller-models.ts';
 import { pendingDeliveryRuntimes, prepareDeliveryRuntimes } from './delivery-runtime-setup.ts';
 import { checkUsedDependency, prepareDeliveryDependencies, usedPluginDependencies } from './delivery-dependency-setup.ts';
+import { isTestCopy } from '@xr-build/pc-checks/preparation';
 import { PreparationList, type PreparationCheck, type PreparationRequest } from './preparations.ts';
 import { rebuildSummaryLine, timed, type StepDuration } from './step-timing.ts';
 import type { DeliveryOwner, DeliveryUse } from './delivery-prerequisites.ts';
@@ -3028,12 +3029,13 @@ export class Panel {
         }
       }
       case 'run': {
-        const { receipt, mode, cameraView, versionFrom, handTimeline, presentNextRefresh, syncRender } = actionBody<{ mode?: RunMode; cameraView?: boolean; versionFrom?: string; handTimeline?: boolean; presentNextRefresh?: boolean; syncRender?: boolean }>(await readJson(req), ['mode', 'cameraView', 'versionFrom', 'handTimeline', 'presentNextRefresh', 'syncRender']);
-        for (const [name, value] of Object.entries({ handTimeline, cameraView, presentNextRefresh, syncRender })) if (value !== undefined && typeof value !== 'boolean') throw new HttpError(400, `${name} must be a boolean`);
+        const { receipt, mode, cameraView, versionFrom, handTimeline, presentNextRefresh, syncRender, videoEyeMarker } = actionBody<{ mode?: RunMode; cameraView?: boolean; versionFrom?: string; handTimeline?: boolean; presentNextRefresh?: boolean; syncRender?: boolean; videoEyeMarker?: boolean }>(await readJson(req), ['mode', 'cameraView', 'versionFrom', 'handTimeline', 'presentNextRefresh', 'syncRender', 'videoEyeMarker']);
+        for (const [name, value] of Object.entries({ handTimeline, cameraView, presentNextRefresh, syncRender, videoEyeMarker })) if (value !== undefined && typeof value !== 'boolean') throw new HttpError(400, `${name} must be a boolean`);
         const hostLaunch: HostLaunchOptions | undefined = presentNextRefresh === undefined && syncRender === undefined ? undefined : { presentNextRefresh, syncRender };
         const runMode = mode === 'dev' ? 'dev' : 'built';
         // A run started from Build shows the version Build shows (its own platform's), not the Run platform's.
         const admitted: RunOptions = { settings: await this.admitLaunch(p, 'native-run', { receipt }), cameraView, handTimeline, hostLaunch,
+          videoEyeMarker: videoEyeMarker === true && !!this.testLaunchOwner() && isTestCopy(p.id),
           ...(typeof versionFrom === 'string' && versionFrom in this.packagingChoicesOf(this.manifestOf(p)) ? { versionFrom } : {}) };
         const launch = (ctx?: JobContext) => this.actionProjectLock(p, ctx, async () => {
           if (runMode === 'built' && (!p.readOnly || !(await requireProjectOutput(this.repo, this.workspace, p).catch(() => null)))) {

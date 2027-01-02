@@ -3,7 +3,8 @@
 // generalized perspective projection), and both eyes are drawn side by side
 // into one canvas that the host hands to the display's runtime.
 import * as THREE from 'three';
-import type { DisplayInfo } from './host.ts';
+import { getHostInfo, type DisplayInfo } from './host.ts';
+import { EYE_MARKER_COLORS } from './xr-eye-capture.ts';
 import type { Vec3 } from './protocol.ts';
 import type { EyePasses, EyeScenePass } from './render-passes.ts';
 import type { SuspendedOverlays } from './app-ui-scope.ts';
@@ -177,6 +178,11 @@ export class StereoRenderer {
   private readonly display: DisplayInfo;
   /** Share of the page's eye width that is drawn (Eye width Panel, where the display's window shows less); null draws all of it. */
   private widthShare: number | null = null;
+  private readonly videoEyeMarker = (() => {
+    const run = getHostInfo()?.handProfileRunId, launch = new URLSearchParams(globalThis.location?.search);
+    // The test adds this to the owned launch URL, never to the app or package on disk.
+    return !!run && launch.get('app-video-eye-marker') === run;
+  })();
   private _stereo: boolean;
   private eyeW: number;
   private eyeH: number;
@@ -319,7 +325,23 @@ export class StereoRenderer {
     this.onBeforePass?.();
     this.draw(scene, this.rightCamera, foreground);
     this.onPass?.();
+    if (this.videoEyeMarker) this.drawVideoEyeMarkers(dw, this.eyeH);
     r.setScissorTest(false);
     r.setViewport(0, 0, dw * 2, this.eyeH);
+  }
+
+  private drawVideoEyeMarkers(width: number, height: number): void {
+    const r = this.renderer, clear = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha();
+    const w = Math.round(width / 8), h = Math.round(height / 8);
+    r.setScissorTest(true);
+    r.state.buffers.color.setMask(true);
+    // Two swatches in opposite order, at the same place in each eye (readVideoEye in eye-halves.mjs).
+    for (const [eye, x] of [[0, 0], [1, width]] as const) for (const slot of [0, 1]) {
+      r.setScissor(x + (1 + slot) * w, height - 2 * h, w, h);
+      r.setClearColor(eye === slot ? EYE_MARKER_COLORS.left : EYE_MARKER_COLORS.right, 1);
+      r.clear(true, false, false);
+    }
+    r.setClearColor(clear, alpha);
+    r.setScissor(width, 0, width, height);
   }
 }

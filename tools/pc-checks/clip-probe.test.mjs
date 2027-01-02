@@ -1,9 +1,9 @@
-// Intent: the Debug Tests comparison must tell a decoded clip from a header-only file, and leave which eye a 3D run's clip holds unproven until a known reference exists.
+// Intent: the Debug Tests comparison must tell a decoded clip from a header-only file, and score a known Station marker without guessing at unclear pixels.
 import assert from 'node:assert/strict';
 import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import { codedFor, describeProbe, describeSource, probeClip } from './clip-probe.mjs';
+import { codedFor, describeEye, describeProbe, describeSource, probeClip } from './clip-probe.mjs';
 
 const clip = { durationMs: 6000, dropped: 0 };
 const decoded = (over = {}) => ({ pictures: 180, firstMs: 0, lastMs: 5970, widestGapMs: 34, seekedMs: 3000, ...over });
@@ -67,4 +67,24 @@ test('the coded size asked for is the display picture rounded down to even and s
 test('FFmpeg tools that are not there read as unavailable, not as a bad clip', async () => {
   const answer = await probeClip({ ffprobe: 'C:/xrb-no-such-folder/ffprobe.exe', ffmpeg: 'C:/xrb-no-such-folder/ffmpeg.exe' }, Buffer.from('not a clip'), AbortSignal.timeout(10_000));
   assert.equal(answer.unavailable, true);
+});
+
+
+test('decoded eye patterns pass left, fail right, and leave unread or unclear frames incomplete', () => {
+  const magenta = [248, 8, 246], cyan = [6, 249, 246];
+  const frame = (first, second) => Buffer.from(Array.from({ length: 32 * 32 }, (_, i) => {
+    const x = i % 32, y = Math.floor(i / 32);
+    return y >= 4 && y < 8 && x >= 4 && x < 12 ? (x < 8 ? first : second) : [0, 0, 0];
+  }).flat());
+  for (const [pixels, word, counts] of [
+    [frame(magenta, cyan), /left eye/i, [0, 0]],
+    [frame(cyan, magenta), /right eye/i, [1, 0]],
+    [frame(magenta, magenta), /not proven/i, [0, 1]],
+    [Buffer.alloc(32 * 32 * 3), /not proven/i, [0, 1]],
+    [null, /not proven/i, [0, 1]],
+  ]) {
+    const faults = [], missing = [];
+    assert.match(describeEye('Video h264 3D', pixels, faults, missing), word);
+    assert.deepEqual([faults.length, missing.length], counts);
+  }
 });
