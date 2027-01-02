@@ -1731,3 +1731,17 @@ test('a managed session tells the panel how many hands, active controllers and o
   assert.deepEqual(reports, ['inputs:0:0:0', 'inputs:0:1:0', 'inputs:0:1:1', 'inputs:1:1:1']);
   await s.runtime.exitXR();
 });
+
+test('Browser video layout follows stereo and is unavailable in an immersive session', async () => {
+  setXr(['immersive-ar']);
+  const renderer = fakeRenderer(), canvas = Object.assign(renderer.domElement, { dataset: {} as Record<string, string> });
+  const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+  try {
+    assert.equal(canvas.dataset.xrbVideoLayout, 'mono');
+    runtime.setStereo(true); assert.equal(canvas.dataset.xrbVideoLayout, 'stereo');
+    await tick(); await runtime.enterXR(); assert.equal(canvas.dataset.xrbVideoLayout, 'unavailable');
+    await runtime.exitXR(); assert.equal(canvas.dataset.xrbVideoLayout, 'stereo');
+    runtime.setStereo(false); assert.equal(canvas.dataset.xrbVideoLayout, 'mono');
+  } finally { runtime.dispose(); }
+  assert.equal(canvas.dataset.xrbVideoLayout, undefined);
+});

@@ -612,6 +612,7 @@ export class Runtime {
         },
       },
     });
+    this.publishVideoLayout();
   }
 
   private configureHandProfile(): void {
@@ -1036,7 +1037,13 @@ export class Runtime {
     return { point: { x: rect.left + pointerEyePosition((mouse.x - rect.left) / rect.width, true, false).u * rect.width, y: mouse.y }, eyes, view };
   }
 
+  private publishVideoLayout(): void {
+    const data = this.renderer.domElement?.dataset;
+    if (!this.host && !this.icon && data) data.xrbVideoLayout = this.presenting ? 'unavailable' : this._stereo ? 'stereo' : 'mono';
+  }
+
   private emitView(): void {
+    this.publishVideoLayout();
     this.applyCursorStyle();
     const view: RuntimeView = { stereo: this.stereo, switchable: this.switchable };
     for (const fn of this.viewListeners) fn(view);
@@ -1908,6 +1915,7 @@ export class Runtime {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (!this.host && this.renderer.domElement?.dataset) delete this.renderer.domElement.dataset.xrbVideoLayout;
     this.immersiveRun?.dispose(); this.immersiveRun = null;
     this.xrHandStream.dispose();
     this.xrOpaqueBackground.dispose();

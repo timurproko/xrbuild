@@ -5,6 +5,7 @@ export interface OwnedPreview {
   pipe: CdpPipe;
   targetId: string;
   sessionId: string;
+  url: string;
 }
 
 /** Creates the preview on the browser's private pipe and retains the returned target, never a later page search. */
@@ -17,7 +18,7 @@ export async function bindPreview(toBrowser: Writable, fromBrowser: Readable, ur
   const { sessionId } = await pipe.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
   await pipe.send('Page.enable', {}, sessionId);
   await pipe.send('Target.closeTarget', { targetId: pages[0].targetId });
-  return { pipe, targetId, sessionId };
+  return { pipe, targetId, sessionId, url };
 }
 
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -55,6 +56,38 @@ function streamFrame(frame: Buffer, time: number): Buffer {
   return element('1f43b675', Buffer.concat([entry('e7', time), element('a3', Buffer.concat([Buffer.from([0x81, 0, 0, 0x80]), frame]))]));
 }
 
+interface FrameTree { frame: { id: string; loaderId: string; url: string }; childFrames?: FrameTree[] }
+export function sameFrameTree(a: FrameTree, b: FrameTree): boolean {
+  const left = a.frame, right = b.frame;
+  if (left.id !== right.id || left.loaderId !== right.loaderId || left.url !== right.url) return false;
+  const children = a.childFrames ?? [], other = b.childFrames ?? [];
+  return children.length === other.length && children.every(child => {
+    const match = other.find(item => item.frame.id === child.frame.id);
+    return !!match && sameFrameTree(child, match);
+  });
+}
+
+interface LayoutReading { layout: string; full: boolean; changed: boolean }
+export const WATCH_LAYOUT = `(() => {
+  const canvases = [...document.querySelectorAll('canvas[data-xrb-video-layout]')];
+  if (canvases.length !== 1) return null;
+  const canvas = canvases[0], state = { canvas, changed: false };
+  const changed = records => { if (records.some(r => r.type === 'attributes' && r.target === canvas || r.type === 'childList' && [...r.removedNodes].some(n => n === canvas || n.contains?.(canvas)))) state.changed = true; };
+  const observer = new MutationObserver(changed);
+  observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-xrb-video-layout'] });
+  globalThis.__xrbVideoWatch = { state, observer, changed };
+  return true;
+})()`;
+export const READ_LAYOUT = `(() => {
+  const watch = globalThis.__xrbVideoWatch; if (!watch) return null;
+  watch.changed(watch.observer.takeRecords());
+  const canvas = watch.state.canvas, r = canvas.getBoundingClientRect();
+  return { layout: canvas.dataset.xrbVideoLayout, changed: watch.state.changed || !canvas.isConnected,
+    full: Math.abs(r.left) <= 1 && Math.abs(r.top) <= 1 && Math.abs(r.right - innerWidth) <= 1 && Math.abs(r.bottom - innerHeight) <= 1 };
+})()`;
+const FULL_FRAME = `(() => { const frames = [...document.querySelectorAll('iframe')]; if (frames.length !== 1) return false;
+  const r = frames[0].getBoundingClientRect(); return Math.abs(r.left) <= 1 && Math.abs(r.top) <= 1 && Math.abs(r.right - innerWidth) <= 1 && Math.abs(r.bottom - innerHeight) <= 1; })()`;
+
 export interface BrowserVideoOptions {
   preview: Promise<OwnedPreview>;
   file: string;
@@ -63,7 +96,6 @@ export interface BrowserVideoOptions {
   encoder: { exe: string; vendor: number };
   /** The current run and its exact expected top-level address. */
   address(): string | null;
-  stereo?: boolean;
 }
 
 /** A live encoder behind the existing video service; only the panel writes the reserved file. */
@@ -73,30 +105,66 @@ export function startBrowserVideo(options: BrowserVideoOptions): HostClip {
   const opened = new Promise<{ width: number; height: number }>((resolve, reject) => { resolveOpen = resolve; rejectOpen = reject; });
   opened.catch(() => {});
   const closed = new Promise<HostVideoStop>(resolve => { resolveClose = resolve; });
-  let ended = false, reason: string | undefined, child: ChildProcess | undefined, unsubscribe = () => {};
-  let stopInput: (() => void) | undefined, dropped = 0;
-  const stop = (why?: string) => { if (ended) return; ended = true; reason ??= why; stopInput?.(); };
+  let ended = false, stopping = false, reason: string | undefined, child: ChildProcess | undefined, unsubscribe = () => {};
+  let stopInput: ((finish: boolean) => void) | undefined, dropped = 0;
+  const stop = (why?: string) => {
+    if (why) { reason ??= why; if (!ended) { ended = true; stopInput?.(false); } return; }
+    if (ended || stopping) return;
+    stopping = true;
+    if (stopInput) stopInput(true); else ended = true;
+  };
 
   void (async () => {
     let handle: Awaited<ReturnType<typeof fs.open>> | undefined, started = false;
+    let cleanup = () => {}, output: ReturnType<NonNullable<typeof handle>['createWriteStream']> | undefined;
+    let writerClosed = Promise.resolve(), outcome: HostVideoStop = { ok: false };
     try {
       const preview = await options.preview, address = options.address();
-      if (!address) throw new Error('The preview is no longer owned by this run.');
+      if (!address || address !== preview.url) throw new Error('The preview is no longer owned by this run.');
       const before = await fs.lstat(options.file);
       if (!before.isFile()) throw new Error('The reserved video is not a regular file.');
       handle = await fs.open(options.file, 'r+');
       const stats = await handle.stat({ bigint: true });
       if (`${stats.dev}:${stats.ino}` !== options.fileId || stats.size !== 0n) throw new Error('The reserved video was replaced.');
-      const tree = await preview.pipe.send<{ frameTree: { frame: { id: string; loaderId: string; url: string } } }>('Page.getFrameTree', {}, preview.sessionId);
-      const frame = tree.frameTree.frame;
-      if (frame.url !== address || options.address() !== address) throw new Error('The preview has navigated away from this run.');
+      const proof = async () => {
+        const [tree, target, targets] = await Promise.all([
+          preview.pipe.send<{ frameTree: FrameTree }>('Page.getFrameTree', {}, preview.sessionId),
+          preview.pipe.send<{ targetInfo: { targetId: string; type: string; url: string } }>('Target.getTargetInfo', { targetId: preview.targetId }),
+          preview.pipe.send<{ targetInfos: { type: string }[] }>('Target.getTargets'),
+        ]);
+        if (target.targetInfo.targetId !== preview.targetId || target.targetInfo.type !== 'page' || target.targetInfo.url !== address
+          || tree.frameTree.frame.url !== address || options.address() !== address || targets.targetInfos.some(item => item.type === 'iframe'))
+          throw new Error('The preview target or route could not be verified.');
+        return tree.frameTree;
+      };
+      const tree = await proof(), children = tree.childFrames ?? [];
+      if (children.length > 1 || children[0]?.childFrames?.length) throw new Error('The preview layout cannot be verified.');
+      const evaluate = async <T>(contextId: number, expression: string): Promise<T> => {
+        const answer = await preview.pipe.send<{ result: { value?: T }; exceptionDetails?: unknown }>('Runtime.evaluate', { contextId, expression, returnByValue: true }, preview.sessionId);
+        if (answer.exceptionDetails || answer.result.value === undefined) throw new Error('The preview layout cannot be verified.');
+        return answer.result.value;
+      };
+      const context = async (frameId: string) => (await preview.pipe.send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId, worldName: 'xr-build-video' }, preview.sessionId)).executionContextId;
+      let appFrame = tree.frame;
+      if (children.length) {
+        const wrapper = new URL(address);
+        if (wrapper.pathname !== '/pages/fullscreen-preview.html' || new URL(wrapper.hash.slice(1)).href !== children[0].frame.url || !await evaluate<boolean>(await context(tree.frame.id), FULL_FRAME))
+          throw new Error('The preview app frame cannot be verified.');
+        appFrame = children[0].frame;
+      }
+      const appContext = await context(appFrame.id);
+      if (!await evaluate<boolean>(appContext, WATCH_LAYOUT)) throw new Error('The app does not report its video layout.');
+      const readLayout = () => evaluate<LayoutReading | null>(appContext, READ_LAYOUT);
+      const initialLayout = await readLayout();
+      if (!initialLayout || initialLayout.changed || !['mono', 'stereo'].includes(initialLayout.layout) || initialLayout.layout === 'stereo' && !initialLayout.full)
+        throw new Error('The app cannot verify its video layout.');
+      const stereo = initialLayout.layout === 'stereo';
       const vendor = options.encoder.vendor;
       const suffix = vendor === 0x10de ? 'nvenc' : vendor === 0x1002 ? 'amf' : vendor === 0x8086 ? '' : 'mf';
       if (!suffix || suffix === 'mf' && options.format === 'av1') throw new Error('No hardware encoder on this PC records that format.');
       if (ended) throw new Error(reason ?? 'The video was stopped before it started.');
       const queue: { data: Buffer; timestamp: number }[] = [];
-      let base: number | undefined, writing = false, inputEnded = false, firstSize: { width: number; height: number } | undefined;
-      let output: ReturnType<NonNullable<typeof handle>['createWriteStream']> | undefined;
+      let base: number | undefined, lastTimestamp = -1, writing = false, inputEnded = false, firstSize: { width: number; height: number } | undefined;
       let outputDone: Promise<unknown> | undefined;
       let finishEncoder!: (code: number | null) => void;
       const encoded = new Promise<number | null>(resolve => { finishEncoder = resolve; });
@@ -107,16 +175,19 @@ export function startBrowserVideo(options: BrowserVideoOptions): HostClip {
         try {
           while (queue.length) {
             const item = queue.shift()!;
-            const current = await preview.pipe.send<{ frameTree: { frame: { id: string; loaderId: string; url: string } } }>('Page.getFrameTree', {}, preview.sessionId);
+            const current = await proof();
             if (ended && reason) break;
-            if (options.address() !== address || current.frameTree.frame.id !== frame.id || current.frameTree.frame.loaderId !== frame.loaderId || current.frameTree.frame.url !== address) throw new Error('The preview navigated or was replaced.');
+            if (!sameFrameTree(tree, current)) throw new Error('The preview navigated or was replaced.');
+            const layout = await readLayout();
+            if (!layout || layout.changed || layout.layout !== initialLayout.layout || stereo && !layout.full) throw new Error('The preview video layout changed.');
+            const size = imageSize(item.data);
+            if (!size || firstSize && (size.width !== firstSize.width || size.height !== firstSize.height)) throw new Error('The preview size changed while recording.');
             if (!child) {
-              firstSize = imageSize(item.data) ?? undefined;
-              if (!firstSize) throw new Error('The preview returned an invalid frame.');
-              const crop = options.stereo ? 'crop=trunc(iw/4)*2:trunc(ih/2)*2:0:0,' : '';
-              const filter = `${crop}scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`;
+              firstSize = size;
+              const crop = stereo ? 'crop=trunc(iw/4)*2:trunc(ih/2)*2:0:0,' : '';
+              const filter = `${crop}scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30`;
               child = spawn(options.encoder.exe, ['-hide_banner', '-loglevel', 'error', '-analyzeduration', '0', '-probesize', '32', '-f', 'matroska', '-i', 'pipe:0', '-an', '-vf', filter, '-fps_mode', 'passthrough', '-c:v', `${options.format}_${suffix}`, '-pix_fmt', 'yuv420p', '-movflags', 'empty_moov+default_base_moof+frag_keyframe', '-frag_duration', '1000000', '-f', 'mp4', 'pipe:1'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-              child.once('close', code => finishEncoder(code));
+              writerClosed = new Promise<void>(resolve => child!.once('close', code => { finishEncoder(code); resolve(); }));
               child.on('error', () => stop('The hardware video encoder could not be started.'));
               child.stdin!.on('error', () => stop('The hardware video encoder stopped accepting frames.'));
               child.stderr!.on('data', () => {});
@@ -124,7 +195,7 @@ export function startBrowserVideo(options: BrowserVideoOptions): HostClip {
               output.on('error', () => stop('The reserved video could not be written.'));
               child.stdout!.pipe(output);
               outputDone = once(output, 'finish'); outputDone.catch(() => {});
-              child.stdout!.once('data', () => { started = true; resolveOpen({ width: options.stereo ? Math.floor(firstSize!.width / 2) : firstSize!.width, height: firstSize!.height }); });
+              child.stdout!.once('data', () => { started = true; resolveOpen({ width: stereo ? Math.floor(firstSize!.width / 4) * 2 : Math.floor(firstSize!.width / 2) * 2, height: Math.floor(firstSize!.height / 2) * 2 }); });
               if (!child.stdin!.write(streamHeader(firstSize.width, firstSize.height))) await drained();
             }
             if (!child.stdin!.write(streamFrame(item.data, item.timestamp))) await drained();
@@ -132,41 +203,84 @@ export function startBrowserVideo(options: BrowserVideoOptions): HostClip {
         } catch (error) { stop((error as Error).message); }
         finally { writing = false; if (inputEnded) { if (child) child.stdin?.end(); else finishEncoder(null); } }
       };
-      stopInput = () => {
-        unsubscribe();
+      const cast = { format: 'jpeg', quality: 80, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1 };
+      let lastFrameAt = Date.now(), refresh: Promise<void> | undefined, finalFrame: (() => void) | undefined;
+      const restart = (last: boolean) => {
+        const previous = refresh ?? Promise.resolve();
+        const next = previous.then(async () => {
+          if (ended) return;
+          await preview.pipe.send('Page.stopScreencast', {}, preview.sessionId);
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const received = last ? new Promise<void>(resolve => { finalFrame = resolve; timer = setTimeout(resolve, 1500); }) : undefined;
+          await preview.pipe.send('Page.startScreencast', cast, preview.sessionId);
+          if (received) { await received; clearTimeout(timer); finalFrame = undefined; }
+        });
+        refresh = next;
+        void next.finally(() => { if (refresh === next) refresh = undefined; }).catch(() => {});
+        return next;
+      };
+      const heartbeat = setInterval(() => {
+        if (!ended && !stopping && !refresh && Date.now() - lastFrameAt >= 800) void restart(false).catch(() => stop('The preview connection ended.'));
+      }, 1000);
+      const finishInput = () => {
+        if (inputEnded) return;
+        clearInterval(heartbeat); unsubscribe();
         void preview.pipe.send('Page.stopScreencast', {}, preview.sessionId).catch(() => {});
         inputEnded = true;
         if (!writing) { if (child) child.stdin?.end(); else finishEncoder(null); }
+        if (child && child.exitCode === null) {
+          const timer = setTimeout(() => { if (child?.exitCode === null) { reason ??= 'The video encoder did not finish in time.'; child.kill(); } }, 5000);
+          timer.unref(); void writerClosed.finally(() => clearTimeout(timer));
+        }
+      };
+      cleanup = finishInput;
+      stopInput = finish => {
+        if (!finish) { finishInput(); return; }
+        void restart(true).catch(() => { reason ??= 'The preview could not finish its last frame.'; }).finally(() => { ended = true; finishInput(); });
       };
       unsubscribe = preview.pipe.onEvent(event => {
         if (event.method === 'Browser.pipeClosed') return stop('The preview connection ended.');
         if (event.method === 'Target.detachedFromTarget' && event.params?.sessionId === preview.sessionId) return stop('The preview page was closed.');
         if (event.sessionId !== preview.sessionId) return;
-        if (event.method === 'Page.frameNavigated' && (event.params?.frame as { parentId?: string } | undefined)?.parentId === undefined) return stop('The preview navigated away from this run.');
+        if (['Page.frameStartedNavigating', 'Page.frameNavigated', 'Page.frameDetached', 'Page.frameAttached'].includes(event.method)) return stop('The preview navigated or was replaced.');
         if (event.method !== 'Page.screencastFrame') return;
         const params = event.params as { data?: string; sessionId?: number; metadata?: { timestamp?: number } } | undefined;
         if (!params || typeof params.sessionId !== 'number') return stop('The preview sent an invalid frame.');
         void preview.pipe.send('Page.screencastFrameAck', { sessionId: params.sessionId }, preview.sessionId).catch(() => stop('The preview connection ended.'));
-        if (ended || typeof params.data !== 'string' || typeof params.metadata?.timestamp !== 'number') return;
-        if (queue.length >= 6) { dropped++; return; }
-        base ??= params.metadata.timestamp;
-        queue.push({ data: Buffer.from(params.data, 'base64'), timestamp: Math.max(0, Math.round((params.metadata.timestamp - base) * 1000)) });
+        if (ended) return;
+        if (typeof params.data !== 'string' || !Number.isFinite(params.metadata?.timestamp)) return stop('The preview returned a frame without a timestamp.');
+        if (params.data.length > 8 * 1024 * 1024) { dropped++; return; }
+        lastFrameAt = Date.now();
+        if (queue.length >= 6) { dropped++; if (!finalFrame) return; queue.pop(); }
+        const timestamp = params.metadata!.timestamp!;
+        base ??= timestamp;
+        const time = Math.round((timestamp - base) * 1000);
+        if (time <= lastTimestamp) { dropped++; return; }
+        lastTimestamp = time;
+        queue.push({ data: Buffer.from(params.data, 'base64'), timestamp: time });
         void pump();
+        finalFrame?.();
       });
-      await preview.pipe.send('Page.startScreencast', { format: 'jpeg', quality: 80, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1 }, preview.sessionId);
-      if (ended) stopInput();
+      await preview.pipe.send('Page.startScreencast', cast, preview.sessionId);
+      if (ended) stopInput(false);
       const code = await encoded;
+      ended = true; finishInput();
       await outputDone;
-      output?.destroy();
       if (code !== 0 && !reason) reason = 'The hardware encoder could not record this format.';
       if (!started) rejectOpen(new Error(reason ?? 'The hardware encoder did not produce a video.'));
-      await handle.close(); handle = undefined;
-      resolveClose({ ok: code === 0 && !reason, dropped, ...(reason ? { reason } : {}) });
+      outcome = { ok: code === 0 && !reason, dropped, ...(reason ? { reason } : {}) };
     } catch (error) {
       const message = (error as Error).message;
       rejectOpen(new Error(message));
-      resolveClose({ ok: false, reason: message });
-    } finally { unsubscribe(); await handle?.close().catch(() => {}); }
+      outcome = { ok: false, reason: message, dropped };
+    } finally {
+      ended = true; cleanup(); unsubscribe();
+      if (child && child.exitCode === null && child.signalCode === null) child.kill();
+      await writerClosed;
+      output?.destroy();
+      await handle?.close().catch(() => {});
+      resolveClose(outcome);
+    }
   })();
   return { opened, closed, stop: () => stop() };
 }
