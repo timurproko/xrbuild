@@ -16,6 +16,7 @@ import { boundIdentity, readStill, removeVerifiedJournal, stillAnswer, stillColl
 class SlotBusy extends Error { abandon = true; }
 
 export async function createPanelExtension(context) {
+  if (!context.userHome && (process.env.NODE_TEST_CONTEXT || process.env.XRB_TEST_RUN)) throw new Error('Test Recorder needs a disposable userHome.');
   const api = await import(pathToFileURL(context.pluginApi).href);
   if (context.version !== 1 || api.PANEL_EXTENSION_VERSION !== 1) throw new Error('Recorder needs panel extension version 1');
   let playback = null, readerModule = null, closed = false, maxDurationSeconds = 120;
@@ -75,7 +76,7 @@ export async function createPanelExtension(context) {
   // tiles of other takes, and the take is read once for both.
   const stillJobs = new Map(), tidied = new Set(); let stillQueue = Promise.resolve();
   async function finishStill(id, raw, reader, collected) {
-    const value = await writeStill(raw, collected.result(reader.header.durationMs), reader.identity, work => library.locked(work, false, id));
+    const value = await writeStill(raw, collected.result(reader.header.durationMs), reader.identity, work => library.publishStill(work, id));
     // A tile is never refused for a journal that will not go; it is tried again the next time the tile is shown.
     const cleaned = capture.activeId === id ? false : await removeVerifiedJournal(path.dirname(raw), id, { raw, hash: reader.hash, identity: reader.identity }).then(() => true, () => false);
     // The pose is answered only while the take is still the one it was read from, also after the awaits above.

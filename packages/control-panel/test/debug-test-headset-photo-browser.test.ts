@@ -24,11 +24,8 @@ const questions = [
 async function headsetPanel(t: TestContext) {
   const root = await temporaryDirectory(t, { prefix: 'debug-headset-photo' }), workspace = path.join(root, 'workspace');
   await fs.mkdir(workspace);
-  const port = await freePort(), previous = process.env.USERPROFILE;
-  process.env.USERPROFILE = path.join(root, 'profile');
-  let server: ReturnType<typeof createServer>;
-  try { server = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(root, 'diagnostics'), port }); }
-  finally { if (previous === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = previous; }
+  const port = await freePort();
+  const server = createServer({ repo: REPO, workspace, diagnosticsDir: path.join(root, 'diagnostics'), port, recordingsRoot: path.join(root, 'profile') });
   onTeardown(t, () => server.close());
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   const device = { tools: true, quest: { serial: 'fixture', name: 'Meta Quest 3', transport: 'usb' as const }, reason: null, problem: false };

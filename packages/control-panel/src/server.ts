@@ -8,6 +8,7 @@ import { frontSupervisor, handleFrontLifetime, hiddenNodeInvocation } from './pa
 export { silentRestartInvocation } from './panel-front-lifecycle.ts';
 import { pluginEnvironment } from './plugin-api-location.ts';
 import { execFile, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import type { Job } from './jobs.ts';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
@@ -255,12 +256,25 @@ function managedAppOrigin(value: string | undefined): string | null {
   return null;
 }
 
+function testRecordingsRoot(workspace: string): string | undefined {
+  const { NODE_TEST_CONTEXT, XRB_TEST_RUN, XRB_TEST_ROOT } = process.env;
+  if (!NODE_TEST_CONTEXT && !XRB_TEST_RUN) return undefined;
+  if (XRB_TEST_RUN && XRB_TEST_ROOT && path.isAbsolute(XRB_TEST_ROOT)) {
+    const relative = path.relative(XRB_TEST_ROOT, workspace);
+    if (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
+      return path.join(XRB_TEST_ROOT, `rec-${randomUUID().slice(0, 8)}`);
+    }
+  }
+  throw new Error('Test panel needs a disposable recordingsRoot; pass one or use the managed test runner with a disposable workspace.');
+}
+
 export function createServer(opts: ServerOptions = {}): PanelServer {
   const core = opts.repo ?? opts.panel?.repo ?? REPO;
   const workspace = opts.workspace ?? opts.panel?.workspace ?? WORKSPACE;
   const projects = opts.projects ?? opts.panel?.projects ?? workspace;
   assertUserRoot(core, workspace);
   assertUserRoot(core, projects);
+  const recordingsRoot = opts.recordingsRoot || opts.panel?.recordingsUserRoot || testRecordingsRoot(workspace);
   const findProject = (id: string, scoped = false) => resolveProject(core, workspace, projects, id, scoped);
   const port = opts.port ?? DEFAULT_PORT;
   const url = `http://127.0.0.1:${port}/`;
@@ -268,7 +282,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const hub = new EventHub();
   const events = opts.panel?.events ?? new EventBus();
   const panel = opts.panel ?? new Panel(core, workspace, hub, projects, workspaceKind === 'user' || workspaceKind === 'repository', events);
-  if (opts.recordingsRoot) panel.recordingsUserRoot = opts.recordingsRoot;
+  if (recordingsRoot) panel.recordingsUserRoot = recordingsRoot;
   if (opts.panel) hub.forward(events);
   // An isolated development snapshot never offers Update, so it never reads (and fetches) the list one would open.
   if (opts.devSnapshot ?? !!process.env.XRB_DEV_SNAPSHOT) panel.remoteUpdates.prepare = null;
