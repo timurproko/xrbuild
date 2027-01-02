@@ -258,7 +258,8 @@ function recorderPanel(answer: (route: string, ...args: Parameters<RequestListen
     if (route === `/api/projects/${encodeURIComponent(app)}/portable-run/platform/desktop`) return sendJson(res,200,{ values:{} });
     if (route === `/api/projects/${projectId}/portable-run`) return sendJson(res,200,{ platform:'desktop', receipt:'ok', values:{} });
     if (route === `/api/projects/${projectId}/run`) return sendJson(res,200,{});
-    if (route === '/api/run/state') return sendJson(res,200,running ? { phase:'running', projectId, startedMs:1, status:{ stereo, eyeW:320, eyeH:120, pageFps:60 } } : { phase:'idle' });
+    // The page the host presents, as the panel reads it from the host's log: one 320x120 eye, side by side in 3D.
+    if (route === '/api/run/state') return sendJson(res,200,running ? { phase:'running', projectId, startedMs:1, status:{ stereo, eyeW:320, eyeH:120, pageFps:60 }, page:{ width:stereo ? 640 : 320, height:120, stereo } } : { phase:'idle' });
     if (route === '/api/run/view') {
       void (async () => { const chunks = []; for await (const chunk of req) chunks.push(chunk); stereo = !JSON.parse(Buffer.concat(chunks).toString()).flat; sendJson(res,200,{}); })();
       return;
