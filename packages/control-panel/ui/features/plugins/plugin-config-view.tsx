@@ -68,11 +68,11 @@ export function choiceProperty(plugin: Plugin, setting: PluginSetting, ctx: Plug
   const options = entry?.options ?? [], offered = options.some(option => option.value === value);
   // A saved value the plugin no longer offers stays selected and is flagged, never silently replaced.
   const stale = !!value && !entry?.loading && !offered;
-  const values = [...options.map(option => option.value), ...(stale ? [value] : [])];
+  const values = [...options.map(option => option.value), ...(value && !offered ? [value] : [])];
   const labels = Object.fromEntries([...options.map(option => [option.value, option.label]), ...(stale ? [[value, `${value} (not offered)`]] : [])]);
   const details = Object.fromEntries(options.filter(option => option.detail).map(option => [option.value, option.detail!]));
   const hint = entry?.problem || (stale ? 'This saved value is no longer offered. Choose another one.' : setting.hint);
   return { kind: 'select', select: { label: setting.label, name: setting.key, value: value ?? '', options: values, labels, details, raw: true, defaultLabel: options.length ? 'Choose…' : 'None',
-    disabled: disabled || !!entry?.loading || !values.length, busyLabel: entry?.loading ? 'Refreshing' : null, hint,
+    disabled: disabled || !!entry?.loading || !values.length, busyDetail: entry?.loading ? 'Refreshing' : undefined, hint,
     attributes: link, buttonAttributes: stale ? { 'aria-invalid': true, 'data-choice-stale': '' } : undefined } };
 }

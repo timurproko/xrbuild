@@ -127,7 +127,7 @@ function GeneralConfigBlock({ plugin, ctx, retainAccess }: { plugin: Plugin; ctx
 
 /** One empty form per shown group; its fields and Save button attach through the `form` attribute. */
 function ConfigForms({ plugin, onSubmit }: { plugin: Plugin; onSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
-  return <>{configForms(plugin).map(({ group, id }) => <form key={group} id={id} data-plugin-config={plugin.id} data-config-group={group} hidden onSubmit={event => onSubmit(event, event.currentTarget)} />)}</>;
+  return <>{configForms(plugin).map(({ group, id }) => <form key={group} id={id} data-plugin-config={plugin.id} data-config-group={group} data-config-revision={plugin.configRevision} hidden onSubmit={event => onSubmit(event, event.currentTarget)} />)}</>;
 }
 
 /** The plugin's settings card; `heading` is the card's first row (title, labels and the saving spinner). */
@@ -138,11 +138,9 @@ export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, 
   const locked = !plugin.enabled || !!unavailable;
   const controls = locked && plugin.enabled ? { ...plugin, enabled: false } : plugin;
   const ai = isAgentsPlugin(plugin);
-  // Each redraw of the page (a new `redraw`) rebuilds the forms from the inventory. The AI section stays mounted and reads
-  // its state again, so a menu or key dialog a person has open in it stays open under their pointer.
   return (
     <div className={`card settings-plugin-card${locked ? ' settings-card-disabled' : ''}`} data-settings-owner={plugin.id} inert={paused || undefined}>
-      {ai ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} paused={paused} unavailable={unavailable} redraw={redraw} heading={cardHeading} /> : <Fragment key={redraw}>{cardHeading()}</Fragment>}
+      {ai ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} paused={paused} unavailable={unavailable} redraw={redraw} heading={cardHeading} /> : cardHeading()}
       <Fragment key={`${redraw}:${plugin.settingsFromSnapshot ? 'snapshot' : 'live'}`}><SettingsForm plugin={controls} scope="settings" fields={runtime} values={plugin.values ?? {}} ctx={ctx} />
       <SettingsForm plugin={controls} scope="panelSettings" fields={panel} values={plugin.panelValues ?? {}} divided={runtime.length > 0} ctx={ctx} />
       <GeneralConfigBlock plugin={controls} ctx={ctx} retainAccess={unavailable} />

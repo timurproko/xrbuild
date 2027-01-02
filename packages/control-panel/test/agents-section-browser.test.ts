@@ -929,15 +929,17 @@ test('A Settings page redraw keeps a saved key\'s open menu open, and its Test c
     for (let i = 0; i < 100 && !server.hub.size; i++) await sleep(20);
     await press(`document.querySelector('[aria-label="Actions for Example AI key"]')`);
     await wait(`${menu}.hidden === false`);
-    // The Apps card's Theme form is made again on every redraw of the page.
-    const reads = await evaluate(`(window.__theme = document.getElementById('panel-appearance'), window.__calls.filter(c => c.action === 'state').length)`);
+    // The sidebar gets the inventory even while the open menu holds the content redraw.
+    const sidebar = `import('/state/panel-store.ts').then(({ panelStore }) => panelStore.settingsFilters.getSnapshot())`;
+    await evaluate(`${sidebar}.then(snapshot => { window.__sidebar = snapshot; })`);
+    const reads = await evaluate(`window.__calls.filter(c => c.action === 'state').length`);
     server.hub.send('projects-changed', {});
-    await wait(`!!document.getElementById('panel-appearance') && document.getElementById('panel-appearance') !== window.__theme`);
-    assert.equal(await evaluate(`${menu}.hidden`), false, 'the menu is still open after the page drew itself again');
-    await wait(`window.__calls.filter(c => c.action === 'state').length > ${reads}`);
+    await wait(`${sidebar}.then(snapshot => snapshot !== window.__sidebar)`);
+    assert.equal(await evaluate(`${menu}.hidden`), false, 'the menu is still open after the page received the inventory');
     await press(`[...${menu}.querySelectorAll('[role=menuitem]')].find(item => item.textContent.trim() === 'Test')`);
     await wait(`window.__calls.some(c => c.action === 'key/test')`);
     assert.deepEqual(await evaluate(`window.__calls.find(c => c.action === 'key/test').body`), { id: 'example-ai', keyId: 'default', storage: 'cloudflare' });
+    await wait(`window.__calls.filter(c => c.action === 'state').length > ${reads}`);
   });
 });
 
