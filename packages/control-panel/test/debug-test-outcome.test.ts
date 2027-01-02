@@ -91,6 +91,17 @@ test('a check that names its own result broken fails with what it found, and one
   assert.deepEqual([clean.saved.outcome, clean.report.reason], ['recorded', undefined]);
 });
 
+// The ask (XR2-1481): a failure that gives one cause for many clips reads it once, never cut off, with the full list in Output. These are
+// the Recorder video faults of a run that compared every clip with the wrong size, and one cause of its own.
+test('a cause a check finds in several parts is said once in the reason, and Output keeps every fault', async t => {
+  const logged: string[] = [], size = "coded 1920x1080, not the display's 720x810.";
+  const faults = [`Video h264 2D: ${size}`, `Video h264 3D: ${size}`, `Video resize: ${size}`, 'Video app end: a seek to the middle landed far from the middle.', `Video app end: ${size}`];
+  const finish = await debugTests(t, async (run, io) => { io.part(run.part); io.measurements({ phases:[], faults }); return []; }, { ports:{ log: line => { logged.push(line); } } });
+  const { saved, report } = await finish({ check:'recorder-video', part:'video', platform:'desktop', app:'bundled:launcher' });
+  assert.deepEqual([saved.outcome, report.reason], ['failed', `Video h264 2D, h264 3D, resize, app end: ${size} Video app end: a seek to the middle landed far from the middle.`]);
+  for (const text of faults) assert.ok(logged.includes(`recorder-video: ${text}`), text);
+});
+
 // The ask (XR2-1238): a run that took no valid reading reads incomplete, with what was not valid as its reason, and a broken
 // result still fails it. A check names those readings as its measurements' missing; these are what the Headset stereo photos
 // test gives for a mono fallback photo and a VR photo with neither box seen (eyes-check.test.mjs owns that it does).

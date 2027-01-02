@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { HostRunner, hostLaunchFailure, pageLoadError, hostFailureNote, type HostFailureNotes } from '../src/host-runner.ts';
+import { HostRunner, hostLaunchFailure, hostPage, pageLoadError, hostFailureNote, type HostFailureNotes } from '../src/host-runner.ts';
 import { runOperationFixture } from './run-operation.fixture.ts';
 import { STAND_IN_STATUS } from './host-stand-in.ts';
 
@@ -100,6 +100,22 @@ test('a main page that cannot load ends the launch with that reason', { timeout:
   await assert.rejects(runner.start(host.request()), /^Error: the app's page could not load: error -6 ERR_FILE_NOT_FOUND loading https:\/\/app\.local\/index\.html$/);
   const [pid] = await host.spawned();
   await until('the host to end', () => !alive(pid));
+});
+
+// Intent (Recorder video): the run keeps the page the host last named in its log, at start and after a 2D/3D switch or a window
+// resize, because a video records that page (all of it in 2D, its left half in 3D), not the smaller size the app draws at.
+test('the run keeps the page the host last named', { timeout: 20_000 }, async t => {
+  assert.deepEqual(hostPage('    1.200 [host] page https://app.local/index.html?app-panel=x, view 3840x1080 (side by side)'), { width: 3840, height: 1080, stereo: true });
+  assert.deepEqual(hostPage('    1.200 [host] page file:///C:/xr/testpages/sbs.html, view 1920x1080 (mono)'), { width: 1920, height: 1080, stereo: false });
+  assert.deepEqual(hostPage('   30.000 [host] view -> 3D (side by side): page 3840x1080'), { width: 3840, height: 1080, stereo: true });
+  assert.deepEqual(hostPage('   31.000 [host] window resized: page 1280x720'), { width: 1280, height: 720, stereo: false });
+  assert.equal(hostPage('    2.100 [host] page load error -6 ERR_FILE_NOT_FOUND loading https://app.local/index.html'), null);
+  const host = await standIn(t, `console.log('    1.200 [host] page https://app.local/index.html, view 3840x1080 (side by side)'); console.log(${JSON.stringify(STAND_IN_STATUS)}); console.log('    5.000 [host] view -> 2D (mono): page 1920x1080'); setInterval(() => {}, 1000);`);
+  const runner = new HostRunner(async () => [], killOwn);
+  await runner.start(host.request());
+  await until('the 2D page', () => runner.state().page?.stereo === false);
+  assert.deepEqual(runner.state().page, { width: 1920, height: 1080, stereo: false });
+  await runner.stop(2000);
 });
 
 test('a page load error right after the first status line closes the run with that reason', { timeout: 20_000 }, async t => {

@@ -82,6 +82,8 @@ export interface RunState {
   channelUrl: string | null;
   devUrl: string | null;
   status: HostStatusLine | null;
+  /** The page the host presents, as its log last named it; null until a native host names one. */
+  page?: HostPage | null;
   last: { projectId: string; exitCode: number | null; endedMs: number; lines: string[]; forced: boolean } | null;
   warning: string | null;
   foreign: ForeignHost[];
@@ -258,6 +260,18 @@ export function hostFailureNote(line: string, notes: HostFailureNotes): void {
 }
 /** The host's text for a main page that could not load, or null for any other line. */
 export function pageLoadError(line: string): string | null { return PAGE_LOAD.exec(line)?.[1].trim() ?? null; }
+
+/** The page a native host presents, in page pixels: both eyes side by side in 3D. A video records all of it in 2D and its left half in 3D. */
+export interface HostPage { width: number; height: number; stereo: boolean }
+const PAGE_STARTED = /\[host\] page \S.*, view (\d+)x(\d+) \((side by side|mono)\)\s*$/;
+const PAGE_CHANGED = /\[host\] (?:view -> (3D \(side by side\)|2D \(mono\))|window resized): page (\d+)x(\d+)\s*$/;
+/** The page a host log line names: at start, after a 2D/3D switch, or after a window resize (which only a mono page follows). */
+export function hostPage(line: string): HostPage | null {
+  const started = PAGE_STARTED.exec(line);
+  if (started) return { width: Number(started[1]), height: Number(started[2]), stereo: started[3] === 'side by side' };
+  const changed = PAGE_CHANGED.exec(line);
+  return changed ? { width: Number(changed[2]), height: Number(changed[3]), stereo: changed[1]?.startsWith('3D') ?? false } : null;
+}
 
 /** Why a host that ended before its first status line failed the launch, in words a person can act on. */
 export function hostLaunchFailure(code: number | null, notes: HostFailureNotes, others = ''): string {

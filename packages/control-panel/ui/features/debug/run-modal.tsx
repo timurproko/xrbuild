@@ -16,7 +16,6 @@ const BADGE = { recorded: { text: 'Done', tone: 'ok' }, failed: { text: 'Failed'
 const DOT = 8, GAP = 6;
 /** A button that keeps the person's attention on what the run needs: the engine's two retry words are one. */
 const RETRY = /^(?:Retry preparation|Relaunch step|Try again)$/;
-const long = (text: string) => text.length > 280 ? `${text.slice(0, 277)}…` : text;
 
 /** The step line's room for dots: the whole test's row when it fits beside the count, else the current step's own. */
 function useRowFits(count: number) {
@@ -61,7 +60,7 @@ export function RunModal({ run, spec, pending, answer, clock = 0, result }: { ru
   const { line, label, fits } = useRowFits(dots?.count ?? 0);
   const dotState = !dots ? null : !result ? { current: dots.current }
     : result.outcome === 'recorded' || result.outcome === 'incomplete' ? { current: dots.count } : { current: dots.current, failed: dots.current };
-  const detail = result && result.outcome !== 'recorded' ? long(run.instruction) : undefined;
+  const detail = result && result.outcome !== 'recorded' ? run.instruction : undefined;
   const people = !result && !failed && !run.prompt && !asksToAct(message) && message !== 'Stopped';
   // The page is hidden behind the test, but its header, status bar and drawer stay live: Stop and Next sit in the header's
   // run control, so the title has the header's full width, and capture and Recordings work while the test runs.
