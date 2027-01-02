@@ -20,6 +20,7 @@ import { ANIMATION_CHOICES, currentHandsPage, updateHandsPage, PROVIDER_FIXED_TI
 import { HANDS_TABS } from '../features/hands/tabs.tsx';
 import { rememberedTab, rememberTab } from '../features/hands/hands-tab-memory.js';
 import { recorderActions } from '../features/hands/recorder.tsx';
+import { rebuildReads, rebuildRunning } from '../shared/models/plugin-rebuild.ts';
 // Page elements are looked up by id and their kinds vary per call site, so $ returns any rather than a cast at each use.
 const $ = (id: string): any => document.getElementById(id), key = (p: { owner: string; id: string } | null | undefined) => p ? `${p.owner}/${p.id}` : '';
 mountPanelSplitter($('hands-workspace'), $('hands-splitter'));
@@ -27,6 +28,8 @@ mountTabOverflow(document.querySelector('.hands-adjustment-tabs') as HTMLElement
 let snapshot: any = null, view: any = null, session: any = null, adjustments: any = null, disposed = false, profileKey = '', profileGeneration = 0, writes = 0, readGeneration = 0;
 let sourceEdit: any = null, sourceConflict: any = null, sourceBusy = false, sourceReadError = false, presetsMenu: any = null;
 const enqueue = handsWriteQueue();
+// The console (status bar) keeps the panel's jobs: a provider read while plugins rebuild may lack the one being rebuilt.
+const providerReads = rebuildReads(() => rebuildRunning((document as any).xrbConsole?.jobs?.values() ?? []));
 // The page shows once a state read has drawn it, or failed. A read that a newer one overtook draws nothing: the provider
 // choices and the Transform and Display editors come only from the newer read, so a page shown earlier would lack them.
 let drawn!: () => void; const firstDrawn = new Promise<void>(resolve => { drawn = resolve; });
@@ -68,7 +71,10 @@ function renderSource() {
   const listed = snapshot.providers.filter((p: any) => p.owner.startsWith('workspace:') || key(p) === 'core/simulated' || key(p) === selected);
   const options = [null, ...listed, ...(missing ? [{ owner: selected.split('/')[0], id: selected.split('/')[1], label: `${selected} (missing)`, available: false }] : [])];
   const choices = options.map((p: any) => p ? { value: key(p), label: `${p.label}${p.available ? '' : ' (unavailable)'}`, disabled: !p.available } : { value: '', label: 'Choose a provider' });
-  updateHandsPage({ provider: { choices, value: selected, disabled: sourceBusy || !!snapshot.runtime, title: snapshot.runtime ? PROVIDER_FIXED_TITLE : PROVIDER_SAVED_TITLE },
+  // A chosen provider missing or unavailable while plugins rebuild may only be being rebuilt: it stays chosen and reads Refreshing.
+  const refreshing = !!selected && !snapshot.providers.some((p: any) => key(p) === selected && p.available) && providerReads.refreshing();
+  updateHandsPage({ provider: { choices, value: selected, disabled: sourceBusy || !!snapshot.runtime || refreshing, busyLabel: refreshing ? 'Refreshing' : null,
+    title: snapshot.runtime ? PROVIDER_FIXED_TITLE : PROVIDER_SAVED_TITLE },
     recovery: { visible: false, discard: !!sourceConflict } });
   document.body.toggleAttribute('data-hands-runtime', !!snapshot.runtime);
   presetsMenu?.setRuntime(snapshot.runtime ? snapshot.runningApp : null);
@@ -103,7 +109,7 @@ async function mountAdjustments(data: any) {
   renderDisplayChoices();
 }
 async function load(discard = false) {
-  const read = ++readGeneration, generation = profileGeneration, epoch = adjustments?.deliveryEpoch;
+  const read = ++readGeneration, generation = profileGeneration, epoch = adjustments?.deliveryEpoch, shown = providerReads.begin();
   try {
     const data = await request('GET'); if (disposed || read !== readGeneration || writes) return;
     if (data.presetProblem) toast({ title: 'Hand presets', message: data.presetProblem, tone: 'err', id: 'hands-presets-state' }); else closeToast('hands-presets-state');
@@ -115,7 +121,7 @@ async function load(discard = false) {
       return;
     }
     const drawingChanged = data.runtime && JSON.stringify(snapshot?.drawing) !== JSON.stringify(data.drawing);
-    snapshot = data;
+    snapshot = data; shown();
     if (drawingChanged) refreshDrawing(data);
     if (sourceReadError && !sourceEdit) { sourceReadError = false; message(); }
     renderSource();

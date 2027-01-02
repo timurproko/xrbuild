@@ -10,7 +10,7 @@ import { runFieldValues } from '../../../shared/models/run-settings-state.ts';
 import { signalPreviewProjection } from './managed-run.js';
 import { pendingRunValues } from '../run-params.js';
 import { renderSettingsRollback } from './number-sliders.js';
-import { projectRunView, holdGovernorRequest, releaseGovernorRequest, holdRunValue } from './run-fields.js';
+import { projectRunView, holdGovernorRequest, releaseGovernorRequest, holdRunValue, viewFactsPending } from './run-fields.js';
 import { devPreferenceKeys } from './preferences.js';
 import { sharedRun } from './presets.js';
 import { LIVE_RUN_PARAMS } from '../detail/run-overrides.js';
@@ -97,7 +97,7 @@ document.addEventListener('dropdown-refused', event => {
 export async function editRunParameter(project, input, { dialog = false, after = () => {} } = {}) {
   const p = runProject(projectById(project.id) ?? project), view = projectRunView(p);
   if (!view) return;
-  const edit = runParameterEdit(view, input.dataset.runParam, input.type === 'checkbox' ? { checked: input.hasAttribute('data-run-inverted') ? !input.checked : input.checked } : { value: input.value }, { manifest: p.manifest, runDefaults: p.runDefaults ?? null, factsPending: !state.pluginsLoaded });
+  const edit = runParameterEdit(view, input.dataset.runParam, input.type === 'checkbox' ? { checked: input.hasAttribute('data-run-inverted') ? !input.checked : input.checked } : { value: input.value }, { manifest: p.manifest, runDefaults: p.runDefaults ?? null, factsPending: viewFactsPending(view) });
   if (!edit) return;
   if (edit.param.id === 'mode' && input.dataset.modeRun !== undefined) {
     input.value = liveModeView(p)?.confirmed ?? p.manifest?.headset?.mode ?? 'mr';

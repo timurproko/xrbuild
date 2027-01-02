@@ -12,6 +12,7 @@ import { hydrateRunOverrides, platformFlow, presentProject, publicationJobTarget
 import { STATS_SETTLE_MS, refreshBuilds } from './debug.js';
 import { servicesOf, withKnownServices } from '../../shared/models/known-services.ts';
 import { serialReads } from '../../shared/models/serial-reads.ts';
+import { rebuildReads, rebuildRunning } from '../../shared/models/plugin-rebuild.ts';
 import { redrawSettingsCard } from './run-params.js';
 import { observeLiveMode } from './detail/live-mode.ts';
 import { observeLiveEnvironment } from './detail/live-environment.ts';
@@ -444,6 +445,10 @@ export function pluginsView() {
   return readServicesCache().plugins ?? state.plugins;
 }
 
+const pluginReads = rebuildReads(() => rebuildRunning(state.jobs.values()));
+/** The plugins shown may lack ones a Rebuild or Update is rebuilding: a chosen one missing reads Refreshing, not gone. */
+export const pluginsRebuilding = () => pluginReads.refreshing();
+
 export let pluginRequests = 0;
 
 /** `quiet` is for the panel's own timers: the screens list stays shown while the read runs. */
@@ -453,9 +458,11 @@ export const loadPlugins = async ({ quiet = false, required = false } = {}) => {
   if (state.pluginsLoaded && !quiet) redrawSettingsCard();
   try {
     // Ordinary refreshes keep the last known plugins on refusal; Update resume needs a fresh read before declaring readiness.
-    const shown = state.plugins;
+    const shown = state.plugins, read = pluginReads.begin();
+    let answered = true;
     if (required) state.plugins = await api('GET', '/api/plugins');
-    else state.plugins = await api('GET', '/api/plugins').catch(() => state.plugins ?? null);
+    else state.plugins = await api('GET', '/api/plugins').catch(() => { answered = false; return state.plugins ?? null; });
+    if (answered) read();
     // So does an answer made while the panel reloads its plugin services, which lists none of their platforms.
     if (state.plugins?.servicesAbsent) {
       const known = (shown && !shown.servicesAbsent ? shown : readServicesCache().plugins) ?? state.plugins;

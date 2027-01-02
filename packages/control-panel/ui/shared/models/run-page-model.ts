@@ -58,7 +58,7 @@ const OPTION_SOURCES: Record<string, { monitorsOnly: boolean }> = { displays: { 
 /**
  * The option sources a view's fields read, from the observed monitors and display providers.
  */
-export function runOptionSources(view: RunView, observed: { monitor?: PickedMonitor; monitors?: object[]; providers?: object[]; disabled?: string[]; loaded?: boolean }): Record<string, RunOptionSource> {
+export function runOptionSources(view: RunView, observed: { monitor?: PickedMonitor; monitors?: object[]; providers?: object[]; disabled?: string[]; loaded?: boolean; rebuilding?: boolean }): Record<string, RunOptionSource> {
   const sources: Record<string, RunOptionSource> = {};
   for (const p of view.entry.declaration.parameters) {
     const optionSource = 'optionSource' in p ? p.optionSource : undefined;
@@ -92,6 +92,15 @@ export function runFieldViews(view: RunView, { sources = {}, live = {}, dialog =
   const { entry, facts, snapshot } = view;
   return runFields(entry.declaration, { values: snapshot.values, stored: snapshot.stored, facts, sources, live, dialog, factsPending })
     .map(field => ({ ...field, dom: runFieldDom(entry, field, { dialog }) }));
+}
+
+/**
+ * Whether the facts the fields read from the plugins are pending: not read yet (`loaded` false), or read while plugins
+ * rebuild (`rebuilding`) and hiding a saved choice of a multi-select (Hands in Input), which may be hidden only until the
+ * rebuild ends. Pending, the field keeps that choice checked and reads Refreshing.
+ */
+export function runFactsPending(view: RunView, { loaded, rebuilding }: { loaded: boolean; rebuilding: boolean }): boolean {
+  return !loaded || rebuilding && view.entry.declaration.parameters.some(p => p.control === 'multi-select' && !!view.unavailable[p.id]?.length);
 }
 
 /**
