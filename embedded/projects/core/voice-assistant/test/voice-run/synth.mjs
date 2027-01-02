@@ -79,12 +79,14 @@ export async function render(lines, { onProgress } = {}) {
   if (!missing.size) return 0;
   const exe = await engine();
   fs.mkdirSync(audioDir, { recursive: true });
-  const work = fs.mkdtempSync(path.join(audioDir, 'work-'));
+  // Piper writes at its own rate beside the cached file, which is then made from it; the raw file never outlives the call.
+  const raws = [];
   let done = 0;
   try {
     for (const { voice, speed, items } of missing.values()) {
       const [model, config] = [await pinned(voice.model), await pinned(voice.config)];
-      const jobs = [...items].map(([file, text], i) => ({ file, text, raw: path.join(work, `${voice.id}-${i}.wav`) }));
+      const jobs = [...items].map(([file, text]) => ({ file, text, raw: `${file}.piper.wav` }));
+      raws.push(...jobs.map(job => job.raw));
       const input = jobs.map(job => JSON.stringify({ text: job.text, output_file: job.raw })).join('\n') + '\n';
       const run = spawnSync(exe, ['--quiet', '--json-input', '--model', model, '--config', config, '--length_scale', String(speed), '--sentence_silence', '0'], { input, encoding: 'utf8', cwd: path.dirname(exe), maxBuffer: 64 * 1024 * 1024 });
       if (run.status !== 0) throw new Error(`Piper failed for ${voice.id}: ${run.stderr || run.error?.message}`);
@@ -95,7 +97,7 @@ export async function render(lines, { onProgress } = {}) {
         onProgress?.(done);
       }
     }
-  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+  } finally { for (const raw of raws) fs.rmSync(raw, { force: true }); }
   return done;
 }
 
