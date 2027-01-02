@@ -389,8 +389,6 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .component-settings-card[data-collapsed]:has(.settings-owner-heading > .run-presets-menu) > .settings-owner-heading:has(~ #settings-sections > .component-settings-group:not([hidden]) > .component-settings-heading) > .settings-section-tabs { margin-right: 44px; }
 .run-debug-heading.ds-card-heading { height: auto; min-height: 28px !important; margin-top: calc(var(--ds-space-stack) - 16px); padding-block: 0; }
 
-/* Component colour settings: the Hands colour swatch (24px, colour only; hover adds the shared 1px field line inside
-   the box, so nothing shifts), centred on a row as tall as a dropdown beside it. */
 /* The control keeps its full column width; the status sits just outside it, in the grid's free neighbouring space. */
 /* A dropdown's status beside it (the RUN value chips, the Hands preset's readiness): one line, vertically centred on the
    dropdown box, so the row is the dropdown's height. */
@@ -407,7 +405,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
   .app-ai-fields.settings-grid { grid-template-columns: minmax(0, 1fr); }
   .app-ai-fields .field-with-status { row-gap: var(--ds-space-6); }
 }
-.component-color-row { display: flex; align-items: center; gap: var(--ds-space-12); min-height: 36px; }
+.component-color-row { display: flex; align-items: center; }
 .component-color-row button.ds-swatch.component-color { width: 24px; height: 24px; border: 3px solid var(--ds-surface-subtle); background-clip: padding-box; box-shadow: none; transform: none; }
 /* Like a dropdown: its fill (surface-2) always around the colour, and on hover the same hover line at the edge. */
 .component-color-row button.ds-swatch.component-color:hover:not(:disabled) { transform: none; border-color: var(--ds-surface-subtle); outline: 1px solid var(--ds-border-hover); outline-offset: -1px; }
@@ -447,10 +445,6 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .hands-adjust-dialog .hands-adjust-spinner { position: absolute; left: calc(50% - 14px); top: calc(50% - 14px); display: none; }
 .hands-adjust-dialog .hands-adjust-body.is-loading .hands-adjust-spinner { display: block; }
 .hands-adjust-dialog .hands-adjust-body.is-loading #hands-adjust-root { visibility: hidden; }
-/* A Runtime switch (Fullscreen, Camera, the Debug overlay, Dot): a Settings field like the others, the switch under its
-   title at the column start, centred in a row as tall as a dropdown. The class is the switch's own, so the row adds no
-   hover or tooltip area beside it. */
-.settings-debug-switch { min-height: 36px; }
 /* Runtime > Mouse, row 1: the Cursor dropdown fills the first column up to a regular gap before the preview's slot (a
    square one dropdown high), which ends on the column's right edge, so nothing moves between options or scales; Scale (number
    field and slider) fills the second column. The preview is the cursor alone on the panel's surface, whole, centred on the

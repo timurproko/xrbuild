@@ -5,7 +5,7 @@ import { runControlTarget, type RunControlHost } from '../../design-system/run-c
 import { forwardRef, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointer } from 'react';
 import { createPortal } from 'react-dom';
 import { Badge, Grid, Icon, IconButton, Media, MediaCard, ResizeHandle, SecondaryTabs, Select, Slider, Timeline, type TimelineRange, type XrbIconName } from '../../design-system/components/index.ts';
-import { ContextMenu, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
+import { ContextMenu, DialogClose, EmptyState, MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { drawInto } from '../../design-system/components/draw.tsx';
 import { showCopyStatus } from '../../design-system/enhancers/job-log.js';
 import { drawPose, loadTable, newPose, poseAt, stillTable, type Framing, type FrameTable } from './hand-canvas.ts';
@@ -272,12 +272,12 @@ function Viewer({ item, place, onStep, onClose, eyes, onCopy, menu = [], transpo
   return (
     <dialog className="ds-dialog shot-viewer" tabIndex={-1} aria-label={`${item.title} ${KIND_WORD[item.type]}`} ref={element => { dialog.current = element; if (element && !element.open) element.showModal(); }} onCancel={event => { event.preventDefault(); onClose(); }}>
       <div className="shot-bar">
-        <div className="shot-title ds-brand"><strong className="ds-brand" title={item.title}>{item.title}</strong> <span className="shot-platform">{PLATFORM_LABELS[item.platform]}</span></div>
+        <div className="shot-title ds-brand"><strong className="ds-brand" title={item.title}>{item.title}</strong> <Badge className="shot-platform" variant="soft">{PLATFORM_LABELS[item.platform]}</Badge></div>
         <div className="shot-eyes">{eyes ? <SecondaryTabs label="Eye" selected={eyes.view} onSelect={key => eyes.onView(key as View)} tabs={[{ key: 'left', label: 'Left' }, { key: 'right', label: 'Right' }, { key: 'compare', label: 'Compare' }]} /> : null}</div>
-        <div className="shot-actions">
-          {onCopy ? <IconButton icon="copy" label="Copy image" onClick={event => onCopy(event.currentTarget)} /> : null}
+        <div className="shot-actions ds-dialog-corner-actions">
+          {onCopy ? <IconButton className="shot-copy" icon="copy" label="Copy image" onClick={event => onCopy(event.currentTarget)} /> : null}
           {rows.length ? <ActionMenu rows={rows} /> : null}
-          <IconButton icon="close" label="Close" onClick={onClose} />
+          <DialogClose corner={false} attributes={{ onClick: onClose }} />
         </div>
       </div>
       <div className="shot-stage">
@@ -647,7 +647,6 @@ function Slot({ ctx, host, setStatus }: { ctx: Context; host: RunControlHost | n
       <MenuItem checked={mode === 'photo'} onClick={() => { setMenu(null); setMode('photo'); }}><Icon name={CAPTURE_ICONS.photo} />Photo</MenuItem>
       <MenuItem checked={mode === 'video'} disabled={!clip?.available} onClick={() => { setMenu(null); setMode('video'); }}><Icon name={CAPTURE_ICONS.video} />Video</MenuItem>
       <MenuItem checked={mode === 'hands'} disabled={!target} onClick={() => { setMenu(null); setMode('hands'); }}><Icon name={CAPTURE_ICONS.hands} />Hands</MenuItem>
-      {clip && !clip.available && clip.reason ? <p className="rec-menu-note" role="note">{clip.reason}</p> : null}
     </ContextMenu>
   </>;
 }

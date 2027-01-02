@@ -11,4 +11,3 @@
 /* Equal-width digits keep the counter from jittering as it counts. */
 .ds-run-status.ds-extension-recording { color: var(--ds-error); font-variant-numeric: tabular-nums; }
 .ds-run-status > .ds-run-status-value { grid-area: 1 / 1; }
-.ds-run-control:has(.ds-extension-recording) .ds-run-button:last-of-type { border-right: 0; }

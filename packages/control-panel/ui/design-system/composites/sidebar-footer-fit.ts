@@ -22,7 +22,8 @@ export function fitProjectFooter(nav: HTMLElement, list: HTMLElement, footer: HT
     const style = getComputedStyle(nav);
     const layout = list.getBoundingClientRect().top - nav.getBoundingClientRect().top
       + parseFloat(style.borderBottomWidth) + parseFloat(style.getPropertyValue('--card-inline'));
-    const available = gauge.getBoundingClientRect().height - layout - button.getBoundingClientRect().height;
+    const gap = list.lastElementChild?.matches('.ds-sidebar-list-empty') ? '--ds-space-stack' : '--ds-card-gap';
+    const available = gauge.getBoundingClientRect().height - layout - parseFloat(style.getPropertyValue(gap)) - button.getBoundingClientRect().height;
     const pin = available >= tallest(rows) + tallest(headings);
     if (pin ? footer.isConnected : list.lastElementChild === button) return;
     const focused = document.activeElement === button;

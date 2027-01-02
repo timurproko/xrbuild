@@ -1511,6 +1511,7 @@ A Debug Test window SHALL show the test's name, the step's name as its title, th
 #### Scenario: Resizing
 - **WHEN** the window is scaled with its bottom-right handle
 - **THEN** every row scales in proportion
+- **AND** in every state and at the smallest size, the shared Session card grip remains fixed on the window’s bottom-right corner independently of scrolling
 
 #### Scenario: A failed run reaches its result
 - **WHEN** a run ends in failure, even if some observations were recorded

@@ -16,12 +16,12 @@ import { fixture, git } from './helpers/update-fixture.ts';
 // The captain's later ask: while it checks, the dialog is the small Loading dialog (spinner, title, one line), with no empty
 // body and no disabled Update, and it grows into the list without a jump; a checkout with nothing new is not listed; the
 // line under the title is "Checked origin just now." with no counts; Details opens in the inset block Jobs uses, with its
-// copy button, scrolling inside it.
+// copy button, scrolling with the list.
 // The owner's ask after that: the Update badge shows only with its list read and opens on it at once, so the checking step
 // belongs to an Update opened with no list read, here from a maintenance link while discovery cannot reach origin.
 test('Update with no list checks in the small dialog, lists only what is new and starts, pinned to the listed commits, only on Update', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180_000 }, async t => {
   const f = await fixture(t);
-  // Long enough that Details has to scroll inside its block.
+  // Long enough that opening Details makes the list scroll even with one change.
   const notes = ['Shows what comes before Update runs.', '', ...Array.from({ length: 40 }, (_, line) => `Line ${line + 1} of the description.`)].join('\n');
   const coreTip = await f.core.publish('shared.txt', 'two\n', `feat(core): list the incoming changes (#41)\n\n${notes}`);
   const before = { core: f.core.head(), workspace: f.workspace.head() };
@@ -117,13 +117,15 @@ test('Update with no list checks in the small dialog, lists only what is new and
     assert.ok(from![1] < full, 'growing taller, not jumping');
     await shoot('review');
 
-    // Details opens in the inset block with its copy button and scrolls inside it, so the dialog stays within the window.
+    // Details opens with its copy button; the description uses the list scrollport, not its own.
     await evaluate(`${dialog}.querySelector('.ds-update-changes details > summary').click()`);
     await until(`${dialog}.querySelector('.ds-update-changes details').open && ${settled}`, 'Details opens');
     const details = await evaluate(`(() => { const block = ${dialog}.querySelector('.ds-update-changes details .ds-copy-block'), pre = block.querySelector('pre');
-      return { text: pre.textContent, copy: block.querySelector('button.ds-copy-action').getAttribute('aria-label'), scrolls: pre.scrollHeight > pre.clientHeight,
-        inside: ${dialog}.getBoundingClientRect().bottom <= innerHeight }; })()`);
-    assert.deepEqual(details, { text: notes, copy: 'Copy details', scrolls: true, inside: true });
+      const list = block.closest('.ds-update-changes'), modal = block.closest('dialog');
+      return { text: pre.textContent, copy: block.querySelector('button.ds-copy-action').getAttribute('aria-label'),
+        detailsScroll: pre.scrollHeight - pre.clientHeight, listScrolls: list.scrollHeight > list.clientHeight,
+        modalScroll: modal.scrollHeight - modal.clientHeight, inside: modal.getBoundingClientRect().bottom <= innerHeight }; })()`);
+    assert.deepEqual(details, { text: notes, copy: 'Copy details', detailsScroll: 0, listScrolls: true, modalScroll: 0, inside: true });
     await shoot('details');
     await evaluate(`${dialog}.querySelector('.ds-update-changes details button.ds-copy-action').click()`);
     await until(`window.copied !== undefined && ${dialog}.querySelector('.ds-update-changes .ds-copy-pill')?.textContent === 'Copied'`, 'Copy confirms like a job log');

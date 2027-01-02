@@ -67,13 +67,22 @@ const READ = `(async () => {
   };
 })()`;
 
+const CORNER = `(() => {
+  const dialog = document.querySelector('dialog[open]'), grip = dialog.querySelector('.ds-dialog-resize');
+  const frame = dialog.getBoundingClientRect(), box = grip.getBoundingClientRect();
+  return [box.left < frame.right && box.right > frame.right, box.top < frame.bottom && box.bottom > frame.bottom,
+    document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === grip];
+})()`;
+
 test('every Debug Test window has the same rows: one status line under the count, a spinner on waits, warning blocks, 44 px answers and a result screen', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120000 }, async t => {
   const base = await panelUrl(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const open = async (state: string, width = 900) => {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
       await navigate(`${base}/gallery/fixtures/dialogs.html?state=test-${state}`, "document.documentElement.dataset.fixtureReady === 'true'");
-      return await evaluate(READ) as Reading;
+      const reading = await evaluate(READ) as Reading;
+      assert.deepEqual(await evaluate(CORNER), [true, true, true], `${state}: the grip straddles the corner and can be grabbed`);
+      return reading;
     };
     const shot = async (name: string) => {
       if (!process.env.XRB_EVIDENCE_DIR) return;
@@ -227,9 +236,14 @@ test('the window scales every row in proportion with its size, from the default 
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: grip.x + 220, y: grip.y + 180, button: 'left', clickCount: 1 });
     await new Promise(resolve => setTimeout(resolve, 200));
     const big = await evaluate(READ) as Reading;
+    assert.deepEqual(await evaluate(CORNER), [true, true, true], 'dragging keeps the grip attached to the larger window');
     assert.ok(big.scale > 1.2, `the window grew: ${big.scale}`);
     assert.deepEqual([normal.statusSize, normal.titleSize, normal.testSize], [18.4, 24, 11.52], 'the default size holds the designed text sizes');
     for (const [what, a, b] of [['window', normal.width, big.width], ['status line', normal.statusBox.height, big.statusBox.height], ['step dots', normal.dots!.box.width, big.dots!.box.width], ['answers', normal.buttons[0].height, big.buttons[0].height]] as const)
       assert.ok(Math.abs(b / a - big.scale) < 0.04 * big.scale, `the ${what} grows in proportion (${big.scale}): ${a} to ${b}`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 245, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${base}/gallery/fixtures/dialogs.html?state=test-recorder-video-failed`, "document.documentElement.dataset.fixtureReady === 'true'");
+    assert.equal((await evaluate(READ) as Reading).scale, 1, 'a short viewport keeps the minimum scale');
+    assert.deepEqual(await evaluate(CORNER), [true, true, true], 'the failed result keeps a grabbable corner when its contents scroll');
   });
 });

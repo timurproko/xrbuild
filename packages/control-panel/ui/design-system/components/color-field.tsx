@@ -7,7 +7,7 @@ import { tip } from './tooltip.tsx';
  */
 export function ColorField({ label, name, value, error, disabled, swatchLabel }: { label: string; name: string; value: string; error?: string | null; disabled?: boolean; swatchLabel?: string }) {
   return (
-    <Field label={label} error={error}>
+    <Field as="div" label={label} error={error}>
       <ColorSwatch name={name} value={value} label={swatchLabel ?? `Choose ${label.toLowerCase()}`} invalid={!!error} disabled={disabled} />
     </Field>
   );

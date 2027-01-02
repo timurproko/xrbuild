@@ -1,6 +1,6 @@
 // Intent: XR2-968 pc-capture, the captain's ask ("right click on the screenshot the top bar icon ... context menu where can select whether is taking image or video"). The real run header reads the panel's real run state: the capture button takes a photo on a
 // left click and nothing on a right click, offers Video in its menu, keeps the same glyph pressed red while recording with an elapsed time that moves, refuses a repeated or busy press, saves exactly one clip when its run ends, keeps the chosen mode when
-// a run only becomes ready, and starts a new run (even one of the same app, begun while the old clip was still closing) on Photo. Browser video says why it is off. Only the display host is a stand-in; the panel, its routes, the store and the page are real.
+// a run only becomes ready, and starts a new run (even one of the same app, begun while the old clip was still closing) on Photo. Unavailable video stays disabled without a reason in the menu. Only the display host is a stand-in; the panel, its routes, the store and the page are real.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -58,6 +58,11 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     const shoot = (name: string, narrow = false, pointer = '') => evidencePicture({ send, evaluate }, name, { narrow, pointer });
     const menuItems = `[...document.querySelectorAll('[role=menu]:not([hidden]) [role^=menuitem]')]`;
     const label = () => evaluate(`document.querySelector('${CAMERA}').getAttribute('aria-label')`);
+    const neutralDivider = async (state: string, button = CAMERA) => {
+      assert.deepEqual(await evaluate(`(() => { const b = document.querySelector('${button}'), pause = b.closest('.ds-run-control').querySelector('.ds-run-pause');
+        const edge = e => { const s = getComputedStyle(e); return [s.borderRightWidth, s.borderRightStyle, s.borderRightColor]; };
+        return [edge(b).slice(0, 2).join(' '), JSON.stringify(edge(b)) === JSON.stringify(edge(pause))]; })()`), ['1px solid', true], `${state}: the camera uses the shared divider`);
+    };
     const glyph = () => evaluate(`document.querySelector('${CAMERA} svg').outerHTML`);
     const ready = (text: string) => until(`document.querySelector('${CAMERA}').getAttribute('aria-label') === '${text}' && !document.querySelector('${CAMERA}').disabled`, `the button reads ${text}`);
     const rightClick = async () => {
@@ -76,7 +81,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await evaluate(`document.querySelector('${CAMERA}').click()`);
     for (let i = 0; i < 100 && (await service.store.list()).length < 1; i++) await sleep(40);
     assert.equal((await service.store.list()).length, 1, 'a left click takes one photo');
-    const openMenu = async (items: string) => { for (let i = 0; i < 300; i++) { if (await evaluate(`${menuItems}.map(i => i.textContent).join() === '${items}'`)) return; if (!(await evaluate(`!!document.querySelector('[role=menu]:not([hidden])')`))) await rightClick(); await sleep(40); } assert.fail(`the menu lists ${items}, not ${await evaluate(`JSON.stringify([...document.querySelectorAll('[role=menu]')].map(m => [m.hidden, m.textContent]))`)}`); };
+    const openMenu = async (items: string, condition = 'true') => { for (let i = 0; i < 300; i++) { if (await evaluate(`${menuItems}.map(i => i.textContent).join() === '${items}' && (${condition})`)) return; if (!(await evaluate(`!!document.querySelector('[role=menu]:not([hidden])')`))) await rightClick(); await sleep(40); } assert.fail(`the menu lists ${items}, not ${await evaluate(`JSON.stringify([...document.querySelectorAll('[role=menu]')].map(m => [m.hidden, m.textContent]))`)}`); };
     const narrowMenu = async (name: string, items: string) => { if (!process.env.XRB_EVIDENCE_DIR) return; const view = (width: number) => send('Emulation.setDeviceMetricsOverride', { width, height: 760, deviceScaleFactor: 1, mobile: false }); const reopen = async () => { await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await sleep(300); await openMenu(items); await sleep(300); }; await view(420); await reopen(); await shoot(`${name}-420`); await view(1280); await reopen(); };
     await openMenu('Photo,Video,Hands');
     await sleep(300);
@@ -87,6 +92,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     await choose('Video');
     await ready('Record video');
     const idle = await glyph(), idleSize = await size(CAMERA);
+    await neutralDivider('Unpressed');
     await shoot('slot-ready-video', true);
     let release!: () => void;
     holdOpen = new Promise<void>(resolve => { release = resolve; });
@@ -111,6 +117,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal(await glyph(), idle, 'the same glyph stays in the button, pressed red, not a square');
     assert.equal(await evaluate(`document.querySelector('${CAMERA}').classList.contains('recorder-record')`), true);
     assert.equal(video.status().phase, 'recording');
+    await neutralDivider('Recording');
     await until(`${drawnIn(STATUS)} === '00:00'`, 'the status counts the recording from 00:00, not from the two minutes the page was open');
     // The clock is held through the first render, so it cannot have passed zero by itself; released, it moves on from 00:00.
     await sleep(1300);
@@ -141,7 +148,8 @@ test('the capture button takes a photo, offers Video, records with the same glyp
       const centre = await evaluate(`(() => { const r = document.querySelector('${button}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number };
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: centre.x, y: centre.y });
       await until(`document.querySelector('${button}').matches(':hover')`);
-      assert.deepEqual(await evaluate(`(() => { const probe = document.createElement('i'); probe.style.color = 'var(--err)'; document.body.append(probe); const red = getComputedStyle(probe).color; probe.remove(); const s = getComputedStyle(document.querySelector('${button}')); return [s.color === red, s.borderTopColor === red]; })()`), [true, true], `the hovered recording button is red on ${page}, not the shared hover fill`);
+      assert.deepEqual(await evaluate(`(() => { const probe = document.createElement('i'); probe.style.color = 'var(--err)'; probe.style.backgroundColor = 'var(--err-soft)'; document.body.append(probe); const { color: red, backgroundColor: fill } = getComputedStyle(probe); probe.remove(); const s = getComputedStyle(document.querySelector('${button}')); return [s.color === red, s.backgroundColor === fill]; })()`), [true, true], `the hovered recording button is red on ${page}, not the shared hover fill`);
+      await neutralDivider(`Recording under the pointer on ${page}`, button);
     };
     await redUnderPointer('Hands');
     await navigate(new URL('/', panel.url).href, `!!document.querySelector('#projects button')`);
@@ -200,6 +208,7 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     holdStop = new Promise<void>(resolve => { finish = resolve; });
     await evaluate(`document.querySelector('${CAMERA}').click()`);
     await until(`document.querySelector('${STATUS}')?.textContent === 'Stopping'`, 'the header says Stopping until the host has closed the file');
+    await neutralDivider('Stopping');
     let stored!: () => void;
     holdSave = new Promise<void>(resolve => { stored = resolve; });
     holdStop = null; finish();
@@ -211,13 +220,18 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal((await video.list()).length, 2);
     running(4000, 'browser');
     await ready('Take photo');
-    await openMenu('Photo,Video,Hands');
-    // The platform change reaches the page after the menu opened and rebuilds the slot: the menu is opened again until the reason shows.
-    for (let i = 0; i < 300 && !(await evaluate(`!!document.querySelector('[role=menu]:not([hidden]) [role=note]')`)); i++) { if (!(await evaluate(`!!document.querySelector('[role=menu]:not([hidden])')`))) await rightClick(); await sleep(40); }
-    assert.equal(await evaluate(`!!document.querySelector('[role=menu]:not([hidden]) [role=note]')`), true, 'the page says why Browser video is off');
-    assert.equal(await evaluate(`${menuItems}.find(i => i.textContent === 'Video').getAttribute('aria-disabled') === 'true' || ${menuItems}.find(i => i.textContent === 'Video').disabled`), true, 'Video stays off on Browser');
-    assert.equal(await evaluate(`${menuItems}.find(i => i.textContent === 'Photo').disabled`), false, 'Photo stays selectable');
-    assert.match(await evaluate(`document.querySelector('[role=menu]:not([hidden]) [role=note]')?.textContent ?? ''`) as string, /verified preview for video/);
+    const videoItem = `${menuItems}.find(i => i.textContent === 'Video')`;
+    await openMenu('Photo,Video,Hands', `!!(${videoItem})?.disabled`);
+    const menu = await evaluate(`(() => {
+      const video = ${videoItem}, menu = video.closest('.rec-capture-menu'), rows = [...menu.children];
+      const labelPositions = rows.map(row => { const label = document.createRange(); label.selectNode(row.lastChild); return label.getBoundingClientRect().left; });
+      return { names: rows.map(row => row.textContent.trim()), roles: rows.map(row => row.getAttribute('role')),
+        icons: rows.map(row => { const r = row.querySelector('svg')?.getBoundingClientRect(); return r && [r.width, r.height]; }),
+        aligned: new Set(labelPositions).size === 1, sameWidth: menu.getBoundingClientRect().width === parseFloat(getComputedStyle(menu).minWidth),
+        videoDisabled: video.disabled, hasHint: rows.some(row => row.hasAttribute('data-tooltip')), photoEnabled: !rows[0].disabled };
+    })()`);
+    assert.deepEqual(menu, { names: ['Photo', 'Video', 'Hands'], roles: Array(3).fill('menuitemradio'), icons: Array(3).fill([18, 18]),
+      aligned: true, sameWidth: true, videoDisabled: true, hasHint: false, photoEnabled: true });
     await shoot('slot-menu-browser-off');
     await narrowMenu('slot-menu-browser-off', 'Photo,Video,Hands');
     // The slot and shared store serve an admitted Browser writer exactly as they do the display host.
@@ -241,10 +255,11 @@ test('the capture button takes a photo, offers Video, records with the same glyp
     assert.equal((await video.list()).filter(r => r.platform === 'browser').length, 1, 'one Browser clip is saved in the shared store');
     running(5000, 'headset');
     await ready('Take photo');
-    await openMenu('Photo,Video,Hands');
-    for (let i = 0; i < 300 && !(await evaluate(`(document.querySelector('[role=menu]:not([hidden]) [role=note]')?.textContent ?? '').startsWith('Headset')`)); i++) { if (!(await evaluate(`!!document.querySelector('[role=menu]:not([hidden])')`))) await rightClick(); await sleep(40); }
-    assert.match(await evaluate(`document.querySelector('[role=menu]:not([hidden]) [role=note]')?.textContent ?? ''`) as string, /Headset video is off until/);
-    assert.equal(await evaluate(`${menuItems}.find(i => i.textContent === 'Video').getAttribute('aria-disabled') === 'true' || ${menuItems}.find(i => i.textContent === 'Video').disabled`), true, 'Video stays off on Headset');
+    await openMenu('Photo,Video,Hands', `!!(${videoItem})?.disabled`);
+    assert.deepEqual(await evaluate(`(() => {
+      const video = ${videoItem}, menu = video.closest('.rec-capture-menu');
+      return { labels: [...menu.children].map(row => row.textContent.trim()), disabled: video.disabled, hint: video.getAttribute('data-tooltip') };
+    })()`), { labels: ['Photo', 'Video', 'Hands'], disabled: true, hint: null }, 'unavailable Headset Video is disabled with no explanation');
     await shoot('slot-menu-headset');
     await narrowMenu('slot-menu-headset', 'Photo,Video,Hands');
   });

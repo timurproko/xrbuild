@@ -178,11 +178,12 @@ test('Debug Test: choose a later part and stop it at its first step without laun
     await wait(evaluate,`(()=>{const r=${dialog}.getBoundingClientRect();return r.left>=16 && r.right<=innerWidth-16 && r.bottom<=document.querySelector('footer.ds-status-bar').getBoundingClientRect().top-16 && r.top>=${header}.getBoundingClientRect().bottom;})()`);
     // Too short for all of it, the dialog scrolls inside: its band stays at the top and its drawn bar runs below the band.
     // The window is made 80 px shorter than the dialog with its margins needs.
-    const needed = await evaluate(`Math.ceil(${dialog}.scrollHeight+${header}.getBoundingClientRect().bottom+innerHeight-document.querySelector('footer.ds-status-bar').getBoundingClientRect().top+32)`) as number;
+    const frame = `${dialog}.querySelector('.ds-dialog-frame')`;
+    const needed = await evaluate(`Math.ceil(${frame}.scrollHeight+${header}.getBoundingClientRect().bottom+innerHeight-document.querySelector('footer.ds-status-bar').getBoundingClientRect().top+32)`) as number;
     await send('Emulation.setDeviceMetricsOverride',{width:520,height:needed-80,mobile:false,deviceScaleFactor:1});
     await wait(evaluate,`!!${dialog}.querySelector('.ds-scrollbar-y:not([hidden])')`);
-    const inside = await evaluate(`(()=>{const d=${dialog};d.scrollTop=d.scrollHeight;return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{const r=e=>e.getBoundingClientRect(),head=r(d.querySelector('.ds-dialog-header')),bar=r(d.querySelector('.ds-scrollbar-y:not([hidden])'));
-      resolve({scrolled:d.scrollTop>0,bandAtTop:Math.abs(head.top-r(d).top)<=1,barBelowBand:bar.top>=head.bottom,barInDialog:bar.bottom<=r(d).bottom});})));})()`);
+    const inside = await evaluate(`(()=>{const d=${dialog},frame=${frame};frame.scrollTop=frame.scrollHeight;return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{const r=e=>e.getBoundingClientRect(),head=r(d.querySelector('.ds-dialog-header')),bar=r(d.querySelector('.ds-scrollbar-y:not([hidden])'));
+      resolve({scrolled:frame.scrollTop>0,bandAtTop:Math.abs(head.top-r(d).top)<=1,barBelowBand:bar.top>=head.bottom,barInDialog:bar.bottom<=r(d).bottom && bar && d.querySelector('.ds-scrollbar-y:not([hidden])').getAttribute('aria-controls')===frame.id});})));})()`);
     assert.deepEqual(inside,{scrolled:true,bandAtTop:true,barBelowBand:true,barInDialog:true},'A dialog too tall for the window scrolls under its band');
     // Stop from the header with a real pointer while the dialog is open. Idle, the header reads Ready again: the last
     // run's outcome is in Results.

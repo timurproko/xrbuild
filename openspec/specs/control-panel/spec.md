@@ -3938,6 +3938,11 @@ Where New project is present, the Apps sidebar SHALL keep its existing styling, 
 - **THEN** the page scrolls to reveal the full rows and New project at the end of the sidebar without a nested height cap
 - **AND** a focused New project button stays visible and focused when it moves into the list, and the action pins again when the measured space is sufficient
 
+#### Scenario: A status bar drawer opens or closes
+
+- **WHEN** a status bar drawer opens or closes, whether or not its height makes the project list scroll
+- **THEN** the pinned action keeps its standard gap above it and card inset below it, and moves only with the card’s bottom edge
+
 ### Requirement: Interrupted panel requests distinguish restart from disconnection
 
 The control panel SHALL suppress generic errors for lost network responses and explicit restart refusals during an announced restart. Unexpected network loss SHALL display a clear reconnecting notice instead of raw browser fetch errors; the notice SHALL clear after the connection returns or an expected restart takes over. Failed writes SHALL NOT be replayed automatically.
@@ -6625,7 +6630,12 @@ Choosing Update SHALL open its dialog on a plain list of what Update would apply
 #### Scenario: Reading a change's details
 
 - **WHEN** the person opens a change's details
-- **THEN** its description shows in the inset block a job's output uses in Jobs, with its copy button, and a long description scrolls inside that block
+- **THEN** its description shows in the inset block a job's output uses in Jobs, with its copy button, and scrolls with the change list instead of inside the block
+
+#### Scenario: Scrolling the review
+
+- **WHEN** the changes and any expanded details exceed the space available for the list
+- **THEN** only the list scrolls; the title, corner Close and bottom actions remain visible
 
 #### Scenario: Closing the review
 
@@ -7006,7 +7016,7 @@ The header's render-rate widget on Apps and Hands SHALL have the tooltip Renderi
 
 ### Requirement: The capture menu shows each kind's icon
 
-The run bar's capture menu SHALL start each kind's row with the icon the capture button shows for that kind, a camera for Photo and a hand for Hands, in the row's own colour. The chosen row SHALL keep its check at the right. The icons SHALL leave the menu as wide as it was, with no name cut.
+The run bar's capture menu SHALL start each kind's row with the icon the capture button shows for that kind, a camera for Photo and a hand for Hands, in the row's own colour, using the 18 px option icon size. The menu SHALL contain only Photo, Video and Hands. Unavailable rows SHALL be disabled without reason text or tooltips and SHALL enable when available. The chosen row SHALL keep its check at the right. The icons SHALL leave the menu as wide as it was, with no name cut.
 
 #### Scenario: Opening the capture menu
 - **WHEN** a person opens the capture button's menu with Photo chosen and Hands unavailable
@@ -7054,7 +7064,7 @@ Every small opener with a chevron, such as Output, Report, Details and Advanced,
 
 ### Requirement: Headset VR Environment control
 
-For a Headset app with Output VR, Build Display SHALL show an Environment section directly under Output with a Color swatch and no View type select. Output MR SHALL hide Environment without discarding the choice. An app saved with an HDR choice by a test build SHALL open as Color.
+For a Headset app with Output VR, Build Display SHALL show an Environment section directly under Output with the standard settings divider, a Color swatch and no View type select. The swatch SHALL leave the standard card padding below it when there is no status or warning. Output MR SHALL hide Environment without discarding the choice. An app saved with an HDR choice by a test build SHALL open as Color.
 
 #### Scenario: Choose a color
 
@@ -7065,6 +7075,12 @@ For a Headset app with Output VR, Build Display SHALL show an Environment sectio
 
 - **WHEN** Output is MR
 - **THEN** Environment is hidden and the saved color is kept
+
+#### Scenario: Pressing beside the swatch
+
+- **WHEN** a person hovers or presses the empty space beside the Color swatch
+- **THEN** the swatch does not highlight and the picker stays closed
+- **AND** the swatch itself opens the picker by pointer or keyboard
 
 ### Requirement: Live Environment during a Headset Run
 
@@ -7173,3 +7189,31 @@ A question that downloads or installs and accepts terms SHALL say what it does a
 #### Scenario: The development runtime
 - **WHEN** a headset run needs XR Build Dev on the Quest
 - **THEN** the question names the runtime and its licence in one linked sentence, says in a log block that running in the headset's browser needs no install, and offers Install and Cancel
+
+### Requirement: Progress dialog logs use the available height
+
+A shared progress dialog with a visible log SHALL let the log shrink to the available height without adding a dialog scrollbar when its title and actions fit.
+
+#### Scenario: Log in a short window
+
+- **WHEN** a progress dialog opens with a long log in a short window
+- **THEN** the log scrolls and the header and actions stay visible
+
+### Requirement: Compact choice targets
+
+Shared checkboxes and radios SHALL answer only on the control and its label, and a toggle pill SHALL answer only on the visible pill. Empty space after a choice SHALL neither highlight nor activate it.
+
+#### Scenario: A checkbox in a wide settings column
+
+- **WHEN** a person clicks after the checkbox label
+- **THEN** the checkbox stays unchanged
+- **AND** clicking the label still toggles the checkbox
+
+### Requirement: Labelled compact controls align with dropdowns
+
+Labelled switch and choice fields SHALL centre their visible controls in a dropdown-height track under the label, without expanding the hit target. A colour swatch beside other form fields SHALL align with a dropdown in the same grid; a standalone swatch SHALL retain its intrinsic height.
+
+#### Scenario: Voice Assistant and Runtime switches
+
+- **WHEN** a person views the Voice Assistant choices beside When unsure or the Runtime Fullscreen and Camera fields
+- **THEN** each switch track sits in the centre of a dropdown-height control row under its label

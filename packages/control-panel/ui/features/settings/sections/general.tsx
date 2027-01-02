@@ -1,5 +1,5 @@
 import { Fragment, useLayoutEffect, useRef, type ReactNode } from 'react';
-import { Alert, ColorField, Field, Section, SelectField, Switch, packFields } from '../../../design-system/components/index.ts';
+import { Alert, ColorField, Field, Section, SelectField, Stack, Switch, packFields } from '../../../design-system/components/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 import type { GeneralModel, RunSwitchModel } from '../../../state/types.ts';
 
@@ -12,7 +12,7 @@ export function RunSwitch({ f, sync = false }: { f: RunSwitchModel; sync?: boole
   const tooltip = f.tooltip ?? undefined;
   return (
     <Field as="div" label={<span id={f.labelId} data-tooltip={tooltip}>{f.label}</span>}>
-      <Switch ref={input} sides={f.sides} wrapperClassName="settings-debug-switch run-option-switch" hint={tooltip} {...f.attributes} data-run-inverted={f.inverted ? '' : undefined}
+      <Switch ref={input} sides={f.sides} hint={tooltip} {...f.attributes} data-run-inverted={f.inverted ? '' : undefined}
         aria-labelledby={f.labelId} aria-description={f.description} data-no-tooltip="" defaultChecked={f.checked} disabled={f.disabled} />
     </Field>
   );
@@ -21,9 +21,9 @@ export function RunSwitch({ f, sync = false }: { f: RunSwitchModel; sync?: boole
 /** Environment under Output: the Color swatch, with the status while the headset confirms a live change. */
 function Environment({ f }: { f: NonNullable<GeneralModel['environment']> }) {
   return (
-    <Section title="Environment" className="runtime-environment" headingClass="label">
+    <Section title="Environment" className="settings-subgroup ds-section-divider runtime-environment" headingClass="label">
       <ColorField label="Color" name={f.colour.name} value={f.colour.value} swatchLabel={f.colour.swatchLabel} disabled={f.colour.disabled} />
-      <span role="status" className="runtime-environment-status">{f.status}</span>
+      <span role="status" className={f.status ? 'runtime-environment-status' : 'ds-visually-hidden'}>{f.status}</span>
       {f.warning ? <Alert role="status">{f.warning}</Alert> : null}
     </Section>
   );
@@ -38,7 +38,7 @@ function General({ model, epoch }: SectionProps) {
   // Environment belongs to Output: they share a cell, so Input stays beside them and follows them when the columns stack.
   // The group stays when MR hides Environment, so the focused Output keeps its node.
   const grouped = (name: string, node: ReactNode) => name === 'headsetMode'
-    ? <div key={`${model.scope}:output-group`} className="runtime-output-group">{node}{environment ? <Environment f={environment} /> : null}</div> : node;
+    ? <Stack key={`${model.scope}:output-group`} className="runtime-output-group">{node}{environment ? <Environment f={environment} /> : null}</Stack> : node;
   return (
     <div className="settings-grid ds-field-grid inline runtime-settings">
       {dropdowns.map(({ modeStatus, modeAnnouncement, ...dropdown }) => grouped(dropdown.name, <Fragment key={dropdown.name === 'headsetMode' ? `${model.scope}:${dropdown.name}` : `${dropdown.name}:${epoch}`}><SelectField {...dropdown} restoreFocusAfterRefresh={dropdown.name === 'headsetMode' && dropdown.attributes?.['data-mode-run'] !== undefined} />{dropdown.name === 'headsetMode' ? <span role="status" className="ds-visually-hidden">{modeStatus || modeAnnouncement}</span> : null}</Fragment>))}

@@ -201,7 +201,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   const clearDrop = () => board.querySelectorAll('[data-drop-slot]').forEach(element => { delete element.dataset.dropSlot; });
   function mountWidthControl(card, presetId, instanceId) {
     const element = card.element;
-    const button = h(doc, 'button', { type: 'button', class: 'ds-icon-button debug-size-handle', 'data-no-tooltip': true });
+    const button = h(doc, 'button', { type: 'button', class: 'ds-icon-button ds-corner-resize debug-size-handle', 'data-no-tooltip': true });
     let pointer = null, suppressClick = false;
     const paint = width => {
       card.setWidth(width);

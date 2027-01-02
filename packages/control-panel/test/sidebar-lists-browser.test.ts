@@ -303,3 +303,36 @@ test('a wrapped project stays reachable and the Apps footer resizes without a gl
     assert.deepEqual(resizeErrors, [], 'changing between pinned and inline never reports an undelivered ResizeObserver notification');
   });
 });
+
+test('New project keeps its panel spacing as Recordings opens, clips the project list, and closes', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const { fixture } = await import('./recordings-fixture.ts');
+  const { panel, workspace } = await fixture(t, { photos: ['Sample capture'] });
+  for (let i = 1; i <= 22; i++) {
+    const dir = path.join(workspace, 'projects', 'unsorted', `sample-${i}`);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'xrb-project.json'), JSON.stringify({ name: `Sample ${i}`, kind: 'app', entry: 'dist' }));
+  }
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 2088, deviceScaleFactor: 1, mobile: false });
+    const toggle = `document.querySelector('[data-console-item="plugin-bundled-hand-recorder-recordings"]')`;
+    await navigate(panel.url, `!!${toggle} && document.querySelectorAll('#projects .proj').length >= 23`);
+    const read = () => evaluate(`(async () => {
+      await document.fonts.ready;
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const button = document.querySelector('#new-project'), card = button.closest('#projects'), list = card.querySelector('.nav-list');
+      const box = e => e.getBoundingClientRect(), style = getComputedStyle(card);
+      return { above: Math.round(box(button).top - box(list).bottom), below: Math.round(box(card).bottom - box(button).bottom - parseFloat(style.borderBottomWidth)),
+        bottom: box(card).bottom, button: box(button).bottom, scrolls: list.scrollHeight > list.clientHeight,
+        spacing: [parseFloat(style.getPropertyValue('--ds-card-gap')), parseFloat(style.getPropertyValue('--card-inline'))] };
+    })()`);
+    const closed = await read();
+    assert.equal(closed.scrolls, false, 'the whole list fits before opening the drawer');
+    await evaluate(`${toggle}.click()`);
+    const open = await read();
+    assert.equal(open.scrolls, true, 'opening the drawer shortens the app list');
+    for (const seen of [closed, open]) assert.deepEqual([seen.above, seen.below], seen.spacing);
+    assert.ok(Math.abs((open.button - closed.button) - (open.bottom - closed.bottom)) < 0.5, 'the button moves only with the card edge');
+    await evaluate(`${toggle}.click()`);
+    assert.deepEqual(await read(), closed, 'closing the drawer restores the original position and spacing');
+  });
+});

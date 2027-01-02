@@ -124,7 +124,7 @@ test('the Update review heads with the circled arrow, drawn and placed as the do
 // The captain's asks for the Update review: "fix scrol placement it need to be moved to right" and "make modal not expands to
 // full height it should stay normal size", the size of the Updating view. A long list scrolls in the log's place at the log's
 // size, so pressing Update keeps the dialog's size, and its bar runs in the dialog's side padding, right of the rows.
-test('a long Update review keeps the Updating size and draws its bar right of the rows', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('Update review and job progress scroll only their body, including in short windows', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const base = await panelUrl(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -133,10 +133,14 @@ test('a long Update review keeps the Updating size and draws its bar right of th
     const show = (call: string) => evaluate(`(async () => { const m = await import('/features/console/rebuild-dialog.ts'), c = m.rebuildProgressDialog({ storage: null, idPrefix: 'ds-example' }); ${call}; return true; })()`);
     const until = async (expr: string, message: string) => { for (let i = 0; i < 100 && !await evaluate(expr); i++) await sleep(20); assert.ok(await evaluate(expr), message); };
     const size = `(() => { const r = document.querySelector('dialog[open]').getBoundingClientRect(); return [r.width, r.height]; })()`;
-    const changes = `Array.from({ length: 15 }, (_, i) => ({ sha: String(i % 10).repeat(40), name: 'fix(example): sample change ' + (i + 1), pull: 100 + i, body: 'Sample body.', at: new Date(Date.now() - (i + 1) * 3600000).toISOString() }))`;
-    await show(`c.showReview(m.reviewPresentation({ phase: 'result', read: { checkedMs: Date.now(), repositories: [{ role: 'core', state: 'ok', error: null, defaultBranch: 'main', tip: 'a'.repeat(40), changes: ${changes} }] } }), {})`);
-    const bar = `[...document.querySelectorAll('dialog[open] .ds-scrollbar-y')].find(b => !b.hidden)`;
-    await until(`document.querySelectorAll('dialog[open] .ds-update-changes .item').length === 15 && !!${bar}`, 'the long list scrolls');
+    const repositories = `['core', 'workspace'].map((role, group) => ({ role, state: 'ok', error: null, defaultBranch: 'main', tip: 'a'.repeat(40),
+      changes: Array.from({ length: group ? 3 : 63 }, (_, i) => ({ sha: String(100 * group + i).padStart(40, 'a'), name: 'fix(example): sample change ' + (i + 1), pull: 100 + i,
+        body: Array.from({ length: 40 }, () => 'Sample description.').join(String.fromCharCode(10)), at: new Date(Date.now() - (i + 1) * 3600000).toISOString() })) }))`;
+    await show(`c.showReview(m.reviewPresentation({ phase: 'result', read: { checkedMs: Date.now(), repositories: ${repositories} } }), {})`);
+    const bar = `[...document.querySelectorAll('dialog[open] .ds-scrollbar-y:not([hidden])')].find(b => document.getElementById(b.getAttribute('aria-controls'))?.matches('.ds-update-changes'))`;
+    await until(`document.querySelectorAll('dialog[open] .ds-update-changes .item').length === 66 && !!${bar}`, 'the long list scrolls');
+    const overflow = `(() => { const d = document.querySelector('dialog[open]'); return d.scrollHeight - d.clientHeight; })()`;
+    assert.equal(await evaluate(overflow), 0, 'the Workspace heading cannot overflow the dialog below the long Core list');
     const review = await evaluate(`(() => { const d = document.querySelector('dialog[open]'), rows = [...d.querySelectorAll('.ds-update-changes .item')].map(r => r.getBoundingClientRect().right);
       const update = d.querySelector('[data-ds-rebuild-update]').getBoundingClientRect(), track = ${bar}.getBoundingClientRect();
       return { size: ${size}, rowsEnd: Math.max(...rows), updateEnd: update.right, barStart: track.left, barEnd: track.right, dialogEnd: d.getBoundingClientRect().right }; })()`);
@@ -145,5 +149,30 @@ test('a long Update review keeps the Updating size and draws its bar right of th
     await show(`c.show({ id: 1, kind: 'update', title: 'Update', state: 'running', lines: [], step: 'check', error: null })`);
     await until(`!!document.querySelector('dialog[open] .ds-copy-block:not([hidden]) .log') && document.querySelector('dialog[open] .ds-update-changes').hidden`, 'Update shows its log');
     assert.deepEqual(await evaluate(size), review.size, 'the review and the Updating view share one size');
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 420, height: 300, deviceScaleFactor: 1, mobile: false });
+    await show(`c.showReview(m.reviewPresentation({ phase: 'result', read: { checkedMs: Date.now(), repositories: ${repositories} } }), {})`);
+    await until(`!!${bar}`, 'the short review shows its list scrollbar');
+    const short = await evaluate(`(() => {
+      const d = document.querySelector('dialog[open]'), list = d.querySelector('.ds-update-changes');
+      const controls = [...d.querySelectorAll('.ds-progress-status, [data-ds-rebuild-x], [data-ds-rebuild-update]')];
+      const positions = () => controls.map(e => e.getBoundingClientRect().top);
+      const top = positions(), details = list.querySelector('details');
+      details.open = true;
+      const pre = details.querySelector('pre');
+      list.scrollTop = list.scrollHeight;
+      d.scrollTop = d.scrollHeight;
+      return { top, bottom: positions(), listScrolls: list.scrollTop > 0, detailsScroll: pre.scrollHeight - pre.clientHeight, dialogScroll: d.scrollTop,
+        controlsFit: controls.every(e => e.getBoundingClientRect().top >= d.getBoundingClientRect().top && e.getBoundingClientRect().bottom <= d.getBoundingClientRect().bottom) };
+    })()`);
+    assert.deepEqual(short, { top: short.top, bottom: short.top, listScrolls: true, detailsScroll: 0, dialogScroll: 0, controlsFit: true });
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 420, height: 240, deviceScaleFactor: 1, mobile: false });
+    await show(`c.show({ id: 2, kind: 'host-rebuild', title: 'Rebuild', state: 'running', lines: Array(100).fill('Rebuild output'), error: null })`);
+    await until(`!!document.querySelector('dialog[open] .ds-copy-block:not([hidden]) .log')`, 'Rebuild shows its log');
+    const log = await evaluate(`(() => { const d = document.querySelector('dialog[open]'), log = d.querySelector('.ds-copy-block:not([hidden]) .log');
+      return { scrolls: log.scrollHeight > log.clientHeight, actionsFit: d.querySelector('.ds-dialog-actions').getBoundingClientRect().bottom <= d.getBoundingClientRect().bottom }; })()`);
+    assert.deepEqual(log, { scrolls: true, actionsFit: true });
+    assert.equal(await evaluate(overflow), 0, 'the short Rebuild dialog fits above and below its independently scrolling log');
   });
 });

@@ -77,10 +77,34 @@ test('Display shows the Environment Color under VR Output, saves each edit and k
     assert.deepEqual(await geometry(), { under: true, inside: true, heading: ['Environment'], noViewType: true, overflow: true }, 'narrow layout');
     await resize(1440);
 
+    const swatch = `document.querySelector('#component-settings [data-component-color="environmentColor"]')`;
+    await evaluate(`${swatch}.scrollIntoView({ block: 'center' })`);
+    const blank = await evaluate(`(() => {
+      const button = ${swatch}, swatch = button.getBoundingClientRect(), field = button.closest('.ds-field-label').getBoundingClientRect();
+      return { x: Math.round((swatch.right + field.right) / 2), y: Math.round(swatch.top + swatch.height / 2) };
+    })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...blank });
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...blank, button: 'left', clickCount: 1 });
+    assert.equal(await evaluate(`!!document.querySelector('.ds-color-popover')`), false, 'pressing beside the swatch does not open the picker');
+
+    const card = `${swatch}.closest('.component-settings-card')`;
+    const collapse = `${card}.querySelector('.card-collapse')`;
+    const heightSettled = `!${card}.hasAttribute('data-ds-height-animating')`;
+    await evaluate(`${collapse}.click()`);
+    await until(`${card}.hasAttribute('data-collapsed') && ${heightSettled}`);
+    assert.deepEqual(await evaluate(`(() => {
+      const button = ${swatch}, card = ${card}, cardStyle = getComputedStyle(card);
+      const gap = card.getBoundingClientRect().bottom - button.getBoundingClientRect().bottom;
+      return { divider: parseFloat(getComputedStyle(button.closest('.runtime-environment')).borderTopWidth) > 0,
+        standardPadding: Math.abs(gap - parseFloat(cardStyle.paddingBottom) - parseFloat(cardStyle.borderBottomWidth)) < 1 };
+    })()`), { divider: true, standardPadding: true }, 'folded Display uses the section divider and standard card padding below Color');
+    await evaluate(`${collapse}.click()`);
+    await until(`!${card}.hasAttribute('data-collapsed') && ${heightSettled}`);
+
     // The keyboard reaches the Color swatch after Output, Enter opens the shared picker, and the picker edits the saved Color.
     await evaluate(`${field('headsetMode')}.closest('.dropdown').querySelector('.dropdown-btn').focus()`);
     await press('Tab', 9);
-    assert.equal(await evaluate(`document.activeElement === document.querySelector('#component-settings [data-component-color="environmentColor"]')`), true, 'Tab from Output lands on the Color swatch');
+    assert.equal(await evaluate(`document.activeElement === ${swatch}`), true, 'Tab from Output lands on the Color swatch');
     await press('Enter', 13, '\r');
     await until(`!!document.querySelector('.ds-color-popover') && document.activeElement?.closest('.ds-color-popover')`);
     await evaluate(`(() => { const hex = document.querySelector('.ds-color-popover .ds-color-hex'); hex.focus(); hex.select(); })()`);
